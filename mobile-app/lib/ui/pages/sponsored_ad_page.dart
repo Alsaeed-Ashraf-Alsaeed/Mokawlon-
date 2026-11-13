@@ -18,6 +18,7 @@ import '../../main.dart' show isGuestUser, userPhone;
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/own_content_banner.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'chat_room_page.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/home/remote_image.dart';
@@ -52,8 +53,24 @@ class SponsoredAdPage extends StatefulWidget {
   State<SponsoredAdPage> createState() => _SponsoredAdPageState();
 }
 
-class _SponsoredAdPageState extends State<SponsoredAdPage> {
-  SponsoredAd get ad => widget.ad;
+class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenShown<SponsoredAdPage> {
+  /// The advert as last read: the one handed in, then each read again ([readAgain]).
+  late SponsoredAd _ad = widget.ad;
+
+  SponsoredAd get ad => _ad;
+
+  /// Shown again, or a push heard while it is on screen (a moderator's decision on it, a renewal, its
+  /// publisher's edit): the advert read again, quietly. One's own through the owner's read, which serves it
+  /// in every state; anyone else's through the public read, which serves a live one. No answer (gone since,
+  /// no longer live, a failed read) keeps what is drawn. Opened from a review queue it reads nothing: the
+  /// queue reads its adverts again itself.
+  @override
+  Future<void> readAgain() async {
+    if (widget.reviewBar != null) return;
+    final SponsoredCubit cubit = context.read<SponsoredCubit>();
+    final SponsoredAd? fresh = _isMine || _mineOnServer ? await cubit.mineDetail(ad.id) : await cubit.loadById(ad.id);
+    if (fresh != null && mounted) setState(() => _ad = fresh);
+  }
 
   /// The server's word that this advert is the viewer's, where the advert cannot say ([_isMine]).
   bool _mineOnServer = false;
@@ -311,7 +328,9 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
   Widget _gallery() {
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      child: _AdGallery(urls: ad.images),
+      // Keyed by its pictures: an advert read again with other ones starts its gallery afresh, at the
+      // first, rather than standing on a page the new list may not have.
+      child: _AdGallery(key: ValueKey<String>(ad.images.join('\n')), urls: ad.images),
     );
   }
 
@@ -532,7 +551,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
 /// the advertiser paid to show them. Swiping pages through them; a tap opens
 /// the same full-screen zoomable viewer the requests use.
 class _AdGallery extends StatefulWidget {
-  const _AdGallery({required this.urls});
+  const _AdGallery({super.key, required this.urls});
 
   final List<String> urls;
 

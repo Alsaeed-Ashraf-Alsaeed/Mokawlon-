@@ -712,7 +712,9 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       // account it is against, and 404s anyone else, so a stranger is told it is not available.
       final String phone = context.read<NotificationsCubit>().phone;
       final MyComplaintCase? found = isApiId(id) ? await _quietly(() => MyComplaintCaseApi.shared.read(id)) : null;
-      return found == null ? null : MyComplaintCasePage(complaint: found, phone: phone == 'guest' ? '' : phone);
+      return found == null
+          ? null
+          : MyComplaintCasePage(complaint: found, caseId: id, phone: phone == 'guest' ? '' : phone);
     case NotificationTarget.account:
       // The welcome: the reader's own account, «حسابي», as a page of its own.
       final String phone = context.read<NotificationsCubit>().phone;

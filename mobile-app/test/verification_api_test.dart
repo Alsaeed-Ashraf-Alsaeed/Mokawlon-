@@ -7,6 +7,7 @@
 // required, as the site's form does. Each failure is said in its own words;
 // the answer, not a guess, is what the card shows; and a rejection's note, which B1 does not
 // carry, is read from P2 — only for a rejected contractor.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -77,6 +78,10 @@ class _Rig {
   http.Response Function() mine = () => _view('rejected', 'رقم السجل التجاري يتكون من 10 أرقام');
   http.Response Function()? me;
 
+  /// Holds the next `GET /me`'s answer, as it stood when the request came, until it completes: a read of «حسابي» out
+  /// while the ask is answered. The GETs after it pass.
+  Completer<void>? holdNextMe;
+
   late final ApiClient client = ApiClient(
     baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
     tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
@@ -95,7 +100,13 @@ class _Rig {
       if (path.endsWith('/complete')) return complete?.call() ?? http.Response(jsonEncode(<String, dynamic>{'done': true, 'url': null}), 200, headers: _json);
       if (path.endsWith('/me/verification') && req.method == 'PUT') return ask();
       if (path.endsWith('/me/verification') && req.method == 'GET') return mine();
-      if (path.endsWith('/me')) return me!();
+      if (path.endsWith('/me')) {
+        final http.Response answer = me!();
+        final Completer<void>? hold = holdNextMe;
+        holdNextMe = null;
+        if (hold != null) await hold.future;
+        return answer;
+      }
       return _refusal(404, 'not_found');
     }),
   );
@@ -287,6 +298,62 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect(c.states, isNotEmpty);
       }
+    });
+  });
+
+  group('«حسابي» read again while the ask is out (readMeAgain)', () {
+    http.Response meSays(String status) => http.Response(
+        jsonEncode(<String, dynamic>{'id': 'a', 'phone': _phone, 'name': 'مقاول', 'role': 'contractor', 'verificationStatus': status}), 200,
+        headers: _json);
+
+    /// The read of «حسابي», asked and on its way: B1 answered with the account as it stood, held until [hold] completes.
+    Future<({UsersCubit cubit, Future<void> read})> readOut(_Rig r) async {
+      final c = cubitOn(r, me: _contractor());
+      c.cubit
+        ..meApi = MeApi(r.client)
+        ..phone = 'p-me';
+      isGuestUser = false;
+      final Future<void> read = c.cubit.readMeAgain();
+      for (int i = 0; i < 100 && !r.heard.contains('GET /me'); i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(r.heard, contains('GET /me'));
+      return (cubit: c.cubit, read: read);
+    }
+
+    test('THE ASK WINS: a read answered before P1 landed is dropped, so the card says what P1 answered', () async {
+      final Completer<void> hold = Completer<void>();
+      final _Rig r = _Rig(dir)
+        ..me = (() => meSays('unverified'))
+        ..holdNextMe = hold;
+      final ({UsersCubit cubit, Future<void> read}) out = await readOut(r);
+      expect(
+          await out.cubit.submitVerificationFromCubit(
+              document: VerificationDocument.commercialRegistration, documentNumber: '1010101010', documentPhoto: picked()),
+          isNull);
+      expect(out.cubit.currentUserModel!.verificationStatus, VerificationStatus.pending);
+      hold.complete();
+      await out.read;
+      expect(out.cubit.currentUserModel!.verificationStatus, VerificationStatus.pending,
+          reason: 'the read said «unverified» from before the ask, and is dropped');
+    });
+
+    test('P1\'S already_verified WITH A /me THAT FAILS: the card stays verified, though a read from before lands after', () async {
+      final Completer<void> hold = Completer<void>();
+      int asked = 0;
+      final _Rig r = _Rig(dir)
+        ..ask = (() => _refusal(409, 'conflict', 'already_verified'))
+        ..me = (() => ++asked == 1 ? meSays('unverified') : _refusal(500, 'internal'))
+        ..holdNextMe = hold;
+      final ({UsersCubit cubit, Future<void> read}) out = await readOut(r);
+      await out.cubit.submitVerificationFromCubit(
+          document: VerificationDocument.commercialRegistration, documentNumber: '1010101010', documentPhoto: picked());
+      expect(asked, greaterThanOrEqualTo(2), reason: 'the ask\'s own /me was asked, and failed');
+      expect(out.cubit.currentUserModel!.verificationStatus, VerificationStatus.verified);
+      hold.complete();
+      await out.read;
+      expect(out.cubit.currentUserModel!.verificationStatus, VerificationStatus.verified,
+          reason: 'the read said «unverified» from before the ask, and is dropped');
     });
   });
 

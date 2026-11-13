@@ -14,6 +14,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/api/my_complaint_case_api.dart';
 import '../../data/riyadh_time.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'complaints_page.dart';
 
 /// The page's words, the site's MY_COMPLAINT_COPY word for word.
@@ -44,13 +45,35 @@ List<CaseFact> caseFacts(MyComplaintCase c) => <CaseFact>[
         (label: kMyComplaintCopy['dueAt']!, value: riyadhDay(c.dueAt), ltr: true),
     ];
 
-class MyComplaintCasePage extends StatelessWidget {
-  const MyComplaintCasePage({super.key, required this.complaint, this.phone = ''});
+class MyComplaintCasePage extends StatefulWidget {
+  const MyComplaintCasePage({super.key, required this.complaint, this.caseId = '', this.phone = ''});
 
+  /// The case as its notice's tap read it.
   final MyComplaintCase complaint;
+
+  /// The case's id, as its notice names it: what the page reads it again by. Empty reads nothing.
+  final String caseId;
 
   /// The reader's phone, handed on to «متابعة الشكوى» so the form starts filled.
   final String phone;
+
+  @override
+  State<MyComplaintCasePage> createState() => _MyComplaintCasePageState();
+}
+
+class _MyComplaintCasePageState extends State<MyComplaintCasePage> with ReadsAgainWhenShown<MyComplaintCasePage> {
+  /// The case as last read: the one handed in, then each read again ([readAgain]).
+  late MyComplaintCase _case = widget.complaint;
+
+  /// Shown again (back from «متابعة الشكوى»), or a push heard while it is on screen (the case taken up,
+  /// answered, closed): the case read again, quietly, by its id, through the door the tap read it from. No
+  /// answer (no longer the reader's, a failed read) keeps what is drawn.
+  @override
+  Future<void> readAgain() async {
+    if (widget.caseId.isEmpty) return;
+    final MyComplaintCase? fresh = await MyComplaintCaseApi.shared.read(widget.caseId);
+    if (fresh != null && mounted) setState(() => _case = fresh);
+  }
 
   Widget _fact(CaseFact f) => Padding(
         padding: EdgeInsets.only(bottom: 14.h),
@@ -71,7 +94,7 @@ class MyComplaintCasePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool mine = complaint.isComplainant;
+    final bool mine = _case.isComplainant;
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -87,7 +110,7 @@ class MyComplaintCasePage extends StatelessWidget {
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14.r)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[for (final CaseFact f in caseFacts(complaint)) _fact(f)],
+                  children: <Widget>[for (final CaseFact f in caseFacts(_case)) _fact(f)],
                 ),
               ),
               SizedBox(height: 16.h),
@@ -102,7 +125,7 @@ class MyComplaintCasePage extends StatelessWidget {
                   child: ElevatedButton(
                     key: const ValueKey<String>('my-complaint-track'),
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => ComplaintsPage(phone: phone, track: true),
+                      builder: (_) => ComplaintsPage(phone: widget.phone, track: true),
                     )),
                     child: Text(kMyComplaintCopy['track']!),
                   ),

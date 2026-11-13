@@ -188,6 +188,8 @@ void main() {
       expect(page, isA<MyComplaintCasePage>());
       expect((page! as MyComplaintCasePage).complaint.caseNumber, 'MK-2026-000123-K4QM');
       expect((page as MyComplaintCasePage).phone, '+966552160052');
+      // The id it reads the case again by, when shown again or when a push is heard on it.
+      expect(page.caseId, _caseId);
       expect(door.asked, <String>[_caseId]);
     });
 

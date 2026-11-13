@@ -456,26 +456,65 @@ class UsersCubit extends Cubit<UserStates> {
   /// and P2's rejection note, which `/me` does not carry, only while the status it explains
   /// stands. Taken in place, so a screen holding this model sees the change.
   void _adopt(UserModel answer) {
+    _meEdits++;
     final UserModel? me = currentUserModel;
     if (me == null) {
       currentUserModel = answer;
     } else {
-      if (me.verificationStatus != answer.verificationStatus) me.verificationNote = '';
-      me
-        ..name = answer.name
-        ..slug = answer.slug
-        ..location = answer.location
-        ..imageUrl = answer.imageUrl
-        ..aboutMe = answer.aboutMe
-        ..services = answer.services
-        ..hourlyRate = answer.hourlyRate
-        ..isAvailable = answer.isAvailable
-        ..commulativeRating = answer.commulativeRating
-        ..ratingCount = answer.ratingCount
-        ..verificationStatus = answer.verificationStatus
-        ..verifiedAt = answer.verifiedAt
-        ..nafathVerified = answer.nafathVerified;
+      _takeInto(me, answer);
     }
+    _safeEmit(UserDataStates(userModel: currentUserModel!));
+  }
+
+  /// The fields of the account a write or a decision can move, taken from [answer] into [me] in place
+  /// ([_adopt], [readMeAgain]); P2's rejection note goes when the status it explains does.
+  static void _takeInto(UserModel me, UserModel answer) {
+    if (me.verificationStatus != answer.verificationStatus) me.verificationNote = '';
+    me
+      ..name = answer.name
+      ..slug = answer.slug
+      ..location = answer.location
+      ..imageUrl = answer.imageUrl
+      ..aboutMe = answer.aboutMe
+      ..services = answer.services
+      ..hourlyRate = answer.hourlyRate
+      ..isAvailable = answer.isAvailable
+      ..commulativeRating = answer.commulativeRating
+      ..ratingCount = answer.ratingCount
+      ..verificationStatus = answer.verificationStatus
+      ..verifiedAt = answer.verifiedAt
+      ..nafathVerified = answer.nafathVerified;
+  }
+
+  /// How many answers to the account's own writes have been taken into [currentUserModel]: each edit's
+  /// ([_adopt]) and the verification's ask ([_askToBeVerified], [_adoptVerified]). [readMeAgain] holds it
+  /// across its read, because B1 may have answered before such a write and would undo it on screen.
+  int _meEdits = 0;
+
+  /// «حسابي» read again, quietly (the owner, 12 Nov 2026: «every push FCM notification should refresh its
+  /// relevant page»): B1, when the tab is shown again or a push is heard while it is on screen, so a
+  /// verification decided, a rating given or a job counted shows without restarting the app. Taken in place
+  /// like an edit's answer, so a screen holding the model sees it, with the two B1 carries that an edit has
+  /// no reason to move: the ratings and the jobs done. B1 is also the moderator's standing, as at every load.
+  /// Dropped whole when a write's answer was taken while it was out: the account it read may be older than
+  /// that write. A guest reads nothing. Throws what B1 throws, and the tab keeps what it showed.
+  Future<void> readMeAgain() async {
+    if (isGuestUser || phone.isEmpty) return;
+    final int edits = _meEdits;
+    final ({UserModel user, bool listed, bool elevated}) me = await _meApi.meAndStanding();
+    if (edits != _meEdits) return;
+    ModeratorSession.instance.standing(listed: me.listed, elevated: me.elevated);
+    final UserModel? held = currentUserModel;
+    if (held == null) {
+      // The launch's read failed and the tab shows its retry card: this read is the account's first.
+      currentUserModel = me.user;
+    } else {
+      _takeInto(held, me.user);
+      held
+        ..ratings = me.user.ratings
+        ..jobsDoneCount = me.user.jobsDoneCount;
+    }
+    await _readRejectionNote(currentUserModel!);
     _safeEmit(UserDataStates(userModel: currentUserModel!));
   }
 
@@ -2283,6 +2322,7 @@ class UsersCubit extends Cubit<UserStates> {
       if (e.code == 'conflict' && e.reason == 'already_verified') await _adoptVerified(me);
       return apiMessage(e);
     }
+    _meEdits++;
     me.verificationStatus = answer.status;
     me.verificationNote = answer.note;
     _safeEmit(UserDataStates(userModel: me));
@@ -2296,6 +2336,7 @@ class UsersCubit extends Cubit<UserStates> {
     } catch (e, s) {
       _logError('submitVerificationFromCubit already_verified /me', e, s);
     }
+    _meEdits++;
     me
       ..verificationStatus = VerificationStatus.verified
       ..verificationNote = '';

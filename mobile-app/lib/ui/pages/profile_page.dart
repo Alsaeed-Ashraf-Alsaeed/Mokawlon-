@@ -48,6 +48,7 @@ import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/data/models/profile_completeness.dart';
 import 'package:real_state/ui/widgets/profile/completeness_card.dart';
 import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
@@ -92,8 +93,14 @@ class ProfilePage extends StatefulWidget {
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _ProfilePageState extends State<ProfilePage> {
+class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<ProfilePage> {
   late final UsersCubit usersCubit;
+
+  /// «حسابي» shown again (its tab chosen again, a page above it closed) or a push heard while it is on
+  /// screen: the account read again, quietly, so a verification decided or a rating given shows without
+  /// restarting the app ([UsersCubit.readMeAgain]). The first read stays the shell's, at launch.
+  @override
+  Future<void> readAgain() => usersCubit.readMeAgain();
 
   bool uploadingAvatar = false;
   bool isSigningOut = false;
