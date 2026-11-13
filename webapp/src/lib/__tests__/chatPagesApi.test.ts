@@ -6,6 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const server = vi.hoisted(() => ({
   mode: "api" as "api" | "firebase", asked: [] as string[], visitor: true,
@@ -238,6 +240,20 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     ]);
     // A numeral kept left to right, so «99+» never reads «+99».
     expect(await inbox()).toContain('dir="ltr">99+</span>');
+  });
+
+  it("a top tab counts its own «الكل», whichever chip is chosen; a chip, its own tab under the top tab shown", async () => {
+    server.counts = counts({ n: 100, open_all: 150, open_property: 3, open_people: 4, closed_all: 7, closed_property: 0, closed_listing: 100 });
+    const counted = (html: string) => tabLinks(html).map((l) => l.text.split("|").filter(Boolean));
+    // On a chip that is not «الكل», each top tab still says its whole state's number, as the app's `_topTabs` (ChatTabKind.all).
+    expect(counted(await inbox({ state: "open", kind: "property" }))).toEqual([
+      ["مفتوحة", "99+"], ["مغلقة", "7"], ["الكل", "99+"], ["العقارات", "3"], ["المشاريع"], ["السلع"], ["الأشخاص", "4"],
+    ]);
+    expect(counted(await inbox({ state: "closed", kind: "property" }))).toEqual([
+      ["مفتوحة", "99+"], ["مغلقة", "7"], ["الكل", "7"], ["العقارات"], ["المشاريع"], ["السلع", "99+"],
+    ]);
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/chats_page.dart"), "utf8");
+    expect(app).toContain("ChatUnread.labelOf(counts.countOf(ChatTab(state, ChatTabKind.all)))");
   });
 
   it("each card as the app draws it: a property's, a closed project's, a person's, a sponsored ad's, a deleted account's", async () => {
