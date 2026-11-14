@@ -20,6 +20,7 @@ import 'package:real_state/ui/widgets/marketplace/listings_carousel.dart';
 import 'package:real_state/ui/widgets/home/ideas_carousel.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
@@ -139,6 +140,10 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
       // admin approving an ad elsewhere is what puts it here.
       context.read<SponsoredCubit>().loadStrip(reset: true),
       context.read<PropertiesCubit>().loadStrip(reset: true),
+      // The goods row too (owner, 14 Nov 2026: «goods section in the home page does not show the items at all even
+      // if there are a lot of goods»): read once at the launch and never again, a market empty then, or a first read
+      // that failed, said «لا توجد عروض في السوق حالياً» until the app was killed.
+      context.read<ListingsCubit>().loadStrip(reset: true),
       usersCubit.paginateAllWorkersByRatings(true),
       // `reset: true` is load-bearing. Without it this paginates *forward*:
       // every poll tick and every pull-to-refresh appended the next 15 requests
