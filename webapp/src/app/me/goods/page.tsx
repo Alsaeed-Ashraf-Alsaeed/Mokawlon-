@@ -93,8 +93,9 @@ export default async function MyListingsPage({ searchParams }: { searchParams: P
       title="عروضي في السوق"
       lede="ما تعرضه من مواد ومعدات، وحالة مراجعة كل عرض."
       action={
+        // The app's words for the same button on the same list (my_listings_page.dart's «إضافة عرض»).
         <Link href="/me/goods/new" className="btn btn-primary px-5 py-2.5 text-sm">
-          عرض جديد
+          إضافة عرض
         </Link>
       }
     >

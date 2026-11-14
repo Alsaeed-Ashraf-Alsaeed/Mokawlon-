@@ -46,6 +46,15 @@ export function MeNavIcon({ icon, size = 17 }: { icon: string; size?: number }) 
           <path d="M9 11h6M9 15h4" />
         </svg>
       );
+    // A toolbox, the app's mark for «أطلب تنفيذ خدمة أو مشروع» (Icons.home_repair_service).
+    case "tool":
+      return (
+        <svg {...c}>
+          <rect x="3" y="8" width="18" height="12" rx="2" />
+          <path d="M9 8V5.8A1.8 1.8 0 0 1 10.8 4h2.4A1.8 1.8 0 0 1 15 5.8V8" />
+          <path d="M3 13h18M10.5 13v2h3v-2" />
+        </svg>
+      );
     case "tag":
       return (
         <svg {...c}>

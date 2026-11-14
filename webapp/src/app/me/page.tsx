@@ -14,7 +14,7 @@ import { MeNavIcon } from "@/components/me/MeNavIcon";
 import {
   ME_GROUP_LABEL,
   ME_GROUP_ORDER,
-  ME_SECTIONS,
+  hubSections,
 } from "@/components/me/sections";
 import { adminDb } from "@/lib/firebase/admin";
 import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
@@ -141,7 +141,8 @@ export default async function MePage() {
               {ME_GROUP_LABEL[group]}
             </h2>
             <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {ME_SECTIONS.filter((s) => s.group === group).map((s, i) => (
+              {/* «نشاطي» in the app's order, a customer's ask first (sections.ts). */}
+              {hubSections(group, hub.wasCustomer).map((s, i) => (
                 <li key={s.href} className="in-view" style={{ animationDelay: `${(i % 6) * 35}ms` }}>
                   <Link
                     href={s.href}
