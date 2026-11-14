@@ -435,13 +435,14 @@ describe('0402 the owner replies, once', () => {
   let w;
   beforeEach(async () => { const c = await confirmed(); w = (await rate(ids.taker, c.id, 4, 'جيد')).review_id; await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]); });
 
-  test('replied: stored trimmed, with its moment, and the rater is told in the project half\'s words (newComment, opens the chat list)', async () => {
+  test('replied: stored trimmed, with its moment, and the rater is told in the project half\'s words (newComment, opens the chat of the deal rated)', async () => {
     const r = await replyTo(ids.owner, w, '  شكراً لك  ');
     assert.equal(r.outcome, 'replied'); assert.ok(r.replied instanceof Date);
     const row = await reviewRow(w);
     assert.equal(row.reply, 'شكراً لك'); assert.equal(row.replied_at.getTime(), r.replied.getTime());
-    assert.deepEqual(await notices(ids.taker), [{ type: 'newComment', title: 'رد على تقييمك', body: 'owner: شكراً لك', target_type: null, target_id: null,
-      opens: 'myChats', actor_id: ids.owner, by_system: false }]);
+    // 0450: the chat the deal rated is shown in, the pair's one thread here (until 0450 the chat list).
+    assert.deepEqual(await notices(ids.taker), [{ type: 'newComment', title: 'رد على تقييمك', body: 'owner: شكراً لك', target_type: 'chat', target_id: threads.taker,
+      opens: null, actor_id: ids.owner, by_system: false }]);
     assert.deepEqual(await notices(ids.owner), []);
   });
 

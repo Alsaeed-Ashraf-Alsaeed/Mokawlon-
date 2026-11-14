@@ -9,7 +9,7 @@
 //   S  the shape: columns, CHECKs, grants (the app reads both, writes neither), the views (appended, security_invoker), the index,
 //      the triggers (three deferred constraint triggers, born-closed, the listing twin of 0424), the functions' grants; and the
 //      views are 0442's statements with one insertion, file against file.
-//   P  property: a deal (agreed / readOnly, the words, the place), a reopen, a hand close after a reopen (the old taker is no pair),
+//   P  property: a deal (agreed / readOnly, the words, the chat a tap opens since 0450), a reopen, a hand close after a reopen (the old taker is no pair),
 //      a new deal; a hand close with an open proposal (one notice: the void's); pause and 'reserved' close nothing; a withdrawal; a
 //      moderator's takedown and restore close nothing.
 //   L  listing: the same set for a good, and listing_deals.reopened_at with 0424's assertions.
@@ -46,18 +46,17 @@ let db, app, city, n = 0;
 const modSession = new Map();
 
 // ---- the words, written down here apart from the migration ------------------------------------------------------------------------
-// Where a close's tap opens: «مغلقة» on the chats page (0446). One constant, so the plan's fallback ('myChats') is one line here.
-const CLOSED_PLACE = 'myClosedChats';
+// Where a tap opens: the chat that closed or opened again, by its id (0450; until 0450 the chats page, on «مغلقة» for a close).
 const AD = (kind) => (kind === 'request' ? 'المشروع' : 'الإعلان');
-const CLOSED = (kind, label) => ({
+const CLOSED = (kind, label, chat) => ({
   type: 'system', title: kind === 'request' ? 'تم إغلاق المشروع' : 'تم إغلاق الإعلان',
   body: `${AD(kind)} «${label}» الذي تواصلت بشأنه لم يعد متاحًا، وأُغلقت المحادثة بشأنه.`,
-  opens: CLOSED_PLACE, target_type: null, target_id: null, actor_id: null, by_system: true,
+  opens: null, target_type: 'chat', target_id: chat, actor_id: null, by_system: true,
 });
-const REOPENED = (kind, label) => ({
+const REOPENED = (kind, label, chat) => ({
   type: 'system', title: kind === 'request' ? 'أُعيد فتح المشروع' : 'أُعيد فتح الإعلان',
   body: `${AD(kind)} «${label}» الذي تواصلت بشأنه متاح من جديد، ويمكنك متابعة المحادثة.`,
-  opens: 'myChats', target_type: null, target_id: null, actor_id: null, by_system: true,
+  opens: null, target_type: 'chat', target_id: chat, actor_id: null, by_system: true,
 });
 const SYNC_TITLES = ['تم إغلاق الإعلان', 'تم إغلاق المشروع', 'أُعيد فتح الإعلان', 'أُعيد فتح المشروع'];
 
@@ -390,8 +389,8 @@ describe('P a property', () => {
     assert.deepEqual(await marks({ g, elsewhere }), { g: null, elsewhere: null });
     const at = iso(await answeredAt('property', p.deal_id));
     for (const k of ['Y', 'Z', 'H']) assert.equal(iso((await mark(t[k])).closed_at), at, `${k}: closed when the deal was answered`);
-    assert.deepEqual(await inbox(Y), [CLOSED('property', 'شقة في الملقا')]);
-    assert.deepEqual(await inbox(H), [CLOSED('property', 'شقة في الملقا')]);
+    assert.deepEqual(await inbox(Y), [CLOSED('property', 'شقة في الملقا', t.Y)]);
+    assert.deepEqual(await inbox(H), [CLOSED('property', 'شقة في الملقا', t.H)]);
     assert.deepEqual((await inbox(X)).map((x) => x.type), ['dealConfirmed'], 'the owner hears only their own door');
     assert.deepEqual(await inbox(Z), [], 'the person who agreed is told nothing more');
   });
@@ -405,13 +404,13 @@ describe('P a property', () => {
     assert.equal((await flags('property', X, ad, { dealStatus: 'available' })).outcome, 'saved');
     assert.deepEqual(await marks(t), { Y: null, Z: null, H: null });
     for (const k of ['Y', 'Z', 'H']) assert.equal((await mark(t[k])).closed_at, null);
-    for (const who of [Y, Z, H]) assert.deepEqual(await inbox(who), [REOPENED('property', 'فيلا النرجس')]);
+    for (const [who, k] of [[Y, 'Y'], [Z, 'Z'], [H, 'H']]) assert.deepEqual(await inbox(who), [REOPENED('property', 'فيلا النرجس', t[k])]);
     assert.deepEqual(await inbox(X), [], 'the owner reopened it');
     // Closed again BY HAND: the reopened deal names nobody (0424), so Z reads only like everyone else.
     await clear([Y, Z, H]);
     assert.equal((await flags('property', X, ad, { dealStatus: 'closed' })).outcome, 'saved');
     assert.deepEqual(await marks(t), { Y: 'readOnly', Z: 'readOnly', H: 'readOnly' });
-    for (const who of [Y, Z, H]) assert.deepEqual(await inbox(who), [CLOSED('property', 'فيلا النرجس')]);
+    for (const [who, k] of [[Y, 'Y'], [Z, 'Z'], [H, 'H']]) assert.deepEqual(await inbox(who), [CLOSED('property', 'فيلا النرجس', t[k])]);
     // Reopened and sold to H: the old deal stays confirmed and reopened, the new one is the pair.
     await flags('property', X, ad, { dealStatus: 'available' });
     await clear([X, Y, Z, H]);
@@ -430,8 +429,8 @@ describe('P a property', () => {
     await clear([X, Y, Z, H]);
     assert.equal((await flags('property', X, ad, { dealStatus: 'closed' })).outcome, 'saved');
     assert.deepEqual(await marks(t), { Y: 'readOnly', Z: 'readOnly', H: 'readOnly' });
-    assert.deepEqual(await inbox(Y), [CLOSED('property', 'شقة العليا')]);
-    assert.deepEqual(await inbox(Z), [CLOSED('property', 'شقة العليا')]);
+    assert.deepEqual(await inbox(Y), [CLOSED('property', 'شقة العليا', t.Y)]);
+    assert.deepEqual(await inbox(Z), [CLOSED('property', 'شقة العليا', t.Z)]);
     assert.deepEqual(await titles(H), ['أُلغي طلب التأكيد'], 'more causes than keys: the void and the close, one person, one notice');
     assert.deepEqual(await inbox(X), []);
   });
@@ -459,7 +458,7 @@ describe('P a property', () => {
     assert.equal(await viaCore(X, (tx) => withdrawProperty(tx, ad)), 'withdrawn');
     const gone = (await db.query('SELECT deleted_at FROM properties WHERE id = $1', [ad])).rows[0].deleted_at;
     assert.deepEqual(await mark(t), { closed_as: 'readOnly', closed_at: gone });
-    assert.deepEqual(await inbox(Y), [CLOSED('property', 'أرض الرمال')]);
+    assert.deepEqual(await inbox(Y), [CLOSED('property', 'أرض الرمال', t)]);
     assert.equal((await flags('property', X, ad, { dealStatus: 'available' })).outcome, 'unknown', 'a withdrawn ad takes no switch');
     assert.equal((await mark(t)).closed_as, 'readOnly');
   });
@@ -495,7 +494,7 @@ describe('L a good', () => {
     assert.equal(await answer('listing', Z, p.deal_id, true), 'confirmed');
     assert.deepEqual(await marks(t), { Y: 'readOnly', Z: 'agreed' });
     assert.equal(iso((await mark(t.Y)).closed_at), iso(await answeredAt('listing', p.deal_id)));
-    assert.deepEqual(await inbox(Y), [CLOSED('listing', 'أسمنت مقاوم')]);
+    assert.deepEqual(await inbox(Y), [CLOSED('listing', 'أسمنت مقاوم', t.Y)]);
     assert.deepEqual(await inbox(Z), []);
     assert.deepEqual((await inbox(X)).map((x) => x.type), ['dealConfirmed']);
     // Put back on sale: the deal is reopened, every mark is cleared, both are told.
@@ -503,7 +502,7 @@ describe('L a good', () => {
     assert.equal((await flags('listing', X, ad, { dealStatus: 'available' })).outcome, 'saved');
     assert.equal((await db.query('SELECT reopened_at IS NOT NULL AS r FROM listing_deals WHERE id = $1', [p.deal_id])).rows[0].r, true);
     assert.deepEqual(await marks(t), { Y: null, Z: null });
-    for (const who of [Y, Z]) assert.deepEqual(await inbox(who), [REOPENED('listing', 'أسمنت مقاوم')]);
+    for (const [who, k] of [[Y, 'Y'], [Z, 'Z']]) assert.deepEqual(await inbox(who), [REOPENED('listing', 'أسمنت مقاوم', t[k])]);
     // A pause and a takedown close nothing.
     await clear([Y, Z]);
     await flags('listing', X, ad, { isActive: false });
@@ -530,7 +529,7 @@ describe('L a good', () => {
     await clear([Y]);
     assert.equal(await viaCore(X, (tx) => withdrawListing(tx, ad)), 'withdrawn');
     assert.equal((await mark(t)).closed_as, 'readOnly');
-    assert.deepEqual(await inbox(Y), [CLOSED('listing', 'حديد تسليح')]);
+    assert.deepEqual(await inbox(Y), [CLOSED('listing', 'حديد تسليح', t)]);
   });
 
   test('listing_deals.reopened_at, 0424\'s twin: the column, its CHECK and trigger; the closer a reread names; what keeps a good sold touches no deal', async () => {
@@ -593,8 +592,8 @@ describe('R a project', () => {
     const done = (await db.query('SELECT completed_at FROM requests WHERE id = $1', [s.req])).rows[0].completed_at;
     assert.equal(iso((await mark(s.t.K3)).closed_at), iso(done));
     assert.deepEqual(await titles(s.K1), ['تم إنجاز المشروع'], 'the hire hears the door, not the close');
-    assert.deepEqual(await inbox(s.K2), [CLOSED('request', 'ترميم حمامات شقة')]);
-    assert.deepEqual(await inbox(s.K3), [CLOSED('request', 'ترميم حمامات شقة')]);
+    assert.deepEqual(await inbox(s.K2), [CLOSED('request', 'ترميم حمامات شقة', s.t.K2)]);
+    assert.deepEqual(await inbox(s.K3), [CLOSED('request', 'ترميم حمامات شقة', s.t.K3)]);
     assert.deepEqual(await inbox(s.C), []);
   });
 
@@ -645,13 +644,13 @@ describe('R a project', () => {
     assert.deepEqual(await viaCore(s.C, (tx) => setRequestOpen(tx, s.req, false)), { outcome: 'set', status: 'closed' });
     assert.deepEqual(await marks(s.t), { K2: 'readOnly', K3: 'readOnly' });
     assert.deepEqual(await titles(s.K2), ['تم إغلاق الطلب'], 'more causes than keys: the door and the close, one notice');
-    assert.deepEqual(await inbox(s.K3), [CLOSED('request', 'صيانة مكيفات')]);
+    assert.deepEqual(await inbox(s.K3), [CLOSED('request', 'صيانة مكيفات', s.t.K3)]);
     assert.deepEqual(await titles(s.K1), ['تم إغلاق الطلب'], 'K1 quoted and has no chat: the door alone');
     await clear([s.C, s.K1, s.K2, s.K3]);
     assert.deepEqual(await viaCore(s.C, (tx) => setRequestOpen(tx, s.req, true)), { outcome: 'set', status: 'open' });
     assert.deepEqual(await marks(s.t), { K2: null, K3: null });
     assert.deepEqual(await titles(s.K2), ['تم إعادة فتح الطلب']);
-    assert.deepEqual(await inbox(s.K3), [REOPENED('request', 'صيانة مكيفات')]);
+    assert.deepEqual(await inbox(s.K3), [REOPENED('request', 'صيانة مكيفات', s.t.K3)]);
     assert.deepEqual(await inbox(s.C), []);
   });
 
@@ -661,7 +660,7 @@ describe('R a project', () => {
     assert.equal(await viaCore(s.C, (tx) => withdrawRequest(tx, s.req)), 'withdrawn');
     assert.deepEqual(await marks(s.t), { K2: 'readOnly', K3: 'readOnly' });
     assert.deepEqual(await titles(s.K2), ['تم حذف الطلب']);
-    assert.deepEqual(await inbox(s.K3), [CLOSED('request', 'دهان شقة')]);
+    assert.deepEqual(await inbox(s.K3), [CLOSED('request', 'دهان شقة', s.t.K3)]);
   });
 
   test('a moderator\'s takedown of a project, and its restore, close nothing; the customer\'s withdrawal then does (the twin)', async () => {

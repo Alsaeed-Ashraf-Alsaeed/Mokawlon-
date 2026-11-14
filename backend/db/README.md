@@ -487,9 +487,11 @@ Three deliberate divergences, each with a test that pins it as a decision:
 - **`registry_outcome` has six values, not seven.** The Wathq client returns
   six; "the scan never ran" is the column being NULL. Conflating them would
   make a registry that was unreachable indistinguishable from one nobody asked.
-- **`notification_target` has six, where the Dart declares seven.** `chat`
-  rides only on push payloads and is never written to the inbox, because chat
-  creates no notification documents — which is exactly what the rules allow.
+- **`notification_target` has the Dart's seven, `chat` last (0449), where the
+  rules allow six.** On Firestore `chat` rides only on push payloads and is
+  never written to the inbox, because chat creates no notification documents —
+  which is exactly what the rules allow. On Postgres a deal's notice names the
+  chat the deal is in, by the conversation's id (0450).
 
 Numbered 0015 rather than 0004 as the plan had it, because 0010 was already
 applied and a migration inserted below the highest applied one runs out of

@@ -305,30 +305,31 @@ describe('POST /api/v1/deals/:id/review — the person named rates the owner', (
 });
 
 describe('POST /api/v1/property-reviews/:id/reply — the owner answers, once', () => {
-  async function rated(app: Server): Promise<{ rev: string; id: string }> {
-    const { id } = await confirmed(app);
+  async function rated(app: Server): Promise<{ rev: string; id: string; thread: string }> {
+    const { id, thread } = await confirmed(app);
     const r = await review(app, t, id, { rate: 3, body: 'جيد' });
     assert.equal(r.statusCode, 200, r.body);
     await clearInbox();
-    return { rev: r.json().deal.review.id as string, id };
+    return { rev: r.json().deal.review.id as string, id, thread };
   }
 
   test('200 {repliedAt}: the reply is stored trimmed, the person who rated is told in the project half\'s words, and both strips read it', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
-      const { rev, id } = await rated(app);
+      const { rev, id, thread } = await rated(app);
       const res = await replyTo(app, o, rev, { reply: '  شكراً لك  ' });
       assert.equal(res.statusCode, 200, res.body);
       assert.equal(res.body, JSON.stringify({ repliedAt: res.json().repliedAt }));
       assert.ok(!Number.isNaN(Date.parse(res.json().repliedAt)));
       assert.equal((await reviewRows(id))[0].reply, 'شكراً لك');
-      assert.deepEqual(await notices(t), [{ type: 'newComment', title: 'رد على تقييمك', body: 'ناشر: شكراً لك', target_type: null, target_id: null,
-        opens: 'myChats', actor_id: o.id, by_system: false }]);
+      // 0450: the tap opens the chat of the deal rated, the one the person who rated contacted the ad through.
+      assert.deepEqual(await notices(t), [{ type: 'newComment', title: 'رد على تقييمك', body: 'ناشر: شكراً لك', target_type: 'chat', target_id: thread,
+        opens: null, actor_id: o.id, by_system: false }]);
       assert.deepEqual(await notices(o), []);
       // The deal's own thread: the pair's thread about its property (0436: a pair has one per advert).
-      const thread = (await owner!.query(`SELECT c.id FROM conversations c JOIN property_deals d ON d.id = $1
+      assert.equal((await owner!.query(`SELECT c.id FROM conversations c JOIN property_deals d ON d.id = $1
         WHERE c.party_low = least(d.owner_id, d.taker_id) AND c.party_high = greatest(d.owner_id, d.taker_id)
-          AND c.advert_kind = 'property' AND c.advert_id = d.property_id`, [id])).rows[0].id as string;
+          AND c.advert_kind = 'property' AND c.advert_id = d.property_id`, [id])).rows[0].id, thread);
       const st = (await strip(app, t, thread)).json().deal;
       assert.deepEqual([st.review.reply, typeof st.review.repliedAt], ['شكراً لك', 'string']);
     } finally { await app.close(); }

@@ -300,11 +300,11 @@ const BODIES = {
   trg_content_views_frozen: 'f0bb8aa86b1270cc04454fa24e56fb7a',
   trg_engagement_parties_frozen: 'dfe523b9cf19b78be7b6dabbe7bde7eb',
   trg_listings_reopen_deals: '3e62cf355ee37beab679fec825ff1876', // 0447: the twin of 0424
-  trg_listings_void_deals: 'bb221417a2e6e871504ba63df3d68cea', // 0434: + the notice to the person named (excuse re-read)
+  trg_listings_void_deals: '3e1773335b947746ca18d4ce1f539f72', // 0434: + the notice to the person named; 0450: it opens the deal's chat (excuse re-read)
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_properties_reopen_deals: '66d7e0aff54bd982924fcfa27e5b4910', // 0424
-  trg_properties_void_deals: '9e95c011fec325ae70237de995869092', // 0434: + the notice to the person named (excuse re-read)
+  trg_properties_void_deals: '1ec60b22c500a809f7b01f2c748d0546', // 0434: + the notice to the person named; 0450: it opens the deal's chat (excuse re-read)
   trg_rating_delta: '2d4d4bb51d8572af757695f072c77b7d',
   trg_report_closed_lets_held_photos_go: '960b26c992defd96b3acd278169eff3a',
   trg_submission_tells_moderators: 'ca92ad1748562f3ee09d6f1bcab9953b',
@@ -315,7 +315,7 @@ const BODIES = {
   // closed chats' sync, which the 0447 excuses say tells nobody in ETL mode, with the insert trigger they say marks a chat opened
   // later.
   account_rating_add: 'e46dae99de17b64b778a657a0404c602', // 0413 re-read: it learned the goods counter; the 0402 excuse is unchanged
-  advert_chats_sync: '4bf6dfea4d3ef2f84242b9e3a6b61a40',
+  advert_chats_sync: '90bd6d2cb993c690bc8f909a6e2d4e7c', // 0450: a notice opens the chat it changed (the 0447 excuses re-read: in ETL mode it still tells nobody)
   trg_conversation_born_closed: '3b99d1fff6c06693a4721831840d2cde',
   app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',
   trg_portfolio_effective_city: '40e3bf53f7ff92b85c173454bab97ba0',

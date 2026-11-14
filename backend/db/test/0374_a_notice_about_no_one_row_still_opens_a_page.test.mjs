@@ -59,7 +59,8 @@ describe('0374 a notice about no one row still opens a page', () => {
     const core = /NOTIFICATION_PLACES = \[([\s\S]*?)\] as const/.exec(CORE)[1].match(/'([a-zA-Z]+)'/g).map((s) => s.slice(1, -1));
     assert.deepEqual(pgPlaces, core);
     const targets = (await db.query('SELECT unnest(enum_range(NULL::notification_target))::text AS v')).rows.map((r) => r.v);
-    assert.deepEqual(targets, ['worker', 'good', 'request', 'sponsoredAd', 'property', 'listing'], 'the content kinds grew');
+    // 0449 appended `chat`: one conversation, by its id (a deal's notice opens it, 0450), so a row target like the six, not a place.
+    assert.deepEqual(targets, ['worker', 'good', 'request', 'sponsoredAd', 'property', 'listing', 'chat'], 'the content kinds grew');
   });
 
   test('a row has a content target or a place: a queue or the profile with no id, a case with its id, never both', async () => {

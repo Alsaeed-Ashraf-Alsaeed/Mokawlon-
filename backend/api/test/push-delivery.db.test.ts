@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import { DEAD_REASON_MAX, deliverPushes } from '../src/worker.ts';
 import type { PushMessage, PushResult, PushSender, PushTarget } from '../src/push-sender.ts';
+import { fcmMessage } from '../src/fcm-sender.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -142,6 +143,33 @@ describe('the worker delivering pushes, as the worker role', () => {
     const out = await deliverPushes(worker!, s, () => {});
     assert.equal(out.sent, 1);
     assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type], ['reportQueue', null, 'system']);
+  });
+
+  test('a notice naming a chat (0450: a deal\'s) pushes the chat, its id and the notice\'s type, and FCM\'s data carries those three keys and no other', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    // The pair's chat, opened as the app opens one, and a notice naming it the way 0450's doors write one: target 'chat', the
+    // conversation's id, no place. The system's, so the actor's sixty-a-day stays what the later cases count. The doors' own
+    // writes are read in the inbox by the database suite (0450's test) and by deal.db.test.ts; this is what the worker makes of one.
+    const chat = (await asAccount(reader, () => owner!.query('SELECT conversation_open($1, $2, NULL) AS id', [actor, '']))).rows[0].id as string;
+    try {
+      await owner!.query(`INSERT INTO notifications (account_id, type, title, body, by_system, target_type, target_id)
+        VALUES ($1, 'dealProposed', 'هل أخذت هذا العقار؟', 'نص الإشعار', true, 'chat', $2)`, [reader, chat]);
+      const s = sender();
+      const out = await deliverPushes(worker!, s, () => {});
+      assert.equal(out.sent, 1);
+      assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type], ['chat', chat, 'dealProposed']);
+      const fcm = fcmMessage('reader-phone-000000000001', 'android', s.sent[0].message, 0) as { data: Record<string, string>; notification: Record<string, string> };
+      assert.deepEqual(fcm.data, { targetType: 'chat', targetId: chat, type: 'dealProposed' }, 'the push carries more, or less, than the app reads');
+      assert.deepEqual(Object.keys(fcm.notification).sort(), ['body', 'title']);
+    } finally {
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role', 'etl', true)");
+        await owner!.query('DELETE FROM conversations WHERE id = $1', [chat]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+    }
   });
 
   test('the database decides: a block, a read notification, a deleted recipient and no device each send nothing', async (t) => {

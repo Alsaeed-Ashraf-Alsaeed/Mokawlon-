@@ -71,17 +71,19 @@ describe('H12 s hand-written table matches the catalogue', () => {
       assert.ok(labels.includes(TARGETS[t2].entity),
         `${t2} maps to entity '${TARGETS[t2].entity}', and the enum holds ${labels.join(', ')}`);
     }
-    // AND `chat` IS DELIBERATELY NOT A LABEL, which is the stronger fact and the
-    // opposite of what this test first asserted. `notification_target` covers
-    // INBOX targets, and `notification_model.dart:144` says a chat target is
-    // "only ever carried by a push payload, never by an inbox document" — chat
-    // does not write into that collection at all. So there can be no
-    // `legacy_slugs` row for one, and refusing `chat` at the schema is not a
-    // policy this file chose but the only answer available.
+    // AND `chat` IS REFUSED THOUGH IT IS A LABEL SINCE 0449. Until then it was no
+    // label at all: on Firestore a chat target is "only ever carried by a push
+    // payload, never by an inbox document" (`notification_model.dart`), so no
+    // Firebase-era notice holds one and the ETL writes no `legacy_slugs` row of
+    // it. 0449 added it for the Postgres inbox: since 0450 a deal's notice names
+    // the conversation it opens by its uuid, which the app opens through J3 and
+    // never through this endpoint, whose whole subject is the legacy addresses.
+    // So the refusal stays the only answer: there is still nothing to resolve.
+    assert.deepEqual([...REFUSED], ['chat']);
     for (const r of REFUSED) {
-      assert.ok(!labels.includes(r),
-        `'${r}' is a notification_target after all, so refusing it withholds `
-        + 'something the database could answer');
+      assert.ok(labels.includes(r), `'${r}' is no notification_target: 0449 added it, and the inbox names chats by it`);
+      assert.equal((await client!.query('SELECT count(*)::int AS n FROM legacy_slugs WHERE entity = $1::notification_target', [r])).rows[0].n, 0,
+        `a legacy address of kind '${r}' exists, so refusing it withholds something the database could answer`);
     }
 
     // `good` IS a label and nothing is ever stored under it — the ETL writes

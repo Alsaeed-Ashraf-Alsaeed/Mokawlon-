@@ -724,8 +724,10 @@ export async function openThreadAsHired(tx: Queryer, requestId: string, projectS
  * closed ones included); the caller joins the view it needs (`chat_threads_open` for what can still be answered). `lo` and `hi`
  * are SQL for the pair in order and `advert` SQL for the advert's id, all three written in code; `kind` is the thread kind, from
  * a closed pair. One probe of `conversations_pair_advert`'s leading pair: a pair has few threads.
+ * WRITTEN TWICE: the database's `deal_conversation` (0450) is this rule in SQL, where a deal's notices name the chat a tap opens;
+ * 0450's test holds both to the same fixtures, so a change here is a change there, in a migration.
  */
-export const dealThreadSql = (lo: string, hi: string, kind: 'property' | 'listing', advert: string): string =>
+export const dealThreadSql =(lo: string, hi: string, kind: 'property' | 'listing', advert: string): string =>
   `(SELECT c.id FROM conversations c
      WHERE c.party_low = ${lo} AND c.party_high = ${hi}
      ORDER BY (c.advert_kind IS NOT DISTINCT FROM '${kind}' AND c.advert_id IS NOT DISTINCT FROM ${advert}) DESC,

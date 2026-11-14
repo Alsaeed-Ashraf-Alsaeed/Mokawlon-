@@ -122,7 +122,8 @@ describe('0413 the publisher proposes', () => {
     assert.deepEqual(await dealOf(p.deal_id), { state: 'proposed', listing_title: 'حديد تسليح سابك', answered: false });
     assert.deepEqual(await notices(ids.taker), [{ type: 'dealProposed', title: 'هل أخذت هذه السلعة؟',
       body: 'يفيد صاحب «حديد تسليح سابك» بأنكما اتفقتما وأنك أخذت السلعة. أكّد ذلك أو ارفضه من المحادثة؛ تأكيدك يُغلق الإعلان ويتيح لك تقييم صاحبه.',
-      opens: 'myChats', target_type: null, target_id: null, actor_id: ids.owner, by_system: false }]);
+      // 0450: a tap opens the deal's chat, the pair's one thread here (deal_conversation; 0450's test holds its rule).
+      opens: null, target_type: 'chat', target_id: th, actor_id: ids.owner, by_system: false }]);
     assert.equal((await propose(ids.owner, ad, th)).outcome, 'already_proposed');
   });
 
@@ -203,7 +204,7 @@ describe('0413 the person named answers, the publisher withdraws, the listing vo
     assert.equal(await live(ad), false);
     assert.deepEqual(await notices(ids.owner), [{ type: 'dealConfirmed', title: 'تأكيد أخذ سلعتك',
       body: 'أُغلق إعلان «خلاطة خرسانة» بعد تأكيد الطرف الآخر، ويمكنه الآن تقييمك.', opens: null,
-      target_type: 'listing', target_id: ad, actor_id: ids.taker, by_system: false }]);
+      target_type: 'chat', target_id: th, actor_id: ids.taker, by_system: false }]);
     assert.deepEqual(await answer(ids.taker, p.deal_id, false), { outcome: 'not_open', deal_state: 'confirmed' });
     assert.deepEqual(await withdraw(ids.owner, p.deal_id), { outcome: 'not_open', deal_state: 'confirmed' });
   });
@@ -217,7 +218,7 @@ describe('0413 the person named answers, the publisher withdraws, the listing vo
     assert.deepEqual(await answer(ids.taker, p.deal_id, false), { outcome: 'declined', deal_state: 'declined' });
     assert.equal(await live(ad), true);
     assert.deepEqual((await notices(ids.owner)).map((x) => [x.type, x.title, x.body, x.target_type, x.target_id]),
-      [['dealDeclined', 'لم يتم تأكيد أخذ السلعة', 'رفض الطرف الآخر تأكيد أخذ «بلك أسمنتي». لم يُغلق الإعلان.', 'listing', ad]]);
+      [['dealDeclined', 'لم يتم تأكيد أخذ السلعة', 'رفض الطرف الآخر تأكيد أخذ «بلك أسمنتي». لم يُغلق الإعلان.', 'chat', th]]);
     await refusalOf(() => asApp(ids.taker, 'SELECT * FROM listing_deal_answer($1, NULL)', [p.deal_id])).then((r) => assert.equal(r.constraint, 'answer_required'));
   });
 
@@ -257,8 +258,8 @@ describe('0413 the person named answers, the publisher withdraws, the listing vo
     await inEtl('DELETE FROM notifications WHERE account_id = $1', [ids.taker]);
     assert.deepEqual(await withdraw(ids.taker, p.deal_id), { outcome: 'unknown', deal_state: null });
     assert.deepEqual(await withdraw(ids.owner, p.deal_id), { outcome: 'withdrawn', deal_state: 'withdrawn' });
-    assert.deepEqual((await notices(ids.taker)).map((x) => [x.type, x.title, x.body, x.opens, x.actor_id]),
-      [['system', 'سحب صاحب الإعلان طلب التأكيد', 'لم يعد مطلوبًا منك تأكيد أخذ «مولد كهرباء».', 'myChats', ids.owner]]);
+    assert.deepEqual((await notices(ids.taker)).map((x) => [x.type, x.title, x.body, x.target_type, x.target_id, x.opens, x.actor_id]),
+      [['system', 'سحب صاحب الإعلان طلب التأكيد', 'لم يعد مطلوبًا منك تأكيد أخذ «مولد كهرباء».', 'chat', th, null, ids.owner]]);
     assert.deepEqual(await withdraw(ids.owner, p.deal_id), { outcome: 'not_open', deal_state: 'withdrawn' });
   });
 
@@ -310,8 +311,8 @@ describe('0413 the person named rates the publisher, once per good', () => {
     assert.equal((await reply(ids.taker, w.review_id, 'شكرًا')).outcome, 'not_the_subject');
     const rp = await reply(ids.owner, w.review_id, 'شكرًا لتعاملك');
     assert.equal(rp.outcome, 'replied'); assert.ok(rp.replied);
-    assert.deepEqual((await notices(ids.taker)).map((x) => [x.type, x.title, x.body, x.opens, x.actor_id]),
-      [['newComment', 'رد على تقييمك', 'حساب owner: شكرًا لتعاملك', 'myChats', ids.owner]]);
+    assert.deepEqual((await notices(ids.taker)).map((x) => [x.type, x.title, x.body, x.target_type, x.target_id, x.opens, x.actor_id]),
+      [['newComment', 'رد على تقييمك', 'حساب owner: شكرًا لتعاملك', 'chat', th, null, ids.owner]]);
     assert.equal((await reply(ids.owner, w.review_id, 'مرة أخرى')).outcome, 'already_replied');
   });
 

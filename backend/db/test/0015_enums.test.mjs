@@ -188,16 +188,17 @@ describe('what firestore.rules re-types by hand', () => {
     for (const t of SERVER_ONLY) assert.ok(!listed.includes(t), `${t} must stay out of the client-write allowlist`);
   });
 
-  test('notification_target matches, minus the push-only one', () => {
+  test('notification_target matches, and the seventh, chat, is the Postgres inbox\'s alone', () => {
     const block = /isOneOfOrNull\('targetType',\s*\[([\s\S]*?)\]\)/.exec(rules);
     assert.ok(block, "the targetType allowlist moved");
     const listed = [...block[1].matchAll(/'([a-zA-Z]+)'/g)].map((m) => m[1]);
-    assert.deepEqual(pgEnums.get('notification_target'), listed);
-    // The Dart declares a seventh. It rides on push payloads and is never
-    // written to the inbox, because chat creates no notification documents.
+    // The Dart declares a seventh, `chat`. On Firestore it rides on push payloads only and is never written to the inbox, because
+    // chat creates no notification documents, so the rules' allowlist stays six. Postgres added it LAST (0449): since 0450 a
+    // notice about a deal opens the chat the deal is in, by the conversation's id.
+    assert.deepEqual(pgEnums.get('notification_target'), [...listed, 'chat']);
     assert.ok(read('mobile-app/lib/data/models/notification_model.dart')
       .includes("static const String chat = 'chat'"));
-    assert.ok(!pgEnums.get('notification_target').includes('chat'));
+    assert.ok(!listed.includes('chat'), 'a Firestore client may now write a chat target into an inbox');
   });
 });
 

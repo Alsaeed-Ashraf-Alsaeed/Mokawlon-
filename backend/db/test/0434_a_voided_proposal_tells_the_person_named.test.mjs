@@ -1,5 +1,5 @@
 // منصة مقاولون — 0434 (NOTIFY-ALL item 12, G1): a deal proposal voided because its ad left the live set tells the person named,
-// once, by the system, opening the chat list — on both boards. Every claim is read in an INBOX, never in the deal row alone (an
+// once, by the system, opening the chat the deal is in (0450; the chat list before it) — on both boards. Every claim is read in an INBOX, never in the deal row alone (an
 // event or a state is a promise, not a delivery). Ads are written the way the loader writes them (ETL mode), the deal is made
 // through its doors as the app role, and each cause of a void is a plain row change as the owner role, NOT in ETL mode: in ETL
 // mode the void tells nobody, and that arm is a test of its own.
@@ -17,9 +17,10 @@ const ids = {};
 let db, app, worker, city, n = 0;
 
 const TITLE = 'أُلغي طلب التأكيد';
-const told = (adTitle) => ({
+// 0450: a tap opens the deal's chat, the pair's one thread here (deal_conversation; 0450's test holds its rule and its fallback).
+const told = (adTitle, chat) => ({
   type: 'system', title: TITLE, body: `لم يعد مطلوبًا منك تأكيد أخذ «${adTitle}»، لأن الإعلان لم يعد معروضًا.`,
-  opens: 'myChats', target_type: null, target_id: null, actor_id: null, by_system: true,
+  opens: null, target_type: 'chat', target_id: chat, actor_id: null, by_system: true,
 });
 
 const inEtl = async (sql, params = []) => {
@@ -118,7 +119,7 @@ const BOARDS = {
   property: { make: property, table: 'properties', deals: 'property_deals', fk: 'property_id' },
   listing: { make: listing, table: 'listings', deals: 'listing_deals', fk: 'listing_id' },
 };
-/** An open proposal on a fresh live ad of `board`: the person named contacted it, the publisher proposed. `{ ad, deal }`. */
+/** An open proposal on a fresh live ad of `board`: the person named contacted it, the publisher proposed. `{ ad, deal, th }`, th the pair's thread. */
 async function proposed(board, { owner = ids.owner, taker = ids.taker, title = 'إعلان للتجربة' } = {}) {
   const b = BOARDS[board];
   const ad = await b.make(owner, title);
@@ -130,7 +131,7 @@ async function proposed(board, { owner = ids.owner, taker = ids.taker, title = '
   assert.equal(r.outcome, 'proposed', `${board}: the proposal was made`);
   // The proposal's own notice («هل أخذت …؟», 0396/0413) is not what any test here reads: each inbox starts empty after it.
   await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [[owner, taker]]);
-  return { ad, deal: r.deal_id };
+  return { ad, deal: r.deal_id, th };
 }
 const stateOf = async (board, deal) => (await db.query(`SELECT state::text AS s FROM ${BOARDS[board].deals} WHERE id = $1`, [deal])).rows[0].s;
 const notices = async (who) => (await db.query(
@@ -151,11 +152,11 @@ describe('0434 a void tells the person named, once, by the system — on both bo
   for (const board of ['property', 'listing']) {
     for (const [why, set] of CAUSES[board]) {
       test(`${board}, ${why}: the person named is told once; the publisher hears nothing; an update of the ad already out tells nothing more`, async () => {
-        const { ad, deal } = await proposed(board);
+        const { ad, deal, th } = await proposed(board);
         await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [[ids.owner, ids.taker]]);
         await asCaller(ids.owner, `UPDATE ${BOARDS[board].table} SET ${set} WHERE id = $1`, [ad]);
         assert.equal(await stateOf(board, deal), 'voided');
-        assert.deepEqual(await notices(ids.taker), [told('إعلان للتجربة')]);
+        assert.deepEqual(await notices(ids.taker), [told('إعلان للتجربة', th)]);
         assert.deepEqual(await notices(ids.owner), [], 'the publisher was told of a void');
         await asCaller(ids.owner, `UPDATE ${BOARDS[board].table} SET price = price + 1 WHERE id = $1`, [ad]);
         assert.equal((await notices(ids.taker)).length, 1, 'a second update of an ad already out told again');
@@ -165,9 +166,9 @@ describe('0434 a void tells the person named, once, by the system — on both bo
   test('the ad\'s title is trimmed to 40 characters, as the withdrawal\'s', async () => {
     const long = 'شقة واسعة للبيع في حي الملقا قريبة من الخدمات والمدارس والطريق';
     assert.ok([...long].length > 40, 'CONTROL: the title is longer than the trim');
-    const { ad } = await proposed('property', { title: long });
+    const { ad, th } = await proposed('property', { title: long });
     await asCaller(ids.owner, 'UPDATE properties SET is_active = false WHERE id = $1', [ad]);
-    assert.deepEqual(await notices(ids.taker), [told(long.slice(0, 40))]);
+    assert.deepEqual(await notices(ids.taker), [told(long.slice(0, 40), th)]);
   });
 });
 
@@ -214,7 +215,7 @@ describe('0434 who is not told', () => {
       await asCaller(ids.owner, 'UPDATE listings SET is_active = false WHERE id = $1', [held.ad]);
       assert.equal(await stateOf('property', gone.deal), 'voided', 'CONTROL: the deleted person\'s proposal was voided');
       assert.deepEqual(await notices(ids.gone), [], 'a deleted account was told');
-      assert.deepEqual(await notices(ids.held), [told('إعلان للتجربة')]);
+      assert.deepEqual(await notices(ids.held), [told('إعلان للتجربة', held.th)]);
     } finally {
       await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [ids.gone]);
       await inEtl('UPDATE accounts SET suspended_at = NULL, suspended_until = NULL WHERE id = $1', [ids.held]);
@@ -228,7 +229,7 @@ describe('0434 who is not told', () => {
       assert.deepEqual(await notices(ids.taker), [], `${board}: the person named was told what they did themselves`);
       const other = await proposed(board);
       await asCaller(null, `UPDATE ${BOARDS[board].table} SET is_active = false WHERE id = $1`, [other.ad]);
-      assert.deepEqual(await notices(ids.taker), [told('إعلان للتجربة')], `${board}: a write with no account (the worker's) told nobody`);
+      assert.deepEqual(await notices(ids.taker), [told('إعلان للتجربة', other.th)], `${board}: a write with no account (the worker's) told nobody`);
       await inEtl('DELETE FROM notifications WHERE account_id = $1', [ids.taker]);
     }
   });
@@ -236,14 +237,14 @@ describe('0434 who is not told', () => {
 
 describe('0434 the paths that take ads off in bulk', () => {
   test('the worker\'s retire sweep takes an expired listing off the board and tells the person named then', async () => {
-    const { ad, deal } = await proposed('listing');
+    const { ad, deal, th } = await proposed('listing');
     await inEtl("UPDATE listings SET expires_at = now() - interval '1 minute' WHERE id = $1", [ad]);
     assert.equal(await stateOf('listing', deal), 'proposed', 'CONTROL: time changed no row the void reads');
     let retired = 0;
     for (let i = 0; i < 50; i++) { const k = (await worker.query('SELECT count(*)::int AS k FROM retire_expired_listings(200)')).rows[0].k; retired += k; if (k === 0) break; }
     assert.ok(retired >= 1, 'CONTROL: the sweep retired the listing');
     assert.equal(await stateOf('listing', deal), 'voided');
-    assert.deepEqual(await notices(ids.taker), [told('إعلان للتجربة')]);
+    assert.deepEqual(await notices(ids.taker), [told('إعلان للتجربة', th)]);
   });
   test('a publisher who deletes their account takes their ads off both boards, and the person named is told once for each', async () => {
     const p = await proposed('property', { owner: ids.leaver, title: 'عقار من يغادر' });
@@ -252,7 +253,9 @@ describe('0434 the paths that take ads off in bulk', () => {
     await asCaller(ids.leaver, 'SELECT account_delete($1)', [ids.leaver]);
     assert.deepEqual([await stateOf('property', p.deal), await stateOf('listing', l.deal)], ['voided', 'voided']);
     const got = await notices(ids.taker);
-    assert.deepEqual(got.map((x) => x.body).sort(), [told('عقار من يغادر').body, told('سلعة من يغادر').body].sort());
+    assert.deepEqual(got.map((x) => x.body).sort(), [told('عقار من يغادر', p.th).body, told('سلعة من يغادر', l.th).body].sort());
+    // 0450: each opens the chat of its own deal, the pair's one thread here.
+    assert.deepEqual(got.map((x) => [x.target_type, x.target_id, x.opens]), [['chat', p.th, null], ['chat', l.th, null]]);
     assert.ok(got.every((x) => x.by_system && x.actor_id === null), 'a notice named the account that left');
   });
 });

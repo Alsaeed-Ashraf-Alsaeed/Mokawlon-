@@ -253,11 +253,16 @@ describe('POST /api/v1/properties/:id/deal — the owner proposes', () => {
         review: null, canRate: false, propertyId: ad, propertyTitle: TITLE } }));
       for (const p of PHONES) assert.ok(!res.body.includes(p.slice(4)), 'a number is in the body');
       assert.deepEqual([row.owner_id, row.taker_id, row.state], [o.id, t.id, 'proposed']);
-      // The person named is asked, once, by a notice that opens the chat list and names the sender.
+      // The person named is asked, once, by a notice that opens this ad's chat (0450: the chat the deal is shown in) and names the sender.
       assert.deepEqual(await notices(t), [{
         type: 'dealProposed', title: 'هل أخذت هذا العقار؟',
         body: `يفيد صاحب «${TITLE}» بأنكما اتفقتما وأنك أخذت العقار. أكّد ذلك أو ارفضه من المحادثة؛ تأكيدك يُغلق الإعلان ويتيح لك تقييم صاحبه.`,
-        target_type: null, target_id: null, opens: 'myChats', actor_id: o.id, by_system: false }]);
+        target_type: 'chat', target_id: thread, opens: null, actor_id: o.id, by_system: false }]);
+      // K1 hands the app the chat and its id untouched: what a tap opens.
+      const k1 = await app.inject({ method: 'GET', url: '/api/v1/notifications', headers: t.headers });
+      assert.equal(k1.statusCode, 200, k1.body);
+      assert.deepEqual(k1.json().items.map((x: { type: string; targetType: string | null; targetId: string | null }) => [x.type, x.targetType, x.targetId]),
+        [['dealProposed', 'chat', thread]]);
       assert.deepEqual(await notices(o), [], 'the owner is told nothing of their own proposal');
       // Each party reads the same deal from the thread, as their own side.
       const mineSide = (await strip(app, o, thread)).json();
@@ -393,7 +398,7 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
       assert.deepEqual(await notices(o), [{
         type: 'dealConfirmed', title: 'تأكيد أخذ عقارك',
         body: `أُغلق إعلان «${TITLE}» بعد تأكيد الطرف الآخر، ويمكنه الآن تقييمك.`,
-        target_type: 'property', target_id: ad, opens: null, actor_id: t.id, by_system: false }]);
+        target_type: 'chat', target_id: thread, opens: null, actor_id: t.id, by_system: false }]);
       assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
       assert.deepEqual(refusal(await answer(app, t, id, false)), { status: 409, code: 'conflict', reason: 'deal_settled' });
       assert.equal((await notices(o)).length, 1, 'a refused answer told nobody');
@@ -432,7 +437,7 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
       assert.equal(res.statusCode, 200, res.body);
       assert.equal(res.json().deal.state, 'declined'); assert.equal(res.json().deal.mine, 'taker');
       assert.equal(await dealStatus(ad), 'available', 'a no closes nothing');
-      assert.deepEqual((await notices(o)).map((x) => [x.type, x.title, x.target_id]), [['dealDeclined', 'لم يتم تأكيد أخذ العقار', ad]]);
+      assert.deepEqual((await notices(o)).map((x) => [x.type, x.title, x.target_type, x.target_id]), [['dealDeclined', 'لم يتم تأكيد أخذ العقار', 'chat', thread]]);
       const again = await propose(app, o, ad, thread);
       assert.equal(again.statusCode, 200, again.body);
       assert.deepEqual((await dealRows(ad)).map((r) => r.state), ['declined', 'proposed']);
@@ -458,13 +463,13 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
   test('an ad taken off the live view by a write voids the proposal at once, tells the person named (0434), and the answer finds it voided', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
-      const { ad, id } = await proposed(app);
+      const { ad, thread, id } = await proposed(app);
       await clearInbox();
       await owner!.query('UPDATE properties SET owner_visible = false WHERE id = $1', [ad]);
       assert.equal((await dealRows(ad))[0].state, 'voided');
       assert.deepEqual(await notices(o), [], 'the owner was told of a void');
-      assert.deepEqual((await notices(t)).map((x) => [x.type, x.title, x.opens, x.actor_id, x.by_system]),
-        [['system', 'أُلغي طلب التأكيد', 'myChats', null, true]]);
+      assert.deepEqual((await notices(t)).map((x) => [x.type, x.title, x.target_type, x.target_id, x.opens, x.actor_id, x.by_system]),
+        [['system', 'أُلغي طلب التأكيد', 'chat', thread, null, null, true]]);
       assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
     } finally { await app.close(); }
   });
@@ -513,7 +518,7 @@ describe('POST /api/v1/deals/:id/withdraw — the owner takes it back', () => {
         id, kind: 'property', state: 'withdrawn', mine: 'owner', proposedAt: d.proposedAt, answeredAt: d.answeredAt, review: null, canRate: false, propertyId: ad, propertyTitle: TITLE } }));
       assert.deepEqual(await notices(t), [{
         type: 'system', title: 'سحب صاحب الإعلان طلب التأكيد', body: `لم يعد مطلوبًا منك تأكيد أخذ «${TITLE}».`,
-        target_type: null, target_id: null, opens: 'myChats', actor_id: o.id, by_system: false }]);
+        target_type: 'chat', target_id: thread, opens: null, actor_id: o.id, by_system: false }]);
       assert.deepEqual(refusal(await withdraw(app, o, id)), { status: 409, code: 'conflict', reason: 'deal_settled' });
       assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
       assert.equal(await dealStatus(ad), 'available');

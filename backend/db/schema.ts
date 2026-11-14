@@ -128,6 +128,7 @@ export enum NotificationPlace {
 }
 
 export enum NotificationTarget {
+  CHAT = "chat",
   GOOD = "good",
   LISTING = "listing",
   PROPERTY = "property",

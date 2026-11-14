@@ -157,10 +157,11 @@ describe('0396 the owner proposes', () => {
     const r = await propose(ids.owner, ad, threads.taker);
     assert.equal(r.outcome, 'proposed');
     assert.deepEqual(await deal(r.deal_id), { state: 'proposed', answered: false, property_title: 'شقة للبيع في حي الملقا' });
+    // 0450: a tap opens the deal's chat, the pair's one thread here (deal_conversation; 0450's test holds its rule).
     assert.deepEqual(await notices(ids.taker), [{
       type: 'dealProposed', title: 'هل أخذت هذا العقار؟',
       body: 'يفيد صاحب «شقة للبيع في حي الملقا» بأنكما اتفقتما وأنك أخذت العقار. أكّد ذلك أو ارفضه من المحادثة؛ تأكيدك يُغلق الإعلان ويتيح لك تقييم صاحبه.',
-      target_type: null, target_id: null, opens: 'myChats', actor_id: ids.owner, by_system: false }]);
+      target_type: 'chat', target_id: threads.taker, opens: null, actor_id: ids.owner, by_system: false }]);
     assert.deepEqual(await notices(ids.owner), [], 'the owner is not told of their own proposal');
     assert.deepEqual(await advertRow(ad), { deal: 'available', status: 'approved' }, 'proposing closes nothing');
   });
@@ -309,7 +310,7 @@ describe('0396 the person named answers', () => {
     assert.deepEqual(await notices(ids.owner), [{
       type: 'dealConfirmed', title: 'تأكيد أخذ عقارك',
       body: 'أُغلق إعلان «شقة للبيع في حي الملقا» بعد تأكيد الطرف الآخر، ويمكنه الآن تقييمك.',
-      target_type: 'property', target_id: ad, opens: null, actor_id: ids.taker, by_system: false }]);
+      target_type: 'chat', target_id: threads.taker, opens: null, actor_id: ids.taker, by_system: false }]);
     // a second answer finds it answered, and the state says how
     assert.deepEqual(await answer(ids.taker, id, true), { outcome: 'not_open', deal_state: 'confirmed' });
     assert.deepEqual(await answer(ids.taker, id, false), { outcome: 'not_open', deal_state: 'confirmed' });
@@ -322,7 +323,7 @@ describe('0396 the person named answers', () => {
     assert.deepEqual(await notices(ids.owner), [{
       type: 'dealDeclined', title: 'لم يتم تأكيد أخذ العقار',
       body: 'رفض الطرف الآخر تأكيد أخذ «شقة للبيع في حي الملقا». لم يُغلق الإعلان.',
-      target_type: 'property', target_id: ad, opens: null, actor_id: ids.taker, by_system: false }]);
+      target_type: 'chat', target_id: threads.taker, opens: null, actor_id: ids.taker, by_system: false }]);
   });
   test('only the person named answers: the owner, a stranger and an unknown deal all get `unknown`, and nothing moves', async () => {
     const { ad, id } = await proposed();
@@ -378,7 +379,7 @@ describe('0396 the owner withdraws', () => {
     assert.deepEqual(await deal(id), { state: 'withdrawn', answered: true, property_title: 'شقة للبيع في حي الملقا' });
     const told = (await notices(ids.taker)).filter((x) => x.type === 'system');
     assert.deepEqual(told, [{ type: 'system', title: 'سحب صاحب الإعلان طلب التأكيد',
-      body: 'لم يعد مطلوبًا منك تأكيد أخذ «شقة للبيع في حي الملقا».', target_type: null, target_id: null, opens: 'myChats', actor_id: ids.owner, by_system: false }]);
+      body: 'لم يعد مطلوبًا منك تأكيد أخذ «شقة للبيع في حي الملقا».', target_type: 'chat', target_id: threads.taker, opens: null, actor_id: ids.owner, by_system: false }]);
     assert.deepEqual(await answer(ids.taker, id, true), { outcome: 'not_open', deal_state: 'withdrawn' });
   });
   test('only the owner, only while open: the person named, a stranger and a settled deal all refuse and tell nobody', async () => {
@@ -525,7 +526,7 @@ describe('0396 the void: an ad that leaves the live set by a row change voids it
       assert.deepEqual((await notices(ids.taker)).at(-1), {
         type: 'system', title: 'أُلغي طلب التأكيد',
         body: 'لم يعد مطلوبًا منك تأكيد أخذ «شقة للبيع في حي الملقا»، لأن الإعلان لم يعد معروضًا.',
-        target_type: null, target_id: null, opens: 'myChats', actor_id: null, by_system: true,
+        target_type: 'chat', target_id: threads.taker, opens: null, actor_id: null, by_system: true,
       });
       assert.equal((await answer(ids.taker, id, true)).deal_state, 'voided');
     });

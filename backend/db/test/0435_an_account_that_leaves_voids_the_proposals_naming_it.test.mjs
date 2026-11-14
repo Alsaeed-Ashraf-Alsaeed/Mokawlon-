@@ -44,10 +44,11 @@ const GONE = (adTitle, board, ad) => ({
   body: `لم يعد الطرف الآخر متاحًا على المنصة، فأُلغي طلب تأكيد أخذ «${adTitle}». يمكنك اختيار شخص آخر.`,
   opens: null, target_type: board, target_id: ad, actor_id: null, by_system: true,
 });
-// 0434's, to the person named on the leaver's OWN ad: here only to show the two halves do not double up.
-const VOIDED = (adTitle) => ({
+// 0434's, to the person named on the leaver's OWN ad: here only to show the two halves do not double up. Since 0450 it opens the
+// deal's chat (deal_conversation), the pair's one thread here.
+const VOIDED = (adTitle, chat) => ({
   type: 'system', title: 'أُلغي طلب التأكيد', body: `لم يعد مطلوبًا منك تأكيد أخذ «${adTitle}»، لأن الإعلان لم يعد معروضًا.`,
-  opens: 'myChats', target_type: null, target_id: null, actor_id: null, by_system: true,
+  opens: null, target_type: 'chat', target_id: chat, actor_id: null, by_system: true,
 });
 
 const connect = async (url = OWNER_URL) => { const c = new pg.Client({ connectionString: url }); await c.connect(); return c; };
@@ -216,7 +217,7 @@ describe('V1 the app\'s door: the open proposals naming the leaver are voided, a
     assert.deepEqual(await notices(ids.owner2), [GONE(LONG.slice(0, 40), 'property', ap2.ad)]);
     // The leaver's own ad is 0434's: its person named hears 0434's words, once, and nothing of 0435's.
     assert.equal((await dealOf('property', own.deal)).state, 'voided', 'CONTROL: the leaver\'s own ad left the board');
-    assert.deepEqual(await notices(ids.other), [VOIDED('عقار من يغادر')]);
+    assert.deepEqual(await notices(ids.other), [VOIDED('عقار من يغادر', await thread(L, ids.other))]);
     assert.deepEqual(await notices(L), [], 'the leaver was told');
     for (const who of [ids.owner, ids.owner2, ids.other]) {
       for (const r of await notices(who)) assert.ok(!r.title.includes(SECRET_NAME) && !r.body.includes(SECRET_NAME), 'a notice names the account that left');

@@ -3149,6 +3149,7 @@ describe('nothing is declared and then forgotten', () => {
       'conversation_advert_label', 'trg_conversation_names_its_advert',   // a chat filed under an advert names it (0439)
       'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
+      'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
       'blocked_between', 'conversation_blocked',          // P: the send-side guard
@@ -3776,7 +3777,10 @@ describe('a grant cannot be talked into anything', () => {
         // 0439: the label a thread about an advert is given when its writer left it blank, the advert's title on the day
         // the thread was named. A label is how the conversation began, written once and never updated (0140), so a new rule
         // must not rename the threads already named.
-        'conversation_advert_label']],
+        'conversation_advert_label',
+        // 0450: the chat a deal is shown in (core's dealThreadSql), written into a notice's target_id as where its tap opens. A
+        // notice is a message about a moment, so a new rule must not re-point the notices already written.
+        'deal_conversation']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',
