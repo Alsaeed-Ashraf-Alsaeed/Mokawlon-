@@ -272,9 +272,16 @@ class NotificationTarget {
   /// the rating card on the profile does. The reader's own, so it needs no id and opens for anyone signed in.
   static const String ratings = 'ratings';
 
+  /// «عروضي», every offer the contractor filed (0451; the owner, 14 Nov 2026: «every notifcation should redirect to the exact
+  /// location»): where a notice to a contractor opens when it is about the offers rather than one project's page, which may be
+  /// gone — a project they quoted on hidden, closed or deleted, «عادت الطلبات» (several projects back at once), the other
+  /// party away or back. Its tap opens «عروضي» as «حسابي» opens it. The reader's own, so it needs no id and opens for anyone
+  /// signed in.
+  static const String myOffers = 'myOffers';
+
   /// The reader's own lists among the targets.
   static const Set<String> mine = <String>{
-    myProperties, myListings, myAds, myRequests, myPortfolio, myChats, myClosedChats, ratings,
+    myProperties, myListings, myAds, myRequests, myPortfolio, myChats, myClosedChats, ratings, myOffers,
   };
 
   /// The targets that need no id: the page is the place itself.

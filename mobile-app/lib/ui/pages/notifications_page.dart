@@ -43,6 +43,7 @@ import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
+import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
@@ -762,6 +763,7 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
     case NotificationTarget.myChats:
     case NotificationTarget.myClosedChats:
     case NotificationTarget.ratings:
+    case NotificationTarget.myOffers:
       // The reader's own list (NOTIFY-ALL C): a guest has none, and an account not yet loaded is
       // told it is not available rather than shown someone's empty list.
       final String phone = context.read<NotificationsCubit>().phone;
@@ -842,6 +844,11 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
     case NotificationTarget.ratings:
       // Every rating the reader was given, as the rating card on the profile opens it (S-R).
       return RatingsPage(seed: me.ratings);
+    case NotificationTarget.myOffers:
+      // «عروضي», as «حسابي» opens it (ProfilePage._openMyOffers), with the account's own cubit: a project quoted on that was
+      // hidden, closed or deleted, «عادت الطلبات», the other party away or back (0451). It reads its first page when shown, and
+      // again when shown again or a push is heard (ReadsAgainWhenShown).
+      return BlocProvider<UsersCubit>.value(value: users, child: const MyOffersPage());
   }
   return null;
 }

@@ -19,6 +19,7 @@ import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
+import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
@@ -39,6 +40,8 @@ const Map<String, Type> _lists = <String, Type>{
   'myClosedChats': ChatsPage,
   // S-R (owner, 12 Nov 2026): the notice of a rating names the reader's own page of ratings, with no id.
   'ratings': RatingsPage,
+  // 0451 (owner, 14 Nov 2026): a notice to a contractor about their offers names «عروضي», with no id.
+  'myOffers': MyOffersPage,
 };
 
 const String _me = '+966552160052';
@@ -54,8 +57,12 @@ UserModel _user() => UserModel(
       assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
     );
 
-/// The page a resolved widget stands for: the requests page arrives inside its own bar.
-Type _pageOf(Widget w) => w is Builder ? MyRequestsPage : w.runtimeType;
+/// The page a resolved widget stands for: the requests page arrives inside its own bar, «عروضي» under the account's cubit.
+Type _pageOf(Widget w) => w is Builder
+    ? MyRequestsPage
+    : w is BlocProvider<UsersCubit>
+        ? w.child.runtimeType
+        : w.runtimeType;
 
 Future<BuildContext> _pump(WidgetTester tester, {required String phone, UserModel? user}) async {
   late BuildContext ctx;
@@ -142,7 +149,8 @@ void main() {
   });
 
   // The owner, 14 Nov: a tapped push opens its exact place, the notifications page behind it, through the list's own resolver
-  // (the tests above). The requests list stands for the eight: the one this tree can draw.
+  // (the tests above). The requests list stands for the nine: the one this tree can draw («عروضي»'s own push:
+  // notification_opens_my_offers_test.dart).
   RemoteMessage push(String type) => RemoteMessage(
         data: <String, dynamic>{'type': 'system', 'targetType': type, 'targetId': ''},
         notification: const RemoteNotification(title: 'مقاولون', body: 'إشعار'),
