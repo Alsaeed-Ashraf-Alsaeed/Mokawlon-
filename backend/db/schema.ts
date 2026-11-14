@@ -1776,6 +1776,13 @@ export interface RateLimits {
   windowStart: Generated<Timestamp>;
 }
 
+export interface RatingReminders {
+  accountId: string;
+  at: Generated<Timestamp>;
+  kind: string;
+  thingId: string;
+}
+
 export interface Regions {
   id: Generated<number>;
   nameAr: string;
@@ -2401,6 +2408,7 @@ export interface DB {
   pushQuota: PushQuota;
   pushTokens: PushTokens;
   rateLimits: RateLimits;
+  ratingReminders: RatingReminders;
   regions: Regions;
   registryDecisions: RegistryDecisions;
   rejectReasons: RejectReasons;

@@ -63,7 +63,7 @@ describe('the worker loop', () => {
   test('each sweep runs until it answers 0, and one failing does not stop the rest', async () => {
     const answers: Record<string, number[]> = {
       property_licence_sweep: [200, 3, 0], retire_expired_ads: [0], retire_expired_listings: [5, 0],
-      ended_runs_tell_owners: [4, 0], suspension_end_sweep: [0], session_expire_due: [0], uploads_let_go: [2, 0],
+      ended_runs_tell_owners: [4, 0], rating_reminders_sweep: [6, 0], suspension_end_sweep: [0], session_expire_due: [0], uploads_let_go: [2, 0],
       complaints_undecided_alert: [1, 0], owner_alerts_sweep: [3, 0],
     };
     const calls: string[] = [];
@@ -79,7 +79,7 @@ describe('the worker loop', () => {
     const round = await runSweeps(db, (l) => heard.push(l));
     assert.deepEqual(round, {
       property_licence_sweep: 203, retire_expired_ads: { error: '57014' }, retire_expired_listings: 5,
-      ended_runs_tell_owners: 4, suspension_end_sweep: 0, session_expire_due: 0, uploads_let_go: 2,
+      ended_runs_tell_owners: 4, rating_reminders_sweep: 6, suspension_end_sweep: 0, session_expire_due: 0, uploads_let_go: 2,
       complaints_undecided_alert: 1, owner_alerts_sweep: 3,
     });
     assert.equal(calls.filter((c) => c === 'property_licence_sweep').length, 3);
