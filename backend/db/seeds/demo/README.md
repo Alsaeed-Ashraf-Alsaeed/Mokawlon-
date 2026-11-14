@@ -20,6 +20,22 @@ About 114 accounts, every one tagged `accounts.legacy_serial = 'demo-seed:v1'`:
   deal strip asks. The guest's own account row is only read; `down` removes the chats, the deals and whatever the guest did with
   them (answers, ratings, the push jobs those queued) and leaves the guest as it was.
 
+**The full guest pack, `--full`** (owner, 14 Nov 2026: «seed all types of data to these three users so I can test the app all
+cases», «each user published at least three or four properties»). On top of the above, each guest gets:
+
+- **its own** ads and projects, tagged `legacy_date_text = 'demo-seed:v1'` (no reader shows it, the app cannot write it), so `down`
+  finds them: 4 published properties, 1 waiting for review, 1 refused with its reason; 1 published goods listing and 1 waiting;
+  5 projects — open with 3 quotes, in progress (hired), done (the contractor has rated the guest; the guest's rating is still to
+  write), waiting for review, refused;
+- **what seeded people do to it**, through the product's own doors (`backend/core`, as each of them in turn), so every notice is
+  the door's own text: the quotes, the hire chat, the rating; chats and saves on the guest's ads; a goods deal to answer
+  («هل أخذت هذه السلعة؟»); and for a **contractor** guest: an invitation to quote, a quote pending, one accepted (with a chat),
+  one refused, one done and rated, and its profile saved;
+- what the guest saved: 2 properties, 1 listing, 1 project, 1 contractor.
+
+**No push is sent**: the outbox rows the run queued are deleted before it commits, so the notices are in the inbox and nobody's
+phone rings dozens of times. The guest's own meters (its saves, its decisions) stay the guest's, as for any action of theirs.
+
 Every phone number is generated at run time as `+9669` and eight digits — no sign-in accepts one (`norm_phone()` takes 966 only before
 a 5), so nobody can sign into a seeded account and no code is ever sent to anybody. No name is a real person's on purpose; no face is in
 any picture (avatars are a letter on a colour). The photos are openly licensed (CC0, public domain, CC BY, CC BY-SA), listed with their
@@ -45,7 +61,7 @@ It writes **no notification**, and the product's own triggers keep every counter
    It prints what it made, as the product's own views count it. A second `up` replaces the first, with fresh dates (ads and projects
    are dated over the last weeks and expire in 60–90 days).
 
-   To hand the test accounts their deals, add `--guest=<id>,<id>` (each an `accounts.id` read on the box; a seeded, deleted or
+   To hand the test accounts their deals, add `--guest=<id>,<id>` (and `--full` for the whole pack above) (each an `accounts.id` read on the box; a seeded, deleted or
    unknown account is refused and nothing is written). `dealsToAnswer` and `dealsToRate` in the printout count what was handed.
 
 ## Remove it

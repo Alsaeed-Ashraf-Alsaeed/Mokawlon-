@@ -220,6 +220,61 @@ describe('the demo seed', () => {
     } finally { await dropGuests(); }
   });
 
+  test('the FULL pack (--full): each guest owns four published ads, one waiting and one refused, projects in every state with quotes from seeded contractors, is told by the doors themselves, is pushed nothing, and `down` leaves every table and the guest as it was', async () => {
+    await down(db);
+    const [pro, cust] = [await makeGuest(3), await makeGuest(4)];
+    try {
+      // a contractor guest, as a sign-up makes one: a profile, two trades, an area
+      const { rows: [city] } = await db.query("SELECT id, region_id FROM cities WHERE name_ar = 'الرياض'");
+      await inEtl('UPDATE accounts SET signed_up_as = $2, city_id = $3, region_id = $4 WHERE id = $1', [pro, 'contractor', city.id, city.region_id]);
+      await inEtl('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [pro]);
+      for (const [i, t] of (await db.query('SELECT id FROM trades ORDER BY id LIMIT 2')).rows.entries()) {
+        await inEtl('INSERT INTO contractor_trades (account_id, trade_id, ordinal, is_primary) VALUES ($1, $2, $3, $4)', [pro, t.id, i + 1, i === 0]);
+      }
+      await inEtl('INSERT INTO contractor_service_areas (account_id, city_id, is_primary) VALUES ($1, $2, true)', [pro, city.id]);
+      const row = async (id) => (await db.query('SELECT * FROM accounts WHERE id = $1', [id])).rows[0];
+      const before = [await row(pro), await row(cust)];
+      const baseline = await census();
+      const outboxBefore = Number((await db.query('SELECT count(*) AS n FROM outbox')).rows[0].n);
+      const made = await up(db, { images: IMAGES, base: BASE, guests: [pro, cust], full: true });
+      assert.equal(Number((await db.query('SELECT count(*) AS n FROM outbox')).rows[0].n), outboxBefore, 'the pack queued a push');
+      for (const g of [pro, cust]) {
+        const n = async (sql) => Number((await db.query(sql, [g])).rows[0].n);
+        // what the guest owns, as the product's own views list it
+        assert.equal(await n('SELECT count(*) AS n FROM properties_live WHERE owner_id = $1'), 4, 'four published properties');
+        assert.equal(await n("SELECT count(*) AS n FROM properties WHERE owner_id = $1 AND status = 'pending'"), 1);
+        assert.equal(await n("SELECT count(*) AS n FROM properties WHERE owner_id = $1 AND status = 'rejected' AND review_note <> ''"), 1);
+        assert.equal(await n("SELECT count(*) AS n FROM listings WHERE owner_id = $1 AND status = 'approved'"), 1);
+        const states = (await db.query('SELECT status::text AS s, applications_count AS q FROM requests WHERE customer_id = $1 ORDER BY 1', [g])).rows;
+        assert.deepEqual(states.map((x) => x.s), ['completed', 'inProgress', 'open', 'pending', 'rejected']);
+        assert.equal(states.find((x) => x.s === 'open').q, 3, 'three quotes to choose from');
+        // told by the doors: every notice in the inbox is the door's own, from a seeded person or about seeded content
+        const types = (await db.query('SELECT type::text AS t, count(*)::int AS n FROM notifications WHERE account_id = $1 GROUP BY 1', [g])).rows;
+        const has = Object.fromEntries(types.map((x) => [x.t, x.n]));
+        assert.equal(has.serviceRequested >= 5, true, 'quotes on the projects'); assert.equal(has.newRating >= 1, true);
+        assert.equal(has.propertyUpdate, 2, 'two of the ads saved'); assert.equal(has.goodInterest, 1); assert.equal(has.dealProposed, 1, 'a goods deal to answer');
+        // people wrote about the guest's ads, in each ad's own chat
+        assert.equal(await n(`SELECT count(DISTINCT c.id) AS n FROM conversations c JOIN properties p ON p.id = c.advert_id
+            WHERE c.advert_kind = 'property' AND p.owner_id = $1 AND c.last_message_text <> ''`), 3);
+        // what the guest saved
+        assert.equal(await n('SELECT count(*) AS n FROM saved_all WHERE account_id = $1'), 5);
+      }
+      // the contractor guest's side: invited, a quote pending, one accepted and under way, one refused, one done and rated
+      const mine = (await db.query('SELECT status::text AS s FROM applications WHERE contractor_id = $1 ORDER BY 1', [pro])).rows.map((x) => x.s);
+      assert.deepEqual(mine, ['approved', 'approved', 'pending', 'rejected']);
+      assert.equal(Number((await db.query('SELECT count(*) AS n FROM request_invitations WHERE contractor_id = $1', [pro])).rows[0].n), 1);
+      assert.equal(Number((await db.query('SELECT count(*) AS n FROM reviews WHERE subject_id = $1', [pro])).rows[0].n), 2, 'rated as a contractor and as a customer');
+      assert.deepEqual(Object.keys(made.guestNotices).sort(), [pro, cust].sort());
+      // and all of it leaves with `down`; the guests are as they were (their own meters are theirs, cleared by this test)
+      await down(db);
+      await inEtl(`DELETE FROM rate_limits WHERE key LIKE '%' || $1 || '%' OR key LIKE '%' || $2 || '%'`, [pro, cust]);
+      const after = await census();
+      // the contractor guest's profile rows were made by this test, after nothing: they go with the guest, as the baseline has them
+      assert.deepEqual(after, baseline);
+      assert.deepEqual([await row(pro), await row(cust)], before);
+    } finally { await dropGuests(); }
+  });
+
   test('the plan hands each of the most guests it takes two different publishers\' ads, and no ad to two guests or to a seeded deal', async () => {
     const cat = await readSeedCatalogue(db);
     const guests = Array.from({ length: MAX_GUESTS }, (_, k) => ({ id: `0199ffff-0000-7000-8000-${String(k).padStart(12, '0')}` }));
@@ -269,6 +324,8 @@ describe('the demo seed', () => {
         await assert.rejects(up(db, { images: IMAGES, base: BASE, guests }), /refusing/, why);
         assert.deepEqual(await census(), baselineWithMany, `${why}: a refused run wrote something`);
       }
+      await assert.rejects(up(db, { images: IMAGES, base: BASE, full: true }), /refusing/, 'the full pack with no guest');
+      assert.deepEqual(await census(), baselineWithMany, 'a full pack with no guest wrote something');
       assert.deepEqual(await countsOf(db), once, 'a refused run replaced the seed');
     } finally { await dropGuests(); }
   });

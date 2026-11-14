@@ -13,17 +13,46 @@
 --     account is gone has nobody to reach.
 -- The images in the store are not touched here (README.md says how they are removed).
 CREATE TEMP TABLE _seeded ON COMMIT DROP AS SELECT id FROM accounts WHERE legacy_serial = 'demo-seed:v1';
+-- The full guest pack (`--full`) gives each guest ads and projects of its OWN, which no seeded account's cascade reaches: they
+-- carry the tag in legacy_date_text instead (a column no reader shows and the app cannot write).
+CREATE TEMP TABLE _guest_owned ON COMMIT DROP AS
+  SELECT 'property'::notification_target AS target, p.id FROM properties p WHERE p.legacy_date_text = 'demo-seed:v1'
+  UNION ALL SELECT 'request', r.id FROM requests r WHERE r.legacy_date_text = 'demo-seed:v1'
+  UNION ALL SELECT 'listing', l.id FROM listings l WHERE l.legacy_date_text = 'demo-seed:v1';
 CREATE TEMP TABLE _seeded_content ON COMMIT DROP AS
   SELECT 'property'::notification_target AS target, p.id FROM properties p WHERE p.owner_id IN (SELECT id FROM _seeded)
   UNION ALL SELECT 'request', r.id FROM requests r WHERE r.customer_id IN (SELECT id FROM _seeded)
   UNION ALL SELECT 'listing', l.id FROM listings l WHERE l.owner_id IN (SELECT id FROM _seeded)
-  UNION ALL SELECT 'sponsoredAd', s.id FROM sponsored_ads s WHERE s.publisher_id IN (SELECT id FROM _seeded);
+  UNION ALL SELECT 'sponsoredAd', s.id FROM sponsored_ads s WHERE s.publisher_id IN (SELECT id FROM _seeded)
+  UNION ALL SELECT target, id FROM _guest_owned;
 DELETE FROM content_views v USING _seeded_content c WHERE v.target = c.target AND v.content_id = c.id;
 DELETE FROM content_view_counts v USING _seeded_content c WHERE v.target = c.target AND v.content_id = c.id;
 DELETE FROM account_moderation WHERE account_id IN (SELECT id FROM _seeded) OR by_id IN (SELECT id FROM _seeded);
 DELETE FROM account_consents WHERE account_id IN (SELECT id FROM _seeded);
 DELETE FROM outbox o WHERE (o.aggregate = 'notification' AND o.payload->>'account' IN (SELECT id::text FROM _seeded))
                         OR (o.aggregate = 'account' AND o.aggregate_id IN (SELECT id::text FROM _seeded));
+-- What the pack's doors left on the GUESTS' side, which no cascade reaches: a notice whose actor is seeded (the key is SET NULL,
+-- so the notice would stay, from nobody) or that is about seeded content; the «saved» dedupe rows about seeded things; the jobs
+-- a seeded customer credited to a contractor guest (their engagement key is SET NULL too); and the seeded people's meters.
+-- The real accounts a seeded person rated: their rating counters go back to zero with the ratings, and a zero row is then dropped,
+-- as an account nobody ever rated has none.
+CREATE TEMP TABLE _rated ON COMMIT DROP AS
+  SELECT subject_id AS id FROM reviews WHERE rater_id IN (SELECT id FROM _seeded)
+  UNION SELECT subject_id FROM property_reviews WHERE rater_id IN (SELECT id FROM _seeded)
+  UNION SELECT subject_id FROM listing_reviews WHERE rater_id IN (SELECT id FROM _seeded);
+DELETE FROM _rated WHERE id IN (SELECT id FROM _seeded);
+DELETE FROM notifications WHERE actor_id IN (SELECT id FROM _seeded) OR target_id IN (SELECT id FROM _seeded_content);
+DELETE FROM save_notices WHERE target_id IN (SELECT id FROM _seeded_content) OR target_id IN (SELECT id FROM _seeded);
+DELETE FROM contractor_jobs_done j USING engagements e WHERE j.engagement_id = e.id
+   AND (e.customer_id IN (SELECT id FROM _seeded) OR e.contractor_id IN (SELECT id FROM _seeded)
+        OR e.request_id IN (SELECT id FROM _guest_owned WHERE target = 'request'));
+DELETE FROM rate_limits r WHERE EXISTS (SELECT 1 FROM _seeded s WHERE r.key LIKE '%' || s.id::text || '%');
 DELETE FROM accounts WHERE id IN (SELECT id FROM _seeded);
+DELETE FROM requests WHERE id IN (SELECT id FROM _guest_owned WHERE target = 'request');
+DELETE FROM properties WHERE id IN (SELECT id FROM _guest_owned WHERE target = 'property');
+DELETE FROM listings WHERE id IN (SELECT id FROM _guest_owned WHERE target = 'listing');
+DELETE FROM account_ratings WHERE account_id IN (SELECT id FROM _rated) AND project_count = 0 AND property_count = 0 AND good_count = 0;
 DROP TABLE _seeded_content;
+DROP TABLE _rated;
+DROP TABLE _guest_owned;
 DROP TABLE _seeded;

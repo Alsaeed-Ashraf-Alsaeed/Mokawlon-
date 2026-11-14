@@ -33,6 +33,12 @@ import { filterRequestSpecs } from '../../../core/src/request-detail.ts';
 import { filterListingSpecs } from '../../../core/src/listing-detail.ts';
 import * as W from './words.mjs';
 import { candidateSpecs } from './specs.mjs';
+import { fileQuote, decideApplication } from '../../../core/src/application-write.ts';
+import { inviteContractor, completeRequest } from '../../../core/src/request-write.ts';
+import { openThread, openThreadByAdvert, openThreadAsHired, sendMessage } from '../../../core/src/chat.ts';
+import { proposeGoodDeal } from '../../../core/src/deals.ts';
+import { writeReview, writeCounterpartyReview } from '../../../core/src/reviews-write.ts';
+import { save } from '../../../core/src/social.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const TAG = 'demo-seed:v1';
@@ -164,11 +170,26 @@ const GUEST_CHAT_CONFIRMED = [
   [false, 'proposed', 'شكرًا لثقتك، وبالتوفيق في سكنك الجديد.'],
 ];
 
+/** A guest's own ads in the full pack: four published, then one waiting for review, then one refused. */
+const GUEST_PROPS = [['villa', 'sale'], ['apartment', 'sale'], ['apartment', 'yearlyRent'], ['residentialLand', 'sale'], ['floor', 'sale'], ['duplex', 'sale']];
+/** A guest's own goods in the full pack: one published, one waiting for review. */
+const GUEST_GOODS = [['ceramicPorcelain', 'sale', 'بورسلين ٦٠×٦٠ فائض من مشروع', 'متر مربع'], ['generatorSet', 'dailyRent', 'مولد كهرباء للإيجار اليومي', 'يوم']];
+/** The guest's chat with a seeded supplier about a listing, before the supplier asks «تم الاتفاق». */
+const GUEST_CHAT_GOOD = [
+  [true, 0, 'السلام عليكم، هل الكمية متوفرة؟ أحتاجها هذا الأسبوع.'],
+  [false, HOUR, 'وعليكم السلام، نعم متوفرة والتوصيل داخل المدينة.'],
+  [true, DAY, 'تمام، اتفقنا على السعر والكمية.'],
+];
+/** What the seeded people write to a guest about the guest's own ad, and in a hire's chat. */
+const TO_GUEST_AD = ['السلام عليكم، هل الإعلان ما زال متاحًا؟', 'مرحبًا، أرغب في المعاينة هذا الأسبوع إن أمكن.', 'هل السعر قابل للتفاوض؟'];
+const TO_GUEST_HIRE = 'شكرًا لاختيارك، سأبدأ الأسبوع القادم. هل يناسبك أن أزور الموقع يوم الأحد؟';
+const TO_HIRED_GUEST = 'أهلًا بك، تم قبول عرضك. متى يمكنك البدء؟';
+
 /**
  * `images`: the curated set ([{id, pool, subject, trade}]), `base`: the files host, `now`: the instant the dates count back
  * from, `guests`: [{id}] of real accounts to hand a deal to answer and a deal to rate. Returns {tables: {name: rows}, hires: […], deals: […]} — the rows `load` writes, in its order.
  */
-export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
+export function plan({ cat, images, base, now, seed = 20261112, guests = [], full = false }) {
   const r = W.rng(seed);
   const url = (id) => `${base.replace(/\/+$/, '')}/public/images/t2_${id}.webp`;
   const byPool = (pool, subject, trade) => images.filter((i) => i.pool === pool && (!subject || i.subject === subject) && (!trade || i.trade === trade));
@@ -279,10 +300,9 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
   const exteriorFor = { villa: 'villa-exterior', apartment: 'apartment-building', floor: 'villa-exterior', duplex: 'villa-exterior',
     residentialBuilding: 'apartment-building', chalet: 'villa-exterior' };
   const takenAds = [];
-  PROPS.forEach(([type, offer], k) => {
-    if (!cat.propertyOffers.has(`${type}:${offer}`)) return;
+  // One ad: `pub` {id, city, broker}; `extra` {status, note, tag, taken}. Its rows go into T; returns the property row.
+  const addProperty = (pub, type, offer, k, extra = {}) => {
     const group = cat.propertyOfferGroup.get(offer);
-    const pub = publishers[k % publishers.length];
     const c = pub.city, d = districtOf(c);
     const posted = ago(1, 40);
     const id = uuidv7(posted);
@@ -301,9 +321,9 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
           : [...photos(ext, r.int(1, 2), byPool('exterior')), ...photos(interior, r.int(2, 4), byPool('interior'))];
       if (pics.length < 3) pics = [...pics, ...photos(byPool('interior'), 3 - pics.length, images)];
     }
-    // The last four sale ads with photos are TAKEN: a confirmed deal, the ad closed, and the taker's rating of the publisher.
-    const taken = !wanted && group === 'sale' && takenAds.length < 4 && k >= 20 && k % 2 === 0;
-    T.properties.push({ id, owner_id: pub.id, slug: slugOf(title, id), title,
+    const taken = extra.taken === true && !wanted && group === 'sale';
+    const status = extra.status ?? 'approved';
+    const row = { id, owner_id: pub.id, slug: slugOf(title, id), title,
       description: `${TYPE_WORD[type]} ${where} بمدينة ${c.name_ar}. ${wanted ? 'أبحث عن عرض مناسب بسعر معقول وتواصل عبر التطبيق.' : `${r.pick(W.FEATURES)}، ${r.pick(W.FEATURES)}. للتواصل عبر محادثة التطبيق.`}`,
       advertiser_role: pub.broker ? 'broker' : 'owner', property_type: type, offer_type: offer, offer_group: group,
       city_id: c.id, region_id: c.region_id, district_id: d >= 0 ? c.districts[d] : null, location: pointNear(c),
@@ -313,10 +333,19 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
       ad_license_number: wanted ? '' : `72${r.int(10_000_000, 99_999_999)}`,
       ad_license_expiry: wanted ? null : dateOnly(now + r.int(60, 500) * DAY),
       fal_license_number: pub.broker ? `11${r.int(10_000_000, 99_999_999)}` : '',
-      status: 'approved', reviewed_at: iso(posted + 3_600_000), is_active: true, posted_at: iso(posted),
-      expires_at: iso(now + r.int(60, 90) * DAY), deal_status: taken ? 'closed' : 'available' });
+      status, reviewed_at: status === 'pending' ? null : iso(posted + 3_600_000), is_active: true, posted_at: iso(posted),
+      expires_at: iso(now + r.int(60, 90) * DAY), deal_status: taken ? 'closed' : 'available' };
+    if (extra.note) row.review_note = extra.note;
+    if (extra.tag) row.legacy_date_text = extra.tag;
+    T.properties.push(row);
     pics.forEach((u, i) => T.property_images.push({ property_id: id, ordinal: i + 1, url: u }));
     if (taken) takenAds.push({ id, owner: pub, title, posted });
+    return row;
+  };
+  PROPS.forEach(([type, offer], k) => {
+    if (!cat.propertyOffers.has(`${type}:${offer}`)) return;
+    // The last four sale ads with photos are TAKEN: a confirmed deal, the ad closed, and the taker's rating of the publisher.
+    addProperty(publishers[k % publishers.length], type, offer, k, { taken: takenAds.length < 4 && k >= 20 && k % 2 === 0 });
   });
   // the deals and their ratings: the taker contacted the ad, the publisher proposed, the taker said yes, then rated. Each chat is
   // the AD's own (0436: one conversation per pair and advert, as «مراسلة المعلن» files it), so the deal is shown in it by
@@ -367,9 +396,8 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
   const hires = [];
   const STATES = [...Array(50).fill('open'), ...Array(6).fill('inProgress'), ...Array(24).fill('completed')];
   const types = cat.projectTypes.filter((t) => !t.key.startsWith('other'));
-  STATES.forEach((state, k) => {
-    const pt = types[k % types.length];
-    const cust = customers[(k * 3) % customers.length];
+  // One project of `cust` {id, city}: `extra` {status: 'open' | 'pending' | 'rejected', note, tag}. Its rows go into T.
+  const addRequest = (cust, pt, state, extra = {}) => {
     const c = r.chance(0.8) ? cust.city : cityOf();
     const d = districtOf(c);
     const published = state === 'open' ? ago(1, 45) : ago(60, 300);
@@ -379,15 +407,26 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
       : r.pick(['supplyAndInstall', 'supplyAndInstall', 'labourOnly']);
     const budgetMin = r.int(1, 40) * 5000, budgetMax = budgetMin + r.int(2, 20) * 5000;
     const where = d >= 0 ? `حي ${c.district_names[d]} في ${c.name_ar}` : c.name_ar;
-    T.requests.push({ id, customer_id: cust.id, slug: slugOf(`${pt.label} ${c.name_ar}`, id),
+    const status = extra.status ?? 'open';
+    const row = { id, customer_id: cust.id, slug: slugOf(`${pt.label} ${c.name_ar}`, id),
       details: `أبحث عن مقاول لـ${pt.label} في ${where}. ${r.pick(['أفضّل من لديه أعمال سابقة مشابهة.', 'المطلوب جدول زمني واضح والتزام بالموعد.', 'أرحب بزيارة الموقع قبل تقديم العرض.'])} ${r.pick(['الميزانية قابلة للنقاش حسب الجودة.', 'أحتاج عرض سعر مفصل بالمواد والمصنعية.', 'يفضّل التنفيذ خلال الشهرين القادمين.'])}`,
       city_id: c.id, region_id: c.region_id, district_id: d >= 0 ? c.districts[d] : null, location: pointNear(c),
       project_type_key: pt.key, contract_scope: scope, specs: requestSpecs(r, cat, pt.key, scope), budget_min: budgetMin, budget_max: budgetMax,
-      is_urgent: r.chance(0.1), status: 'open', reviewed_at: iso(published), published_at: iso(published), posted_at: iso(published - 3_600_000) });
+      is_urgent: r.chance(0.1), status, reviewed_at: status === 'pending' ? null : iso(published),
+      published_at: status === 'open' ? iso(published) : null, posted_at: iso(published - 3_600_000) };
+    if (extra.note) row.review_note = extra.note;
+    if (extra.tag) row.legacy_date_text = extra.tag;
+    T.requests.push(row);
     const tradeIds = (cat.projectTypeTrades.get(pt.key) ?? []).slice(0, 3);
     tradeIds.forEach((t, i) => T.request_trades.push({ request_id: id, trade_id: t, ordinal: i + 1 }));
     if (r.chance(0.6)) photos(byPool('site'), r.int(1, 3), byPool('interior')).forEach((u, i) => T.request_photos.push({ request_id: id, kind: 'site', ordinal: i + 1, url: u }));
     if (r.chance(0.3)) photos(byPool('interior'), 1, byPool('work')).forEach((u, i) => T.request_photos.push({ request_id: id, kind: 'inspiration', ordinal: i + 1, url: u }));
+    return { id, tradeIds, scope, published, title: pt.label };
+  };
+  STATES.forEach((state, k) => {
+    const pt = types[k % types.length];
+    const cust = customers[(k * 3) % customers.length];
+    const { id, tradeIds, scope, published } = addRequest(cust, pt, state);
     // who quotes: contractors holding one of the project's trades, else any
     const fit = contractors.filter((x) => x.trades.some((t) => tradeIds.includes(t)));
     const pool = fit.length >= 3 ? fit : contractors;
@@ -409,11 +448,9 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
 
   // ---- goods
   const MACHINES = new Set(['excavator', 'wheelLoader', 'backhoeLoader', 'mobileCrane', 'forklift', 'concreteMixer', 'generatorSet', 'dumpTruck', 'mixerTruck', 'airCompressor']);
-  for (let k = 0; k < 50; k++) {
-    const [type, offer, title0, unit0] = GOODS[k % GOODS.length];
-    if (!cat.listingOffers.has(`${type}:${offer}`)) continue;
+  // One goods listing of `sup` {id, city}: `extra` {status, note, tag}. Its rows go into T; returns the listing row.
+  const addListing = (sup, [type, offer, title0, unit0], extra = {}) => {
     const group = cat.listingOfferGroup.get(offer);
-    const sup = suppliers.filter((s) => s.equipment === MACHINES.has(type))[k % 4] ?? suppliers[k % suppliers.length];
     const c = sup.city, d = districtOf(c);
     const posted = ago(1, 40);
     const id = uuidv7(posted);
@@ -422,21 +459,94 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
     const unit = unit0 && units.includes(unit0) ? unit0 : units[0] ?? null;
     const title = `${title0}${wanted ? '' : ` — ${c.name_ar}`}`.slice(0, 80);
     const price = wanted ? null : (MACHINES.has(type) ? r.int(4, 40) * 100 : r.int(2, 300) * 10);
-    T.listings.push({ id, owner_id: sup.id, slug: slugOf(title, id), title,
+    const status = extra.status ?? 'approved';
+    const row = { id, owner_id: sup.id, slug: slugOf(title, id), title,
       description: wanted ? `${title0} في ${c.name_ar}، الرجاء التواصل عبر المحادثة.` : `${title0}. ${r.pick(['جودة مضمونة وتوصيل داخل المدينة.', 'متوفر بكميات، والسعر قابل للتفاوض للكميات الكبيرة.', 'جاهز للتسليم الفوري.'])}`,
       category_key: type, offer_type: offer, offer_group: group, condition: MACHINES.has(type) ? r.pick(['used', 'likeNew']) : 'isNew',
       brand: '', model: '', quantity: wanted ? 0 : r.int(1, 50), unit_key: unit, min_order: 0, price,
       price_unit: price === null ? null : (MACHINES.has(type) && group === 'rent' ? (offer === 'monthlyRent' ? 'perMonth' : 'perDay') : 'perUnit'),
       price_negotiable: r.chance(0.5), price_text: '', vat_included: r.chance(0.5), city_id: c.id, region_id: c.region_id,
       district_id: d >= 0 ? c.districts[d] : null, location: pointNear(c), location_url: '', delivery_scope: r.pick(['city', 'region', 'none']),
-      specs: listingSpecs(r, cat, type, group), status: 'approved', reviewed_at: iso(posted + 3_600_000),
-      is_active: true, posted_at: iso(posted), expires_at: iso(now + r.int(60, 90) * DAY) });
+      specs: listingSpecs(r, cat, type, group), status, reviewed_at: status === 'pending' ? null : iso(posted + 3_600_000),
+      is_active: true, posted_at: iso(posted), expires_at: iso(now + r.int(60, 90) * DAY) };
+    if (extra.note) row.review_note = extra.note;
+    if (extra.tag) row.legacy_date_text = extra.tag;
+    T.listings.push(row);
     const own = byPool('goods', type);
     if (!wanted && !own.length) throw new Error(`no photo of goods category ${type}`);
     if (!wanted) photos(own, r.int(1, Math.min(3, own.length)), own)
       .forEach((u, i) => T.listing_images.push({ listing_id: id, ordinal: i + 1, url: u }));
+    return row;
+  };
+  for (let k = 0; k < 50; k++) {
+    const goods = GOODS[k % GOODS.length];
+    const [type, offer] = goods;
+    if (!cat.listingOffers.has(`${type}:${offer}`)) continue;
+    addListing(suppliers.filter((s) => s.equipment === MACHINES.has(type))[k % 4] ?? suppliers[k % suppliers.length], goods);
   }
-  return { tables: T, hires, contractors: contractors.length, now };
+
+  // ---- the FULL guest pack (`full`): what each guest OWNS, tagged legacy_date_text = TAG (a column no reader shows and the app
+  // cannot write), so `down` finds it; and the ids the product's own doors then act on (guestActivity), as the seeded people.
+  const packsTaken = new Set();
+  const packs = full ? guests.map((guest, gi) => {
+    const home = cat.cities.find((c) => c.id === guest.cityId) ?? cat.cities.find((c) => c.name_ar === 'الرياض') ?? cat.cities[0];
+    const me = { id: guest.id, city: home, broker: false };
+    const own = (extra = {}) => ({ tag: TAG, ...extra });
+    // properties: four published (owner, 15 Nov 2026: «each user published at least three or four properties»), one waiting
+    // for review, one refused with its reason
+    const props = GUEST_PROPS.filter(([t, o]) => cat.propertyOffers.has(`${t}:${o}`))
+      .map(([t, o], j) => addProperty(me, t, o, j, own(j === 4 ? { status: 'pending' } : j === 5 ? { status: 'rejected', note: 'الصور غير واضحة أو لا تخص العقار' } : {})));
+    // goods: one live, one waiting
+    const goods = GUEST_GOODS.filter(([t, o]) => cat.listingOffers.has(`${t}:${o}`))
+      .map((g, j) => addListing(me, g, own(j === 1 ? { status: 'pending' } : {})));
+    // projects: one open for quotes, one to hire (in progress), one to hire and finish, one waiting for review, one refused
+    const kinds = ['quotes', 'hire', 'done', 'pending', 'rejected'];
+    const projects = Object.fromEntries(kinds.map((kind, j) => [kind, addRequest(me, types[(gi * 5 + j * 3) % types.length], 'open',
+      own(kind === 'pending' ? { status: 'pending' } : kind === 'rejected' ? { status: 'rejected', note: 'الوصف غير كافٍ، أضف تفاصيل العمل والموقع' } : {}))]));
+    const fitting = (p) => {
+      const fit = contractors.filter((x) => x.trades.some((t) => p.tradeIds.includes(t)));
+      return r.some(fit.length >= 4 ? fit : contractors, 4);
+    };
+    // a contractor guest's side: five seeded open projects of five different customers (invited, quoted, hired, refused, done)
+    const boardOpen = T.requests.filter((q) => !q.legacy_date_text && q.status === 'open' && !hires.some((h) => h.request === q.id));
+    const asContractor = [];
+    if (guest.contractor) {
+      for (const q of r.some(boardOpen, boardOpen.length)) {
+        if (asContractor.length === 5) break;
+        if (asContractor.some((x) => x.customer_id === q.customer_id) || packsTaken.has(q.id)) continue;
+        packsTaken.add(q.id); asContractor.push(q);
+      }
+    }
+    // a goods deal to answer: the guest asked a seeded supplier about a live listing, in that listing's own chat
+    const forSale = T.listings.filter((l) => !l.legacy_date_text && l.offer_group === 'sale' && !packsTaken.has(l.id));
+    const good = forSale[gi % Math.max(1, forSale.length)];
+    let goodThread = null;
+    if (good) {
+      packsTaken.add(good.id);
+      const start = now - 2 * DAY;
+      goodThread = uuidv7(start);
+      const [lo, hi] = [good.owner_id, guest.id].sort();
+      T.conversations.push({ id: goodThread, party_low: lo, party_high: hi, advert_kind: 'listing', advert_id: good.id, project_summary: good.title,
+        created_at: iso(start) });
+      T.advert_contacts.push({ kind: 'listing', advert_id: good.id, owner_id: good.owner_id, other_id: guest.id, first_at: iso(start) });
+      GUEST_CHAT_GOOD.forEach(([guestSpeaks, at, text], m) => T.messages.push({ id: uuidv7(start + at + m), conversation_id: goodThread,
+        sender_id: guestSpeaks ? guest.id : good.owner_id, text, sent_at: iso(start + at + m) }));
+    }
+    const live = T.properties.filter((p) => !p.legacy_date_text && p.status === 'approved' && p.deal_status === 'available' && p.offer_group !== 'wanted');
+    return {
+      guest: guest.id, contractor: guest.contractor,
+      props: props.filter((p) => p.status === 'approved').map((p) => p.id), goods: goods.filter((l) => l.status === 'approved').map((l) => l.id),
+      projects: Object.fromEntries(Object.entries(projects).map(([k, v]) => [k, v.id])), titles: Object.fromEntries(Object.entries(projects).map(([k, v]) => [k, v.title])),
+      quoters: { quotes: fitting(projects.quotes).slice(0, 3).map((x) => x.id), hire: fitting(projects.hire)[0].id, done: fitting(projects.done)[0].id },
+      asContractor: asContractor.map((q) => ({ id: q.id, customer: q.customer_id })),
+      good: good ? { id: good.id, owner: good.owner_id, thread: goodThread } : null,
+      // who writes to the guest's ads, saves them, and what the guest has saved
+      people: r.some(customers, 4).map((x) => x.id),
+      saves: { property: r.some(live, 2).map((p) => p.id), listing: forSale.filter((l) => l.id !== good?.id).slice(0, 1).map((l) => l.id),
+        request: boardOpen.slice(0, 1).map((q) => q.id), contractor: [contractors[gi % contractors.length].id] },
+    };
+  }) : [];
+  return { tables: T, hires, contractors: contractors.length, now, packs };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -485,13 +595,96 @@ async function guestsOf(db, ids) {
   const out = [];
   for (const id of ids) {
     if (!UUID.test(id)) throw new Error(`refusing: guest ${JSON.stringify(id)} is not an account id`);
-    const { rows: [g] } = await db.query('SELECT id, legacy_serial, account_is_live(id) AS live FROM accounts WHERE id = $1', [id]);
+    const { rows: [g] } = await db.query(`SELECT id, legacy_serial, account_is_live(id) AS live, city_id,
+        EXISTS (SELECT 1 FROM contractor_profiles c WHERE c.account_id = a.id) AS contractor FROM accounts a WHERE id = $1`, [id]);
     if (!g) throw new Error(`refusing: no account ${id}`);
     if (g.legacy_serial === TAG) throw new Error(`refusing: ${id} is a seeded account; a guest is one somebody signs into`);
     if (!g.live) throw new Error(`refusing: ${id} is not a live account`);
-    out.push({ id: g.id });
+    out.push({ id: g.id, contractor: g.contractor === true, cityId: g.city_id === null ? null : Number(g.city_id) });
   }
   return out;
+}
+
+/**
+ * THE FULL GUEST PACK, the second half: what the SEEDED people do to each guest, through the product's own doors (backend/core,
+ * the code the API runs), as each of them in turn (`app.role` user, `app.account_id` theirs) — so every notice the guest finds is
+ * the door's own, word for word, in the guest's inbox and on the page it opens. Quotes on the guest's projects, a hire in
+ * progress and a finished one rated, chats and saves on the guest's own ads, a goods deal to answer; for a contractor guest an
+ * invitation, a quote pending, one accepted, one refused, and a finished job rated. The guest's own part of each (its approval,
+ * its completion) is done by the guest's door too, since a hire is made by its customer.
+ *
+ * Runs inside up's transaction, after the plan's rows. No PUSH is sent: the outbox rows this transaction queued are deleted
+ * before it commits (a burst of dozens of pushes to three phones is not a test of anything), so the notices arrive in the
+ * inbox, and the open app hears them through the realtime channel at commit. Every step's outcome is checked: one the door
+ * refused throws, and the whole seed rolls back.
+ */
+async function guestActivity(db, packs, log) {
+  const as = async (who, work) => {
+    await db.query("SELECT set_config('app.role', 'user', true), set_config('app.account_id', $1, true)", [who]);
+    try { return await work(db); }
+    finally { await db.query("SELECT set_config('app.role', 'etl', true), set_config('app.account_id', '', true)"); }
+  };
+  const must = (what, got, ...want) => {
+    const o = typeof got === 'string' ? got : got?.outcome;
+    if (!want.includes(o)) throw new Error(`guest pack: ${what} answered ${JSON.stringify(got)}`);
+    return got;
+  };
+  const quote = (k) => ({ message: 'مرحبًا، اطّلعت على المشروع ويسعدني تنفيذه بجودة عالية والتزام بالموعد. السعر شامل المصنعية.',
+    price: 18_000 + k * 3_500, durationDays: 20 + k * 5, validDays: 14, materials: 'excluded', vat: 'excluded', vatRate: 15,
+    costLabour: 18_000 + k * 3_500, costMaterials: 0, costEquipment: 0, costOther: 0 });
+  const appOf = async (request, contractor) =>
+    String((await db.query('SELECT id FROM applications WHERE request_id = $1 AND contractor_id = $2', [request, contractor])).rows[0].id);
+  const told = {};
+  for (const g of packs) {
+    const P = g.projects;
+    // ---- the guest as a customer: three quotes to choose from; a hire in progress, with the contractor writing in its chat;
+    // a hire finished, the contractor's rating of the guest in, the guest's of the contractor still to write
+    for (const [k, x] of g.quoters.quotes.entries()) await as(x, (tx) => fileQuote(tx, P.quotes, quote(k))).then((o) => must('quote', o, 'filed'));
+    for (const [kind, x] of [['hire', g.quoters.hire], ['done', g.quoters.done]]) {
+      must('quote', await as(x, (tx) => fileQuote(tx, P[kind], quote(1))), 'filed');
+      const app = await appOf(P[kind], x);
+      must('hire', await as(g.guest, (tx) => decideApplication(tx, P[kind], app, 'approved')), 'decided');
+      const th = must('hire chat', await as(x, (tx) => openThreadAsHired(tx, P[kind], g.titles[kind])), 'opened');
+      must('message', await as(x, (tx) => sendMessage(tx, th.id, TO_GUEST_HIRE)), 'sent');
+    }
+    must('complete', await as(g.guest, (tx) => completeRequest(tx, P.done, g.titles.done)), 'completed');
+    must('rating', await as(g.quoters.done, (tx) => writeCounterpartyReview(tx, P.done,
+      { rate: 5, body: 'عميل متعاون وواضح في طلباته، والدفع في موعده. أنصح بالتعامل معه.' })), 'written');
+    // ---- the guest as a contractor: invited; a quote waiting; one accepted (in progress); one refused; one done and rated
+    if (g.contractor && g.asContractor.length === 5) {
+      const [invited, pending, hired, refused, done] = g.asContractor;
+      must('invite', await as(invited.customer, (tx) => inviteContractor(tx, invited.id, g.guest)), 'invited');
+      for (const [k, q] of [pending, hired, refused, done].entries()) must('own quote', await as(g.guest, (tx) => fileQuote(tx, q.id, quote(k))), 'filed');
+      for (const [q, how] of [[hired, 'approved'], [refused, 'rejected'], [done, 'approved']]) {
+        must('decide', await as(q.customer, async (tx) => decideApplication(tx, q.id, await appOf(q.id, g.guest), how)), 'decided');
+      }
+      const th = must('chat', await as(hired.customer, (tx) => openThread(tx, g.guest, null, hired.id)), 'opened');
+      must('message', await as(hired.customer, (tx) => sendMessage(tx, th.id, TO_HIRED_GUEST)), 'sent');
+      must('complete', await as(done.customer, (tx) => completeRequest(tx, done.id)), 'completed');
+      must('review', await as(done.customer, (tx) => writeReview(tx, g.guest, done.id, { rate: 4.5,
+        body: 'عمل متقن وتسليم في الموعد، والتواصل كان ممتازًا طوال المشروع.',
+        criteria: { workmanship: 5, punctuality: 4.5, cleanliness: 4.5, priceAccuracy: 4 } })), 'written');
+      must('save', await as(g.people[0], (tx) => save(tx, 'contractor', g.guest)), 'saved');
+    }
+    // ---- the guest's own ads: people write about them, and save them
+    const ads = [...g.props.slice(0, 2).map((id) => ({ kind: 'property', id })), ...g.goods.slice(0, 1).map((id) => ({ kind: 'listing', id }))];
+    for (const [j, ad] of ads.entries()) {
+      for (const who of j === 0 ? g.people.slice(0, 2) : [g.people[j + 1]]) {
+        const th = must('ad chat', await as(who, (tx) => openThreadByAdvert(tx, ad)), 'opened');
+        must('message', await as(who, (tx) => sendMessage(tx, th.id, TO_GUEST_AD[(j + g.people.indexOf(who)) % TO_GUEST_AD.length])), 'sent');
+      }
+      must('save', await as(g.people[3], (tx) => save(tx, ad.kind, ad.id)), 'saved');
+    }
+    // ---- a goods deal to answer: the supplier asks «تم الاتفاق» in the chat the guest opened about the listing
+    if (g.good) must('goods deal', await as(g.good.owner, (tx) => proposeGoodDeal(tx, g.good.id, g.good.thread)), 'proposed');
+    // ---- what the guest saved
+    for (const [kind, ids] of Object.entries(g.saves)) for (const id of ids) must(`saved ${kind}`, await as(g.guest, (tx) => save(tx, kind, id)), 'saved');
+    told[g.guest] = Number((await db.query('SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND created_at = now()', [g.guest])).rows[0].n);
+  }
+  // nothing pushed: what this transaction queued for the worker goes before it commits (the notices stay)
+  const { rowCount } = await db.query('DELETE FROM outbox WHERE created_at = now()');
+  log(`guest pack: notices ${JSON.stringify(told)}, pushes held back ${rowCount}`);
+  return told;
 }
 
 /** The removal's statements (unseed.sql), run inside the caller's transaction after the declaration. */
@@ -508,11 +701,12 @@ export async function down(db) {
 }
 
 /** Writes the plan. Returns the counts it made, read back from the database inside the transaction. */
-export async function up(db, { images, base, now = Date.now(), seed, guests = [], dryRun = false, log = () => {} }) {
+export async function up(db, { images, base, now = Date.now(), seed, guests = [], full = false, dryRun = false, log = () => {} }) {
   await guard(db);
   const named = await guestsOf(db, guests);
   const cat = await readSeedCatalogue(db);
-  const p = plan({ cat, images, base, now, seed, guests: named });
+  if (full && !named.length) throw new Error('refusing: --full is the guests\' pack, and no guest is named');
+  const p = plan({ cat, images, base, now, seed, guests: named, full });
   await db.query('BEGIN');
   try {
     await db.query("SELECT set_config('app.role', 'etl', true)");
@@ -549,7 +743,14 @@ export async function up(db, { images, base, now = Date.now(), seed, guests = []
     }
     const after = Number((await db.query('SELECT count(*) AS n FROM notifications')).rows[0].n);
     if (after !== before) throw new Error(`the seed wrote ${after - before} notification(s); it must write none`);
-    const counts = await countsOf(db);
+    // The guests' pack: the doors tell whom they tell, and only ever a guest or a seeded account (both are in `down`'s reach).
+    const told = full ? await guestActivity(db, p.packs, log) : null;
+    if (full) {
+      const { rows: [{ n: stray }] } = await db.query(`SELECT count(*) AS n FROM notifications WHERE created_at = now()
+          AND account_id <> ALL($1::uuid[]) AND account_id NOT IN (SELECT id FROM accounts WHERE legacy_serial = $2)`, [named.map((g) => g.id), TAG]);
+      if (Number(stray) !== 0) throw new Error(`the guest pack told ${stray} account(s) that are neither a guest nor seeded`);
+    }
+    const counts = { ...(await countsOf(db)), ...(told ? { guestNotices: told } : {}) };
     if (dryRun) { await db.query('ROLLBACK'); return { ...counts, dryRun: true }; }
     await db.query('COMMIT');
     return counts;
@@ -587,7 +788,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [cmd, ...flags] = process.argv.slice(2);
   const url = process.env.DATABASE_URL ?? '';
   if (!url || !['up', 'down'].includes(cmd)) {
-    console.error('usage: DATABASE_URL=<owner url> [STORE_PUBLIC_BASE=<files host>] node seeds/demo/seed.mjs up|down [--dry-run] [--seed=N] [--guest=<account id>[,<account id>…]]');
+    console.error('usage: DATABASE_URL=<owner url> [STORE_PUBLIC_BASE=<files host>] node seeds/demo/seed.mjs up|down [--dry-run] [--seed=N] [--guest=<account id>[,<account id>…]] [--full]');
     process.exit(2);
   }
   const db = new pg.Client({ connectionString: url });
@@ -600,9 +801,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const images = JSON.parse(readFileSync(join(HERE, 'images.json'), 'utf8'));
       const seedFlag = flags.find((f) => f.startsWith('--seed='));
       const guests = flags.filter((f) => f.startsWith('--guest=')).flatMap((f) => f.slice(8).split(',')).map((s) => s.trim()).filter(Boolean);
-      const unknown = flags.filter((f) => !(f === '--dry-run' || f.startsWith('--seed=') || f.startsWith('--guest=')));
+      const unknown = flags.filter((f) => !(f === '--dry-run' || f === '--full' || f.startsWith('--seed=') || f.startsWith('--guest=')));
       if (unknown.length) throw new Error(`unknown flag(s): ${unknown.join(' ')}`);
-      const counts = await up(db, { images, base, guests, dryRun: flags.includes('--dry-run'), seed: seedFlag ? Number(seedFlag.slice(7)) : undefined,
+      const counts = await up(db, { images, base, guests, full: flags.includes('--full'), dryRun: flags.includes('--dry-run'), seed: seedFlag ? Number(seedFlag.slice(7)) : undefined,
         log: (s) => console.log(`  wrote ${s}`) });
       console.log(JSON.stringify(counts, null, 2));
     }
