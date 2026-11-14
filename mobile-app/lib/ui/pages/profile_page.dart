@@ -27,7 +27,6 @@ import 'package:real_state/ui/pages/bid_defaults_page.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/ui/pages/ideabooks_page.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
-import 'package:real_state/ui/pages/listing_form_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
@@ -511,6 +510,12 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
 
   // ------------------------------------------------------------------ نشاطي
 
+  /// «نشاطي», in the owner's order (14 Nov 2026, first-hand): a customer's «the ask for a project then ads then the
+  /// properties then the goods», a contractor's «the ads then the properties then the goods», then the rest as they
+  /// were. The two goods rows, «عروضي في السوق» and «أضف عرضاً للسوق», are one: «the only listtile should be my goods
+  /// with a button add more», so the row opens the list of one's goods, whose «إضافة عرض» adds another. And «add a
+  /// descriptive hint below each»: every row says under its name what it is for; a row that counts something says the
+  /// count after the hint, never instead of it.
   Widget _buildActivityGroup() {
     return ProfileGroup(
       title: 'نشاطي',
@@ -518,7 +523,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
         if (_isCustomer)
           ProfileTile(
             title: 'أطلب تنفيذ خدمة أو مشروع',
-            value: 'سيظهر طلبك للمقاولين',
+            value: 'اكتب ما تحتاجه، ويرسل لك المقاولون عروض أسعارهم',
             icon: Icons.home_repair_service,
             onTap: _openAskService,
           ),
@@ -528,17 +533,25 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
         if (!isGuestUser)
           ProfileTile(
             title: 'إعلاناتي',
-            value: 'الإعلانات الممولة التي نشرتها',
+            value: 'إعلاناتك الممولة: تابع مراجعتها وعدّلها أو أعد نشرها',
             icon: Icons.campaign_outlined,
             onTap: _openMySponsoredAds,
           ),
         if (!isGuestUser)
           ProfileTile(
             title: 'عقاراتي',
-            value: 'إعلاناتك العقارية وحالة مراجعتها',
+            value: 'إعلاناتك العقارية: تابع مراجعتها وعدّلها وحدّث حالة الصفقة',
             icon: Icons.home_work_outlined,
             onTap: _openMyProperties,
           ),
+        // The one goods row, for both roles: the list of one's goods, with its «إضافة عرض». «عروضي في السوق», not
+        // «عروضي»: that is the contractor's row of the quotes put on other people's projects, further down.
+        ProfileTile(
+          title: 'عروضي في السوق',
+          value: 'عروضك من مواد البناء والمعدات: تابع مراجعتها وعدّلها، وأضف عرضًا جديدًا',
+          icon: Icons.inventory_2_outlined,
+          onTap: _openMyListings,
+        ),
         // Open to everyone, including guests: the shortlist is device-local,
         // and a guest browsing the directory is the person most likely to want
         // to keep a name before deciding to sign up.
@@ -560,9 +573,10 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
             }
             return ProfileTile(
               title: 'الطلبات المحفوظة',
-              value: SavedRequests.instance.isEmpty
-                  ? 'احفظ المشاريع لتقدّم عروضك لاحقًا'
-                  : savedProjectsCount(SavedRequests.instance.count),
+              value: _hintAndCount(
+                'مشاريع العملاء التي حفظتها لتقدّم عروضك عليها لاحقًا',
+                SavedRequests.instance.isEmpty ? null : savedProjectsCount(SavedRequests.instance.count),
+              ),
               icon: Icons.bookmark_border,
               onTap: _openSavedRequests,
             );
@@ -579,10 +593,12 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           animation: Ideabooks.instance,
           builder: (BuildContext context, Widget? child) => ProfileTile(
             title: 'دفاتر أفكاري',
-            value: Ideabooks.instance.isEmpty
-                ? 'احفظ صور الأعمال التي تعجبك'
-                : '${Ideabooks.instance.bookCount} دفتر · '
-                    '${Ideabooks.instance.photoCount} صورة',
+            value: _hintAndCount(
+              'صور أعمال المقاولين التي حفظتها لتعود إليها',
+              Ideabooks.instance.isEmpty
+                  ? null
+                  : '${Ideabooks.instance.bookCount} دفتر · ${Ideabooks.instance.photoCount} صورة',
+            ),
             icon: Icons.collections_bookmark_outlined,
             onTap: _openIdeabooks,
           ),
@@ -594,31 +610,16 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
         if (!_isCustomer && !isGuestUser)
           ProfileTile(
             title: 'عروضي',
-            value: 'كل العروض التي قدمتها ونتائجها',
+            value: 'عروض الأسعار التي قدمتها على مشاريع العملاء ونتيجة كل عرض',
             icon: Icons.local_offer_outlined,
             onTap: _openMyOffers,
           ),
-        if (!isGuestUser)
-          ProfileTile(
-            // «عروضي في السوق», not «عروضي». There is already a tile called
-            // «عروضي» four rows above — the quotes this account has put on
-            // other people's projects — and the two sat adjacent in the same
-            // list meaning entirely different things. The site's page has
-            // carried the longer name all along; the app's tile did not.
-            title: 'عروضي في السوق',
-            value: 'أدر عروضك في السوق وتابع مراجعتها',
-            icon: Icons.inventory_2_outlined,
-            onTap: _openMyListings,
-          ),
-        ProfileTile(
-          title: 'أضف عرضاً للسوق',
-          value: 'مواد بناء، معدات، عدد أو قطع غيار — بيعاً أو تأجيراً',
-          icon: Icons.sell,
-          onTap: _openAddListing,
-        ),
       ],
     );
   }
+
+  /// A row's hint, and after it what the row counts, when it counts anything.
+  static String _hintAndCount(String hint, String? count) => count == null ? hint : '$hint · $count';
 
   // ----------------------------------------------------------------- الحساب
 
@@ -1015,7 +1016,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
     );
   }
 
-  /// «عروضي» — every status, including the refused ones with their reason.
+  /// «عروضي في السوق»: every status, including the refused ones with their reason, and «إضافة عرض» for another.
   void _openMyListings() {
     final UserModel? user = _user;
     if (user == null || isGuestUser) {
@@ -1031,31 +1032,6 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
             BlocProvider<UsersCubit>.value(value: usersCubit),
           ],
           child: MyListingsPage(user: user),
-        ),
-      ),
-    );
-  }
-
-  /// The publish stepper.
-  ///
-  /// A pushed route, not a bottom sheet. The sheet it replaces asked three
-  /// questions and hardcoded the description; this asks the catalogue's, and a
-  /// five-step form does not belong in something a stray swipe dismisses.
-  Future<void> _openAddListing() async {
-    final UserModel? user = _user;
-    if (user == null || isGuestUser) {
-      _requireSignIn();
-      return;
-    }
-    final ListingsCubit listings = context.read<ListingsCubit>();
-    await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => MultiBlocProvider(
-          providers: <BlocProvider<dynamic>>[
-            BlocProvider<ListingsCubit>.value(value: listings),
-            BlocProvider<UsersCubit>.value(value: usersCubit),
-          ],
-          child: ListingFormPage(user: user),
         ),
       ),
     );

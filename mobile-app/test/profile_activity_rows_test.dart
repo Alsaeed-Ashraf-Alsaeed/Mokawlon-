@@ -1,0 +1,213 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// «نشاطي» on «حسابي», DRAWN. The owner, 14 Nov 2026, first-hand: «in the profile page the listtiles should be the ask
+// for a project then ads then the properties then the goods for the normal user there are two goods listtile make them
+// one that let them add a good only, for the contractor, the ads then the properties then the goods, add a descriptive
+// hint below each»; and of the one goods row, later the same day: «the only listtile should be my goods with a button
+// add more». ProfilePage is pumped with the account that a customer's and a contractor's `GET /me` give, sized as the
+// walk's phone sizes it, in a view tall enough for the lazy list to build every row. Each test finds «الإعدادات», the
+// last row of the page (the CONTROL), so a row missing above it is missing, not unbuilt.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/me_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/logic/favourites/saved_contractors.dart';
+import 'package:real_state/logic/ideas/ideabooks_store.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/listing_form_page.dart';
+import 'package:real_state/ui/pages/my_listings_page.dart';
+import 'package:real_state/ui/pages/profile_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Who is signed in: not a phone number, because nothing here dials or checks one.
+const String _myPhone = 'p-me';
+
+// The rows and the hints under them, in the owner's words' order, written out here rather than read from the page.
+const String _ask = 'أطلب تنفيذ خدمة أو مشروع';
+const String _ads = 'إعلاناتي';
+const String _properties = 'عقاراتي';
+const String _goods = 'عروضي في السوق';
+const String _saved = 'المفضلة';
+const String _savedJobs = 'الطلبات المحفوظة';
+const String _ideas = 'دفاتر أفكاري';
+const String _offers = 'عروضي';
+
+const Map<String, String> _hint = <String, String>{
+  _ask: 'اكتب ما تحتاجه، ويرسل لك المقاولون عروض أسعارهم',
+  _ads: 'إعلاناتك الممولة: تابع مراجعتها وعدّلها أو أعد نشرها',
+  _properties: 'إعلاناتك العقارية: تابع مراجعتها وعدّلها وحدّث حالة الصفقة',
+  _goods: 'عروضك من مواد البناء والمعدات: تابع مراجعتها وعدّلها، وأضف عرضًا جديدًا',
+  _saved: 'المقاولون والعقارات وإعلانات السوق التي حفظتها',
+  _savedJobs: 'مشاريع العملاء التي حفظتها لتقدّم عروضك عليها لاحقًا',
+  _ideas: 'صور أعمال المقاولين التي حفظتها لتعود إليها',
+  _offers: 'عروض الأسعار التي قدمتها على مشاريع العملاء ونتيجة كل عرض',
+};
+
+/// The goods row that went: its form is opened from the list's own button now.
+const String _addGoods = 'أضف عرضاً للسوق';
+
+/// The account as B1 answers it, in the server's words.
+Map<String, dynamic> _me(String role) => <String, dynamic>{
+      'id': 'c-me', 'slug': 'حساب-الاختبار', 'phone': _myPhone, 'name': 'حساب الاختبار', 'role': role,
+      'imageUrl': '', 'aboutMe': '', 'city': <String, dynamic>{'id': 10, 'name': 'الرياض'},
+      'verificationStatus': 'unverified', 'verifiedAt': null, 'nafathVerified': false,
+      'createdAt': '2026-01-01T00:00:00.000Z',
+      if (role == 'contractor')
+        'contractor': <String, dynamic>{
+          'trades': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}],
+          'isAvailable': true,
+          'hourlyRateText': null,
+        },
+    };
+
+/// Every request the page sends, answered «not found»: nothing on «نشاطي» is read from the server.
+ApiClient _client(List<String> heard) => ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+      tokens: MemoryTokenStore(Tokens(
+          accountId: 'c-me', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref',
+          refreshValidUntil: DateTime.utc(2027))),
+      client: MockClient((http.Request r) async {
+        heard.add('${r.method} ${r.url.path}');
+        return http.Response(jsonEncode(<String, dynamic>{'error': 'not_found'}), 404,
+            headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+      }),
+    );
+
+Future<void> _frames(WidgetTester tester) async {
+  for (int i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// «حسابي» signed in as [role], every row built. The view is the phone's width (1080 at 2.625) and many screens tall,
+/// so the lazy list builds the whole page; the app's sizes are told the phone's own screen (1080x2400), not the view's.
+/// Through ScreenUtilInit they would follow the view, and its heights (`.h`) grow with the screen's height: a view
+/// tall enough for one page made the page taller with it, and one row more left «الإعدادات» unbuilt (mutate17's Q8 and
+/// Q11 failed the CONTROL of a test they do not aim at).
+Future<void> _open(WidgetTester tester, String role) async {
+  tester.view
+    ..physicalSize = const Size(1080, 24000)
+    ..devicePixelRatio = 2.625;
+  addTearDown(tester.view.reset);
+  ScreenUtil.configure(
+    data: const MediaQueryData(size: Size(1080 / 2.625, 2400 / 2.625), devicePixelRatio: 2.625),
+    designSize: const Size(400, 800),
+    minTextAdapt: false,
+    splitScreenMode: false,
+    fontSizeResolver: FontSizeResolvers.width,
+  );
+  final List<String> heard = <String>[];
+  final UsersCubit users = UsersCubit()
+    ..meApi = MeApi(_client(heard))
+    ..phone = _myPhone
+    ..currentUserModel = userModelFromMe(_me(role));
+  addTearDown(users.close);
+  final NotificationsCubit notifications = NotificationsCubit()..phone = _myPhone;
+  addTearDown(notifications.close);
+  final ListingsCubit listings = ListingsCubit();
+  addTearDown(listings.close);
+  await tester.pumpWidget(MaterialApp(
+    home: MultiBlocProvider(
+      providers: <BlocProvider<dynamic>>[
+        BlocProvider<UsersCubit>.value(value: users),
+        BlocProvider<NotificationsCubit>.value(value: notifications),
+        BlocProvider<ListingsCubit>.value(value: listings),
+      ],
+      child: const Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: ProfilePage(phone: _myPhone))),
+    ),
+  ));
+  await _frames(tester);
+  expect(find.text('الإعدادات'), findsOneWidget, reason: 'CONTROL: the last row of the page is built');
+}
+
+/// [rows] are drawn top to bottom in this order, each once, with its hint ([hints], or the row's own) under its name and
+/// above the next row's name.
+void _expectRows(WidgetTester tester, List<String> rows, {Map<String, String> hints = const <String, String>{}}) {
+  for (int i = 0; i < rows.length; i++) {
+    final String row = rows[i];
+    final String hint = hints[row] ?? _hint[row]!;
+    expect(find.text(row), findsOneWidget, reason: row);
+    expect(find.text(hint), findsOneWidget, reason: 'the hint under «$row»');
+    final Rect name = tester.getRect(find.text(row));
+    final Rect under = tester.getRect(find.text(hint));
+    expect(under.top, greaterThanOrEqualTo(name.bottom), reason: 'the hint of «$row» is under its name');
+    if (i + 1 < rows.length) {
+      final Rect next = tester.getRect(find.text(rows[i + 1]));
+      expect(name.top, lessThan(next.top), reason: '«$row» above «${rows[i + 1]}»');
+      expect(under.bottom, lessThanOrEqualTo(next.top), reason: 'the hint of «$row» is above «${rows[i + 1]}»');
+    }
+  }
+}
+
+void main() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    isGuestUser = false;
+    userPhone = _myPhone;
+    SavedRequests.instance.clearInMemory();
+    Ideabooks.instance.clearInMemory();
+  });
+  tearDown(() {
+    isGuestUser = false;
+    userPhone = null;
+    SavedRequests.instance.clearInMemory();
+    Ideabooks.instance.clearInMemory();
+  });
+
+  testWidgets('A CUSTOMER: the ask for a project, then ads, then properties, then the ONE goods row, then the rest; '
+      'a hint under each', (WidgetTester tester) async {
+    await _open(tester, 'customer');
+    _expectRows(tester, <String>[_ask, _ads, _properties, _goods, _saved, _ideas]);
+    expect(find.text(_addGoods), findsNothing, reason: 'the two goods rows are one');
+    expect(find.text(_savedJobs), findsNothing, reason: 'a contractor\'s row');
+    expect(find.text(_offers), findsNothing, reason: 'a contractor\'s row');
+  });
+
+  testWidgets('A CONTRACTOR: ads, then properties, then the ONE goods row, then the rest; a hint under each',
+      (WidgetTester tester) async {
+    await _open(tester, 'contractor');
+    _expectRows(tester, <String>[_ads, _properties, _goods, _saved, _savedJobs, _ideas, _offers]);
+    expect(find.text(_addGoods), findsNothing, reason: 'the two goods rows are one');
+    expect(find.text(_ask), findsNothing, reason: 'a customer\'s row');
+  });
+
+  testWidgets('A ROW THAT COUNTS keeps its hint: the count comes after it, never instead of it', (WidgetTester tester) async {
+    await tester.runAsync(() async {
+      await SavedRequests.instance.load();
+      await SavedRequests.instance.save('r-1', ownerPhone: '');
+      await Ideabooks.instance.load();
+      await Ideabooks.instance.createBook('مطبخي', ownerPhone: '');
+    });
+    expect(SavedRequests.instance.count, 1, reason: 'CONTROL: one project saved');
+    expect(Ideabooks.instance.bookCount, 1, reason: 'CONTROL: one book');
+    await _open(tester, 'contractor');
+    _expectRows(tester, <String>[_saved, _savedJobs, _ideas, _offers], hints: <String, String>{
+      _savedJobs: '${_hint[_savedJobs]} · مشروع واحد محفوظ',
+      _ideas: '${_hint[_ideas]} · 1 دفتر · 0 صورة',
+    });
+  });
+
+  testWidgets('THE ONE GOODS ROW OPENS ONE\'S GOODS, and its «إضافة عرض» opens the form for another', (WidgetTester tester) async {
+    await _open(tester, 'customer');
+    expect(find.byType(MyListingsPage), findsNothing, reason: 'CONTROL: no list before the tap');
+    await tester.tap(find.text(_goods));
+    await _frames(tester);
+    expect(find.byType(MyListingsPage), findsOneWidget);
+    expect(find.byType(ListingFormPage), findsNothing, reason: 'the row opens the list, not the form');
+    await tester.tap(find.text('إضافة عرض'));
+    await _frames(tester);
+    expect(find.byType(ListingFormPage), findsOneWidget);
+  });
+}

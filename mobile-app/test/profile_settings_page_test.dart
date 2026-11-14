@@ -35,8 +35,8 @@ void main() {
   String title(String t) => "title: '$t'";
 
   const List<String> activities = <String>[
-    'أطلب تنفيذ خدمة أو مشروع', 'إعلاناتي', 'عقاراتي', 'المفضلة', 'الطلبات المحفوظة', 'دفاتر أفكاري', 'عروضي',
-    'عروضي في السوق', 'أضف عرضاً للسوق',
+    'أطلب تنفيذ خدمة أو مشروع', 'إعلاناتي', 'عقاراتي', 'عروضي في السوق', 'المفضلة', 'الطلبات المحفوظة', 'دفاتر أفكاري',
+    'عروضي',
   ];
   const List<String> edits = <String>[
     'الأسم', 'الصورة الشخصية', 'نبذة عني', 'المدينة', 'الخدمات التي أقدمها', 'سعر ساعة العمل',
@@ -52,6 +52,10 @@ void main() {
     for (final String t in <String>[...edits, ...settings]) {
       expect(body, isNot(contains(title(t))), reason: t);
     }
+    // The two goods rows are one, the list of one's goods with its own «إضافة عرض» (owner, 14 Nov 2026); the order
+    // and the hints are held where they are drawn (profile_activity_rows_test.dart).
+    expect(code, isNot(contains(title('أضف عرضاً للسوق'))));
+    expect(code, isNot(contains('ListingFormPage(')));
   });
 
   test('THE EDITS AND THE SETTINGS ARE IN THEIR GROUPS, and the account group lost only the blocked accounts', () {
