@@ -117,6 +117,7 @@ export enum NotificationPlace {
   MY_CHATS = "myChats",
   MY_CLOSED_CHATS = "myClosedChats",
   MY_LISTINGS = "myListings",
+  MY_OFFERS = "myOffers",
   MY_PORTFOLIO = "myPortfolio",
   MY_PROPERTIES = "myProperties",
   MY_REQUESTS = "myRequests",

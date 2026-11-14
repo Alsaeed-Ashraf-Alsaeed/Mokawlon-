@@ -428,7 +428,8 @@ describe('W8 the gate\'s order, and the loader', () => {
 });
 
 // 0398's words to a contractor whose quoted project closed because its customer left, written down independently of the migrations.
-const CLOSED = { type: 'requestUpdate', title: 'تم إغلاق الطلب', body: 'أُغلق الطلب الذي قدّمت عليه', opens: null, target_type: null, target_id: null, actor_id: null, by_system: true };
+// Since 0452 the tap opens the contractor's «عروضي» (`myOffers`), where the quote is still listed.
+const CLOSED = { type: 'requestUpdate', title: 'تم إغلاق الطلب', body: 'أُغلق الطلب الذي قدّمت عليه', opens: 'myOffers', target_type: null, target_id: null, actor_id: null, by_system: true };
 /** A rejected quote of `who` on `req`, written by the loader: the one kind of row the re-file door moves. */
 const rejectedQuote = async (req, who) => (await inEtl(
   `INSERT INTO applications (request_id, contractor_id, message, price, status, decided_at) VALUES ($1, $2, 'عرض', 1000, 'rejected', now()) RETURNING id`,

@@ -77,6 +77,9 @@ export const NOTIFICATION_PLACES = [
   'myProperties', 'myListings', 'myAds', 'myRequests', 'myPortfolio', 'myChats',
   // 0446: the chats page on «مغلقة», where a notice that a chat closed with its listing opens (0447). After myChats, not last.
   'myClosedChats',
+  // 0451: «عروضي», every quote the contractor filed (GET /api/v1/me/offers), where a notice opens when the project of a quote went
+  // out of their reach (0452). The last of the reader's own lists, not last.
+  'myOffers',
   // 0409: the reader's own ratings page (GET /api/v1/me/ratings), where a notice about a rating they received opens (0410).
   'ratings',
 ] as const;

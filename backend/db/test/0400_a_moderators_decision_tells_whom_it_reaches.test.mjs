@@ -377,8 +377,10 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
   });
 
   // THE LIMIT, NAMED (found by mokawlon-25's audit, a reading; here it is run). A notice carries no report id, so "told once" is
-  // once for each TAP since the report was filed, as 0387's closing is. A chat message and a comment have no target, so for them
-  // the tap is the place; an idea photo opens the contractor's page, so two photos of one contractor share a tap. If a report id
+  // once for each TAP since the report was filed, as 0387's closing is. A chat message reported from outside its chat (the reporter
+  // here is in neither: 0452 sends a reporter who is one of the chat's two people to the chat itself, and holds that in its own test)
+  // and a comment have no target, so for them the tap is the place; an idea photo opens the contractor's page, so two photos of one
+  // contractor share a tap. If a report id
   // ever reaches the notice and this test is made to expect six, the header's "Who is told" bullet D2, ONCE goes with it.
   test('the limit: reports of things that open the same page, filed before the first restore, are told once — two messages, two comments, two photos of one contractor — and the closing is told the same way', async () => {
     await forget();

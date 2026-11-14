@@ -1,9 +1,9 @@
 // منصة مقاولون — 0437 (NOTIFY-ALL item 12, G3): a project that a report takes down, or puts back, tells the contractors with a stake in it.
 //
 //   T1  through the two doors, as an elevated moderator on the app role (the way the API reaches them): a takedown tells each contractor
-//       with a PENDING quote on the open project, once, «لم يعد الطلب متاحًا», and the tap opens nothing; the restore tells them «عاد الطلب
-//       متاحًا», and the tap opens the project. A rejected and a withdrawn quote, a departed contractor, a quote on another of the customer's
-//       projects, the customer (told as the owner, 0377) and the moderator hear none of it.
+//       with a PENDING quote on the open project, once, «لم يعد الطلب متاحًا», and the tap opens their «عروضي» (0452; nothing until then);
+//       the restore tells them «عاد الطلب متاحًا», and the tap opens the project. A rejected and a withdrawn quote, a departed contractor, a
+//       quote on another of the customer's projects, the customer (told as the owner, 0377) and the moderator hear none of it.
 //   T2  the HIRE of a project in progress, and of one completed, is told both ways; the rival the hire rejected is not.
 //   T3  only when it changes what they see: a project under review, one turned down and one whose customer is suspended tell nobody
 //       either way; a CLOSED project's quotes are told (the board shows a closed project).
@@ -38,8 +38,9 @@ let db, app, n = 0;
 const modSession = new Map();
 
 // The words, written down independently of the migration: they are the contract the apps render (0400 D4's, to the byte).
+// Taken down, it opens the contractor's «عروضي» (`myOffers`, 0451; 0452: until then nothing), where the quote is still listed.
 const STOPPED = { type: 'moderation', title: 'لم يعد الطلب متاحًا', body: 'لم يعد الطلب الذي قدّمت عليه متاحًا.',
-  target_type: null, target_id: null, opens: null, actor_id: null, by_system: true };
+  target_type: null, target_id: null, opens: 'myOffers', actor_id: null, by_system: true };
 const AGAIN = (req) => ({ type: 'moderation', title: 'عاد الطلب متاحًا', body: 'عاد الطلب الذي قدّمت عليه متاحًا.',
   target_type: 'request', target_id: req, opens: null, actor_id: null, by_system: true });
 const OWNER_DOWN = 'تم إخفاء محتوى لك بعد مراجعة بلاغ';

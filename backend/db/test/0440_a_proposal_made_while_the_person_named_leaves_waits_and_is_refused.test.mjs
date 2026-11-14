@@ -42,11 +42,12 @@ let db, app, city, n = 0;
 const ids = {};
 const modSession = new Map();
 
-// 0435's words to a publisher whose proposal a deletion voided, written down independently of the migrations. A tap opens the ad.
-const GONE = (adTitle, board, ad) => ({
+// 0435's words to a publisher whose proposal a deletion voided, written down independently of the migrations. A tap opens the deal's
+// chat (0452: deal_conversation), the pair's thread here; until 0452 the ad.
+const GONE = (adTitle, chat) => ({
   type: 'system', title: 'أُلغي طلب التأكيد',
   body: `لم يعد الطرف الآخر متاحًا على المنصة، فأُلغي طلب تأكيد أخذ «${adTitle}». يمكنك اختيار شخص آخر.`,
-  opens: null, target_type: board, target_id: ad, actor_id: null, by_system: true,
+  opens: null, target_type: 'chat', target_id: chat, actor_id: null, by_system: true,
 });
 
 const connect = async (url = OWNER_URL) => { const c = new pg.Client({ connectionString: url }); await c.connect(); return c; };
@@ -242,7 +243,7 @@ describe('W2 the proposal first: the deletion waits at the person named\'s row, 
       assert.equal(end.ok, true, `the deletion did not finish: ${JSON.stringify(end)}`);
       assert.equal(await isDeleted(L), true, 'CONTROL: the account left');
       assert.deepEqual(await dealOf(board, made.deal_id), { state: 'voided' }, 'the proposal made in that moment outlived the deletion');
-      assert.deepEqual(await notices(ids.owner), [GONE('إعلان السباق', board, ad)]);
+      assert.deepEqual(await notices(ids.owner), [GONE('إعلان السباق', th)]);
     });
   }
 });

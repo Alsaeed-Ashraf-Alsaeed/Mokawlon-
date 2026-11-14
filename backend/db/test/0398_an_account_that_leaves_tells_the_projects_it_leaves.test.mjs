@@ -27,13 +27,14 @@ let seq = 0;
 const phone = () => `${PREFIX}${String(++seq).padStart(5, '0')}`;
 
 // The words, written down independently of the migration: they are the contract the apps render.
-// What a tap opens follows the RECEIVER: a customer's own list («myRequests»); a contractor has no list among the places, and
-// «myRequests» would open the customer's «طلباتي», empty for them, so theirs opens nothing.
+// What a tap opens follows the RECEIVER: a customer's own list («myRequests»); a contractor's own quotes, «عروضي» (`myOffers`,
+// 0451; 0452), where the quote on the project left behind is still listed. Until 0452 a contractor's opened nothing, the places
+// having no list of a contractor's quotes, and «myRequests» would open the customer's «طلباتي», empty for them.
 const AWAY = {
   type: 'requestUpdate', title: 'تعذّرت متابعة المشروع', body: 'لم يعد الطرف الآخر متاحًا على المنصة',
   opens: 'myRequests', by_system: true, target_type: null, target_id: null, actor_id: null,
 };
-const AWAY_TO_CONTRACTOR = { ...AWAY, opens: null };
+const AWAY_TO_CONTRACTOR = { ...AWAY, opens: 'myOffers' };
 const CLOSED_ONE = { ...AWAY_TO_CONTRACTOR, title: 'تم إغلاق الطلب', body: 'أُغلق الطلب الذي قدّمت عليه' };
 const CLOSED_MANY = { ...AWAY_TO_CONTRACTOR, title: 'تم إغلاق الطلبات', body: 'أُغلقت الطلبات التي قدّمت عليها' };
 const SECRET_REASON = 'سبب-سري-398-للإيقاف';

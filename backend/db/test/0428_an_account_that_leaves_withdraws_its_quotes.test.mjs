@@ -38,8 +38,9 @@ const GONE = {
   type: 'applicationUpdate', title: 'تم سحب أحد العروض', body: 'سُحب أحد العروض على طلبك لأن صاحبه لم يعد متاحًا على المنصة',
   opens: null, by_system: true, target_type: 'request', actor_id: null,
 };
-// 0398's, to the leaver's own applicants and to the other side of a hire: here only to show they are still what they were.
-const CLOSED_ONE = { type: 'requestUpdate', title: 'تم إغلاق الطلب', body: 'أُغلق الطلب الذي قدّمت عليه', opens: null, by_system: true, target_type: null, target_id: null, actor_id: null };
+// 0398's, to the leaver's own applicants and to the other side of a hire: here only to show they are still what they were. Since 0452
+// the closing opens the contractor's «عروضي» (`myOffers`), where the quote is still listed.
+const CLOSED_ONE = { type: 'requestUpdate', title: 'تم إغلاق الطلب', body: 'أُغلق الطلب الذي قدّمت عليه', opens: 'myOffers', by_system: true, target_type: null, target_id: null, actor_id: null };
 const AWAY = { type: 'requestUpdate', title: 'تعذّرت متابعة المشروع', body: 'لم يعد الطرف الآخر متاحًا على المنصة', opens: 'myRequests', by_system: true, target_type: null, target_id: null, actor_id: null };
 const SECRET_NAME = 'اسم-فريد-421';
 

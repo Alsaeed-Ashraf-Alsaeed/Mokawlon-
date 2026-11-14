@@ -1,7 +1,8 @@
 // منصة مقاولون — 0435 (NOTIFY-ALL item 12, G2): an account that leaves takes the deal proposals waiting for its «نعم» with it.
 //
 //   V1  through the app's own door (`account_delete_confirm`): every OPEN proposal that names the leaver is voided, on both boards; the
-//       publisher of each is told ONCE PER AD, in the words below, with the ad as the target, no name and no actor; a proposal that was
+//       publisher of each is told ONCE PER AD, in the words below, with the deal's chat as the target (0452; the ad until then), no
+//       name and no actor; a proposal that was
 //       not open does not move, nor one that names somebody else; the ad takes a new proposal at once. The leaver's OWN ads are 0434's:
 //       their persons named are told in 0434's words, and nobody hears 0435's.
 //   V2  a retry tells nobody twice; in ETL mode the proposals are voided and nobody is told; a publisher whose account is deleted is not
@@ -38,11 +39,12 @@ const SECRET_NAME = 'اسم-فريد-435';
 let db, app, city, n = 0;
 const ids = {};
 
-// The words, written down independently of the migration: they are the contract the apps render. A tap opens the ad.
-const GONE = (adTitle, board, ad) => ({
+// The words, written down independently of the migration: they are the contract the apps render. A tap opens the deal's chat (0452:
+// deal_conversation), the pair's one thread here; until 0452 it opened the ad, as it still does when the pair has no chat (0452's test).
+const GONE = (adTitle, chat) => ({
   type: 'system', title: 'أُلغي طلب التأكيد',
   body: `لم يعد الطرف الآخر متاحًا على المنصة، فأُلغي طلب تأكيد أخذ «${adTitle}». يمكنك اختيار شخص آخر.`,
-  opens: null, target_type: board, target_id: ad, actor_id: null, by_system: true,
+  opens: null, target_type: 'chat', target_id: chat, actor_id: null, by_system: true,
 });
 // 0434's, to the person named on the leaver's OWN ad: here only to show the two halves do not double up. Since 0450 it opens the
 // deal's chat (deal_conversation), the pair's one thread here.
@@ -175,10 +177,9 @@ const deleteDirect = async (id) => {
     await db.query('COMMIT');
   } catch (e) { await db.query('ROLLBACK'); throw e; }
 };
-const byAd = (a, b) => (a.target_id < b.target_id ? -1 : a.target_id > b.target_id ? 1 : 0);
 
 describe('V1 the app\'s door: the open proposals naming the leaver are voided, and each publisher is told once per ad', () => {
-  test('voided on both boards; told by value, the ad as the target; nothing else moves; the ad takes a new proposal at once', async () => {
+  test('voided on both boards; told by value, the deal\'s chat as the target; nothing else moves; the ad takes a new proposal at once', async () => {
     const L = await mk(SECRET_NAME);
     const ap1 = await proposed('property', { taker: L, title: 'شقة للبيع في حي الملقا' });
     const al1 = await proposed('listing', { taker: L, title: 'أسمنت مقاوم للأملاح' });
@@ -213,8 +214,9 @@ describe('V1 the app\'s door: the open proposals naming the leaver are voided, a
 
     // Told: each publisher once per ad, by value.
     assert.deepEqual(await notices(ids.owner),
-      [GONE('شقة للبيع في حي الملقا', 'property', ap1.ad), GONE('أسمنت مقاوم للأملاح', 'listing', al1.ad)].sort(byAd));
-    assert.deepEqual(await notices(ids.owner2), [GONE(LONG.slice(0, 40), 'property', ap2.ad)]);
+      // One chat for both: the pair's thread. The property's first, as the notices are written (by the advert's kind, then its id).
+      [GONE('شقة للبيع في حي الملقا', await thread(ids.owner, L)), GONE('أسمنت مقاوم للأملاح', await thread(ids.owner, L))]);
+    assert.deepEqual(await notices(ids.owner2), [GONE(LONG.slice(0, 40), await thread(ids.owner2, L))]);
     // The leaver's own ad is 0434's: its person named hears 0434's words, once, and nothing of 0435's.
     assert.equal((await dealOf('property', own.deal)).state, 'voided', 'CONTROL: the leaver\'s own ad left the board');
     assert.deepEqual(await notices(ids.other), [VOIDED('عقار من يغادر', await thread(L, ids.other))]);
@@ -266,7 +268,7 @@ describe('V2 a retry, the loader, and a publisher who has left', () => {
     assert.equal((await deleteByConfirm(L)).outcome, 'deleted');
     assert.equal((await dealOf('property', g.deal)).state, 'voided');
     assert.deepEqual(await notices(G), [], 'a deleted account was told');
-    assert.deepEqual(await notices(ids.owner), [GONE('إعلان ناشر باقٍ', 'property', live.ad)]);
+    assert.deepEqual(await notices(ids.owner), [GONE('إعلان ناشر باقٍ', await thread(ids.owner, L))]);
   });
 });
 
@@ -312,7 +314,7 @@ describe('V3 a door on the same proposal in the same moment as the deletion', ()
         assert.deepEqual(end, { ok: true, row: { outcome: 'not_open', deal_state: 'voided' } });
       } finally { await leaver.query('ROLLBACK').catch(() => {}); await publisher.query('ROLLBACK').catch(() => {}); await leaver.end(); await publisher.end(); }
       assert.equal((await dealOf(board, p.deal)).state, 'voided');
-      assert.deepEqual(await notices(ids.owner), [GONE('إعلان السباق', board, p.ad)]);
+      assert.deepEqual(await notices(ids.owner), [GONE('إعلان السباق', await thread(ids.owner, L))]);
     });
   }
 

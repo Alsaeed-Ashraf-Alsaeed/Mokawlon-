@@ -33,13 +33,14 @@ let seq = 0;
 const phone = () => `${PREFIX}${String(++seq).padStart(5, '0')}`;
 
 // THE WORDS THE PEOPLE READ, written down apart from the migration: they are the contract the apps render. Editing these changes a notification.
-// A contractor has no list of their own quotes among the places, so what they are told opens nothing; a customer is sent to their list of projects.
-const BASE = { type: 'requestUpdate', opens: null, by_system: true, target_type: null, target_id: null, actor_id: null };
+// A contractor is sent to their own quotes, «عروضي» (`myOffers`, 0451; 0452: until then a contractor's notice opened nothing), and one
+// project back opens that project; a customer is sent to their list of projects.
+const BASE = { type: 'requestUpdate', opens: 'myOffers', by_system: true, target_type: null, target_id: null, actor_id: null };
 const AWAY_ONE = { ...BASE, title: 'الطلب غير متاح حاليًا', body: 'الطلب الذي قدّمت عليه غير متاح حاليًا وقد يعود لاحقًا' };
 const AWAY_MANY = { ...BASE, title: 'الطلبات غير متاحة حاليًا', body: 'الطلبات التي قدّمت عليها غير متاحة حاليًا وقد تعود لاحقًا' };
 const BACK_HIRE = { ...BASE, title: 'عاد الطرف الآخر', body: 'يمكنك متابعة المشروع من جديد' };
 const BACK_HIRE_TO_CUSTOMER = { ...BACK_HIRE, opens: 'myRequests' };
-const BACK_ONE = { ...BASE, title: 'عاد الطلب', body: 'الطلب الذي قدّمت عليه متاح من جديد' };
+const BACK_ONE = (req) => ({ ...BASE, title: 'عاد الطلب', body: 'الطلب الذي قدّمت عليه متاح من جديد', opens: null, target_type: 'request', target_id: req });
 const BACK_MANY = { ...BASE, title: 'عادت الطلبات', body: 'الطلبات التي قدّمت عليها متاحة من جديد' };
 const AWAY_HIRE = { ...BASE, title: 'تعذّرت متابعة المشروع', body: 'لم يعد الطرف الآخر متاحًا على المنصة' };   // 0398's, unchanged
 const AWAY_HIRE_TO_CUSTOMER = { ...AWAY_HIRE, opens: 'myRequests' };
@@ -305,9 +306,9 @@ describe('S2 the end by a moderator\'s lift tells the counterparties', () => {
 
     await unsuspend(mod, C, SECRET_REASON);
 
-    assert.deepEqual(await notices(K), [BACK_HIRE], 'the contractor of a live hire is told the customer is back (and the customer\'s place is not theirs to open)');
+    assert.deepEqual(await notices(K), [BACK_HIRE], 'the contractor of a live hire is told the customer is back (their «عروضي», not the customer\'s place)');
     assert.deepEqual(await notices(KDone), [], 'a finished hire');
-    assert.deepEqual(await notices(KA), [BACK_ONE]);
+    assert.deepEqual(await notices(KA), [BACK_ONE(P1)], 'one project: the tap opens it');
     assert.deepEqual(await notices(KMany), [BACK_MANY], 'two projects, ONE notice, in the plural');
     assert.deepEqual(await notices(KGone), [], 'a deleted applicant');
     assert.deepEqual(await notices(KHireGone), [], 'the other side of a live hire who has been deleted');
@@ -351,7 +352,8 @@ describe('S3 the end by the sweep tells the counterparties', () => {
     const mod = await elevate();
     const C = await mk('عميل انتهى إيقافه'), Crun = await mk('عميل ما زال موقوفًا');
     const K = await mk('مقاول معيَّن', { contractor: true }), KA = await mk('مقاول مقدِّم', { contractor: true }), KR = await mk('مقاول عند الموقوف', { contractor: true });
-    await hire(C, K); await quote(await project(C), KA); await quote(await project(Crun), KR);
+    const PA = await project(C);
+    await hire(C, K); await quote(PA, KA); await quote(await project(Crun), KR);
     await suspend(mod, C); await suspend(mod, Crun, 'سبب', new Date(Date.now() + 5 * 86400000).toISOString());
     await forget();
     await lapse(C);
@@ -359,7 +361,7 @@ describe('S3 the end by the sweep tells the counterparties', () => {
     assert.ok(await sweep() >= 1, 'the sweep cleared nothing');
     assert.equal(await suspendedAt(C), null, 'the suspension was not cleared');
     assert.deepEqual(await notices(K), [BACK_HIRE]);
-    assert.deepEqual(await notices(KA), [BACK_ONE]);
+    assert.deepEqual(await notices(KA), [BACK_ONE(PA)]);
     assert.deepEqual(await notices(KR), [], 'a running suspension\'s counterparties are not told');
     const before_ = (await db.query('SELECT count(*)::int AS n FROM notifications WHERE account_id = ANY($1)', [ids])).rows[0].n;
     await sweep();
