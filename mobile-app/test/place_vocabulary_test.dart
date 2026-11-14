@@ -273,6 +273,35 @@ void main() {
       expect(find.text('كل المناطق'), findsOneWidget);
     });
 
+    // Found by «الأفضل تقييماً»'s place filter (14 Nov 2026): the stages shared one list, so a region picked after
+    // scrolling opened its cities scrolled as far down, with «كل مدن …» (the whole region, the one row a filter
+    // needs) and the first cities above the view.
+    testWidgets('a region picked after a scroll opens its cities at the top, «كل مدن …» first',
+        (WidgetTester tester) async {
+      await pump(
+        tester,
+        Builder(builder: (BuildContext context) {
+          return TextButton(
+            onPressed: () => showPlacePicker(context, includeAll: true),
+            child: const Text('filter'),
+          );
+        }),
+      );
+
+      await tester.tap(find.text('filter'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).last, const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(tester.state<ScrollableState>(find.byType(Scrollable).last).position.pixels, greaterThan(0),
+          reason: 'CONTROL: the regions were scrolled');
+      await tester.tap(find.text('المنطقة الشرقية'));
+      await tester.pumpAndSettle();
+      expect(find.text('اختر المدينة'), findsOneWidget);
+      expect(tester.state<ScrollableState>(find.byType(Scrollable).last).position.pixels, 0,
+          reason: 'the cities open at their top');
+      expect(find.text('كل مدن المنطقة الشرقية'), findsOneWidget, reason: 'the whole region, first and in view');
+    });
+
     testWidgets('search folds the tatweel cities the region list hides',
         (WidgetTester tester) async {
       await pump(

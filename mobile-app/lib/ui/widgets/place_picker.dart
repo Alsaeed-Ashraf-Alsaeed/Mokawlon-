@@ -310,6 +310,9 @@ class _PlaceSheetState extends State<_PlaceSheet> {
                       ),
                     )
                   : ListView.separated(
+                      // A list of each stage's own, so each opens at its top: shared, a region picked after a
+                      // scroll opened its cities as far down, «كل مدن …» and the first cities above the view.
+                      key: ValueKey<_Stage>(_stage),
                       itemCount: rows.length + (showAccept ? 1 : 0),
                       separatorBuilder: (_, __) =>
                           Divider(height: 1.h, color: Colors.black12),
