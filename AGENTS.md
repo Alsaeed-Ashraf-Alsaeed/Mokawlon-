@@ -150,6 +150,20 @@ what was true before the action, is not finished.
 
 ## A feature is not done until it is in both
 
+**Until phase 2, the app only. The owner's rule, 14 November 2026: "never touch
+the site all the agents should work on the app only the site we will do it
+phase 2".** No agent changes `webapp/` now: no site twin of an app feature, no
+site fix, no site builder. Every agent works on the app (`mobile-app/`) and the
+backend it reads. Site work already on origin stays as it is. The pre-push hook
+no longer runs the site's typecheck and tests (the owner, the same day: «off
+yes»): 68 of the site's test files read 116 of the app's Dart files to hold the
+site's words to the app's, so an app change to one of those words would refuse
+an app push whose only fix is a site change nobody may make. Phase 2 turns them
+back on by deleting that gate in `backend/infra/scripts/pre-push`, and the rest
+of this section is the rule again from then; it is kept as written for that day.
+`webapp/AGENTS.md`, which loads by itself for anyone touching `webapp/`, still
+carries the old text: nobody touches `webapp/` now, so it is left for phase 2.
+
 Whatever ships in the app ships on the site. The two are one product to the
 people using them, and they should be identical: same screens, same fields, same
 validation, same Arabic copy, same permissions. A contractor who signs up on the
@@ -178,7 +192,8 @@ to add it to the site".** When the app's lane ships a feature, the site's lane
 builds the same feature without asking the owner again whether the site should
 have it. The same copy, word for word, and the same rules. Only a request that
 reaches the site's lane second-hand and is new still needs the owner to confirm
-it is theirs. The parity itself is already decided.
+it is theirs. The parity itself is already decided. (Suspended until phase 2:
+the owner's rule of 14 November at the top of this section.)
 
 ## Every read is money: design the feature around that first
 
