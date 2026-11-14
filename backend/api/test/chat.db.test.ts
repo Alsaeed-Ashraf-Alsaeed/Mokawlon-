@@ -132,13 +132,15 @@ describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
       assert.equal((await read(app, b, id)).json().thread.unread, 0);
       assert.equal((await read(app, a, id)).json().thread.unread, 15);
       assert.deepEqual(refusal(await markRead(app, stranger, id)), { status: 404, code: 'not_found' });
-      // The list orders by last activity and pages by cursor.
+      // The list puts a thread with a message the caller has not read first (the owner, 14 Nov 2026: «chats that has unread
+      // messages should be on top»), then orders by last activity, and pages by cursor: a's thread with b, fifteen unread,
+      // before the one a has just written in, newer and read.
       const id2 = (await open(app, a, stranger.id)).json().id as string;
       await send(app, a, id2, 'مرحبا');
       const l1 = (await list(app, a, '?limit=1')).json();
-      assert.equal(l1.items[0].id, id2); assert.ok(l1.nextCursor);
+      assert.equal(l1.items[0].id, id); assert.ok(l1.nextCursor);
       const l2 = (await list(app, a, `?limit=1&cursor=${encodeURIComponent(l1.nextCursor)}`)).json();
-      assert.equal(l2.items[0].id, id); assert.equal(l2.nextCursor, null);
+      assert.equal(l2.items[0].id, id2); assert.equal(l2.nextCursor, null);
       assert.equal((await list(app, a, '?cursor=garbage')).statusCode, 400);
     } finally { await app.close(); }
   });
@@ -253,6 +255,73 @@ describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
       assert.deepEqual([tail.status, tail.code], [400, 'bad_cursor']);
     } finally {
       await etl(async () => { await owner!.query("DELETE FROM accounts WHERE legacy_phone LIKE 'j1-e5-%'"); });
+      await app.close();
+    }
+  });
+  test('UNREAD FIRST (the owner, 14 Nov 2026: «chats that has unread messages should be on top»): the threads with a message the caller has not read, newest first, then the rest, newest first, whatever their times; pages walk both groups exactly once; a read row\'s cursor minted before the order still reads; a tab keeps the order', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    // Six threads of a's, written straight in as the loader writes them, so every time and every count is the test's. Their
+    // times interleave the two groups, so the order cannot come from the time alone. The other parties carry no phone number.
+    const AT = (hm: string) => `2026-09-02 ${hm}:00+03`;
+    const SHAPE: [last: string, unread: number][] = [
+      ['12:00', 0],   // 0, read, the newest of all
+      ['11:00', 2],   // 1, unread
+      ['10:00', 0],   // 2, read
+      ['09:00', 1],   // 3, unread
+      ['08:00', 0],   // 4, read
+      ['07:00', 5],   // 5, unread, the oldest of all
+    ];
+    const ids: string[] = [];
+    const etl = async (work: () => Promise<void>) => {
+      await owner!.query('BEGIN');
+      try { await owner!.query("SELECT set_config('app.role','etl',true)"); await work(); await owner!.query('COMMIT'); }
+      catch (e) { await owner!.query('ROLLBACK'); throw e; }
+    };
+    await etl(async () => {
+      await owner!.query("DELETE FROM accounts WHERE legacy_phone LIKE 'j1-unread-%'");
+      for (const [i, [last, unread]] of SHAPE.entries()) {
+        const other = (await owner!.query('INSERT INTO accounts (legacy_phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [`j1-unread-${i}`, `طرف ${i}`])).rows[0].id as string;
+        // a's count on a's side of the pair, and the other side's count left at none: the caller's own count decides.
+        ids.push((await owner!.query(`INSERT INTO conversations (party_low, party_high, created_at, last_message_at, unread_low, unread_high)
+            VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), $3, $3,
+                    CASE WHEN $1::uuid < $2::uuid THEN $4::int ELSE 0 END, CASE WHEN $1::uuid < $2::uuid THEN 0 ELSE $4::int END)
+            RETURNING id`, [a.id, other, AT(last), unread])).rows[0].id as string);
+      }
+    });
+    try {
+      const want = [ids[1], ids[3], ids[5], ids[0], ids[2], ids[4]];
+      const mine = (items: { id: string }[]) => items.map((x) => x.id).filter((id) => ids.includes(id));
+      const whole = (await list(app, a, '?limit=50')).json();
+      assert.deepEqual(mine(whole.items), want, 'the unread three, newest first, then the read three, newest first');
+      assert.deepEqual(whole.items.filter((x: { id: string }) => ids.includes(x.id)).map((x: { unread: number }) => x.unread), [2, 1, 5, 0, 0, 0],
+        'CONTROL: J1 sends each thread\'s count as the test wrote it');
+      // Pages of one, of two and of three: every thread exactly once, in that order, across the turn from one group to the other.
+      for (const size of [1, 2, 3]) {
+        const seen: string[] = []; let cursor: string | null = null;
+        for (let page = 0; page < 40; page++) {
+          const res: { items: { id: string }[]; nextCursor: string | null } = (await list(app, a, `?limit=${size}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)).json();
+          seen.push(...mine(res.items));
+          cursor = res.nextCursor; if (!cursor) break;
+        }
+        assert.deepEqual(seen, want, `pages of ${size}`);
+      }
+      // A read row's cursor as every J1 cursor was minted before the order (its tab's name alone, null for no tab) resumes the
+      // read group after that row; an unread row's carries the tab's name and '~u', and an unread row's minted under the old
+      // name is a read row's (the group it now names is the read one): it can only skip, never repeat.
+      const keyOf = async (id: string) => (await owner!.query('SELECT coalesce(last_message_at, created_at)::text AS k FROM conversations WHERE id = $1', [id])).rows[0].k as string;
+      const fromRead = (await list(app, a, `?limit=50&cursor=${encodeURIComponent(encodeCursor(null, await keyOf(ids[0]), ids[0]))}`)).json();
+      assert.deepEqual(mine(fromRead.items), [ids[2], ids[4]], 'after the newest read thread: the two older read ones, and no unread one again');
+      const fromUnread = (await list(app, a, `?limit=50&cursor=${encodeURIComponent(encodeCursor('j1~u', await keyOf(ids[3]), ids[3]))}`)).json();
+      assert.deepEqual(mine(fromUnread.items), [ids[5], ids[0], ids[2], ids[4]], 'after the middle unread thread: the oldest unread, then every read one');
+      // A tab keeps the order: «نشطة» (none of these is closed) and «الأشخاص» (none is about a listing).
+      for (const qs of ['?state=open&limit=50', '?kind=people&limit=50', '?state=open&kind=people&limit=50']) {
+        assert.deepEqual(mine((await list(app, a, qs)).json().items), want, qs);
+      }
+      // Read, a thread leaves the unread group for its place among the read: a's oldest unread, read, is now the oldest of all.
+      assert.equal((await markRead(app, a, ids[5])).statusCode, 204);
+      assert.deepEqual(mine((await list(app, a, '?limit=50')).json().items), [ids[1], ids[3], ids[0], ids[2], ids[4], ids[5]]);
+    } finally {
+      await etl(async () => { await owner!.query("DELETE FROM accounts WHERE legacy_phone LIKE 'j1-unread-%'"); });
       await app.close();
     }
   });

@@ -328,15 +328,18 @@ void main() {
   });
 
   group('THE CONVERSATION', () {
-    testWidgets('unread: white, the green hairline, the count, the darker last message, «99+» above 99; read: white, the grey '
-        'hairline, no count (the owner, 14 Nov 2026: «chat card on the chat page look bad»: no wash)', (WidgetTester tester) async {
+    testWidgets('unread, HIGHLIGHTED (the owner, 14 Nov 2026: «chats that has unread messages should be on top and should be '
+        'highlighted»): the light green wash, the green edge, the count, the darker last message, «99+» above 99; read: white, the '
+        'grey hairline, no count', (WidgetTester tester) async {
       await _pump(tester, <ChatThreadModel>[_t('u', unread: 3), _t('w', unread: 120), _t('r')]);
       BoxDecoration box(String id) => tester.widget<Container>(_in(id, 'chatCard')).decoration! as BoxDecoration;
-      expect(<Object?>[box('u').color, (box('u').border! as Border).top.color, _text(tester, 'u', 'chatCardUnread')],
-          <Object?>[Colors.white, AppTheme.accent.withValues(alpha: 0.35), '3']);
-      expect(_text(tester, 'w', 'chatCardUnread'), '99+');
-      expect(<Object?>[box('r').color, (box('r').border! as Border).top.color, _in('r', 'chatCardUnread').evaluate().length],
-          <Object?>[Colors.white, Colors.black.withValues(alpha: 0.08), 0]);
+      BorderSide edge(String id) => (box(id).border! as Border).top;
+      expect(<Object?>[box('u').color, edge('u').color, edge('u').width, _text(tester, 'u', 'chatCardUnread')],
+          <Object?>[AppTheme.tint.withValues(alpha: 0.42), AppTheme.accent.withValues(alpha: 0.6), 1.5, '3']);
+      expect(<Object?>[box('w').color, _text(tester, 'w', 'chatCardUnread')], <Object?>[box('u').color, '99+']);
+      expect(<Object?>[box('r').color, edge('r').color, edge('r').width, _in('r', 'chatCardUnread').evaluate().length],
+          <Object?>[Colors.white, Colors.black.withValues(alpha: 0.08), 1.0, 0]);
+      expect(box('u').color, isNot(box('r').color), reason: 'an unread card stands out of the list');
       expect(tester.widget<Text>(_in('u', 'chatCardName')).style!.fontWeight, FontWeight.bold);
       expect(tester.widget<Text>(_in('r', 'chatCardName')).style!.fontWeight, FontWeight.w600);
       TextStyle last(String id) =>

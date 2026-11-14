@@ -686,7 +686,7 @@ class ChatCubit extends Cubit<ChatStates> {
       if (index < 0) continue;
       final ChatThreadModel thread = l.rows[index];
       l.rows[index] = _previewed(thread, newest, unread: <String, int>{...thread.unread, myPhone: 0});
-      _sortThreads(l.rows);
+      _sortThreads(l.rows, myPhone);
       patched = true;
     }
     if (patched) _redrawThreads();
@@ -707,7 +707,7 @@ class ChatCubit extends Cubit<ChatStates> {
       if (index < 0) continue;
       final ChatThreadModel thread = l.rows[index];
       l.rows[index] = _previewed(thread, _recent.last, unread: thread.unread);
-      _sortThreads(l.rows);
+      _sortThreads(l.rows, _myPhone);
     }
   }
 
@@ -729,19 +729,38 @@ class ChatCubit extends Cubit<ChatStates> {
         unread: unread,
       );
 
-  /// Newest conversation first, as the server orders the page — a conversation
-  /// nobody wrote in by its opening, which is what its lastMessageAt holds —
-  /// and two level on time by id, newest id first, as the server breaks that
-  /// tie: J1 orders by the last message or else the opening, then `t.id DESC`.
-  /// List.sort keeps level rows in place only in
-  /// a list of up to 33; from 34 any tie can move, a tie of two included, so
-  /// without the id a patch that changed nothing could reorder such a list into
-  /// an order the server never gave — and the conversations migrated undated
-  /// were all opened at one stand-in instant, so that tie is long.
-  static void _sortThreads(List<ChatThreadModel> rows) => rows.sort((ChatThreadModel a, ChatThreadModel b) {
-        final int byTime = b.lastMessageAt.compareTo(a.lastMessageAt);
-        return byTime != 0 ? byTime : b.id.compareTo(a.id);
-      });
+  /// The server's order (J1): a conversation with a message [reader] has not
+  /// read before every other (the owner, 14 Nov 2026, first-hand: «chats that
+  /// has unread messages should be on top and should be highlighted»), then
+  /// the newest — a conversation nobody wrote in by its opening, which is what
+  /// its lastMessageAt holds — and two level on time by id, newest id first, as
+  /// the server breaks that tie: J1 orders by the unread, then the last message
+  /// or else the opening, then `t.id DESC`. List.sort keeps level rows in place
+  /// only in a list of up to 33; from 34 any tie can move, a tie of two
+  /// included, so without the id a patch that changed nothing could reorder
+  /// such a list into an order the server never gave — and the conversations
+  /// migrated undated were all opened at one stand-in instant, so that tie is
+  /// long. A room left reads as read, so its row moves down among the read.
+  static int _threadOrder(ChatThreadModel a, ChatThreadModel b, String reader) {
+    final bool aUnread = a.unreadFor(reader) > 0, bUnread = b.unreadFor(reader) > 0;
+    if (aUnread != bUnread) return aUnread ? -1 : 1;
+    final int byTime = b.lastMessageAt.compareTo(a.lastMessageAt);
+    return byTime != 0 ? byTime : b.id.compareTo(a.id);
+  }
+
+  /// Whether [thread] comes after [last], the last row a list not walked to its
+  /// end has loaded, so that a page not read yet brings it: a read one after a
+  /// page that ended among the unread, or one strictly older in its own group.
+  /// One level with it in time is drawn now, and the next page carrying it
+  /// again draws it once.
+  static bool _pastLoaded(ChatThreadModel thread, ChatThreadModel last, String reader) {
+    final bool unread = thread.unreadFor(reader) > 0, lastUnread = last.unreadFor(reader) > 0;
+    if (unread != lastUnread) return lastUnread;
+    return thread.lastMessageAt.isBefore(last.lastMessageAt);
+  }
+
+  static void _sortThreads(List<ChatThreadModel> rows, String reader) =>
+      rows.sort((ChatThreadModel a, ChatThreadModel b) => _threadOrder(a, b, reader));
 
   bool _listed(String chatId) => _tabs.values.any((_TabList l) => l.rows.any((ChatThreadModel t) => t.id == chatId));
 
@@ -799,9 +818,9 @@ class ChatCubit extends Cubit<ChatStates> {
     for (final ChatTab tab in ChatTab.holding(thread.tabState, thread.tabKind)) {
       final _TabList? l = _tabs[tab];
       if (l == null || !l.ready) continue;
-      if (!l.completed && (l.rows.isEmpty || thread.lastMessageAt.isBefore(l.rows.last.lastMessageAt))) continue;
+      if (!l.completed && (l.rows.isEmpty || _pastLoaded(thread, l.rows.last, _myPhone))) continue;
       l.rows.add(thread);
-      _sortThreads(l.rows);
+      _sortThreads(l.rows, _myPhone);
       drew = true;
     }
     if (drew) _redrawThreads();

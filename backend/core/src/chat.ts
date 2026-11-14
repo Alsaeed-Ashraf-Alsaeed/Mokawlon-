@@ -24,14 +24,30 @@ import { dealStateSql, type DealState } from './deals.ts';
 import { ratingSummaryColumns, ratingSummaryFrom } from './ratings.ts';
 import type { Trade } from './contractor-detail.ts';
 export { BadCursorError };
-/** The two keys of a cursor this route minted FOR THIS TAB (`tab`, threadsTab); a refusal for any other. Every thread has a
+/** The keys of a cursor this route minted FOR THIS TAB (`tab`, threadsTab); a refusal for any other. Every thread has a
  *  time to sort by (0348), so a cursor without one is not this route's: it once addressed the NULLS LAST tail of
- *  never-written threads, which no longer exists, and would now page through nothing. */
-function keys(cursor: string, tab: string | null): { at: string; id: string } {
-  const c = decodeCursor(cursor, tab, 'instant');
-  if (!c || c.key === null) throw new BadCursorError();
-  return { at: c.key, id: c.id };
+ *  never-written threads, which no longer exists, and would now page through nothing. And which group its row was in, the
+ *  unread or the rest (threadsGroup): J1 lists the unread first. */
+function keys(cursor: string, tab: string | null): { unread: boolean; at: string; id: string } {
+  for (const unread of [true, false]) {
+    const c = decodeCursor(cursor, threadsGroup(tab, unread), 'instant');
+    if (c && c.key !== null) return { unread, at: c.key, id: c.id };
+  }
+  throw new BadCursorError();
 }
+
+/**
+ * The name a J1 cursor carries in its sort slot: its tab's (threadsTab), and for a cursor minted from an UNREAD row the tab's
+ * and `~u` (`j1~u` for the call with neither): J1 lists the threads with a message the caller has not read first, so where a
+ * page resumes is the group as well as the time and the id. A read row's cursor carries the tab's name alone, as every J1
+ * cursor did before the order, so a cursor minted then still reads, in the group that now holds the rows it paged.
+ */
+export const threadsGroup = (tab: string | null, unread: boolean): string | null => (unread ? `${tab ?? 'j1'}~u` : tab);
+
+/** Whether the caller has a message they have not read on thread `t`: their own count, as J1 sends it (`thread`, `unread`)
+ *  and J8 sums it (chatUnreadTabs). */
+const UNREAD_SQL = (t: string): string =>
+  `((CASE WHEN ${t}.party_low = app_account_id() THEN ${t}.unread_low ELSE ${t}.unread_high END) > 0)`;
 
 export interface Thread {
   id: string;
@@ -452,6 +468,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *
  * Keyset on (that time, id): the cursor is the last row's two keys, and the time is never NULL.
  *
+ * UNREAD FIRST (the owner, 14 Nov 2026, first-hand: «chats that has unread messages should be on top and should be
+ * highlighted»): the threads with a message the caller has not read come before every other, each group newest first. The
+ * group is the first key of the order, in the inner query and the outer one, and the cursor names the group of the row it was
+ * minted from (threadsGroup): an unread row's cursor resumes in the unread group and then reads every other thread; a read
+ * row's, only the read ones after it. The order is the sort the plan already makes over the caller's threads (below): no index
+ * serves it and none is lost to it. Reading a thread moves it into the other group, as a new message moves it to the top.
+ *
  * THE TABS (the owner, 13 Nov 2026: «top two tabs closed and opened … each chat is a listing», ~17:20; «الأشخاص», ~18:38; and
  * 14 Nov, three top tabs: «نشطة» «مكتملة» «مغلقة», CHAT_PAGE_STATES). Each of `state` and `kind` is optional and ABSENT MEANS
  * ALL, so the call with neither (the app before its tabs) lists what it always listed, in the same order, with the same cursor;
@@ -478,21 +501,24 @@ export async function myThreads(tx: Queryer, opts: ThreadsQuery = {}): Promise<P
   else if (kind !== null) where.push(`t.advert_kind = ${bind(kind)}`);
   if (opts.cursor) {
     const c = keys(opts.cursor, tab);
-    where.push(`(coalesce(t.last_message_at, t.created_at), t.id) < (${bind(c.at)}::timestamptz, ${bind(c.id)}::uuid)`);
+    const past = `(coalesce(t.last_message_at, t.created_at), t.id) < (${bind(c.at)}::timestamptz, ${bind(c.id)}::uuid)`;
+    // After an unread row: the unread past it, then every read thread. After a read row: the read past it.
+    where.push(c.unread ? `(NOT ${UNREAD_SQL('t')} OR ${past})` : `(NOT ${UNREAD_SQL('t')} AND ${past})`);
   }
   // TWO LEVELS (§6.1): the inner query filters, keysets and cuts the page; the outer one decorates the page's rows with the card
   // (cardSql), at most limit + 1 of them, and orders them again by the same keys. The card is never read for a thread the page
   // does not send, however many threads the caller has (the plan test in chat-cards.db.test.ts, at 3,000).
   const { rows } = await tx.query(
     `SELECT th.*, ${cardSql()}
-       FROM (SELECT ${THREAD_COLUMNS}, coalesce(t.last_message_at, t.created_at)::text AS sort_key FROM chat_threads_open t
+       FROM (SELECT ${THREAD_COLUMNS}, coalesce(t.last_message_at, t.created_at)::text AS sort_key,
+                    ${UNREAD_SQL('t')} AS unread_first FROM chat_threads_open t
               ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
-              ORDER BY coalesce(t.last_message_at, t.created_at) DESC, t.id DESC
+              ORDER BY ${UNREAD_SQL('t')} DESC, coalesce(t.last_message_at, t.created_at) DESC, t.id DESC
               LIMIT ${bind(limit + 1)}) th
-      ORDER BY coalesce(th.last_message_at, th.created_at) DESC, th.id DESC`, params);
+      ORDER BY th.unread_first DESC, coalesce(th.last_message_at, th.created_at) DESC, th.id DESC`, params);
   const items = rows.slice(0, limit).map(thread);
   const last = rows[limit - 1];
-  const nextCursor = rows.length > limit && last ? cursorFor(last, tab) : null;
+  const nextCursor = rows.length > limit && last ? cursorFor(last, threadsGroup(tab, last.unread_first === true)) : null;
   return { items, nextCursor };
 }
 

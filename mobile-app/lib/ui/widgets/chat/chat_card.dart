@@ -37,8 +37,9 @@ import 'chat_about.dart';
 //
 // Its look, the same day (the owner, first-hand: «chat card on the chat page look bad can you improve it»): green had been laid on
 // green three deep (a washed card, a washed panel inside it, a washed chip inside that) and the price floated in whatever the row
-// left. Now the card is white, read or not, with a hairline (green when unread); unread says itself in the count, the bold name,
-// the darker last message and the green time. The role is a quiet grey word; the listing sits in a light grey panel, the price
+// left. Now the card is white with a hairline; unread says itself in the count, the bold name, the darker last message and the
+// green time (and, since the owner's «should be on top and should be highlighted» the same evening, in a light green wash and a
+// green edge, the list putting it first: J1, ChatCubit's order). The role is a quiet grey word; the listing sits in a light grey panel, the price
 // right after its title and the status at the end, so the status's colour is the one colour the panel holds. A larger avatar.
 //
 // Its kind, the same day (the owner, first-hand: «every chat card should have an icon representing if this is a a good a project or
@@ -291,10 +292,13 @@ class ChatCard extends StatelessWidget {
           key: ValueKey<String>('chatCard-$_id'),
           padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h),
           decoration: BoxDecoration(
-            // White, read or not: an unread chat says so in its count, its name, its last message and its time, not in a wash.
-            color: Colors.white,
+            // Unread, highlighted (the owner, 14 Nov 2026: «… should be on top and should be highlighted»): a light green wash and
+            // a green edge, beside the count, the bold name, the darker last message and the green time. Read, white with a hairline.
+            color: isUnread ? unreadFill : Colors.white,
             borderRadius: BorderRadius.circular(14.r),
-            border: Border.all(color: isUnread ? AppTheme.accent.withValues(alpha: 0.35) : Colors.black.withValues(alpha: 0.08)),
+            border: isUnread
+                ? Border.all(color: unreadEdge, width: 1.5)
+                : Border.all(color: Colors.black.withValues(alpha: 0.08)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -532,6 +536,11 @@ class ChatCard extends StatelessWidget {
   /// The panels' light grey (a listing's, a sponsored ad's): on the white card it sets what the chat is about apart from the
   /// conversation, and leaves the status chip the one colour in it.
   static Color get panelFill => Colors.black.withValues(alpha: 0.035);
+
+  /// An unread card's wash and edge: the brand's light green over white, and its green at a little over half, so a card with a
+  /// message not read stands out of the list at a glance (the owner, 14 Nov 2026: «… should be highlighted»).
+  static Color get unreadFill => AppTheme.tint.withValues(alpha: 0.42);
+  static Color get unreadEdge => AppTheme.accent.withValues(alpha: 0.6);
 
   /// What a listing chat is about, in ONE row (the owner, 14 Nov 2026): the kind's icon and the title, then its price, then the
   /// status at the end of the row. The price follows its title, never floating in what the row leaves. The title gives way first,
