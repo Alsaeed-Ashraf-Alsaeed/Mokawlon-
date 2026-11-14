@@ -31,6 +31,8 @@ import 'chat_room_page.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/listing_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'package:real_state/data/models/ratings_summary_model.dart';
+import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 
 /// Opens the detail page, carrying the marketplace's cubit onto the route.
 ///
@@ -548,11 +550,23 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
             ),
           SizedBox(width: 5.w),
           Flexible(
-            child: Text(
-              'المعلن: ${listing.ownerName}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  'المعلن: ${listing.ownerName}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+                ),
+                // The seller's stars (owner, 14 Nov 2026): the detail's copy of their profile's card; a board's card carries none.
+                if (listing.ownerRatings case final RatingsSummary stars)
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(top: 3.h),
+                    child: PublisherRatingLine(key: const ValueKey<String>('listingPublisherStars'), summary: stars),
+                  ),
+              ],
             ),
           ),
         ],

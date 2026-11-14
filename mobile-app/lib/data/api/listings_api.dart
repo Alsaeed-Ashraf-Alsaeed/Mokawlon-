@@ -210,6 +210,8 @@ Map<String, dynamic> listingJsonFromApi(Map<String, dynamic> a, PlaceNames names
     'ownerPhone': '',
     'ownerName': a['sellerName'] is String ? a['sellerName'] : '',
     'ownerImageUrl': a['sellerImageUrl'] is String ? a['sellerImageUrl'] : '',
+    // The seller's ratings card (14 Nov 2026), the detail's alone: a board's card carries none, and the page draws no stars.
+    'ownerRatings': a['sellerRatings'],
     // H2 (VIEW-COUNTS, 6 Nov 2026) and the owner's H4a serve the count; a board card (H1) does not.
     'views': a['views'] is num ? a['views'] : 0,
   };

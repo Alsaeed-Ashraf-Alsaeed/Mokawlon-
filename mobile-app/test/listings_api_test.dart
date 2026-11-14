@@ -189,6 +189,7 @@ void main() {
         d['locationUrl'] = 'https://maps.example/x';
         d['sellerName'] = 'مؤسسة البناء';
         d['sellerImageUrl'] = 'https://files.mokawlon.com/public/images/seller.webp';
+        d['sellerRatings'] = <String, dynamic>{'overall': <String, dynamic>{'count': 3, 'avg': 3.3}, 'project': <String, dynamic>{'count': 2, 'avg': 4.5}, 'property': <String, dynamic>{'count': 1, 'avg': 2}, 'good': <String, dynamic>{'count': 0, 'avg': null}};
         return _ok(d);
       });
       final ListingsApi api = s.api();
@@ -201,6 +202,8 @@ void main() {
       expect(d.locationUrl, 'https://maps.example/x');
       expect(<String>[d.ownerName, d.ownerImageUrl], <String>['مؤسسة البناء', 'https://files.mokawlon.com/public/images/seller.webp'],
           reason: 'the seller line shows them (before S-C3 the name never came, so the line never showed)');
+      expect(<Object?>[d.ownerRatings?.overall.avg, d.ownerRatings?.overall.count, d.ownerRatings?.property.avg],
+          <Object?>[3.3, 3, 2.0], reason: 'the seller line draws the seller\'s stars from the detail (14 Nov 2026)');
       expect(await api.fetchOne('gone'), isNull);
       expect(await api.fetchOne(''), isNull);
     });
@@ -215,6 +218,9 @@ void main() {
       final String app = File('lib/data/api/listings_api.dart').readAsStringSync();
       expect(app, contains("'ownerName': a['sellerName'] is String ? a['sellerName'] : '',"), reason: 'the app reads another key');
       expect(app, contains("'ownerImageUrl': a['sellerImageUrl'] is String ? a['sellerImageUrl'] : '',"), reason: 'the app reads another key');
+      // The stars (14 Nov 2026), the same way.
+      expect(schema, contains("\n    sellerRatings: RATING_SUMMARY_SCHEMA,"), reason: 'the detail no longer declares the seller\'s ratings');
+      expect(app, contains("'ownerRatings': a['sellerRatings'],"), reason: 'the app reads another key for the stars');
     });
   });
 

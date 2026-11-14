@@ -7,6 +7,7 @@ import '../arabic_text.dart';
 import '../properties/property_schema.dart';
 import 'asked_service_model.dart' show AskedService;
 import 'json_parsing.dart';
+import 'ratings_summary_model.dart';
 
 /// Where a listing stands with the admin who has to let it through.
 ///
@@ -137,6 +138,7 @@ class Property {
     required this.propertyType,
     this.description = '',
     this.ownerImageUrl = '',
+    this.ownerRatings,
     this.contactPhone = '',
     this.advertiserRole = AdvertiserRole.owner,
     this.offerType = PropertyOfferType.sale,
@@ -192,6 +194,11 @@ class Property {
   /// Snapshot of the author at publish time. Decoration, not authority.
   String ownerName;
   String ownerImageUrl;
+
+  /// The advertiser's ratings, the three kinds and the overall, as their profile's card shows them (the detail's
+  /// `advertiserRatings`; owner, 14 Nov 2026: «Show the publisher's stars on the property page»). Null where it was not carried: a
+  /// board's card, or a server from before it. Never written back.
+  final RatingsSummary? ownerRatings;
 
   /// The number enquiries go to. Empty means "use [ownerPhone]" — REGA
   /// requires the contact route to match the licence application, which the
@@ -538,6 +545,7 @@ class Property {
       ownerPhone: asString(e['ownerPhone']),
       ownerName: asString(e['ownerName']),
       ownerImageUrl: asString(e['ownerImageUrl']),
+      ownerRatings: RatingsSummary.tryParse(e['ownerRatings']),
       contactPhone: asString(e['contactPhone']),
       advertiserRole: _roleFrom(e['advertiserRole']),
       // The raw key survives even when this build's catalogue lacks it.

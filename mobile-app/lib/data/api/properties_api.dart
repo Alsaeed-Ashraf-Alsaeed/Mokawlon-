@@ -240,6 +240,8 @@ Map<String, dynamic> propertyJsonFromApi(Map<String, dynamic> a, PlaceNames name
     // S-C3 (gen4, a8ee3e11): the advertiser's picture, the one the profile the «المعلن» row opens shows; only the detail
     // carries it, so a board's card reads ''.
     'ownerImageUrl': a['advertiserImageUrl'] is String ? a['advertiserImageUrl'] : '',
+    // The advertiser's ratings card (14 Nov 2026), the detail's alone: a board's card carries none, and the page draws no stars.
+    'ownerRatings': a['advertiserRatings'],
     'images': images,
     'specs': specs,
     'date': a['postedAt'] ?? '',

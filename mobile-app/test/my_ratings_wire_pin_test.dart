@@ -130,9 +130,11 @@ void main() {
     for (final String key in <String>['summary', 'items', 'nextCursor']) {
       expect(_client, contains("json['$key']"), reason: 'the client never reads the answer\'s `$key`');
     }
-    expect(_required(_page, from: 'export const RATING_SUMMARY_SCHEMA'), <String>['overall', 'project', 'property', 'good']);
-    expect(_required(_page, from: 'const TALLY'), <String>['count', 'avg']);
-    final String tally = _between(_page, 'const TALLY', '} as const;');
+    // The block's schema is core's since 14 Nov 2026 (the property and goods details carry it too); the page's route serves core's.
+    expect(_page, contains('export { RATING_SUMMARY_SCHEMA };'), reason: 'the page no longer serves core\'s block');
+    expect(_required(_core, from: 'export const RATING_SUMMARY_SCHEMA'), <String>['overall', 'project', 'property', 'good']);
+    expect(_required(_core, from: 'const TALLY_SCHEMA'), <String>['count', 'avg']);
+    final String tally = _between(_core, 'const TALLY_SCHEMA', '} as const;');
     expect(tally, contains("avg: { type: ['number', 'null'] }"), reason: 'an average that is never null any more: «no ratings» would read as a number');
     for (final String block in <String>['overall', 'project', 'property', 'good']) {
       expect(_model, contains("json['$block']"), reason: 'the client never reads the `$block` block');

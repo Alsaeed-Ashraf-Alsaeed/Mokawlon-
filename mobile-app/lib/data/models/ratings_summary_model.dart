@@ -109,8 +109,9 @@ class KindRating {
   }
 }
 
-/// The three kinds and their combination, as the server counts them (the combined average is weighted by the number of ratings, not
-/// the mean of three means: the server's, and the owner's, 12 Nov).
+/// The three kinds and their combination, as the server counts them: the combined average is the AVERAGE OF THE THREE, the mean of
+/// the kinds' own averages over the kinds that have a rating (the owner, 14 Nov 2026: «any user should have three ratings and the
+/// over all rating is the average of the three»; weighted by count before). The app never computes it: it draws the server's.
 class RatingsSummary {
   const RatingsSummary({required this.overall, required this.project, required this.property, required this.good});
 

@@ -80,6 +80,7 @@
 // `listing_groups.family_key`. 33 of the 221 keys are declared under no real
 // type, so a read by `owner_key` alone drops them exactly as it would elsewhere.
 import { type Queryer } from './properties.ts';
+import { RATING_SUMMARY_SCHEMA, ratingSummaryColumns, ratingSummaryFrom, type RatingSummary } from './ratings.ts';
 import {
   type Catalogue, readCatalogue, compose, filterValues,
 } from './spec-filter.ts';
@@ -264,6 +265,11 @@ export interface ListingDetail {
    */
   sellerName: string;
   sellerImageUrl: string | null;
+  /**
+   * The seller's ratings, the three kinds and the overall, the very card their public profile shows through this listing (owner,
+   * 14 Nov 2026: «Show the publisher's stars on … the goods page»). From `public_profile`'s counters in this same read.
+   */
+  sellerRatings: RatingSummary;
 }
 
 function iso(v: unknown): string {
@@ -300,7 +306,7 @@ export async function listingById(
                      '{}') AS images,
             COALESCE((SELECT v.views FROM content_view_counts v
                        WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views,
-            pub.name AS seller_name, pub.image_url AS seller_image
+            pub.name AS seller_name, pub.image_url AS seller_image, ${ratingSummaryColumns('pub')}
        FROM listings_live l
        -- S-C3: the header the profile shows through this door (0427); no row for a miss, so a LEFT join.
        LEFT JOIN LATERAL public_profile('listing', l.id::text) pub ON true
@@ -356,6 +362,7 @@ export async function listingById(
     postedAt: iso(r.posted_at),
     sellerName: String(r.seller_name ?? ''),
     sellerImageUrl: str(r.seller_image),
+    sellerRatings: ratingSummaryFrom(r),
   };
 }
 
@@ -399,6 +406,7 @@ export const LISTING_DETAIL_SCHEMA = {
     postedAt: { type: 'string' },
     sellerName: { type: 'string' },
     sellerImageUrl: { type: ['string', 'null'] },
+    sellerRatings: RATING_SUMMARY_SCHEMA,
   },
   required: ['id', 'title', 'postedAt', 'specs', 'images', 'views'],
 } as const;

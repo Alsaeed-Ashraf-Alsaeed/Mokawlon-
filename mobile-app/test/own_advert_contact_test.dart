@@ -169,7 +169,8 @@ class _Sponsored extends SponsoredCubit {
 
 /// An advert as the new backend serves it — no publisher's phone or account, and the number typed —
 /// or, with [owner], as «عروضي» stamps one of the viewer's own.
-Property _property({String owner = '', String title = 'شقة للبيع', String description = 'ثلاث غرف'}) => Property.fromJson(<String, dynamic>{
+Property _property({String owner = '', String title = 'شقة للبيع', String description = 'ثلاث غرف', Object? stars}) => Property.fromJson(<String, dynamic>{
+      'ownerRatings': stars,
       'ownerPhone': owner, 'ownerName': 'معلن', 'contactPhone': _publisher, 'title': title, 'description': description,
       'advertiserRole': 'owner', 'propertyType': 'apartment', 'offerType': 'sale', 'city': 'الرياض', 'area': 150,
       'price': 900000, 'images': <String>[], 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved',
@@ -177,8 +178,9 @@ Property _property({String owner = '', String title = 'شقة للبيع', Strin
     }, id: _id);
 
 Listing _listing({String owner = '', int views = 0, String title = 'حديد تسليح للبيع', String description = 'وصف', String seller = 'مورد',
-        String picture = ''}) => Listing.fromJson(<String, dynamic>{
+        String picture = '', Object? stars}) => Listing.fromJson(<String, dynamic>{
       'views': views,
+      'ownerRatings': stars,
       'ownerPhone': owner, 'ownerName': seller, 'ownerImageUrl': picture, 'contactPhone': _publisher, 'title': title, 'description': description,
       'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
       'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
@@ -527,5 +529,39 @@ void main() {
       })), guest: true);
       expect(_bar(), <int>[1, 0, 0]);
     });
+  });
+
+  // The owner, 14 Nov 2026: «Show the publisher's stars on the property page and the goods page».
+  group('THE PUBLISHER\'S STARS on an advert\'s page', () {
+    Map<String, dynamic> card(int count, double? avg) => <String, dynamic>{
+          'overall': <String, dynamic>{'count': count, 'avg': avg},
+          'project': <String, dynamic>{'count': count, 'avg': avg},
+          'property': <String, dynamic>{'count': 0, 'avg': null},
+          'good': <String, dynamic>{'count': 0, 'avg': null},
+        };
+    final List<(String, Widget Function(Object?), String, String)> pages = <(String, Widget Function(Object?), String, String)>[
+      ('A PROPERTY', (Object? s) => PropertyPage(property: _property(stars: s)), 'propertyPublisherProfile', 'propertyPublisherStars'),
+      ('A LISTING', (Object? s) => ListingPage(listing: _listing(stars: s)), 'listingPublisherProfile', 'listingPublisherStars'),
+    ];
+    for (final (String what, Widget Function(Object?) page, String row, String starsKey) in pages) {
+      testWidgets('$what: the overall, its stars and how many, inside the row that opens the profile; «none yet» at none; nothing when '
+          'the detail carried no card', (WidgetTester tester) async {
+        final Finder stars = find.byKey(ValueKey<String>(starsKey));
+        await _pump(tester, page(card(3, 4.3)));
+        expect(find.descendant(of: find.byKey(ValueKey<String>(row)), matching: stars), findsOneWidget, reason: 'inside the row whose tap opens the profile');
+        expect(<int>[
+          find.descendant(of: stars, matching: find.text('4.3')).evaluate().length,
+          find.descendant(of: stars, matching: find.text('(3 تقييمات)')).evaluate().length,
+          find.descendant(of: stars, matching: find.byIcon(Icons.star)).evaluate().length,
+          find.descendant(of: stars, matching: find.byIcon(Icons.star_half)).evaluate().length,
+        ], <int>[1, 1, 4, 1], reason: '$what: 4.3 is four stars and a half');
+        await _pump(tester, page(card(1, 5)));
+        expect(find.descendant(of: stars, matching: find.text('(تقييم واحد)')), findsOneWidget);
+        await _pump(tester, page(card(0, null)));
+        expect(find.descendant(of: stars, matching: find.text('لا توجد تقييمات بعد')), findsOneWidget, reason: '$what: never «0.0»');
+        await _pump(tester, page(null));
+        expect(stars, findsNothing, reason: '$what: a card the detail did not carry is not drawn as zero');
+      });
+    }
   });
 }

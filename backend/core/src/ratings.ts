@@ -7,8 +7,9 @@
 //
 // TWO READS, both the CALLER's own (no account id is taken from the request: `app_account_id()`, as /me):
 //   * the SUMMARY — {overall, project, property, good}, each {count, avg}. From `account_ratings` (0402), the counters kept by delta,
-//     never counted: ONE primary-key read. `overall` is COUNT-WEIGHTED (every star of every kind over every rating of every kind), not
-//     the mean of the three averages: an account with forty project ratings at 4 and one property rating at 1 is a 3.9, not a 2.5.
+//     never counted: ONE primary-key read. `overall` is THE AVERAGE OF THE THREE (owner, 14 Nov 2026; count-weighted before): the mean of
+//     the kinds' rounded averages over the kinds that have a rating, so forty project ratings at 4 and one property rating at 1 are a
+//     2.5. Its `count` is still every rating of every kind.
 //     `avg` is rounded to one decimal half away from zero (Postgres's `round(numeric, 1)`: 4.25 is 4.3) and is null when the count is
 //     0, so a client never divides and never shows «0.0» for «no ratings yet». `good` counts goods ratings (S-G2, 0413).
 //     GET /me carries the same object (readMe), and S-C's public profile will too.
@@ -42,7 +43,7 @@ export interface RatingTally {
 }
 
 export interface RatingSummary {
-  /** Every kind together, weighted by count: all the stars over all the ratings. */
+  /** The average of the kinds' averages, over the kinds that have a rating (owner, 14 Nov 2026); `count` is every rating. */
   overall: RatingTally;
   project: RatingTally;
   property: RatingTally;
@@ -91,17 +92,36 @@ export function ratingSummaryColumns(alias: string): string {
   const pc = `coalesce(${alias}.project_count, 0)`, ps = `coalesce(${alias}.project_sum, 0)`;
   const yc = `coalesce(${alias}.property_count, 0)`, ys = `coalesce(${alias}.property_sum, 0)`;
   const gc = `coalesce(${alias}.good_count, 0)`, gs = `coalesce(${alias}.good_sum, 0)`;
-  return `${pc} AS ratings_project_count, round(${ps} / NULLIF(${pc}, 0), 1)::text AS ratings_project_avg,
-          ${yc} AS ratings_property_count, round(${ys} / NULLIF(${yc}, 0), 1)::text AS ratings_property_avg,
-          ${gc} AS ratings_good_count, round(${gs} / NULLIF(${gc}, 0), 1)::text AS ratings_good_avg,
+  const pa = `round(${ps} / NULLIF(${pc}, 0), 1)`, ya = `round(${ys} / NULLIF(${yc}, 0), 1)`, ga = `round(${gs} / NULLIF(${gc}, 0), 1)`;
+  // The overall is the AVERAGE OF THE THREE (owner, 14 Nov 2026: «any user should have three ratings and the over all rating is the
+  // average of the three»): the mean of the kinds' own averages as the card shows them, over the kinds that HAVE a rating. A kind
+  // nobody rated yet is not a zero: it is left out, so a person rated only on projects has their project average as the overall.
+  const rated = `((${pc} > 0)::int + (${yc} > 0)::int + (${gc} > 0)::int)`;
+  return `${pc} AS ratings_project_count, ${pa}::text AS ratings_project_avg,
+          ${yc} AS ratings_property_count, ${ya}::text AS ratings_property_avg,
+          ${gc} AS ratings_good_count, ${ga}::text AS ratings_good_avg,
           ${pc} + ${yc} + ${gc} AS ratings_overall_count,
-          round((${ps} + ${ys} + ${gs}) / NULLIF(${pc} + ${yc} + ${gc}, 0), 1)::text AS ratings_overall_avg`;
+          round((coalesce(${pa}, 0) + coalesce(${ya}, 0) + coalesce(${ga}, 0)) / NULLIF(${rated}, 0), 1)::text AS ratings_overall_avg`;
 }
 
 const tally = (count: unknown, avg: unknown): RatingTally => ({
   count: Number(count ?? 0),
   avg: avg === null || avg === undefined ? null : Number(avg),
 });
+
+/** One kind's count and average on the wire (one decimal; null at a count of 0). */
+const TALLY_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  properties: { count: { type: 'integer' }, avg: { type: ['number', 'null'] } },
+  required: ['count', 'avg'],
+} as const;
+
+/** {overall, project, property, good} on the wire: GET /me, /me/ratings, a public profile, and an ad's publisher (14 Nov 2026). */
+export const RATING_SUMMARY_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  properties: { overall: TALLY_SCHEMA, project: TALLY_SCHEMA, property: TALLY_SCHEMA, good: TALLY_SCHEMA },
+  required: ['overall', 'project', 'property', 'good'],
+} as const;
 
 /** The summary out of a row that selected `ratingSummaryColumns`. */
 export function ratingSummaryFrom(r: Record<string, unknown>): RatingSummary {

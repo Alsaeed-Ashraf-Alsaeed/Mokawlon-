@@ -198,8 +198,9 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
       const res = await page(app, s);
       assert.equal(res.statusCode, 200, res.body);
       // project: 4.5 + 3 + 4.3 = 11.8 over 3 = 3.93 -> 3.9; property: 4 + 5 = 9 over 2 = 4.5; good: 2 + 3.5 = 5.5 over 2 = 2.75 -> 2.8;
-      // overall, by count across the three: 26.3 over 7 = 3.757 -> 3.8 (without the goods it would be 20.8 over 5 = 4.2).
-      const summary = { overall: { count: 7, avg: 3.8 }, project: { count: 3, avg: 3.9 }, property: { count: 2, avg: 4.5 }, good: { count: 2, avg: 2.8 } };
+      // overall, the average of the three (owner, 14 Nov 2026): (3.9 + 4.5 + 2.8) / 3 = 3.733 -> 3.7, over 7 ratings (by count across
+      // the three it would be 26.3 over 7 = 3.8; without the goods, (3.9 + 4.5) / 2 = 4.2).
+      const summary = { overall: { count: 7, avg: 3.7 }, project: { count: 3, avg: 3.9 }, property: { count: 2, avg: 4.5 }, good: { count: 2, avg: 2.8 } };
       assert.deepEqual(JSON.parse(res.body), {
         summary,
         items: [
@@ -249,14 +250,15 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
       await propertyRating({ subject: c.id, rater: d, rate: 4, at: '2026-11-10T11:00:00Z' });
       assert.deepEqual((await page(app, c)).json().summary,
         { overall: { count: 2, avg: 4.3 }, project: ZERO, property: { count: 2, avg: 4.3 }, good: ZERO });
-      // 1, 1 and 2 are 1.333...: 1.3. And a project kind beside it weighs by count: (1+1+2+5)/4 = 2.25 -> 2.3, not (1.3+5)/2.
+      // 1, 1 and 2 are 1.333...: 1.3. And a project kind beside it is one of the three, whatever its count: (1.3 + 5) / 2 = 3.15 ->
+      // 3.2 half away from zero (by count it would be (1+1+2+5)/4 = 2.25 -> 2.3).
       await propertyRating({ subject: c.id, rater: b, rate: 1, at: '2026-11-10T12:00:00Z' });
       await inEtl('DELETE FROM property_reviews WHERE subject_id = $1 AND rate = 4.5', [c.id]);
       await inEtl('UPDATE property_reviews SET rate = 1 WHERE subject_id = $1 AND rate = 4', [c.id]);
       await propertyRating({ subject: c.id, rater: a, rate: 2, at: '2026-11-10T13:00:00Z' });
       assert.deepEqual((await page(app, c)).json().summary.property, { count: 3, avg: 1.3 });
       await projectRating({ subject: c.id, rater: a, rate: 5, at: '2026-11-10T14:00:00Z', hire: false });
-      assert.deepEqual((await page(app, c)).json().summary.overall, { count: 4, avg: 2.3 });
+      assert.deepEqual((await page(app, c)).json().summary.overall, { count: 4, avg: 3.2 });
     } finally { await app.close(); }
   });
 
@@ -703,6 +705,34 @@ describe('S-C3: each detail page carries its publisher\'s picture, the very one 
           assert.equal(q.json().posterImageUrl, (await header('by-request', request)).imageUrl, `${person}: the project and its profile`);
 
           for (const r of [p, l, q]) for (const id of [s.id, c.id, a, b, d]) assert.ok(!r.body.includes(id), 'an account id is in a detail body');
+        }
+      }
+    } finally { await app.close(); }
+  });
+
+  test('an ad and a listing carry their publisher\'s ratings, the very card their profile shows, to anybody; zeros for a person never rated', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const T = (h: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - h * 3_600_000).toISOString();
+      const things = { a: { property: await ad(a, T(1)), listing: await listing(a, T(2)) }, d: { property: await ad(d, T(3)), listing: await listing(d, T(4)) } };
+      // a: projects 5 and 4 (4.5), a property 2 (2): the overall is (4.5 + 2) / 2 = 3.25 -> 3.3, over 3 ratings (by count, 11/3 = 3.7).
+      await projectRating({ subject: a, rater: s.id, rate: 5, at: T(5), hire: false });
+      await projectRating({ subject: a, rater: c.id, rate: 4, at: T(6), hire: false });
+      await propertyRating({ subject: a, rater: d, rate: 2, at: T(7) });
+      const A = { overall: { count: 3, avg: 3.3 }, project: { count: 2, avg: 4.5 }, property: { count: 1, avg: 2 }, good: ZERO };
+      const NONE = { overall: ZERO, project: ZERO, property: ZERO, good: ZERO };
+      for (const who of [c, null]) {
+        for (const [person, card] of [['a', A], ['d', NONE]] as const) {
+          const { property, listing: good } = things[person];
+          const p = await get(app, who, `properties/${property}`);
+          assert.equal(p.statusCode, 200, p.body);
+          assert.deepEqual(p.json().advertiserRatings, card, `${person}: the ad's advertiser`);
+          assert.deepEqual(p.json().advertiserRatings, (await get(app, who, `profiles/by-property/${property}`)).json().ratings, `${person}: the ad and its profile`);
+          const l = await get(app, who, `listings/${good}`);
+          assert.equal(l.statusCode, 200, l.body);
+          assert.deepEqual(l.json().sellerRatings, card, `${person}: the listing's seller`);
+          assert.deepEqual(l.json().sellerRatings, (await get(app, who, `profiles/by-listing/${good}`)).json().ratings, `${person}: the listing and its profile`);
         }
       }
     } finally { await app.close(); }

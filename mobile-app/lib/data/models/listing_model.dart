@@ -5,6 +5,7 @@ import '../../data.dart';
 import '../places.dart';
 import '../marketplace/listing_schema.dart';
 import 'json_parsing.dart';
+import 'ratings_summary_model.dart';
 
 // One thing offered in سوق المواد والمعدات.
 //
@@ -306,6 +307,7 @@ class Listing {
     required this.ownerPhone,
     required this.ownerName,
     required this.ownerImageUrl,
+    this.ownerRatings,
     required this.contactPhone,
     this.isCard = false,
     required this.title,
@@ -351,6 +353,11 @@ class Listing {
   final String ownerPhone;
   final String ownerName;
   final String ownerImageUrl;
+
+  /// The seller's ratings, the three kinds and the overall, as their profile's card shows them (the detail's `sellerRatings`;
+  /// owner, 14 Nov 2026: «Show the publisher's stars on … the goods page»). Null where it was not carried: a board's card, or a
+  /// server from before it. Never written back.
+  final RatingsSummary? ownerRatings;
   final String contactPhone;
 
   /// A board's card (H1 and its strips): the fields a card needs and
@@ -558,6 +565,7 @@ class Listing {
       ownerPhone: asString(e['ownerPhone']),
       ownerName: asString(e['ownerName']),
       ownerImageUrl: asString(e['ownerImageUrl']),
+      ownerRatings: RatingsSummary.tryParse(e['ownerRatings']),
       contactPhone: asString(e['contactPhone']),
       title: asString(e['title']),
       description: asString(e['description']),

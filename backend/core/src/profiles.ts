@@ -7,7 +7,7 @@
 // and answer nothing for a miss of any kind, a deleted or suspended person included, which the route sends as ONE 404. No account id
 // comes in and none goes out: not the person's, not a rater's.
 //
-// The card is the one GET /me carries (ratings.ts: count-weighted overall, one decimal half away from zero, null at nothing) and the
+// The card is the one GET /me carries (ratings.ts: the overall is the average of the three, one decimal half away from zero, null at nothing) and the
 // list is /me/ratings' item, shaped by the same function (ratingItemFrom). 20 a page, newest first, keyset; a cursor names its door,
 // its key and its kind, so a page of one profile or kind cannot resume another's.
 //

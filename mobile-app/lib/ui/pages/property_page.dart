@@ -36,6 +36,8 @@ import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data.dart' show Moderators;
 import 'package:real_state/data/api/property_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'package:real_state/data/models/ratings_summary_model.dart';
+import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 
 /// One listing, in full: gallery, price, the answered specs, the description,
 /// the REGA disclosure strip, the map link, similar listings, and the
@@ -598,21 +600,33 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                 ? null
                 : () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => PublicProfilePage(door: ProfileDoor.property, thing: property.id, initial: _publisherProfile, store: _profiles))),
-            child: _disclosureRow(
-              Icons.person_outline,
-              'المعلن',
-              '$publisher — ${property.advertiserRole.label}',
-              awaited: nameAwaited
-                  ? SkeletonBox(key: const ValueKey<String>('propertyPublisherAwaited'), width: 96.w, height: 11.r, radius: 4.r)
-                  : null,
-              lead: _publisherProfile == null && me == null && bodyPicture.isEmpty
-                  ? null
-                  : RemoteAvatar(
-                      key: const ValueKey<String>('propertyPublisherAvatar'),
-                      url: _publisherProfile?.imageUrl ?? (bodyPicture.isNotEmpty ? bodyPicture : null) ?? me?.imageUrl ?? '',
-                      radius: 14.r,
-                      backgroundColor: AppTheme.tint,
-                    ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _disclosureRow(
+                  Icons.person_outline,
+                  'المعلن',
+                  '$publisher — ${property.advertiserRole.label}',
+                  awaited: nameAwaited
+                      ? SkeletonBox(key: const ValueKey<String>('propertyPublisherAwaited'), width: 96.w, height: 11.r, radius: 4.r)
+                      : null,
+                  lead: _publisherProfile == null && me == null && bodyPicture.isEmpty
+                      ? null
+                      : RemoteAvatar(
+                          key: const ValueKey<String>('propertyPublisherAvatar'),
+                          url: _publisherProfile?.imageUrl ?? (bodyPicture.isNotEmpty ? bodyPicture : null) ?? me?.imageUrl ?? '',
+                          radius: 14.r,
+                          backgroundColor: AppTheme.tint,
+                        ),
+                ),
+                // The advertiser's stars (owner, 14 Nov 2026): the detail's own copy of their profile's card, else the profile's
+                // read once it lands; nothing until one of them is in hand (a board's card carries none).
+                if (property.ownerRatings ?? _publisherProfile?.ratings case final RatingsSummary stars)
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(top: 6.h),
+                    child: PublisherRatingLine(key: const ValueKey<String>('propertyPublisherStars'), summary: stars),
+                  ),
+              ],
             ),
           ),
           // Every licence as a badge, never its number (owner, 12 Nov 2026: «in the property details page don't display

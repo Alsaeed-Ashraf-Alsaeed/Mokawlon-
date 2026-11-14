@@ -81,7 +81,7 @@ export interface MeView {
   /** Present when the account has a contractor profile, and null otherwise. */
   contractor: MeContractor | null;
   /**
-   * S-R (owner, 12 Nov 2026): the profile's rating card — every kind the account received, combined (count-weighted) and each on
+   * S-R (owner, 12 Nov 2026): the profile's rating card — every kind the account received, combined (the average of the three, 14 Nov) and each on
    * its own, from the counters (`account_ratings`, 0402) in this same read. Every account has it, a customer's as a contractor's;
    * an account never rated has zeros and null averages. The card opens GET /api/v1/me/ratings, which answers the same summary.
    */

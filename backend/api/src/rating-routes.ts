@@ -7,7 +7,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
-import { myRatings, RATING_KINDS, type RatingKind } from '../../core/src/ratings.ts';
+import { myRatings, RATING_KINDS, RATING_SUMMARY_SCHEMA, type RatingKind } from '../../core/src/ratings.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 
 // One rating on the wire. THE LIST OF REQUIRED FIELDS STAYS FIRST in this file: the app's pin reads the first such list here as the
@@ -23,19 +23,8 @@ export const RATING_ITEM_SCHEMA = {
   },
 } as const;
 
-/** One kind's count and average (one decimal; null at a count of 0). */
-const TALLY = {
-  type: 'object', additionalProperties: false,
-  properties: { count: { type: 'integer' }, avg: { type: ['number', 'null'] } },
-  required: ['count', 'avg'],
-} as const;
-
-/** {overall, project, property, good}: here, on GET /me (me-routes.ts), and on S-C's public profile. */
-export const RATING_SUMMARY_SCHEMA = {
-  type: 'object', additionalProperties: false,
-  properties: { overall: TALLY, project: TALLY, property: TALLY, good: TALLY },
-  required: ['overall', 'project', 'property', 'good'],
-} as const;
+/** {overall, project, property, good}: here, on GET /me (me-routes.ts), on S-C's public profile, and on an ad's page; core's. */
+export { RATING_SUMMARY_SCHEMA };
 
 export function registerRatingRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { signedIn } = guards(deps);

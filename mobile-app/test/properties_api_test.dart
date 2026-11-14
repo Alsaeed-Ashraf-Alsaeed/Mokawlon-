@@ -154,6 +154,7 @@ void main() {
         d['contactPhone'] = '+966552180141';
         d['views'] = 12;
         d['locationUrl'] = 'https://maps.app.goo.gl/x';
+        d['advertiserRatings'] = <String, dynamic>{'overall': <String, dynamic>{'count': 3, 'avg': 3.3}, 'project': <String, dynamic>{'count': 2, 'avg': 4.5}, 'property': <String, dynamic>{'count': 1, 'avg': 2}, 'good': <String, dynamic>{'count': 0, 'avg': null}};
         return _ok(d);
       });
       final PropertiesApi api = s.api();
@@ -166,6 +167,8 @@ void main() {
       expect(d.ownerName, 'مكتب النهضة');
       expect(d.ownerImageUrl, 'https://files.mokawlon.com/public/images/who.webp', reason: 'the «المعلن» row draws it at once');
       expect(d.contactPhone, '+966552180141');
+      expect(<Object?>[d.ownerRatings?.overall.avg, d.ownerRatings?.overall.count, d.ownerRatings?.project.avg, d.ownerRatings?.good.count],
+          <Object?>[3.3, 3, 4.5, 0], reason: 'the «المعلن» row draws the advertiser\'s stars from the detail (14 Nov 2026)');
       expect(d.views, 12);
       expect(d.isLive, isTrue);
       expect(await api.fetchById('gone'), isNull);
@@ -181,6 +184,9 @@ void main() {
       expect(schema, contains("\n    advertiserImageUrl: { type: ['string', 'null'] },"), reason: 'the detail no longer declares the picture the row draws');
       final String app = File('lib/data/api/properties_api.dart').readAsStringSync();
       expect(app, contains("'ownerImageUrl': a['advertiserImageUrl'] is String ? a['advertiserImageUrl'] : '',"), reason: 'the app reads another key');
+      // The stars (14 Nov 2026), the same way: the detail declares the card, and the app reads that key.
+      expect(schema, contains("\n    advertiserRatings: RATING_SUMMARY_SCHEMA,"), reason: 'the detail no longer declares the advertiser\'s ratings');
+      expect(app, contains("'ownerRatings': a['advertiserRatings'],"), reason: 'the app reads another key for the stars');
     });
   });
 

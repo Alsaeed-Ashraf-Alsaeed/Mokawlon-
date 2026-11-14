@@ -78,3 +78,49 @@ class ProfileRatingCard extends StatelessWidget {
     );
   }
 }
+
+/// The publisher's stars on an ad's own page, the property's and the good's (owner, 14 Nov 2026: «Show the publisher's stars on the
+/// property page and the goods page … that is where the buyer decides whether to trust them»): the overall of their profile's card
+/// (the average of the three kinds), its stars, the number and how many ratings in all; «لا توجد تقييمات بعد» for a person never
+/// rated. It sits inside the publisher's row, whose tap opens their profile and its ratings, so it opens nothing of its own.
+class PublisherRatingLine extends StatelessWidget {
+  const PublisherRatingLine({super.key, required this.summary});
+
+  final RatingsSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final KindRating all = summary.overall;
+    final double? avg = all.avg;
+    if (all.count == 0 || avg == null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.star_border_rounded, size: 14.r, color: AppTheme.textFaint),
+          SizedBox(width: 4.w),
+          Text(kRatingCardNone, style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)),
+        ],
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        ReviewStars(rating: avg, size: 14.r),
+        SizedBox(width: 6.w),
+        Text(avg.toStringAsFixed(1),
+            textDirection: TextDirection.ltr,
+            style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+        SizedBox(width: 4.w),
+        Text(kPublisherRatingCount(all.count), style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary)),
+      ],
+    );
+  }
+}
+
+/// «(٣ تقييمات)»: how many ratings the number is made of, in the plural Arabic counts by.
+String kPublisherRatingCount(int n) {
+  if (n == 1) return '(تقييم واحد)';
+  if (n == 2) return '(تقييمان)';
+  if (n >= 3 && n <= 10) return '($n تقييمات)';
+  return '($n تقييم)';
+}

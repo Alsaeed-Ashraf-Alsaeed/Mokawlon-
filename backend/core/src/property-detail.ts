@@ -83,6 +83,7 @@
 // (`mokawlon-2f`, who attacked the reasoning I asked them to attack and found
 // the comparison false at the join.)
 import { type Queryer, publishedCount, COUNT_KEYS, roomsKeyOf } from './properties.ts';
+import { RATING_SUMMARY_SCHEMA, ratingSummaryColumns, ratingSummaryFrom, type RatingSummary } from './ratings.ts';
 import {
   type Catalogue, readCatalogue, compose, filterValues,
 } from './spec-filter.ts';
@@ -327,6 +328,12 @@ export interface PropertyDetail {
    * opens that profile by the advert (`/api/v1/profiles/by-property/:id`), so no id travels here either.
    */
   advertiserImageUrl: string | null;
+  /**
+   * The advertiser's ratings, the three kinds and the overall, the very card their public profile shows through this advert
+   * (owner, 14 Nov 2026: «Show the publisher's stars on the property page»). From `public_profile`'s counters in this same read:
+   * no second query, and no second request from the phone. Zeros and null averages for a person never rated.
+   */
+  advertiserRatings: RatingSummary;
   /** The public view counter (`content_view_counts`); 0 when nobody has counted one. */
   views: number;
 }
@@ -396,7 +403,7 @@ export async function propertyById(
             p.extra_license_number, p.has_disputes, p.rights_notes, p.specs,
             p.posted_at,
             property_advertiser_name(p.id) AS advertiser_name,
-            pub.image_url AS advertiser_image,
+            pub.image_url AS advertiser_image, ${ratingSummaryColumns('pub')},
             COALESCE((SELECT v.views FROM content_view_counts v
                        WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views,
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
@@ -450,6 +457,7 @@ export async function propertyById(
     postedAt: iso(r.posted_at),
     advertiserName: String(r.advertiser_name ?? ''),
     advertiserImageUrl: str(r.advertiser_image),
+    advertiserRatings: ratingSummaryFrom(r),
     views: Number(r.views ?? 0),
   };
 }
@@ -508,6 +516,7 @@ export const PROPERTY_DETAIL_SCHEMA = {
     postedAt: { type: 'string' },
     advertiserName: { type: 'string' },
     advertiserImageUrl: { type: ['string', 'null'] },
+    advertiserRatings: RATING_SUMMARY_SCHEMA,
     views: { type: 'integer' },
   },
   required: ['id', 'title', 'postedAt', 'specs', 'images'],
