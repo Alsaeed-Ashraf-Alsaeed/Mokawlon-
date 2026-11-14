@@ -9,7 +9,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
-import { up, down, plan, takeTwoPublishers, countsOf, TAG, readSeedCatalogue, MAX_GUESTS, GOODS } from '../seeds/demo/seed.mjs';
+import { up, down, plan, takeTwoPublishers, countsOf, TAG, readSeedCatalogue, MAX_GUESTS, GOODS, ONLY, ONLY_PROJECTS } from '../seeds/demo/seed.mjs';
 import { filterSpecs } from '../../core/src/property-detail.ts';
 import { filterRequestSpecs } from '../../core/src/request-detail.ts';
 import { filterListingSpecs } from '../../core/src/listing-detail.ts';
@@ -272,6 +272,76 @@ describe('the demo seed', () => {
       // the contractor guest's profile rows were made by this test, after nothing: they go with the guest, as the baseline has them
       assert.deepEqual(after, baseline);
       assert.deepEqual([await row(pro), await row(cust)], before);
+    } finally { await dropGuests(); }
+  });
+
+  test('the GUESTS-ONLY mode (--only): no seeded account; each guest owns twenty ads, twelve goods and ten projects; every other party to anything is another guest; nobody is pushed, no meter moves, and `down` leaves every table and the guests as they were', async () => {
+    await down(db);
+    const [cust, proA, proB] = [await makeGuest(5), await makeGuest(6), await makeGuest(7)];
+    const ids = [cust, proA, proB];
+    try {
+      const { rows: [city] } = await db.query("SELECT id, region_id FROM cities WHERE name_ar = 'الرياض'");
+      for (const pro of [proA, proB]) {
+        await inEtl('UPDATE accounts SET signed_up_as = $2, city_id = $3, region_id = $4 WHERE id = $1', [pro, 'contractor', city.id, city.region_id]);
+        await inEtl('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [pro]);
+        for (const [i, t] of (await db.query('SELECT id FROM trades ORDER BY id LIMIT 2')).rows.entries()) {
+          await inEtl('INSERT INTO contractor_trades (account_id, trade_id, ordinal, is_primary) VALUES ($1, $2, $3, $4)', [pro, t.id, i + 1, i === 0]);
+        }
+        await inEtl('INSERT INTO contractor_service_areas (account_id, city_id, is_primary) VALUES ($1, $2, true)', [pro, city.id]);
+      }
+      const row = async (id) => (await db.query('SELECT * FROM accounts WHERE id = $1', [id])).rows[0];
+      const before = []; for (const id of ids) before.push(await row(id));
+      const baseline = await census();
+      const meters = (await db.query('SELECT * FROM rate_limits ORDER BY scope, key')).rows;
+      // refused, and nothing written: one guest is not a pair, and the two packs do not mix
+      await assert.rejects(up(db, { images: IMAGES, base: BASE, guests: [cust], only: true }), /at least two guests/);
+      await assert.rejects(up(db, { images: IMAGES, base: BASE, guests: ids, only: true, full: true }), /two different packs/);
+      assert.deepEqual(await census(), baseline, 'a refused run wrote something');
+      const parties = async () => (await db.query(`SELECT 'quote' AS what, id::text AS key, contractor_id AS who FROM applications
+           UNION ALL SELECT 'chat', id::text, party_low FROM conversations UNION ALL SELECT 'chat', id::text || 'h', party_high FROM conversations
+           UNION ALL SELECT 'message', id::text, sender_id FROM messages UNION ALL SELECT 'deal', id::text, taker_id FROM property_deals
+           UNION ALL SELECT 'rating', id::text, rater_id FROM reviews UNION ALL SELECT 'rating', id::text || 's', subject_id FROM reviews
+           UNION ALL SELECT 'rating', id::text, rater_id FROM property_reviews UNION ALL SELECT 'notice', id::text, account_id FROM notifications
+           UNION ALL SELECT 'notice', id::text || 'a', actor_id FROM notifications WHERE actor_id IS NOT NULL
+           UNION ALL SELECT 'save', account_id::text || kind::text || target_id::text, account_id FROM saved_all
+           UNION ALL SELECT 'invite', request_id::text || contractor_id::text, contractor_id FROM request_invitations`)).rows;
+      const partiesBefore = new Set((await parties()).map((x) => x.key));
+      const made = await up(db, { images: IMAGES, base: BASE, guests: ids, only: true });
+      if (process.env.SEED_SHOW) console.log(JSON.stringify(made));
+      assert.equal(made.accountsSeeded, 0, 'a seeded account');
+      assert.equal(Number((await db.query('SELECT count(*) AS n FROM accounts WHERE legacy_serial = $1', [TAG])).rows[0].n), 0);
+      assert.equal(Number((await db.query('SELECT count(*) AS n FROM outbox')).rows[0].n), baseline.outbox, 'the pack queued a push');
+      assert.deepEqual((await db.query('SELECT * FROM rate_limits ORDER BY scope, key')).rows, meters, 'the pack spent a guest\'s meter');
+      for (const g of ids) {
+        const n = async (sql) => Number((await db.query(sql, [g])).rows[0].n);
+        const by = async (sql) => Object.fromEntries((await db.query(sql, [g])).rows.map((x) => [x.s, Number(x.n)]));
+        assert.deepEqual(await by('SELECT status::text AS s, count(*) AS n FROM properties WHERE owner_id = $1 GROUP BY 1'),
+          { approved: ONLY.properties - 2, pending: 1, rejected: 1 });
+        assert.deepEqual(await by('SELECT status::text AS s, count(*) AS n FROM listings WHERE owner_id = $1 GROUP BY 1'),
+          { approved: ONLY.goods - 2, pending: 1, rejected: 1 });
+        assert.equal(await n('SELECT count(*) AS n FROM requests WHERE customer_id = $1'), ONLY_PROJECTS.length);
+        assert.equal(await n("SELECT count(*) AS n FROM requests WHERE customer_id = $1 AND status = 'completed'"), 2, 'two finished');
+        assert.ok(await n('SELECT count(*) AS n FROM request_board WHERE customer_id = $1') >= 3, 'open projects on the board');
+        assert.ok(await n('SELECT count(*) AS n FROM properties_live WHERE owner_id = $1') >= 10, 'ads on the board');
+        // the deals: one to answer and one to rate, in each guest's own banner
+        assert.equal(await n("SELECT count(*) AS n FROM property_deals WHERE taker_id = $1 AND state = 'proposed'"), 1, 'a deal to answer');
+        assert.ok(await n(`SELECT count(*) AS n FROM property_deals d WHERE d.taker_id = $1 AND d.state = 'confirmed'
+            AND NOT EXISTS (SELECT 1 FROM property_reviews v WHERE v.deal_id = d.id)`) >= 1, 'a deal to rate');
+        assert.ok(await n('SELECT count(*) AS n FROM saved_all WHERE account_id = $1') >= 4, 'what the guest saved');
+        assert.ok(await n('SELECT count(*) AS n FROM notifications WHERE account_id = $1') >= 3, 'told by the doors');
+      }
+      // every other party to anything the pack made is a guest (the rows this run added: other files leave theirs in a shared database)
+      const strays = (await parties()).filter((x) => !partiesBefore.has(x.key) && !ids.includes(x.who));
+      assert.deepEqual(strays, []);
+      // a contractor guest: invited, hired, and quotes waiting
+      for (const pro of [proA, proB]) {
+        assert.equal(Number((await db.query('SELECT count(*) AS n FROM request_invitations WHERE contractor_id = $1', [pro])).rows[0].n), 1);
+        assert.ok(Number((await db.query("SELECT count(*) AS n FROM applications WHERE contractor_id = $1 AND status = 'approved'", [pro])).rows[0].n) >= 2);
+      }
+      await down(db);
+      assert.deepEqual(await census(), baseline);
+      const after = []; for (const id of ids) after.push(await row(id));
+      assert.deepEqual(after, before);
     } finally { await dropGuests(); }
   });
 

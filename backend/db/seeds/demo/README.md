@@ -33,6 +33,16 @@ cases», «each user published at least three or four properties»). On top of t
   one refused, one done and rated, and its profile saved;
 - what the guest saved: 2 properties, 1 listing, 1 project, 1 contractor.
 
+**The guests-only mode, `--only`** (owner, 14 Nov 2026: «all the data should be related to the three accounts only … any other data
+remove it and seed a lot of data related to these three accounts only like a lot of properties, goods and projects»; asked, «20 / 12
+/ 10 each»). **No seeded account is made.** Each guest (at least two) owns 20 properties, 12 goods listings and 10 projects, the
+last two of each waiting for review and refused, tagged like the full pack's. Everything else is between the guests: quotes on each
+other's projects from the contractor guests, two hires under way and two finished (one rated both ways, one the customer still has
+to rate), four deals on each guest's sale ads (two taken and rated, one to answer, one to rate), chats about the ads, a goods deal
+to answer, saves, and for a contractor guest an invitation, a quote accepted and one waiting. The doors' part tells the guests in
+their inbox (those notices are tagged in `legacy_date_text`); no push is sent, and every meter the doors moved is put back, so the
+seed spends none of the real people's allowance. `down` removes it like the rest. `--only` and `--full` do not mix.
+
 **No push is sent**: the outbox rows the run queued are deleted before it commits, so the notices are in the inbox and nobody's
 phone rings dozens of times. The guest's own meters (its saves, its decisions) stay the guest's, as for any action of theirs.
 

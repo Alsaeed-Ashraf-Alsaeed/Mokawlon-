@@ -40,6 +40,20 @@ CREATE TEMP TABLE _rated ON COMMIT DROP AS
   SELECT subject_id AS id FROM reviews WHERE rater_id IN (SELECT id FROM _seeded)
   UNION SELECT subject_id FROM property_reviews WHERE rater_id IN (SELECT id FROM _seeded)
   UNION SELECT subject_id FROM listing_reviews WHERE rater_id IN (SELECT id FROM _seeded);
+-- The guests-only mode (`--only`) puts a guest on BOTH sides, so what it made between them hangs off no seeded account: the chats
+-- and contacts about the tagged ads and projects (a chat's advert and a contact carry no foreign key, and a project's chat keeps a
+-- SET NULL one), and the notices the doors wrote, which that mode tags in legacy_date_text (one about a chat or an account names
+-- no tagged content). The ratings of the tagged hires go with their hire (engagement_parties, CASCADE); the guests they rated
+-- join _rated, so a counter row they alone made goes too.
+INSERT INTO _rated
+  SELECT v.subject_id FROM reviews v JOIN engagements e ON e.id = v.engagement_id
+   WHERE e.request_id IN (SELECT id FROM _guest_owned WHERE target = 'request')
+  UNION SELECT subject_id FROM property_reviews WHERE property_id IN (SELECT id FROM _guest_owned WHERE target = 'property')
+  UNION SELECT subject_id FROM listing_reviews WHERE listing_id IN (SELECT id FROM _guest_owned WHERE target = 'listing');
+DELETE FROM conversations c USING _guest_owned g
+ WHERE (c.advert_kind = g.target::text AND c.advert_id = g.id) OR (g.target = 'request' AND c.request_id = g.id);
+DELETE FROM advert_contacts a USING _guest_owned g WHERE a.kind = g.target::text AND a.advert_id = g.id;
+DELETE FROM notifications WHERE legacy_date_text = 'demo-seed:v1';
 DELETE FROM _rated WHERE id IN (SELECT id FROM _seeded);
 DELETE FROM notifications WHERE actor_id IN (SELECT id FROM _seeded) OR target_id IN (SELECT id FROM _seeded_content);
 DELETE FROM save_notices WHERE target_id IN (SELECT id FROM _seeded_content) OR target_id IN (SELECT id FROM _seeded);
