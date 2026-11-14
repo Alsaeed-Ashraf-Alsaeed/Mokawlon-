@@ -2,15 +2,19 @@
 // opened … each chat is a listing», ~17:20, and «الأشخاص», ~18:38: «if a user chatted another user out of any project good or
 // property they have to have a normal chat like any normal chat»).
 //
-// J1 takes `state` (open, closed) and `kind` (property, listing, request, people); J8 answers a count per tab. What this holds:
-//  - ONE SET: the three kinds that close are core's and the database CHECK's, read from the catalogue; people is the rest;
+// J1 takes `state` and `kind` (property, listing, request, people); J8 answers a count per tab. Since 14 Nov the page has three
+// top tabs (the owner, first-hand: active, completed, closed): «نشطة» 'open', «مكتملة» 'agreed', «مغلقة» 'readOnly', each the
+// chat's own mark; and 'closed', both closings, stays for the two-tab build. What this holds:
+//  - ONE SET: the three kinds that close are core's and the database CHECK's, read from the catalogue; people is the rest; the
+//    page's two closings are the CHECK's two `closed_as` words, read from the catalogue;
 //  - THE PARTITION: every thread of the caller is in exactly one kind tab under each state, «الكل» is their union, and each
-//    state lists only its own rows; «الأشخاص» is the general and the sponsored ad's chats, and is empty under «مغلقة»;
+//    state lists only its own rows; the page's three states partition every chat, and 'closed' is 'agreed' and 'readOnly'
+//    together; «الأشخاص» is the general and the sponsored ad's chats, and is empty under every closing;
 //  - THE CURSOR: it walks its own tab and no other; another tab's, and the legacy one under a tab, is 400 `bad_cursor`; the
 //    legacy call's cursor is what it always was;
 //  - THE LEGACY CALL: neither parameter lists what J1 always listed, in its order, closed and people chats included;
 //  - J8's TABS: the sums of the caller's per-thread counters by tab, each stopped at 100, a blocked pair in none, `unread` as
-//    before (closed chats in it), `closed.people` 0.
+//    before (closed chats in it), people 0 under every closing; the page's three add up to the badge's sum.
 // The fixture's chats are written straight in, as the loader writes rows, about adverts already in their final state: the
 // insert's own trigger (0447's conversations_born_closed) marks the closed ones, as it marks a chat opened through the door.
 import { test, describe, before, after } from 'node:test';
@@ -22,7 +26,7 @@ import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
-import { CHAT_TAB_KINDS, CHAT_TAB_STATES, CLOSABLE_KINDS } from '../../core/src/chat.ts';
+import { CHAT_PAGE_STATES, CHAT_TAB_KINDS, CHAT_TAB_STATES, CLOSABLE_KINDS, CLOSED_AS } from '../../core/src/chat.ts';
 import { encodeCursor } from '../../core/src/cursor.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -164,17 +168,26 @@ const bucket = (advertKind: string | null): string =>
 /** What each tab lists, newest first, written from the fixture (never from the code under test). */
 const WANT = (): Record<string, string[]> => {
   const all = ['p1', 'l1', 'p2', 'r1', 'p3', 'l2', 'p4', 'r2', 'p5', 's1', 'g'];
-  const closed = new Set(['p3', 'l2', 'p4', 'r2']);
+  // How each closed: p4 by the deal with C (the pair who agreed), the other three read-only.
+  const agreed = new Set(['p4']), readOnly = new Set(['p3', 'l2', 'r2']);
+  const under: Record<string, (n: string) => boolean> = {
+    all: () => true,
+    open: (n) => !agreed.has(n) && !readOnly.has(n),
+    agreed: (n) => agreed.has(n),
+    readOnly: (n) => readOnly.has(n),
+    closed: (n) => agreed.has(n) || readOnly.has(n),
+  };
   const kindOf = (n: string): string => (n[0] === 'p' ? 'property' : n[0] === 'l' ? 'listing' : n[0] === 'r' ? 'request' : 'people');
   const out: Record<string, string[]> = {};
-  for (const state of ['all', 'open', 'closed']) {
+  for (const state of Object.keys(under)) {
     for (const kind of ['all', 'property', 'listing', 'request', 'people']) {
-      out[`${state}:${kind}`] = all.filter((n) => (state === 'all' || (state === 'closed') === closed.has(n))
-        && (kind === 'all' || kindOf(n) === kind)).map((n) => T[n]);
+      out[`${state}:${kind}`] = all.filter((n) => under[state](n) && (kind === 'all' || kindOf(n) === kind)).map((n) => T[n]);
     }
   }
   return out;
 };
+/** A row's own mark, as the test reads the tab it must be under: none is 'open', else its `closedAs`. */
+const markOf = (r: Row): string => (r.closedAt === null && r.closedAs === null ? 'open' : String(r.closedAs));
 
 describe('the chats page\'s tabs (J1 state and kind)', () => {
   test('ONE SET: core\'s three kinds that close are the database CHECK\'s three, read from the catalogue; the kind tabs are those and people', async (t) => {
@@ -186,7 +199,18 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     assert.ok(named.length > 0, `CONTROL: the definition names no kind: ${def}`);
     assert.deepEqual([...new Set(named)].sort(), [...CLOSABLE_KINDS].sort(), def);
     assert.deepEqual([...CHAT_TAB_KINDS], [...CLOSABLE_KINDS, 'people']);
-    assert.deepEqual([...CHAT_TAB_STATES], ['open', 'closed']);
+    assert.deepEqual([...CHAT_TAB_STATES], ['open', 'agreed', 'readOnly', 'closed']);
+  });
+
+  test('ONE SET: the page\'s two closings, «مكتملة» and «مغلقة», are the two words the database\'s CHECK lets closed_as hold, read from the catalogue', async (t) => {
+    if (needDb(t)) return;
+    const def = (await owner!.query(
+      "SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'conversations_closed_as' AND conrelid = 'conversations'::regclass")).rows[0]?.d as string;
+    assert.ok(def, 'the CHECK is not in the catalogue');
+    const named = [...def.matchAll(/'([a-zA-Z]+)'::text/g)].map((m) => m[1]);
+    assert.ok(named.length > 0, `CONTROL: the definition names no word: ${def}`);
+    assert.deepEqual([...new Set(named)].sort(), [...CLOSED_AS].sort(), def);
+    assert.deepEqual([...CHAT_PAGE_STATES], ['open', ...CLOSED_AS]);
   });
 
   test('CONTROL: the fixture is what the tabs are read against: four of the caller\'s chats closed (one by agreement), seven open, a blocked pair\'s hidden', async (t) => {
@@ -201,7 +225,7 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
   test('THE PARTITION: under each state, every chat is in exactly one kind tab, «الكل» is their union, and each row belongs where it is listed', async (t) => {
     if (needDb(t)) return;
     const want = WANT();
-    for (const state of [undefined, 'open', 'closed']) {
+    for (const state of [undefined, ...CHAT_TAB_STATES]) {
       const all = ids((await walk({ state })).rows);
       assert.deepEqual(all, want[`${state ?? 'all'}:all`], `«الكل» under ${state ?? 'both states'}`);
       const seen = new Map<string, string>();
@@ -210,7 +234,8 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
         assert.deepEqual(ids(rows), want[`${state ?? 'all'}:${kind}`], `${state ?? 'both'}/${kind}`);
         for (const r of rows) {
           assert.equal(bucket(r.advertKind), kind, `a ${r.advertKind} chat listed under ${kind}`);
-          if (state !== undefined) assert.equal(r.closedAt !== null, state === 'closed', `${r.id}: closedAt under ${state}`);
+          if (state === 'closed') assert.notEqual(markOf(r), 'open', `${r.id}: an open chat under closed`);
+          else if (state !== undefined) assert.equal(markOf(r), state, `${r.id}: a ${markOf(r)} chat under ${state}`);
           assert.ok(!seen.has(r.id), `${r.id} is under ${seen.get(r.id)} and ${kind}`);
           seen.set(r.id, kind);
         }
@@ -219,7 +244,7 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     }
   });
 
-  test('EACH STATE lists only its own rows: «مفتوحة» the chats not closed, «مغلقة» the closed, with how each is closed; together, every chat', async (t) => {
+  test('THE TWO-TAB BUILD\'S STATES list only their own rows: \'open\' the chats not closed, \'closed\' both closings, with how each is closed; together, every chat', async (t) => {
     if (needDb(t)) return;
     const open = (await walk({ state: 'open' })).rows, closed = (await walk({ state: 'closed' })).rows;
     assert.ok(open.length > 0 && closed.length > 0, 'CONTROL: both states hold chats');
@@ -231,13 +256,36 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     assert.deepEqual([...ids(open), ...ids(closed)].sort(), [...both].sort());
   });
 
-  test('«الأشخاص» is exactly the general chat and the sponsored ad\'s, and under «مغلقة» it is empty, as a page', async (t) => {
+  test('THE THREE TABS: «نشطة» the chats not closed, «مكتملة» the pair who agreed, «مغلقة» everyone else\'s; no chat in two, every chat in one; «مغلقة» of the two-tab build is the last two together', async (t) => {
+    if (needDb(t)) return;
+    const page: Record<string, Row[]> = {};
+    for (const state of CHAT_PAGE_STATES) page[state] = (await walk({ state })).rows;
+    // Written from the fixture: the deal with C closed p4; p3, l2 and r2 closed for C as someone else's.
+    assert.deepEqual(ids(page.agreed), [T.p4]);
+    assert.deepEqual(ids(page.readOnly), [T.p3, T.l2, T.r2]);
+    assert.deepEqual(ids(page.open), [T.p1, T.l1, T.p2, T.r1, T.p5, T.s1, T.g]);
+    for (const r of page.agreed) assert.equal(r.closedAs, 'agreed', r.id);
+    for (const r of page.readOnly) assert.equal(r.closedAs, 'readOnly', r.id);
+    const every = [...ids(page.open), ...ids(page.agreed), ...ids(page.readOnly)];
+    assert.equal(new Set(every).size, every.length, 'a chat under two of the three');
+    assert.deepEqual([...every].sort(), [...ids((await walk({})).rows)].sort(), 'the three are not every chat');
+    // The two-tab build's «مغلقة»: both closings, in the list's own order.
+    assert.deepEqual(ids((await walk({ state: 'closed' })).rows), [T.p3, T.l2, T.p4, T.r2]);
+    // And by kind: the agreed property under «مكتملة» «العقارات», none of its other chips.
+    assert.deepEqual(ids((await walk({ state: 'agreed', kind: 'property' })).rows), [T.p4]);
+    for (const kind of ['listing', 'request', 'people']) assert.deepEqual(ids((await walk({ state: 'agreed', kind })).rows), [], kind);
+    assert.deepEqual(ids((await walk({ state: 'readOnly', kind: 'property' })).rows), [T.p3]);
+  });
+
+  test('«الأشخاص» is exactly the general chat and the sponsored ad\'s, and under every closing it is empty, as a page', async (t) => {
     if (needDb(t)) return;
     assert.deepEqual(ids((await walk({ kind: 'people' })).rows), [T.s1, T.g]);
     assert.deepEqual(ids((await walk({ state: 'open', kind: 'people' })).rows), [T.s1, T.g]);
-    const res = await get('C', { state: 'closed', kind: 'people' });
-    assert.equal(res.statusCode, 200, res.body);
-    assert.deepEqual(res.json(), { items: [], nextCursor: null });
+    for (const state of ['closed', 'agreed', 'readOnly']) {
+      const res = await get('C', { state, kind: 'people' });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.deepEqual(res.json(), { items: [], nextCursor: null }, state);
+    }
   });
 
   test('THE CURSOR walks its own tab: pages of two through five property chats, each once, in order, and nothing of another tab', async (t) => {
@@ -250,6 +298,11 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     const closed = await walk({ state: 'closed', kind: 'property' }, 1);
     assert.deepEqual(ids(closed.rows), [T.p3, T.p4]);
     assert.equal(JSON.parse(Buffer.from(closed.cursors[0], 'base64url').toString('utf8'))[0], 'j1:closed:property');
+    // «مغلقة» of the three tabs pages by its own name, one row a page.
+    const readOnly = await walk({ state: 'readOnly' }, 1);
+    assert.deepEqual(ids(readOnly.rows), [T.p3, T.l2, T.r2]);
+    assert.equal(readOnly.cursors.length, 2, 'three rows by one is three pages');
+    for (const c of readOnly.cursors) assert.equal(JSON.parse(Buffer.from(c, 'base64url').toString('utf8'))[0], 'j1:readOnly:all');
   });
 
   test('ANOTHER TAB\'S CURSOR is 400 `bad_cursor`, the legacy one under a tab too; the legacy cursor still reads with no tab', async (t) => {
@@ -267,6 +320,15 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     await refused({ cursor: property }, 'a tab\'s cursor with no tab');
     await refused({ kind: 'property', cursor: legacy }, 'the legacy cursor under a tab');
     await refused({ state: 'closed', kind: 'people', cursor: openPeople }, 'open people\'s cursor under closed people');
+    // The three tabs' cursors are each their own, and the two-tab build's «مغلقة» is not «مغلقة» of the three.
+    const readOnly = (await walk({ state: 'readOnly' }, 1)).cursors[0];
+    const closedAll = (await walk({ state: 'closed' }, 1)).cursors[0];
+    await refused({ state: 'agreed', cursor: readOnly }, 'a readOnly cursor under agreed');
+    await refused({ state: 'closed', cursor: readOnly }, 'a readOnly cursor under the two-tab closed');
+    await refused({ state: 'readOnly', cursor: closedAll }, 'the two-tab closed cursor under readOnly');
+    const next = await get('C', { state: 'readOnly', limit: 1, cursor: readOnly });
+    assert.equal(next.statusCode, 200, next.body);
+    assert.deepEqual(ids(next.json().items), [T.l2], 'CONTROL: the readOnly cursor reads in its own tab');
     // A cursor no route mints, of every tab's shape, under its own tab's name but the key of no instant: refused before the
     // database (cursor-instant.test.ts holds every key; this is the route's answer).
     await refused({ kind: 'people', cursor: encodeCursor('j1:all:people', '2026-02-30 00:00:00+03', T.g) }, 'no instant');
@@ -307,7 +369,8 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
 
   test('a state or a kind the route does not know is 400, and so is any other field: the querystring is closed', async (t) => {
     if (needDb(t)) return;
-    const asked: Record<string, string>[] = [{ state: 'all' }, { kind: 'sponsoredAd' }, { kind: 'general' }, { kind: 'PEOPLE' }, { tab: 'open' }];
+    const asked: Record<string, string>[] = [{ state: 'all' }, { state: 'readonly' }, { state: 'completed' }, { state: 'active' },
+      { kind: 'sponsoredAd' }, { kind: 'general' }, { kind: 'PEOPLE' }, { tab: 'open' }];
     for (const q of asked) {
       const res = await get('C', q);
       assert.equal(res.statusCode, 400, `${JSON.stringify(q)}: ${res.body}`);
@@ -319,18 +382,21 @@ describe('J8\'s tabs: the number on each tab of the chats page', () => {
   const tabs = async (k = 'C') => {
     const res = await app!.inject({ method: 'GET', url: '/api/v1/chats/unread', headers: who[k].headers });
     assert.equal(res.statusCode, 200, res.body);
-    return res.json() as { unread: number; tabs: Record<'open' | 'closed', Record<string, number>> };
+    return res.json() as { unread: number; tabs: Record<string, Record<string, number>> };
   };
   /** A tab's sum, from J1's own rows: what the tab lists, and each row's unread. */
   const listed = async (state: string, kind?: string) => (await walk({ state, kind }, 50)).rows.reduce((n, r) => n + r.unread, 0);
 
   test('each tab is the sum of its chats\' unread, stopped at 100; «الكل» sums its four kinds; «مغلقة» has no people; the badge is as before', async (t) => {
     if (needDb(t)) return;
-    // From the fixture: open property 150 + 2 + 0 (stopped at 100), listing 1, request 6, people 8 + 9; closed property 4 + 3,
-    // listing 5, request 7; the blocked pair's 10 in none. Every number written out, none read from the code.
+    // From the fixture: open property 150 + 2 + 0 (stopped at 100), listing 1, request 6, people 8 + 9; agreed property 3 (p4);
+    // read-only property 4, listing 5, request 7; closed, both closings, property 4 + 3, listing 5, request 7; the blocked pair's
+    // 10 in none. Every number written out, none read from the code.
     assert.deepEqual(await tabs(), {
       unread: 100,
       tabs: { open: { all: 100, property: 100, listing: 1, request: 6, people: 17 },
+              agreed: { all: 3, property: 3, listing: 0, request: 0, people: 0 },
+              readOnly: { all: 16, property: 4, listing: 5, request: 7, people: 0 },
               closed: { all: 19, property: 7, listing: 5, request: 7, people: 0 } },
     });
     // The same sums from the list itself, tab by tab, under the cap.
@@ -345,11 +411,18 @@ describe('J8\'s tabs: the number on each tab of the chats page', () => {
     if (needDb(t)) return;
     await owner!.query('UPDATE conversations SET unread_low = 50, unread_high = 50 WHERE id = $1', [T.p1]);
     try {
-      assert.deepEqual(await tabs(), {
+      const got = await tabs();
+      assert.deepEqual(got, {
         unread: 95,
         tabs: { open: { all: 76, property: 52, listing: 1, request: 6, people: 17 },
+                agreed: { all: 3, property: 3, listing: 0, request: 0, people: 0 },
+                readOnly: { all: 16, property: 4, listing: 5, request: 7, people: 0 },
                 closed: { all: 19, property: 7, listing: 5, request: 7, people: 0 } },
       });
+      // The page's three tabs share the badge's messages out, none twice: 76 + 3 + 16 = 95; and the two-tab «مغلقة» is the
+      // last two: 3 + 16 = 19.
+      assert.equal(got.tabs.open.all + got.tabs.agreed.all + got.tabs.readOnly.all, got.unread);
+      assert.equal(got.tabs.agreed.all + got.tabs.readOnly.all, got.tabs.closed.all);
     } finally { await owner!.query('UPDATE conversations SET unread_low = 150, unread_high = 150 WHERE id = $1', [T.p1]); }
   });
 
@@ -359,10 +432,14 @@ describe('J8\'s tabs: the number on each tab of the chats page', () => {
     assert.deepEqual(await tabs('K'), {
       unread: 13,
       tabs: { open: { all: 6, property: 0, listing: 0, request: 6, people: 0 },
+              agreed: { all: 0, property: 0, listing: 0, request: 0, people: 0 },
+              readOnly: { all: 7, property: 0, listing: 0, request: 7, people: 0 },
               closed: { all: 7, property: 0, listing: 0, request: 7, people: 0 } },
     });
     const zero = { all: 0, property: 0, listing: 0, request: 0, people: 0 };
-    assert.deepEqual(await tabs('O2'), { unread: 2, tabs: { open: { ...zero, all: 2, property: 2 }, closed: zero } });
+    assert.deepEqual(await tabs('O2'), { unread: 2, tabs: { open: { ...zero, all: 2, property: 2 }, agreed: zero, readOnly: zero, closed: zero } });
+    // O4, the other half of the deal that closed p4: the same chat is «مكتملة» on their side too.
+    assert.deepEqual((await tabs('O4')).tabs.agreed, { ...zero, all: 3, property: 3 });
   });
 
   test('the blocked pair is in no tab and no count; lifted, it is in «الأشخاص» and in the numbers (the CONTROL that it was hidden, not absent)', async (t) => {

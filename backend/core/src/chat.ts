@@ -155,15 +155,37 @@ export type ThreadAdvertKind = typeof THREAD_ADVERT_KINDS[number];
  */
 export const CLOSABLE_KINDS = ['property', 'listing', 'request'] as const;
 export type ClosableKind = typeof CLOSABLE_KINDS[number];
-/** J1's two states: «مفتوحة» (the chat is not closed) and «مغلقة». */
-export const CHAT_TAB_STATES = ['open', 'closed'] as const;
+/** 0447's `closed_as`, as stored and as sent. */
+export const CLOSED_AS = ['agreed', 'readOnly'] as const;
+export type ClosedAs = typeof CLOSED_AS[number];
+/**
+ * The chats page's three top tabs (the owner, 14 Nov 2026, first-hand: «active (for the open ones) completed (for the chats that
+ * between two parties that reached agreement … and closed for the chats that were about an item but this item is sold to another
+ * party»), each a chat's own mark: 'open' «نشطة», a chat not closed; 'agreed' «مكتملة», the two who agreed, who keep writing;
+ * 'readOnly' «مغلقة», everyone else's about that advert, read-only. So every thread is under exactly one of them, the one its
+ * `closed_as` names (none: 'open').
+ */
+export const CHAT_PAGE_STATES = ['open', ...CLOSED_AS] as const;
+/** J1's states: the page's three, and 'closed', both closings at once: the two-tab page's «مغلقة» (13 Nov), kept for a build
+ *  installed before the three tabs, which still asks for it, so it lists what it always listed. */
+export const CHAT_TAB_STATES = [...CHAT_PAGE_STATES, 'closed'] as const;
 export type ChatTabState = typeof CHAT_TAB_STATES[number];
 /** J1's kind tabs: the three that close, then «الأشخاص». */
 export const CHAT_TAB_KINDS = [...CLOSABLE_KINDS, 'people'] as const;
 export type ChatTabKind = typeof CHAT_TAB_KINDS[number];
-/** 0447's `closed_as`, as stored and as sent. */
-export const CLOSED_AS = ['agreed', 'readOnly'] as const;
-export type ClosedAs = typeof CLOSED_AS[number];
+
+/** SQL: whether a thread whose `closed_at` and `closed_as` are the expressions `at` and `as` is under the tab `state`. ONE
+ *  definition for J1's list and J8's counts, so a tab's number counts the threads its list lists. `state` is from the closed set
+ *  (CHAT_TAB_STATES; a caller's value is checked before it gets here). 0447's CHECK keeps `closed_at` and `closed_as` NULL
+ *  together, so 'open' and 'closed' read the one and the page's two closings the other. */
+const stateSql = (state: ChatTabState, at: string, as: string): string => {
+  switch (state) {
+    case 'open': return `${at} IS NULL`;
+    case 'closed': return `${at} IS NOT NULL`;
+    case 'agreed': return `${as} = 'agreed'`;
+    case 'readOnly': return `${as} = 'readOnly'`;
+  }
+};
 
 /** SQL: whether the thread kind `kind` (an SQL expression) is a people chat's, the rest of CLOSABLE_KINDS, NULL included. */
 const peopleSql = (kind: string): string =>
@@ -430,9 +452,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *
  * Keyset on (that time, id): the cursor is the last row's two keys, and the time is never NULL.
  *
- * THE TABS (the owner, 13 Nov 2026: «top two tabs closed and opened … each chat is a listing», ~17:20; «الأشخاص», ~18:38). Each
- * of `state` and `kind` is optional and ABSENT MEANS ALL, so the call with neither (the app before its tabs, the site today) lists
- * what it always listed, in the same order, with the same cursor. `state` reads the chat's own mark (0447's `closed_at`); `kind`
+ * THE TABS (the owner, 13 Nov 2026: «top two tabs closed and opened … each chat is a listing», ~17:20; «الأشخاص», ~18:38; and
+ * 14 Nov, three top tabs: «نشطة» «مكتملة» «مغلقة», CHAT_PAGE_STATES). Each of `state` and `kind` is optional and ABSENT MEANS
+ * ALL, so the call with neither (the app before its tabs) lists what it always listed, in the same order, with the same cursor;
+ * and 'closed', both closings, is the two-tab build's «مغلقة», as it was. `state` reads the chat's own mark (0447's `closed_at`
+ * and `closed_as`, stateSql); `kind`
  * is the thread's own kind for the three that close, and for 'people' everything else (a general chat, a sponsored ad's), so every
  * thread is in exactly one kind tab and «الكل» is their union. Both are a Filter on the rows the caller's threads are read as
  * anyway: the row policy's `IN (party_low, party_high)` is an OR, so the plan reads all of the caller's threads through a BitmapOr
@@ -449,8 +473,7 @@ export async function myThreads(tx: Queryer, opts: ThreadsQuery = {}): Promise<P
   const params: unknown[] = [];
   const bind = (v: unknown): string => { params.push(v); return `$${params.length}`; };
   const where: string[] = [];
-  if (state === 'open') where.push('t.closed_at IS NULL');
-  if (state === 'closed') where.push('t.closed_at IS NOT NULL');
+  if (state !== null) where.push(stateSql(state, 't.closed_at', 't.closed_as'));
   if (kind === 'people') where.push(peopleSql('t.advert_kind'));
   else if (kind !== null) where.push(`t.advert_kind = ${bind(kind)}`);
   if (opts.cursor) {
@@ -477,7 +500,8 @@ export async function myThreads(tx: Queryer, opts: ThreadsQuery = {}): Promise<P
 export interface ThreadsQuery {
   cursor?: string | null;
   limit?: number;
-  /** «مفتوحة» or «مغلقة»; absent, both. */
+  /** «نشطة» ('open'), «مكتملة» ('agreed') or «مغلقة» ('readOnly'), or the two-tab build's «مغلقة» ('closed', both
+   *  closings); absent, every state. */
   state?: ChatTabState | null;
   /** A listing tab or «الأشخاص»; absent, every kind («الكل»). */
   kind?: ChatTabKind | null;
@@ -816,39 +840,41 @@ export interface TabCounts { all: number; property: number; listing: number; req
 export interface UnreadTabs {
   /** The bottom bar's number: every open thread's unread, closed chats included (the pair who agreed still write there). */
   unread: number;
-  /** The red number on each tab of the chats page (§6.4, §19.4), «مفتوحة» and «مغلقة». `closed.people` is always 0: a people
-   *  chat never closes (0447's CHECK), and the number is read like its nine siblings so it says so on its own. */
-  tabs: { open: TabCounts; closed: TabCounts };
+  /** The red number on each tab of the chats page (§6.4, §19.4): «نشطة» `open`, «مكتملة» `agreed`, «مغلقة» `readOnly`, and
+   *  `closed`, both closings, for the two-tab build. `people` under any closing is always 0: a people chat never closes (0447's
+   *  CHECK), and the number is read like its siblings so it says so on its own. */
+  tabs: Record<ChatTabState, TabCounts>;
 }
 
 /**
  * J8 with its tabs: the caller's unread messages per tab, from ONE pass over the same read as the badge's (`chat_threads_open`,
- * the caller's own threads, a blocked pair's not among them), each a FILTER on that pass. Never a count from a page the client
- * holds: a tab's number covers every thread in it. Every number stops at CHAT_UNREAD_CAP, as the badge's does; «الكل» is the sum
- * of its four kinds before the cap, so the four partition it. Its cost is the badge's: the per-thread counters are summed, nothing
- * is counted.
+ * the caller's own threads, a blocked pair's not among them), each a FILTER on that pass, by the list's own test of a tab
+ * (stateSql). Never a count from a page the client holds: a tab's number covers every thread in it. Every number stops at
+ * CHAT_UNREAD_CAP, as the badge's does; «الكل» is the sum of its four kinds before the cap, so the four partition it. Its cost is
+ * the badge's: the per-thread counters are summed, nothing is counted.
  */
 export async function chatUnreadTabs(tx: Queryer): Promise<UnreadTabs> {
-  const sum = (filter: string, as: string): string => `coalesce(sum(s.u) FILTER (WHERE ${filter}), 0) AS ${as}`;
+  // Each name quoted: unquoted, 'readOnly_all' would come back folded to 'readonly_all' and read as nothing.
+  const sum = (filter: string, as: string): string => `coalesce(sum(s.u) FILTER (WHERE ${filter}), 0) AS "${as}"`;
   const row = (state: ChatTabState): string => {
-    const c = state === 'closed' ? 's.c' : 'NOT s.c';
+    const c = stateSql(state, 's.closed_at', 's.closed_as');
     return [sum(c, `${state}_all`),
       ...CLOSABLE_KINDS.map((k) => sum(`${c} AND s.k = '${k}'`, `${state}_${k}`)),
       sum(`${c} AND ${peopleSql('s.k')}`, `${state}_people`)].join(',\n            ');
   };
   const { rows: [r] } = await tx.query(
     `SELECT coalesce(sum(s.u), 0) AS n,
-            ${row('open')},
-            ${row('closed')}
+            ${CHAT_TAB_STATES.map(row).join(',\n            ')}
        FROM (SELECT CASE WHEN t.party_low = app_account_id() THEN t.unread_low ELSE t.unread_high END AS u,
-                    t.closed_at IS NOT NULL AS c, t.advert_kind AS k
+                    t.closed_at, t.closed_as, t.advert_kind AS k
                FROM chat_threads_open t) s`);
   const cap = (v: unknown): number => Math.min(Number(v ?? 0), CHAT_UNREAD_CAP);
   const counts = (state: ChatTabState): TabCounts => ({
     all: cap(r?.[`${state}_all`]), property: cap(r?.[`${state}_property`]), listing: cap(r?.[`${state}_listing`]),
     request: cap(r?.[`${state}_request`]), people: cap(r?.[`${state}_people`]),
   });
-  return { unread: cap(r?.n), tabs: { open: counts('open'), closed: counts('closed') } };
+  const tabs = Object.fromEntries(CHAT_TAB_STATES.map((s) => [s, counts(s)])) as Record<ChatTabState, TabCounts>;
+  return { unread: cap(r?.n), tabs };
 }
 
 /** J6. The caller has read the thread: their counter goes to zero. `unknown` for a non-party or a closed pair. */

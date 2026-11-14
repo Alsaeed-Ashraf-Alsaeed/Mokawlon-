@@ -36,6 +36,9 @@ const TIME_CALLERS: Caller[] = [
   ['myThreads (J1), «مغلقة»', 'j1:closed:all', (cursor) => myThreads(noDb, { cursor, state: 'closed' })],
   ['myThreads (J1), «الأشخاص»', 'j1:all:people', (cursor) => myThreads(noDb, { cursor, kind: 'people' })],
   ['myThreads (J1), «مفتوحة» «العقارات»', 'j1:open:property', (cursor) => myThreads(noDb, { cursor, state: 'open', kind: 'property' })],
+  // The three top tabs (14 Nov 2026): «مكتملة» and «مغلقة» under their own names.
+  ['myThreads (J1), «مكتملة»', 'j1:agreed:all', (cursor) => myThreads(noDb, { cursor, state: 'agreed' })],
+  ['myThreads (J1), «مغلقة» «السلع»', 'j1:readOnly:listing', (cursor) => myThreads(noDb, { cursor, state: 'readOnly', kind: 'listing' })],
   ['complaintQueue', null, (cursor) => complaintQueue(noDb, { cursor })],
   ['reportQueue', null, (cursor) => reportQueue(noDb, { cursor })],
   ['verificationQueue, pending', null, (cursor) => verificationQueue(noDb, { cursor })],

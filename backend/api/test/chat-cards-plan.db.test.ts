@@ -14,7 +14,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { describeRejection } from '../../core/src/errors.ts';
-import { myThreads, CHAT_TAB_KINDS, type ChatTabKind, type ChatTabState } from '../../core/src/chat.ts';
+import { myThreads, CHAT_TAB_KINDS, CHAT_TAB_STATES, type ChatTabKind, type ChatTabState } from '../../core/src/chat.ts';
 import type { Queryer } from '../../core/src/properties.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -60,6 +60,15 @@ before(async () => {
                           SELECT a.id, $1 || 'l-' || g, 'سلعة ' || g, 'cement', 'sale', 'sale', 'approved', true, now(), true,
                                  CASE WHEN g % 6 = 0 THEN 'sold' ELSE 'available' END::listing_deal_status, 10 + g, 3, now() + interval '90 days'
                             ${others} WHERE g % 20 IN (16, 17)`, [TAG]);
+      // The pair who agreed, for «مكتملة» (14 Nov): every other closed property (g % 12 = 0, 150 of the 300) and every other sold
+      // good (g % 120 = 36, 25 of the 50) closed by a confirmed deal with me, so the conversation's own trigger marks it 'agreed';
+      // the rest of the closed are read-only, «مغلقة». No project here has a hire, so none of them is agreed.
+      await owner!.query(`INSERT INTO property_deals (property_id, owner_id, taker_id, property_title, state, answered_at)
+                          SELECT p.id, a.id, $2::uuid, p.title, 'confirmed', now()
+                            ${others} JOIN properties p ON p.slug = $1 || 'p-' || g WHERE g % 12 = 0`, [TAG, me]);
+      await owner!.query(`INSERT INTO listing_deals (listing_id, owner_id, taker_id, listing_title, state, answered_at)
+                          SELECT l.id, a.id, $2::uuid, l.title, 'confirmed', now()
+                            ${others} JOIN listings l ON l.slug = $1 || 'l-' || g WHERE g % 120 = 36`, [TAG, me]);
       await owner!.query(`INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind, city_id, price_text, priority, status, reviewed_at,
                                                      is_active, owner_visible, expires_at)
                           SELECT a.id, $1 || 's-' || g, 'إعلان ' || g, 'تفاصيل', 'offering', 3, '1000 ريال', 100, 'approved', now(), true, true,
@@ -120,20 +129,25 @@ async function planOf(q: { state?: ChatTabState; kind?: ChatTabKind; limit?: num
 }
 
 const TABS: { state?: ChatTabState; kind?: ChatTabKind }[] = [
-  {}, { state: 'open' }, { state: 'closed' }, ...CHAT_TAB_KINDS.map((kind) => ({ kind })),
-  ...CHAT_TAB_KINDS.map((kind) => ({ state: 'open' as const, kind })), ...CHAT_TAB_KINDS.map((kind) => ({ state: 'closed' as const, kind })),
+  {}, ...CHAT_TAB_KINDS.map((kind) => ({ kind })),
+  ...CHAT_TAB_STATES.flatMap((state) => [{ state }, ...CHAT_TAB_KINDS.map((kind) => ({ state, kind }))]),
 ];
+/** The tabs the fixture leaves empty: «الأشخاص» under every closing (the CHECK), and «مكتملة» «المشاريع» (no project in it was
+ *  agreed: none has a hire). */
+const EMPTY = (q: { state?: ChatTabState; kind?: ChatTabKind }): boolean =>
+  (q.kind === 'people' && q.state !== undefined && q.state !== 'open') || (q.state === 'agreed' && q.kind === 'request');
 
 describe('J1 reads the card for the page it sends, never for every thread', () => {
   test('CONTROL: the fixture is one account in 3,000 threads of every kind, 15% closed, each at its own minute', async (t) => {
     if (needDb(t)) return;
     const { rows: [r] } = await owner!.query(
       `SELECT count(*)::int AS n, count(DISTINCT last_message_at)::int AS at, count(*) FILTER (WHERE closed_at IS NOT NULL)::int AS closed,
+              count(*) FILTER (WHERE closed_as = 'agreed')::int AS agreed, count(*) FILTER (WHERE closed_as = 'readOnly')::int AS ro,
               count(*) FILTER (WHERE advert_kind = 'property')::int AS p, count(*) FILTER (WHERE advert_kind = 'request')::int AS r,
               count(*) FILTER (WHERE advert_kind = 'listing')::int AS l, count(*) FILTER (WHERE advert_kind = 'sponsoredAd')::int AS s,
               count(*) FILTER (WHERE advert_kind IS NULL)::int AS g
          FROM conversations WHERE $1 IN (party_low, party_high)`, [me]);
-    assert.deepEqual(r, { n: N, at: N, closed: 450, p: 1800, r: 600, l: 300, s: 150, g: 150 });
+    assert.deepEqual(r, { n: N, at: N, closed: 450, agreed: 175, ro: 275, p: 1800, r: 600, l: 300, s: 150, g: 150 });
   });
 
   for (const generic of [false, true]) {
@@ -145,8 +159,8 @@ describe('J1 reads the card for the page it sends, never for every thread', () =
         const all = nodes(plan);
         const card = all.filter(isCard);
         const rows = Number(plan['Actual Rows']);
-        // closed/people is empty by the CHECK: no card to read, and nothing read.
-        if (q.state === 'closed' && q.kind === 'people') { assert.equal(rows, 0, name); continue; }
+        // An empty tab: no card to read, and nothing read.
+        if (EMPTY(q)) { assert.equal(rows, 0, name); continue; }
         assert.equal(rows, 21, `${name}: the page is a page of twenty and one more`);
         assert.ok(card.length > 0 && card.some((n) => Number(n['Actual Loops']) > 0), `${name}: CONTROL: the card was read`);
         for (const n of card) {

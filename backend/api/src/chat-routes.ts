@@ -113,8 +113,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     required: ['items', 'nextCursor'],
   } as const);
 
-  // J1 — my threads, newest activity first. The chats page's tabs (the owner, 13 Nov 2026): `state` «مفتوحة» / «مغلقة» and
-  // `kind` a listing tab or «الأشخاص», each optional, absent meaning all: a call with neither lists what it always listed, so
+  // J1 — my threads, newest activity first. The chats page's tabs (the owner, 13 Nov 2026; three top tabs since 14 Nov): `state`
+  // «نشطة» 'open' / «مكتملة» 'agreed' / «مغلقة» 'readOnly', or 'closed', both closings, which the two-tab build still asks for;
+  // and `kind` a listing tab or «الأشخاص». Each optional, absent meaning all: a call with neither lists what it always listed, so
   // every client in use keeps working. Both are named here: the querystring takes no other field. A cursor is its tab's only
   // (core's threadsTab); another's is 400 `bad_cursor`, and the app reads that tab from the top.
   app.get('/api/v1/chats', {
@@ -139,9 +140,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
   });
 
   // J8 — how many unread messages I have in all: the chats tab's red number (owner, 10 Nov 2026), and since the tabs
-  // (13 Nov) the number on each tab of the chats page, `tabs.open` and `tabs.closed` by kind. Core's chatUnreadTabs: sums
-  // of the counters the server keeps, over the open threads the list shows, in one pass, each capped at 100 (the badge's
-  // «99+»). `unread` is what it always was, closed chats included. A sum and capped, never a count.
+  // (13 Nov) the number on each tab of the chats page by kind: `tabs.open`, `tabs.agreed` and `tabs.readOnly` for the three top
+  // tabs (14 Nov), and `tabs.closed`, both closings, for the two-tab build. Core's chatUnreadTabs: sums of the counters the
+  // server keeps, over the open threads the list shows, in one pass, each capped at 100 (the badge's «99+»). `unread` is what
+  // it always was, closed chats included. A sum and capped, never a count.
   app.get('/api/v1/chats/unread', {
     schema: {
       querystring: { type: 'object', additionalProperties: false, properties: {} },
@@ -150,7 +152,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
           type: 'object', additionalProperties: false,
           properties: {
             unread: { type: 'integer' },
-            tabs: { type: 'object', additionalProperties: false, properties: { open: TAB_COUNTS, closed: TAB_COUNTS }, required: ['open', 'closed'] },
+            tabs: {
+              type: 'object', additionalProperties: false,
+              properties: Object.fromEntries(CHAT_TAB_STATES.map((s) => [s, TAB_COUNTS])), required: [...CHAT_TAB_STATES],
+            },
           },
           required: ['unread', 'tabs'],
         },
