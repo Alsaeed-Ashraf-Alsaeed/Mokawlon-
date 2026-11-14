@@ -12,7 +12,6 @@ import '../../../data/models/chat_tab.dart';
 import '../../../data/models/chat_thread_model.dart';
 import '../../../data/models/listing_model.dart';
 import '../../../data/models/property_model.dart';
-import '../../../data/projects/project_schema.dart' show projectTypeSpec;
 import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/public_profile_page.dart' show kPublicContractor, kPublicCustomer;
@@ -20,18 +19,20 @@ import '../asked_service_status.dart' show askedServiceStatusColor;
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 import '../notifications/arabic_relative_time.dart';
-import '../properties/property_card.dart' show propertyMetaLine, propertyPriceLabel;
+import '../properties/property_card.dart' show propertyPriceLabel;
 import '../request/budget_chip.dart';
 import 'chat_about.dart';
 
 // ONE CONVERSATION'S CARD ON THE CHATS PAGE (the owner, 13 Nov 2026, first-hand: «all these details should appear in the chats page
 // in the cards» ~17:42; «3-no photos neede the card is compact but has more detaisl» ~18:10; «good the compact looks good» ~18:13;
-// the people tab ~18:38). The approved compact card (PLAN §18, §19.5; m2m3/chats-plan/preview/compact-*.png and people/people-*.png):
-// the conversation first (who, their role, when, the last message, unread), then what it is about in one tight panel: a listing's
-// kind, title and status, its facts and place, its price, the deal or the hire between the two, and in «مغلقة» whether the chat
-// goes on; or, for a chat about no listing, the person in one quiet line (city, rating, trades), a sponsored ad's one line, or a
-// loaded chat's old label. No photo. Every word of a listing comes from the board cards' own helpers, every place from the place
-// catalogue (named once, by the store), and nothing a card shows is read for it: J1 and J3 carry it. Never a phone or a licence.
+// the people tab ~18:38). The approved compact card (PLAN §18, §19.5; m2m3/chats-plan/preview/compact-*.png and people/people-*.png),
+// cut down on 14 Nov 2026 (the owner, first-hand: «for the chat cards page the cards holds all the details about the listing , the
+// name and the proce in hte middle of the same row and the status are engoht»): the conversation first (who, their role, when, the
+// last message, unread), then what it is about in ONE row: a listing's kind and title, its price in the middle, its status at the
+// end. No facts or place, no deal or hire, no closed footer: the room's top card still says the deal, and the room itself whether
+// the chat goes on. For a chat about no listing, the person in one quiet line (city, rating, trades), a sponsored ad's one line, or
+// a loaded chat's old label. No photo. Every word of a listing comes from the board cards' own helpers, and nothing a card shows is
+// read for it: J1 and J3 carry it. Never a phone or a licence.
 
 /// The deal's greens and red, the room's top card's (deal_strip.dart `_confirmedInk`, `_declinedInk`), copied rather than shared
 /// while the room is phone's batch (PLAN §11.1); a test pins the copies to the originals.
@@ -174,38 +175,18 @@ Listing _listing(ChatAboutListing a) => Listing.fromJson(
 
 final PlaceNames _noPlaces = PlaceNames(regions: const <int, String>{}, cities: const <int, PlaceCity>{}, districts: const <int, PlaceDistrict>{});
 
-/// The facts and place line (PLAN §11.2), in the board's words, each part dropped when it is not known: a property's type, offer,
-/// rooms and area; a good's condition and category; a project's type, its quotes and «عاجل» while it is open; then the city and
-/// the district. Nothing for a listing withdrawn or removed (PLAN §6.3).
-List<String> chatFacts(ChatAbout about) {
-  if (about.status.bare) return const <String>[];
-  final List<String> parts;
-  switch (about) {
-    case ChatAboutProperty():
-      final PropertyOfferType? type = _offerTypeOf(about);
-      final PropertyOfferGroup? group = _offerGroupOf(about);
-      parts = <String>[
-        kPropertyTypes[about.propertyType]?.label ?? '',
-        type?.label ?? group?.label ?? '',
-        propertyMetaLine(_property(about)),
-        about.city,
-        about.district,
-      ];
-    case ChatAboutListing():
-      final Listing listing = _listing(about);
-      parts = <String>[listing.metaLine, listing.spec?.label ?? '', about.city, about.district];
-    case ChatAboutRequest():
-      parts = <String>[
-        projectTypeSpec(about.projectTypeKey)?.label ?? '',
-        if (about.applicationsCount > 0) '${about.applicationsCount} متقدم',
-        if (about.isUrgent && about.status == ChatAboutStatus.open) 'عاجل',
-        about.city,
-        about.district,
-      ];
-    case ChatAboutSponsoredAd():
-      parts = <String>[about.city];
-  }
-  return parts.map((String p) => p.trim()).where((String p) => p.isNotEmpty).toList();
+/// The width [text] takes on one line in [style] (over the ambient text style), at the reader's text size: what a row measures
+/// before it decides whether a word that must not be cut still fits on it.
+double _lineWidth(BuildContext context, String text, TextStyle style) {
+  final TextPainter painter = TextPainter(
+    text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final double width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 /// The price as the board says it (PLAN §11.2): a property's number and what it is per, or «على السوم»; a good's own words, or
@@ -228,49 +209,6 @@ String chatPrice(ChatAbout about) {
     case ChatAboutSponsoredAd():
       return '';
   }
-}
-
-/// The deal between the two (a property, a good) or where the contractor of a project chat stands (PLAN §11.2): «بانتظار
-/// التأكيد», «تم الاتفاق», «لم يتم التأكيد»; «اكتمل العمل» only for a hire that is done, «تم التعاقد» for one in force, else the
-/// contractor's quote waiting. Null for none, and for a withdrawn or lapsed proposal.
-ChatCardChip? chatDealChip(ChatAbout about) {
-  switch (about) {
-    case ChatAboutProperty(:final ChatDeal? deal):
-    case ChatAboutListing(:final ChatDeal? deal):
-      switch (deal?.state) {
-        case ChatDealState.proposed:
-          return ChatCardChip('بانتظار التأكيد', AppTheme.accent, icon: Icons.hourglass_top_rounded);
-        case ChatDealState.confirmed:
-          return const ChatCardChip('تم الاتفاق', kChatConfirmedInk, icon: Icons.task_alt);
-        case ChatDealState.declined:
-          return const ChatCardChip('لم يتم التأكيد', kChatDeclinedInk, icon: Icons.highlight_off_outlined);
-        case ChatDealState.withdrawn:
-        case ChatDealState.voided:
-        case null:
-          return null;
-      }
-    case ChatAboutRequest():
-      if (about.hire == 'done') return const ChatCardChip('اكتمل العمل', kChatConfirmedInk, icon: Icons.verified_outlined);
-      if (about.hire == 'hired') return ChatCardChip('تم التعاقد', AppTheme.accent, icon: Icons.handshake_outlined);
-      if (about.quote == 'pending') {
-        return ChatCardChip(about.mine ? 'عرض بانتظار الرد' : 'عرضك بانتظار الرد', _amber, icon: Icons.request_quote_outlined);
-      }
-      return null;
-    case ChatAboutSponsoredAd():
-      return null;
-  }
-}
-
-/// In «مغلقة»: whether the chat goes on (PLAN §11.2): «المحادثة مستمرة» for the pair who agreed, «للقراءة فقط» for everyone else.
-/// Null while it is open. Neutral words: a project cancelled after a hire has an agreed pair too.
-ChatCardChip? chatFooterChip(ChatThreadModel thread) {
-  switch (thread.closedAs) {
-    case ChatThreadModel.agreed:
-      return const ChatCardChip('المحادثة مستمرة', kChatConfirmedInk, icon: Icons.forum_outlined);
-    case ChatThreadModel.readOnly:
-      return const ChatCardChip('للقراءة فقط', AppTheme.textFaint, icon: Icons.lock_outline);
-  }
-  return null;
 }
 
 /// One conversation, as approved: compact, no photo.
@@ -488,35 +426,35 @@ class ChatCard extends StatelessWidget {
     return Text.rich(TextSpan(children: parts), key: ValueKey<String>('chatCardPerson-$_id'), maxLines: 1, overflow: TextOverflow.ellipsis);
   }
 
-  /// What a listing chat is about (PLAN §11.2, compact): the kind's icon, the title and its status; its facts and place; its
-  /// price, never cut, with the deal or the hire, and in «مغلقة» whether the chat goes on. A server before `about` names the
-  /// title alone.
+  /// The least share of the panel's row the title keeps beside the price: below it, the price takes a line of its own.
+  static const double _titleFloor = 0.3;
+
+  static TextStyle get _priceStyle => TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold, color: AppTheme.accent);
+
+  /// What a listing chat is about, in ONE row (the owner, 14 Nov 2026): the kind's icon and the title, the price in the middle,
+  /// the status at the end. The title gives way first, cut at its end. The price is never cut (LESSONS 2620: an ellipsis on a
+  /// number reads as another number), so when the row cannot hold it whole beside a title of at least [_titleFloor] of the row
+  /// (a long price, a large text size), it takes a line of its own under the title. A server before `about` names the title alone.
   Widget _listingPanel(ChatAbout? about) {
     final ChatAdvertKind? kind = ChatAdvertKind.of(thread.advertKind);
     final String title = about != null && about.title.isNotEmpty
         ? about.title
         : (thread.projectSummary.trim().isNotEmpty ? thread.projectSummary.trim() : (kind == null ? '' : chatAboutUntitled(kind)));
     final ChatCardChip? status = about == null ? null : chatStatusChip(about, closedAs: thread.closedAs);
-    final List<String> facts = about == null ? const <String>[] : chatFacts(about);
     final String price = about == null ? '' : chatPrice(about);
-    final ChatCardChip? deal = about == null ? null : chatDealChip(about);
-    final ChatCardChip? footer = chatFooterChip(thread);
-    final List<Widget> chips = <Widget>[
-      if (deal != null) _Chip(deal, key: ValueKey<String>('chatCardDeal-$_id')),
-      if (footer != null) _Chip(footer, key: ValueKey<String>('chatCardFooter-$_id')),
-    ];
     return Container(
       key: ValueKey<String>('chatCardPanel-$_id'),
       padding: EdgeInsets.fromLTRB(9.w, 7.h, 9.w, 7.h),
       decoration: BoxDecoration(color: AppTheme.tint.withValues(alpha: 0.30), borderRadius: BorderRadius.circular(9.r)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints row) {
+          final double gap = 8.w;
+          final Widget head = Row(
+            mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Icon(kind == null ? Icons.assignment_outlined : chatAboutIcon(kind), size: 13.r, color: AppTheme.accent),
               SizedBox(width: 5.w),
-              Expanded(
+              Flexible(
                 child: Text(
                   title,
                   key: ValueKey<String>('chatCardTitle-$_id'),
@@ -525,46 +463,42 @@ class ChatCard extends StatelessWidget {
                   style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                 ),
               ),
-              if (status != null) ...<Widget>[
-                SizedBox(width: 6.w),
-                _Chip(status, key: ValueKey<String>('chatCardStatus-$_id')),
-              ],
             ],
-          ),
-          if (facts.isNotEmpty) ...<Widget>[
-            SizedBox(height: 3.h),
-            Text(
-              facts.join(' · '),
-              key: ValueKey<String>('chatCardFacts-$_id'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
-            ),
-          ],
-          if (price.isNotEmpty || chips.isNotEmpty) ...<Widget>[
-            SizedBox(height: 4.h),
-            if (price.isEmpty)
-              Align(alignment: AlignmentDirectional.centerEnd, child: Wrap(spacing: 5.w, runSpacing: 4.h, children: chips))
-            else
-              // The price whole, never cut: a run of its own when the chips leave it no room, and over two lines when it needs
-              // them (LESSONS 2620: an ellipsis on a number reads as another number).
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6.w,
-                runSpacing: 4.h,
-                children: <Widget>[
-                  Text(
-                    price,
-                    key: ValueKey<String>('chatCardPrice-$_id'),
-                    softWrap: true,
-                    style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
-                  ),
-                  if (chips.isNotEmpty) Wrap(spacing: 5.w, runSpacing: 4.h, children: chips),
-                ],
-              ),
-          ],
-        ],
+          );
+          final Widget? chip = status == null
+              ? null
+              : Padding(
+                  padding: EdgeInsetsDirectional.only(start: gap),
+                  child: _Chip(status, key: ValueKey<String>('chatCardStatus-$_id')),
+                );
+          final Widget? priced = price.isEmpty
+              ? null
+              : Text(price, key: ValueKey<String>('chatCardPrice-$_id'), softWrap: true, style: _priceStyle);
+          final double needed = 13.r +
+              5.w +
+              row.maxWidth * _titleFloor +
+              (price.isEmpty ? 0 : gap + _lineWidth(context, price, _priceStyle) + 1) +
+              (status == null ? 0 : gap + _Chip.widthOf(context, status));
+          if (priced == null || needed <= row.maxWidth) {
+            // Space between: the title at the start, the status at the end, the price in the middle of what is left.
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Flexible(child: head),
+                if (priced != null) Padding(padding: EdgeInsetsDirectional.only(start: gap), child: priced),
+                if (chip != null) chip,
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(children: <Widget>[Expanded(child: head), if (chip != null) chip]),
+              SizedBox(height: 3.h),
+              priced,
+            ],
+          );
+        },
       ),
     );
   }
@@ -639,7 +573,13 @@ class _Chip extends StatelessWidget {
   /// Whether its word may be cut with an ellipsis: only where the box around it is bounded (the role, capped by its row).
   final bool shrinks;
 
-  TextStyle get _style => TextStyle(fontSize: 10.5.r, fontWeight: FontWeight.w600, color: chip.ink);
+  static TextStyle _styleOf(ChatCardChip chip) => TextStyle(fontSize: 10.5.r, fontWeight: FontWeight.w600, color: chip.ink);
+
+  /// The width [chip] draws at, whole: its padding, its icon and its word at the reader's text size (the listing row measures it).
+  static double widthOf(BuildContext context, ChatCardChip chip) =>
+      16.w + (chip.icon == null ? 0 : 11.r + 3.w) + _lineWidth(context, chip.label, _styleOf(chip));
+
+  TextStyle get _style => _styleOf(chip);
 
   @override
   Widget build(BuildContext context) => Container(
