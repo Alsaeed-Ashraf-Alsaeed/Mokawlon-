@@ -7,7 +7,8 @@
 // through the chat's store) and the room opens on the account and name it gives; one the server
 // will not open, or a read that fails, opens the inbox. A push that names its sender (the Firebase
 // backend's shape, which the app still reads) opens the room on them with nothing read. With nobody signed in,
-// the inbox.
+// the inbox. A message's push says `newMessage`, as both backends send it: since 14 Nov a notice about a conversation names
+// it too, and a push is a message by its type (push_opens_target_test holds the notice's path).
 import 'dart:convert';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -100,7 +101,7 @@ class _PhoneChat implements ChatStore {
 
 /// A chat push as the new backend sends it: the conversation's id, and nothing of the sender.
 RemoteMessage _apiPush() => const RemoteMessage(
-      data: <String, dynamic>{'type': 'chat', 'targetType': 'chat', 'targetId': _thread},
+      data: <String, dynamic>{'type': 'newMessage', 'targetType': 'chat', 'targetId': _thread},
       notification: RemoteNotification(title: 'مقاول التجربة', body: 'مرحبا'),
     );
 
@@ -170,7 +171,7 @@ void main() {
     addTearDown(chat.close);
     await _pump(tester, chat);
     PushService.instance.tapForTesting(const RemoteMessage(data: <String, dynamic>{
-      'type': 'chat', 'targetType': 'chat', 'targetId': '966552160050_966552160053', 'senderPhone': _sender, 'senderName': 'مقاول',
+      'type': 'newMessage', 'targetType': 'chat', 'targetId': '966552160050_966552160053', 'senderPhone': _sender, 'senderName': 'مقاول',
     }));
     await _settle(tester);
     final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));

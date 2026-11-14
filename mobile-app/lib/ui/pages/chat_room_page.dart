@@ -317,9 +317,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   }
 
   /// The deal, read again when the room is shown again (a page over it closed) and when a push is heard while it is on screen
-  /// (the owner, 12 Nov 2026: «every actions should push a notification and update the relevant page»). No deal push opens a
-  /// conversation (0396: the person named is sent to the chat list, the owner to the ad), and a withdrawn or voided proposal
-  /// comes as `system` (0396/0413, 0434, 0435), so none of them reaches the room's own conversation: before this, a party
+  /// (the owner, 12 Nov 2026: «every actions should push a notification and update the relevant page»). A deal push is a
+  /// notice, not a message: it named the chat list or the ad (0396), and since 14 Nov it names this conversation, but it is
+  /// told from a message by its type (`isChatMessagePush`), and a withdrawn or voided proposal comes as `system` (0396/0413,
+  /// 0434, 0435), so none of them reaches the room through its conversation's nudge: before this, a party
   /// sitting in the room kept «بانتظار التأكيد» after the other side had answered or withdrawn. A push says the deal may have
   /// moved, so this reads at once, past [DealCubit.refresh]'s twenty seconds. The app coming back from the background reads
   /// it the same way ([ShownPageNudge.appIs]): a deal push that arrived while the app was away reached no room, so a room left

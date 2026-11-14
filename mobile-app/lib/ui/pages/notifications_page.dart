@@ -7,11 +7,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/chat_tab.dart';
+import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
@@ -44,6 +46,7 @@ import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
+import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/property_queue_api_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
 import 'package:real_state/ui/pages/request_queue_api_page.dart';
@@ -185,7 +188,7 @@ class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWh
       if (!mounted) return;
       // G9: an old notice whose item never reached the new backend is said, not silent.
       if (notification.isGone) {
-        showAlertToast('لم يعد هذا العنصر متاحا', context);
+        showAlertToast(notificationGoneMessage, context);
         return;
       }
       if (!notification.hasTarget) return;
@@ -193,7 +196,7 @@ class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWh
       final Widget? destination = await resolveTarget(notification);
       if (!mounted) return;
       if (destination == null) {
-        showAlertToast('لم يعد هذا العنصر متاحا', context);
+        showAlertToast(notificationGoneMessage, context);
         return;
       }
       navigator.push(MaterialPageRoute<void>(builder: (ctx) => destination));
@@ -384,6 +387,10 @@ class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWh
     );
   }
 }
+
+/// What a tap says when its target is gone or opens nothing: a row's, and a push's over this page
+/// (PushService, 14 Nov 2026).
+const String notificationGoneMessage = 'لم يعد هذا العنصر متاحا';
 
 /// Maps an error code — the API's refusal as `NotificationsCubit._describeError`
 /// words it — (or raw exception text) to Arabic copy.
@@ -614,7 +621,9 @@ Future<Widget?> _openListing(BuildContext context, {String? byId, String? byLega
 }
 
 /// What a notification's target opens, from the inbox row or a push tap (the owner,
-/// 6 Nov 2026: a tap opens the page it came from, with the app open or not).
+/// 6 Nov 2026: a tap opens the page it came from, with the app open or not; and
+/// 14 Nov 2026: «every notifcation should redirect to the exact location», a push
+/// opening it straight away over the notifications page — PushService).
 /// One read, only on tap — two for an API id whose first read is not the one
 /// that holds it. `null` when the target was deleted, cannot be read by this
 /// account, or the stored `targetType` is not one this build understands.
@@ -707,6 +716,26 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
           BlocProvider<UsersCubit>.value(value: usersCubit),
         ],
         child: PropertyPage(property: property),
+      );
+    case NotificationTarget.chat:
+      // A notice about a conversation names it (the owner, 14 Nov 2026: «a user declined a confimation the user gets a
+      // notifcation if they pressed it you should opne the chat»): its room, read first (J3) for the other party and their
+      // name, as a chat push that names no sender opens it (PushService._routeToChat). A guest has none; an id that is not
+      // the API's, a conversation the server will not open (closed by a block, not the reader's) and a read that fails open
+      // nothing.
+      final String phone = context.read<NotificationsCubit>().phone;
+      if (phone.isEmpty || phone == 'guest' || !isApiId(id)) return null;
+      final ChatCubit chat = context.read<ChatCubit>();
+      final ChatThreadModel? thread = await _quietly(() => chat.thread(id, myPhone: phone));
+      if (thread == null) return null;
+      return BlocProvider<ChatCubit>.value(
+        value: chat,
+        child: ChatRoomPage(
+          chatId: thread.id,
+          myPhone: phone,
+          otherPhone: thread.otherParticipant(phone),
+          otherName: thread.otherName(phone),
+        ),
       );
     case NotificationTarget.complaint:
       // A party's own case, by its id (TAP GAP part 2): the door answers the complainant and the

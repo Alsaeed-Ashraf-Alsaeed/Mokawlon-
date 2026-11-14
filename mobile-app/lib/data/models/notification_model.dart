@@ -88,13 +88,15 @@ enum NotificationType {
   // creates them, so the client-write allowlist stays as narrow as it was. An older build that does not know them draws a
   // generic notice ([notificationTypeFromWire]).
 
-  /// The publisher says «تم الاتفاق مع فلان»: the person named is asked «هل أخذت هذا العقار؟». Opens the chats list.
+  /// The publisher says «تم الاتفاق مع فلان»: the person named is asked «هل أخذت هذا العقار؟». Opens the conversation (14 Nov
+  /// 2026; the chats list before).
   dealProposed,
 
-  /// The person named said yes: the ad is closed and the publisher may be rated. Opens the ad.
+  /// The person named said yes: the ad is closed and the publisher may be rated. Opens the conversation (14 Nov 2026; the ad
+  /// before).
   dealConfirmed,
 
-  /// The person named said no: the ad stands. Opens the ad.
+  /// The person named said no: the ad stands. Opens the conversation (14 Nov 2026; the ad before).
   dealDeclined,
 
   /// The person named rated the publisher (S-B: `property_review_write` writes it when the rating is made). Opens the account.
@@ -189,10 +191,16 @@ class NotificationTarget {
   static const String good = 'good';
   static const String request = 'request';
 
-  /// A chat thread; [targetId] is the deterministic `chats/{chatId}` id.
+  /// A conversation; [targetId] is its id, the API's.
   ///
-  /// Only ever carried by a *push* payload, never by an inbox document - chat
-  /// does not write into this collection (see [NotificationModel]).
+  /// Carried by a chat MESSAGE's push, which writes no inbox row (see
+  /// [NotificationModel]), and — since the owner's 14 Nov 2026 answer, «every
+  /// notifcation should redirect to the exact location» — by the inbox rows
+  /// and pushes of the notices about a conversation: a deal proposed,
+  /// confirmed or declined, a proposal withdrawn or voided, a chat closed or
+  /// opened again with its advert, a reply to a rating. A row's tap and a
+  /// push's open that conversation. A push is a message or a notice by its
+  /// type, never by this target alone (`isChatMessagePush`, push_service.dart).
   static const String chat = 'chat';
 
   /// A sponsored announcement; [targetId] is the `sponsoredAds/{id}` document
@@ -330,7 +338,9 @@ class NotificationTargetPath {
 /// The one deliberate exception is chat: messages push straight from
 /// `onChatMessageCreated` without writing here, because a thread already has
 /// its own unread counter and one inbox document per message would double the
-/// write cost of sending a message and bury every other notification.
+/// write cost of sending a message and bury every other notification. A notice
+/// ABOUT a conversation — a deal's, a chat closed with its advert — is a row
+/// like any other, and names the conversation ([NotificationTarget.chat]).
 class NotificationModel {
   /// The notice's id. Empty only for a model that has not been written yet.
   final String id;

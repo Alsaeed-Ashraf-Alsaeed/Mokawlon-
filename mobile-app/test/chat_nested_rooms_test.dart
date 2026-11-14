@@ -102,9 +102,10 @@ class _Rooms implements ChatStore {
 ChatMessageModel _m(String id, String from, String text, int minute) =>
     ChatMessageModel(id: id, senderPhone: from, text: text, sentAt: DateTime.utc(2026, 10, 29, 10, minute));
 
-/// A chat push that names its sender (the Firebase backend's shape): the conversation, its sender's phone and name.
+/// A chat push that names its sender (the Firebase backend's shape): the conversation, its sender's phone and name, and the
+/// type a message's push says, `newMessage` (a notice about a conversation names it too, and is not a message).
 RemoteMessage _push(String chatId, String sender, String name) => RemoteMessage(data: <String, dynamic>{
-      'type': 'chat', 'targetType': 'chat', 'targetId': chatId, 'senderPhone': sender, 'senderName': name,
+      'type': 'newMessage', 'targetType': 'chat', 'targetId': chatId, 'senderPhone': sender, 'senderName': name,
     });
 
 Future<void> _pump(WidgetTester tester, ChatCubit chat) async {
@@ -229,7 +230,7 @@ void main() {
     await _openA(tester, chat, rooms);
 
     PushService.instance.tapForTesting(const RemoteMessage(
-        data: <String, dynamic>{'type': 'chat', 'targetType': 'chat', 'targetId': _chatB}));
+        data: <String, dynamic>{'type': 'newMessage', 'targetType': 'chat', 'targetId': _chatB}));
     await _settle(tester);
     expect(<Object?>[rooms.said.contains('thread $_chatB'), _rooms()], <Object?>[true, 2],
         reason: 'B read by its id and opened over A, or this proves nothing');

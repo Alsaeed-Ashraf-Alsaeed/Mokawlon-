@@ -5,8 +5,9 @@
 // A PUSH HEARD WHILE THE APP IS OPEN READS THE PAGE ON SCREEN AGAIN (the owner, 12 Nov 2026, first-hand: «every push
 // FCM notification should refresh its relevant page»; seen when an approved property's page kept its old status). The
 // push goes through PushService's own foreground handler, as a real one does; the page is a probe with
-// ReadsAgainWhenShown that counts its reads. A chat push does not: its conversation has its own nudge. A page covered
-// by another, or a hidden tab, reads nothing: it reads when it is shown again (reads_again_when_shown_test.dart).
+// ReadsAgainWhenShown that counts its reads. A chat message's push does not: its conversation has its own nudge. A notice
+// about a conversation does (14 Nov: a deal's names it, and it is a notice by its type). A page covered by another, or a
+// hidden tab, reads nothing: it reads when it is shown again (reads_again_when_shown_test.dart).
 import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -19,8 +20,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const String _id = '01a0c1d2-0000-7000-8000-0000000000e1';
 
-RemoteMessage _push(String targetType) => RemoteMessage(
-      data: <String, dynamic>{'type': 'moderation', 'targetType': targetType, 'targetId': _id},
+RemoteMessage _push(String targetType, {String type = 'moderation'}) => RemoteMessage(
+      data: <String, dynamic>{'type': type, 'targetType': targetType, 'targetId': _id},
       notification: const RemoteNotification(title: 'تمت الموافقة على إعلانك', body: 'إعلانك منشور الآن'),
     );
 
@@ -81,13 +82,17 @@ void main() {
     await _settle(tester);
     expect(page.reads, 1);
 
-    PushService.instance.foregroundForTesting(_push('chat'));
+    PushService.instance.foregroundForTesting(_push('chat', type: 'newMessage'));
     await _settle(tester);
-    expect(page.reads, 1, reason: 'a chat push reads its conversation again (ChatNudge), not the page on screen');
+    expect(page.reads, 1, reason: 'a chat message reads its conversation again (ChatNudge), not the page on screen');
 
     PushService.instance.foregroundForTesting(_push('request'));
     await _settle(tester);
     expect(page.reads, 2, reason: 'each push heard reads again, not only the first');
+
+    PushService.instance.foregroundForTesting(_push('chat', type: 'dealDeclined'));
+    await _settle(tester);
+    expect(page.reads, 3, reason: 'a notice about a conversation is a notice: the page on screen (a room\'s deal strip) reads again');
   });
 
   testWidgets('a page covered by another reads nothing on a push; the page on top reads', (WidgetTester tester) async {

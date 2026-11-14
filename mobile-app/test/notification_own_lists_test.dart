@@ -141,21 +141,37 @@ void main() {
     }
   });
 
-  testWidgets('a push naming an own list lands on the notifications page, where the row opens the list', (WidgetTester tester) async {
-    await _pump(tester, phone: _me, user: _user());
-    for (final String type in _lists.keys) {
-      PushService.instance.tapForTesting(RemoteMessage(
+  // The owner, 14 Nov: a tapped push opens its exact place, the notifications page behind it, through the list's own resolver
+  // (the tests above). The requests list stands for the eight: the one this tree can draw.
+  RemoteMessage push(String type) => RemoteMessage(
         data: <String, dynamic>{'type': 'system', 'targetType': type, 'targetId': ''},
         notification: const RemoteNotification(title: 'مقاولون', body: 'إشعار'),
-      ));
-      for (int i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      // The owner, 10 Nov: a tapped push lands on the notifications page only. The list's own row opens the page
-      // (the resolver tests above), so the push reads nothing and opens nothing else.
-      expect(find.byType(NotificationsPage), findsOneWidget, reason: type);
-      PushService.instance.navigatorKey.currentState!.popUntil((Route<dynamic> r) => r.isFirst);
-      await tester.pump();
+      );
+  Future<void> settle(WidgetTester tester) async {
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('a push naming an own list opens it over the notifications page; Back goes to the list', (WidgetTester tester) async {
+    await _pump(tester, phone: _me, user: _user());
+    PushService.instance.tapForTesting(push('myRequests'));
+    await settle(tester);
+    expect(find.byType(MyRequestsPage), findsOneWidget);
+    expect(find.byType(NotificationsPage, skipOffstage: false), findsOneWidget, reason: 'the list sits behind it');
+    PushService.instance.navigatorKey.currentState!.pop();
+    await settle(tester);
+    expect(<int>[find.byType(MyRequestsPage).evaluate().length, find.byType(NotificationsPage).evaluate().length], <int>[0, 1]);
+  });
+
+  testWidgets('a guest\'s push naming an own list opens nothing over the notifications page, which says so', (WidgetTester tester) async {
+    await _pump(tester, phone: 'guest', user: _user());
+    PushService.instance.tapForTesting(push('myRequests'));
+    await settle(tester);
+    expect(<int>[find.byType(MyRequestsPage).evaluate().length, find.byType(NotificationsPage).evaluate().length], <int>[0, 1]);
+    expect(find.text('لم يعد هذا العنصر متاحا'), findsOneWidget);
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
     }
   });
 }

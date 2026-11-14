@@ -148,21 +148,43 @@ void main() {
     expect(await resolveNotificationTarget(ctx, 'account', null), isNull);
   });
 
-  testWidgets('a push naming a place with no id lands on the notifications page, where the row opens the place', (WidgetTester tester) async {
+  testWidgets('a push naming a place with no id opens it over the notifications page: a queue, for a listed moderator, behind '
+      'the second factor; for anyone else the list stays on top and says the place is not available', (WidgetTester tester) async {
     await _pump(tester, _Inbox());
-    for (final String type in <String>[..._queues.keys, 'account']) {
-      PushService.instance.tapForTesting(RemoteMessage(
-        data: <String, dynamic>{'type': 'system', 'targetType': type, 'targetId': ''},
-        notification: const RemoteNotification(title: 'مقاولون', body: 'إشعار'),
-      ));
+    final NavigatorState nav = PushService.instance.navigatorKey.currentState!;
+    Future<void> settle() async {
       for (int i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      // The owner, 10 Nov: a tapped push lands on the notifications page only. The list's own row opens the place
-      // (the resolver tests above), so the push reads nothing and opens nothing else.
-      expect(find.byType(NotificationsPage), findsOneWidget, reason: type);
-      PushService.instance.navigatorKey.currentState!.popUntil((Route<dynamic> r) => r.isFirst);
+    }
+
+    RemoteMessage push(String type) => RemoteMessage(
+          data: <String, dynamic>{'type': 'system', 'targetType': type, 'targetId': ''},
+          notification: const RemoteNotification(title: 'مقاولون', body: 'إشعار'),
+        );
+    // The owner, 14 Nov: a tapped push opens its exact place, the notifications page behind it, through the list's own
+    // resolver (the tests above).
+    ModeratorSession.instance.standing(listed: true, elevated: false);
+    for (final String type in _queues.keys) {
+      PushService.instance.tapForTesting(push(type));
+      await settle();
+      expect(find.byType(ModeratorGate), findsOneWidget, reason: type);
+      expect(find.byType(NotificationsPage, skipOffstage: false), findsOneWidget, reason: '$type: the list sits behind it');
+      nav.pop();
+      await settle();
+      expect(find.byType(NotificationsPage), findsOneWidget, reason: '$type: Back goes to the list');
+      nav.popUntil((Route<dynamic> r) => r.isFirst);
       await tester.pump();
+    }
+
+    ModeratorSession.instance.standing(listed: false, elevated: true);
+    PushService.instance.tapForTesting(push('reportQueue'));
+    await settle();
+    expect(find.byType(ModeratorGate), findsNothing);
+    expect(find.byType(NotificationsPage), findsOneWidget);
+    expect(find.text('لم يعد هذا العنصر متاحا'), findsOneWidget);
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
     }
   });
 }

@@ -19,7 +19,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/models/notification_model.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
+import 'package:real_state/shared.dart' show showAlertToast;
 import '../../ui/pages/chat_room_page.dart';
+import '../../ui/pages/notifications_page.dart' show notificationGoneMessage, resolveNotificationTarget;
 import '../../ui/widgets/notifications/notifications_bell.dart';
 import '../../ui/widgets/notifications/push_banner.dart';
 import '../../ui/widgets/reads_again_when_shown.dart' show ShownPageNudge;
@@ -43,6 +45,20 @@ import 'token_kill.dart';
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   debugPrint('Push received in background: ${message.messageId}');
+}
+
+/// Whether a push is a chat MESSAGE — the one push with no inbox row, which opens its conversation by itself and nudges it
+/// while the app is open — rather than a notice.
+///
+/// Told by the type as sent, never by the target alone: since the owner's 14 Nov 2026 answer the notices about a
+/// conversation (a deal's, a chat closed with its advert, a reply to a rating) name it too, as targetType `chat`, and each has
+/// a row. A message's type is `newMessage` (push-sender.ts; the Firebase backend's the same); a push with no type is a
+/// server's from before 0416, when only a message named a conversation. Any other word — a notice's, `chat`, a near miss, one
+/// this build does not know — is a notice: the raw word is matched, because the parser folds every stranger into `system`.
+bool isChatMessagePush(Map<String, dynamic> data) {
+  if ((data['targetType'] ?? '').toString() != NotificationTarget.chat) return false;
+  final String type = (data['type'] ?? '').toString();
+  return type.isEmpty || type == NotificationType.newMessage.wire;
 }
 
 /// Owns FCM for the whole app: permission, the device token, and what a tap on
@@ -392,8 +408,9 @@ class PushService {
   /// double every notification.
   void _handleForeground(RemoteMessage message) {
     onForegroundMessage?.call(message);
-    // A chat push while the app is open: the tab's red count moves by one read, whatever the banner does.
-    if ((message.data['targetType'] ?? '').toString() == NotificationTarget.chat) {
+    // A chat MESSAGE while the app is open: the tab's red count moves by one read, whatever the banner does. A notice about a
+    // conversation is not one ([isChatMessagePush]): it reads the page on screen again, as it did when it named its advert.
+    if (isChatMessagePush(message.data)) {
       ChatUnread.refreshShared();
       // ...and whatever draws that conversation reads it again: the open room and the list (owner, 12 Nov 2026: «use FCM
       // to update everything»; ChatNudge).
@@ -472,33 +489,94 @@ class PushService {
     final BuildContext? context = navigatorKey.currentContext;
     if (context == null) return;
 
-    // A chat push opens the conversation itself: a chat message writes no inbox row (see [_tellTheInbox]), so
-    // the list would have nothing to tap to reach it.
-    if (targetType == NotificationTarget.chat && targetId.isNotEmpty) {
+    // The newest tap is the one the person wants: a read an older one still has out opens nothing ([_openOverTheInbox]).
+    final int tap = ++_taps;
+
+    // A chat MESSAGE opens the conversation itself: it writes no inbox row (see [_tellTheInbox]), so the list would have
+    // nothing to tap to reach it. Told apart by its type, not by the target: a notice about a conversation names it too
+    // ([isChatMessagePush]), and takes the path below.
+    if (isChatMessagePush(data) && targetId.isNotEmpty) {
       _openChat(context, chatId: targetId, data: data);
       return;
     }
 
     _tellTheInbox(message);
 
-    // EVERY OTHER PUSH LANDS ON THE NOTIFICATIONS PAGE, AND ON NOTHING ELSE (the owner, 10 Nov 2026: a notification
-    // pressed "should open the notifications page", where each one redirects to its linked page — "when the app is
-    // closed ... like normal ones" — and, asked where a tapped push should land, "Notifications page only"). The
-    // row there opens its own page through [resolveNotificationTarget], so there is one resolver and it is the
-    // list's. This replaces the 6 Nov reading, a push that opened its page directly. A push with no target, one
-    // whose target is gone and one whose read fails all land the same way. [openNotificationsPage] never
-    // stacks a second copy.
+    // EVERY OTHER PUSH OPENS ITS EXACT PLACE, OVER THE NOTIFICATIONS PAGE (the owner, 14 Nov 2026, first-hand: «pressing on
+    // any notifcation should redirect the uset to the place of the notfcation , fo example a user declined a confimation the
+    // user gets a notifcation if they pressed it you should opne the chat and so on», then «every notifcation should
+    // redirect to the exact location»; asked about the push in the phone's top bar, they chose «Exact place: a push tap opens
+    // the chat, project or property straight away; the notifications page sits behind it, so Back goes there»). This
+    // replaces the 10 Nov answer, «Notifications page only». The list opens first, at once, and is never stacked twice
+    // ([openNotificationsPage]); the place is read through the list's own resolver ([resolveNotificationTarget]: one
+    // resolver for a row and a push) and opened on top of it. A push with no target stays on the list; one whose target is
+    // gone, reads as nothing or fails stays on it and says so, in the row's words. A report doorbell names no row and no
+    // place: the list only.
     unawaited(openNotificationsPage(context));
+    if (targetType == _reportTarget) return;
+    // The list is the page on top now: just opened, or found there.
+    final Route<dynamic>? inbox = _topRoute(Navigator.of(context));
+    if (inbox != null) unawaited(_openOverTheInbox(tap, inbox, targetType, targetId));
+  }
+
+  /// Taps counted, so a read that lands after a newer tap opens nothing ([_handleTap]).
+  int _taps = 0;
+
+  /// [_handleTap]'s second half: [targetType]/[targetId] read as a row of the list reads them, and opened over [inbox], the
+  /// list it just opened. Only while that list is still the page on top and no newer tap came: a list closed meanwhile
+  /// (Back), or covered by a page the person opened from it, keeps what they did. A target that names nothing opens and
+  /// says nothing, as a row with none; one that is gone, reads as nothing or whose read fails is said on the list, in the
+  /// row's own words ([notificationGoneMessage]).
+  Future<void> _openOverTheInbox(int tap, Route<dynamic> inbox, String targetType, String targetId) async {
+    final bool gone = NotificationTarget.gone(targetType, targetId);
+    if (!gone && !NotificationTarget.opens(targetType, targetId)) return;
+    Widget? place;
+    if (!gone) {
+      final BuildContext? context = navigatorKey.currentContext;
+      if (context == null) return;
+      try {
+        place = await resolveNotificationTarget(context, targetType, targetId);
+      } catch (e, s) {
+        // A cubit this tree does not hold, or a read the resolver lets through: nothing to open, and said so.
+        _log('openTarget', e, s);
+      }
+    }
+    if (tap != _taps || !inbox.isCurrent) return;
+    final NavigatorState? navigator = navigatorKey.currentState;
+    if (navigator == null) return;
+    if (place != null) {
+      final Widget page = place;
+      unawaited(navigator.push(MaterialPageRoute<void>(builder: (BuildContext _) => page)));
+      return;
+    }
+    // Said on the list once it is drawn: a tap that launched the app can be answered before the list's first frame.
+    if (inbox is! ModalRoute<dynamic>) return;
+    if (inbox.subtreeContext == null) await WidgetsBinding.instance.endOfFrame;
+    if (tap != _taps || !inbox.isCurrent) return;
+    final BuildContext? list = inbox.subtreeContext;
+    if (list != null && list.mounted) showAlertToast(notificationGoneMessage, list);
+  }
+
+  /// The route on top of [navigator]: a `popUntil` whose test holds at once pops nothing ([openNotificationsPage] reads it
+  /// the same way).
+  static Route<dynamic>? _topRoute(NavigatorState navigator) {
+    Route<dynamic>? top;
+    navigator.popUntil((Route<dynamic> route) {
+      top = route;
+      return true;
+    });
+    return top;
   }
 
   /// Tells the inbox a notice landed, so the bell and the list show it
   /// without waiting for the next ask (NotificationsCubit.heardOfArrival; P-32).
   /// A chat message and a moderator's report doorbell write no inbox row, so
-  /// they ask nothing. A tree without the cubit — the version wall — hears
-  /// nothing.
+  /// they ask nothing — a message told by its type ([isChatMessagePush]): a
+  /// notice about a conversation names it too, and has its row. A tree without
+  /// the cubit — the version wall — hears nothing.
   void _tellTheInbox(RemoteMessage message) {
     final String targetType = (message.data['targetType'] ?? '').toString();
-    if (targetType == NotificationTarget.chat || targetType == _reportTarget) return;
+    if (isChatMessagePush(message.data) || targetType == _reportTarget) return;
     final BuildContext? context = navigatorKey.currentContext;
     if (context == null) return;
     try {
@@ -602,6 +680,10 @@ class PushService {
   /// for the tests that tap a push without Firebase Messaging.
   @visibleForTesting
   set phoneForTesting(String phone) => _phone = phone;
+
+  /// A tap that launched the app, parked as [initialize] parks it, for the tests that route one ([routeLaunchTap]).
+  @visibleForTesting
+  set launchMessageForTesting(RemoteMessage? message) => _launchMessage = message;
 
   static String _platformName() {
     if (kIsWeb) return 'web';
