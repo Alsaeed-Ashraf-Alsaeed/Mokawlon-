@@ -20,6 +20,7 @@ import 'package:real_state/data/models/chat_about_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/chat/chat_card.dart';
+import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart' show SponsoredPalette;
 
 const String _me = 'me', _other = 'acct-a';
 
@@ -475,5 +476,95 @@ void main() {
       final Iterable<String> words = tester.widgetList<Text>(find.byType(Text)).map((Text t) => t.data ?? t.textSpan?.toPlainText() ?? '');
       expect(words.where((String w) => RegExp(r'\d{6,}').hasMatch(w.replaceAll(',', 'x'))), isEmpty);
     });
+  });
+
+  group(
+      'THE KIND ON EVERY CARD (the owner, 14 Nov 2026, first-hand: «every chat card should have an icon representing if this is a '
+      'good a project or a property so if the user opened the chats page all they can differentiate between them»)', () {
+    test('each kind its own icon, colour and name; the pair\'s own chat and a kind this build does not know, theirs; no two alike', () {
+      final List<ChatKindMark> marks = <String>['property', 'request', 'listing', 'sponsoredAd', '', 'auction'].map(chatKindMark).toList();
+      expect(marks, const <ChatKindMark>[
+        ChatKindMark(Icons.home_work, Color(0xFF2E6FA8), 'عقار'),
+        ChatKindMark(Icons.assignment, Color(0xFF7A5AA8), 'مشروع'),
+        ChatKindMark(Icons.storefront, Color(0xFFC1612B), 'سلعة'),
+        ChatKindMark(Icons.campaign, SponsoredPalette.ink, 'إعلان'),
+        ChatKindMark(Icons.person, Color(0xFF1F7A8C), 'محادثة مباشرة'),
+        ChatKindMark(Icons.chat_bubble, Color(0xFF5B6B60), 'محادثة'),
+      ]);
+      expect(<int>[
+        marks.map((ChatKindMark m) => m.icon).toSet().length,
+        marks.map((ChatKindMark m) => m.ink).toSet().length,
+        marks.map((ChatKindMark m) => m.label).toSet().length,
+      ], <int>[
+        6,
+        6,
+        6
+      ], reason: 'no two kinds look alike');
+    });
+
+    for (final double scale in <double>[1.0, 1.3]) {
+      testWidgets(
+          'at text scale $scale: every card of a mixed «الكل» wears ITS kind, in its colour, on its avatar at the corner by '
+          'the name, below; a deleted account\'s and a picture\'s too', (WidgetTester tester) async {
+        // Two screens' worth, one at a time: a lazy list leaves out what is below its build line, and a card not built is not checked.
+        final List<List<ChatThreadModel>> screens = <List<ChatThreadModel>>[
+          <ChatThreadModel>[
+            _t('p', kind: 'property', about: _apartment),
+            _t('r', kind: 'request', about: _villa, unread: 2),
+            _t('l', kind: 'listing', about: _rebar),
+            _t('a',
+                kind: 'sponsoredAd',
+                person: const ChatPerson(contractor: true, city: 'جدة'),
+                about: const ChatAboutSponsoredAd(status: ChatAboutStatus.live, title: 'عروض العزل', mine: false)),
+          ],
+          <ChatThreadModel>[
+            _t('d', person: _contractor),
+            _t('z', kind: 'property', gone: true, about: _apartment),
+            _t('j', picture: 'https://files.invalid/a.webp'),
+          ],
+        ];
+        const Map<String, String> wires = <String, String>{
+          'p': 'property',
+          'r': 'request',
+          'l': 'listing',
+          'a': 'sponsoredAd',
+          'd': '',
+          'z': 'property',
+          'j': '',
+        };
+        final Set<String> seen = <String>{};
+        for (final List<ChatThreadModel> screen in screens) {
+          await _pump(tester, screen, scale: scale);
+          expect(tester.takeException(), isNull);
+          for (final ChatThreadModel t in screen) {
+            final String id = t.id;
+            seen.add(id);
+            final ChatKindMark mark = chatKindMark(wires[id]!);
+            expect(_in(id, 'chatCardKind'), findsOneWidget, reason: id);
+            final BoxDecoration box = tester.widget<Container>(_in(id, 'chatCardKind')).decoration! as BoxDecoration;
+            expect(<Object?>[box.color, box.shape, (box.border! as Border).top.color], <Object?>[mark.ink, BoxShape.circle, Colors.white],
+                reason: '$id: its colour, in a white ring');
+            final Icon glyph = tester.widget<Icon>(find.descendant(of: _in(id, 'chatCardKind'), matching: find.byType(Icon)));
+            expect(<Object?>[glyph.icon, glyph.color], <Object?>[mark.icon, Colors.white], reason: id);
+            final Semantics said =
+                tester.widget<Semantics>(find.ancestor(of: _in(id, 'chatCardKind'), matching: find.byType(Semantics)).first);
+            expect(said.properties.label, mark.label, reason: '$id: its name for a screen reader');
+            final Rect badge = tester.getRect(_in(id, 'chatCardKind'));
+            final Rect avatar = tester.getRect(_in(id, 'chatCardAvatar'));
+            final Rect card = tester.getRect(_in(id, 'chatCard'));
+            expect(badge.overlaps(avatar), isTrue, reason: '$id: on the avatar');
+            expect(<bool>[badge.center.dx < avatar.center.dx, badge.center.dy > avatar.center.dy], <bool>[true, true],
+                reason: '$id: at the corner by the name (in RTL, its left), below');
+            expect(<bool>[
+              badge.left > card.left,
+              badge.right < card.right,
+              badge.top > card.top,
+              badge.bottom < card.bottom
+            ], everyElement(isTrue), reason: '$id: inside its card');
+          }
+        }
+        expect(seen, wires.keys.toSet(), reason: 'CONTROL: every card checked');
+      });
+    }
   });
 }

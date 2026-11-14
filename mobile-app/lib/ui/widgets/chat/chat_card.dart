@@ -21,6 +21,7 @@ import '../home/remote_image.dart';
 import '../notifications/arabic_relative_time.dart';
 import '../properties/property_card.dart' show propertyPriceLabel;
 import '../request/budget_chip.dart';
+import '../sponsored/sponsored_card.dart' show SponsoredPalette;
 import 'chat_about.dart';
 
 // ONE CONVERSATION'S CARD ON THE CHATS PAGE (the owner, 13 Nov 2026, first-hand: «all these details should appear in the chats page
@@ -39,6 +40,12 @@ import 'chat_about.dart';
 // left. Now the card is white, read or not, with a hairline (green when unread); unread says itself in the count, the bold name,
 // the darker last message and the green time. The role is a quiet grey word; the listing sits in a light grey panel, the price
 // right after its title and the status at the end, so the status's colour is the one colour the panel holds. A larger avatar.
+//
+// Its kind, the same day (the owner, first-hand: «every chat card should have an icon representing if this is a a good a project or
+// aproperty so if the user opened the chats page all they can differentiate between them»): «الكل» mixes every kind, and the panel's
+// small green icon, the same green on every card, did not tell them apart. Every card now wears its kind on its avatar, a badge of
+// the kind's own icon in the kind's own colour ([chatKindMark]): a property, a project, a good, a sponsored ad, and the pair's own
+// chat, which is about no listing. The avatar is in the same place on every card, so the badges line up down the list.
 
 /// The deal's greens and red, the room's top card's (deal_strip.dart `_confirmedInk`, `_declinedInk`), copied rather than shared
 /// while the room is phone's batch (PLAN §11.1); a test pins the copies to the originals.
@@ -65,6 +72,48 @@ class ChatCardChip {
 
   @override
   String toString() => 'ChatCardChip($label)';
+}
+
+/// What kind of conversation a card is (the owner, 14 Nov 2026: «every chat card should have an icon representing if this is a good
+/// a project or a property»): the badge on its avatar, an [icon] in white on [ink], and its [label] for a screen reader.
+@immutable
+class ChatKindMark {
+  const ChatKindMark(this.icon, this.ink, this.label);
+
+  final IconData icon;
+  final Color ink;
+  final String label;
+
+  @override
+  bool operator ==(Object other) => other is ChatKindMark && other.icon == icon && other.ink == ink && other.label == label;
+
+  @override
+  int get hashCode => Object.hash(icon, ink, label);
+
+  @override
+  String toString() => 'ChatKindMark($label)';
+}
+
+/// The kind of the conversation about [advertKind] (the API's word, [ChatThreadModel.advertKind]), each in its own icon and its own
+/// colour, so that no two kinds look alike: the filled twin of the kind's icon everywhere else in the app ([chatAboutIcon], the
+/// chips' empty pages), in the inbox's palette (notification_tile.dart) and, for a sponsored ad, the sponsored amber
+/// ([SponsoredPalette.ink]) every ad wears. The pair's own chat ('') is about no listing and says so; a kind this build does not
+/// know claims neither a listing nor a person.
+ChatKindMark chatKindMark(String advertKind) {
+  switch (ChatAdvertKind.of(advertKind)) {
+    case ChatAdvertKind.property:
+      return const ChatKindMark(Icons.home_work, Color(0xFF2E6FA8), 'عقار');
+    case ChatAdvertKind.request:
+      return const ChatKindMark(Icons.assignment, Color(0xFF7A5AA8), 'مشروع');
+    case ChatAdvertKind.listing:
+      return const ChatKindMark(Icons.storefront, Color(0xFFC1612B), 'سلعة');
+    case ChatAdvertKind.sponsoredAd:
+      return const ChatKindMark(Icons.campaign, SponsoredPalette.ink, 'إعلان');
+    case null:
+      return advertKind.isEmpty
+          ? const ChatKindMark(Icons.person, Color(0xFF1F7A8C), 'محادثة مباشرة')
+          : const ChatKindMark(Icons.chat_bubble, Color(0xFF5B6B60), 'محادثة');
+  }
 }
 
 /// Who the other person is to the caller, in one word (PLAN §7, §19.5): on a property or a good, «المعلن» who published it, or
@@ -278,7 +327,7 @@ class ChatCard extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        _avatar(name, gone),
+        _markedAvatar(name, gone),
         SizedBox(width: 10.w),
         Expanded(
           child: Column(
@@ -381,6 +430,41 @@ class ChatCard extends StatelessWidget {
                 ],
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The badge's size, its white ring, its icon, and how far it stands out past the avatar's corner (all at the screen's scale, not
+  /// the text's: it holds no word).
+  static const double kindBadge = 20, kindRing = 2, kindGlyph = 12, kindOverhang = 2;
+
+  /// The avatar with the conversation's kind on it ([chatKindMark]): a badge at the corner nearest the name, below, on every card,
+  /// a deleted account's too (the chat is still about its listing).
+  Widget _markedAvatar(String name, bool gone) {
+    final ChatKindMark mark = chatKindMark(thread.advertKind);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        _avatar(name, gone),
+        PositionedDirectional(
+          end: -kindOverhang.r,
+          bottom: -kindOverhang.r,
+          child: Semantics(
+            label: mark.label,
+            child: Container(
+              key: ValueKey<String>('chatCardKind-$_id'),
+              width: kindBadge.r,
+              height: kindBadge.r,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: mark.ink,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: kindRing.r),
+              ),
+              child: Icon(mark.icon, size: kindGlyph.r, color: Colors.white),
+            ),
           ),
         ),
       ],
