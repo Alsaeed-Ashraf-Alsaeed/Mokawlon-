@@ -22,6 +22,7 @@ import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
+import 'package:real_state/ui/widgets/quotes/quote_form.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -248,5 +249,89 @@ void main() {
     await _pump(tester, _apiRow(), _Contractor(quotes));
     expect(find.text('تقديم عرض سعر'), findsNothing);
     expect(quotes.asked, isEmpty);
+  });
+
+
+  // The sheet's frame (owner, 14 Nov 2026: «too high … add safe margin above … way better looking»),
+  // drawn in the phone's own face: a 1080x2400 screen at 2.625, with its status bar.
+  group('THE QUOTE SHEET\'S FRAME, on a phone with a status bar', () {
+    const double statusBar = 24; // logical pixels
+    Future<void> openOnPhone(WidgetTester tester, _Quotes quotes) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      tester.view.padding = const FakeViewPadding(top: statusBar * 2.625, bottom: 16 * 2.625);
+      tester.view.viewPadding = const FakeViewPadding(top: statusBar * 2.625, bottom: 16 * 2.625);
+      addTearDown(tester.view.reset);
+      isGuestUser = false;
+      await _pump(tester, _apiRow(), _Contractor(quotes));
+      await tester.scrollUntilVisible(find.text('تقديم عرض سعر'), 200);
+      await tester.tap(find.text('تقديم عرض سعر'));
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('it stops below the status bar, at most 90% of the screen high, with the project still in view above it', (WidgetTester tester) async {
+      await openOnPhone(tester, _Quotes());
+      final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+      final Rect sheet = tester.getRect(find.byType(QuoteFormSheet));
+      expect(sheet.top, greaterThanOrEqualTo(statusBar), reason: 'the title was drawn beside the clock');
+      expect(sheet.height, lessThanOrEqualTo(screen.height * 0.9 + 0.5));
+      expect(sheet.top, greaterThan(screen.height * 0.1 - 0.5), reason: 'a strip of the project shows above the sheet');
+    });
+
+    testWidgets('«إرسال العرض» and what is wrong with the form are on screen without scrolling the form', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes();
+      await openOnPhone(tester, quotes);
+      final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+      final Finder send = find.text('إرسال العرض');
+      expect(tester.getRect(send).bottom, lessThanOrEqualTo(screen.height), reason: 'the send button sat at the end of the scroll');
+      await tester.tap(send); // no ensureVisible: it is on screen as the sheet opens
+      await tester.pump();
+      final Finder error = find.text('اكتب رسالة أوضح للعميل');
+      expect(error, findsOneWidget);
+      expect(tester.getRect(error).bottom, lessThanOrEqualTo(tester.getRect(send).top), reason: 'the error sits over the button, in view');
+      expect(quotes.filed, 0);
+    });
+
+    // Asserted on what is FILED: the field kept drawing «الأساسات» from its own state while the
+    // milestone under it had been replaced with a blank one, so a check on the screen passed either way.
+    testWidgets('«عرض على مراحل» tapped again keeps the milestones typed (the quote files); «عرض إجمالي» clears them', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes();
+      await openOnPhone(tester, quotes);
+      Finder hinted(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
+      await tester.ensureVisible(hinted('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر'));
+      await tester.enterText(hinted('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر'), 'أنفذ العمل خلال شهر بجودة عالية');
+      await tester.pump();
+      await tester.ensureVisible(find.text('عرض على مراحل'));
+      await tester.tap(find.text('عرض على مراحل'));
+      await tester.pump();
+      final Finder title = find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == 'اسم المرحلة');
+      await tester.ensureVisible(title);
+      await tester.enterText(title, 'الأساسات');
+      await tester.pump();
+      await tester.ensureVisible(find.text('عرض على مراحل'));
+      await tester.tap(find.text('عرض على مراحل'));
+      await tester.pump();
+      await tester.tap(find.text('إرسال العرض'));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('اكتب اسمًا لكل مرحلة في عرضك'), findsNothing,
+          reason: 'the picked answer tapped again replaced the milestone with a blank one');
+      expect(quotes.filed, 1);
+    });
+
+    testWidgets('«عرض إجمالي» clears the milestones', (WidgetTester tester) async {
+      await openOnPhone(tester, _Quotes());
+      await tester.ensureVisible(find.text('عرض على مراحل'));
+      await tester.tap(find.text('عرض على مراحل'));
+      await tester.pump();
+      final Finder title = find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == 'اسم المرحلة');
+      expect(title, findsOneWidget);
+      await tester.tap(find.text('عرض إجمالي'));
+      await tester.pump();
+      expect(title, findsNothing);
+    });
   });
 }

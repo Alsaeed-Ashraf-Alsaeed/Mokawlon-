@@ -138,185 +138,446 @@ class QuoteFormSheet extends StatelessWidget {
   /// anything. Reference only — nothing here pre-fills the price.
   final BidHistory? history;
 
+  /// The sheet's ground: a pale grey-green the white section cards stand on.
+  static const Color _ground = Color(0xFFF4F7F5);
+
+  /// The hairline round every card and under the header.
+  static const Color _line = Color(0xFFE3E9E5);
+
+  /// An input's fill and a choice row's track, inside a white card.
+  static const Color _fill = Color(0xFFF1F4F2);
+
+  /// The brand green, washed: a section's icon disc and the history hint.
+  static const Color _tint = Color(0xFFE6F0E9);
+
+  // Layout (owner, 14 Nov 2026: the sheet was «too high» and asked to look far better): the header
+  // (handle, title, ✕) and the footer («إرسال العرض» and the error) stay put, and only the sections
+  // between them scroll, so the send button and what is wrong with the form are never off screen —
+  // the error used to sit at the bottom of the scroll, under the keyboard. The caller caps the height
+  // and keeps the status bar clear (`useSafeArea`), so the project page shows above the sheet.
   @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: Container(
-        padding: EdgeInsets.all(16.r),
-        decoration: BoxDecoration(
-          color: MyStyles.c1,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-        ),
-        // The sheet is taller than the old message-only one and shares the
-        // screen with the keyboard, so it scrolls rather than overflowing.
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                isEditing ? 'تعديل عرضك' : 'تقديم عرض سعر',
-                textAlign: TextAlign.center,
-                style: MyStyles.textsmall
-                    .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 4.h),
-              Text(
-                'العروض التي تحمل سعرًا ومدة تصل للعميل مرتبة وقابلة للمقارنة.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.r, color: Colors.black54),
-              ),
-              SizedBox(height: 14.h),
-
-              _label('السعر الإجمالي'),
-              SizedBox(height: 6.h),
-              if (history != null && history!.isUseful) ...<Widget>[
-                _historyHint(),
-                SizedBox(height: 8.h),
-              ],
-              _field(
-                controller: priceController,
-                hint: 'اتركه فارغًا إذا كان السعر بعد المعاينة',
-                suffix: 'ريال',
-                icon: Icons.payments_outlined,
-                maxLength: 9,
-              ),
-
-              SizedBox(height: 14.h),
-              _label('مدة التنفيذ'),
-              SizedBox(height: 6.h),
-              _field(
-                controller: durationController,
-                hint: 'اختياري',
-                suffix: 'يوم',
-                icon: Icons.schedule,
-                maxLength: 4,
-              ),
-
-              SizedBox(height: 14.h),
-              _label('السعر ساري لمدة'),
-              SizedBox(height: 6.h),
-              _field(
-                controller: validityController,
-                hint: 'اختياري — اتركه فارغًا لسعر غير محدد المدة',
-                suffix: 'يوم',
-                icon: Icons.event_available_outlined,
-                maxLength: 4,
-              ),
-
-              SizedBox(height: 14.h),
-              _label('المواد'),
-              SizedBox(height: 6.h),
-              _materialsSelector(),
-
-              SizedBox(height: 14.h),
-              _label('الضريبة'),
-              SizedBox(height: 6.h),
-              _vatSelector(),
-
-              SizedBox(height: 14.h),
-              _label('تفصيل التكلفة (اختياري)'),
-              SizedBox(height: 2.h),
-              Text(
-                'العميل يقارن رقمك برقم غيرك. التفصيل يشرح الفرق بدل أن يخمّنه',
-                textAlign: TextAlign.right,
-                style: TextStyle(fontSize: 11.r, color: Colors.black45),
-              ),
-              SizedBox(height: 8.h),
-              _field(
-                controller: labourController,
-                hint: 'المصنعية',
-                suffix: 'ريال',
-                icon: Icons.engineering_outlined,
-                maxLength: 9,
-              ),
-              SizedBox(height: 8.h),
-              _field(
-                controller: materialsCostController,
-                hint: 'المواد',
-                suffix: 'ريال',
-                icon: Icons.inventory_2_outlined,
-                maxLength: 9,
-              ),
-              SizedBox(height: 8.h),
-              _field(
-                controller: equipmentController,
-                hint: 'المعدات',
-                suffix: 'ريال',
-                icon: Icons.precision_manufacturing_outlined,
-                maxLength: 9,
-              ),
-              SizedBox(height: 8.h),
-              _field(
-                controller: otherCostController,
-                hint: 'أخرى (نقل، تصاريح)',
-                suffix: 'ريال',
-                icon: Icons.more_horiz,
-                maxLength: 9,
-              ),
-              _breakdownTotalRow(),
-
-              SizedBox(height: 18.h),
-              _label('طريقة العرض'),
-              SizedBox(height: 6.h),
-              _stagedToggle(),
-              if (stages.isNotEmpty) _stagesEditor(),
-
-              SizedBox(height: 14.h),
-              _label('رسالتك للعميل'),
-              SizedBox(height: 6.h),
-              TextField(
-                controller: messageController,
-                maxLines: 4,
-                maxLength: 500,
-                textAlign: TextAlign.right,
-                decoration: InputDecoration(
-                  hintText: 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر',
-                  hintStyle: TextStyle(fontSize: 12.r, color: Colors.black38),
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10.r),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-
-              if (error != null) ...<Widget>[
-                SizedBox(height: 4.h),
-                Text(
-                  error!,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
-                ),
-                SizedBox(height: 8.h),
-              ],
-
-              SizedBox(
-                height: 46.h,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: MyStyles.c2,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.r),
+      child: Material(
+        color: _ground,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _header(context),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(14.w, 14.h, 14.w, 4.h),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    _section(
+                      icon: Icons.payments_outlined,
+                      title: 'السعر والمدة',
+                      children: <Widget>[
+                        _label('السعر الإجمالي'),
+                        SizedBox(height: 6.h),
+                        if (history != null && history!.isUseful) ...<Widget>[
+                          _historyHint(),
+                          SizedBox(height: 8.h),
+                        ],
+                        _field(
+                          controller: priceController,
+                          hint: 'اتركه فارغًا إذا كان السعر بعد المعاينة',
+                          suffix: 'ريال',
+                          icon: Icons.payments_outlined,
+                          maxLength: 9,
+                          prominent: true,
+                        ),
+                        SizedBox(height: 12.h),
+                        _label('مدة التنفيذ'),
+                        SizedBox(height: 6.h),
+                        _field(
+                          controller: durationController,
+                          hint: 'اختياري',
+                          suffix: 'يوم',
+                          icon: Icons.schedule,
+                          maxLength: 4,
+                        ),
+                        SizedBox(height: 12.h),
+                        _label('السعر ساري لمدة'),
+                        SizedBox(height: 6.h),
+                        _field(
+                          controller: validityController,
+                          hint: 'اختياري — اتركه فارغًا لسعر غير محدد المدة',
+                          suffix: 'يوم',
+                          icon: Icons.event_available_outlined,
+                          maxLength: 4,
+                        ),
+                      ],
                     ),
-                  ),
-                  onPressed: sending ? null : onSubmit,
-                  child: sending
-                      ? SizedBox(
-                          height: 18.r,
-                          width: 18.r,
-                          child: const CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : Text('إرسال العرض', style: MyStyles.textsmall),
+                    _section(
+                      icon: Icons.fact_check_outlined,
+                      title: 'شروط السعر',
+                      children: <Widget>[
+                        _label('المواد'),
+                        SizedBox(height: 6.h),
+                        _materialsSelector(),
+                        SizedBox(height: 12.h),
+                        _label('الضريبة'),
+                        SizedBox(height: 6.h),
+                        _vatSelector(),
+                      ],
+                    ),
+                    _section(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'تفصيل التكلفة (اختياري)',
+                      note: 'العميل يقارن رقمك برقم غيرك. التفصيل يشرح الفرق بدل أن يخمّنه',
+                      children: <Widget>[
+                        // Two by two: four full-width rows were the tallest part of the sheet.
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: _field(
+                                controller: labourController,
+                                hint: 'المصنعية',
+                                suffix: 'ريال',
+                                icon: Icons.engineering_outlined,
+                                maxLength: 9,
+                                compact: true,
+                              ),
+                            ),
+                            SizedBox(width: 8.w),
+                            Expanded(
+                              child: _field(
+                                controller: materialsCostController,
+                                hint: 'المواد',
+                                suffix: 'ريال',
+                                icon: Icons.inventory_2_outlined,
+                                maxLength: 9,
+                                compact: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: 8.h),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: _field(
+                                controller: equipmentController,
+                                hint: 'المعدات',
+                                suffix: 'ريال',
+                                icon: Icons.precision_manufacturing_outlined,
+                                maxLength: 9,
+                                compact: true,
+                              ),
+                            ),
+                            SizedBox(width: 8.w),
+                            Expanded(
+                              child: _field(
+                                controller: otherCostController,
+                                hint: 'أخرى (نقل، تصاريح)',
+                                suffix: 'ريال',
+                                icon: Icons.more_horiz,
+                                maxLength: 9,
+                                compact: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                        _breakdownTotalRow(),
+                      ],
+                    ),
+                    _section(
+                      icon: Icons.view_timeline_outlined,
+                      title: 'طريقة العرض',
+                      children: <Widget>[
+                        _stagedToggle(),
+                        if (stages.isNotEmpty) _stagesEditor(),
+                      ],
+                    ),
+                    _section(
+                      icon: Icons.chat_bubble_outline,
+                      title: 'رسالتك للعميل',
+                      children: <Widget>[
+                        TextField(
+                          controller: messageController,
+                          maxLines: 4,
+                          maxLength: 500,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(fontSize: 13.r, color: Colors.black87, height: 1.5),
+                          decoration: InputDecoration(
+                            hintText: 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر',
+                            hintStyle: TextStyle(fontSize: 12.r, color: Colors.black38),
+                            counterStyle: TextStyle(fontSize: 10.r, color: Colors.black38),
+                            filled: true,
+                            fillColor: _fill,
+                            contentPadding: EdgeInsets.all(12.r),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12.r),
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12.r),
+                              borderSide: BorderSide(color: MyStyles.c2, width: 1.2),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              SizedBox(height: 8.h),
+            ),
+            _footer(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The handle, the title with its ✕, and the one line that says why a price and a duration help.
+  Widget _header(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: _line)),
+      ),
+      padding: EdgeInsets.fromLTRB(6.w, 8.h, 6.w, 12.h),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 40.w,
+            height: 4.h,
+            decoration: BoxDecoration(
+              color: Colors.black12,
+              borderRadius: BorderRadius.circular(4.r),
+            ),
+          ),
+          SizedBox(height: 4.h),
+          Row(
+            children: <Widget>[
+              IconButton(
+                tooltip: 'إغلاق',
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: Icon(Icons.close_rounded, size: 22.r, color: Colors.black54),
+              ),
+              Expanded(
+                child: Text(
+                  isEditing ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16.r,
+                    color: MyStyles.c2,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              // The ✕'s width on the other side, so the title sits in the middle of the sheet.
+              SizedBox(width: 48.r),
             ],
           ),
-        ),
+          // Folded away while the keyboard is up: on a short phone its two lines are the room the
+          // field being typed needs.
+          if (MediaQuery.viewInsetsOf(context).bottom == 0)
+            Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16.w),
+            child: Text(
+              'العروض التي تحمل سعرًا ومدة تصل للعميل مرتبة وقابلة للمقارنة.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// What is wrong with the form, then «إرسال العرض»: pinned under the sections, over the keyboard.
+  Widget _footer(BuildContext context) {
+    final double gesture = MediaQuery.paddingOf(context).bottom;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: _line)),
+        boxShadow: <BoxShadow>[
+          BoxShadow(color: Color(0x0F000000), blurRadius: 12, offset: Offset(0, -2)),
+        ],
+      ),
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 10.h + gesture),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (error != null) ...<Widget>[
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFDECEA),
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.error_outline, size: 16.r, color: Colors.red.shade700),
+                  SizedBox(width: 6.w),
+                  Expanded(
+                    child: Text(
+                      error!,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: 8.h),
+          ],
+          SizedBox(
+            height: 50.h,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: MyStyles.c2,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: MyStyles.c2.withAlpha(150),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14.r),
+                ),
+              ),
+              onPressed: sending ? null : onSubmit,
+              child: sending
+                  ? SizedBox(
+                      height: 20.r,
+                      width: 20.r,
+                      child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          'إرسال العرض',
+                          style: TextStyle(
+                            fontSize: 15.r,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(width: 8.w),
+                        Icon(Icons.send_rounded, size: 18.r, color: Colors.white),
+                      ],
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A white card on the sheet's ground: an icon in a green disc, the title, an optional note, then
+  /// the fields.
+  Widget _section({
+    required IconData icon,
+    required String title,
+    String? note,
+    required List<Widget> children,
+  }) {
+    return Container(
+      margin: EdgeInsets.only(bottom: 12.h),
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16.r),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                width: 30.r,
+                height: 30.r,
+                decoration: const BoxDecoration(color: _tint, shape: BoxShape.circle),
+                child: Icon(icon, size: 16.r, color: MyStyles.c2),
+              ),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Text(
+                  title,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 13.5.r,
+                    color: Colors.black87,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (note != null) ...<Widget>[
+            SizedBox(height: 6.h),
+            Text(
+              note,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),
+            ),
+          ],
+          SizedBox(height: 12.h),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  /// One look for the three choices (materials, VAT, lump sum or stages): a grey track and the
+  /// picked answer as a green pill. Each of them used to draw its own row, and the materials row
+  /// sat out of line with the VAT row under it.
+  Widget _choiceRow<T>({
+    required List<T> options,
+    required T selected,
+    required String Function(T) label,
+    required ValueChanged<T>? onPick,
+  }) {
+    return Container(
+      padding: EdgeInsets.all(4.r),
+      decoration: BoxDecoration(
+        color: _fill,
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Row(
+        children: <Widget>[
+          for (final T option in options)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onPick == null ? null : () => onPick(option),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 4.w),
+                  decoration: BoxDecoration(
+                    color: option == selected ? MyStyles.c2 : Colors.transparent,
+                    borderRadius: BorderRadius.circular(9.r),
+                    boxShadow: option == selected
+                        ? const <BoxShadow>[
+                            BoxShadow(color: Color(0x22000000), blurRadius: 6, offset: Offset(0, 2)),
+                          ]
+                        : null,
+                  ),
+                  child: Text(
+                    label(option),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5.r,
+                      fontWeight: option == selected ? FontWeight.bold : FontWeight.w600,
+                      color: option == selected ? Colors.white : Colors.black54,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -388,36 +649,12 @@ class QuoteFormSheet extends StatelessWidget {
   /// Three states, like the materials selector beside it, and for the same
   /// reason: «لم يحدد» has to stay distinguishable from «غير شامل الضريبة»,
   /// because one is silence and the other is a claim.
-  Widget _vatSelector() {
-    return Row(
-      children: <Widget>[
-        for (final QuoteVat option in QuoteVat.values) ...<Widget>[
-          Expanded(
-            child: GestureDetector(
-              onTap: sending ? null : () => onVatChanged(option),
-              child: Container(
-                padding: EdgeInsets.symmetric(vertical: 9.h, horizontal: 4.w),
-                decoration: BoxDecoration(
-                  color: option == vat ? MyStyles.c2 : Colors.white,
-                  borderRadius: BorderRadius.circular(10.r),
-                ),
-                child: Text(
-                  option == QuoteVat.unspecified ? 'لم يحدد' : option.label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11.r,
-                    fontWeight: FontWeight.w600,
-                    color: option == vat ? Colors.white : Colors.black54,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (option != QuoteVat.values.last) SizedBox(width: 6.w),
-        ],
-      ],
-    );
-  }
+  Widget _vatSelector() => _choiceRow<QuoteVat>(
+        options: QuoteVat.values,
+        selected: vat,
+        label: (QuoteVat option) => option == QuoteVat.unspecified ? 'لم يحدد' : option.label,
+        onPick: sending ? null : onVatChanged,
+      );
 
   /// Lump sum, or milestones.
   ///
@@ -428,37 +665,20 @@ class QuoteFormSheet extends StatelessWidget {
   /// wins, so a contractor who writes it here does not write it twice.
   Widget _stagedToggle() {
     final bool staged = stages.isNotEmpty;
-    return Row(
-      children: <Widget>[
-        for (final bool option in <bool>[false, true]) ...<Widget>[
-          Expanded(
-            child: GestureDetector(
-              onTap: sending
-                  ? null
-                  : () => onStagesChanged(option
-                      ? <ProposedStage>[_blankStage(const <ProposedStage>[])]
-                      : <ProposedStage>[]),
-              child: Container(
-                padding: EdgeInsets.symmetric(vertical: 9.h),
-                decoration: BoxDecoration(
-                  color: staged == option ? MyStyles.c2 : Colors.white,
-                  borderRadius: BorderRadius.circular(10.r),
-                ),
-                child: Text(
-                  option ? 'عرض على مراحل' : 'عرض إجمالي',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11.5.r,
-                    fontWeight: FontWeight.w600,
-                    color: staged == option ? Colors.white : Colors.black54,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (!option) SizedBox(width: 6.w),
-        ],
-      ],
+    return _choiceRow<bool>(
+      options: const <bool>[false, true],
+      selected: staged,
+      label: (bool option) => option ? 'عرض على مراحل' : 'عرض إجمالي',
+      // Tapping the answer already picked changes nothing: «عرض على مراحل» tapped again used to
+      // replace every milestone typed with one blank row.
+      onPick: sending
+          ? null
+          : (bool option) {
+              if (option == staged) return;
+              onStagesChanged(option
+                  ? <ProposedStage>[_blankStage(const <ProposedStage>[])]
+                  : <ProposedStage>[]);
+            },
     );
   }
 
@@ -492,9 +712,9 @@ class QuoteFormSheet extends StatelessWidget {
             margin: EdgeInsets.only(top: 10.h),
             padding: EdgeInsets.all(10.r),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10.r),
-              border: Border.all(color: Colors.black12),
+              color: _ground,
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: _line),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -641,13 +861,11 @@ class QuoteFormSheet extends StatelessWidget {
         isDense: true,
         counterText: '',
         filled: true,
-        // A light grey, and it took two passes on a device to get right. The
-        // sheet's own ground is `MyStyles.c1`, so filling these with that made
-        // them read as tinted blocks rather than inputs; filling them white put
-        // white fields on the white milestone card, which had no visible edge
-        // at all. The card stays white and the fields sit on it in grey, which
-        // is the only combination where both read as what they are.
-        fillColor: const Color(0xFFF1F3F1),
+        // White on the milestone's grey card, which sits inside the white «طريقة العرض» card: a
+        // field the colour of the card it is on has no visible edge at all (two passes on a device
+        // found that when the card was white and the fields grey; the cards are now the other way
+        // round, so the fields are too).
+        fillColor: Colors.white,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8.r),
           borderSide: BorderSide.none,
@@ -659,7 +877,7 @@ class QuoteFormSheet extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _tint,
         borderRadius: BorderRadius.circular(10.r),
       ),
       child: Row(
@@ -704,8 +922,8 @@ class QuoteFormSheet extends StatelessWidget {
         textAlign: TextAlign.right,
         style: TextStyle(
           fontSize: 12.r,
-          color: Colors.black87,
-          fontWeight: FontWeight.bold,
+          color: Colors.black54,
+          fontWeight: FontWeight.w600,
         ),
       );
 
@@ -715,17 +933,21 @@ class QuoteFormSheet extends StatelessWidget {
     required String suffix,
     required IconData icon,
     required int maxLength,
+    // The total price: larger digits, the one number the customer compares first.
+    bool prominent = false,
+    // A half-width cell of the cost grid: a smaller icon, so the hint keeps its room.
+    bool compact = false,
   }) {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 12.w),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 10.w : 12.w, vertical: prominent ? 6.h : 3.h),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10.r),
+        color: _fill,
+        borderRadius: BorderRadius.circular(12.r),
       ),
       child: Row(
         children: <Widget>[
-          Icon(icon, size: 17.r, color: AppTheme.accent),
-          SizedBox(width: 8.w),
+          Icon(icon, size: compact ? 15.r : 18.r, color: AppTheme.accent),
+          SizedBox(width: compact ? 6.w : 8.w),
           Expanded(
             child: TextField(
               controller: controller,
@@ -741,7 +963,11 @@ class QuoteFormSheet extends StatelessWidget {
               textDirection: TextDirection.ltr,
               textAlign: TextAlign.right,
               maxLength: maxLength,
-              style: TextStyle(fontSize: 14.r, color: Colors.black87),
+              style: TextStyle(
+                fontSize: prominent ? 18.r : 14.r,
+                color: Colors.black87,
+                fontWeight: prominent ? FontWeight.bold : FontWeight.normal,
+              ),
               decoration: InputDecoration(
                 isDense: true,
                 counterText: '',
@@ -761,37 +987,10 @@ class QuoteFormSheet extends StatelessWidget {
   /// Three exclusive answers rather than a checkbox, because "not stated" has
   /// to stay distinguishable from "materials not included" — they are opposite
   /// news to a customer reading a price.
-  Widget _materialsSelector() {
-    return Row(
-      children: <Widget>[
-        for (final QuoteMaterials option in QuoteMaterials.values)
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(left: 6.w),
-              child: GestureDetector(
-                onTap: () => onMaterialsChanged(option),
-                child: Container(
-                  height: 38.h,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: option == materials ? MyStyles.c2 : Colors.white,
-                    borderRadius: BorderRadius.circular(10.r),
-                  ),
-                  child: Text(
-                    option.label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 11.r,
-                      fontWeight: FontWeight.bold,
-                      color:
-                          option == materials ? Colors.white : Colors.black54,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget _materialsSelector() => _choiceRow<QuoteMaterials>(
+        options: QuoteMaterials.values,
+        selected: materials,
+        label: (QuoteMaterials option) => option.label,
+        onPick: onMaterialsChanged,
+      );
 }

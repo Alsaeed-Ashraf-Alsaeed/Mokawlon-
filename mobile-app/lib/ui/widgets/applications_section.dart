@@ -517,6 +517,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      // The sheet is taller than the screen, and scroll-controlled it grew up under the status bar,
+      // its title beside the clock (owner, 14 Nov 2026: «too high … add safe margin above»). Kept
+      // clear of the status bar, and never more than 90% of the screen, so a strip of the project
+      // stays in view above it and says what the sheet is over.
+      useSafeArea: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, setSheetState) => Padding(
