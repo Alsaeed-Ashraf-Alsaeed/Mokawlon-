@@ -24,12 +24,13 @@ import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
 
 const List<String> _ownersTrades = <String>['ملاعب رياضية', 'تنسيق حدائق و عشب صناعي', 'مقاول عام'];
+const String _details = 'نحتاج تجهيز ملعب صغير مع تنسيق الحديقة حوله وتركيب عشب صناعي وإنارة للملعب وسور حديدي حول الحديقة كلها';
 
 /// The owner's card as the API's board row carries it: one photo, a budget, two applicants, three trades.
 AskedService _row({List<String> services = _ownersTrades, bool budget = true, int photos = 1}) =>
     AskedService.fromJson(<String, dynamic>{
       'apiId': '01a0c1d2-0000-7000-8000-00000000ee01', 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
-      'posterFirstName': 'elsaid', 'serviceDetails': 'نحتاج تجهيز ملعب صغير مع تنسيق الحديقة حوله',
+      'posterFirstName': 'elsaid', 'serviceDetails': _details,
       'date': '2026-11-02T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
       'services': services, 'photoCount': photos, 'applicationsCount': 2,
       if (budget) ...<String, dynamic>{'budgetMin': 160000, 'budgetMax': 225000},
@@ -96,6 +97,11 @@ void main() {
         final Rect card = tester.getRect(find.byType(ProjectCard));
         final Rect footer = _rectOf(tester, '2 متقدم');
         expect(footer.bottom, lessThanOrEqualTo(card.bottom), reason: 'the footer is inside the card at $width, ×$scale');
+        // The description takes the height the rest leaves, never a whole number of lines: it shows whole lines only, never one
+        // cut through its middle (as on 5556 once the chips took two lines).
+        final RenderParagraph details = tester.renderObject<RenderParagraph>(find.text(_details));
+        expect(details.size.height, greaterThanOrEqualTo(details.getMaxIntrinsicHeight(details.size.width) - 1),
+            reason: 'no line of the description cut through at $width, ×$scale (a pixel of its foot\'s leading may go)');
 
         // Every trade is either drawn or counted: none is dropped without a word.
         final List<String> drawn = _ownersTrades.where((String t) => find.text(t).evaluate().isNotEmpty).toList();

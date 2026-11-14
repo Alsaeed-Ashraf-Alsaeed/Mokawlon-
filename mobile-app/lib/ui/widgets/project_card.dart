@@ -199,27 +199,51 @@ class ProjectCard extends StatelessWidget {
   }
 
   Widget _description() {
-    final Widget text = Text(
-      askedService.serviceDetails,
-      textAlign: TextAlign.right,
-      textDirection: TextDirection.rtl,
-      maxLines: compact ? 3 : 4,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: 13.r,
-        color: AppTheme.textPrimary,
-        height: 1.5,
-      ),
+    final TextStyle style = TextStyle(
+      fontSize: 13.r,
+      color: AppTheme.textPrimary,
+      height: 1.5,
     );
+    Text text(int lines) => Text(
+          askedService.serviceDetails,
+          textAlign: TextAlign.right,
+          textDirection: TextDirection.rtl,
+          maxLines: lines,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
 
-    if (compact || !askedService.hasImages) return text;
+    // The carousel's card hands the description the height the rest leaves, which is never a whole number of lines: as many
+    // WHOLE lines as fit there (three at most), the last ending in «…», and never one cut through its middle (as on 5556,
+    // 14 Nov 2026, once the chips took their two lines).
+    if (compact) {
+      return LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          final TextPainter one = TextPainter(
+            text: TextSpan(text: 'م', style: DefaultTextStyle.of(context).style.merge(style)),
+            textDirection: TextDirection.rtl,
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1,
+          )..layout();
+          final double line = one.height;
+          one.dispose();
+          // A pixel of grace: the foot of a line at 1.5 is its leading, and losing it shows nothing, where losing the line
+          // would leave the card without its description (19px left for a 19.5px line at 411 wide).
+          final int lines = line <= 0 ? 3 : ((box.maxHeight + 1) / line).floor().clamp(0, 3);
+          if (lines == 0) return const SizedBox.shrink();
+          return Align(alignment: AlignmentDirectional.topStart, child: text(lines));
+        },
+      );
+    }
+
+    if (!askedService.hasImages) return text(4);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SitePhotoThumbnail(urls: askedService.images, size: 64.r),
         SizedBox(width: 10.w),
-        Expanded(child: text),
+        Expanded(child: text(4)),
       ],
     );
   }
