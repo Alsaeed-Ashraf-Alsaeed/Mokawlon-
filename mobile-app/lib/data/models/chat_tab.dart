@@ -4,22 +4,55 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 // THE CHATS PAGE'S TABS (owner, 13 Nov 2026, first-hand: «top two tabs closed and opened … each chat is a listing» ~17:20; the people
-// tab ~18:38). Two top tabs, «مفتوحة» and «مغلقة»; under «مفتوحة» five chips, «الكل» «العقارات» «المشاريع» «السلع» «الأشخاص», and under
-// «مغلقة» the first four: a chat about no property, good or project never closes (0447's conversations_people_never_close), so a
-// closed «الأشخاص» would always be empty. J1 reads one tab at a time (`state`, `kind`) and J8 counts each one.
+// tab ~18:38; and 14 Nov, first-hand: «active (for the open ones) completed (for the chats that between two parties that reached
+// agreement … and closed for the chats that were about an item but this item is sold to another party», with «a small hint so to
+// tell the user what each means», «more smaller and descriptive»). Three top tabs, «نشطة» «مكتملة» «مغلقة», each a chat's own mark
+// (0447's `closed_as`); under «نشطة» five chips, «الكل» «العقارات» «المشاريع» «السلع» «الأشخاص», and under the other two the first
+// four: a chat about no property, good or project never closes (0447's conversations_people_never_close), so a closed «الأشخاص»
+// would always be empty. J1 reads one tab at a time (`state`, `kind`) and J8 counts each one.
 
-/// A top tab: the conversations still open, or those whose listing closed (0447's `closed_at`). The API's words.
+/// A top tab, by how the conversation stands (0447's `closed_as`): still going, closed for the two who agreed, or closed for
+/// everyone else. The API's words, the tab's name, and the hint above the tabs that says what the tab holds.
 enum ChatTabState {
-  open('open', 'مفتوحة'),
-  closed('closed', 'مغلقة');
+  open(
+    'open',
+    'نشطة',
+    'محادثاتك الجارية: عن عقارات وسلع ومشاريع لم تُغلق بعد، ومع الأشخاص مباشرة. يمكنك الكتابة فيها.',
+  ),
+  agreed(
+    'agreed',
+    'مكتملة',
+    'محادثات تم فيها الاتفاق بينك وبين الطرف الآخر: عقار بِيع أو أُجّر، أو سلعة بِيعت، أو مشروع انتهى. يمكنكما متابعة الكتابة فيها.',
+  ),
+  closed(
+    'readOnly',
+    'مغلقة',
+    'محادثات عن عقار أو سلعة أو مشروع أُغلق، أو تم الاتفاق فيه مع شخص آخر. يمكنك قراءتها فقط، ولا يمكن إرسال رسائل جديدة فيها.',
+  );
 
-  const ChatTabState(this.wire, this.label);
+  const ChatTabState(this.wire, this.label, this.hint);
 
-  /// J1's `state` and J8's key.
+  /// J1's `state` and J8's key: the conversation's own `closedAs`, or 'open' for one not closed.
   final String wire;
   final String label;
 
-  /// The chips under this top tab, in the order they are drawn: all five under «مفتوحة», the first four under «مغلقة».
+  /// What the tab holds, in a small line above the top tabs while it is the tab shown.
+  final String hint;
+
+  /// The tab a conversation is under, by its `closedAs` ([ChatThreadModel.closedAs]): 'agreed' «مكتملة», 'readOnly' «مغلقة», and
+  /// anything else, '' included, «نشطة» (the parser keeps a word it does not know out of the closings: [ChatApi]).
+  static ChatTabState of(String closedAs) {
+    switch (closedAs) {
+      case 'agreed':
+        return ChatTabState.agreed;
+      case 'readOnly':
+        return ChatTabState.closed;
+      default:
+        return ChatTabState.open;
+    }
+  }
+
+  /// The chips under this top tab, in the order they are drawn: all five under «نشطة», the first four under the two closings.
   List<ChatTabKind> get kinds => this == ChatTabState.open ? _openKinds : _closedKinds;
 
   static const List<ChatTabKind> _openKinds = <ChatTabKind>[
@@ -79,7 +112,7 @@ class ChatTab {
   final ChatTabState state;
   final ChatTabKind kind;
 
-  /// Where the page opens: the open conversations, all of them.
+  /// Where the page opens: the conversations still going, all of them.
   static const ChatTab openAll = ChatTab(ChatTabState.open, ChatTabKind.all);
 
   /// The tabs a conversation in [state] whose chip is [kind] is listed under: its top tab's «الكل», and its own chip.

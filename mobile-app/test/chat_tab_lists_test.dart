@@ -2,12 +2,14 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// ONE LIST PER TAB (PLAN §10.1; the owner, 13 Nov 2026: «top two tabs closed and opened», the people tab ~18:38). The cubit keeps a
+// ONE LIST PER TAB (PLAN §10.1; the owner, 13 Nov 2026: «top two tabs closed and opened», the people tab ~18:38; 14 Nov: three top
+// tabs, «نشطة» «مكتملة» «مغلقة», each a chat's own closedAs). The cubit keeps a
 // list per tab (a top tab and a chip): its rows, its cursor (moved only by its own answers), whether it ended, what is out and
 // what failed, its five minutes, and a stale flag of its own. These hold that: no tab's rows or cursor reach another; an answer
 // overtaken by a later read is dropped; a failed read from the top keeps the place the list was at; a room's patch reaches every
 // tab that holds the conversation; a conversation read on its own (J3) is drawn only in the tabs its state and chip match; a
-// listing that closed while its room was open marks both states stale; the server's block list moving makes every tab stale.
+// listing that closed while its room was open marks both states stale, and a deal made while it was open moves the chat to
+// «مكتملة», not «مغلقة»; the server's block list moving makes every tab stale.
 // The bucket: ChatTabKind.of, the server's complement rule (PLAN §19.2).
 import 'dart:async';
 
@@ -103,6 +105,8 @@ const ChatTab _openProperty = ChatTab(ChatTabState.open, ChatTabKind.property);
 const ChatTab _openPeople = ChatTab(ChatTabState.open, ChatTabKind.people);
 const ChatTab _closedAll = ChatTab(ChatTabState.closed, ChatTabKind.all);
 const ChatTab _closedProperty = ChatTab(ChatTabState.closed, ChatTabKind.property);
+const ChatTab _agreedAll = ChatTab(ChatTabState.agreed, ChatTabKind.all);
+const ChatTab _agreedListing = ChatTab(ChatTabState.agreed, ChatTabKind.listing);
 
 List<String> _ids(ChatCubit chat, ChatTab tab) =>
     (chat.listShown?.viewOf(tab).threads ?? const <ChatThreadModel>[]).map((ChatThreadModel t) => t.id).toList();
@@ -154,9 +158,13 @@ void main() {
 
     test('a thread is listed under its own top tab: «الكل» and its own chip, nothing else', () {
       final ChatThreadModel closed = _t('k', kind: 'property', closedAs: ChatThreadModel.readOnly);
+      final ChatThreadModel agreed = _t('d', kind: 'listing', closedAs: ChatThreadModel.agreed);
       final ChatThreadModel people = _t('g', kind: 'sponsoredAd');
       expect(<ChatTab>[for (final ChatTabState s in ChatTabState.values) for (final ChatTabKind k in s.kinds) if (closed.listedUnder(ChatTab(s, k))) ChatTab(s, k)],
           <ChatTab>[_closedAll, _closedProperty]);
+      // The two who agreed: «مكتملة», never «مغلقة» (the owner, 14 Nov 2026).
+      expect(<ChatTab>[for (final ChatTabState s in ChatTabState.values) for (final ChatTabKind k in s.kinds) if (agreed.listedUnder(ChatTab(s, k))) ChatTab(s, k)],
+          <ChatTab>[_agreedAll, _agreedListing]);
       expect(<ChatTab>[for (final ChatTabState s in ChatTabState.values) for (final ChatTabKind k in s.kinds) if (people.listedUnder(ChatTab(s, k))) ChatTab(s, k)],
           <ChatTab>[_openAll, _openPeople]);
     });
@@ -274,7 +282,7 @@ void main() {
     });
 
     test('a conversation read on its own (J3) as a room is left is drawn only in the tabs its state and chip match', () async {
-      for (final String k in <String>['open/all', 'open/property', 'open/people', 'closed/all', 'closed/property']) {
+      for (final String k in <String>['open/all', 'open/property', 'open/people', 'readOnly/all', 'readOnly/property']) {
         store.pages['$k@top'] = (const <ChatThreadModel>[], null);
       }
       for (final ChatTab tab in <ChatTab>[_openAll, _openProperty, _openPeople, _closedAll, _closedProperty]) {
@@ -304,7 +312,7 @@ void main() {
         'and the tab shown reads again', () async {
       store.pages
         ..['open/all@top'] = (<ChatThreadModel>[_t('c1', kind: 'property')], null)
-        ..['closed/all@top'] = (const <ChatThreadModel>[], null);
+        ..['readOnly/all@top'] = (const <ChatThreadModel>[], null);
       await chat.openTab(_me, _closedAll);
       await chat.openTab(_me, _openAll);
       store.one['c1'] = _t('c1', kind: 'property');
@@ -312,13 +320,46 @@ void main() {
       await pumpEventQueue();
       expect(<Object>[store.said.length, chat.tabStale(_closedAll)], <Object>[3, false], reason: 'CONTROL: the same state moves nothing');
       store.pages['open/all@top'] = (const <ChatThreadModel>[], null);
-      store.pages['closed/all@top'] = (<ChatThreadModel>[_t('c1', kind: 'property', closedAs: ChatThreadModel.readOnly)], null);
+      store.pages['readOnly/all@top'] = (<ChatThreadModel>[_t('c1', kind: 'property', closedAs: ChatThreadModel.readOnly)], null);
       store.one['c1'] = _t('c1', kind: 'property', closedAs: ChatThreadModel.readOnly);
       await chat.thread('c1', myPhone: _me);
       await pumpEventQueue();
       expect(<Object>[store.said.last, chat.tabStale(_closedAll), _ids(chat, _openAll)], <Object>['open/all@top', true, <String>[]]);
       await chat.openTab(_me, _closedAll);
-      expect(<Object>[store.said.last, _ids(chat, _closedAll)], <Object>['closed/all@top', <String>['c1']]);
+      expect(<Object>[store.said.last, _ids(chat, _closedAll)], <Object>['readOnly/all@top', <String>['c1']]);
+    });
+
+    test('A DEAL MADE while its room was open (J3 says agreed): the chat leaves «نشطة» for «مكتملة», not «مغلقة»; later read-only, '
+        'it leaves «مكتملة» for «مغلقة»', () async {
+      store.pages
+        ..['open/all@top'] = (<ChatThreadModel>[_t('d1', kind: 'listing')], null)
+        ..['agreed/all@top'] = (const <ChatThreadModel>[], null)
+        ..['readOnly/all@top'] = (const <ChatThreadModel>[], null);
+      await chat.openTab(_me, _agreedAll);
+      await chat.openTab(_me, _closedAll);
+      await chat.openTab(_me, _openAll);
+      expect(_ids(chat, _openAll), <String>['d1'], reason: 'CONTROL: listed under «نشطة»');
+      // The deal: J3 reads it agreed; the server lists it under «مكتملة» now.
+      store.pages['open/all@top'] = (const <ChatThreadModel>[], null);
+      store.pages['agreed/all@top'] = (<ChatThreadModel>[_t('d1', kind: 'listing', closedAs: ChatThreadModel.agreed)], null);
+      store.one['d1'] = _t('d1', kind: 'listing', closedAs: ChatThreadModel.agreed);
+      await chat.thread('d1', myPhone: _me);
+      await pumpEventQueue();
+      expect(<Object>[_ids(chat, _openAll), chat.tabStale(_agreedAll)], <Object>[<String>[], true]);
+      await chat.openTab(_me, _agreedAll);
+      expect(<Object>[store.said.last, _ids(chat, _agreedAll)], <Object>['agreed/all@top', <String>['d1']]);
+      await chat.openTab(_me, _closedAll);
+      expect(_ids(chat, _closedAll), <String>[], reason: 'the two who agreed are never under «مغلقة»');
+      // Then read-only (the deal undone while the good stays closed): from «مكتملة» to «مغلقة».
+      store.pages['agreed/all@top'] = (const <ChatThreadModel>[], null);
+      store.pages['readOnly/all@top'] = (<ChatThreadModel>[_t('d1', kind: 'listing', closedAs: ChatThreadModel.readOnly)], null);
+      store.one['d1'] = _t('d1', kind: 'listing', closedAs: ChatThreadModel.readOnly);
+      await chat.openTab(_me, _agreedAll);
+      await chat.thread('d1', myPhone: _me);
+      await pumpEventQueue();
+      expect(<Object>[_ids(chat, _agreedAll), chat.tabStale(_closedAll)], <Object>[<String>[], true]);
+      await chat.openTab(_me, _closedAll);
+      expect(_ids(chat, _closedAll), <String>['d1']);
     });
 
     test('THE SERVER\'S BLOCK LIST MOVED: every tab is stale, and the tab shown is read again now', () async {

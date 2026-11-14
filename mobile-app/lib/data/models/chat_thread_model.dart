@@ -106,8 +106,9 @@ class ChatThreadModel {
   /// Whether its listing closed it.
   bool get isClosed => closedAs.isNotEmpty;
 
-  /// The top tab it is listed under.
-  ChatTabState get tabState => isClosed ? ChatTabState.closed : ChatTabState.open;
+  /// The top tab it is listed under, by its own mark ([ChatTabState.of]): «مكتملة» for the two who agreed, «مغلقة» for everyone
+  /// else's closed chat, «نشطة» while it is open (the owner, 14 Nov 2026).
+  ChatTabState get tabState => ChatTabState.of(closedAs);
 
   /// The chip it is listed under, by what it is about ([ChatTabKind.of]).
   ChatTabKind get tabKind => ChatTabKind.of(advertKind);

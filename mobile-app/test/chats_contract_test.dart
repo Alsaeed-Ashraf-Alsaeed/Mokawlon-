@@ -121,8 +121,8 @@ void main() {
   testWidgets('an empty list and a failed read keep the card at the top, above what they say', (WidgetTester tester) async {
     await _pump(tester, _Store(const <ChatThreadModel>[]), asTab: true);
     expect(_card, findsOneWidget);
-    expect(find.text('لا توجد محادثات بعد'), findsOneWidget, reason: 'CONTROL: the empty list is drawn');
-    expect(tester.getBottomLeft(_card).dy, lessThanOrEqualTo(tester.getTopLeft(find.text('لا توجد محادثات بعد')).dy));
+    expect(find.text('لا توجد محادثات نشطة'), findsOneWidget, reason: 'CONTROL: the empty list is drawn');
+    expect(tester.getBottomLeft(_card).dy, lessThanOrEqualTo(tester.getTopLeft(find.text('لا توجد محادثات نشطة')).dy));
 
     await _pump(tester, _Store(const <ChatThreadModel>[], fail: true), asTab: false);
     expect(_card, findsOneWidget);

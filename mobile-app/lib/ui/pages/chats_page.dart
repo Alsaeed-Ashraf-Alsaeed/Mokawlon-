@@ -22,10 +22,12 @@ import 'chat_room_page.dart';
 /// Conversation list. One query, paginated — the thread carries its own last
 /// message so no per-row read is needed.
 ///
-/// Two top tabs, «مفتوحة» and «مغلقة», and under each its chips (the owner, 13 Nov 2026, first-hand: «top two tabs closed and
-/// opened … closed means the lisiting is closed … each chat is a listing» ~17:20, and the people tab ~18:38; PLAN §10.1, §19.6):
-/// one list at a time, read a tab at a time (J1's `state` and `kind`), each tab's unread count on it from J8 (never from the
-/// rows held). Each top tab remembers its own chip, and each tab its own scroll position.
+/// Three top tabs, «نشطة» «مكتملة» «مغلقة», and under each its chips (the owner, 13 Nov 2026, first-hand: «top two tabs closed and
+/// opened … each chat is a listing» ~17:20, and the people tab ~18:38; PLAN §10.1, §19.6; and 14 Nov: «active … completed (for
+/// the chats that between two parties that reached agreement … and closed for the chats that were about an item but this item is
+/// sold to another party», with a small hint above them saying what the tab shown means): one list at a time, read a tab at a
+/// time (J1's `state` and `kind`), each tab's unread count on it from J8 (never from the rows held). Each top tab remembers its
+/// own chip, and each tab its own scroll position.
 class ChatsPage extends StatefulWidget {
   const ChatsPage({
     Key? key,
@@ -39,7 +41,8 @@ class ChatsPage extends StatefulWidget {
   /// Embedded in the bottom-nav shell rather than pushed.
   final bool asTab;
 
-  /// The top tab it opens on: «مفتوحة», or «مغلقة» for a notice that a chat closed with its listing (`myClosedChats`).
+  /// The top tab it opens on: «نشطة», or «مغلقة» for a notice that a chat closed with its listing (`myClosedChats`: it is told
+  /// only to the one whose chat became read-only).
   final ChatTabState initialState;
 
   @override
@@ -50,12 +53,11 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
   late final ChatCubit _cubit;
   ModalRoute<dynamic>? _route;
 
-  /// The top tab shown, and the chip each top tab shows: chosen once, remembered while the page lives (PLAN §19.6). «مغلقة»
-  /// never offers «الأشخاص», so its memory never holds it.
+  /// The top tab shown, and the chip each top tab shows: chosen once, remembered while the page lives (PLAN §19.6). «مكتملة» and
+  /// «مغلقة» never offer «الأشخاص», so their memory never holds it.
   late ChatTabState _top = widget.initialState;
   final Map<ChatTabState, ChatTabKind> _chips = <ChatTabState, ChatTabKind>{
-    ChatTabState.open: ChatTabKind.all,
-    ChatTabState.closed: ChatTabKind.all,
+    for (final ChatTabState state in ChatTabState.values) state: ChatTabKind.all,
   };
 
   ChatTab get _tab => ChatTab(_top, _chips[_top]!);
@@ -211,17 +213,25 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
         return _list(tab, view);
       },
     );
-    // Under the contract card: the two top tabs and the chips, each with its count (J8, read with every tab opened).
-    final Widget tabs = ListenableBuilder(
-      listenable: ChatUnread.shared,
-      builder: (BuildContext context, Widget? _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          _topTabs(ChatUnread.shared),
-          _chipsRow(ChatUnread.shared),
-        ],
-      ),
+    // Under the contract card: what the tab shown holds, then the three top tabs and the chips, each with its count (J8, read
+    // with every tab opened).
+    final Widget tabs = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        _hint(),
+        ListenableBuilder(
+          listenable: ChatUnread.shared,
+          builder: (BuildContext context, Widget? _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              _topTabs(ChatUnread.shared),
+              _chipsRow(ChatUnread.shared),
+            ],
+          ),
+        ),
+      ],
     );
 
     if (widget.asTab) {
@@ -285,9 +295,49 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
     );
   }
 
-  /// «مفتوحة | مغلقة»: one segmented control, each half with its red count (J8's `open.all` and `closed.all`).
+  /// What the tab shown holds, in a small line above the top tabs (the owner, 14 Nov 2026: «a small hint so to tell the user what
+  /// each means», then «make the hint more smaller and descriptive»): it changes with the top tab chosen, and a screen reader says
+  /// it again when it does.
+  Widget _hint() => Padding(
+        // The contract card above already leaves its own gap.
+        padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 2.h),
+        child: Semantics(
+          liveRegion: true,
+          child: Row(
+            key: ValueKey<String>('chatsHint-${_top.wire}'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: EdgeInsets.only(top: 1.5.h),
+                child: Icon(Icons.info_outline, size: 12.r, color: AppTheme.textFaint),
+              ),
+              SizedBox(width: 4.w),
+              Expanded(
+                child: Text(
+                  _top.hint,
+                  style: TextStyle(fontSize: 10.5.r, height: 1.45, color: AppTheme.textSecondary),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  /// The icon of a top tab: a conversation going on, a deal made, a lock.
+  static IconData _topIcon(ChatTabState state) {
+    switch (state) {
+      case ChatTabState.open:
+        return Icons.forum_outlined;
+      case ChatTabState.agreed:
+        return Icons.handshake_outlined;
+      case ChatTabState.closed:
+        return Icons.lock_outline;
+    }
+  }
+
+  /// «نشطة | مكتملة | مغلقة»: one segmented control, each part with its red count (J8's `open.all`, `agreed.all`, `readOnly.all`).
   Widget _topTabs(ChatUnread counts) {
-    Widget half(ChatTabState state, IconData icon) {
+    Widget part(ChatTabState state, IconData icon) {
       final bool on = state == _top;
       final String? count = ChatUnread.labelOf(counts.countOf(ChatTab(state, ChatTabKind.all)));
       return Expanded(
@@ -350,8 +400,7 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
       decoration: BoxDecoration(color: AppTheme.tint.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(12.r)),
       child: Row(
         children: <Widget>[
-          half(ChatTabState.open, Icons.forum_outlined),
-          half(ChatTabState.closed, Icons.lock_outline),
+          for (final ChatTabState state in ChatTabState.values) part(state, _topIcon(state)),
         ],
       ),
     );
@@ -557,42 +606,64 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
       );
 }
 
-/// What an empty tab says (PLAN §19.6): «الكل» that there is no chat yet, a kind's chip that there is none about that kind,
-/// «الأشخاص» that there is none with a person; under «مغلقة», that there is no closed chat, of that kind on a kind's chip.
+/// What an empty tab says (PLAN §19.6): under «نشطة», «الكل» that there is no chat going on, a kind's chip that there is none
+/// about that kind, «الأشخاص» that there is none with a person yet; under «مكتملة» and «مغلقة», that there is no chat of that
+/// state, of that kind on a kind's chip.
 String chatsEmptyText(ChatTab tab) {
-  if (tab.state == ChatTabState.closed) {
-    switch (tab.kind) {
-      case ChatTabKind.property:
-        return 'لا توجد محادثات مغلقة عن عقارات';
-      case ChatTabKind.request:
-        return 'لا توجد محادثات مغلقة عن مشاريع';
-      case ChatTabKind.listing:
-        return 'لا توجد محادثات مغلقة عن سلع';
-      case ChatTabKind.all:
-      case ChatTabKind.people:
-        return 'لا توجد محادثات مغلقة';
-    }
-  }
-  switch (tab.kind) {
-    case ChatTabKind.all:
-      return 'لا توجد محادثات بعد';
-    case ChatTabKind.property:
-      return 'لا توجد محادثات عن عقارات';
-    case ChatTabKind.request:
-      return 'لا توجد محادثات عن مشاريع';
-    case ChatTabKind.listing:
-      return 'لا توجد محادثات عن سلع';
-    case ChatTabKind.people:
-      return 'لا توجد محادثات مع أشخاص بعد';
+  switch (tab.state) {
+    case ChatTabState.agreed:
+      switch (tab.kind) {
+        case ChatTabKind.property:
+          return 'لا توجد محادثات مكتملة عن عقارات';
+        case ChatTabKind.request:
+          return 'لا توجد محادثات مكتملة عن مشاريع';
+        case ChatTabKind.listing:
+          return 'لا توجد محادثات مكتملة عن سلع';
+        case ChatTabKind.all:
+        case ChatTabKind.people:
+          return 'لا توجد محادثات مكتملة';
+      }
+    case ChatTabState.closed:
+      switch (tab.kind) {
+        case ChatTabKind.property:
+          return 'لا توجد محادثات مغلقة عن عقارات';
+        case ChatTabKind.request:
+          return 'لا توجد محادثات مغلقة عن مشاريع';
+        case ChatTabKind.listing:
+          return 'لا توجد محادثات مغلقة عن سلع';
+        case ChatTabKind.all:
+        case ChatTabKind.people:
+          return 'لا توجد محادثات مغلقة';
+      }
+    case ChatTabState.open:
+      switch (tab.kind) {
+        case ChatTabKind.all:
+          return 'لا توجد محادثات نشطة';
+        case ChatTabKind.property:
+          return 'لا توجد محادثات نشطة عن عقارات';
+        case ChatTabKind.request:
+          return 'لا توجد محادثات نشطة عن مشاريع';
+        case ChatTabKind.listing:
+          return 'لا توجد محادثات نشطة عن سلع';
+        case ChatTabKind.people:
+          return 'لا توجد محادثات مع أشخاص بعد';
+      }
   }
 }
 
-/// The empty tab's picture: the kind's own icon (the room's band's, [chatAboutIcon]), the people icon for «الأشخاص», a lock
-/// for «مغلقة»'s «الكل», a chat for «مفتوحة»'s.
+/// The empty tab's picture: the kind's own icon (the room's band's, [chatAboutIcon]), the people icon for «الأشخاص», and for
+/// «الكل» its top tab's own: a chat for «نشطة», a handshake for «مكتملة», a lock for «مغلقة».
 IconData chatsEmptyIcon(ChatTab tab) {
   switch (tab.kind) {
     case ChatTabKind.all:
-      return tab.state == ChatTabState.closed ? Icons.lock_outline : Icons.chat_bubble_outline;
+      switch (tab.state) {
+        case ChatTabState.open:
+          return Icons.chat_bubble_outline;
+        case ChatTabState.agreed:
+          return Icons.handshake_outlined;
+        case ChatTabState.closed:
+          return Icons.lock_outline;
+      }
     case ChatTabKind.property:
       return chatAboutIcon(ChatAdvertKind.property);
     case ChatTabKind.request:

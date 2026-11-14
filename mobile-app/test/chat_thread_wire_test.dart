@@ -78,11 +78,14 @@ void main() {
       await api.fetchThreads(myPhone: _me, state: ChatTabState.open, kind: ChatTabKind.all);
       await api.fetchThreads(myPhone: _me, state: ChatTabState.closed, kind: ChatTabKind.property);
       await api.fetchThreads(myPhone: _me, state: ChatTabState.open, kind: ChatTabKind.people);
+      await api.fetchThreads(myPhone: _me, state: ChatTabState.agreed, kind: ChatTabKind.all);
+      // «مغلقة» asks for the read-only chats alone ('readOnly'), never the two-tab build's 'closed', which holds the agreed too.
       expect(seen, <String>[
         '/api/v1/chats?limit=20',
         '/api/v1/chats?limit=20&state=open',
-        '/api/v1/chats?limit=20&state=closed&kind=property',
+        '/api/v1/chats?limit=20&state=readOnly&kind=property',
         '/api/v1/chats?limit=20&state=open&kind=people',
+        '/api/v1/chats?limit=20&state=agreed',
       ]);
     });
 
@@ -140,8 +143,19 @@ void main() {
       });
       for (final ChatThreadModel t in got) {
         expect(t.closedAs.isEmpty, t.closedAt == null, reason: '${t.id}: closedAt is null exactly when closedAs is \'\'');
-        expect(t.tabState, t.closedAs.isEmpty ? ChatTabState.open : ChatTabState.closed, reason: t.id);
       }
+      // Each under the top tab its own mark names: the two who agreed «مكتملة», the read-only «مغلقة», the rest «نشطة».
+      expect(<String, ChatTabState>{for (final ChatThreadModel t in got) t.id: t.tabState}, <String, ChatTabState>{
+        'agreed': ChatTabState.agreed,
+        'readOnly': ChatTabState.closed,
+        'near-miss': ChatTabState.open,
+        'unknown': ChatTabState.open,
+        'no-word': ChatTabState.open,
+        'no-time': ChatTabState.open,
+        'bad-time': ChatTabState.open,
+        'null': ChatTabState.open,
+        'older-server': ChatTabState.open,
+      });
     });
 
     test('J3, the room\'s own read, says closed the same way', () async {
@@ -278,14 +292,17 @@ void main() {
   });
 
   group('J8 TABS', () {
-    test('ten counts by top tab and chip, each capped at 100; a missing or odd number counts 0; none sent, no tabs', () async {
+    test('the counts by top tab and chip, each capped at 100; a missing or odd number counts 0; the two-tab `closed` row is no tab; none sent, no tabs', () async {
       final List<String> seen = <String>[];
       final ChatUnread unread = ChatUnread.api(_client(
           (http.Request r) => _json(200, <String, Object?>{
                 'unread': 130,
                 'tabs': <String, Object?>{
                   'open': <String, Object?>{'all': 250, 'property': 2, 'listing': 'many', 'request': 0, 'people': 3},
-                  'closed': <String, Object?>{'all': 1, 'property': 1},
+                  'agreed': <String, Object?>{'all': 6, 'listing': 6},
+                  'readOnly': <String, Object?>{'all': 1, 'property': 1},
+                  // Both closings, for the two-tab build: never «مغلقة»'s number here.
+                  'closed': <String, Object?>{'all': 7, 'property': 1, 'listing': 6},
                 },
               }),
           seen));
@@ -296,7 +313,8 @@ void main() {
           for (final ChatTabKind k in ChatTabKind.values) '${s.wire}/${k.wire}': unread.countOf(ChatTab(s, k)),
       }, <String, int>{
         'open/all': 100, 'open/property': 2, 'open/request': 0, 'open/listing': 0, 'open/people': 3,
-        'closed/all': 1, 'closed/property': 1, 'closed/request': 0, 'closed/listing': 0, 'closed/people': 0,
+        'agreed/all': 6, 'agreed/property': 0, 'agreed/request': 0, 'agreed/listing': 6, 'agreed/people': 0,
+        'readOnly/all': 1, 'readOnly/property': 1, 'readOnly/request': 0, 'readOnly/listing': 0, 'readOnly/people': 0,
       });
       expect(<Object?>[unread.count, unread.label, ChatUnread.labelOf(100), ChatUnread.labelOf(99), ChatUnread.labelOf(0)],
           <Object?>[100, '99+', '99+', '99', null]);

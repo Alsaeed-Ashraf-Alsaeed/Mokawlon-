@@ -1642,7 +1642,7 @@ void main() {
         ),
       ));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('لا توجد محادثات بعد'), findsOneWidget, reason: 'the tab is empty, or this proves nothing');
+      expect(find.text('لا توجد محادثات نشطة'), findsOneWidget, reason: 'the tab is empty, or this proves nothing');
       unawaited(nav.currentState!.push(MaterialPageRoute<void>(
           builder: (_) => const ChatRoomPage(chatId: _t1, myPhone: _me, otherPhone: _other, otherName: _name))));
       for (int i = 0; i < 6; i++) {
@@ -1652,7 +1652,7 @@ void main() {
       nav.currentState!.pop();
       await tester.pumpAndSettle();
       expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats/$_t1']);
-      expect(<Object?>[find.text(_name).evaluate().length, find.text('لا توجد محادثات بعد').evaluate().length], <Object?>[1, 0]);
+      expect(<Object?>[find.text(_name).evaluate().length, find.text('لا توجد محادثات نشطة').evaluate().length], <Object?>[1, 0]);
     });
   });
 

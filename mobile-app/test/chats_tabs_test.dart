@@ -2,13 +2,15 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE CHATS PAGE'S TABS (the owner, 13 Nov 2026, first-hand: «top two tabs closed and opened … closed means the lisiting is closed
-// … each chat is a listing» ~17:20; the people tab ~18:38; the plan, approved ~18:10: PLAN §10.1, §19.6). Under the contract card,
-// «مفتوحة | مغلقة», each with its red count; under «مفتوحة» five text chips, «الكل» «العقارات» «المشاريع» «السلع» «الأشخاص», under
-// «مغلقة» the first four, each with its red count on its corner (J8's tabs, «99+» above 99). Each top tab remembers its chip, each
-// tab its scroll position; the row of chips scrolls at a large text size and keeps the chosen chip in view; each empty tab says
-// what it would hold; a notice that a chat closed opens the page on «مغلقة»; and the tab shown reads again when the page is shown
-// again, when the app comes back, and on a push.
+// THE CHATS PAGE'S TABS (the owner, 13 Nov 2026, first-hand: «top two tabs closed and opened … each chat is a listing» ~17:20; the
+// people tab ~18:38; the plan, approved ~18:10: PLAN §10.1, §19.6; and 14 Nov, first-hand: three top tabs, «active … completed (for
+// the chats that between two parties that reached agreement … and closed for the chats that were about an item but this item is
+// sold to another party», with «a small hint so to tell the user what each means», «more smaller and descriptive»). Under the
+// contract card, the hint of the tab shown, then «نشطة | مكتملة | مغلقة», each with its red count; under «نشطة» five text chips,
+// «الكل» «العقارات» «المشاريع» «السلع» «الأشخاص», under the other two the first four, each with its red count on its corner (J8's
+// tabs, «99+» above 99). Each top tab remembers its chip, each tab its scroll position; the row of chips scrolls at a large text
+// size and keeps the chosen chip in view; each empty tab says what it would hold; a notice that a chat closed opens the page on
+// «مغلقة»; and the tab shown reads again when the page is shown again, when the app comes back, and on a push.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -141,37 +143,65 @@ void main() {
   });
 
   group('THE CHIPS', () {
-    test('five under «مفتوحة», four under «مغلقة»: never «الأشخاص» there, where no chat can be', () {
+    test('three top tabs, each the chat\'s own mark; five chips under «نشطة», four under «مكتملة» and «مغلقة»: never «الأشخاص» there, where no chat can be', () {
+      expect(ChatTabState.values.map((ChatTabState s) => s.label), <String>['نشطة', 'مكتملة', 'مغلقة']);
+      expect(ChatTabState.values.map((ChatTabState s) => s.wire), <String>['open', 'agreed', 'readOnly'], reason: 'J1\'s and J8\'s words');
       expect(ChatTabState.open.kinds.map((ChatTabKind k) => k.label), <String>['الكل', 'العقارات', 'المشاريع', 'السلع', 'الأشخاص']);
+      expect(ChatTabState.agreed.kinds.map((ChatTabKind k) => k.label), <String>['الكل', 'العقارات', 'المشاريع', 'السلع']);
       expect(ChatTabState.closed.kinds.map((ChatTabKind k) => k.label), <String>['الكل', 'العقارات', 'المشاريع', 'السلع']);
-      expect(<String>[ChatTabState.open.label, ChatTabState.closed.label], <String>['مفتوحة', 'مغلقة']);
+      // A chat is under the tab its own closedAs names: the two who agreed «مكتملة», everyone else's closed chat «مغلقة», and an
+      // open one (''), or a word this build does not know, «نشطة».
+      expect(<String, ChatTabState>{for (final String w in <String>['', 'agreed', 'readOnly', 'closed', 'Agreed']) w: ChatTabState.of(w)},
+          <String, ChatTabState>{
+            '': ChatTabState.open,
+            'agreed': ChatTabState.agreed,
+            'readOnly': ChatTabState.closed,
+            'closed': ChatTabState.open,
+            'Agreed': ChatTabState.open,
+          });
     });
 
-    testWidgets('drawn: «مفتوحة» first, five chips, «الكل» chosen; «مغلقة» chosen, the four, and its own «الكل»', (WidgetTester tester) async {
+    testWidgets('drawn: «نشطة» first, five chips, «الكل» chosen; «مكتملة» and «مغلقة» chosen, the four each, and its own «الكل»', (WidgetTester tester) async {
       final _Store store = _Store();
       await _pump(tester, store);
       expect(tester.takeException(), isNull);
-      expect(<bool>[_topOn(tester, ChatTabState.open), _topOn(tester, ChatTabState.closed)], <bool>[true, false]);
+      expect(<bool>[for (final ChatTabState s in ChatTabState.values) _topOn(tester, s)], <bool>[true, false, false]);
       for (final ChatTabKind k in ChatTabKind.values) {
         expect(_chip(ChatTabState.open, k), findsOneWidget, reason: k.label);
         expect(find.descendant(of: _chip(ChatTabState.open, k), matching: find.text(k.label)), findsOneWidget, reason: k.label);
       }
       expect(_chipOn(tester, ChatTabState.open, ChatTabKind.all), isTrue);
-      // RTL: «مفتوحة» on the right, «الكل» the first chip on the right.
-      expect(tester.getCenter(_top(ChatTabState.open)).dx > tester.getCenter(_top(ChatTabState.closed)).dx, isTrue);
+      // Each top tab's own mark: a conversation going on, a deal made, a lock; never another's.
+      const Map<ChatTabState, IconData> marks = <ChatTabState, IconData>{
+        ChatTabState.open: Icons.forum_outlined,
+        ChatTabState.agreed: Icons.handshake_outlined,
+        ChatTabState.closed: Icons.lock_outline,
+      };
+      for (final ChatTabState s in ChatTabState.values) {
+        for (final MapEntry<ChatTabState, IconData> m in marks.entries) {
+          expect(find.descendant(of: _top(s), matching: find.byIcon(m.value)), m.key == s ? findsOneWidget : findsNothing,
+              reason: '${s.label}: ${m.key.label}\'s mark');
+        }
+      }
+      // RTL: «نشطة» on the right, then «مكتملة», then «مغلقة»; «الكل» the first chip on the right.
+      expect(tester.getCenter(_top(ChatTabState.open)).dx > tester.getCenter(_top(ChatTabState.agreed)).dx, isTrue);
+      expect(tester.getCenter(_top(ChatTabState.agreed)).dx > tester.getCenter(_top(ChatTabState.closed)).dx, isTrue);
       expect(tester.getCenter(_chip(ChatTabState.open, ChatTabKind.all)).dx >
           tester.getCenter(_chip(ChatTabState.open, ChatTabKind.property)).dx, isTrue);
 
-      await tester.tap(_top(ChatTabState.closed));
-      await _frames(tester);
-      expect(<bool>[_topOn(tester, ChatTabState.open), _topOn(tester, ChatTabState.closed)], <bool>[false, true]);
-      for (final ChatTabKind k in ChatTabState.closed.kinds) {
-        expect(_chip(ChatTabState.closed, k), findsOneWidget, reason: k.label);
+      for (final ChatTabState state in <ChatTabState>[ChatTabState.agreed, ChatTabState.closed]) {
+        await tester.tap(_top(state));
+        await _frames(tester);
+        expect(<bool>[for (final ChatTabState s in ChatTabState.values) _topOn(tester, s)],
+            <bool>[for (final ChatTabState s in ChatTabState.values) s == state], reason: state.label);
+        for (final ChatTabKind k in state.kinds) {
+          expect(_chip(state, k), findsOneWidget, reason: '${state.label} ${k.label}');
+        }
+        expect(_chip(state, ChatTabKind.people), findsNothing);
+        expect(find.text('الأشخاص'), findsNothing, reason: 'no «الأشخاص» under ${state.label}');
+        expect(_chipOn(tester, state, ChatTabKind.all), isTrue);
       }
-      expect(_chip(ChatTabState.closed, ChatTabKind.people), findsNothing);
-      expect(find.text('الأشخاص'), findsNothing, reason: 'no «الأشخاص» under «مغلقة»');
-      expect(_chipOn(tester, ChatTabState.closed, ChatTabKind.all), isTrue);
-      expect(store.said, <String>['open/all', 'closed/all'], reason: 'each top tab reads its own «الكل»');
+      expect(store.said, <String>['open/all', 'agreed/all', 'readOnly/all'], reason: 'each top tab reads its own «الكل»');
     });
 
     testWidgets('each top tab remembers its own chip', (WidgetTester tester) async {
@@ -181,23 +211,33 @@ void main() {
       expect(_chipOn(tester, ChatTabState.open, ChatTabKind.listing), isTrue);
       await tester.tap(_top(ChatTabState.closed));
       await _frames(tester);
-      expect(_chipOn(tester, ChatTabState.closed, ChatTabKind.all), isTrue, reason: '«مغلقة» keeps its own chip, not «مفتوحة»\'s');
+      expect(_chipOn(tester, ChatTabState.closed, ChatTabKind.all), isTrue, reason: '«مغلقة» keeps its own chip, not «نشطة»\'s');
       await _tapChip(tester, ChatTabState.closed, ChatTabKind.request);
+      await tester.tap(_top(ChatTabState.agreed));
+      await _frames(tester);
+      expect(_chipOn(tester, ChatTabState.agreed, ChatTabKind.all), isTrue, reason: '«مكتملة» keeps its own chip, not «مغلقة»\'s');
+      await _tapChip(tester, ChatTabState.agreed, ChatTabKind.property);
       await tester.tap(_top(ChatTabState.open));
       await _frames(tester);
-      expect(_chipOn(tester, ChatTabState.open, ChatTabKind.listing), isTrue, reason: '«مفتوحة» is back on «السلع»');
+      expect(_chipOn(tester, ChatTabState.open, ChatTabKind.listing), isTrue, reason: '«نشطة» is back on «السلع»');
       expect(_chipOn(tester, ChatTabState.open, ChatTabKind.all), isFalse);
       await tester.tap(_top(ChatTabState.closed));
       await _frames(tester);
       expect(_chipOn(tester, ChatTabState.closed, ChatTabKind.request), isTrue, reason: '«مغلقة» is back on «المشاريع»');
-      expect(store.said, <String>['open/all', 'open/listing', 'closed/all', 'closed/request'],
+      await tester.tap(_top(ChatTabState.agreed));
+      await _frames(tester);
+      expect(_chipOn(tester, ChatTabState.agreed, ChatTabKind.property), isTrue, reason: '«مكتملة» is back on «العقارات»');
+      expect(store.said, <String>['open/all', 'open/listing', 'readOnly/all', 'readOnly/request', 'agreed/all', 'agreed/property'],
           reason: 'each tab read once: a tab chosen again inside its five minutes is served from memory');
     });
 
     testWidgets('THE COUNTS: each tab\'s from J8, on its chip\'s corner and on its top tab; «99+» above 99; none at 0', (WidgetTester tester) async {
       counts.answer = ChatUnreadRead(7, tabs: ChatUnreadTabs.fromWire(<String, Object?>{
         'open': <String, Object?>{'all': 100, 'property': 2, 'request': 0, 'listing': 99, 'people': 3},
-        'closed': <String, Object?>{'all': 1, 'property': 1, 'request': 0, 'listing': 0, 'people': 0},
+        'agreed': <String, Object?>{'all': 4, 'property': 0, 'request': 4, 'listing': 0, 'people': 0},
+        'readOnly': <String, Object?>{'all': 1, 'property': 1, 'request': 0, 'listing': 0, 'people': 0},
+        // The two-tab build's «مغلقة», both closings: no tab of this page, and never read for «مغلقة».
+        'closed': <String, Object?>{'all': 5, 'property': 1, 'request': 4, 'listing': 0, 'people': 0},
       }));
       final _Store store = _Store();
       await _pump(tester, store);
@@ -212,7 +252,7 @@ void main() {
         return f.evaluate().isEmpty ? null : tester.widget<Text>(f).data;
       }
 
-      expect(<String?>[topCount(ChatTabState.open), topCount(ChatTabState.closed)], <String?>['99+', '1']);
+      expect(<String?>[for (final ChatTabState s in ChatTabState.values) topCount(s)], <String?>['99+', '4', '1']);
       expect(<String?>[for (final ChatTabKind k in ChatTabState.open.kinds) chipCount(ChatTabState.open, k)],
           <String?>['99+', '2', null, '99', '3']);
       // The count sits on the chip's top end corner: above its top, past its end (the left, in Arabic).
@@ -224,6 +264,10 @@ void main() {
       expect(<String?>[for (final ChatTabKind k in ChatTabState.closed.kinds) chipCount(ChatTabState.closed, k)],
           <String?>['1', '1', null, null]);
       expect(counts.reads, 2, reason: 'a tab opened reads the counts');
+      await tester.tap(_top(ChatTabState.agreed));
+      await _frames(tester);
+      expect(<String?>[for (final ChatTabKind k in ChatTabState.agreed.kinds) chipCount(ChatTabState.agreed, k)],
+          <String?>['4', null, '4', null]);
     });
 
     testWidgets('a server before the counts (no `tabs`): no count on any chip, and the page works', (WidgetTester tester) async {
@@ -277,21 +321,27 @@ void main() {
   group('EMPTY', () {
     test('each tab says what it would hold (PLAN §19.6)', () {
       const Map<String, String> said = <String, String>{
-        'open/all': 'لا توجد محادثات بعد',
-        'open/property': 'لا توجد محادثات عن عقارات',
-        'open/request': 'لا توجد محادثات عن مشاريع',
-        'open/listing': 'لا توجد محادثات عن سلع',
+        'open/all': 'لا توجد محادثات نشطة',
+        'open/property': 'لا توجد محادثات نشطة عن عقارات',
+        'open/request': 'لا توجد محادثات نشطة عن مشاريع',
+        'open/listing': 'لا توجد محادثات نشطة عن سلع',
         'open/people': 'لا توجد محادثات مع أشخاص بعد',
-        'closed/all': 'لا توجد محادثات مغلقة',
-        'closed/property': 'لا توجد محادثات مغلقة عن عقارات',
-        'closed/request': 'لا توجد محادثات مغلقة عن مشاريع',
-        'closed/listing': 'لا توجد محادثات مغلقة عن سلع',
+        'agreed/all': 'لا توجد محادثات مكتملة',
+        'agreed/property': 'لا توجد محادثات مكتملة عن عقارات',
+        'agreed/request': 'لا توجد محادثات مكتملة عن مشاريع',
+        'agreed/listing': 'لا توجد محادثات مكتملة عن سلع',
+        'readOnly/all': 'لا توجد محادثات مغلقة',
+        'readOnly/property': 'لا توجد محادثات مغلقة عن عقارات',
+        'readOnly/request': 'لا توجد محادثات مغلقة عن مشاريع',
+        'readOnly/listing': 'لا توجد محادثات مغلقة عن سلع',
       };
       expect(<String, String>{
         for (final ChatTabState s in ChatTabState.values)
           for (final ChatTabKind k in s.kinds) '${s.wire}/${k.wire}': chatsEmptyText(ChatTab(s, k)),
       }, said);
       expect(chatsEmptyIcon(const ChatTab(ChatTabState.open, ChatTabKind.people)), Icons.people_alt_outlined);
+      expect(<IconData>[for (final ChatTabState s in ChatTabState.values) chatsEmptyIcon(ChatTab(s, ChatTabKind.all))],
+          <IconData>[Icons.chat_bubble_outline, Icons.handshake_outlined, Icons.lock_outline]);
     });
 
     testWidgets('drawn: «الأشخاص» empty, with the people icon, under the tabs; «مغلقة»\'s «العقارات» empty', (WidgetTester tester) async {
@@ -305,6 +355,70 @@ void main() {
       await _frames(tester);
       await _tapChip(tester, ChatTabState.closed, ChatTabKind.property);
       expect(find.text('لا توجد محادثات مغلقة عن عقارات'), findsOneWidget);
+      await tester.tap(_top(ChatTabState.agreed));
+      await _frames(tester);
+      final Finder agreed = find.byKey(const ValueKey<String>('chatsEmpty-agreed-all'));
+      expect(find.descendant(of: agreed, matching: find.text('لا توجد محادثات مكتملة')), findsOneWidget);
+      expect(find.descendant(of: agreed, matching: find.byIcon(Icons.handshake_outlined)), findsOneWidget);
+    });
+  });
+
+  group('THE HINT', () {
+    /// The hint's words, written out: what each top tab holds (the owner, 14 Nov 2026: «a small hint so to tell the user what
+    /// each means», «more smaller and descriptive»).
+    const Map<ChatTabState, String> hints = <ChatTabState, String>{
+      ChatTabState.open: 'محادثاتك الجارية: عن عقارات وسلع ومشاريع لم تُغلق بعد، ومع الأشخاص مباشرة. يمكنك الكتابة فيها.',
+      ChatTabState.agreed:
+          'محادثات تم فيها الاتفاق بينك وبين الطرف الآخر: عقار بِيع أو أُجّر، أو سلعة بِيعت، أو مشروع انتهى. يمكنكما متابعة الكتابة فيها.',
+      ChatTabState.closed:
+          'محادثات عن عقار أو سلعة أو مشروع أُغلق، أو تم الاتفاق فيه مع شخص آخر. يمكنك قراءتها فقط، ولا يمكن إرسال رسائل جديدة فيها.',
+    };
+    Finder hint(ChatTabState s) => find.byKey(ValueKey<String>('chatsHint-${s.wire}'));
+
+    test('each top tab says what it holds, in its own words', () {
+      expect(<ChatTabState, String>{for (final ChatTabState s in ChatTabState.values) s: s.hint}, hints);
+    });
+
+    testWidgets('above the three top tabs, under the contract card: the hint of the tab shown, and only its, changing with the top tab',
+        (WidgetTester tester) async {
+      await _pump(tester, _Store());
+      final List<ChatTabState> walk = <ChatTabState>[ChatTabState.open, ChatTabState.closed, ChatTabState.agreed, ChatTabState.open];
+      for (int i = 0; i < walk.length; i++) {
+        final ChatTabState state = walk[i];
+        if (i > 0) {
+          await tester.tap(_top(state));
+          await _frames(tester);
+        }
+        expect(find.descendant(of: hint(state), matching: find.text(hints[state]!)), findsOneWidget, reason: state.label);
+        for (final ChatTabState other in ChatTabState.values.where((ChatTabState s) => s != state)) {
+          expect(<int>[hint(other).evaluate().length, find.text(hints[other]!).evaluate().length], <int>[0, 0],
+              reason: '${other.label}\'s hint while ${state.label} is shown');
+        }
+        // Above the top tabs, and under the contract card.
+        expect(tester.getBottomLeft(hint(state)).dy, lessThanOrEqualTo(tester.getTopLeft(_top(ChatTabState.open)).dy), reason: state.label);
+        expect(tester.getTopLeft(hint(state)).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(const ValueKey<String>('chatsContract'))).dy), reason: state.label);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('small: its words are smaller than every word of the tabs, quiet grey, with an info mark; a screen reader hears it again when it changes',
+        (WidgetTester tester) async {
+      await _pump(tester, _Store());
+      final Text words = tester.widget<Text>(find.descendant(of: hint(ChatTabState.open), matching: find.byType(Text)));
+      final double hintSize = words.style!.fontSize!;
+      final List<double> tabSizes = <double>[
+        for (final Element e in find.descendant(of: _top(ChatTabState.open), matching: find.byType(Text)).evaluate())
+          (e.widget as Text).style!.fontSize!,
+        for (final Element e in find.descendant(of: _chip(ChatTabState.open, ChatTabKind.all), matching: find.byType(Text)).evaluate())
+          (e.widget as Text).style!.fontSize!,
+      ];
+      expect(tabSizes, isNotEmpty, reason: 'CONTROL: the tabs\' words were found');
+      expect(tabSizes.every((double size) => hintSize < size), isTrue, reason: 'hint $hintSize, tabs $tabSizes');
+      expect(words.style!.color, AppTheme.textSecondary);
+      expect(find.descendant(of: hint(ChatTabState.open), matching: find.byIcon(Icons.info_outline)), findsOneWidget);
+      final Semantics live = tester.widget<Semantics>(find.ancestor(of: hint(ChatTabState.open), matching: find.byType(Semantics)).first);
+      expect(live.properties.liveRegion, isTrue);
     });
   });
 
@@ -345,12 +459,12 @@ void main() {
   group('THE NOTICE', () {
     testWidgets('a page opened on «مغلقة» (a notice that a chat closed) shows «مغلقة», its four chips, and reads the closed tab',
         (WidgetTester tester) async {
-      final _Store store = _Store()..rows['closed/all'] = <ChatThreadModel>[_t('k1')];
+      final _Store store = _Store()..rows['readOnly/all'] = <ChatThreadModel>[_t('k1')];
       await _pump(tester, store, initial: ChatTabState.closed);
-      expect(<bool>[_topOn(tester, ChatTabState.closed), _topOn(tester, ChatTabState.open)], <bool>[true, false]);
+      expect(<bool>[for (final ChatTabState s in ChatTabState.values) _topOn(tester, s)], <bool>[false, false, true]);
       expect(_chip(ChatTabState.closed, ChatTabKind.all), findsOneWidget);
       expect(_chip(ChatTabState.open, ChatTabKind.people), findsNothing);
-      expect(store.said, <String>['closed/all']);
+      expect(store.said, <String>['readOnly/all']);
       expect(find.text('رسالة k1'), findsOneWidget);
     });
   });
@@ -396,7 +510,7 @@ void main() {
       await _pump(tester, store);
       await tester.tap(_top(ChatTabState.closed));
       await _frames(tester);
-      expect(<Object>[store.said, counts.reads], <Object>[<String>['open/all', 'closed/all'], 2]);
+      expect(<Object>[store.said, counts.reads], <Object>[<String>['open/all', 'readOnly/all'], 2]);
       for (final AppLifecycleState s in <AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.resumed]) {
         tester.binding.handleAppLifecycleStateChanged(s);
         await tester.pump();
@@ -415,7 +529,7 @@ void main() {
         await tester.pump();
       }
       await _frames(tester);
-      expect(<Object>[store.said, counts.reads], <Object>[<String>['open/all', 'closed/all', 'closed/all'], 3]);
+      expect(<Object>[store.said, counts.reads], <Object>[<String>['open/all', 'readOnly/all', 'readOnly/all'], 3]);
     });
 
     testWidgets('A PUSH: about a conversation (ChatNudge) reads the tab shown and marks the others stale; any other push '

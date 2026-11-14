@@ -124,8 +124,9 @@ class ChatUnreadRead {
   final ChatUnreadTabs? tabs;
 }
 
-/// J8's `tabs` (PLAN §6.4): `{open: {all, property, listing, request, people}, closed: {…}}`, each a whole number capped at
-/// [ChatUnread.cap]. A number that is missing or not whole counts 0.
+/// J8's `tabs` (PLAN §6.4): `{open: {all, property, listing, request, people}, agreed: {…}, readOnly: {…}}`, one row per top
+/// tab by its [ChatTabState.wire], each a whole number capped at [ChatUnread.cap]; the `closed` row the server still sends for
+/// the two-tab build is no tab here. A number that is missing or not whole counts 0.
 @immutable
 class ChatUnreadTabs {
   const ChatUnreadTabs(this._counts);

@@ -213,11 +213,11 @@ void main() {
       ..pages.add(_page(<ChatThreadModel>[]))
       ..one[_chatA] = _row(_chatA, _a, _nameA, minute: 5, text: 'جديدة من أ');
     final NavigatorState nav = await _app(tester, _cubit(store));
-    expect(_drawn('لا توجد محادثات بعد'), 1, reason: 'the tab is empty, or this proves nothing');
+    expect(_drawn('لا توجد محادثات نشطة'), 1, reason: 'the tab is empty, or this proves nothing');
     await _openFromOutside(tester, nav, _chatA, _a, _nameA);
     nav.pop();
     await _settle(tester);
-    expect(<int>[_drawn(_nameA), _drawn('جديدة من أ'), _drawn('لا توجد محادثات بعد')], <int>[1, 1, 0]);
+    expect(<int>[_drawn(_nameA), _drawn('جديدة من أ'), _drawn('لا توجد محادثات نشطة')], <int>[1, 1, 0]);
     expect(store.reads, <String>['J1 first', 'J3 $_chatA']);
   });
 
@@ -230,7 +230,7 @@ void main() {
     await _openFromOutside(tester, nav, _chatA, _a, _nameA);
     nav.pop();
     await _settle(tester);
-    expect(<int>[_drawn(_nameA), _drawn('لا توجد محادثات بعد')], <int>[1, 0]);
+    expect(<int>[_drawn(_nameA), _drawn('لا توجد محادثات نشطة')], <int>[1, 0]);
     expect(store.reads, <String>['J1 first', 'J1 first']);
   });
 
@@ -343,7 +343,7 @@ void main() {
     nav.pop();
     await _settle(tester);
     expect(store.reads, <String>['J1 first', 'J3 $_chatA']);
-    expect(<int>[_drawn('لا توجد محادثات بعد'), _drawn(_nameA)], <int>[1, 0]);
+    expect(<int>[_drawn('لا توجد محادثات نشطة'), _drawn(_nameA)], <int>[1, 0]);
   });
 
   testWidgets("A BLOCKED PARTY's conversation is not read when its room is left — the list leaves it out",
@@ -363,7 +363,7 @@ void main() {
     await _settle(tester);
     expect(store.reads, <String>['J1 first', 'J1 first'],
         reason: 'the list is read again for the block itself; the room left is not read (no J3)');
-    expect(_drawn('لا توجد محادثات بعد'), 1);
+    expect(_drawn('لا توجد محادثات نشطة'), 1);
   });
 
   testWidgets('ROOMS STACKED: a room left over another patches its own conversation, by its own id — not the one the '
@@ -478,10 +478,10 @@ void main() {
       ..pages.add(_page(<ChatThreadModel>[]))
       ..pages.add(_page(<ChatThreadModel>[_row(_chatA, _a, _nameA, minute: 5)]));
     await _app(tester, _cubit(store));
-    expect(_drawn('لا توجد محادثات بعد'), 1, reason: 'the tab is empty, or this proves nothing');
-    await tester.fling(find.text('لا توجد محادثات بعد'), const Offset(0, 400), 1000);
+    expect(_drawn('لا توجد محادثات نشطة'), 1, reason: 'the tab is empty, or this proves nothing');
+    await tester.fling(find.text('لا توجد محادثات نشطة'), const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
     expect(store.reads, <String>['J1 first', 'J1 first']);
-    expect(<int>[_drawn(_nameA), _drawn('لا توجد محادثات بعد')], <int>[1, 0]);
+    expect(<int>[_drawn(_nameA), _drawn('لا توجد محادثات نشطة')], <int>[1, 0]);
   });
 }
