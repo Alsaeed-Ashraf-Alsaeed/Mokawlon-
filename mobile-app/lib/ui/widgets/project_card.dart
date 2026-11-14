@@ -115,30 +115,27 @@ class ProjectCard extends StatelessWidget {
                 askedService.hasBudget ||
                 _countsPhotos) ...[
               SizedBox(height: 10.h),
-              Wrap(
-                spacing: 5.w,
-                runSpacing: 5.h,
-                alignment: WrapAlignment.end,
-                children: [
-                  // The carousel card has no room for a thumbnail, but "there
-                  // are photos on this one" is still the thing that decides
-                  // whether it is worth opening.
-                  if (_countsPhotos)
-                    AppChip(
-                      label: photoCountLabel(askedService.photoTotal),
-                      icon: Icons.photo_camera_outlined,
-                    ),
-                  // The trades before the budget, the order the reader asks in: a range is the
-                  // widest chip and takes a row of its own, and after the trades it no longer
-                  // pushes them onto a third (rev22's F-2 on HOME-LARGE-TEXT).
-                  TradeChips(
-                    services: askedService.services,
-                    compact: compact,
-                    max: compact ? 2 : 3,
-                  ),
-                  BudgetChip(askedService: askedService, compact: compact),
-                ],
-              ),
+              if (compact)
+                ..._carouselChips()
+              else
+                Wrap(
+                  spacing: 5.w,
+                  runSpacing: 5.h,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    // The board's card counts the photos when it has none to show (the API's board, H5-0b).
+                    if (_countsPhotos)
+                      AppChip(
+                        label: photoCountLabel(askedService.photoTotal),
+                        icon: Icons.photo_camera_outlined,
+                      ),
+                    // The trades before the budget, the order the reader asks in: a range is the
+                    // widest chip and takes a row of its own, and after the trades it no longer
+                    // pushes them onto a third (rev22's F-2 on HOME-LARGE-TEXT).
+                    TradeChips(services: askedService.services, max: 3),
+                    BudgetChip(askedService: askedService),
+                  ],
+                ),
             ],
             SizedBox(height: 10.h),
             Divider(height: 1.h, color: AppTheme.divider),
@@ -165,6 +162,41 @@ class ProjectCard extends StatelessWidget {
   /// API's board, whose card has no photo to show (H5-0b).
   bool get _countsPhotos =>
       askedService.photoTotal > 0 && (compact || !askedService.hasImages);
+
+  /// The carousel card's chips on two lines at most, whatever the trades are called: the photos and the trades on ONE
+  /// line that never wraps ([TradeChips.oneLine]: as many trades as fit, the rest counted), the budget on the next.
+  /// The carousel hands every card one fixed height ([AskedServicesCarousel.cardHeight]); in the wrap, two long trades
+  /// and a third took a line each for the photos, the two trades, the «+1» and the budget, and pushed the footer out
+  /// of the card (the owner, 14 Nov 2026, first-hand: «projects has overflow», on the home page: «ملاعب رياضية»,
+  /// «تنسيق حدائق و عشب صناعي» and one more).
+  List<Widget> _carouselChips() {
+    final bool trades = askedService.services.isNotEmpty;
+    return <Widget>[
+      if (_countsPhotos || trades)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            if (_countsPhotos)
+              AppChip(
+                label: photoCountLabel(askedService.photoTotal),
+                icon: Icons.photo_camera_outlined,
+              ),
+            if (_countsPhotos && trades) SizedBox(width: 5.w),
+            if (trades)
+              Flexible(
+                child: TradeChips(services: askedService.services, compact: true, max: 2, oneLine: true),
+              ),
+          ],
+        ),
+      if (askedService.hasBudget) ...<Widget>[
+        if (_countsPhotos || trades) SizedBox(height: 5.h),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: BudgetChip(askedService: askedService, compact: true),
+        ),
+      ],
+    ];
+  }
 
   Widget _description() {
     final Widget text = Text(

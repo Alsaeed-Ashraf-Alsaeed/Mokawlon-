@@ -192,15 +192,35 @@ class TradeChips extends StatelessWidget {
     required this.services,
     this.compact = false,
     this.max = 4,
+    this.oneLine = false,
   }) : super(key: key);
 
   final List<String> services;
   final bool compact;
   final int max;
 
+  /// On ONE line that never wraps, for a card of a fixed height (the home carousel's): as many of the first [max]
+  /// trades as fit, in their order, the rest counted in «+N»; the first shortened with «…» when not even it fits
+  /// beside its count. In a wrap, two long trades and a third took a line for the two and one more for the «+1», and
+  /// pushed the carousel card's footer out of it (the owner, 14 Nov 2026, first-hand: «projects has overflow»).
+  final bool oneLine;
+
+  double get _padX => compact ? 6.w : 8.w;
+  double get _iconSize => compact ? 10.r : 12.r;
+  TextStyle get _label => TextStyle(
+        fontSize: compact ? 9.r : 10.r,
+        color: AppTheme.accent,
+        fontWeight: FontWeight.bold,
+      );
+
   @override
   Widget build(BuildContext context) {
     if (services.isEmpty) return const SizedBox.shrink();
+    if (oneLine) {
+      return LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) => _oneLine(context, box.maxWidth),
+      );
+    }
 
     final List<String> shown = services.take(max).toList();
     final int hidden = services.length - shown.length;
@@ -209,49 +229,107 @@ class TradeChips extends StatelessWidget {
       spacing: 5.w,
       runSpacing: 5.h,
       children: <Widget>[
-        for (final String trade in shown)
-          Container(
-            padding: EdgeInsets.symmetric(
-                horizontal: compact ? 6.w : 8.w, vertical: 3.h),
-            decoration: BoxDecoration(
-              color: AppTheme.tint,
-              borderRadius: BorderRadius.circular(20.r),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(serviceIcon(trade),
-                    size: compact ? 10.r : 12.r, color: AppTheme.accent),
-                SizedBox(width: 3.w),
-                Text(
-                  trade,
-                  style: TextStyle(
-                    fontSize: compact ? 9.r : 10.r,
-                    color: AppTheme.accent,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (hidden > 0)
-          Container(
-            padding: EdgeInsets.symmetric(
-                horizontal: compact ? 6.w : 8.w, vertical: 3.h),
-            decoration: BoxDecoration(
-              color: AppTheme.tint,
-              borderRadius: BorderRadius.circular(20.r),
-            ),
-            child: Text(
-              '+$hidden',
-              style: TextStyle(
-                fontSize: compact ? 9.r : 10.r,
-                color: AppTheme.accent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
+        for (final String trade in shown) _chip(trade),
+        if (hidden > 0) _more(hidden),
       ],
+    );
+  }
+
+  /// [oneLine]'s row for [room]: measured in the chips' own style, as their Text will lay them out.
+  Widget _oneLine(BuildContext context, double room) {
+    final TextStyle style = DefaultTextStyle.of(context).style.merge(_label);
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final Locale? locale = Localizations.maybeLocaleOf(context);
+    double textWidth(String text) {
+      final TextPainter painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.rtl,
+        textScaler: scaler,
+        locale: locale,
+        maxLines: 1,
+      )..layout();
+      final double width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    final double gap = 5.w;
+    double chipWidth(String trade) => 2 * _padX + _iconSize + 3.w + textWidth(trade);
+    double moreWidth(int hidden) => 2 * _padX + textWidth('+$hidden');
+    // Half a pixel to spare, so a sum added in another order than the row's own never lands past it.
+    final double fits = room - 0.5;
+    final List<String> first = services.take(max).toList();
+
+    int shown = 0;
+    double used = 0;
+    for (int i = 0; i < first.length; i++) {
+      final double next = used + (i == 0 ? 0 : gap) + chipWidth(first[i]);
+      final int hidden = services.length - (i + 1);
+      if (next + (hidden > 0 ? gap + moreWidth(hidden) : 0) > fits) break;
+      shown = i + 1;
+      used = next;
+    }
+    if (shown > 0) {
+      final int hidden = services.length - shown;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (int i = 0; i < shown; i++) ...<Widget>[
+            if (i > 0) SizedBox(width: gap),
+            _chip(first[i]),
+          ],
+          if (hidden > 0) ...<Widget>[SizedBox(width: gap), _more(hidden)],
+        ],
+      );
+    }
+
+    // Not even the first fits beside its count: the first shortened, if its ends and a «…» fit. Never past the line:
+    // with no room even for that (the largest text beside a wide photos chip), the line draws no trade at all.
+    final int hidden = services.length - 1;
+    final double count = hidden > 0 ? gap + moreWidth(hidden) : 0;
+    if (2 * _padX + _iconSize + 3.w + textWidth('…') + count > fits) return const SizedBox.shrink();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Flexible(child: _chip(first.first, shorten: true)),
+        if (hidden > 0) ...<Widget>[SizedBox(width: gap), _more(hidden)],
+      ],
+    );
+  }
+
+  Widget _chip(String trade, {bool shorten = false}) {
+    final Widget label = Text(
+      trade,
+      maxLines: shorten ? 1 : null,
+      softWrap: !shorten,
+      overflow: shorten ? TextOverflow.ellipsis : null,
+      style: _label,
+    );
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: _padX, vertical: 3.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(serviceIcon(trade), size: _iconSize, color: AppTheme.accent),
+          SizedBox(width: 3.w),
+          if (shorten) Flexible(child: label) else label,
+        ],
+      ),
+    );
+  }
+
+  Widget _more(int hidden) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: _padX, vertical: 3.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Text('+$hidden', style: _label),
     );
   }
 }
