@@ -1,8 +1,9 @@
 // منصة مقاولون — one conversation's card on the site's chats page (W1 of the closed-chats plan), against the app's
-// (mobile-app/lib/ui/widgets/chat/chat_card.dart, chat_about_model.dart): every status and its words, the facts, the price,
-// the deal, the quote and the hire, «المحادثة مستمرة» / «للقراءة فقط», the people card, a sponsored ad's line, an old label,
-// a deleted account. The expectations are written out; the WORDS are then held to the Dart itself, both ways: every Arabic
-// string the app's card says is one this file's model says, and every one the model says is in the app's code.
+// (mobile-app/lib/ui/widgets/chat/chat_card.dart, chat_about_model.dart): a listing's ONE row (its title, its price, its status:
+// every status and its words, every price), and NOTHING ELSE about it since 14 Nov (no facts or place, no deal, quote or hire,
+// no closed footer); the people card, a sponsored ad's line, an old label, a deleted account. The expectations are written
+// out; the WORDS are then held to the Dart itself, both ways: every Arabic string the app's card says is one this file's model
+// says, and every one the model says is in the app's code.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -21,7 +22,6 @@ const SRC = join(__dirname, "..", "..");
 const NOW = new Date("2026-11-13T12:00:00.000Z");
 const id = (k: number, n: number) => `019a${k}${String(n).padStart(3, "0")}-0000-7000-8000-000000000000`;
 const ADVERT = id(5, 1);
-const PLACE: CardNames = { city: "الرياض", district: "الملقا", trades: [] };
 
 function thread(over: Partial<Thread> = {}): Thread {
   return {
@@ -59,7 +59,7 @@ const sponsored = (a: Record<string, unknown> | null = {}, over: Partial<Thread>
   about: a === null ? null : about({ kind: "sponsoredAd", title: "خصم على العزل", mine: false, status: "live", price: 500, priceText: "", cityId: 1, ...a }),
 });
 
-const view = (t: Thread, names: CardNames = PLACE) => chatCardView(t, names, NOW);
+const view = (t: Thread, names: CardNames = NO_NAMES) => chatCardView(t, names, NOW);
 const panel = (t: Thread, names?: CardNames) => view(t, names).panel as CardPanel;
 const listingPanel = (t: Thread, names?: CardNames) => {
   const p = panel(t, names);
@@ -68,39 +68,35 @@ const listingPanel = (t: Thread, names?: CardNames) => {
 };
 const chip = (label: string, tone: CardChip["tone"], icon?: CardChip["icon"]): CardChip => (icon ? { label, tone, icon } : { label, tone });
 
-describe("a property's chat: who, the status, the facts, the price, the deal", () => {
-  it("live, the other's: «المعلن», «متاح», type · offer · rooms · area · place, the price and what it is per", () => {
+describe("a property's chat: who, the title, the price and the status, in one row", () => {
+  it("live, the other's: «المعلن»; the title, the price and what it is per, «متاح»; nothing else", () => {
     const v = view(property());
     expect(v.role).toBe("المعلن");
     expect(listingPanel(property())).toEqual({
-      kind: "listing", advert: "property", title: "شقة في الملقا", status: chip("متاح", "accent"),
-      facts: "شقة · إيجار سنوي · 3 غرف نوم · 2 دورات مياه · 120 م² · الرياض · الملقا", price: "85,000 ريال / سنويًا",
-      deal: null, footer: null,
+      kind: "listing", advert: "property", title: "شقة في الملقا", status: chip("متاح", "accent"), price: "85,000 ريال / سنويًا",
     });
   });
 
-  it("the caller's own: «مهتم»; reserved «محجوز»; a proposal waiting «بانتظار التأكيد»", () => {
+  it("the caller's own: «مهتم»; reserved «محجوز»; a proposal waiting is not on the card", () => {
     const t = property({ mine: true, status: "reserved", deal: { state: "proposed", mine: true } });
     expect(view(t).role).toBe("مهتم");
-    const p = listingPanel(t);
-    expect(p.status).toEqual(chip("محجوز", "amber"));
-    expect(p.deal).toEqual(chip("بانتظار التأكيد", "accent", "hourglass"));
+    expect(listingPanel(t)).toEqual({
+      kind: "listing", advert: "property", title: "شقة في الملقا", status: chip("محجوز", "amber"), price: "85,000 ريال / سنويًا",
+    });
   });
 
-  it("closed for the pair who agreed: the sale's verb in green, «تم الاتفاق», «المحادثة مستمرة»", () => {
+  it("closed for the pair who agreed: the sale's verb in green, with a lock; the deal not said", () => {
     const t = property({ status: "closed", offerType: "sale", offerGroup: "sale", deal: { state: "confirmed", mine: false } },
       { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "agreed" });
     const p = listingPanel(t);
     expect(p.status).toEqual(chip("تم البيع", "confirmed", "lock"));
-    expect(p.deal).toEqual(chip("تم الاتفاق", "confirmed", "taskAlt"));
-    expect(p.footer).toEqual(chip("المحادثة مستمرة", "confirmed", "forum"));
+    expect(Object.keys(p)).toEqual(["kind", "advert", "title", "status", "price"]);
   });
 
-  it("closed for everyone else: the rent's verb in red, «للقراءة فقط»; a wanted or a partnership «تمت الصفقة»", () => {
+  it("closed for everyone else: the rent's verb in red; a wanted or a partnership «تمت الصفقة»", () => {
     const closed = { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "readOnly" as const };
     const rent = listingPanel(property({ status: "closed" }, closed));
     expect(rent.status).toEqual(chip("تم التأجير", "declined", "lock"));
-    expect(rent.footer).toEqual(chip("للقراءة فقط", "faint", "lock"));
     expect(listingPanel(property({ status: "closed", offerType: "wantedBuy", offerGroup: "wanted" }, closed)).status?.label).toBe("تمت الصفقة");
     expect(listingPanel(property({ status: "closed", offerType: "partnership", offerGroup: "other" }, closed)).status?.label).toBe("تمت الصفقة");
     // An offer this build does not know: its stored group decides, and none says «تمت الصفقة».
@@ -108,60 +104,37 @@ describe("a property's chat: who, the status, the facts, the price, the deal", (
     expect(listingPanel(property({ status: "closed", offerType: "newKind", offerGroup: "x" }, closed)).status?.label).toBe("تمت الصفقة");
   });
 
-  it("paused, expired and under review: their own words; a declined deal «لم يتم التأكيد»; a withdrawn or lapsed one, none", () => {
+  it("paused, expired and under review: their own words", () => {
     expect(listingPanel(property({ status: "paused" })).status).toEqual(chip("موقوف مؤقتًا", "muted"));
     expect(listingPanel(property({ status: "expired" })).status).toEqual(chip("انتهى العرض", "muted"));
     expect(listingPanel(property({ status: "review" })).status).toEqual(chip("قيد المراجعة", "amber"));
-    expect(listingPanel(property({ deal: { state: "declined", mine: false } })).deal).toEqual(chip("لم يتم التأكيد", "declined", "highlightOff"));
-    expect(listingPanel(property({ deal: { state: "withdrawn", mine: false } })).deal).toBeNull();
-    expect(listingPanel(property({ deal: { state: "voided", mine: false } })).deal).toBeNull();
-    expect(listingPanel(property({ deal: { state: "nonsense", mine: false } })).deal).toBeNull();
   });
 
-  it("no price is «على السوم», with no unit; an offer the catalogue does not know is per «ريال», named by its group", () => {
+  it("no price is «على السوم», with no unit; an offer the catalogue does not know is per «ريال»", () => {
     expect(listingPanel(property({ price: null })).price).toBe("على السوم");
     expect(listingPanel(property({ price: 0 })).price).toBe("على السوم");
-    const unknown = listingPanel(property({ offerType: "newKind", offerGroup: "rent", price: 2500000.9 }));
-    expect(unknown.price).toBe("2,500,000 ريال");
-    expect(unknown.facts).toBe("شقة · للإيجار · 3 غرف نوم · 2 دورات مياه · 120 م² · الرياض · الملقا");
+    expect(listingPanel(property({ offerType: "newKind", offerGroup: "rent", price: 2500000.9 })).price).toBe("2,500,000 ريال");
     expect(listingPanel(property({ offerType: "sale", price: 100000000 })).price).toBe("100,000,000 ريال");
   });
 
-  it("the rooms and the area each only above zero; a whole area whole, a fraction kept; unknown places left out", () => {
-    expect(listingPanel(property({ bedrooms: 0, bathrooms: null, area: 120.5 }), NO_NAMES).facts).toBe("شقة · إيجار سنوي · 120.5 م²");
-    expect(listingPanel(property({ bedrooms: null, bathrooms: 1, area: 0, propertyType: "nonsense" }), { ...NO_NAMES, city: "جدة" }).facts)
-      .toBe("إيجار سنوي · 1 دورات مياه · جدة");
-  });
-
-  it("withdrawn by its owner: «محذوف» with a lock, and no facts and no price", () => {
-    const p = listingPanel(thread({ advertKind: "property", advertId: ADVERT, about: about({ kind: "property", status: "withdrawn", title: "شقة قديمة", mine: true }) }));
-    expect(p).toMatchObject({ title: "شقة قديمة", status: chip("محذوف", "declined", "lock"), facts: "", price: "", deal: null });
+  it("withdrawn by its owner: «محذوف» with a lock, and no price", () => {
+    const p = listingPanel(thread({ advertKind: "property", advertId: ADVERT, about: about({ kind: "property", status: "withdrawn", title: "شقة قديمة", mine: true, price: 900000 }) }));
+    expect(p).toEqual({ kind: "listing", advert: "property", title: "شقة قديمة", status: chip("محذوف", "declined", "lock"), price: "" });
   });
 
   it("removed, unreadable: «غير متاح», the title the chat was opened with, else «بخصوص عقار»", () => {
     const gone = { kind: "property", status: "removed" };
     expect(listingPanel(thread({ advertKind: "property", advertId: ADVERT, projectSummary: " فيلا للبيع ", about: about(gone) })))
-      .toMatchObject({ title: "فيلا للبيع", status: chip("غير متاح", "declined"), facts: "", price: "" });
+      .toEqual({ kind: "listing", advert: "property", title: "فيلا للبيع", status: chip("غير متاح", "declined"), price: "" });
     expect(listingPanel(thread({ advertKind: "property", advertId: ADVERT, about: about(gone) })).title).toBe("بخصوص عقار");
   });
 });
 
 describe("a good's chat", () => {
-  it("live: condition · category · place, and the price as the app writes it, ungrouped", () => {
-    expect(listingPanel(listing(), { ...NO_NAMES, city: "الرياض" })).toEqual({
-      kind: "listing", advert: "listing", title: "أسمنت مقاوم", status: chip("متاح", "accent"), facts: "مستعمل · أسمنت · الرياض",
-      price: "1500 ريال", deal: null, footer: null,
+  it("live: «متاح», and the price as the app writes it, ungrouped; no condition, category or place", () => {
+    expect(listingPanel(listing())).toEqual({
+      kind: "listing", advert: "listing", title: "أسمنت مقاوم", status: chip("متاح", "accent"), price: "1500 ريال",
     });
-  });
-
-  it("each condition by the API's word, `isNew` the catalogue's «جديد»; unstated none", () => {
-    const facts = (condition: string) => listingPanel(listing({ condition }), NO_NAMES).facts;
-    expect(facts("isNew")).toBe("جديد · أسمنت");
-    expect(facts("likeNew")).toBe("شبه جديد · أسمنت");
-    expect(facts("refurbished")).toBe("مجدّد · أسمنت");
-    expect(facts("scrap")).toBe("سكراب · أسمنت");
-    expect(facts("unstated")).toBe("أسمنت");
-    expect(facts("new")).toBe("أسمنت");
   });
 
   it("the price: the seller's words first, then the number and what it is per, else «السعر عند الطلب»", () => {
@@ -177,10 +150,9 @@ describe("a good's chat", () => {
     expect(price({ priceUnit: "unstated" })).toBe("1500 ريال");
   });
 
-  it("sold for the pair: «تم البيع» in green with «تم الاتفاق»; for the rest in red", () => {
+  it("sold for the pair: «تم البيع» in green; for the rest in red", () => {
     const agreed = listingPanel(listing({ status: "sold", deal: { state: "confirmed", mine: true } }, { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "agreed" }));
     expect(agreed.status).toEqual(chip("تم البيع", "confirmed", "lock"));
-    expect(agreed.deal).toEqual(chip("تم الاتفاق", "confirmed", "taskAlt"));
     const rest = listingPanel(listing({ status: "sold" }, { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "readOnly" }));
     expect(rest.status).toEqual(chip("تم البيع", "declined", "lock"));
     expect(view(listing({ mine: true })).role).toBe("مهتم");
@@ -188,41 +160,32 @@ describe("a good's chat", () => {
 });
 
 describe("a project's chat", () => {
-  it("open, the customer's own: «مقاول»; «يستقبل العروض»; type · quotes · «عاجل» · place; the budget as a range", () => {
+  it("open, the customer's own: «مقاول»; «يستقبل العروض»; the budget as a range; no type, quotes, «عاجل», place or quote", () => {
     const t = request({ mine: true, isUrgent: true, applicationsCount: 5, quote: "pending" });
     expect(view(t).role).toBe("مقاول");
     expect(listingPanel(t)).toEqual({
-      kind: "listing", advert: "request", title: "ترميم فيلا", status: chip("يستقبل العروض", "accent"),
-      facts: "بناء عظم · 5 متقدم · عاجل · الرياض · الملقا", price: "من 50,000 إلى 80,000 ريال",
-      deal: chip("عرض بانتظار الرد", "amber", "quote"), footer: null,
+      kind: "listing", advert: "request", title: "ترميم فيلا", status: chip("يستقبل العروض", "accent"), price: "من 50,000 إلى 80,000 ريال",
     });
   });
 
-  it("the contractor's: «العميل», and their own quote waiting «عرضك بانتظار الرد»", () => {
-    const t = request({ quote: "pending" });
-    expect(view(t).role).toBe("العميل");
-    expect(listingPanel(t).deal).toEqual(chip("عرضك بانتظار الرد", "amber", "quote"));
-    expect(listingPanel(request({ quote: "approved" })).deal).toBeNull();
+  it("the contractor's: «العميل»", () => {
+    expect(view(request({ quote: "pending" })).role).toBe("العميل");
   });
 
-  it("in hand: «قيد التنفيذ» in blue and «تم التعاقد»; «عاجل» only while it is open; no quotes, no count", () => {
-    const p = listingPanel(request({ status: "inProgress", hire: "hired", isUrgent: true, quote: "pending" }));
-    expect(p.status).toEqual(chip("قيد التنفيذ", "blue"));
-    expect(p.deal).toEqual(chip("تم التعاقد", "accent", "handshake"));
-    expect(p.facts).toBe("بناء عظم · الرياض · الملقا");
+  it("in hand: «قيد التنفيذ» in blue, the hire not said", () => {
+    expect(listingPanel(request({ status: "inProgress", hire: "hired", isUrgent: true, quote: "pending" }))).toEqual({
+      kind: "listing", advert: "request", title: "ترميم فيلا", status: chip("قيد التنفيذ", "blue"), price: "من 50,000 إلى 80,000 ريال",
+    });
   });
 
-  it("done: «مكتمل» and «اكتمل العمل»; cancelled «ملغي»; closed «مغلق»; a cancelled hire falls to the quote", () => {
+  it("done: «مكتمل», green to the pair and red to the rest; cancelled «ملغي»; closed «مغلق»", () => {
     const done = listingPanel(request({ status: "completed", hire: "done" }, { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "agreed" }));
     expect(done.status).toEqual(chip("مكتمل", "confirmed", "lock"));
-    expect(done.deal).toEqual(chip("اكتمل العمل", "confirmed", "verified"));
-    expect(done.footer).toEqual(chip("المحادثة مستمرة", "confirmed", "forum"));
     expect(listingPanel(request({ status: "completed" }, { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "readOnly" })).status)
       .toEqual(chip("مكتمل", "declined", "lock"));
     expect(listingPanel(request({ status: "cancelled" })).status).toEqual(chip("ملغي", "declined", "lock"));
     expect(listingPanel(request({ status: "closed" }, { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "agreed" })).status)
       .toEqual(chip("مغلق", "declined", "lock"));
-    expect(listingPanel(request({ hire: "cancelled", quote: "pending" })).deal).toEqual(chip("عرضك بانتظار الرد", "amber", "quote"));
   });
 
   it("the budget: a ceiling «حتى …», a floor «من …», none, and the app's ceiling of 100,000,000", () => {
@@ -231,6 +194,31 @@ describe("a project's chat", () => {
     expect(price({ budgetMin: 50000, budgetMax: 0 })).toBe("من 50,000 ريال");
     expect(price({ budgetMin: null, budgetMax: null })).toBe("");
     expect(price({ budgetMin: 1000.5, budgetMax: 999999999 })).toBe("من 1,001 إلى 100,000,000 ريال");
+  });
+});
+
+describe("NOTHING ELSE about the listing (the owner, 14 Nov 2026: «the name and the proce in hte middle of the same row and the status are engoht»)", () => {
+  it("open or closed, whatever the deal, the quote or the hire: the row's four things and no fifth", () => {
+    const agreed = { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "agreed" as const };
+    const readOnly = { closedAt: "2026-11-12T10:00:00.000Z", closedAs: "readOnly" as const };
+    const cases: Thread[] = [
+      property({ deal: { state: "proposed", mine: false } }),
+      property({ status: "closed", deal: { state: "confirmed", mine: true } }, agreed),
+      property({ status: "closed", deal: { state: "declined", mine: false } }, readOnly),
+      listing({ status: "sold", deal: { state: "confirmed", mine: false } }, agreed),
+      listing({ status: "sold" }, readOnly),
+      request({ isUrgent: true, applicationsCount: 5, quote: "pending" }),
+      request({ status: "inProgress", hire: "hired" }),
+      request({ status: "completed", hire: "done" }, agreed),
+      request({ status: "completed", hire: "done" }, readOnly),
+    ];
+    for (const t of cases) {
+      const p = listingPanel(t);
+      // CONTROL: the row is drawn (a title, a status), so the keys below are a drawn row's.
+      expect(p.title, JSON.stringify(t.about)).not.toBe("");
+      expect(p.status, JSON.stringify(t.about)).not.toBeNull();
+      expect(Object.keys(p), JSON.stringify(t.about)).toEqual(["kind", "advert", "title", "status", "price"]);
+    }
   });
 });
 
@@ -325,8 +313,10 @@ describe("the conversation row", () => {
     expect(view(thread({ unread: 0 }))).toMatchObject({ unread: 0, unreadLabel: null });
   });
 
-  it("closed only with both marks; the link is the room's", () => {
-    expect(listingPanel(property({}, { closedAs: "agreed", closedAt: null })).footer).toBeNull();
+  it("closed only with both marks (agreed with no closing time is no pair: the sold chip in red); the link is the room's", () => {
+    expect(listingPanel(listing({ status: "sold" }, { closedAs: "agreed", closedAt: null })).status).toEqual(chip("تم البيع", "declined", "lock"));
+    expect(listingPanel(listing({ status: "sold" }, { closedAs: "agreed", closedAt: "2026-11-12T10:00:00.000Z" })).status)
+      .toEqual(chip("تم البيع", "confirmed", "lock"));
     expect(view(thread()).href).toBe(`/me/chats/${id(2, 1)}`);
   });
 });
@@ -334,7 +324,7 @@ describe("the conversation row", () => {
 describe("what a chat is about is read as the app reads it", () => {
   it("an `about` of another kind than the chat's is none: the title it was opened with, or «بخصوص …»", () => {
     const t = thread({ advertKind: "listing", advertId: ADVERT, projectSummary: "", about: about({ kind: "property", status: "live", title: "x" }) });
-    expect(listingPanel(t)).toEqual({ kind: "listing", advert: "listing", title: "بخصوص سلعة", status: null, facts: "", price: "", deal: null, footer: null });
+    expect(listingPanel(t)).toEqual({ kind: "listing", advert: "listing", title: "بخصوص سلعة", status: null, price: "" });
   });
 
   it("a status this build does not know draws no chip", () => {
@@ -444,10 +434,12 @@ describe("the card's words are the app's, both ways", () => {
 
   it("every word the app's card says, the site's card says", () => {
     const app = dartWords("ui/widgets/chat/chat_card.dart");
-    // CONTROL: the extraction reads the card's words, not nothing.
-    expect(app.size).toBeGreaterThan(20);
-    expect(app).toContain("للقراءة فقط");
-    expect(app).toContain("{} متقدم");
+    // CONTROL: the extraction reads the card's words, not nothing: the role, the status and the line words, and none of the
+    // words the card dropped on 14 Nov (the app's 050146be).
+    expect(app.size).toBeGreaterThan(10);
+    expect(app).toContain("تم التأجير");
+    expect(app).toContain("بخصوص: {}");
+    for (const gone of ["للقراءة فقط", "المحادثة مستمرة", "بانتظار التأكيد", "{} متقدم", "عاجل"]) expect(app.has(gone), gone).toBe(false);
     expect([...app].filter((w) => !site.has(w))).toEqual([]);
   });
 
@@ -460,8 +452,8 @@ describe("the card's words are the app's, both ways", () => {
 
   it("CONTROL: a word the app does not have is found missing", () => {
     const app = new Set(SOURCES.flatMap((p) => [...dartWords(p)]));
-    expect(app.has("للقراءة فقط")).toBe(true);
-    expect(app.has("للقراءه فقط")).toBe(false);
+    expect(app.has("على السوم")).toBe(true);
+    expect(app.has("على السومة")).toBe(false);
     expect(tsWords("lib/models/chatTabs.ts")).toContain("لا توجد محادثات مع أشخاص بعد");
   });
 
@@ -472,7 +464,7 @@ describe("the card's words are the app's, both ways", () => {
     // render, 13 Nov 2026). The rule is in `@layer base` since, and one-line.test.ts holds that for the whole site; the
     // card keeps its divs, which no element rule reaches.
     expect(card).not.toMatch(/<p\b/);
-    expect(card.match(/<div className=[^>]*\btruncate\b/g)?.length).toBeGreaterThanOrEqual(5);
+    expect(card.match(/<div className=[^>]*\btruncate\b/g)?.length).toBeGreaterThanOrEqual(4);
     // A server-drawn page cannot scroll the chosen chip into view, so the row wraps where the app's scrolls.
     expect(tabs).toContain('className="mt-1 flex flex-wrap gap-x-1.5 gap-y-3 pt-3"');
     expect(tabs).not.toContain("overflow-x-auto");

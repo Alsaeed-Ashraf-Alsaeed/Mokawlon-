@@ -11,7 +11,8 @@ import {
 /**
  * One conversation on «المحادثات», the approved compact card (chat_card.dart), in the site's own card: who, their role and
  * marks, when; the person's line on a people chat; the last message and the unread count; then what the chat is about in one
- * tinted panel. Everything it says is `chatCardView`'s; this only draws it. No photograph of a listing.
+ * tinted panel, a listing's in ONE row (the owner, 14 Nov 2026). Everything it says is `chatCardView`'s; this only draws it.
+ * No photograph of a listing.
  *
  * Each line the app draws on one line with an ellipsis is a div with `truncate`, never a paragraph: globals.css's unlayered
  * `p, li { text-wrap: pretty }` beats Tailwind's layered `.truncate`, so a paragraph given `truncate` wraps instead.
@@ -101,27 +102,32 @@ function Panel({ panel: p }: { panel: CardPanel }) {
       </div>
     );
   }
-  const chips = [p.deal, p.footer].filter((c): c is CardChip => c !== null);
+  // ONE row, as the app's `_listingPanel` (050146be): the kind's mark and the title at the start, the price in the middle of
+  // what is left, the status at the end. The title gives way first, cut at its end. The price is never cut (an ellipsis on a
+  // number reads as another number): when the row cannot hold it whole beside the title's share, at least 30% of the row
+  // (`30cqw`, the panel being the container) or the whole title when that is less, it wraps to a line of its own under the
+  // title, at its start, and may break between its words there; the status stays at the end of the first line. The two
+  // spacers carry the free space: on one line they split it, so the price sits in its middle; on its own line the second one
+  // takes it, so the price starts the line. The head's end margin is the least gap before the price. With no status the
+  // price ends the row, as the app's two-child row has it.
   return (
-    <div className="mt-3 rounded-xl bg-tint/30 px-3 py-2.5">
-      <div className="flex items-center gap-2">
-        {p.advert ? <KindIcon kind={p.advert} /> : <span className="inline-flex shrink-0 text-accent"><Icon name="request" size={15} /></span>}
-        <div className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink">{p.title}</div>
-        {p.status && <Chip chip={p.status} />}
-      </div>
-      {p.facts && <div className="mt-1 truncate text-xs text-ink-muted">{p.facts}</div>}
-      {(p.price || chips.length > 0) && (
-        // The price whole, never cut: a line of its own when the chips leave it no room (an ellipsis on a number reads as
-        // another number). With no price the chips sit at the end, as the app's do.
-        <div className={`mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 ${p.price ? "justify-between" : "justify-end"}`}>
-          {p.price && <span className="text-[14px] font-bold text-accent">{p.price}</span>}
-          {chips.length > 0 && (
-            <span className="flex flex-wrap gap-1.5">
-              {chips.map((c) => <Chip key={c.label} chip={c} />)}
-            </span>
+    <div data-panel="listing" className="@container mt-3 rounded-xl bg-tint/30 px-3 py-2.5">
+      <div className="flex items-start gap-2">
+        <div data-row="" className="flex min-w-0 flex-1 flex-wrap items-center gap-y-1">
+          <div data-head="" className="me-2 flex min-w-0 max-w-max grow-[1000] basis-[calc(30cqw_+_21px)] items-center gap-1.5">
+            {p.advert ? <KindIcon kind={p.advert} /> : <span className="inline-flex shrink-0 text-accent"><Icon name="request" size={15} /></span>}
+            <div className="min-w-0 truncate text-[13px] font-bold text-ink sm:text-[14px]">{p.title}</div>
+          </div>
+          {p.price && (
+            <>
+              <span aria-hidden="true" className="grow" />
+              <span data-price="" className="text-[13px] font-bold text-accent sm:text-[14px]">{p.price}</span>
+              {p.status && <span aria-hidden="true" className="grow" />}
+            </>
           )}
         </div>
-      )}
+        {p.status && <Chip chip={p.status} />}
+      </div>
     </div>
   );
 }
@@ -134,7 +140,6 @@ const TONE: Readonly<Record<ChipTone, string>> = {
   confirmed: "bg-[#2F8F5B]/10 text-[#2F8F5B]",
   declined: "bg-[#B3402B]/10 text-[#B3402B]",
   muted: "bg-ink-muted/10 text-ink-muted",
-  faint: "bg-ink-faint/10 text-ink-faint",
 };
 
 function Chip({ chip }: { chip: CardChip }) {
@@ -171,10 +176,12 @@ function Avatar({ avatar, unread }: { avatar: CardAvatar; unread: boolean }) {
     : <span className={`${ring} ${ink}`}><Icon name="person" size={19} /></span>;
 }
 
-type IconName = ChipIcon | AdvertKind | "shield" | "star" | "history" | "person" | "personOff" | "info";
+/** The card's marks (the status chip's lock, each kind's, the person's two marks and their rating's star, an old chat's, an
+ *  avatar's) and the tabs' (ChatsTabs: a conversation going on, a deal made, the lock, the hint's info). */
+type IconName = ChipIcon | AdvertKind | "verified" | "shield" | "star" | "history" | "person" | "personOff" | "forum" | "handshake" | "info";
 
-/** The few marks the card draws, in outline as the app's Material ones are; none of them carries a word on its own. */
-/** The chat pages' outline icons (the card's, and the tabs' in ChatsTabs): one stroke, the colour of the text around it. */
+/** The chat pages' outline icons, as the app's Material ones are: one stroke, the colour of the text around it; none of them
+ *  carries a word on its own. */
 export function Icon({ name, size, filled = false }: { name: IconName; size: number; filled?: boolean }) {
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor"
@@ -186,14 +193,10 @@ export function Icon({ name, size, filled = false }: { name: IconName; size: num
 
 const PATHS: Readonly<Record<IconName, React.ReactNode>> = {
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
-  hourglass: <path d="M6 3h12M6 21h12M7 3v3a5 5 0 0 0 10 0V3M7 21v-3a5 5 0 0 1 10 0v3" />,
-  taskAlt: <><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.8" /></>,
-  highlightOff: <><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></>,
   verified: <><path d="M12 3l2.4 1.8 3-.2.9 2.9 2.4 1.8-1 2.7 1 2.7-2.4 1.8-.9 2.9-3-.2L12 21l-2.4-1.8-3 .2-.9-2.9-2.4-1.8 1-2.7-1-2.7 2.4-1.8.9-2.9 3 .2z" /><path d="M8.8 12.2l2.2 2.2 4.2-4.2" /></>,
   handshake: <><path d="M3 11l4-4 3 2 2-1 3 2 3-2 3 3" /><path d="M7 13l3 3 2-1 2 2 3-3" /></>,
   // The hint above the chats page's tabs (Icons.info_outline).
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></>,
-  quote: <><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4M10 12h5M10 16h5" /></>,
   forum: <><path d="M4 5h11v8H8l-4 3z" /><path d="M15 9h5v8l-3-2h-6v-2" /></>,
   property: <><path d="M3 11l9-7 9 7v9H3z" /><path d="M9 20v-6h6v6" /></>,
   listing: <><path d="M4 9l1-5h14l1 5M4 9v11h16V9" /><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0" /></>,

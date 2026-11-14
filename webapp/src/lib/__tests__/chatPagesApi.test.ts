@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
+import type { ChatCardView } from "@/lib/models/chatCard";
 import { join } from "node:path";
 
 const server = vi.hoisted(() => ({
@@ -332,7 +333,7 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     expect(app).toContain("ChatUnread.labelOf(counts.countOf(ChatTab(state, ChatTabKind.all)))");
   });
 
-  it("each card as the app draws it: a property's, a closed project's, a person's, a sponsored ad's, a deleted account's", async () => {
+  it("each card as the app draws it: a property's, a closed project's, a person's, a sponsored ad's, a deleted account's, a sold good's, a project in hand's", async () => {
     server.threads = [
       threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, {
         kind: "property", unread: [2, 0], about: {
@@ -358,23 +359,81 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
         person: { kind: "customer", city: null, verified: false, nafath_verified: false, ratings_overall_count: 0, ratings_overall_avg: null },
       }),
       threadRow(5, { id: uuid(4, 5), name: "" }, { summary: "ترميم قديم", gone: true }),
+      threadRow(6, { id: uuid(4, 6), name: "متجر الحديد" }, {
+        kind: "listing", closed: "agreed", about: {
+          title: "حديد تسليح", mine: true, status: "sold", category_key: "cement", condition: "isNew", price: 2650, price_text: "",
+          price_unit: "total", price_negotiable: false, city_id: 1, district_id: 10, deal: { state: "confirmed", mine: true },
+        },
+      }),
+      threadRow(7, { id: uuid(4, 7), name: "م. فهد" }, {
+        kind: "request", about: {
+          title: "بناء فيلا", mine: true, status: "inProgress", project_type_key: "structure", trades: [], budget_min: null,
+          budget_max: 500000, is_urgent: true, applications_count: 3, city_id: 1, district_id: 10, quote: "pending", hire: "hired",
+        },
+      }),
     ];
     const html = await inbox();
     const cards = links(html).filter((l) => l.href.startsWith("/me/chats/"));
-    expect(cards.map((c) => c.href)).toEqual([1, 2, 3, 4, 5].map((n) => `/me/chats/${T(n)}`));
+    expect(cards.map((c) => c.href)).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => `/me/chats/${T(n)}`));
     const said = cards.map((c) => text(c.text.replaceAll("|", " ")));
+    // A listing's ONE row, in its order: the title, the price, the status (the owner, 14 Nov 2026). NOTHING ELSE about it: no
+    // facts or place, no deal, quote or hire, no closed footer, open or closed.
     expect(said).toEqual([
-      "م مؤسسة ضحى المعلن منذ 15 يومًا آخر رسالة 1 2 شقة في الملقا متاح شقة · إيجار سنوي · 3 غرف نوم · 2 دورات مياه · 120 م² · الرياض · الملقا 85,000 ريال / سنويًا بانتظار التأكيد",
-      "أ أبو فهد العميل منذ 16 يومًا آخر رسالة 2 ترميم فيلا مكتمل بناء عظم · 5 متقدم · الرياض من 50,000 إلى 80,000 ريال للقراءة فقط",
+      "م مؤسسة ضحى المعلن منذ 15 يومًا آخر رسالة 1 2 شقة في الملقا 85,000 ريال / سنويًا متاح",
+      "أ أبو فهد العميل منذ 16 يومًا آخر رسالة 2 ترميم فيلا من 50,000 إلى 80,000 ريال مكتمل",
       "مؤسسة البناء مقاول منذ 17 يومًا جدة · 4.5 (12) · سباك · كهربائي آخر رسالة 3",
       "أ أحد المستخدمين صاحب مشروع أو عقار منذ 18 يومًا آخر رسالة 4 بخصوص إعلانك: خصم على العزل متاح",
       "حساب غير موجود منذ 19 يومًا آخر رسالة 5 بخصوص: ترميم قديم",
+      "م متجر الحديد مهتم منذ 20 يومًا آخر رسالة 6 حديد تسليح 2650 ريال تم البيع",
+      "م م. فهد مقاول منذ 21 يومًا آخر رسالة 7 بناء فيلا حتى 500,000 ريال قيد التنفيذ",
     ]);
     // The two marks, named for a screen reader in the app's words.
     expect(cards[2].html).toContain('aria-label="حساب موثق"');
     expect(cards[2].html).toContain('aria-label="موثق عبر النفاذ الوطني"');
-    // Each catalogue asked once, for the cards that need it.
-    expect(server.asked).toEqual(["asVisitor", "places", "trades"]);
+    // The trades catalogue asked once, for the person's card; the place catalogue never: the row names no place.
+    expect(server.asked).toEqual(["asVisitor", "trades"]);
+  });
+
+  it("a listing's row: the title cut first, the price never cut, the status at the end of the first line", async () => {
+    server.threads = [
+      threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, {
+        kind: "property", about: {
+          title: "شقة في الملقا", mine: false, status: "live", property_type: "apartment", offer_type: "yearlyRent",
+          offer_group: "rent", price: 85000, price_negotiable: false, area: 120, bedrooms: 3, bathrooms: 2, city_id: 1, district_id: 10,
+        },
+      }),
+    ];
+    const panelsOf = (html: string) => [...html.matchAll(/<div data-panel="listing" class="([^"]*)">([\s\S]*?)<\/a>/g)];
+    const panels = panelsOf(await inbox());
+    expect(panels).toHaveLength(1);
+    const classOf = (inner: string, mark: string) => inner.match(new RegExp(`<(?:div|span) ${mark}="" class="([^"]*)"`))?.[1] ?? null;
+    const [[, panelClass, row]] = panels;
+    // The panel is the container its 30% is measured against.
+    expect(panelClass.split(" ")).toContain("@container");
+    const head = classOf(row, "data-head")!.split(" ");
+    const price = classOf(row, "data-price")!.split(" ");
+    // The title's share: at least 30% of the row (and the kind's mark beside it) before the price may sit on its line, the whole
+    // title at most; it takes the free space before the price does, and gives way first.
+    expect(head).toEqual(expect.arrayContaining(["basis-[calc(30cqw_+_21px)]", "max-w-max", "grow-[1000]", "min-w-0"]));
+    expect(row).toMatch(/<div class="min-w-0 truncate [^"]*">شقة في الملقا<\/div>/);
+    // The price whole: nothing on it cuts, hides or holds it to one line (it wraps to its own line instead).
+    for (const cut of ["truncate", "overflow-hidden", "text-ellipsis", "whitespace-nowrap", "line-clamp-1"]) expect(price, cut).not.toContain(cut);
+    expect(classOf(row, "data-row")!.split(" ")).toContain("flex-wrap");
+    // In the row's order: the title, the price between two spacers, then the status, outside the wrapping row.
+    expect(row.indexOf("شقة في الملقا")).toBeLessThan(row.indexOf("85,000"));
+    expect(row.match(/<span aria-hidden="true" class="grow"><\/span>/g)).toHaveLength(2);
+    expect(row.lastIndexOf('<span aria-hidden="true" class="grow"></span>')).toBeLessThan(row.indexOf("متاح"));
+    expect(row.indexOf("</div>", row.indexOf("85,000"))).toBeLessThan(row.indexOf("متاح"));
+    // With no status (a word this build does not know yet: core sends none such today), one spacer: the price ends the row.
+    const { ChatCard } = await import("@/components/chat/ChatCard");
+    const view: ChatCardView = {
+      id: T(9), href: `/me/chats/${T(9)}`, name: "أبو فهد", gone: false, avatar: { kind: "letter", letter: "أ" }, role: "المعلن",
+      verified: false, nafath: false, personLine: null, time: "منذ يوم", last: "آخر رسالة", unread: 0, unreadLabel: null,
+      panel: { kind: "listing", advert: "listing", title: "أسمنت", status: null, price: "1500 ريال" },
+    };
+    const [[, , bare]] = panelsOf(renderToStaticMarkup(createElement(ChatCard, { view })));
+    expect(bare.match(/<span aria-hidden="true" class="grow"><\/span>/g)).toHaveLength(1);
+    expect(bare.indexOf('<span aria-hidden="true" class="grow"></span>')).toBeLessThan(bare.indexOf("1500 ريال"));
   });
 
   it("no photograph of a listing: the one picture on a card is the person's own", async () => {

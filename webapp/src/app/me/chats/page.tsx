@@ -7,12 +7,9 @@ import { currentPhone } from "@/lib/auth/server";
 import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myThreads } from "@/lib/data/chat";
-import { places } from "@/lib/data/placeCatalogue";
 import { trades } from "@/lib/data/tradeCatalogue";
 import { displayName, otherParty } from "@/lib/models/chat";
-import {
-  advertKindOf, cardAboutOf, cardPersonOf, chatCardView, chipKindOf, placeIdsOf, type CardNames, type ChatCardView,
-} from "@/lib/models/chatCard";
+import { advertKindOf, cardPersonOf, chatCardView, chipKindOf, type CardNames, type ChatCardView } from "@/lib/models/chatCard";
 import { chatsEmptyText, chatsHref, chatsTabFrom, threadsQueryOf, type ChatsTab } from "@/lib/models/chatTabs";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { Reveal } from "@/components/motion/Reveal";
@@ -92,25 +89,20 @@ async function apiThreads(tab: ChatsTab, cursor: string | null): Promise<Listed 
 }
 
 /**
- * The names each card needs, from the catalogues the boards read (loaded once per process): a place only where a card names
- * one, a person's trades only where they have some, and neither catalogue asked when no card needs it. A catalogue that
- * cannot be read names nothing: the card leaves those names out, as the app's does (ChatApi._namesFor).
+ * The names each card needs, from the catalogue the boards read (loaded once per process): a contractor's trades on a people
+ * chat, and the catalogue not asked when no card needs it. No place: a listing's row names none since 14 Nov (the owner: the
+ * name, the price and the status «are enough»). A catalogue that cannot be read names nothing: the card leaves the trades
+ * out, as the app's does (ChatApi._namesFor).
  */
 async function namesFor(threads: Thread[]): Promise<CardNames[]> {
   const wanted = threads.map((t) => {
-    const advert = advertKindOf(t);
-    const person = chipKindOf(advert) === "people" && !t.otherGone ? cardPersonOf(t.person) : null;
-    return { place: placeIdsOf(cardAboutOf(advert, t.about)), tradeIds: person?.contractor ? person.tradeIds : [] };
+    const person = chipKindOf(advertKindOf(t)) === "people" && !t.otherGone ? cardPersonOf(t.person) : null;
+    return person?.contractor ? person.tradeIds : [];
   });
-  const pl = wanted.some((w) => w.place !== null) ? places() : null;
-  const tr = wanted.some((w) => w.tradeIds.length > 0) ? trades() : null;
-  return Promise.all(wanted.map(async (w) => {
-    const [place, labels] = await Promise.all([
-      w.place && pl ? pl.cardPlaceNames(w.place).catch(() => null) : null,
-      w.tradeIds.length > 0 && tr ? tr.tradeNames(w.tradeIds).catch(() => []) : [],
-    ]);
-    return { city: place?.city ?? "", district: place?.district ?? "", trades: labels };
-  }));
+  const tr = wanted.some((ids) => ids.length > 0) ? trades() : null;
+  return Promise.all(wanted.map(async (ids) => ({
+    trades: ids.length > 0 && tr ? await tr.tradeNames(ids).catch(() => []) : [],
+  })));
 }
 
 export default async function ChatsPage({ searchParams }: { searchParams: Promise<Search> }) {
