@@ -329,7 +329,8 @@ describe('0402 the person named rates the owner', () => {
     const { id } = await confirmed({ title });
     await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
     assert.equal((await rate(ids.taker, id, 5)).outcome, 'written');
-    assert.equal((await notices(ids.owner))[0].body, `وصلك تقييم جديد على «${Array.from(title).slice(0, 40).join('')}».`);
+    // «عقار» then one long word: no whole word of half the forty to cut back to, so the first forty, then «…» (0454's notice_cut).
+    assert.equal((await notices(ids.owner))[0].body, `وصلك تقييم جديد على «${Array.from(title).slice(0, 40).join('')}…».`);
     assert.equal((await deal(id)).property_title, title, 'the deal keeps the whole title');
   });
 
@@ -446,11 +447,11 @@ describe('0402 the owner replies, once', () => {
     assert.deepEqual(await notices(ids.owner), []);
   });
 
-  test('a long reply is cut at 400 and its notice at 60 characters with the dots', async () => {
+  test('a long reply is cut at 400 and its notice at 60 characters with «…»', async () => {
     const r = await replyTo(ids.owner, w, 'ك'.repeat(450));
     assert.equal(r.outcome, 'replied');
     assert.equal((await reviewRow(w)).reply.length, 400);
-    assert.equal((await notices(ids.taker))[0].body, 'owner: ' + 'ك'.repeat(60) + '...');
+    assert.equal((await notices(ids.taker))[0].body, 'owner: ' + 'ك'.repeat(60) + '…'); // one long word: sixty, then «…» (0454)
   });
 
   test('refusals are outcomes and write nothing: blank first, then not there, not the owner\'s, and once only', async () => {

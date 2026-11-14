@@ -148,7 +148,8 @@ describe('0267 every step is told, in the cubit\'s words', () => {
     await asApp(ids.contractor, 'SELECT plan_accept($1, $2::bigint)', [req, await version(req)]);
     const s = await stage(req, 'x');
     await move(ids.contractor, s, 'inProgress'); await move(ids.contractor, s, 'submitted');
-    assert.equal((await told(ids.customer, req)).at(-1).body, `أنهى المقاول مرحلة "${'أ'.repeat(40)}..." وبانتظار اعتمادك`);
+    // One long word: no whole word to cut back to, so forty, then «…» (0454's notice_cut; «...» until then).
+    assert.equal((await told(ids.customer, req)).at(-1).body, `أنهى المقاول مرحلة "${'أ'.repeat(40)}…" وبانتظار اعتمادك`);
     await move(ids.contractor, s, 'submitted', 'ملاحظة');
     assert.equal((await told(ids.customer, req)).length, 3, 'the same status again told the customer again (the start and the submission are the three, with the acceptance)');
   });

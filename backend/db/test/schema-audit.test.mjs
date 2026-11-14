@@ -3152,6 +3152,7 @@ describe('nothing is declared and then forgotten', () => {
       'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
+      'notice_cut',                                       // what a notice quotes, cut at a word with «…» (0454)
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
       'blocked_between', 'conversation_blocked',          // P: the send-side guard
@@ -3782,7 +3783,10 @@ describe('a grant cannot be talked into anything', () => {
         'conversation_advert_label',
         // 0450: the chat a deal is shown in (core's dealThreadSql), written into a notice's target_id as where its tap opens. A
         // notice is a message about a moment, so a new rule must not re-point the notices already written.
-        'deal_conversation']],
+        'deal_conversation',
+        // 0454: what a notice quotes, cut at a word with «…», written into the notice's body when the notice is written. A notice
+        // is a message about a moment, so a new rule must not re-cut the notices already written.
+        'notice_cut']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',

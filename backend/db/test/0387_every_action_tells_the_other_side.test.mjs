@@ -101,7 +101,9 @@ describe('0387 a milestone started, or sent back, tells the other side', () => {
     await walk(s1);
     await move(ids.contractor, await stage(req, 's2'), 'inProgress');
     assert.ok(ORIGINAL[1].title.length > 40, 'CONTROL: the title is long enough to be cut');
-    assert.equal((await titled(ids.customer, 'بدأ تنفيذ مرحلة')).at(-1).body, `بدأ المقاول تنفيذ مرحلة "${ORIGINAL[1].title.slice(0, 40)}..."`);
+    // At its last whole word within forty, with «…» (0454's notice_cut): the 40th code point is inside «والأول».
+    assert.ok(ORIGINAL[1].title.startsWith('الهيكل الخرساني والأسقف للدور الأرضي والأول'), 'CONTROL: the title is the one cut below');
+    assert.equal((await titled(ids.customer, 'بدأ تنفيذ مرحلة')).at(-1).body, 'بدأ المقاول تنفيذ مرحلة "الهيكل الخرساني والأسقف للدور الأرضي…"');
   });
 
   test('N2: the customer sends a submitted milestone back; the contractor is told, with what is missing on one line', async () => {

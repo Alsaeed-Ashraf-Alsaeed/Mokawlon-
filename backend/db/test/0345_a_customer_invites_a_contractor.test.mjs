@@ -83,8 +83,11 @@ describe('0345 a customer invites a contractor', () => {
     assert.deepEqual(await invite(id.c, id.p, id.k), { v: true });
     const summary = DETAILS.trim();
     assert.ok(summary.length > 50, 'the fixture must be long enough to be cut');
+    // Fifty code points cut back to the last whole word, with «…» (0454's notice_cut): the 50th is the space after «النرجس».
+    const cut = 'بناء ملحق خارجي من غرفتين ودورة مياه في حي النرجس…';
+    assert.ok(summary.startsWith(`${cut.slice(0, -1)} `) && [...cut].length === 50, 'the fixture is not cut where this says');
     assert.deepEqual(await rows(id.k), [{ type: 'serviceRequested', title: 'دعوة لتقديم عرض',
-      body: `دعاك سارة لتقديم عرض على مشروع في ${cityName}: ${summary.slice(0, 50)}...`,
+      body: `دعاك سارة لتقديم عرض على مشروع في ${cityName}: ${cut}`,
       target_type: 'request', target_id: id.p, actor_id: id.c, by_system: false }]);
     assert.deepEqual(await pairs(), [{ request_id: id.p, contractor_id: id.k }]);
     // Another contractor is another pair.

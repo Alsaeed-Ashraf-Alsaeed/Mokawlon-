@@ -216,7 +216,8 @@ describe('V1 the app\'s door: the open proposals naming the leaver are voided, a
     assert.deepEqual(await notices(ids.owner),
       // One chat for both: the pair's thread. The property's first, as the notices are written (by the advert's kind, then its id).
       [GONE('شقة للبيع في حي الملقا', await thread(ids.owner, L)), GONE('أسمنت مقاوم للأملاح', await thread(ids.owner, L))]);
-    assert.deepEqual(await notices(ids.owner2), [GONE(LONG.slice(0, 40), await thread(ids.owner2, L))]);
+    // The 40th code point is inside «بمساحة»: the words before it, then «…» (0454's notice_cut).
+    assert.deepEqual(await notices(ids.owner2), [GONE('فيلا للبيع في حي النرجس شمال الرياض…', await thread(ids.owner2, L))]);
     // The leaver's own ad is 0434's: its person named hears 0434's words, once, and nothing of 0435's.
     assert.equal((await dealOf('property', own.deal)).state, 'voided', 'CONTROL: the leaver\'s own ad left the board');
     assert.deepEqual(await notices(ids.other), [VOIDED('عقار من يغادر', await thread(L, ids.other))]);

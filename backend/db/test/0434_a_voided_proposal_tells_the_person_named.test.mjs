@@ -163,12 +163,13 @@ describe('0434 a void tells the person named, once, by the system — on both bo
       });
     }
   }
-  test('the ad\'s title is trimmed to 40 characters, as the withdrawal\'s', async () => {
+  test('the ad\'s title is cut at its last whole word within 40, with «…», as the withdrawal\'s', async () => {
     const long = 'شقة واسعة للبيع في حي الملقا قريبة من الخدمات والمدارس والطريق';
     assert.ok([...long].length > 40, 'CONTROL: the title is longer than the trim');
     const { ad, th } = await proposed('property', { title: long });
     await asCaller(ids.owner, 'UPDATE properties SET is_active = false WHERE id = $1', [ad]);
-    assert.deepEqual(await notices(ids.taker), [told(long.slice(0, 40), th)]);
+    // The 40th code point is inside «الخدمات»: the words before it, then «…» (0454's notice_cut; until then «… قريبة من ال»).
+    assert.deepEqual(await notices(ids.taker), [told('شقة واسعة للبيع في حي الملقا قريبة من…', th)]);
   });
 });
 

@@ -139,8 +139,10 @@ const everyoneEligible = async (customer) => Number((await db.query(
 const row = async (id) => (await db.query('SELECT status::text AS status, review_note, published_at, reviewed_by FROM requests WHERE id = $1', [id])).rows[0];
 const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
 const DETAILS = 'بناء ملحق خارجي من غرفتين ودورة مياه في حي النرجس';
-// The door's excerpts: forty characters, or thirty when a note follows (0243's shape).
-const excerpt = (max) => (DETAILS.length > max ? `${DETAILS.slice(0, max)}…` : DETAILS);
+// The door's excerpts: forty characters, or thirty when a note follows (0243's shape), cut back to the last whole word, with «…»
+// (0454's notice_cut). The 40th code point of DETAILS is the space after «في» and the 30th is inside «ودورة».
+const EXCERPT = { 40: 'بناء ملحق خارجي من غرفتين ودورة مياه في…', 30: 'بناء ملحق خارجي من غرفتين…' };
+const excerpt = (max) => EXCERPT[max];
 
 describe('0264 names, oracle, grants', () => {
   test('every refusal in both doors is named, and none is a real constraint', async () => {

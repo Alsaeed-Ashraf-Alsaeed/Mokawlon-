@@ -75,7 +75,8 @@ describe('0378 a saved advert tells its owner once', () => {
     assert.deepEqual((await told(p)).map((r) => [r.type, r.target_type, r.body]), [['propertyUpdate', 'property', 'حفظ أحد المستخدمين "فيلا للبيع" في المفضلة.']]);
     const long = await listing('م'.repeat(45));
     await save(ids.saver, 'saved_listings', 'listing_id', long);
-    assert.equal((await told(long))[0].body, `حفظ أحد المستخدمين "${'م'.repeat(40)}..." في المفضلة.`);
+    // One long word: forty, then «…» (0454's notice_cut; «...» until then).
+    assert.equal((await told(long))[0].body, `حفظ أحد المستخدمين "${'م'.repeat(40)}…" في المفضلة.`);
   });
 
   test('one\'s own advert, a deleted owner, and the ETL\'s load tell nobody; the ETL records nothing either', async () => {

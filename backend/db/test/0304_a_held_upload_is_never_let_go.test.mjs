@@ -268,7 +268,7 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
     // A LATER migration may replace one of the seventeen. It declares here what it added — one text, or
     // several, each exactly once — and the installed body must be its body, which, with those taken out
     // again, must be 0304's: so a later replace cannot change anything it does not declare, and cannot go
-    // unnoticed either.
+    // unnoticed either. A text it rewrote is declared as { now, was }: `now` exactly once, put back as `was`.
     // 0347 (W-13c): a changed gallery goes back for review — the gallery as it stood, read before the rows
     // change, and the four assignments of the row's publish trigger when the gallery as written differs.
     const review = (t, fk, p, parent) => {
@@ -282,6 +282,8 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
     // Found by its name, not its number: a migration that is renumbered to make room keeps its place here.
     const L1_FILE = readdirSync(MIGRATIONS).find((f) => f.endsWith('_serialising_work_on_an_account_does_not_hold_up_a_notice_to_it.sql'));
     assert.ok(L1_FILE, '0412 (L1) is not in the migrations directory under its name');
+    const CUT_FILE = readdirSync(MIGRATIONS).find((f) => f.endsWith('_a_notice_quotes_a_title_cut_at_a_word.sql'));
+    assert.ok(CUT_FILE, '0454 is not in the migrations directory under its name');
     const LATER = {
       // 0314: E5 refuses once the milestone is approved or paid (rev, E-3b-2 MEDIUM).
       // 0376 (NOTIFY-ALL B4): then tells the customer of the pictures, after the release. 0381 (G6): an addition after
@@ -291,7 +293,10 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         "IF s.status IN ('approved', 'paid') THEN outcome := 'evidence_frozen'; RETURN; END IF; "],
         ['0376_the_other_side_of_a_quote_or_schedule_is_told.sql', "IF photos IS NOT NULL AND photos > 0 THEN INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system) SELECT r.customer_id, 'serviceRequested', 'صور جديدة لمرحلة في مشروعك', t.body, 'request', s.plan_id, me, false FROM requests r, (SELECT 'أضاف المقاول صورًا لمرحلة \"' || CASE WHEN length(s.title) > 40 THEN left(s.title, 40) || '...' ELSE s.title END || '\".' AS body) t WHERE r.id = s.plan_id AND r.customer_id <> me AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.account_id = r.customer_id AND n.actor_id = me AND n.title = 'صور جديدة لمرحلة في مشروعك' AND n.body = t.body AND n.target_id = s.plan_id AND n.created_at > now() - interval '15 minutes'); END IF; "],
         // 0381 (G6): the finished check reads the milestone's phase.
-        ['0381_work_after_handover_is_its_own_phase.sql', ' AND NOT s.after_handover']],
+        ['0381_work_after_handover_is_its_own_phase.sql', ' AND NOT s.after_handover'],
+        // 0454: the milestone's title quoted at its last whole word within forty, with «…» (notice_cut), for the cut at forty
+        // with «...».
+        [CUT_FILE, { now: 'notice_cut(s.title, 40)', was: "CASE WHEN length(s.title) > 40 THEN left(s.title, 40) || '...' ELSE s.title END" }]],
       listing_photos_set: [W13C, review('listing_images', 'listing_id', 'p_listing_id', 'listings')],
       property_photos_set: [W13C, review('property_images', 'property_id', 'p_property_id', 'properties')],
       ad_photos_set: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],
@@ -334,8 +339,9 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         const b = body(later, name);
         let less = b;
         for (const a of [added].flat()) {
-          assert.equal(less.split(a).length - 1, 1, `${name}: ${later} does not add what it declares, exactly once: ${a}`);
-          less = less.split(a).join('');
+          const [now, was] = typeof a === 'string' ? [a, ''] : [a.now, a.was];
+          assert.equal(less.split(now).length - 1, 1, `${name}: ${later} does not add what it declares, exactly once: ${now}`);
+          less = less.split(now).join(was);
         }
         assert.equal(less, latest, `${name}: ${later} changes more than it declares`);
         latest = b;

@@ -79,7 +79,8 @@ describe('0386 a refusal carries its reason', () => {
     const req = await asked();
     await answer(req, false, `${'س'.repeat(300)}ص`);
     const [row] = await toldCustomer(req);
-    assert.equal(row.body, `${REFUSED}. السبب: ${'س'.repeat(300)}`);
+    // One long word: three hundred, then «…» (0454's notice_cut; until then cut with no mark).
+    assert.equal(row.body, `${REFUSED}. السبب: ${'س'.repeat(300)}…`);
     assert.ok(row.body.length <= 500);
   });
 
