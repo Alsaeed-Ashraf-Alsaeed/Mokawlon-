@@ -24,6 +24,7 @@ import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/posted_since.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/data/api/deal_tasks.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
@@ -32,6 +33,8 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/home_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'deal_tasks_support.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _phone = '+966552160053';
@@ -200,6 +203,36 @@ void main() {
       expect(market.stripReads, 2, reason: 'the pull read the strip again, a minute after the launch read it');
       expect(find.text(_steel), findsOneWidget);
       expect(find.text(_none), findsNothing);
+    });
+  });
+
+  // The owner, 14 Nov 2026, first-hand: the deal banner's × «removes it and once the page reload you have to show it again».
+  testWidgets('A PULL ON THE HOME FEED reads the deal banner\'s list again and shows a closed banner again; the minute poll does not',
+      (WidgetTester tester) async {
+    final FakeTaskReads reads = FakeTaskReads()..next = dataOf(ask: <String>['d-1']);
+    DealTasks.shared = DealTasks(reads.read, FakeDealStore());
+    addTearDown(() => DealTasks.shared = null);
+    final _Market market = _Market();
+    await inShell(tester, market, () async {
+      final Finder banner = find.byKey(const ValueKey<String>('dealTaskBanner'));
+      expect(reads.asked, 1, reason: 'CONTROL: the shell read the list when it opened');
+      expect(banner, findsOneWidget, reason: 'CONTROL: the banner is drawn');
+      await tester.tap(find.byKey(const ValueKey<String>('dealTaskDismiss')));
+      await _settle(tester);
+      expect(banner, findsNothing, reason: 'CONTROL: closed');
+
+      final int strips = market.stripReads;
+      await tester.pump(const Duration(minutes: 1, seconds: 1));
+      await _settle(tester);
+      expect(market.stripReads, greaterThan(strips), reason: 'CONTROL: the minute poll ran');
+      expect(reads.asked, 1, reason: 'the poll does not read the banner\'s list');
+      expect(banner, findsNothing, reason: 'so a closed banner stays closed between pulls');
+
+      final RefreshIndicatorState pull = tester.state<RefreshIndicatorState>(find.byType(RefreshIndicator).first);
+      unawaited(pull.show());
+      await _settle(tester);
+      expect(reads.asked, 2, reason: 'the pull read the banner\'s list');
+      expect(banner, findsOneWidget, reason: 'and the banner shows again');
     });
   });
 }

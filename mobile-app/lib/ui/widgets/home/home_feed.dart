@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/api/deal_tasks.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/projects_board.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -193,7 +194,12 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
       // Clears the header's tint band, so the spinner does not land on top of
       // the greeting.
       edgeOffset: 8.h,
-      onRefresh: _refresh,
+      // A pull reads the deal banner's list too, which shows the banner again if it was closed (the owner, 14 Nov 2026: «once
+      // the page reload you have to show it again»). The pull only: the minute poll below would bring it back unasked.
+      onRefresh: () {
+        if (!isGuestUser) DealTasks.refreshShared();
+        return _refresh();
+      },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.only(bottom: 28.h),

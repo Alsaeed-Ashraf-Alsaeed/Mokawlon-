@@ -372,6 +372,70 @@ void main() {
     });
   });
 
+  // The owner, 14 Nov 2026, first-hand: «when we display a banner on the top to rate or to confirm a listing is taken you have to
+  // add a dismiss button that removes it and once the page reload you have to show it again».
+  group('the ×', () {
+    testWidgets('the × hides the question: nothing is answered, the row is kept, and the page below has the status bar again',
+        (WidgetTester tester) async {
+      await pump(tester, topInset: 24, below: const _Probe());
+      await serve(tester, dataOf(ask: <String>['d-1']));
+      expect(find.text('inset 0.0'), findsOneWidget, reason: 'CONTROL: the banner took the status bar\'s room');
+      expect(find.byTooltip(kDealTaskDismiss), findsOneWidget, reason: 'the × says what it does');
+      await tester.tap(_key('dealTaskDismiss'));
+      await tester.pump();
+      expect(_key('dealTaskBanner'), findsNothing);
+      expect(find.text('inset 24.0'), findsOneWidget, reason: 'given back to the page below');
+      expect(store.calls, isEmpty, reason: 'the × answers nothing');
+      expect(tasks.data.first?.dealId, 'd-1', reason: 'the row is kept, for the next read to show');
+    });
+
+    testWidgets('the next read shows it again: the same question, its buttons on', (WidgetTester tester) async {
+      await pump(tester);
+      await serve(tester, dataOf(ask: <String>['d-1']));
+      await tester.tap(_key('dealTaskDismiss'));
+      await tester.pump();
+      expect(_key('dealTaskBanner'), findsNothing, reason: 'CONTROL: closed');
+      await serve(tester, dataOf(ask: <String>['d-1']));
+      expect(_key('dealTaskBanner'), findsOneWidget);
+      expect(_enabled(tester, 'dealTaskYes'), isTrue);
+    });
+
+    testWidgets('a read that fails shows it again too: the page was read again, and the row is still there', (WidgetTester tester) async {
+      await pump(tester);
+      await serve(tester, dataOf(ask: <String>['d-1']));
+      await tester.tap(_key('dealTaskDismiss'));
+      await tester.pump();
+      expect(_key('dealTaskBanner'), findsNothing, reason: 'CONTROL: closed');
+      reads.fails = Exception('offline');
+      await tester.runAsync(tasks.refresh);
+      await tester.pump();
+      expect(_key('dealTaskBanner'), findsOneWidget);
+    });
+
+    testWidgets('the rating closes the same way, sends nothing, and comes back on the next read', (WidgetTester tester) async {
+      await pump(tester);
+      await serve(tester, dataOf(rate: <String>['r-1']));
+      expect(_key('dealTaskRate'), findsOneWidget, reason: 'CONTROL: the rating is drawn');
+      await tester.tap(_key('dealTaskDismiss'));
+      await tester.pump();
+      expect(_key('dealTaskBanner'), findsNothing);
+      expect(store.calls, isEmpty);
+      await serve(tester, dataOf(rate: <String>['r-1']));
+      expect(_key('dealTaskRate'), findsOneWidget);
+    });
+
+    testWidgets('closed for one account is not closed for the next: after a sign-out the next account\'s banner shows',
+        (WidgetTester tester) async {
+      await pump(tester);
+      await serve(tester, dataOf(ask: <String>['d-1']));
+      await tester.tap(_key('dealTaskDismiss'));
+      await tester.pump();
+      tasks.clear();
+      await serve(tester, dataOf(ask: <String>['d-2']));
+      expect(_key('dealTaskBanner'), findsOneWidget);
+    });
+  });
+
   group('a phone\'s width at a large text size', () {
     for (final double width in <double>[320, 360]) {
       for (final double scale in <double>[1, 1.6]) {

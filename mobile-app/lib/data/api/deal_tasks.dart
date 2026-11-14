@@ -165,6 +165,21 @@ class DealTasks extends ChangeNotifier {
 
   DealTasksData get data => _data;
 
+  /// Closed by the banner's ×, until the list is read again (the owner, 14 Nov 2026, first-hand: «when we display a banner on
+  /// the top to rate or to confirm a listing is taken you have to add a dismiss button that removes it and once the page reload
+  /// you have to show it again»). Held here and nowhere else, so every read shows it again, landed or not: the shell opening, the
+  /// app back to the front, a deal push, an answer in a chat, the home page pulled to refresh. Never the home page's minute poll,
+  /// which does not read this list.
+  bool get dismissed => _dismissed;
+  bool _dismissed = false;
+
+  /// The banner's ×: nothing is answered or sent, and the rows stay as they were.
+  void dismiss() {
+    if (_dismissed) return;
+    _dismissed = true;
+    notifyListeners();
+  }
+
   /// The deal an answer or a rating is on its way for; the buttons wait while it is set.
   String? get busy => _busy;
 
@@ -174,9 +189,14 @@ class DealTasks extends ChangeNotifier {
       final DealTasksData now = await _read();
       if (read != _reads) return;
       _data = now;
+      _dismissed = false;
       notifyListeners();
     } catch (_) {
-      // Keeps what it had.
+      // Keeps what it had, and shows it again if it was closed: the page was read again all the same.
+      if (read == _reads && _dismissed) {
+        _dismissed = false;
+        notifyListeners();
+      }
     }
   }
 

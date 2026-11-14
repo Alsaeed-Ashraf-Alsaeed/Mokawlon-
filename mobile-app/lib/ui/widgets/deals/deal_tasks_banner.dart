@@ -14,9 +14,12 @@ import '../reviews/review_widgets.dart' show kStarGold;
 // THE DEAL BANNER (S-H; owner, 12 Nov 2026, to the server's lane: when one party presses «did you sell / take this property» in the
 // chat, the other gets a notification AND "a BANNER ON TOP THAT IS ALWAYS THERE", outside the chat too, telling them to accept or
 // refuse and, afterwards, to rate "because the other party may lose the action"). It sits at the top of the home shell, over every
-// tab, for as long as `GET /me/deal-tasks` lists something for the caller; it has no close button, because the other party is
-// waiting. The words of the question and of the rating are the strip's (deal_strip.dart); only what the strip knew from the room
-// (the other party's name) is replaced by what the row knows (the advert's title).
+// tab, for as long as `GET /me/deal-tasks` lists something for the caller. It had no close button, because the other party is
+// waiting; since 14 Nov 2026 it has one (the owner, first-hand: «when we display a banner on the top to rate or to confirm a
+// listing is taken you have to add a dismiss button that removes it and once the page reload you have to show it again»): its ×
+// hides it until the list is read again ([DealTasks.dismiss]), and nothing is answered by it. The words of the question and of the
+// rating are the strip's (deal_strip.dart); only what the strip knew from the room (the other party's name) is replaced by what the
+// row knows (the advert's title).
 
 String _ad(String title) => title.isEmpty ? '' : ' «$title»';
 
@@ -35,6 +38,9 @@ String dealTaskRateTitle(DealTask task) => 'قيّم ${dealTaskRatee(task)}';
 
 /// The rows behind the first one.
 String dealTaskMore(int others) => '+$others أخرى';
+
+/// What the banner's × says to a screen reader and on a long press.
+const String kDealTaskDismiss = 'إخفاء';
 
 /// The shell's body under the banner: the banner at the top, the tabs below it. The banner takes the status bar's room itself, so the
 /// tabs (each of which has its own top inset) are told there is none left to take while it shows; the tabs' own state is not touched
@@ -61,7 +67,7 @@ class DealTasksFrame extends StatelessWidget {
             listenable: source,
             child: child,
             builder: (BuildContext context, Widget? body) =>
-                MediaQuery.removePadding(context: context, removeTop: !source.data.isEmpty, child: body!),
+                MediaQuery.removePadding(context: context, removeTop: !source.data.isEmpty && !source.dismissed, child: body!),
           ),
         ),
       ],
@@ -84,7 +90,7 @@ class DealTasksBanner extends StatelessWidget {
       listenable: source,
       builder: (BuildContext context, Widget? _) {
         final DealTask? task = source.data.first;
-        if (task == null) return const SizedBox.shrink();
+        if (task == null || source.dismissed) return const SizedBox.shrink();
         final bool question = source.data.firstIsQuestion;
         final int others = source.data.total - 1;
         final bool busy = source.busy != null;
@@ -107,6 +113,7 @@ class DealTasksBanner extends StatelessWidget {
                       onOpen: () => (openChat ?? _openChat)(context, task.threadId),
                       onYes: () => _answer(context, source, task, accept: true),
                       onNo: () => _answer(context, source, task, accept: false),
+                      onDismiss: source.dismiss,
                     )
                   : _Rating(
                       task: task,
@@ -114,6 +121,7 @@ class DealTasksBanner extends StatelessWidget {
                       busy: busy,
                       onOpen: () => (openChat ?? _openChat)(context, task.threadId),
                       onRate: () => _rate(context, source, task),
+                      onDismiss: source.dismiss,
                     ),
             ),
           ),
@@ -163,6 +171,25 @@ ButtonStyle get _secondary => OutlinedButton.styleFrom(
       textStyle: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold),
     );
 
+/// The ×: the banner hidden until its list is read again ([DealTasks.dismiss]); it answers nothing.
+class _Dismiss extends StatelessWidget {
+  const _Dismiss(this.onDismiss);
+
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      key: const ValueKey<String>('dealTaskDismiss'),
+      onPressed: onDismiss,
+      tooltip: kDealTaskDismiss,
+      icon: Icon(Icons.close_rounded, size: 20.r, color: AppTheme.textSecondary),
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: 36.r, height: 36.r),
+    );
+  }
+}
+
 /// «+2 أخرى»: how many more wait behind the one drawn.
 class _More extends StatelessWidget {
   const _More(this.others);
@@ -184,7 +211,15 @@ class _More extends StatelessWidget {
 
 /// The question to the person named: «هل أخذت العقار …؟», yes and no.
 class _Question extends StatelessWidget {
-  const _Question({required this.task, required this.others, required this.busy, required this.onOpen, required this.onYes, required this.onNo});
+  const _Question({
+    required this.task,
+    required this.others,
+    required this.busy,
+    required this.onOpen,
+    required this.onYes,
+    required this.onNo,
+    required this.onDismiss,
+  });
 
   final DealTask task;
   final int others;
@@ -192,6 +227,7 @@ class _Question extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onYes;
   final VoidCallback onNo;
+  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -199,25 +235,32 @@ class _Question extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        InkWell(
-          key: const ValueKey<String>('dealTaskOpen'),
-          onTap: onOpen,
-          child: Row(
-            children: <Widget>[
-              Icon(Icons.handshake_outlined, size: 22.r, color: AppTheme.accent),
-              SizedBox(width: 10.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: InkWell(
+                key: const ValueKey<String>('dealTaskOpen'),
+                onTap: onOpen,
+                child: Row(
                   children: <Widget>[
-                    Text(dealTaskQuestion(task), key: const ValueKey<String>('dealTaskTitle'), maxLines: 2, overflow: TextOverflow.ellipsis, style: _titleStyle),
-                    Text(kDealTaskWaiting, style: _noteStyle),
+                    Icon(Icons.handshake_outlined, size: 22.r, color: AppTheme.accent),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(dealTaskQuestion(task), key: const ValueKey<String>('dealTaskTitle'), maxLines: 2, overflow: TextOverflow.ellipsis, style: _titleStyle),
+                          Text(kDealTaskWaiting, style: _noteStyle),
+                        ],
+                      ),
+                    ),
+                    _More(others),
                   ],
                 ),
               ),
-              _More(others),
-            ],
-          ),
+            ),
+            _Dismiss(onDismiss),
+          ],
         ),
         SizedBox(height: 8.h),
         Row(
@@ -250,41 +293,51 @@ class _Question extends StatelessWidget {
 
 /// The rating of the publisher the person has been asked for: «قيّم ناشر …» and the button that opens the sheet.
 class _Rating extends StatelessWidget {
-  const _Rating({required this.task, required this.others, required this.busy, required this.onOpen, required this.onRate});
+  const _Rating({required this.task, required this.others, required this.busy, required this.onOpen, required this.onRate, required this.onDismiss});
 
   final DealTask task;
   final int others;
   final bool busy;
   final VoidCallback onOpen;
   final VoidCallback onRate;
+  final VoidCallback onDismiss;
 
+  // Two rows, like the question: the words with their ×, then «قيّم». In one row the × took the last room the words had, and at
+  // 320 wide and a large text they stood one word to a line (277px past the screen).
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Expanded(
-          child: InkWell(
-            key: const ValueKey<String>('dealTaskOpen'),
-            onTap: onOpen,
-            child: Row(
-              children: <Widget>[
-                Icon(Icons.star_rounded, size: 22.r, color: kStarGold),
-                SizedBox(width: 10.w),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(dealTaskRateTitle(task), key: const ValueKey<String>('dealTaskTitle'), maxLines: 2, overflow: TextOverflow.ellipsis, style: _titleStyle),
-                      Text(kDealRateNote, style: _noteStyle),
-                    ],
-                  ),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: InkWell(
+                key: const ValueKey<String>('dealTaskOpen'),
+                onTap: onOpen,
+                child: Row(
+                  children: <Widget>[
+                    Icon(Icons.star_rounded, size: 22.r, color: kStarGold),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(dealTaskRateTitle(task), key: const ValueKey<String>('dealTaskTitle'), maxLines: 2, overflow: TextOverflow.ellipsis, style: _titleStyle),
+                          Text(kDealRateNote, style: _noteStyle),
+                        ],
+                      ),
+                    ),
+                    _More(others),
+                  ],
                 ),
-                _More(others),
-              ],
+              ),
             ),
-          ),
+            _Dismiss(onDismiss),
+          ],
         ),
-        SizedBox(width: 8.w),
+        SizedBox(height: 8.h),
         ElevatedButton(
           key: const ValueKey<String>('dealTaskRate'),
           style: _primary,
