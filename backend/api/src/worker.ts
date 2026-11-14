@@ -226,6 +226,11 @@ export async function deliverPushes(
       // what a deal push makes it read again. A chat message has no notice; `newMessage` is the type the clients give it.
       type: String(e.event_type) === 'message.created' ? 'newMessage'
         : job[0].type === null || job[0].type === undefined ? null : String(job[0].type),
+      // The notice's own id, so a tap on the push marks THAT notice read (the owner, 14 Nov 2026). A `notification.created`
+      // event's aggregate IS the notice's id (0160's trigger), the one push_job just read. One event is one notice and one
+      // push: the cap above acknowledges an extra notice's event unsent, it never folds two notices into one push, so the id
+      // is never shared. A chat message writes no notice, so its push names none.
+      notificationId: String(e.event_type) === 'message.created' ? null : String(e.aggregate_id),
     };
     let results;
     try {

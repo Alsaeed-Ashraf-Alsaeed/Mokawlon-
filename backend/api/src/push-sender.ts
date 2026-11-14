@@ -11,8 +11,8 @@
 //    than marking the queue done: a push nobody sent must not be recorded as sent.
 //
 // FCM IS THE ONE THING THAT CANNOT LEAVE GOOGLE (the plan's "honest ceiling"): Android has
-// one push path. What crosses this seam is a title, a body, a target and the notice's type
-// (0416) — never a phone number, a name or anything else the payload does not need.
+// one push path. What crosses this seam is a title, a body, a target, the notice's type (0416) and
+// the notice's id (14 Nov 2026) — never a phone number, a name or anything else the payload does not need.
 //
 // A token that FCM calls UNREGISTERED (or INVALID_ARGUMENT in words that name the registration
 // token) is dead: the app was uninstalled, or the token was replaced. The worker retires those
@@ -34,6 +34,12 @@ export interface PushMessage {
    * refreshes its deal strip by it when a push arrives while it is open. A chat message is `newMessage`.
    */
   type: string | null;
+  /**
+   * The notice's own id, its inbox row (the owner, 14 Nov 2026: a pressed notification opens its exact place): the app marks
+   * THAT notice read when the push is tapped. One push is one notice, so the id is never shared. A chat message writes no
+   * notice, so its push names none: null.
+   */
+  notificationId: string | null;
 }
 
 /** Per token, because one device's dead token says nothing about the others. */

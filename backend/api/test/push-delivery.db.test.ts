@@ -107,10 +107,12 @@ describe('the worker delivering pushes, as the worker role', () => {
   test('a notification becomes one push, with its words and its target, and the event is done', async (t) => {
     if (needDb(t)) return;
     await emptyQueue();
-    await notify({ title: 'رسالة جديدة' });
+    const id = await notify({ title: 'رسالة جديدة' });
     const s = sender();
     const out = await deliverPushes(worker!, s, () => {});
     assert.deepEqual([out.sent, out.nothing, out.retried], [1, 0, 0]);
+    // The notice's own id (14 Nov 2026): the app marks THAT notice read when the push is tapped.
+    assert.equal(s.sent[0].message.notificationId, id);
     assert.equal(s.sent.length, 1);
     assert.deepEqual(s.sent[0].targets, [{ token: 'reader-phone-000000000001', platform: 'android' }]);
     assert.equal(s.sent[0].message.title, 'رسالة جديدة');
@@ -137,15 +139,18 @@ describe('the worker delivering pushes, as the worker role', () => {
   test('a notice about no one row pushes its place as the target, with no id (TAP GAP, 0374)', async (t) => {
     if (needDb(t)) return;
     await emptyQueue();
-    await owner!.query(`INSERT INTO notifications (account_id, type, title, body, by_system, opens)
-      VALUES ($1, 'system', 'بلاغ جديد', 'وردت بلاغات جديدة بانتظار المراجعة في قائمة البلاغات.', true, 'reportQueue')`, [reader]);
+    const { rows: [n] } = await owner!.query(`INSERT INTO notifications (account_id, type, title, body, by_system, opens)
+      VALUES ($1, 'system', 'بلاغ جديد', 'وردت بلاغات جديدة بانتظار المراجعة في قائمة البلاغات.', true, 'reportQueue') RETURNING id`, [reader]);
     const s = sender();
     const out = await deliverPushes(worker!, s, () => {});
     assert.equal(out.sent, 1);
-    assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type], ['reportQueue', null, 'system']);
+    assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type, s.sent[0].message.notificationId],
+      ['reportQueue', null, 'system', n.id]);
+    const fcm = fcmMessage('reader-phone-000000000001', 'android', s.sent[0].message, 0) as { data: Record<string, string> };
+    assert.deepEqual(fcm.data, { targetType: 'reportQueue', type: 'system', notificationId: n.id }, 'a place\'s push carries more, or less, than the app reads');
   });
 
-  test('a notice naming a chat (0450: a deal\'s) pushes the chat, its id and the notice\'s type, and FCM\'s data carries those three keys and no other', async (t) => {
+  test('a notice naming a chat (0450: a deal\'s) pushes the chat, its id, the notice\'s type and the notice\'s own id, and FCM\'s data carries those four keys and no other', async (t) => {
     if (needDb(t)) return;
     await emptyQueue();
     // The pair's chat, opened as the app opens one, and a notice naming it the way 0450's doors write one: target 'chat', the
@@ -153,14 +158,16 @@ describe('the worker delivering pushes, as the worker role', () => {
     // writes are read in the inbox by the database suite (0450's test) and by deal.db.test.ts; this is what the worker makes of one.
     const chat = (await asAccount(reader, () => owner!.query('SELECT conversation_open($1, $2, NULL) AS id', [actor, '']))).rows[0].id as string;
     try {
-      await owner!.query(`INSERT INTO notifications (account_id, type, title, body, by_system, target_type, target_id)
-        VALUES ($1, 'dealProposed', 'هل أخذت هذا العقار؟', 'نص الإشعار', true, 'chat', $2)`, [reader, chat]);
+      const { rows: [n] } = await owner!.query(`INSERT INTO notifications (account_id, type, title, body, by_system, target_type, target_id)
+        VALUES ($1, 'dealProposed', 'هل أخذت هذا العقار؟', 'نص الإشعار', true, 'chat', $2) RETURNING id`, [reader, chat]);
       const s = sender();
       const out = await deliverPushes(worker!, s, () => {});
       assert.equal(out.sent, 1);
-      assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type], ['chat', chat, 'dealProposed']);
+      assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type, s.sent[0].message.notificationId],
+        ['chat', chat, 'dealProposed', n.id]);
       const fcm = fcmMessage('reader-phone-000000000001', 'android', s.sent[0].message, 0) as { data: Record<string, string>; notification: Record<string, string> };
-      assert.deepEqual(fcm.data, { targetType: 'chat', targetId: chat, type: 'dealProposed' }, 'the push carries more, or less, than the app reads');
+      // The notice's own id travels as the string the inbox gives it (K1's `id`), the one the app marks read on a tap.
+      assert.deepEqual(fcm.data, { targetType: 'chat', targetId: chat, type: 'dealProposed', notificationId: n.id }, 'the push carries more, or less, than the app reads');
       assert.deepEqual(Object.keys(fcm.notification).sort(), ['body', 'title']);
     } finally {
       await owner!.query('BEGIN');
@@ -327,6 +334,9 @@ describe('the worker delivering pushes, as the worker role', () => {
     assert.deepEqual(s.sent[0].targets, [{ token: 'reader-phone-000000000001', platform: 'android' }]);
     assert.deepEqual([s.sent[0].message.title, s.sent[0].message.body, s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type],
       ['فاعل', 'وين وصلنا؟', 'chat', conv, 'newMessage']);
+    // A chat message writes no notice (push_message_job, 0273): its push names none, and FCM's data has no such key.
+    assert.equal(s.sent[0].message.notificationId, null);
+    assert.deepEqual(fcmMessage('reader-phone-000000000001', 'android', s.sent[0].message, 0).data, { targetType: 'chat', targetId: conv, type: 'newMessage' });
     const done = (await owner!.query("SELECT status::text AS s FROM outbox WHERE aggregate = 'message' AND aggregate_id = $1", [msg])).rows[0];
     assert.equal(done.s, 'done', 'the message event was not finished');
     // The reader blocks the actor after a second message was queued: the job answers nothing.

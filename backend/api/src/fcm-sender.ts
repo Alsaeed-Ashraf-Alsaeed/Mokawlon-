@@ -8,9 +8,11 @@
 // dead, the app's `firebaseMessagingBackgroundHandler` does nothing on purpose), the channel
 // `mokawlon_default` the app creates in MainActivity.kt, high priority, a default sound, and NO badge
 // (the app clears it on foreground; a hard-coded 1 once stuck on every icon for good). Its data is what
-// the app reads: targetType, targetId and the notice's type (the type was missing until 0416, so every
-// push read as `system` in the app). Not the old notificationId, which nothing reads, and not a chat
-// sender's phone and name, which the app reads from the conversation instead (push_service.dart).
+// the app reads: targetType, targetId, the notice's type (the type was missing until 0416, so every
+// push read as `system` in the app) and the notice's id, `notificationId` (the owner, 14 Nov 2026: the
+// app marks that notice read when the push is tapped and opens its place; Firebase's pushes carried the
+// same key, which nothing read until now). A chat message writes no notice and carries no id. Not a
+// chat sender's phone and name, which the app reads from the conversation instead (push_service.dart).
 //
 // What is new, and why:
 //   * The legacy path used firebase-admin. This one speaks HTTPS directly — an OAuth2 JWT-bearer token
@@ -228,6 +230,8 @@ export function fcmMessage(token: string, platform: string, m: PushMessage, nowM
   if (m.targetId) data.targetId = m.targetId;
   // The notice's type (0416): the app's mute and its deal-strip refresh read it on a push that arrives while it is open.
   if (m.type) data.type = m.type;
+  // The notice's id: a tap marks that notice read (14 Nov 2026). None for a chat message, which has no notice.
+  if (m.notificationId) data.notificationId = m.notificationId;
   const message: Record<string, unknown> = {
     token,
     notification: { title: m.title, body: m.body },

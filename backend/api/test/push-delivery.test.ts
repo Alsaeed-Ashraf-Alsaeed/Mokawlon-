@@ -6,7 +6,7 @@ import { logPushSender, type PushResult, type PushSender } from '../src/push-sen
 
 const HOUR = 3600_000;
 /** A database of events and jobs, answering the SQL the round actually sends. */
-function fakeDb(events: { id: string; aggregate_id: string; created_at: Date; attempts?: number }[],
+function fakeDb(events: { id: string; aggregate_id: string; created_at: Date; attempts?: number; event_type?: string }[],
                 jobs: Record<string, Record<string, unknown>[]>, meter: () => boolean = () => true) {
   const ran: string[] = [];
   return {
@@ -17,6 +17,8 @@ function fakeDb(events: { id: string; aggregate_id: string; created_at: Date; at
       if (sql.includes('push_quota_take')) return { rows: [{ ok: meter() }] };
       const job = /push_job\('([^']+)'\)/.exec(sql);
       if (job) return { rows: jobs[job[1]] ?? [] };
+      const message = /push_message_job\('([^']+)'\)/.exec(sql);
+      if (message) return { rows: jobs[message[1]] ?? [] };
       return { rows: [] };
     },
   };
@@ -121,9 +123,22 @@ describe('one delivery round', () => {
   test('the development sender reports every token delivered, and says what it would have sent', async () => {
     const heard: string[] = [];
     const sender = logPushSender((l) => heard.push(l));
-    const out = await sender.send([{ token: 'abcdef12345', platform: 'ios' }], { title: 'ع', body: 'ن', targetType: null, targetId: null, type: null });
+    const out = await sender.send([{ token: 'abcdef12345', platform: 'ios' }], { title: 'ع', body: 'ن', targetType: null, targetId: null, type: null, notificationId: null });
     assert.deepEqual(out, [{ token: 'abcdef12345', ok: true }]);
     assert.match(heard[0], /push to ios abcdef12…: ع/);
+  });
+
+  test('a notice\'s push names its notice, the event\'s aggregate; a chat message\'s push names none', async () => {
+    const now = new Date();
+    const db = fakeDb([
+      { id: 'e1', aggregate_id: '0197c2a0-0000-7000-8000-0000000000b1', created_at: now },
+      { id: 'e2', aggregate_id: '0197c2a0-0000-7000-8000-0000000000b2', created_at: now, event_type: 'message.created' },
+    ], { '0197c2a0-0000-7000-8000-0000000000b1': job('A', ['tok-a']), '0197c2a0-0000-7000-8000-0000000000b2': job('B', ['tok-b']) });
+    const messages: { notificationId: string | null; type: string | null }[] = [];
+    const s: PushSender = { name: 'capture', async send(targets, message) { messages.push(message); return targets.map((t) => ({ token: t.token, ok: true as const })); } };
+    const out = await deliverPushes(db, s, () => {});
+    assert.equal(out.sent, 2);
+    assert.deepEqual(messages.map((m) => [m.type, m.notificationId]), [[null, '0197c2a0-0000-7000-8000-0000000000b1'], ['newMessage', null]]);
   });
 
   test('a retry does not charge the ceiling again: only an event\'s first attempt takes it', async () => {
