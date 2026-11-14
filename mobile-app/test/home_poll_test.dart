@@ -42,7 +42,7 @@ class _Gate {
 class _Contractors implements ContractorsReads {
   final _Gate gate = _Gate();
   @override
-  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit}) async {
+  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit, bool? verifiedOnly, double? minRating}) async {
     final int n = await gate.pass();
     return QueryPage(<PageRow>[PageRow(id: 'w$n', data: <String, dynamic>{'name': 'مقاول $n', 'phone': '', 'apiId': _a})],
         exhausted: true);

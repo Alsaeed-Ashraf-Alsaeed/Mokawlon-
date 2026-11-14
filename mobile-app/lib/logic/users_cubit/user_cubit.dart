@@ -44,6 +44,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/idea_model.dart';
 
 import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/users_cubit/rated_filter.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/shared.dart';
 
@@ -71,6 +72,12 @@ class UsersCubit extends Cubit<UserStates> {
   WorkersByRatingStates? get heldRated => _heldRated;
   WorkersByRatingStates? _heldRated;
 
+  /// «الأفضل تقييماً» under a filter as last emitted, for the same reason: the page switches between the whole list and
+  /// a filtered one between two frames, and the filtered list's states answer while the other list's builder still
+  /// listens. Null while no filter is held ([resetRatedFiltered]).
+  RatedFilteredStates? get heldRatedFiltered => _heldRatedFiltered;
+  RatedFilteredStates? _heldRatedFiltered;
+
   @override
   void emit(UserStates state) {
     if (state is CustomersAskedServices) {
@@ -79,6 +86,8 @@ class UsersCubit extends Cubit<UserStates> {
       _heldIdeas = state;
     } else if (state is WorkersByRatingStates) {
       _heldRated = state;
+    } else if (state is RatedFilteredStates) {
+      _heldRatedFiltered = state;
     }
     super.emit(state);
   }
@@ -611,6 +620,9 @@ class UsersCubit extends Cubit<UserStates> {
     if (_held(_ratingsKey, workersByRating, _ratingsKey)) {
       unawaited(paginateAllWorkersByRatings(true));
     }
+    if (!ratedFilter.isNone && _held(_ratedFilteredKey(ratedFilter), ratedFiltered, _ratedFilteredFamily)) {
+      unawaited(paginateRatedFiltered(filter: ratedFilter, reset: true));
+    }
     if (_held(_currentAskedServicesKey, askedServices, _askedServicesKey)) {
       unawaited(_afterTheReadOut(
           _askedServicesKey, () => paginateAllAskedServices(reset: true)));
@@ -734,6 +746,95 @@ class UsersCubit extends Cubit<UserStates> {
     });
   }
 
+  /// «الأفضل تقييماً» narrowed by its filters (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones
+  /// the page does not have any filtering add all the filters available»): a list of its own, read by
+  /// [paginateRatedFiltered], so the home carousel's [workersByRating] stays the whole directory's best. Empty while no
+  /// filter is set: the page then draws [workersByRating].
+  List<UserModel> ratedFiltered = <UserModel>[];
+  RatedFilter ratedFilter = RatedFilter.none;
+  static const String _ratedFilteredFamily = 'ratedFiltered';
+  static String _ratedFilteredKey(RatedFilter filter) => '$_ratedFilteredFamily|${filter.key}';
+
+  /// A page of «الأفضل تقييماً» under [filter], in the rating order: the first page when the filter changed, when [reset],
+  /// or when nothing is held for it; else the next. A filter of none holds nothing ([resetRatedFiltered]).
+  Future<void> paginateRatedFiltered({required RatedFilter filter, bool reset = false}) async {
+    await _awaitInFlight(_ratedFilteredFamily);
+    if (isClosed) return;
+    if (filter.isNone) {
+      resetRatedFiltered();
+      return;
+    }
+    final String key = _ratedFilteredKey(filter);
+    final bool changed = filter != ratedFilter;
+    final bool first = reset || changed || !_loadedAt.containsKey(key);
+    if (!first && _completedFor(key)) return;
+    ratedFilter = filter;
+    if (changed) {
+      // A new filter is a new list: nothing of the last one is drawn under it while its first page is out.
+      ratedFiltered = <UserModel>[];
+      _safeEmit(RatedFilteredStates(filter: filter, workers: ratedFiltered, completed: false));
+    }
+    final List<UserModel> next = first ? <UserModel>[] : ratedFiltered;
+    await _runGuarded(_ratedFilteredFamily, () async {
+      try {
+        final QueryPage page = await _reads.paginateAllWorkers(
+          byRating: true,
+          reset: first,
+          service: filter.trade,
+          location: filter.place,
+          verifiedOnly: filter.verifiedOnly ? true : null,
+          minRating: filter.minRating,
+        );
+        // The page closed while this page was out ([resetRatedFiltered]): nothing is drawn into a list not held.
+        if (ratedFilter != filter) return;
+        next.addAll(page.wellFormed.map((PageRow row) => UserModel.fromJson(row.data)));
+        ratedFiltered = next;
+        _markLoaded(key, completed: page.exhausted);
+        _safeEmit(RatedFilteredStates(filter: filter, workers: ratedFiltered, completed: page.exhausted));
+      } catch (e, s) {
+        _logError('paginateRatedFiltered', e, s);
+        if (ratedFilter != filter) return;
+        _loadedAt.remove(key);
+        _safeEmit(RatedFilteredStates(filter: filter, workers: ratedFiltered, completed: true, error: _describeError(e)));
+      }
+    });
+  }
+
+  /// The page closed: no filtered list is held, and the next opening starts on the whole directory's best.
+  void resetRatedFiltered() {
+    ratedFilter = RatedFilter.none;
+    ratedFiltered = <UserModel>[];
+    _heldRatedFiltered = null;
+    _loadedAt.removeWhere((String key, DateTime _) => key.startsWith('$_ratedFilteredFamily|'));
+  }
+
+  /// [ratedFiltered] read again, quietly, the way [readWorkersByRatingAgain] reads the whole list: when the page is shown
+  /// again, or a push is heard while it is on screen. Asked again while one is out, it is that one.
+  Future<void> readRatedFilteredAgain() =>
+      _ratedFilteredAgain ??= _readRatedFilteredAgain().whenComplete(() => _ratedFilteredAgain = null);
+  Future<void>? _ratedFilteredAgain;
+
+  Future<void> _readRatedFilteredAgain() async {
+    await _awaitInFlight(_ratedFilteredFamily);
+    if (isClosed) return;
+    final RatedFilter filter = ratedFilter;
+    if (filter.isNone) return;
+    final int shown = ratedFiltered.length;
+    if (shown > readAgainMaxRows) return;
+    await _runGuarded(_ratedFilteredFamily, () async {
+      final _ReadAgain<UserModel> again = await _readWorkersFromTop(shown,
+          byRating: true,
+          service: filter.trade,
+          location: filter.place,
+          verifiedOnly: filter.verifiedOnly,
+          minRating: filter.minRating);
+      if (!again.landed || ratedFilter != filter) return;
+      ratedFiltered = again.rows;
+      _markLoaded(_ratedFilteredKey(filter), completed: again.exhausted);
+      _safeEmit(RatedFilteredStates(filter: filter, workers: ratedFiltered, completed: again.exhausted));
+    });
+  }
+
   /// The most rows a list's read again reads back in one return ([readWorkersAgain], [readWorkersByRatingAgain],
   /// [readIdeasAgain]): ten pages of the directory, six of the gallery.
   static const int readAgainMaxRows = 150;
@@ -793,7 +894,8 @@ class UsersCubit extends Cubit<UserStates> {
   }
 
   /// [rows] of the directory read again from the top ([_readFromTop]).
-  Future<_ReadAgain<UserModel>> _readWorkersFromTop(int rows, {String? service, String? location, bool byRating = false}) =>
+  Future<_ReadAgain<UserModel>> _readWorkersFromTop(int rows,
+          {String? service, String? location, bool byRating = false, bool verifiedOnly = false, double? minRating}) =>
       _readFromTop<UserModel>(
         rows,
         pageSize: ContractorsReads.pageSize,
@@ -806,6 +908,8 @@ class UsersCubit extends Cubit<UserStates> {
             location: location,
             byRating: byRating ? true : null,
             limit: limit,
+            verifiedOnly: verifiedOnly ? true : null,
+            minRating: minRating,
           );
           return (
             rows: <(String, UserModel)>[for (final PageRow row in page.wellFormed) (row.id, UserModel.fromJson(row.data))],
@@ -2363,7 +2467,7 @@ class UsersCubit extends Cubit<UserStates> {
     // Mirror onto any copy of this contractor already sitting in a loaded list,
     // so the directory does not keep showing the old badge until it refetches.
     // A directory card carries the account's id and no phone.
-    for (final UserModel loaded in <UserModel>[...workers, ...workersByRating]) {
+    for (final UserModel loaded in <UserModel>[...workers, ...workersByRating, ...ratedFiltered]) {
       if (me.apiId.isNotEmpty && loaded.apiId == me.apiId) loaded.isAvailable = answer.isAvailable;
     }
     _adopt(answer);

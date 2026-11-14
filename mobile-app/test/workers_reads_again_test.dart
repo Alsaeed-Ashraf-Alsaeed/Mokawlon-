@@ -46,7 +46,7 @@ class _Directory implements ContractorsReads {
   }
 
   @override
-  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit}) async {
+  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit, bool? verifiedOnly, double? minRating}) async {
     final String sort = byRating == true ? 'rating' : 'date';
     final String key = '$sort|$service|$location';
     if (reset != true && _ended.contains(key)) return QueryPage.end;

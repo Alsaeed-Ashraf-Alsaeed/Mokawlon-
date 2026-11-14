@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/logic/users_cubit/rated_filter.dart';
 
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/idea_model.dart';
@@ -56,6 +57,19 @@ class WorkersByRatingStates extends UserStates with PaginationErrorState {
 
   WorkersByRatingStates(
       {required this.workersByRating, required this.completed, this.error});
+}
+
+/// «الأفضل تقييماً» narrowed by its [filter] (`UsersCubit.ratedFiltered`): a state of its own, so the home carousel, which
+/// draws every [WorkersByRatingStates], never draws a filtered list.
+class RatedFilteredStates extends UserStates with PaginationErrorState {
+  RatedFilteredStates({required this.filter, required this.workers, required this.completed, this.error});
+
+  final RatedFilter filter;
+  final List<UserModel> workers;
+  final bool completed;
+
+  @override
+  final String? error;
 }
 
 class CustomersAskedServices extends UserStates with PaginationErrorState {

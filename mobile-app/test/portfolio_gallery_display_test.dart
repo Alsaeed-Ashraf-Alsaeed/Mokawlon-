@@ -62,7 +62,7 @@ class _Reads implements ContractorsReads {
   @override
   Future<PortfolioPage> fetchPortfolio(String address, {PageCursor? startAfter}) async => PortfolioPage.end;
   @override
-  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit}) async => QueryPage.end;
+  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit, bool? verifiedOnly, double? minRating}) async => QueryPage.end;
 }
 
 class _Store implements PortfolioStore {
