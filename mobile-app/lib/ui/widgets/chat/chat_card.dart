@@ -33,6 +33,12 @@ import 'chat_about.dart';
 // the chat goes on. For a chat about no listing, the person in one quiet line (city, rating, trades), a sponsored ad's one line, or
 // a loaded chat's old label. No photo. Every word of a listing comes from the board cards' own helpers, and nothing a card shows is
 // read for it: J1 and J3 carry it. Never a phone or a licence.
+//
+// Its look, the same day (the owner, first-hand: «chat card on the chat page look bad can you improve it»): green had been laid on
+// green three deep (a washed card, a washed panel inside it, a washed chip inside that) and the price floated in whatever the row
+// left. Now the card is white, read or not, with a hairline (green when unread); unread says itself in the count, the bold name,
+// the darker last message and the green time. The role is a quiet grey word; the listing sits in a light grey panel, the price
+// right after its title and the status at the end, so the status's colour is the one colour the panel holds. A larger avatar.
 
 /// The deal's greens and red, the room's top card's (deal_strip.dart `_confirmedInk`, `_declinedInk`), copied rather than shared
 /// while the room is phone's batch (PLAN §11.1); a test pins the copies to the originals.
@@ -234,21 +240,22 @@ class ChatCard extends StatelessWidget {
         scale: 0.98,
         child: Container(
           key: ValueKey<String>('chatCard-$_id'),
-          padding: EdgeInsets.fromLTRB(12.w, 9.h, 12.w, 9.h),
+          padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h),
           decoration: BoxDecoration(
-            color: isUnread ? AppTheme.tint.withValues(alpha: 0.22) : Colors.white,
-            borderRadius: BorderRadius.circular(12.r),
-            border: Border.all(color: AppTheme.accent.withValues(alpha: isUnread ? 0.40 : 0.16)),
+            // White, read or not: an unread chat says so in its count, its name, its last message and its time, not in a wash.
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14.r),
+            border: Border.all(color: isUnread ? AppTheme.accent.withValues(alpha: 0.35) : Colors.black.withValues(alpha: 0.08)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               _conversation(unread),
               if (!people) ...<Widget>[
-                SizedBox(height: 7.h),
+                SizedBox(height: 9.h),
                 _listingPanel(about),
               ] else if (about is ChatAboutSponsoredAd || (about == null && thread.advertKind == ChatAdvertKind.sponsoredAd.wire)) ...<Widget>[
-                SizedBox(height: 7.h),
+                SizedBox(height: 9.h),
                 _adPanel(about is ChatAboutSponsoredAd ? about : null),
               ] else if (thread.projectSummary.trim().isNotEmpty) ...<Widget>[
                 SizedBox(height: 6.h),
@@ -271,8 +278,8 @@ class ChatCard extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Padding(padding: EdgeInsets.only(top: 1.h), child: _avatar(name, isUnread, gone)),
-        SizedBox(width: 8.w),
+        _avatar(name, gone),
+        SizedBox(width: 10.w),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -292,20 +299,21 @@ class ChatCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 13.r,
+                              fontSize: 13.5.r,
                               fontWeight: isUnread ? FontWeight.bold : FontWeight.w600,
                               color: gone ? AppTheme.textFaint : AppTheme.textPrimary,
                             ),
                           ),
                         ),
                         if (role.isNotEmpty) ...<Widget>[
-                          SizedBox(width: 5.w),
+                          SizedBox(width: 6.w),
+                          // A quiet grey word: the name is what the eye looks for, and the status the one colour below.
                           ConstrainedBox(
                             constraints: BoxConstraints(maxWidth: row.maxWidth * 0.6),
                             child: _Chip(
-                              ChatCardChip(role, AppTheme.accent),
+                              ChatCardChip(role, AppTheme.textSecondary),
                               key: ValueKey<String>('chatCardRole-$_id'),
-                              fill: AppTheme.tint.withValues(alpha: 0.7),
+                              fill: Colors.black.withValues(alpha: 0.05),
                               shrinks: true,
                             ),
                           ),
@@ -328,7 +336,7 @@ class ChatCard extends StatelessWidget {
                     arabicRelativeTime(thread.lastMessageAt),
                     key: ValueKey<String>('chatCardTime-$_id'),
                     style: TextStyle(
-                      fontSize: 10.r,
+                      fontSize: 10.5.r,
                       color: isUnread ? AppTheme.accent : AppTheme.textFaint,
                       fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
                     ),
@@ -336,10 +344,10 @@ class ChatCard extends StatelessWidget {
                 ],
               ),
               if (person != null && _hasPersonLine(person)) ...<Widget>[
-                SizedBox(height: 1.h),
+                SizedBox(height: 2.h),
                 _personLine(person),
               ],
-              SizedBox(height: 2.h),
+              SizedBox(height: 3.h),
               Row(
                 children: <Widget>[
                   Expanded(
@@ -347,23 +355,29 @@ class ChatCard extends StatelessWidget {
                       thread.lastMessageText.isEmpty ? 'لا توجد رسائل بعد' : thread.lastMessageText,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11.5.r, color: isUnread ? AppTheme.textPrimary : AppTheme.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12.r,
+                        color: isUnread ? AppTheme.textPrimary : AppTheme.textSecondary,
+                        fontWeight: isUnread ? FontWeight.w600 : FontWeight.normal,
+                      ),
                     ),
                   ),
-                  if (isUnread)
+                  if (isUnread) ...<Widget>[
+                    SizedBox(width: 8.w),
                     Container(
                       key: ValueKey<String>('chatCardUnread-$_id'),
-                      constraints: BoxConstraints(minWidth: 18.r),
-                      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.h),
+                      constraints: BoxConstraints(minWidth: 20.r),
+                      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.5.h),
                       decoration: BoxDecoration(color: AppTheme.accent, borderRadius: BorderRadius.circular(20.r)),
                       child: Text(
                         unread > 99 ? '99+' : '$unread',
                         // A numeral: kept LTR so bidi reordering cannot turn "99+" into "+99".
                         textDirection: TextDirection.ltr,
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white, fontSize: 10.r, fontWeight: FontWeight.bold, height: 1.3),
+                        style: TextStyle(color: Colors.white, fontSize: 10.5.r, fontWeight: FontWeight.bold, height: 1.3),
                       ),
                     ),
+                  ],
                 ],
               ),
             ],
@@ -375,14 +389,14 @@ class ChatCard extends StatelessWidget {
 
   /// Their picture once the thread names one; else the first letter of their name (a person glyph for none, or for a name that
   /// is really a number); a deleted account's, the person-off mark.
-  Widget _avatar(String name, bool isUnread, bool gone) {
-    final double radius = 15.r;
+  Widget _avatar(String name, bool gone) {
+    final double radius = 20.r;
     if (gone) {
       return CircleAvatar(
         key: ValueKey<String>('chatCardAvatar-$_id'),
         radius: radius,
         backgroundColor: Colors.black12,
-        child: Icon(Icons.person_off_outlined, size: 15.r, color: AppTheme.textFaint),
+        child: Icon(Icons.person_off_outlined, size: 19.r, color: AppTheme.textFaint),
       );
     }
     final String picture = thread.otherImageUrl(myPhone).trim();
@@ -394,14 +408,14 @@ class ChatCard extends StatelessWidget {
     }
     final String trimmed = name.trim();
     final String? initial = trimmed.isEmpty || RegExp(r'[0-9+]').hasMatch(trimmed.characters.first) ? null : trimmed.characters.first;
-    final Color ink = isUnread ? Colors.white : AppTheme.accent;
+    // One light green disc, read or not: a solid green one on every unread card was more green on the page, not more meaning.
     return CircleAvatar(
       key: ValueKey<String>('chatCardAvatar-$_id'),
       radius: radius,
-      backgroundColor: isUnread ? AppTheme.accent : AppTheme.tint.withValues(alpha: 0.8),
+      backgroundColor: AppTheme.tint.withValues(alpha: 0.8),
       child: initial == null
-          ? Icon(Icons.person, size: 16.r, color: ink)
-          : Text(initial, style: TextStyle(color: ink, fontSize: 12.5.r, fontWeight: FontWeight.bold)),
+          ? Icon(Icons.person, size: 20.r, color: AppTheme.accent)
+          : Text(initial, style: TextStyle(color: AppTheme.accent, fontSize: 15.r, fontWeight: FontWeight.bold)),
     );
   }
 
@@ -431,10 +445,15 @@ class ChatCard extends StatelessWidget {
 
   static TextStyle get _priceStyle => TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold, color: AppTheme.accent);
 
-  /// What a listing chat is about, in ONE row (the owner, 14 Nov 2026): the kind's icon and the title, the price in the middle,
-  /// the status at the end. The title gives way first, cut at its end. The price is never cut (LESSONS 2620: an ellipsis on a
-  /// number reads as another number), so when the row cannot hold it whole beside a title of at least [_titleFloor] of the row
-  /// (a long price, a large text size), it takes a line of its own under the title. A server before `about` names the title alone.
+  /// The panels' light grey (a listing's, a sponsored ad's): on the white card it sets what the chat is about apart from the
+  /// conversation, and leaves the status chip the one colour in it.
+  static Color get panelFill => Colors.black.withValues(alpha: 0.035);
+
+  /// What a listing chat is about, in ONE row (the owner, 14 Nov 2026): the kind's icon and the title, then its price, then the
+  /// status at the end of the row. The price follows its title, never floating in what the row leaves. The title gives way first,
+  /// cut at its end. The price is never cut (LESSONS 2620: an ellipsis on a number reads as another number), so when the row cannot
+  /// hold it whole beside a title of at least [_titleFloor] of the row (a long price, a large text size), it takes a line of its own
+  /// under the title. A server before `about` names the title alone.
   Widget _listingPanel(ChatAbout? about) {
     final ChatAdvertKind? kind = ChatAdvertKind.of(thread.advertKind);
     final String title = about != null && about.title.isNotEmpty
@@ -444,15 +463,15 @@ class ChatCard extends StatelessWidget {
     final String price = about == null ? '' : chatPrice(about);
     return Container(
       key: ValueKey<String>('chatCardPanel-$_id'),
-      padding: EdgeInsets.fromLTRB(9.w, 7.h, 9.w, 7.h),
-      decoration: BoxDecoration(color: AppTheme.tint.withValues(alpha: 0.30), borderRadius: BorderRadius.circular(9.r)),
+      padding: EdgeInsets.fromLTRB(10.w, 8.h, 10.w, 8.h),
+      decoration: BoxDecoration(color: panelFill, borderRadius: BorderRadius.circular(10.r)),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints row) {
           final double gap = 8.w;
           final Widget head = Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(kind == null ? Icons.assignment_outlined : chatAboutIcon(kind), size: 13.r, color: AppTheme.accent),
+              Icon(kind == null ? Icons.assignment_outlined : chatAboutIcon(kind), size: 14.r, color: AppTheme.accent),
               SizedBox(width: 5.w),
               Flexible(
                 child: Text(
@@ -460,7 +479,7 @@ class ChatCard extends StatelessWidget {
                   key: ValueKey<String>('chatCardTitle-$_id'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                  style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
                 ),
               ),
             ],
@@ -474,18 +493,23 @@ class ChatCard extends StatelessWidget {
           final Widget? priced = price.isEmpty
               ? null
               : Text(price, key: ValueKey<String>('chatCardPrice-$_id'), softWrap: true, style: _priceStyle);
-          final double needed = 13.r +
+          final double needed = 14.r +
               5.w +
               row.maxWidth * _titleFloor +
               (price.isEmpty ? 0 : gap + _lineWidth(context, price, _priceStyle) + 1) +
               (status == null ? 0 : gap + _Chip.widthOf(context, status));
           if (priced == null || needed <= row.maxWidth) {
-            // Space between: the title at the start, the status at the end, the price in the middle of what is left.
+            // The title and its price together at the start, the status at the end: what the row leaves sits between them.
             return Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: <Widget>[
-                Flexible(child: head),
-                if (priced != null) Padding(padding: EdgeInsetsDirectional.only(start: gap), child: priced),
+                Expanded(
+                  child: Row(
+                    children: <Widget>[
+                      Flexible(child: head),
+                      if (priced != null) Padding(padding: EdgeInsetsDirectional.only(start: gap), child: priced),
+                    ],
+                  ),
+                ),
                 if (chip != null) chip,
               ],
             );
@@ -511,11 +535,11 @@ class ChatCard extends StatelessWidget {
     final ChatCardChip? status = ad == null ? null : chatStatusChip(ad);
     return Container(
       key: ValueKey<String>('chatCardAd-$_id'),
-      padding: EdgeInsets.fromLTRB(9.w, 6.h, 9.w, 6.h),
-      decoration: BoxDecoration(color: AppTheme.tint.withValues(alpha: 0.30), borderRadius: BorderRadius.circular(9.r)),
+      padding: EdgeInsets.fromLTRB(10.w, 7.h, 10.w, 7.h),
+      decoration: BoxDecoration(color: panelFill, borderRadius: BorderRadius.circular(10.r)),
       child: Row(
         children: <Widget>[
-          Icon(chatAboutIcon(ChatAdvertKind.sponsoredAd), size: 13.r, color: AppTheme.accent),
+          Icon(chatAboutIcon(ChatAdvertKind.sponsoredAd), size: 14.r, color: AppTheme.accent),
           SizedBox(width: 5.w),
           // One line: the lead and the title, cut at its end when the row is narrow (a large text size), the status kept whole.
           Expanded(

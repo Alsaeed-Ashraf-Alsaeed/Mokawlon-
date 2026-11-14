@@ -327,17 +327,42 @@ void main() {
   });
 
   group('THE CONVERSATION', () {
-    testWidgets('unread: the wash, the stronger border, the count, «99+» above 99; read: white, the faint border, no count',
-        (WidgetTester tester) async {
+    testWidgets('unread: white, the green hairline, the count, the darker last message, «99+» above 99; read: white, the grey '
+        'hairline, no count (the owner, 14 Nov 2026: «chat card on the chat page look bad»: no wash)', (WidgetTester tester) async {
       await _pump(tester, <ChatThreadModel>[_t('u', unread: 3), _t('w', unread: 120), _t('r')]);
       BoxDecoration box(String id) => tester.widget<Container>(_in(id, 'chatCard')).decoration! as BoxDecoration;
       expect(<Object?>[box('u').color, (box('u').border! as Border).top.color, _text(tester, 'u', 'chatCardUnread')],
-          <Object?>[AppTheme.tint.withValues(alpha: 0.22), AppTheme.accent.withValues(alpha: 0.40), '3']);
+          <Object?>[Colors.white, AppTheme.accent.withValues(alpha: 0.35), '3']);
       expect(_text(tester, 'w', 'chatCardUnread'), '99+');
       expect(<Object?>[box('r').color, (box('r').border! as Border).top.color, _in('r', 'chatCardUnread').evaluate().length],
-          <Object?>[Colors.white, AppTheme.accent.withValues(alpha: 0.16), 0]);
+          <Object?>[Colors.white, Colors.black.withValues(alpha: 0.08), 0]);
       expect(tester.widget<Text>(_in('u', 'chatCardName')).style!.fontWeight, FontWeight.bold);
       expect(tester.widget<Text>(_in('r', 'chatCardName')).style!.fontWeight, FontWeight.w600);
+      TextStyle last(String id) =>
+          tester.widget<Text>(find.descendant(of: _in(id, 'chatCard'), matching: find.text('تمام، متى نوقّع العقد؟'))).style!;
+      expect(<Object?>[last('u').fontWeight, last('u').color, last('r').fontWeight, last('r').color],
+          <Object?>[FontWeight.w600, AppTheme.textPrimary, FontWeight.normal, AppTheme.textSecondary]);
+    });
+
+    testWidgets('the look (the owner, 14 Nov 2026: «look bad»): the role a grey word, the panels light grey, the status the one '
+        'colour in its panel', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('p', kind: 'property', about: _apartment, unread: 2),
+        _t('a', kind: 'sponsoredAd', person: const ChatPerson(contractor: true, city: 'جدة'),
+            about: const ChatAboutSponsoredAd(status: ChatAboutStatus.live, title: 'عروض العزل', mine: false)),
+      ]);
+      Color fill(Finder f) => (tester.widget<Container>(f).decoration! as BoxDecoration).color!;
+      Finder box(String id, String key) => find.descendant(of: _in(id, key), matching: find.byType(Container)).first;
+      Text words(String id, String key) => tester.widget<Text>(find.descendant(of: _in(id, key), matching: find.byType(Text)));
+      expect(<Color>[fill(_in('p', 'chatCardPanel')), fill(_in('a', 'chatCardAd'))], everyElement(ChatCard.panelFill));
+      expect(ChatCard.panelFill, Colors.black.withValues(alpha: 0.035));
+      expect(<Object?>[words('p', 'chatCardRole').style!.color, fill(box('p', 'chatCardRole'))],
+          <Object?>[AppTheme.textSecondary, Colors.black.withValues(alpha: 0.05)]);
+      expect(<Object?>[words('p', 'chatCardStatus').style!.color, fill(box('p', 'chatCardStatus'))],
+          <Object?>[AppTheme.accent, AppTheme.accent.withValues(alpha: 0.10)], reason: 'CONTROL: «متاح» keeps its green');
+      final CircleAvatar avatar = tester.widget<CircleAvatar>(_in('p', 'chatCardAvatar'));
+      expect(<Object?>[avatar.radius, avatar.backgroundColor], <Object?>[20, AppTheme.tint.withValues(alpha: 0.8)],
+          reason: 'one light disc, unread or not');
     });
 
     testWidgets('the picture once the thread names one, else the initial', (WidgetTester tester) async {
@@ -346,7 +371,7 @@ void main() {
       expect(find.descendant(of: _in('j', 'chatCardAvatar'), matching: find.byType(Image)), findsOneWidget);
     });
 
-    testWidgets('RTL: the avatar, the name, then the time at the far end; ONE ROW: the title at the start, the price in the middle, '
+    testWidgets('RTL: the avatar, the name, then the time at the far end; ONE ROW: the title at the start, its price right after it, '
         'the status at the end', (WidgetTester tester) async {
       // A short title, price and chip, so that they share the row in the test's face too (it draws each letter a full em wide).
       await _pump(tester, <ChatThreadModel>[
@@ -363,9 +388,10 @@ void main() {
       expect(<double>[(price.center.dy - title.center.dy).abs(), (status.center.dy - title.center.dy).abs()], everyElement(lessThan(4)),
           reason: 'one row');
       expect(title.left > price.right && price.left > status.right, isTrue, reason: 'the title, then the price, then the status');
-      expect(<double>[panel.right - 9 - 13 - 5 - title.right, status.left - (panel.left + 9)], everyElement(closeTo(0, 1)),
+      expect(<double>[panel.right - 10 - 14 - 5 - title.right, status.left - (panel.left + 10)], everyElement(closeTo(0, 1)),
           reason: 'the title (after the kind\'s icon) at the start, the status at the end');
-      expect((title.left - price.right) - (price.left - status.right), closeTo(0, 1), reason: 'the price in the middle of what is left');
+      expect(title.left - price.right, closeTo(8, 1), reason: 'the price right after its title, never floating in what the row leaves');
+      expect(price.left - status.right, greaterThan(40), reason: 'what the row leaves sits between the price and the status');
     });
 
     testWidgets('the price takes a line of its own, whole, only when the row cannot hold it beside a third of the title: at text scale '
