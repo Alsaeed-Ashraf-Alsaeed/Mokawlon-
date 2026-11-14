@@ -252,19 +252,10 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              // The tab had no title of any kind, so a list of names opened
-              // with nothing saying what the list was.
-              Padding(
-                padding: EdgeInsets.fromLTRB(18.w, 14.h, 18.w, 6.h),
-                child: Text(
-                  'المحادثات',
-                  style: TextStyle(
-                    fontSize: 20.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
+              // No title of its own (the owner, 14 Nov 2026, first-hand: «in the chats page remove the chats title no
+              // need the bottom bar has it already»): the bottom bar's «المحادثات», chosen, names the page. The pushed
+              // page below keeps its AppBar: nothing else names it there, and the AppBar holds the way back.
+              SizedBox(height: 10.h),
               // The contract line, at the top of the page and never inside a room (owner, 13 Nov 2026).
               const ChatsContractCard(),
               tabs,

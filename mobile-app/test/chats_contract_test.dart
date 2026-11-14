@@ -4,9 +4,11 @@
 //
 // THE CONTRACT LINE IS AT THE TOP OF THE CHATS PAGE (owner, 13 Nov 2026, first-hand: «add to the top of the chats that this is your
 // contract with the user», «that chatting with the user is the contract», then «not in the chat . if should be in the main chats
-// cards in the top it has to be this is the contract»). ONE card, under the page's title and above the conversations, in the tab
-// and on the pushed page, whatever the list holds: the skeleton, the conversations, an empty list, a failed read. A room says
-// nothing of it (chat_room_deal_strip_test, «NOT IN THE ROOM»).
+// cards in the top it has to be this is the contract»). ONE card at the top, above the conversations, in the tab and on the
+// pushed page, whatever the list holds: the skeleton, the conversations, an empty list, a failed read. A room says nothing of it
+// (chat_room_deal_strip_test, «NOT IN THE ROOM»). In the tab nothing sits above it: the tab has no title of its own (the owner,
+// 14 Nov 2026, first-hand: «in the chats page remove the chats title no need the bottom bar has it already»); pushed, the page
+// is under its AppBar, which names it, since no bottom bar is there to.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -93,7 +95,7 @@ Future<void> _pump(WidgetTester tester, _Store store, {required bool asTab, doub
 void main() {
   test('the words are the owner\'s', () => expect(chatsContractText, _contract));
 
-  testWidgets('in the tab: ONE card under the title «المحادثات» and above the first conversation, with its signed paper',
+  testWidgets('in the tab: no title of its own, ONE card first on the page and above the first conversation, with its signed paper',
       (WidgetTester tester) async {
     await _pump(tester, _Store(<ChatThreadModel>[_thread('c1'), _thread('c2')]), asTab: true);
     expect(tester.takeException(), isNull);
@@ -101,18 +103,26 @@ void main() {
     expect(find.descendant(of: _card, matching: find.text(_contract)), findsOneWidget);
     expect(find.text(_contract), findsOneWidget, reason: 'once on the page, not on every conversation');
     expect(find.descendant(of: _card, matching: find.byIcon(Icons.history_edu_outlined)), findsOneWidget);
-    final double title = tester.getBottomLeft(find.text('المحادثات')).dy;
+    expect(find.text('رسالة c2'), findsOneWidget, reason: 'CONTROL: the conversations are drawn');
+    expect(find.text('المحادثات'), findsNothing, reason: 'the bottom bar\'s «المحادثات» names the tab (owner, 14 Nov 2026)');
     final double top = tester.getTopLeft(_card).dy, bottom = tester.getBottomLeft(_card).dy;
     final double first = tester.getTopLeft(find.text('رسالة c1')).dy;
-    expect(top, greaterThanOrEqualTo(title), reason: 'under the title');
     expect(bottom, lessThanOrEqualTo(first), reason: 'above the first conversation');
-    expect(find.text('رسالة c2'), findsOneWidget, reason: 'CONTROL: the conversations are drawn');
+    // Nothing of the page above the card: no title, under any name.
+    final Finder texts = find.descendant(of: find.byType(ChatsPage), matching: find.byType(Text));
+    expect(texts, findsWidgets, reason: 'CONTROL: the page\'s words are found');
+    for (int i = 0; i < texts.evaluate().length; i++) {
+      expect(tester.getTopLeft(texts.at(i)).dy, greaterThanOrEqualTo(top),
+          reason: '«${tester.widget<Text>(texts.at(i)).data}» sits above the card');
+    }
   });
 
-  testWidgets('on the pushed page: under the AppBar and above the first conversation', (WidgetTester tester) async {
+  testWidgets('on the pushed page: under the AppBar, which names it, and above the first conversation', (WidgetTester tester) async {
     await _pump(tester, _Store(<ChatThreadModel>[_thread('c1')]), asTab: false);
     expect(tester.takeException(), isNull);
     expect(_card, findsOneWidget);
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text('المحادثات')), findsOneWidget,
+        reason: 'pushed, no bottom bar names the page: its AppBar does, and holds the way back');
     expect(tester.getTopLeft(_card).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy), reason: 'under the AppBar');
     expect(tester.getBottomLeft(_card).dy, lessThanOrEqualTo(tester.getTopLeft(find.text('رسالة c1')).dy),
         reason: 'above the first conversation');
