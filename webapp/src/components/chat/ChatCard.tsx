@@ -171,10 +171,11 @@ function Avatar({ avatar, unread }: { avatar: CardAvatar; unread: boolean }) {
     : <span className={`${ring} ${ink}`}><Icon name="person" size={19} /></span>;
 }
 
-type IconName = ChipIcon | AdvertKind | "shield" | "star" | "history" | "person" | "personOff";
+type IconName = ChipIcon | AdvertKind | "shield" | "star" | "history" | "person" | "personOff" | "info";
 
 /** The few marks the card draws, in outline as the app's Material ones are; none of them carries a word on its own. */
-function Icon({ name, size, filled = false }: { name: IconName; size: number; filled?: boolean }) {
+/** The chat pages' outline icons (the card's, and the tabs' in ChatsTabs): one stroke, the colour of the text around it. */
+export function Icon({ name, size, filled = false }: { name: IconName; size: number; filled?: boolean }) {
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor"
       strokeWidth={filled ? 0 : 1.9} strokeLinecap="round" strokeLinejoin="round">
@@ -190,6 +191,8 @@ const PATHS: Readonly<Record<IconName, React.ReactNode>> = {
   highlightOff: <><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></>,
   verified: <><path d="M12 3l2.4 1.8 3-.2.9 2.9 2.4 1.8-1 2.7 1 2.7-2.4 1.8-.9 2.9-3-.2L12 21l-2.4-1.8-3 .2-.9-2.9-2.4-1.8 1-2.7-1-2.7 2.4-1.8.9-2.9 3 .2z" /><path d="M8.8 12.2l2.2 2.2 4.2-4.2" /></>,
   handshake: <><path d="M3 11l4-4 3 2 2-1 3 2 3-2 3 3" /><path d="M7 13l3 3 2-1 2 2 3-3" /></>,
+  // The hint above the chats page's tabs (Icons.info_outline).
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></>,
   quote: <><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4M10 12h5M10 16h5" /></>,
   forum: <><path d="M4 5h11v8H8l-4 3z" /><path d="M15 9h5v8l-3-2h-6v-2" /></>,
   property: <><path d="M3 11l9-7 9 7v9H3z" /><path d="M9 20v-6h6v6" /></>,

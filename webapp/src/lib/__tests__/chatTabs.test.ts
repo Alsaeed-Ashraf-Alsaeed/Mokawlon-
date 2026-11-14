@@ -1,15 +1,15 @@
-// منصة مقاولون — the chats page's tabs on the site (W1 of the closed-chats plan): «مفتوحة» and «مغلقة», their chips in the
-// app's order, the URL each opens, the red count's words, and what an empty tab says. The words and the order are the app's:
-// each is read off its Dart (chat_tab.dart, chats_page.dart, chat_unread.dart) and compared whole, so a word or a chip the app
-// changes is seen here.
+// منصة مقاولون — the chats page's tabs on the site (W1 of the closed-chats plan; three top tabs since 14 Nov 2026, the owner,
+// first-hand): «نشطة» «مكتملة» «مغلقة», the hint above them, their chips in the app's order, the URL each opens, the red count's
+// words, and what an empty tab says. The words and the order are the app's: each is read off its Dart (chat_tab.dart,
+// chats_page.dart, chat_unread.dart) and compared whole, so a word or a chip the app changes is seen here.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  CHATS_KIND_LABEL, CHATS_STATE_LABEL, CHATS_STATES, OPEN_ALL, SHOWN_MAX, chatsEmptyText, chatsHref, chatsTabFrom, chipsOf,
-  countLabel, tabCount, threadsQueryOf, type ChatsKind, type ChatsState, type ChatsTab,
+  CHATS_KIND_LABEL, CHATS_STATE_HINT, CHATS_STATE_LABEL, CHATS_STATES, OPEN_ALL, SHOWN_MAX, chatsEmptyText, chatsHref, chatsTabFrom,
+  chipsOf, countLabel, tabCount, threadsQueryOf, type ChatsKind, type ChatsState, type ChatsTab,
 } from "@/lib/models/chatTabs";
-import { CHAT_TAB_KINDS, CHAT_TAB_STATES } from "../../../../backend/core/src/chat.ts";
+import { CHAT_PAGE_STATES, CHAT_TAB_KINDS, CHAT_TAB_STATES } from "../../../../backend/core/src/chat.ts";
 
 const REPO = join(__dirname, "..", "..", "..", "..");
 const dart = (p: string) => readFileSync(join(REPO, "mobile-app", "lib", p), "utf8");
@@ -21,6 +21,13 @@ function dartEnum(src: string, name: string): { name: string; wire: string; labe
   return [...members.matchAll(/(\w+)\('([^']*)', '([^']*)'\)/g)].map(([, n, wire, label]) => ({ name: n, wire, label }));
 }
 
+/** ChatTabState's members as the Dart declares them, `name('wire', 'label', 'hint')` over several lines, in order. */
+function dartStates(src: string): { name: string; wire: string; label: string; hint: string }[] {
+  const body = src.slice(src.indexOf("enum ChatTabState {"));
+  const members = body.slice(0, body.indexOf(";\n"));
+  return [...members.matchAll(/(\w+)\(\s*'([^']*)',\s*'([^']*)',\s*'([^']*)',?\s*\)/g)].map(([, n, wire, label, hint]) => ({ name: n, wire, label, hint }));
+}
+
 /** A `static const List<ChatTabKind> name = <ChatTabKind>[ChatTabKind.a, …];` as the wire words of its members, in order. */
 function dartKinds(src: string, list: string, wire: Record<string, string>): string[] {
   const at = src.indexOf(`${list} = <ChatTabKind>[`);
@@ -30,26 +37,41 @@ function dartKinds(src: string, list: string, wire: Record<string, string>): str
 
 describe("the tabs, the app's words and order", () => {
   const tabs = dart("data/models/chat_tab.dart");
-  const states = dartEnum(tabs, "ChatTabState");
+  const states = dartStates(tabs);
   const kinds = dartEnum(tabs, "ChatTabKind");
 
-  it("the two top tabs: «مفتوحة» first, then «مغلقة», each the app's word for the API's", () => {
-    expect(CHATS_STATES).toEqual(["open", "closed"]);
-    expect(CHATS_STATES.map((s) => [s, CHATS_STATE_LABEL[s]])).toEqual([["open", "مفتوحة"], ["closed", "مغلقة"]]);
+  it("the three top tabs: «نشطة» first, then «مكتملة», then «مغلقة», each the app's word for the API's", () => {
+    expect(CHATS_STATES).toEqual(["open", "agreed", "readOnly"]);
+    expect(CHATS_STATES.map((s) => [s, CHATS_STATE_LABEL[s]])).toEqual([["open", "نشطة"], ["agreed", "مكتملة"], ["readOnly", "مغلقة"]]);
     // Read off the Dart: the same members, wire words and labels, in the same order.
+    expect(states.length, "CONTROL: the Dart's states were read").toBe(3);
     expect(states.map((s) => [s.wire, s.label])).toEqual(CHATS_STATES.map((s) => [s, CHATS_STATE_LABEL[s]]));
-    // And core's: the states J1 takes.
-    expect([...CHAT_TAB_STATES]).toEqual([...CHATS_STATES]);
+    // And core's: the page's three states J1 takes (and 'closed', both closings, for the two-tab build, which this page never asks).
+    expect([...CHAT_PAGE_STATES]).toEqual([...CHATS_STATES]);
+    expect([...CHAT_TAB_STATES]).toEqual([...CHATS_STATES, "closed"]);
   });
 
-  it("the chips: five under «مفتوحة» in the app's order, the first four under «مغلقة» (no «الأشخاص»)", () => {
+  it("the hint above the top tabs: what each holds, the app's words, word for word", () => {
+    expect(states.map((s) => [s.wire, s.hint])).toEqual(CHATS_STATES.map((s) => [s, CHATS_STATE_HINT[s]]));
+    // Written out too, so a change on both sides at once is still seen.
+    expect(CHATS_STATE_HINT).toEqual({
+      open: "محادثاتك الجارية: عن عقارات وسلع ومشاريع لم تُغلق بعد، ومع الأشخاص مباشرة. يمكنك الكتابة فيها.",
+      agreed: "محادثات تم فيها الاتفاق بينك وبين الطرف الآخر: عقار بِيع أو أُجّر، أو سلعة بِيعت، أو مشروع انتهى. يمكنكما متابعة الكتابة فيها.",
+      readOnly: "محادثات عن عقار أو سلعة أو مشروع أُغلق، أو تم الاتفاق فيه مع شخص آخر. يمكنك قراءتها فقط، ولا يمكن إرسال رسائل جديدة فيها.",
+    });
+  });
+
+  it("the chips: five under «نشطة» in the app's order, the first four under «مكتملة» and «مغلقة» (no «الأشخاص»)", () => {
     expect(chipsOf("open")).toEqual(["all", "property", "request", "listing", "people"]);
-    expect(chipsOf("closed")).toEqual(["all", "property", "request", "listing"]);
+    expect(chipsOf("agreed")).toEqual(["all", "property", "request", "listing"]);
+    expect(chipsOf("readOnly")).toEqual(["all", "property", "request", "listing"]);
     expect(chipsOf("open").map((k) => CHATS_KIND_LABEL[k])).toEqual(["الكل", "العقارات", "المشاريع", "السلع", "الأشخاص"]);
-    expect(chipsOf("closed").map((k) => CHATS_KIND_LABEL[k])).toEqual(["الكل", "العقارات", "المشاريع", "السلع"]);
+    expect(chipsOf("readOnly").map((k) => CHATS_KIND_LABEL[k])).toEqual(["الكل", "العقارات", "المشاريع", "السلع"]);
     const wire = Object.fromEntries(kinds.map((k) => [k.name, k.wire]));
     expect(dartKinds(tabs, "_openKinds", wire)).toEqual([...chipsOf("open")]);
-    expect(dartKinds(tabs, "_closedKinds", wire)).toEqual([...chipsOf("closed")]);
+    expect(dartKinds(tabs, "_closedKinds", wire)).toEqual([...chipsOf("readOnly")]);
+    // The app gives every state but «نشطة» the four (ChatTabState.kinds).
+    expect(tabs).toContain("List<ChatTabKind> get kinds => this == ChatTabState.open ? _openKinds : _closedKinds;");
     // Every chip's word, the app's, member for member.
     expect(kinds.map((k) => [k.wire, k.label])).toEqual(chipsOf("open").map((k) => [k, CHATS_KIND_LABEL[k]]));
     // Core's kinds are the chips but «الكل», which J1 is asked without.
@@ -57,18 +79,22 @@ describe("the tabs, the app's words and order", () => {
   });
 });
 
-describe("the URL: `?state=open|closed&kind=…`, «الكل» with no kind and no state «مفتوحة»", () => {
-  it("each tab's address, the page's own for «مفتوحة» «الكل»", () => {
+describe("the URL: `?state=open|agreed|readOnly&kind=…`, «الكل» with no kind and no state «نشطة»", () => {
+  it("each tab's address, the page's own for «نشطة» «الكل»", () => {
     const all: [ChatsTab, string][] = [
       [{ state: "open", kind: "all" }, "/me/chats"],
       [{ state: "open", kind: "property" }, "/me/chats?state=open&kind=property"],
       [{ state: "open", kind: "request" }, "/me/chats?state=open&kind=request"],
       [{ state: "open", kind: "listing" }, "/me/chats?state=open&kind=listing"],
       [{ state: "open", kind: "people" }, "/me/chats?state=open&kind=people"],
-      [{ state: "closed", kind: "all" }, "/me/chats?state=closed"],
-      [{ state: "closed", kind: "property" }, "/me/chats?state=closed&kind=property"],
-      [{ state: "closed", kind: "request" }, "/me/chats?state=closed&kind=request"],
-      [{ state: "closed", kind: "listing" }, "/me/chats?state=closed&kind=listing"],
+      [{ state: "agreed", kind: "all" }, "/me/chats?state=agreed"],
+      [{ state: "agreed", kind: "property" }, "/me/chats?state=agreed&kind=property"],
+      [{ state: "agreed", kind: "request" }, "/me/chats?state=agreed&kind=request"],
+      [{ state: "agreed", kind: "listing" }, "/me/chats?state=agreed&kind=listing"],
+      [{ state: "readOnly", kind: "all" }, "/me/chats?state=readOnly"],
+      [{ state: "readOnly", kind: "property" }, "/me/chats?state=readOnly&kind=property"],
+      [{ state: "readOnly", kind: "request" }, "/me/chats?state=readOnly&kind=request"],
+      [{ state: "readOnly", kind: "listing" }, "/me/chats?state=readOnly&kind=listing"],
     ];
     for (const [tab, href] of all) {
       expect(chatsHref(tab), JSON.stringify(tab)).toBe(href);
@@ -79,36 +105,48 @@ describe("the URL: `?state=open|closed&kind=…`, «الكل» with no kind and 
   });
 
   it("a next page carries its tab and its cursor, encoded", () => {
-    expect(chatsHref({ state: "closed", kind: "property" }, "a+b/c=")).toBe("/me/chats?state=closed&kind=property&cursor=a%2Bb%2Fc%3D");
+    expect(chatsHref({ state: "readOnly", kind: "property" }, "a+b/c=")).toBe("/me/chats?state=readOnly&kind=property&cursor=a%2Bb%2Fc%3D");
     expect(chatsHref(OPEN_ALL, "xyz")).toBe("/me/chats?cursor=xyz");
     expect(chatsHref({ state: "open", kind: "people" }, null)).toBe("/me/chats?state=open&kind=people");
   });
 
-  it("no state is «مفتوحة», and a word that is no state too; «مغلقة» only by its own word", () => {
+  it("no state is «نشطة», and a word that is no state too; «مكتملة» and «مغلقة» only by their own words", () => {
     expect(chatsTabFrom({})).toEqual(OPEN_ALL);
     expect(chatsTabFrom({ state: "open" })).toEqual(OPEN_ALL);
     expect(chatsTabFrom({ state: "Closed" })).toEqual(OPEN_ALL);
+    expect(chatsTabFrom({ state: "readonly" })).toEqual(OPEN_ALL);
+    expect(chatsTabFrom({ state: "completed" })).toEqual(OPEN_ALL);
     expect(chatsTabFrom({ state: "nonsense", kind: "people" })).toEqual({ state: "open", kind: "people" });
-    expect(chatsTabFrom({ state: ["closed", "open"] })).toEqual(OPEN_ALL);
-    expect(chatsTabFrom({ state: "closed" })).toEqual({ state: "closed", kind: "all" });
+    expect(chatsTabFrom({ state: ["readOnly", "open"] })).toEqual(OPEN_ALL);
+    expect(chatsTabFrom({ state: "agreed" })).toEqual({ state: "agreed", kind: "all" });
+    expect(chatsTabFrom({ state: "readOnly" })).toEqual({ state: "readOnly", kind: "all" });
   });
 
-  it("a kind is one of the top tab's own chips, else «الكل»: «الأشخاص» is no chip under «مغلقة»", () => {
-    expect(chatsTabFrom({ state: "closed", kind: "people" })).toEqual({ state: "closed", kind: "all" });
+  it("the two-tab page's «مغلقة» address (`?state=closed`, a notice's or a bookmark's) opens «مغلقة», never «مكتملة»", () => {
+    expect(chatsTabFrom({ state: "closed" })).toEqual({ state: "readOnly", kind: "all" });
+    expect(chatsTabFrom({ state: "closed", kind: "listing" })).toEqual({ state: "readOnly", kind: "listing" });
+    // And the page names it by its own word from then on.
+    expect(chatsHref(chatsTabFrom({ state: "closed", kind: "listing" }))).toBe("/me/chats?state=readOnly&kind=listing");
+  });
+
+  it("a kind is one of the top tab's own chips, else «الكل»: «الأشخاص» is no chip under «مكتملة» or «مغلقة»", () => {
+    expect(chatsTabFrom({ state: "readOnly", kind: "people" })).toEqual({ state: "readOnly", kind: "all" });
+    expect(chatsTabFrom({ state: "agreed", kind: "people" })).toEqual({ state: "agreed", kind: "all" });
     expect(chatsTabFrom({ kind: "people" })).toEqual({ state: "open", kind: "people" });
     expect(chatsTabFrom({ kind: "sponsoredAd" })).toEqual(OPEN_ALL);
     expect(chatsTabFrom({ kind: "all" })).toEqual(OPEN_ALL);
     expect(chatsTabFrom({ kind: ["property"] })).toEqual(OPEN_ALL);
-    for (const state of ["open", "closed"] as ChatsState[]) {
+    for (const state of CHATS_STATES) {
       for (const kind of chipsOf(state)) expect(chatsTabFrom({ state, kind })).toEqual({ state, kind });
     }
   });
 
   it("J1 is asked the tab's state, and its kind unless «الكل»", () => {
     expect(threadsQueryOf(OPEN_ALL)).toEqual({ state: "open", kind: null });
-    expect(threadsQueryOf({ state: "closed", kind: "all" })).toEqual({ state: "closed", kind: null });
+    expect(threadsQueryOf({ state: "readOnly", kind: "all" })).toEqual({ state: "readOnly", kind: null });
+    expect(threadsQueryOf({ state: "agreed", kind: "all" })).toEqual({ state: "agreed", kind: null });
     expect(threadsQueryOf({ state: "open", kind: "people" })).toEqual({ state: "open", kind: "people" });
-    expect(threadsQueryOf({ state: "closed", kind: "listing" })).toEqual({ state: "closed", kind: "listing" });
+    expect(threadsQueryOf({ state: "readOnly", kind: "listing" })).toEqual({ state: "readOnly", kind: "listing" });
   });
 });
 
@@ -128,12 +166,14 @@ describe("the red count: «99+» above 99, the number, and nothing at 0", () => 
 
   it("each tab's number is J8's own for it, 0 where none is known", () => {
     const row = (n: number) => ({ all: n, property: n + 1, listing: n + 2, request: n + 3, people: n + 4 });
-    const tabs = { open: row(10), closed: row(20) };
+    // The two-tab build's `closed` row, both closings, is never a tab's number here.
+    const tabs = { open: row(10), agreed: row(30), readOnly: row(20), closed: row(50) };
     const expected: [ChatsTab, number][] = [
       [OPEN_ALL, 10], [{ state: "open", kind: "property" }, 11], [{ state: "open", kind: "listing" }, 12],
       [{ state: "open", kind: "request" }, 13], [{ state: "open", kind: "people" }, 14],
-      [{ state: "closed", kind: "all" }, 20], [{ state: "closed", kind: "property" }, 21], [{ state: "closed", kind: "listing" }, 22],
-      [{ state: "closed", kind: "request" }, 23],
+      [{ state: "agreed", kind: "all" }, 30], [{ state: "agreed", kind: "property" }, 31], [{ state: "agreed", kind: "request" }, 33],
+      [{ state: "readOnly", kind: "all" }, 20], [{ state: "readOnly", kind: "property" }, 21], [{ state: "readOnly", kind: "listing" }, 22],
+      [{ state: "readOnly", kind: "request" }, 23],
     ];
     for (const [tab, n] of expected) expect(tabCount(tabs, tab), JSON.stringify(tab)).toBe(n);
     expect(tabCount(null, OPEN_ALL)).toBe(0);
@@ -143,28 +183,31 @@ describe("the red count: «99+» above 99, the number, and nothing at 0", () => 
 describe("an empty tab says what it would hold, as the app's chatsEmptyText", () => {
   const expected: Record<ChatsState, Record<ChatsKind, string>> = {
     open: {
-      all: "لا توجد محادثات بعد", property: "لا توجد محادثات عن عقارات", request: "لا توجد محادثات عن مشاريع",
-      listing: "لا توجد محادثات عن سلع", people: "لا توجد محادثات مع أشخاص بعد",
+      all: "لا توجد محادثات نشطة", property: "لا توجد محادثات نشطة عن عقارات", request: "لا توجد محادثات نشطة عن مشاريع",
+      listing: "لا توجد محادثات نشطة عن سلع", people: "لا توجد محادثات مع أشخاص بعد",
     },
-    closed: {
+    agreed: {
+      all: "لا توجد محادثات مكتملة", property: "لا توجد محادثات مكتملة عن عقارات", request: "لا توجد محادثات مكتملة عن مشاريع",
+      listing: "لا توجد محادثات مكتملة عن سلع", people: "لا توجد محادثات مكتملة",
+    },
+    readOnly: {
       all: "لا توجد محادثات مغلقة", property: "لا توجد محادثات مغلقة عن عقارات", request: "لا توجد محادثات مغلقة عن مشاريع",
       listing: "لا توجد محادثات مغلقة عن سلع", people: "لا توجد محادثات مغلقة",
     },
   };
 
   it("each tab's words", () => {
-    for (const state of ["open", "closed"] as ChatsState[]) {
+    for (const state of CHATS_STATES) {
       for (const kind of Object.keys(expected[state]) as ChatsKind[]) {
         expect(chatsEmptyText({ state, kind }), `${state} ${kind}`).toBe(expected[state][kind]);
       }
     }
   });
 
-  it("read off the app's function, case by case", () => {
+  it("read off the app's function, case by case: each top tab's own switch, by the Dart's member for the API's word", () => {
     const src = dart("ui/pages/chats_page.dart");
     const fn = src.slice(src.indexOf("String chatsEmptyText(ChatTab tab) {"));
-    const closedAt = fn.indexOf("if (tab.state == ChatTabState.closed) {");
-    const openAt = fn.indexOf("}\n  switch (tab.kind) {");
+    const body = fn.slice(0, fn.indexOf("\n}\n"));
     const cases = (block: string): Record<string, string> => {
       const out: Record<string, string> = {};
       let pending: string[] = [];
@@ -174,8 +217,14 @@ describe("an empty tab says what it would hold, as the app's chatsEmptyText", ()
       }
       return out;
     };
-    const fnEnd = fn.indexOf("\n}\n");
-    expect(cases(fn.slice(closedAt, openAt))).toEqual(expected.closed);
-    expect(cases(fn.slice(openAt, fnEnd))).toEqual(expected.open);
+    // The Dart member each API word is (open, agreed, closed), and where its block starts.
+    const member = Object.fromEntries(dartStates(dart("data/models/chat_tab.dart")).map((s) => [s.wire, s.name]));
+    const starts = CHATS_STATES.map((s) => ({ s, at: body.indexOf(`case ChatTabState.${member[s]}:`) }));
+    for (const { s, at } of starts) expect(at, `CONTROL: the Dart has a block for ${s}`).toBeGreaterThan(0);
+    const sorted = [...starts].sort((a, b) => a.at - b.at);
+    for (let i = 0; i < sorted.length; i++) {
+      const block = body.slice(sorted[i].at, i + 1 < sorted.length ? sorted[i + 1].at : body.length);
+      expect(cases(block), sorted[i].s).toEqual(expected[sorted[i].s]);
+    }
   });
 });

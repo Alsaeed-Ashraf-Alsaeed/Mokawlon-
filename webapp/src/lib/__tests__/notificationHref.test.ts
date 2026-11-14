@@ -222,7 +222,7 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
     // `ratings` (0409) opens too while the site has no ratings page.
     expect([...Object.keys(PLACE_QUEUES), ...Object.keys(PLACE_MINE), "account", "complaint", "ratings"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
     for (const path of [...Object.values(PLACE_QUEUES), ...Object.values(PLACE_MINE)]) {
-      // The page is the path's: a place may open one of its tabs (`?state=closed`), which is the page's query, not a route.
+      // The page is the path's: a place may open one of its tabs (`?state=readOnly`), which is the page's query, not a route.
       const [route] = path.split("?");
       expect(existsSync(join(__dirname, "..", "..", "app", ...route.split("/").filter(Boolean), "page.tsx")), path).toBe(true);
     }
@@ -231,28 +231,32 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
   it.each([
     ["myProperties", "/me/properties"], ["myListings", "/me/goods"], ["myAds", "/me/ads"], ["myRequests", "/me/requests"],
     ["myPortfolio", "/me/portfolio"], ["myChats", "/me/chats"],
-    // 0446: a chat closed with its listing (0447): the chats page on «مغلقة» (W3 of the closed-chats plan).
-    ["myClosedChats", "/me/chats?state=closed"],
+    // 0446: a chat closed with its listing (0447): the chats page on «مغلقة» (W3 of the closed-chats plan), since the three
+    // tabs (14 Nov) the read-only chats alone, the only ones that notice is sent about.
+    ["myClosedChats", "/me/chats?state=readOnly"],
   ] as const)("%s (0377: a takedown's notice) opens the reader's own %s, moderator or not", (place, href) => {
     expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: false })).toBe(href);
     expect(apiNotificationHref({ targetType: place, targetId: null })).toBe(href);
     expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: true })).toBe(href);
   });
 
-  it("a chat that closed opens the chats page on «مغلقة», and the chats notice on «مفتوحة»: the page's own tabs, as the app's", async () => {
+  it("a chat that closed opens the chats page on «مغلقة», and the chats notice on «نشطة»: the page's own tabs, as the app's", async () => {
     const { PLACE_MINE } = await import("@/lib/models/notification");
     const { chatsHref, chatsTabFrom } = await import("@/lib/models/chatTabs");
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const tabOf = (href: string) => chatsTabFrom(Object.fromEntries(new URL(href, "https://x.invalid").searchParams));
-    expect(tabOf(PLACE_MINE.myClosedChats)).toEqual({ state: "closed", kind: "all" });
-    expect(PLACE_MINE.myClosedChats).toBe(chatsHref({ state: "closed", kind: "all" }));
+    expect(tabOf(PLACE_MINE.myClosedChats)).toEqual({ state: "readOnly", kind: "all" });
+    expect(PLACE_MINE.myClosedChats).toBe(chatsHref({ state: "readOnly", kind: "all" }));
     expect(tabOf(PLACE_MINE.myChats)).toEqual({ state: "open", kind: "all" });
     expect(PLACE_MINE.myChats).toBe(chatsHref({ state: "open", kind: "all" }));
-    // The app opens the same two (notifications_page.dart): «مغلقة» for the closed one, the page as it opens for the other.
+    // The app opens the same two (notifications_page.dart): «مغلقة» for the closed one, the page as it opens for the other; and the
+    // app's «مغلقة» asks the read-only chats (ChatTabState.closed's wire word).
     const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/notifications_page.dart"), "utf8");
     expect(app).toMatch(/case NotificationTarget\.myClosedChats:\n(?:\s*\/\/[^\n]*\n)*\s*return ChatsPage\(myPhone: phone, initialState: ChatTabState\.closed\);/);
     expect(app).toMatch(/case NotificationTarget\.myChats:\n\s*return ChatsPage\(myPhone: phone\);/);
+    const tabs = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/models/chat_tab.dart"), "utf8");
+    expect(tabs).toMatch(/ {2}closed\(\n\s*'readOnly',\n\s*'مغلقة',/);
   });
 
   it.each([

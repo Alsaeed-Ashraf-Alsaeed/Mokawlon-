@@ -32,7 +32,7 @@ vi.mock("@/lib/auth/account", () => ({
           return { rows: server.threads.filter((t) => t.id === values?.[0]) };
         }
         // J8 with its tabs: one row of sums.
-        if (text.includes("AS open_all")) return { rows: [server.counts] };
+        if (text.includes('AS "open_all"')) return { rows: [server.counts] };
         if (text.includes("FROM chat_threads_open t") && text.includes("ORDER BY")) {
           // J1's limit is its last parameter: since the chats page's tabs (13 Nov 2026) J1 binds what it uses, so a first page
           // with no tab binds the limit alone, and a next page the cursor's two keys before it.
@@ -118,7 +118,7 @@ const messageRow = (n: number, mine: boolean) => ({
 /** J8's row: every sum 0 but those given. */
 function counts(given: Record<string, number> = {}): Record<string, number> {
   const row: Record<string, number> = { n: 0 };
-  for (const s of ["open", "closed"]) for (const k of ["all", "property", "listing", "request", "people"]) row[`${s}_${k}`] = 0;
+  for (const s of ["open", "agreed", "readOnly", "closed"]) for (const k of ["all", "property", "listing", "request", "people"]) row[`${s}_${k}`] = 0;
   return { ...row, ...given };
 }
 
@@ -180,17 +180,16 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     await inbox();
     expect(server.asked).toEqual(["asVisitor"]);
     expect(server.tx).toHaveLength(2);
-    // J1, «مفتوحة» «الكل»: the open chats, no kind, a page of 20 asked as 21 (the app's page).
+    // J1, «نشطة» «الكل»: the open chats, no kind, a page of 20 asked as 21 (the app's page).
     expect(server.tx[0].text).toContain("FROM chat_threads_open t");
     expect(server.tx[0].text).toContain("t.closed_at IS NULL");
     expect(server.tx[0].text).not.toContain("t.advert_kind = $");
     expect(server.tx[0].values).toEqual([21]);
-    // J8: one pass, every tab's sum.
-    expect(server.tx[1].text).toContain("AS open_all");
-    expect(server.tx[1].text).toContain("AS closed_people");
+    // J8: one pass, every tab's sum, the three top tabs' among them.
+    for (const name of ["open_all", "agreed_all", "readOnly_people", "closed_people"]) expect(server.tx[1].text).toContain(`AS "${name}"`);
   });
 
-  it("each tab asks J1 its own state and kind; «الأشخاص» under «مغلقة» is «الكل» there", async () => {
+  it("each tab asks J1 its own state and kind; «الأشخاص» under «مكتملة» or «مغلقة» is «الكل» there; the old «مغلقة» address asks the read-only alone", async () => {
     const people = "coalesce(t.advert_kind, '') NOT IN ('property', 'listing', 'request')";
     const cases: [Record<string, string>, string, unknown[], string | null][] = [
       [{ state: "open" }, "t.closed_at IS NULL", [21], null],
@@ -199,9 +198,15 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
       [{ state: "open", kind: "listing" }, "t.closed_at IS NULL", ["listing", 21], "t.advert_kind = $1"],
       [{ state: "open", kind: "people" }, "t.closed_at IS NULL", [21], people],
       [{ kind: "people" }, "t.closed_at IS NULL", [21], people],
-      [{ state: "closed" }, "t.closed_at IS NOT NULL", [21], null],
-      [{ state: "closed", kind: "listing" }, "t.closed_at IS NOT NULL", ["listing", 21], "t.advert_kind = $1"],
-      [{ state: "closed", kind: "people" }, "t.closed_at IS NOT NULL", [21], null],
+      [{ state: "agreed" }, "t.closed_as = 'agreed'", [21], null],
+      [{ state: "agreed", kind: "request" }, "t.closed_as = 'agreed'", ["request", 21], "t.advert_kind = $1"],
+      [{ state: "agreed", kind: "people" }, "t.closed_as = 'agreed'", [21], null],
+      [{ state: "readOnly" }, "t.closed_as = 'readOnly'", [21], null],
+      [{ state: "readOnly", kind: "listing" }, "t.closed_as = 'readOnly'", ["listing", 21], "t.advert_kind = $1"],
+      [{ state: "readOnly", kind: "people" }, "t.closed_as = 'readOnly'", [21], null],
+      // A link to the two-tab page's «مغلقة» (a notice's, a bookmark's): «مغلقة» of the three, never both closings.
+      [{ state: "closed" }, "t.closed_as = 'readOnly'", [21], null],
+      [{ state: "closed", kind: "listing" }, "t.closed_as = 'readOnly'", ["listing", 21], "t.advert_kind = $1"],
     ];
     for (const [query, state, values, kind] of cases) {
       server.tx.length = 0;
@@ -211,46 +216,117 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
       expect(j1.values, JSON.stringify(query)).toEqual(values);
       if (kind) expect(j1.text, JSON.stringify(query)).toContain(kind);
       else expect(j1.text, JSON.stringify(query)).not.toMatch(/\bt\.advert_kind = \$|coalesce\(t\.advert_kind/);
+      // One state, never another's test with it: «مغلقة» is not «both closings», «نشطة» not a closing.
+      const tests = ["t.closed_at IS NULL", "t.closed_at IS NOT NULL", "t.closed_as = 'agreed'", "t.closed_as = 'readOnly'"];
+      expect(tests.filter((t) => j1.text.includes(t)), JSON.stringify(query)).toEqual([state]);
     }
   });
 
-  it("the two top tabs and the chips are links to their tabs, in the app's order, the one shown current", async () => {
+  it("the three top tabs and the chips are links to their tabs, in the app's order, the one shown current", async () => {
+    const top = (on: string): [string, string, boolean][] => [
+      ["نشطة", "/me/chats", on === "open"], ["مكتملة", "/me/chats?state=agreed", on === "agreed"],
+      ["مغلقة", "/me/chats?state=readOnly", on === "readOnly"],
+    ];
     expect(tabLinks(await inbox()).map((l) => [l.text.replaceAll("|", ""), l.href, l.current])).toEqual([
-      ["مفتوحة", "/me/chats", true], ["مغلقة", "/me/chats?state=closed", false],
+      ...top("open"),
       ["الكل", "/me/chats", true], ["العقارات", "/me/chats?state=open&kind=property", false],
       ["المشاريع", "/me/chats?state=open&kind=request", false], ["السلع", "/me/chats?state=open&kind=listing", false],
       ["الأشخاص", "/me/chats?state=open&kind=people", false],
     ]);
-    // «مغلقة»: four chips, no «الأشخاص».
-    expect(tabLinks(await inbox({ state: "closed", kind: "listing" })).map((l) => [l.text.replaceAll("|", ""), l.href, l.current])).toEqual([
-      ["مفتوحة", "/me/chats", false], ["مغلقة", "/me/chats?state=closed", true],
-      ["الكل", "/me/chats?state=closed", false], ["العقارات", "/me/chats?state=closed&kind=property", false],
-      ["المشاريع", "/me/chats?state=closed&kind=request", false], ["السلع", "/me/chats?state=closed&kind=listing", true],
+    // «مكتملة» and «مغلقة»: four chips each, no «الأشخاص».
+    expect(tabLinks(await inbox({ state: "agreed", kind: "request" })).map((l) => [l.text.replaceAll("|", ""), l.href, l.current])).toEqual([
+      ...top("agreed"),
+      ["الكل", "/me/chats?state=agreed", false], ["العقارات", "/me/chats?state=agreed&kind=property", false],
+      ["المشاريع", "/me/chats?state=agreed&kind=request", true], ["السلع", "/me/chats?state=agreed&kind=listing", false],
+    ]);
+    expect(tabLinks(await inbox({ state: "readOnly", kind: "listing" })).map((l) => [l.text.replaceAll("|", ""), l.href, l.current])).toEqual([
+      ...top("readOnly"),
+      ["الكل", "/me/chats?state=readOnly", false], ["العقارات", "/me/chats?state=readOnly&kind=property", false],
+      ["المشاريع", "/me/chats?state=readOnly&kind=request", false], ["السلع", "/me/chats?state=readOnly&kind=listing", true],
+    ]);
+  });
+
+  it("the hint above the top tabs says what the tab shown holds, in the app's words, and only its", async () => {
+    const { CHATS_STATE_HINT } = await import("@/lib/models/chatTabs");
+    for (const state of ["open", "agreed", "readOnly"] as const) {
+      const html = await inbox(state === "open" ? {} : { state });
+      const at = html.indexOf(`data-hint="${state}"`);
+      expect(at, state).toBeGreaterThan(0);
+      expect(html, state).toContain(CHATS_STATE_HINT[state]);
+      for (const other of (["open", "agreed", "readOnly"] as const).filter((s) => s !== state)) {
+        expect(html.includes(CHATS_STATE_HINT[other]), `${other}'s hint under ${state}`).toBe(false);
+      }
+      // Above the top tabs, and under the contract line.
+      expect(at, state).toBeLessThan(html.indexOf('aria-label="المحادثات"'));
+      expect(at, state).toBeGreaterThan(html.indexOf("محادثتك مع المستخدم هي العقد بينكما"));
+    }
+  });
+
+  it("the hint is a small line after an info mark, smaller than every tab's word, and said to a screen reader when it changes", async () => {
+    /** A class's own font size, `text-[Npx]`. */
+    const px = (cls: string) => Number(cls.match(/(?:^|\s)text-\[(\d+(?:\.\d+)?)px\](?:\s|$)/)?.[1]);
+    for (const state of ["open", "agreed", "readOnly"] as const) {
+      const html = await inbox(state === "open" ? {} : { state });
+      const hint = html.match(/<p data-hint="[^"]*"([^>]*)>([\s\S]*?)<\/p>/);
+      expect(hint, state).not.toBeNull();
+      const [, attrs, inner] = hint!;
+      // A new tab's hint is read out where it stands, the reader left where they are (the app's Semantics liveRegion).
+      expect(attrs, state).toContain('aria-live="polite"');
+      // The app's Icons.info_outline, before the words.
+      expect(inner, state).toMatch(/^<span data-mark="info"[^>]*><svg/);
+      // Smaller than every top tab's word and every chip's (the owner, 14 Nov 2026: «make the hint more smaller»).
+      const size = px(attrs.match(/class="([^"]*)"/)?.[1] ?? "");
+      const tabs = [...html.matchAll(/<a href="(\/me\/chats[^"]*)"([^>]*)>/g)]
+        .filter(([, href]) => /^\/me\/chats(\?|$)/.test(href) && !href.includes("cursor="))
+        .map(([, , a]) => px(a.match(/class="([^"]*)"/)?.[1] ?? ""));
+      expect(tabs.length, state).toBe(state === "open" ? 8 : 7);
+      expect([size, ...tabs].every(Number.isFinite), `${state}: ${size} / ${tabs}`).toBe(true);
+      expect(size, state).toBeLessThan(Math.min(...tabs));
+    }
+  });
+
+  it("each top tab carries the app's mark: a conversation going on, a deal made, a lock", async () => {
+    const marks = (html: string) => tabLinks(html).slice(0, 3).map((l) => [l.text.split("|").filter(Boolean)[0], l.html.match(/^<span data-mark="([^"]+)"[^>]*><svg/)?.[1]]);
+    for (const query of [{}, { state: "agreed" }, { state: "readOnly" }] as Record<string, string>[]) {
+      expect(marks(await inbox(query)), JSON.stringify(query)).toEqual([["نشطة", "forum"], ["مكتملة", "handshake"], ["مغلقة", "lock"]]);
+    }
+    // The app's (chats_page.dart's `_topIcon`), by Material's name for the same outline.
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/chats_page.dart"), "utf8");
+    const body = app.match(/static IconData _topIcon\(ChatTabState state\) \{([\s\S]*?)\n {2}\}/)?.[1] ?? "";
+    const material: Record<string, string> = { forum_outlined: "forum", handshake_outlined: "handshake", lock_outline: "lock" };
+    expect([...body.matchAll(/case ChatTabState\.(\w+):\s*return Icons\.(\w+);/g)].map(([, s, i]) => [s, material[i] ?? i])).toEqual([
+      ["open", "forum"], ["agreed", "handshake"], ["closed", "lock"],
     ]);
   });
 
   it("the red counts are J8's: on each top tab and on each chip's corner, «99+» above 99, nothing at 0", async () => {
-    server.counts = counts({ n: 100, open_all: 150, open_property: 3, open_people: 0, closed_all: 7, closed_listing: 100 });
+    // The two-tab build's `closed` row (both closings) is set to numbers no tab here may say.
+    server.counts = counts({ n: 100, open_all: 150, open_property: 3, open_people: 0, agreed_all: 2, agreed_request: 2, readOnly_all: 7,
+      readOnly_listing: 100, closed_all: 9, closed_listing: 100, closed_request: 2 });
     const counted = (html: string) => tabLinks(html).map((l) => l.text.split("|").filter(Boolean));
     expect(counted(await inbox())).toEqual([
-      ["مفتوحة", "99+"], ["مغلقة", "7"], ["الكل", "99+"], ["العقارات", "3"], ["المشاريع"], ["السلع"], ["الأشخاص"],
+      ["نشطة", "99+"], ["مكتملة", "2"], ["مغلقة", "7"], ["الكل", "99+"], ["العقارات", "3"], ["المشاريع"], ["السلع"], ["الأشخاص"],
     ]);
-    expect(counted(await inbox({ state: "closed" }))).toEqual([
-      ["مفتوحة", "99+"], ["مغلقة", "7"], ["الكل", "7"], ["العقارات"], ["المشاريع"], ["السلع", "99+"],
+    expect(counted(await inbox({ state: "readOnly" }))).toEqual([
+      ["نشطة", "99+"], ["مكتملة", "2"], ["مغلقة", "7"], ["الكل", "7"], ["العقارات"], ["المشاريع"], ["السلع", "99+"],
+    ]);
+    expect(counted(await inbox({ state: "agreed" }))).toEqual([
+      ["نشطة", "99+"], ["مكتملة", "2"], ["مغلقة", "7"], ["الكل", "2"], ["العقارات"], ["المشاريع", "2"], ["السلع"],
     ]);
     // A numeral kept left to right, so «99+» never reads «+99».
     expect(await inbox()).toContain('dir="ltr">99+</span>');
   });
 
   it("a top tab counts its own «الكل», whichever chip is chosen; a chip, its own tab under the top tab shown", async () => {
-    server.counts = counts({ n: 100, open_all: 150, open_property: 3, open_people: 4, closed_all: 7, closed_property: 0, closed_listing: 100 });
+    server.counts = counts({ n: 100, open_all: 150, open_property: 3, open_people: 4, agreed_all: 1, agreed_property: 1, readOnly_all: 7,
+      readOnly_property: 0, readOnly_listing: 100 });
     const counted = (html: string) => tabLinks(html).map((l) => l.text.split("|").filter(Boolean));
     // On a chip that is not «الكل», each top tab still says its whole state's number, as the app's `_topTabs` (ChatTabKind.all).
     expect(counted(await inbox({ state: "open", kind: "property" }))).toEqual([
-      ["مفتوحة", "99+"], ["مغلقة", "7"], ["الكل", "99+"], ["العقارات", "3"], ["المشاريع"], ["السلع"], ["الأشخاص", "4"],
+      ["نشطة", "99+"], ["مكتملة", "1"], ["مغلقة", "7"], ["الكل", "99+"], ["العقارات", "3"], ["المشاريع"], ["السلع"], ["الأشخاص", "4"],
     ]);
-    expect(counted(await inbox({ state: "closed", kind: "property" }))).toEqual([
-      ["مفتوحة", "99+"], ["مغلقة", "7"], ["الكل", "7"], ["العقارات"], ["المشاريع"], ["السلع", "99+"],
+    expect(counted(await inbox({ state: "readOnly", kind: "property" }))).toEqual([
+      ["نشطة", "99+"], ["مكتملة", "1"], ["مغلقة", "7"], ["الكل", "7"], ["العقارات"], ["المشاريع"], ["السلع", "99+"],
     ]);
     const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/chats_page.dart"), "utf8");
     expect(app).toContain("ChatUnread.labelOf(counts.countOf(ChatTab(state, ChatTabKind.all)))");
@@ -326,11 +402,11 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
 
   it("a twenty-first conversation is the next page: its link carries the tab and the tab's cursor, and follows it", async () => {
     server.threads = Array.from({ length: 21 }, (_, i) => threadRow(i + 1, { id: uuid(4, i + 1), name: `مقاول ${i + 1}` }, { kind: "listing" }));
-    const html = await inbox({ state: "closed", kind: "listing" });
+    const html = await inbox({ state: "readOnly", kind: "listing" });
     expect(links(html).filter((l) => l.href.startsWith("/me/chats/"))).toHaveLength(20);
     const next = links(html).find((l) => l.href.includes("cursor="))!;
     expect(next.text).toBe("محادثات أقدم");
-    expect(next.href.startsWith("/me/chats?state=closed&kind=listing&cursor=")).toBe(true);
+    expect(next.href.startsWith("/me/chats?state=readOnly&kind=listing&cursor=")).toBe(true);
     server.tx.length = 0;
     await inbox(Object.fromEntries(new URL(next.href, "https://x.invalid").searchParams));
     expect(server.tx[0].values).toEqual(["listing", server.threads[19].sort_key, T(20), 21]);
@@ -339,12 +415,15 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
   it("a cursor of another tab, or none at all, reads this tab from the top, and nothing is asked for it", async () => {
     server.threads = Array.from({ length: 21 }, (_, i) => threadRow(i + 1, { id: uuid(4, i + 1), name: `مقاول ${i + 1}` }));
     const minted = new URL(links(await inbox()).find((l) => l.href.includes("cursor="))!.href, "https://x.invalid").searchParams.get("cursor")!;
-    // Minted for «مفتوحة» «الكل», and good there.
+    // Minted for «نشطة» «الكل», and good there.
     server.tx.length = 0;
     await inbox({ cursor: minted });
     expect(server.tx[0].values).toEqual([server.threads[19].sort_key, T(20), 21]);
     for (const [query, top] of [
-      [{ state: "closed", kind: "property", cursor: minted }, "/me/chats?state=closed&kind=property"],
+      [{ state: "readOnly", kind: "property", cursor: minted }, "/me/chats?state=readOnly&kind=property"],
+      [{ state: "agreed", cursor: minted }, "/me/chats?state=agreed"],
+      // The two-tab page's address: back to «مغلقة» of the three, by its own word.
+      [{ state: "closed", kind: "property", cursor: minted }, "/me/chats?state=readOnly&kind=property"],
       [{ state: "open", kind: "people", cursor: minted }, "/me/chats?state=open&kind=people"],
       [{ cursor: "not-a-cursor" }, "/me/chats"],
     ] as [Record<string, string>, string][]) {
@@ -355,9 +434,10 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
   });
 
   it("an empty tab says what it would hold, in the app's words", async () => {
-    expect(await inbox({ state: "closed", kind: "property" })).toContain('<p data-empty="">لا توجد محادثات مغلقة عن عقارات</p>');
+    expect(await inbox({ state: "readOnly", kind: "property" })).toContain('<p data-empty="">لا توجد محادثات مغلقة عن عقارات</p>');
+    expect(await inbox({ state: "agreed" })).toContain('<p data-empty="">لا توجد محادثات مكتملة</p>');
     expect(await inbox({ state: "open", kind: "people" })).toContain('<p data-empty="">لا توجد محادثات مع أشخاص بعد</p>');
-    expect(await inbox()).toContain('<p data-empty="">لا توجد محادثات بعد</p>');
+    expect(await inbox()).toContain('<p data-empty="">لا توجد محادثات نشطة</p>');
   });
 
   it("the contract line, the app's words, at the top of every tab, an empty one too, and in no card", async () => {
@@ -368,7 +448,7 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     expect(app).toContain(`const String chatsContractText = '${CHATS_CONTRACT_TEXT}';`);
     expect(CHATS_CONTRACT_TEXT).toBe("محادثتك مع المستخدم هي العقد بينكما");
     server.threads = [threadRow(1, { id: uuid(4, 1), name: "مقاول" })];
-    for (const query of [{}, { state: "closed" }, { state: "open", kind: "people" }] as Record<string, string>[]) {
+    for (const query of [{}, { state: "readOnly" }, { state: "agreed" }, { state: "open", kind: "people" }] as Record<string, string>[]) {
       const html = await inbox(query);
       expect(html.split(CHATS_CONTRACT_TEXT), JSON.stringify(query)).toHaveLength(2);
       // Above the tabs, under the page's title.
@@ -381,7 +461,9 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
   it("nobody signed in goes to the sign-in page, and back to the tab after", async () => {
     server.visitor = false;
     await expect(inbox()).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fchats");
-    await expect(inbox({ state: "closed" })).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent("/me/chats?state=closed")}`);
+    await expect(inbox({ state: "readOnly" })).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent("/me/chats?state=readOnly")}`);
+    // The two-tab page's address comes back by the three tabs' word.
+    await expect(inbox({ state: "closed" })).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent("/me/chats?state=readOnly")}`);
   });
 
   it("the Firebase build still reads Firebase, and draws its one list", async () => {
