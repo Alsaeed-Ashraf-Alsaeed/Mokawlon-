@@ -12,6 +12,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/chat_unread.dart';
 import 'package:real_state/data/api/chat_nudge.dart';
 import 'package:real_state/data/api/deal_tasks.dart';
+import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -463,7 +464,8 @@ class PushService {
     );
   }
 
-  /// Opens whatever the tapped notification points at.
+  /// Opens whatever the tapped notification points at, and marks the notice it
+  /// names read ([_markTheNoticeRead]).
   ///
   /// The payload carries the same `targetType`/`targetId` pair an inbox
   /// document does, so there is one deep-link encoding across both channels
@@ -501,6 +503,9 @@ class PushService {
     }
 
     _tellTheInbox(message);
+    // ...and the notice the push names is read, as a tap on its row reads it: in the background, never in the way of the
+    // place below ([_markTheNoticeRead]).
+    _markTheNoticeRead(data);
 
     // EVERY OTHER PUSH OPENS ITS EXACT PLACE, OVER THE NOTIFICATIONS PAGE (the owner, 14 Nov 2026, first-hand: «pressing on
     // any notifcation should redirect the uset to the place of the notfcation , fo example a user declined a confimation the
@@ -584,6 +589,28 @@ class PushService {
     } on ProviderNotFoundException {
       debugPrint('PushService: no inbox to tell.');
     }
+  }
+
+  /// A tapped notice is a notice read, as a tap on its row reads it (the owner, 14 Nov 2026: a pressed notification opens
+  /// its exact place). The server sends the notice's own id with its push, `notificationId`, and the inbox marks that
+  /// notice read by it ([NotificationsCubit.markReadById], K4): the row held and the bell with it. In the background: the
+  /// place opens whether the mark lands or not, and a failure is logged, never thrown. A push with no id — a server from
+  /// before the id; a chat message, which has no row and never reaches here — marks nothing, as before; nor does one whose id
+  /// is not the API's, which K4 would refuse (the Firebase backend's pushes carried a document's id). Only a TAP marks: a
+  /// push heard in the foreground tells the inbox and no more ([_tellTheInbox]).
+  void _markTheNoticeRead(Map<String, dynamic> data) {
+    final String id = (data['notificationId'] ?? '').toString();
+    if (!isApiId(id)) return;
+    final BuildContext? context = navigatorKey.currentContext;
+    if (context == null) return;
+    final NotificationsCubit inbox;
+    try {
+      inbox = context.read<NotificationsCubit>();
+    } on ProviderNotFoundException {
+      debugPrint('PushService: no inbox to mark the notice read in.');
+      return;
+    }
+    unawaited(inbox.markReadById(id).catchError((Object e, StackTrace s) => _log('markRead', e, s)));
   }
 
   /// [_handleForeground] and [_handleTap], for the tests that send a push.

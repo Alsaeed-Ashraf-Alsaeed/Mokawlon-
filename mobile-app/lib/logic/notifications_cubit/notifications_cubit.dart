@@ -186,6 +186,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     _firstPageLoadedAt = null;
     _lastUnread = UnreadSnapshot.none;
     _pendingDismissals.clear();
+    _markedRead.clear();
     _loadingFirstPage = false;
     _loadingMore = false;
     _readAgain = false;
@@ -331,11 +332,30 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// cannot resurrect the row either; only an undo takes an id back out.
   final Set<String> _pendingDismissals = <String>{};
 
+  /// Ids marked read here whose mark has not failed: a row tapped
+  /// ([markAsRead]) or a push tapped ([markReadById]).
+  ///
+  /// A page read while a mark is out can be served before the server takes the
+  /// mark, and answer the row unread — a tapped push asks for one itself,
+  /// through [heardOfArrival] — and nothing makes a notice unread again on the
+  /// server (K4 and K5 read, K6 deletes). So a row named here is drawn read
+  /// whatever such a page says ([_withMarks]). An id is let go only when its
+  /// mark fails, and every one with the account ([stop]).
+  final Set<String> _markedRead = <String>{};
+
+  /// [items], each row marked read here ([_markedRead]) drawn read.
+  List<NotificationModel> _withMarks(List<NotificationModel> items) {
+    if (_markedRead.isEmpty) return items;
+    return <NotificationModel>[
+      for (final NotificationModel n in items) !n.read && _markedRead.contains(n.id) ? n.copyWith(read: true) : n,
+    ];
+  }
+
   /// Upserts [incoming] into [notifications] by id. Returns whether anything
   /// changed.
   bool _mergeAll(List<NotificationModel> incoming) {
     bool changed = false;
-    for (final NotificationModel item in incoming) {
+    for (final NotificationModel item in _withMarks(incoming)) {
       if (_pendingDismissals.contains(item.id)) continue;
       final int index =
           notifications.indexWhere((NotificationModel n) => n.id == item.id);
@@ -391,7 +411,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
           await _inbox.fetchPage(phone: phone);
       if (generation != _generation) return;
 
-      notifications = _visible(page.notifications);
+      notifications = _withMarks(_visible(page.notifications));
       _cursor = page.cursor;
       completed = page.completed;
       _firstPageLoadedAt = DateTime.now();
@@ -463,38 +483,64 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
 
   Future<void> refresh() => loadFirstPage(force: true);
 
-  /// Flips one notification to read, optimistically.
+  /// Flips one notification to read, optimistically: a tap on its row.
   ///
   /// Already-read entries return immediately: re-writing `read: true` is a
-  /// billed write that changes nothing.
+  /// billed write that changes nothing. A failure is said
+  /// ([NotificationsActionFailureState]). The mark is [_markRead]'s, as a
+  /// tapped push's is.
   Future<void> markAsRead(NotificationModel notification) async {
     if (notification.read || phone.isEmpty) return;
+    await _markRead(notification.id, quiet: false);
+  }
 
-    final int index = notifications
-        .indexWhere((NotificationModel n) => n.id == notification.id);
+  /// Marks the notice [id] read by its id alone: the one a tapped push names
+  /// (PushService, `notificationId`; the owner, 14 Nov 2026: a pressed
+  /// notification opens its exact place, and is read as a row's tap reads it).
+  ///
+  /// The row may be held or not — a push can name a notice the list has not
+  /// read yet, or one past its first page — so the server is told either way,
+  /// once; not when the row held is read already, a write that would change
+  /// nothing. Quiet: a failure is logged and the row held drawn unread again,
+  /// and nothing is said or thrown, because what the person asked for is the
+  /// place the push opens.
+  Future<void> markReadById(String id) async {
+    if (id.isEmpty || phone.isEmpty) return;
+    final int index = notifications.indexWhere((NotificationModel n) => n.id == id);
+    if (index != -1 && notifications[index].read) return;
+    await _markRead(id, quiet: true);
+  }
+
+  /// One mark, whichever door asked: the row held drawn read at once, and kept
+  /// read against a page read meanwhile ([_markedRead]); the server told (K4);
+  /// the bell asked again once the server has taken it. A failure lets the id
+  /// go and draws the row held unread again, as the server holds it; the row's
+  /// door says so, a push's does not ([quiet]).
+  Future<void> _markRead(String id, {required bool quiet}) async {
+    final int index = notifications.indexWhere((NotificationModel n) => n.id == id);
     if (index != -1) {
       notifications[index] = notifications[index].copyWith(read: true);
       _emitLoaded();
     }
+    _markedRead.add(id);
 
     try {
-      await _inbox.markAsRead(
-        phone: phone,
-        id: notification.id,
-      );
+      await _inbox.markAsRead(phone: phone, id: id);
       _inbox.recount();
     } catch (e, s) {
-      _logError('markAsRead', e, s);
-      if (index != -1 &&
-          index < notifications.length &&
-          notifications[index].id == notification.id) {
-        notifications[index] = notifications[index].copyWith(read: false);
+      _logError(quiet ? 'markReadById' : 'markAsRead', e, s);
+      _markedRead.remove(id);
+      final int at = notifications.indexWhere((NotificationModel n) => n.id == id);
+      if (at != -1 && notifications[at].read) {
+        notifications[at] = notifications[at].copyWith(read: false);
         _emitLoaded();
       }
-      _safeEmit(NotificationsActionFailureState(
-        operation: 'markAsRead',
-        error: _describeError(e),
-      ));
+      if (!quiet) {
+        _safeEmit(NotificationsActionFailureState(
+          operation: 'markAsRead',
+          error: _describeError(e),
+        ));
+      }
     }
   }
 
