@@ -52,11 +52,30 @@ const List<String> _yearForms = <String>['سنة', 'سنتين', 'سنوات', '
 /// 1 and 2 have their own words and drop the numeral entirely
 /// ("دقيقة", "دقيقتين"); 3-10 take the broken plural ("5 دقائق"); 11 and above
 /// go back to the singular ("15 دقيقة").
+///
+/// Past a hundred the last two digits decide, as they do when the number is read
+/// out: «103 تقييمات», «112 تقييمًا»; and 100, 101, 102, 200, 1000 take the plain
+/// singular, «100 تقييم», never «100 تقييمًا», because the noun after مئة and ألف
+/// is in the genitive and loses its tanween (rating's note, 15 Nov 2026; their
+/// `ratingsCounted` counts ratings by the same rules, and a test holds the two
+/// together). The plain singular is the last form without its tanween. Zero
+/// takes it too («0 تقييم»), though no caller asks for zero today.
 String arabicCounted(int count, List<String> forms) {
   if (count == 1) return forms[0];
   if (count == 2) return forms[1];
-  if (count >= 3 && count <= 10) return '$count ${forms[2]}';
-  return '$count ${forms[3]}';
+  final int tail = count % 100;
+  if (tail >= 3 && tail <= 10) return '$count ${forms[2]}';
+  if (tail >= 11) return '$count ${forms[3]}';
+  return '$count ${_withoutTanween(forms[3])}';
+}
+
+/// «تقييمًا» → «تقييم», «خطأً» → «خطأ»; a word with no tanween («دقيقة») comes back as it is. The fathatan is written either
+/// before the alif or after it, and both are found in this app's words.
+String _withoutTanween(String word) {
+  const String fathatan = 'ً', alif = 'ا';
+  if (word.endsWith('$fathatan$alif') || word.endsWith('$alif$fathatan')) return word.substring(0, word.length - 2);
+  if (word.endsWith(fathatan)) return word.substring(0, word.length - 1);
+  return word;
 }
 
 /// "الآن", "منذ 5 دقائق", "منذ ساعتين", ...

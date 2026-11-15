@@ -103,8 +103,9 @@ void main() {
     });
 
     test('THE OFFERS in Arabic number forms', () {
-      expect(<String>[for (final int n in <int>[1, 2, 3, 10, 11, 100]) offersCountLabel(n)],
-          <String>['عرض واحد', 'عرضان', '3 عروض', '10 عروض', '11 عرضًا', '100 عرضًا']);
+      // «100 عرض», not «100 عرضًا»: past a hundred the last two digits decide (arabicCounted, 15 Nov 2026).
+      expect(<String>[for (final int n in <int>[1, 2, 3, 10, 11, 100, 105, 150]) offersCountLabel(n)],
+          <String>['عرض واحد', 'عرضان', '3 عروض', '10 عروض', '11 عرضًا', '100 عرض', '105 عروض', '150 عرضًا']);
     });
 
     test('THE MAPPERS carry the district\'s name, from the catalogue, on the board\'s row and on «طلباتي»\'s', () {
