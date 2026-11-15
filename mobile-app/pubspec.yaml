@@ -53,13 +53,16 @@ dependencies:
   # API's FCM v1 sender addresses; firebase_auth ONLY to have Firebase text the
   # code and prove the number to the API's /auth/firebase, then signed out at
   # once. No Firestore, Functions, Storage or App Check.
-  firebase_core: ^2.32.0
-  firebase_auth: ^4.16.0
-  # Pinned to the interface firebase_auth 4.16.0 was released with. A newer one decodes the
-  # native sign-in reply differently, so signInWithCredential threw "List<Object?> is not a
-  # subtype of PigeonUserDetails?" after Firebase had accepted the code (walk, 8 Nov). A newer
-  # firebase_auth would cure it, but needs a `web` that flutter_image_compress refuses.
-  firebase_auth_platform_interface: 7.0.9
+  # Moved together on 15 Nov 2026 (the owner: «ios notifcations does not work»). firebase_messaging
+  # 14.7.10 set itself up on UIApplicationDidFinishLaunchingNotification, and under the UIScene
+  # lifecycle (FlutterImplicitEngineDelegate) the plugins register after it: on iOS it never became
+  # the notification delegate, getInitialMessage never answered («Push initialisation timed out» at
+  # every launch), and on a simulator the real APNs token was replaced by a fake one, so getToken
+  # failed and no device was ever filed. 16.x sets itself up when it registers late. It needs
+  # firebase_core 4, so firebase_auth moves with it, and the pin of firebase_auth_platform_interface
+  # to 7.0.9 goes: it matched auth 4.16 only (its PigeonUserDetails mismatch, 8 Nov).
+  firebase_core: ^4.15.0
+  firebase_auth: ^6.0.0
   flutter_bloc: ^8.1.2
   flutter_styled_toast: ^2.1.3
   image_picker: ^0.8.7+3
@@ -82,7 +85,7 @@ dependencies:
   http: ^1.6.0
   flutter_native_splash: ^2.3.3
   get: ^4.6.6
-  firebase_messaging: ^14.7.10
+  firebase_messaging: ^16.7.0
   # Disk-backed image cache. `flutter_cache_manager` arrives with
   # cached_network_image but is named directly by `ImageDiskCache`, so it is
   # declared explicitly: a transitive drop cannot break the build.

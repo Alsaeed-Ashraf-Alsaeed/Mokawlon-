@@ -77,8 +77,10 @@ import UserNotifications
   /// notifications keeps a token that silent push can use and sees no alerts —
   /// which is exactly the arrangement Phone Auth wants.
   ///
-  /// On the Simulator this is a no-op: simulators cannot receive push, so the
-  /// reCAPTCHA fallback fires there regardless. Judge it on a device.
+  /// On a simulator this is not a no-op: on an Apple-silicon Mac, iOS 16 and
+  /// later, a simulator gets a real development APNs token (seen on iOS 26.5,
+  /// 15 Nov 2026), so push can be tested there. Whether Phone Auth's silent
+  /// push then spares the reCAPTCHA on a simulator was not checked.
   private func registerForRemoteNotificationsEarly(_ application: UIApplication) {
     application.registerForRemoteNotifications()
   }
