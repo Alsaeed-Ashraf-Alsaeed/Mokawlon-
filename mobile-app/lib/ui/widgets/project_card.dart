@@ -107,6 +107,14 @@ String projectCardPlace(AskedService s) {
   return null;
 }
 
+/// «موعد البدء» for the card's line of counts: «البدء: خلال أسبوع». Null where the row carries none, and for «غير محدد»,
+/// which tells a contractor nothing a missing line does not.
+String? projectCardStart(AskedService s) {
+  final String start = s.startWindow;
+  if (start.isEmpty || start == 'غير محدد') return null;
+  return 'البدء: $start';
+}
+
 /// One published project (service request), the same on every surface that lists projects: the home carousel, all
 /// projects, saved, «طلباتي», a public profile and the moderators' queue.
 ///
@@ -245,8 +253,20 @@ class ProjectCard extends StatelessWidget {
     );
   }
 
-  /// Two lines, with the site photo beside it where the row carries the photos (a project's own read); the carousel's
-  /// card keeps as many WHOLE lines as its fixed height leaves (two at most), never one cut through its middle.
+  /// The photos the card's small picture shows: a project's own read carries them all; a board card carries its first
+  /// site photo alone (the owner, 15 Nov 2026: a real photo on the card, and of three placements, «A»). Empty: no
+  /// picture, and the description takes the row.
+  List<String> get _photos {
+    if (askedService.hasImages) return askedService.images;
+    final String cover = askedService.coverPhoto;
+    return cover.isEmpty ? const <String>[] : <String>[cover];
+  }
+
+  /// The description, with the project's photo beside it where the row carries one: 64 on a list card, with three
+  /// lines beside it (three lines are 56 tall, within the photo's 64). The carousel's card keeps as many
+  /// WHOLE lines as its fixed height leaves (two at most), never one cut through its middle, and the photo only where
+  /// that height holds one of at least 40 (52 at most): at the largest text the fullest card has no room for it, and a
+  /// sliver of a photo shows nothing.
   Widget _description() {
     final TextStyle style = TextStyle(fontSize: 12.5.r, color: const Color(0xB3000000), height: 1.5);
     Text text(int lines) => Text(
@@ -255,6 +275,15 @@ class ProjectCard extends StatelessWidget {
           maxLines: lines,
           overflow: TextOverflow.ellipsis,
           style: style,
+        );
+    final List<String> photos = _photos;
+    Widget beside(double side, Widget words) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SitePhotoThumbnail(key: const ValueKey<String>('projectCardPhoto'), urls: photos, size: side),
+            SizedBox(width: 10.w),
+            Expanded(child: words),
+          ],
         );
 
     if (compact) {
@@ -270,21 +299,16 @@ class ProjectCard extends StatelessWidget {
           one.dispose();
           // A pixel of grace: the foot of a line at 1.5 is its leading, and losing it shows nothing.
           final int lines = line <= 0 ? 2 : ((box.maxHeight + 1) / line).floor().clamp(0, 2);
-          if (lines == 0) return const SizedBox.shrink();
-          return Align(alignment: AlignmentDirectional.topStart, child: text(lines));
+          final Widget words =
+              lines == 0 ? const SizedBox.shrink() : Align(alignment: AlignmentDirectional.topStart, child: text(lines));
+          if (photos.isEmpty || box.maxHeight < 40.r) return words;
+          return beside(box.maxHeight < 52.r ? box.maxHeight : 52.r, words);
         },
       );
     }
 
-    if (!askedService.hasImages) return text(2);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        SitePhotoThumbnail(urls: askedService.images, size: 56.r),
-        SizedBox(width: 10.w),
-        Expanded(child: text(3)),
-      ],
-    );
+    if (photos.isEmpty) return text(2);
+    return beside(64.r, text(3));
   }
 
   /// The photo COUNT where no thumbnail shows the photos: always on the carousel's card, and on a board card, which
@@ -296,7 +320,7 @@ class ProjectCard extends StatelessWidget {
 
   /// The line a contractor judges a project by besides its price: how many offers already (competition), how many
   /// looked, how many photos, and whether it has sat open long enough to check before quoting. Null when it says
-  /// nothing. The carousel's card leaves the views to the project's page.
+  /// nothing. The carousel's card leaves the views to the project's page. And when the work starts («موعد البدء»).
   Widget? _counts() {
     final List<Widget> items = <Widget>[
       if (askedService.applicationsCount > 0)
@@ -306,6 +330,7 @@ class ProjectCard extends StatelessWidget {
       if (askedService.views > 0 && !compact)
         _Meta(icon: Icons.visibility_outlined, label: '${askedService.views}'),
       if (_countsPhotos) _Meta(icon: Icons.photo_camera_outlined, label: photoCountLabel(askedService.photoTotal)),
+      if (projectCardStart(askedService) case final String start) _Meta(icon: Icons.event_outlined, label: start),
       if (_isStale) const _Meta(icon: Icons.history, label: 'طلب قديم', colour: Color(0xFFB07A05)),
     ];
     if (items.isEmpty) return null;

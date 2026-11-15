@@ -363,6 +363,17 @@ class AskedService {
   /// [districtId]'s name, as the catalogue spells it, for the card's place line («الرياض، الملقا»); '' where the row
   /// names no district or the catalogue does not know it. Never written by [toJson]: D4 takes the id.
   String districtName;
+
+  /// The project's first SITE photo, as the board card carries it (D1's `coverPhoto`), for the card's small picture
+  /// beside the description (the owner, 15 Nov 2026: a real photo on the card, «yes is should», and of three
+  /// placements, «A»). '' where the row carries none, and on a project's own read, whose [images] ARE the photos.
+  /// Never written by [toJson].
+  String coverPhoto;
+
+  /// «موعد البدء» as the board card carries it (D1's `startWindow`: one of the catalogue's own choices, never the
+  /// customer's words), drawn in the card's line of counts. '' where the row carries none. Never written by [toJson]:
+  /// D4 takes `specs`.
+  String startWindow;
   double? lat;
   double? lng;
 
@@ -432,6 +443,8 @@ class AskedService {
     this.apiId = '',
     this.districtId,
     this.districtName = '',
+    this.coverPhoto = '',
+    this.startWindow = '',
     this.lat,
     this.lng,
     List<String?>? siteUploadIds,
@@ -710,6 +723,8 @@ class AskedService {
       apiId: asString(e['apiId']),
       districtId: e['districtId'] is num ? (e['districtId'] as num).toInt() : null,
       districtName: asString(e['districtName']).trim(),
+      coverPhoto: asString(e['coverPhoto']).trim(),
+      startWindow: asString(e['startWindow']).trim(),
       lat: e['lat'] is num ? (e['lat'] as num).toDouble() : null,
       lng: e['lng'] is num ? (e['lng'] as num).toDouble() : null,
       siteUploadIds: _uploadIdsFrom(e['siteUploadIds']),

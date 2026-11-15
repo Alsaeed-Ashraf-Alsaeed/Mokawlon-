@@ -157,11 +157,14 @@ void main() {
           'districtName': 'حي الأمير عبدالعزيز بن مساعد', 'budgetMin': 100000000, 'budgetMax': 100000000, 'isUrgent': true,
           'date': DateTime.now().toUtc().subtract(const Duration(days: 400)).toIso8601String(),
           'applicationsCount': 12, 'views': 1234, 'photoCount': 6, 'posterFirstName': 'عبدالرحمنالطويلالاسم',
+          // The photo beside the description and the longest start window (owner's «A», 15 Nov 2026).
+          'coverPhoto': 'https://files.example/public/cover.webp', 'startWindow': 'خلال ٣ أشهر',
         });
         expect(fullest.districtName, isNotEmpty, reason: 'CONTROL: the district reaches the card');
         await _pumpCarousel(tester, fullest);
         expect(tester.takeException(), isNull, reason: 'nothing overflowed at $width, ×$scale');
         expect(find.text('طلب قديم'), findsOneWidget, reason: 'CONTROL: the stale line is drawn');
+        expect(find.text('البدء: خلال ٣ أشهر'), findsOneWidget, reason: 'CONTROL: the start window is drawn');
         final RenderParagraph details = tester.renderObject<RenderParagraph>(find.text(_details));
         expect(details.maxLines, 2, reason: 'two description lines at $width, ×$scale');
         expect(tester.getRect(find.text('عبدالرحمنالطويلالاسم')).bottom,

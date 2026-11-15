@@ -158,6 +158,10 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     'images': a['sitePhotos'] is List ? a['sitePhotos'] : const <String>[],
     'inspirationImages': a['inspirationPhotos'] is List ? a['inspirationPhotos'] : const <String>[],
     'photoCount': a['photoCount'] ?? 0,
+    // The board card's first site photo and «موعد البدء» (15 Nov 2026): strings or nothing. A project's own read
+    // carries neither; its sitePhotos are the photos, and its start window is in specs.
+    'coverPhoto': a['coverPhoto'] is String ? a['coverPhoto'] : '',
+    'startWindow': a['startWindow'] is String ? a['startWindow'] : '',
     'posterFirstName': a['posterFirstName'] is String ? a['posterFirstName'] : '',
     // 0390: when the customer cancelled it, which D2 tells the project's parties and nobody else (a stranger's
     // page says only «مغلق»). A string or nothing: `isCancelled` reads any non-empty text as a time, so a number

@@ -43,12 +43,16 @@ class AskedServicesCarousel extends StatelessWidget {
   /// long district, three long trades, 12 offers, six photos, the stale line, a long first name. Measured for design B
   /// (the owner, 15 Nov 2026) in the phone's font, 270.w wide, two description lines and a two-line title: 232 design
   /// units at 320 wide, 251 at 360 and 261 at 411 at the default size; 386, 422 and 452 at 2.0. The fit test's own frame
-  /// (project_card_trades_fit_test.dart, «THE FULLEST CARD») needed 268 at 411, so the default is 270.h and the step 190.
-  static double cardHeight(BuildContext context) => 270.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
+  /// (project_card_trades_fit_test.dart, «THE FULLEST CARD») needed 268 at 411, so the default was 270.h and the step 190.
+  /// The board card's photo and «موعد البدء» (the owner's «A», 15 Nov 2026) add a line of counts on the fullest card
+  /// («البدء: خلال ٣ أشهر», the longest choice): the same test then needed 283 and a step of 210 (205 cut the
+  /// description to one line at 411, ×2.0), so the default is 285.h and the step 215. The photo itself costs no height:
+  /// it sits beside the description and is left out where the description's room is under 40.
+  static double cardHeight(BuildContext context) => 285.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
 
   /// How far the carousel's height grows for each step of text size above the default; measured as
   /// the most the fullest card needs.
-  static const double kRequestCarouselGrowth = 190;
+  static const double kRequestCarouselGrowth = 215;
 
   @override
   Widget build(BuildContext context) {
