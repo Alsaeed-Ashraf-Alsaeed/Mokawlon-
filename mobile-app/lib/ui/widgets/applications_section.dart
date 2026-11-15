@@ -511,6 +511,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     _stages = <ProposedStage>[...?_mine?.proposedStages];
 
     bool sending = false;
+    bool sent = false;
     bool submitted = false;
     String? formError;
 
@@ -549,6 +550,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 setSheetState(() => _stages = next),
             error: formError,
             sending: sending,
+            sent: sent,
             // Whatever "عروضي" has already paged in. Absent until they have
             // opened that screen, which is the honest cost: zero.
             history: BidHistory.of(_usersCubit.myOffers),
@@ -563,10 +565,25 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // A price that was typed and is nonsense is not, and must not be
               // silently rounded to zero, which would file the offer as the
               // cheapest one on the project.
+              //
+              // A staged bid costs what its milestones add up to (the owner, 15 Nov 2026: «the total
+              // price is calculated automatically as the sum»): that sum is what is sent, never the
+              // field, so an offer opened for an edit with an older price cannot file two totals.
+              // Each milestone is checked first, so a stage typed past the bounds is named rather
+              // than reported as a total out of range.
+              final String? stageError = stageProblem(_stages);
+              if (stageError != null) {
+                setSheetState(() => formError = stageError);
+                return;
+              }
               final String rawPrice = _priceController.text.trim();
-              final num price = rawPrice.isEmpty ? 0 : (num.tryParse(rawPrice) ?? -1);
+              final num price = _stages.isNotEmpty
+                  ? stagesTotal(_stages)
+                  : (rawPrice.isEmpty ? 0 : (num.tryParse(rawPrice) ?? -1));
               if (price < 0 || price > kMaxQuotePrice) {
-                setSheetState(() => formError = 'اكتب سعرًا صحيحًا بالأرقام');
+                setSheetState(() => formError = _stages.isNotEmpty
+                    ? 'مجموع أسعار المراحل أكبر من الحد المسموح'
+                    : 'اكتب سعرًا صحيحًا بالأرقام');
                 return;
               }
 
@@ -611,15 +628,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 return;
               }
 
-              // Every milestone named, and priced and timed within the quote's
-              // own bounds (`stageProblem`) — said here, by name, rather than
-              // refused by the API as a whole save.
-              final String? stageError = stageProblem(_stages);
-              if (stageError != null) {
-                setSheetState(() => formError = stageError);
-                return;
-              }
-
               // Lines that do not add up to the price are asked about once, not refused
               // (breakdownDisagrees): the red line alone went unread on the walk, 9 Nov.
               final num parts = labour + materialsCost + equipment + other;
@@ -655,6 +663,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   proposedStages: _stages,
                 );
                 submitted = true;
+                if (!sheetContext.mounted) return;
+                // The circle turns into a ✓ with «تم إرسال عرضك», held long enough to be read, and
+                // then the sheet closes (the owner, 15 Nov 2026). A sheet swiped away in that moment
+                // is already gone, and the toast below still says the offer went.
+                setSheetState(() => sent = true);
+                await Future<void>.delayed(kQuoteSentHold);
                 if (!sheetContext.mounted) return;
                 Navigator.of(sheetContext).pop();
               } on StateError catch (e) {

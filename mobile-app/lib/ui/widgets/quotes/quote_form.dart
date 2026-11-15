@@ -46,6 +46,18 @@ String nextStageId(List<ProposedStage> stages) {
   return 'p${top + 1}';
 }
 
+/// How long the ✓ and «تم إرسال عرضك» stay on the sheet before it closes.
+const Duration kQuoteSentHold = Duration(milliseconds: 1300);
+
+/// What a staged bid costs: its milestones' prices added up.
+///
+/// The sheet's total while «عرض على مراحل» is picked, and the price the offer is filed with — the
+/// owner, 15 Nov 2026: «they add milestones with prices and the total price is calculated
+/// automatically as the sum». One function for the number drawn and the number sent, so the two
+/// cannot drift.
+num stagesTotal(List<ProposedStage> stages) =>
+    stages.fold<num>(0, (num n, ProposedStage s) => n + s.amount);
+
 /// The form a contractor fills in to bid on a project.
 ///
 /// Presentational on purpose: it owns no controllers, does no validation and
@@ -94,6 +106,7 @@ class QuoteFormSheet extends StatelessWidget {
     required this.onStagesChanged,
     required this.onSubmit,
     required this.sending,
+    this.sent = false,
     this.error,
     this.history,
   }) : super(key: key);
@@ -132,6 +145,11 @@ class QuoteFormSheet extends StatelessWidget {
   final ValueChanged<List<ProposedStage>> onStagesChanged;
   final VoidCallback onSubmit;
   final bool sending;
+
+  /// The offer went: the send button, already shrunk to a circle while it was sending, turns into a
+  /// ✓ with «تم إرسال عرضك» under it, and the caller closes the sheet a moment later (the owner,
+  /// 15 Nov 2026: «collapsed to a circle load, then a true icon appears with your request is sent»).
+  final bool sent;
   final String? error;
 
   /// The contractor's own recent quotes, when enough of them are loaded to say
@@ -149,6 +167,36 @@ class QuoteFormSheet extends StatelessWidget {
 
   /// The brand green, washed: a section's icon disc and the history hint.
   static const Color _tint = Color(0xFFE6F0E9);
+
+  /// Sending, or sent: nothing on the sheet takes a tap or a keystroke until it closes.
+  bool get _busy => sending || sent;
+
+  num _parse(TextEditingController c) => num.tryParse(c.text.trim().replaceAll(',', '')) ?? 0;
+
+  /// «تفصيل التكلفة» added up.
+  num _linesTotal() =>
+      _parse(labourController) + _parse(materialsCostController) + _parse(equipmentController) + _parse(otherCostController);
+
+  /// A line of «تفصيل التكلفة» typed: the total takes the lines' sum (the owner, 15 Nov 2026: «the
+  /// total price should be filled automatically when the user adds price details»). Still a field
+  /// the contractor may round afterwards, and the red line and the question at «إرسال العرض» say
+  /// so when they do. A staged bid's total is its milestones', so the lines do not touch it; and
+  /// lines cleared to nothing leave the price alone rather than wiping a number typed by hand.
+  void _fillTotalFromLines(String _) {
+    if (stages.isNotEmpty) return;
+    final num sum = _linesTotal();
+    if (sum > 0) priceController.text = '${sum.round()}';
+  }
+
+  /// Every change to the milestones goes through here, so the price the sheet holds is always
+  /// their sum: «عرض إجمالي» picked after them opens on that number, not on one from before.
+  void _setStages(List<ProposedStage> next) {
+    if (next.isNotEmpty) {
+      final num total = stagesTotal(next);
+      priceController.text = total > 0 ? '${total.round()}' : '';
+    }
+    onStagesChanged(next);
+  }
 
   // Layout (owner, 14 Nov 2026: the sheet was «too high» and asked to look far better): the header
   // (handle, title, ✕) and the footer («إرسال العرض» and the error) stay put, and only the sections
@@ -185,14 +233,20 @@ class QuoteFormSheet extends StatelessWidget {
                           _historyHint(),
                           SizedBox(height: 8.h),
                         ],
-                        _field(
-                          controller: priceController,
-                          hint: 'اتركه فارغًا إذا كان السعر بعد المعاينة',
-                          suffix: 'ريال',
-                          icon: Icons.payments_outlined,
-                          maxLength: 9,
-                          prominent: true,
-                        ),
+                        if (stages.isNotEmpty)
+                          _stagedTotal()
+                        else ...<Widget>[
+                          _field(
+                            controller: priceController,
+                            hint: 'اتركه فارغًا إذا كان السعر بعد المعاينة',
+                            suffix: 'ريال',
+                            icon: Icons.payments_outlined,
+                            maxLength: 9,
+                            prominent: true,
+                            enabled: !_busy,
+                          ),
+                          _caption('يُملأ تلقائيًا من تفصيل التكلفة، ويمكنك تعديله'),
+                        ],
                         SizedBox(height: 12.h),
                         _label('مدة التنفيذ'),
                         SizedBox(height: 6.h),
@@ -244,6 +298,8 @@ class QuoteFormSheet extends StatelessWidget {
                                 icon: Icons.engineering_outlined,
                                 maxLength: 9,
                                 compact: true,
+                                enabled: !_busy,
+                                onChanged: _fillTotalFromLines,
                               ),
                             ),
                             SizedBox(width: 8.w),
@@ -255,6 +311,8 @@ class QuoteFormSheet extends StatelessWidget {
                                 icon: Icons.inventory_2_outlined,
                                 maxLength: 9,
                                 compact: true,
+                                enabled: !_busy,
+                                onChanged: _fillTotalFromLines,
                               ),
                             ),
                           ],
@@ -270,6 +328,8 @@ class QuoteFormSheet extends StatelessWidget {
                                 icon: Icons.precision_manufacturing_outlined,
                                 maxLength: 9,
                                 compact: true,
+                                enabled: !_busy,
+                                onChanged: _fillTotalFromLines,
                               ),
                             ),
                             SizedBox(width: 8.w),
@@ -281,6 +341,8 @@ class QuoteFormSheet extends StatelessWidget {
                                 icon: Icons.more_horiz,
                                 maxLength: 9,
                                 compact: true,
+                                enabled: !_busy,
+                                onChanged: _fillTotalFromLines,
                               ),
                             ),
                           ],
@@ -293,7 +355,25 @@ class QuoteFormSheet extends StatelessWidget {
                       title: 'طريقة العرض',
                       children: <Widget>[
                         _stagedToggle(),
-                        if (stages.isNotEmpty) _stagesEditor(),
+                        if (stages.isNotEmpty)
+                          _stagesEditor()
+                        else ...<Widget>[
+                          // The owner, 15 Nov 2026: «they pick by project, then below it the whole
+                          // project price — this should be the same total price on top». The same
+                          // controller as the field at the top, so the two are one number.
+                          SizedBox(height: 12.h),
+                          _label('سعر المشروع كاملًا'),
+                          SizedBox(height: 6.h),
+                          _field(
+                            controller: priceController,
+                            hint: 'اكتب سعر المشروع كاملًا',
+                            suffix: 'ريال',
+                            icon: Icons.home_work_outlined,
+                            maxLength: 9,
+                            enabled: !_busy,
+                          ),
+                          _caption('هو نفسه السعر الإجمالي في الأعلى'),
+                        ],
                       ],
                     ),
                     _section(
@@ -302,6 +382,7 @@ class QuoteFormSheet extends StatelessWidget {
                       children: <Widget>[
                         TextField(
                           controller: messageController,
+                          enabled: !_busy,
                           maxLines: 4,
                           maxLength: 500,
                           textAlign: TextAlign.right,
@@ -433,43 +514,108 @@ class QuoteFormSheet extends StatelessWidget {
             ),
             SizedBox(height: 8.h),
           ],
-          SizedBox(
-            height: 50.h,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: MyStyles.c2,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: MyStyles.c2.withAlpha(150),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14.r),
-                ),
-              ),
-              onPressed: sending ? null : onSubmit,
-              child: sending
-                  ? SizedBox(
-                      height: 20.r,
-                      width: 20.r,
-                      child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          'إرسال العرض',
-                          style: TextStyle(
-                            fontSize: 15.r,
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        SizedBox(width: 8.w),
-                        Icon(Icons.send_rounded, size: 18.r, color: Colors.white),
-                      ],
+          _sendButton(),
+          // Under the ✓, once the offer went: what the circle means, in words.
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+            child: sent
+                ? Padding(
+                    padding: EdgeInsets.only(top: 8.h),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 260),
+                      builder: (BuildContext _, double t, Widget? child) => Opacity(
+                        opacity: t,
+                        child: Transform.translate(offset: Offset(0, 6 * (1 - t)), child: child),
+                      ),
+                      child: Text(
+                        'تم إرسال عرضك',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 14.r, color: MyStyles.c2, fontWeight: FontWeight.bold),
+                      ),
                     ),
-            ),
+                  )
+                : const SizedBox(width: double.infinity),
           ),
         ],
+      ),
+    );
+  }
+
+  /// «إرسال العرض», which shrinks to a circle with a spinner as the offer goes and turns into a ✓
+  /// once it went (the owner, 15 Nov 2026). The width is animated from the footer's own, so the
+  /// circle closes in from both sides onto the middle.
+  Widget _sendButton() {
+    final double height = 50.h;
+    final bool round = sending || sent;
+    return LayoutBuilder(
+      builder: (BuildContext _, BoxConstraints box) => Center(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeInOutCubic,
+          width: round ? height : box.maxWidth,
+          height: height,
+          decoration: BoxDecoration(
+            color: MyStyles.c2,
+            borderRadius: BorderRadius.circular(round ? height / 2 : 14.r),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: MyStyles.c2.withAlpha(sent ? 90 : 50),
+                blurRadius: sent ? 16 : 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(round ? height / 2 : 14.r),
+              onTap: round ? null : onSubmit,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  switchInCurve: Curves.easeOutBack,
+                  transitionBuilder: (Widget child, Animation<double> a) => FadeTransition(
+                    opacity: a,
+                    child: ScaleTransition(scale: a, child: child),
+                  ),
+                  child: sent
+                      ? Icon(Icons.check_rounded,
+                          key: const ValueKey<String>('quote-sent'), size: 28.r, color: Colors.white)
+                      : sending
+                          ? SizedBox(
+                              key: const ValueKey<String>('quote-sending'),
+                              height: 22.r,
+                              width: 22.r,
+                              child: const CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
+                            )
+                          // Scaled down rather than clipped while the button narrows under it: the
+                          // label fades out as the width closes, and must never overflow on the way.
+                          : FittedBox(
+                              key: const ValueKey<String>('quote-send'),
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Text(
+                                    'إرسال العرض',
+                                    style: TextStyle(
+                                      fontSize: 15.r,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8.w),
+                                  Icon(Icons.send_rounded, size: 18.r, color: Colors.white),
+                                ],
+                              ),
+                            ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -653,7 +799,7 @@ class QuoteFormSheet extends StatelessWidget {
         options: QuoteVat.values,
         selected: vat,
         label: (QuoteVat option) => option == QuoteVat.unspecified ? 'لم يحدد' : option.label,
-        onPick: sending ? null : onVatChanged,
+        onPick: _busy ? null : onVatChanged,
       );
 
   /// Lump sum, or milestones.
@@ -671,13 +817,24 @@ class QuoteFormSheet extends StatelessWidget {
       label: (bool option) => option ? 'عرض على مراحل' : 'عرض إجمالي',
       // Tapping the answer already picked changes nothing: «عرض على مراحل» tapped again used to
       // replace every milestone typed with one blank row.
-      onPick: sending
+      onPick: _busy
           ? null
           : (bool option) {
               if (option == staged) return;
-              onStagesChanged(option
-                  ? <ProposedStage>[_blankStage(const <ProposedStage>[])]
-                  : <ProposedStage>[]);
+              if (!option) {
+                onStagesChanged(<ProposedStage>[]);
+                return;
+              }
+              // The price already typed becomes the first milestone's, so switching does not lose
+              // it: the total stays what it was until the contractor splits it.
+              final num typed = _parse(priceController);
+              _setStages(<ProposedStage>[
+                ProposedStage(
+                  id: nextStageId(const <ProposedStage>[]),
+                  title: '',
+                  amount: typed > 0 && typed <= kMaxQuotePrice ? typed : 0,
+                ),
+              ]);
             },
     );
   }
@@ -691,17 +848,16 @@ class QuoteFormSheet extends StatelessWidget {
   /// what it covers. The description is the field that makes two staged bids
   /// comparable — «الأساسات» against «الأساسات» tells the customer nothing.
   Widget _stagesEditor() {
-    num total = 0;
+    final num total = stagesTotal(stages);
     int days = 0;
     for (final ProposedStage s in stages) {
-      total += s.amount;
       days += s.durationDays;
     }
 
     void replace(int i, ProposedStage next) {
       final List<ProposedStage> out = <ProposedStage>[...stages];
       out[i] = next;
-      onStagesChanged(out);
+      _setStages(out);
     }
 
     return Column(
@@ -729,9 +885,9 @@ class QuoteFormSheet extends StatelessWidget {
                     const Spacer(),
                     if (stages.length > 1)
                       GestureDetector(
-                        onTap: sending
+                        onTap: _busy
                             ? null
-                            : () => onStagesChanged(<ProposedStage>[
+                            : () => _setStages(<ProposedStage>[
                                   for (int j = 0; j < stages.length; j++)
                                     if (j != i) stages[j],
                                 ]),
@@ -743,7 +899,7 @@ class QuoteFormSheet extends StatelessWidget {
                 SizedBox(height: 6.h),
                 TextFormField(
                   initialValue: stages[i].title,
-                  enabled: !sending,
+                  enabled: !_busy,
                   // The API's and the column's limit (0040: 1–120), so a long name is stopped
                   // here rather than refused as a whole save.
                   maxLength: ProposedStage.maxTitleLength,
@@ -768,12 +924,12 @@ class QuoteFormSheet extends StatelessWidget {
                         key: ValueKey<String>('stage-amount-$i'),
                         initialValue:
                             stages[i].amount > 0 ? '${stages[i].amount.round()}' : '',
-                        enabled: !sending,
+                        enabled: !_busy,
                         keyboardType: TextInputType.number,
                         inputFormatters: <TextInputFormatter>[
                           FilteringTextInputFormatter.digitsOnly,
                         ],
-                        decoration: _stageField('السعر'),
+                        decoration: _stageField('السعر', suffix: 'ريال'),
                         onChanged: (String v) => replace(
                             i,
                             ProposedStage(
@@ -790,12 +946,12 @@ class QuoteFormSheet extends StatelessWidget {
                         initialValue: stages[i].durationDays > 0
                             ? '${stages[i].durationDays}'
                             : '',
-                        enabled: !sending,
+                        enabled: !_busy,
                         keyboardType: TextInputType.number,
                         inputFormatters: <TextInputFormatter>[
                           FilteringTextInputFormatter.digitsOnly,
                         ],
-                        decoration: _stageField('المدة بالأيام'),
+                        decoration: _stageField('المدة بالأيام', suffix: 'يوم'),
                         onChanged: (String v) => replace(
                             i,
                             ProposedStage(
@@ -811,7 +967,7 @@ class QuoteFormSheet extends StatelessWidget {
                 SizedBox(height: 6.h),
                 TextFormField(
                   initialValue: stages[i].note,
-                  enabled: !sending,
+                  enabled: !_busy,
                   maxLines: 2,
                   maxLength: ProposedStage.maxNoteLength,
                   textAlign: TextAlign.right,
@@ -833,30 +989,42 @@ class QuoteFormSheet extends StatelessWidget {
           children: <Widget>[
             if (stages.length < kMaxProposedStages)
               TextButton.icon(
-                onPressed: sending
+                onPressed: _busy
                     ? null
-                    : () => onStagesChanged(<ProposedStage>[
+                    : () => _setStages(<ProposedStage>[
                           ...stages,
                           _blankStage(stages),
                         ]),
                 icon: Icon(Icons.add, size: 16.r),
                 label: Text('أضف مرحلة', style: TextStyle(fontSize: 12.r)),
               ),
-            const Spacer(),
-            if (total > 0)
-              Text(
-                'المجموع ${total.round()} ريال'
-                '${days > 0 ? ' · $days يوم' : ''}',
-                style: TextStyle(fontSize: 11.5.r, color: Colors.black54),
-              ),
+            SizedBox(width: 8.w),
+            // Takes what «أضف مرحلة» leaves and wraps there: a sum in the millions with its days
+            // ran past the card's edge beside the button.
+            Expanded(
+              child: total > 0 || days > 0
+                  ? Text(
+                      <String>[
+                        if (total > 0) 'المجموع ${formatRiyals(total)}',
+                        if (days > 0) '$days يوم',
+                      ].join(' · '),
+                      textAlign: TextAlign.left,
+                      style: TextStyle(fontSize: 11.5.r, color: Colors.black54),
+                    )
+                  : const SizedBox.shrink(),
+            ),
           ],
         ),
       ],
     );
   }
 
-  InputDecoration _stageField(String hint) => InputDecoration(
+  /// [suffix] says what a milestone's number is once it is typed and the hint is gone: «30000»
+  /// beside «10» read as two prices, or two durations.
+  InputDecoration _stageField(String hint, {String? suffix}) => InputDecoration(
         hintText: hint,
+        suffixText: suffix,
+        suffixStyle: TextStyle(fontSize: 10.5.r, color: Colors.black45),
         hintStyle: TextStyle(fontSize: 11.r, color: Colors.black38),
         isDense: true,
         counterText: '',
@@ -917,6 +1085,54 @@ class QuoteFormSheet extends StatelessWidget {
     );
   }
 
+  /// The small grey line under a field that says where its number comes from.
+  Widget _caption(String text) => Padding(
+        padding: EdgeInsets.only(top: 5.h, right: 4.w),
+        child: Text(
+          text,
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 10.5.r, color: Colors.black45, height: 1.4),
+        ),
+      );
+
+  /// The total of a staged bid, where the price field stands for a lump sum: the milestones'
+  /// prices added up, live, and not typed — a number typed here would be a second total beside
+  /// the one the milestones already state.
+  Widget _stagedTotal() {
+    final num total = stagesTotal(stages);
+    return Column(
+      key: const ValueKey<String>('quote-total-from-stages'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
+          decoration: BoxDecoration(
+            color: _tint,
+            borderRadius: BorderRadius.circular(12.r),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.functions_rounded, size: 18.r, color: MyStyles.c2),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  total > 0 ? formatRiyals(total) : 'يظهر هنا مجموع أسعار المراحل',
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  style: total > 0
+                      ? TextStyle(fontSize: 18.r, fontWeight: FontWeight.bold, color: MyStyles.c2)
+                      : TextStyle(fontSize: 12.r, color: Colors.black45),
+                ),
+              ),
+              Icon(Icons.lock_outline_rounded, size: 14.r, color: Colors.black38),
+            ],
+          ),
+        ),
+        _caption('يُحسب تلقائيًا من مجموع أسعار المراحل'),
+      ],
+    );
+  }
+
   Widget _label(String text) => Text(
         text,
         textAlign: TextAlign.right,
@@ -937,6 +1153,8 @@ class QuoteFormSheet extends StatelessWidget {
     bool prominent = false,
     // A half-width cell of the cost grid: a smaller icon, so the hint keeps its room.
     bool compact = false,
+    bool enabled = true,
+    ValueChanged<String>? onChanged,
   }) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: compact ? 10.w : 12.w, vertical: prominent ? 6.h : 3.h),
@@ -951,6 +1169,8 @@ class QuoteFormSheet extends StatelessWidget {
           Expanded(
             child: TextField(
               controller: controller,
+              enabled: enabled,
+              onChanged: onChanged,
               keyboardType: TextInputType.number,
               // Rejects at the keystroke rather than at submit. A price is the
               // one field here that other people make decisions with, so it
@@ -991,6 +1211,6 @@ class QuoteFormSheet extends StatelessWidget {
         options: QuoteMaterials.values,
         selected: materials,
         label: (QuoteMaterials option) => option.label,
-        onPick: onMaterialsChanged,
+        onPick: _busy ? null : onMaterialsChanged,
       );
 }
