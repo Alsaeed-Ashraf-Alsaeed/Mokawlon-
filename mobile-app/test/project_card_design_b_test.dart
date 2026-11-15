@@ -95,10 +95,13 @@ void main() {
       expect(projectCardPlace(_row(<String, dynamic>{'location': ''})), 'مدينة غير محددة');
     });
 
-    test('THE PRICE: the most the customer will pay big, and what it is under it; nothing where none was stated', () {
-      expect(projectCardPrice(_row(<String, dynamic>{'budgetMin': 20000, 'budgetMax': 40000})), (figure: '40,000', note: 'من 20,000 ريال'));
-      expect(projectCardPrice(_row(<String, dynamic>{'budgetMax': 15000})), (figure: '15,000', note: 'ريال كحد أعلى'));
-      expect(projectCardPrice(_row(<String, dynamic>{'budgetMin': 80000})), (figure: '80,000', note: 'ريال كحد أدنى'));
+    test('THE PRICE: «من» and «إلى» for a range, «حتى» for a most, «من» for a least, one amount for equal bounds; nothing where none was stated', () {
+      expect(projectCardPrice(_row(<String, dynamic>{'budgetMin': 20000, 'budgetMax': 40000})),
+          <ProjectPriceLine>[(word: 'من', figure: '20,000'), (word: 'إلى', figure: '40,000')]);
+      expect(projectCardPrice(_row(<String, dynamic>{'budgetMax': 15000})), <ProjectPriceLine>[(word: 'حتى', figure: '15,000')]);
+      expect(projectCardPrice(_row(<String, dynamic>{'budgetMin': 80000})), <ProjectPriceLine>[(word: 'من', figure: '80,000')]);
+      expect(projectCardPrice(_row(<String, dynamic>{'budgetMin': 50000, 'budgetMax': 50000})), <ProjectPriceLine>[(word: '', figure: '50,000')],
+          reason: 'the same bound twice is one amount');
       expect(projectCardPrice(_row()), isNull);
     });
 
@@ -124,29 +127,33 @@ void main() {
   });
 
   group('the card', () {
-    testWidgets('THE PRICE IS THE LOUDEST: its figure is larger than every other text on the card, full and compact', (WidgetTester tester) async {
+    testWidgets('THE PRICE BOX reads «من … / إلى … ريال», at the top end beside the title, its figures under the title\'s size and no taller than the header (owner: «add from to», «reduce it», «the size of the cards is the same»)',
+        (WidgetTester tester) async {
       for (final bool compact in <bool>[false, true]) {
         await _pump(tester, _row(<String, dynamic>{'projectType': 'bathroom', 'budgetMin': 20000, 'budgetMax': 40000, 'isUrgent': true}),
             compact: compact);
-        final RenderParagraph figure = tester.renderObject<RenderParagraph>(find.byKey(const ValueKey<String>('projectCardPriceFigure')));
-        final double size = figure.text.style!.fontSize!;
-        final Iterable<RenderParagraph> others = tester
-            .renderObjectList<RenderParagraph>(find.descendant(of: find.byType(ProjectCard), matching: find.byType(RichText)))
-            .where((RenderParagraph p) => p != figure && p.text.toPlainText().trim().isNotEmpty && !_isIcon(p));
-        expect(others, isNotEmpty, reason: 'CONTROL');
-        for (final RenderParagraph p in others) {
-          final double other = _largest(p.text);
-          expect(other, lessThan(size), reason: '«${p.text.toPlainText()}» ($other) against the price ($size), compact=$compact');
+        final Finder box = find.byKey(const ValueKey<String>('projectCardPrice'));
+        String line(int i) => tester
+            .renderObjectList<RenderParagraph>(find.descendant(of: find.byKey(ValueKey<String>('projectCardPriceLine$i')), matching: find.byType(RichText)))
+            .map((RenderParagraph p) => p.text.toPlainText())
+            .join(' ');
+        expect(<String>[line(0), line(1)], <String>['من 20,000', 'إلى 40,000 ريال'], reason: 'compact=$compact');
+        expect(tester.getRect(find.text('40,000')).top, greaterThan(tester.getRect(find.text('20,000')).top), reason: 'من over إلى');
+        final RenderParagraph title = tester.renderObject<RenderParagraph>(find.text('تجديد حمامات'));
+        for (final String amount in <String>['20,000', '40,000']) {
+          final RenderParagraph p = tester.renderObject<RenderParagraph>(find.text(amount));
+          expect(p.text.style!.fontSize, lessThan(title.text.style!.fontSize!), reason: '$amount under the title\'s size, compact=$compact');
+          expect(p.text.style!.fontWeight, FontWeight.w800, reason: 'bold, compact=$compact');
         }
-        expect(find.text('40,000'), findsOneWidget);
-        expect(find.text('من 20,000 ريال'), findsOneWidget);
-        // In the box at the card's top END (the left, in Arabic), beside the title.
+        // In the box at the card's top END (the left, in Arabic), beside the title, and no taller than the header beside it.
         final Rect card = tester.getRect(find.byType(ProjectCard));
-        final Rect box = tester.getRect(find.byKey(const ValueKey<String>('projectCardPrice')));
-        final Rect title = tester.getRect(find.text('تجديد حمامات'));
-        expect(box.center.dx, lessThan(card.center.dx), reason: 'at the end, compact=$compact');
-        expect(box.right, lessThan(title.left), reason: 'beside the title, compact=$compact');
-        expect(box.top, lessThan(title.bottom), reason: 'at the top, compact=$compact');
+        final Rect at = tester.getRect(box);
+        final Rect heading = tester.getRect(find.text('تجديد حمامات'));
+        expect(at.center.dx, lessThan(card.center.dx), reason: 'at the end, compact=$compact');
+        expect(at.right, lessThan(heading.left), reason: 'beside the title, compact=$compact');
+        expect(at.top, lessThan(heading.bottom), reason: 'at the top, compact=$compact');
+        expect(at.bottom, lessThanOrEqualTo(tester.getRect(find.textContaining('الرياض')).bottom + 0.5),
+            reason: 'the box ends by the place line: the card grows for nothing, compact=$compact');
       }
     });
 
@@ -154,7 +161,7 @@ void main() {
       await _pump(tester, _row());
       expect(find.text(kNoBudgetTop), findsOneWidget);
       expect(find.text(kNoBudgetBottom), findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('projectCardPriceFigure')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('projectCardPriceFigure0')), findsNothing);
     });
 
     testWidgets('THE OFFERS: counted; none on an open board card invites the first; none on the viewer\'s own, or a closed one, says nothing',
@@ -238,15 +245,4 @@ void main() {
       expect(place.top, greaterThanOrEqualTo(title.bottom - 0.5));
     });
   });
-}
-
-bool _isIcon(RenderParagraph p) => p.text.style?.fontFamily == 'MaterialIcons';
-
-double _largest(InlineSpan span) {
-  double most = span.style?.fontSize ?? 0;
-  span.visitChildren((InlineSpan child) {
-    if (child.style?.fontSize != null && child.style!.fontSize! > most) most = child.style!.fontSize!;
-    return true;
-  });
-  return most;
 }

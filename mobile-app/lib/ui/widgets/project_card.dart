@@ -96,14 +96,22 @@ String projectCardPlace(AskedService s) {
   return scope.isEmpty ? place : '$scope · $place';
 }
 
-/// The price box's two lines, figure first: the most the customer will pay (or the only bound stated) big, and what
-/// that figure is, small under it. Null where no budget was stated.
-({String figure, String note})? projectCardPrice(AskedService s) {
+/// One line of the price box: the word that says which bound it is, and the amount.
+typedef ProjectPriceLine = ({String word, String figure});
+
+/// The price box, in words a customer and a contractor both read the same way (the owner, 15 Nov 2026, first-hand: «the
+/// price card in the projects cards looks bad add from to because i can't understand it»): «من 20,000» over «إلى 40,000»
+/// for a range; «حتى 15,000» where only the most was stated; «من 80,000» where only the least; the one amount, with no
+/// word, where both bounds are the same. «ريال» closes the last line. Null where no budget was stated.
+List<ProjectPriceLine>? projectCardPrice(AskedService s) {
   final bool hasMin = s.budgetMin > 0;
   final bool hasMax = s.budgetMax > 0;
-  if (hasMin && hasMax) return (figure: formatAmount(s.budgetMax), note: 'من ${formatAmount(s.budgetMin)} ريال');
-  if (hasMax) return (figure: formatAmount(s.budgetMax), note: 'ريال كحد أعلى');
-  if (hasMin) return (figure: formatAmount(s.budgetMin), note: 'ريال كحد أدنى');
+  if (hasMin && hasMax) {
+    if (s.budgetMin == s.budgetMax) return <ProjectPriceLine>[(word: '', figure: formatAmount(s.budgetMax))];
+    return <ProjectPriceLine>[(word: 'من', figure: formatAmount(s.budgetMin)), (word: 'إلى', figure: formatAmount(s.budgetMax))];
+  }
+  if (hasMax) return <ProjectPriceLine>[(word: 'حتى', figure: formatAmount(s.budgetMax))];
+  if (hasMin) return <ProjectPriceLine>[(word: 'من', figure: formatAmount(s.budgetMin))];
   return null;
 }
 
@@ -410,43 +418,57 @@ class ProjectCard extends StatelessWidget {
 class _PriceBox extends StatelessWidget {
   const _PriceBox({required this.price, required this.compact});
 
-  final ({String figure, String note})? price;
+  final List<ProjectPriceLine>? price;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final ({String figure, String note})? p = price;
+    final List<ProjectPriceLine>? lines = price;
+    // Smaller than the title (the owner, 15 Nov 2026: «the size of the price reduce it the size of the cards is the
+    // same»): the green box carries the price, not the size of its digits, and two lines of these are shorter than the
+    // one large figure and its note were, so no card grows.
+    final TextStyle figure = TextStyle(fontSize: (compact ? 14 : 15).r, fontWeight: FontWeight.w800, color: Colors.white, height: 1.25);
+    final TextStyle small = TextStyle(fontSize: 10.r, fontWeight: FontWeight.w700, color: Colors.white70);
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: compact ? 104.w : 132.w, minWidth: 64.w),
+      constraints: BoxConstraints(maxWidth: compact ? 112.w : 136.w, minWidth: 64.w),
       child: Container(
         key: const ValueKey<String>('projectCardPrice'),
         padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
         decoration: BoxDecoration(
-          color: p == null ? const Color(0xFFF1F3F2) : AppTheme.accent,
+          color: lines == null ? const Color(0xFFF1F3F2) : AppTheme.accent,
           borderRadius: BorderRadius.circular(14.r),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: p == null
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: lines == null
               ? <Widget>[
                   Text(kNoBudgetTop, maxLines: 1, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w800, color: AppTheme.textSecondary)),
                   Text(kNoBudgetBottom, maxLines: 1, style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint)),
                 ]
               : <Widget>[
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      p.figure,
-                      key: const ValueKey<String>('projectCardPriceFigure'),
-                      maxLines: 1,
-                      textDirection: TextDirection.ltr,
-                      style: TextStyle(fontSize: (compact ? 17 : 19).r, fontWeight: FontWeight.w900, color: Colors.white),
+                  for (int i = 0; i < lines.length; i++)
+                    // One line, scaled down rather than cut: «إلى 100,000,000 ريال» is wider than the box.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Row(
+                        key: ValueKey<String>('projectCardPriceLine$i'),
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: <Widget>[
+                          if (lines[i].word.isNotEmpty) ...<Widget>[Text(lines[i].word, style: small), SizedBox(width: 4.w)],
+                          Text(
+                            lines[i].figure,
+                            key: ValueKey<String>('projectCardPriceFigure$i'),
+                            maxLines: 1,
+                            textDirection: TextDirection.ltr,
+                            style: figure,
+                          ),
+                          if (i == lines.length - 1) ...<Widget>[SizedBox(width: 4.w), Text('ريال', style: small)],
+                        ],
+                      ),
                     ),
-                  ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(p.note, maxLines: 1, style: TextStyle(fontSize: 9.5.r, color: Colors.white70)),
-                  ),
                 ],
         ),
       ),

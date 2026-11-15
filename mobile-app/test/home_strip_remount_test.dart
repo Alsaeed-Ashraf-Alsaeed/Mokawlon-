@@ -431,9 +431,10 @@ void main() {
         users.emit(CustomersAskedServices(<AskedService>[request], true));
         await _pump<UsersCubit>(tester, users, const AskedServicesCarousel(), shown: true);
         expect(tester.takeException(), isNull, reason: 'the requests carousel $at');
-        // Design B (15 Nov 2026): the budget's figure in the price box, the counts on their own line.
+        // Design B (15 Nov 2026): the budget in the price box («from … to …», one amount where both bounds are equal, as
+        // here), the counts on their own line.
         whole('100,000,000', at);
-        whole('من 100,000,000 ريال', at);
+        whole('ريال', at);
         expect(find.text('12 عرضًا'), findsOneWidget, reason: 'the counts\' widest line is drawn $at');
         expect(find.text('طلب قديم'), findsOneWidget, reason: 'the counts\' widest line is drawn $at');
         expect(find.text('1234'), findsNothing, reason: 'the carousel\'s card leaves the views to the page $at');

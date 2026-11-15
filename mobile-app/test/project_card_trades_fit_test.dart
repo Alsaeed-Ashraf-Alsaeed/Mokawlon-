@@ -131,10 +131,12 @@ void main() {
         final Rect photos = _rectOf(tester, 'صورة واحدة');
         expect(photos.top, greaterThan(first.bottom), reason: 'the counts under the trades at $width, ×$scale');
         expect(find.text('عرضان'), findsOneWidget, reason: 'two offers, in their Arabic form, at $width, ×$scale');
-        // The price box: the most the customer will pay, whole, and what it is under it.
-        final RenderParagraph figure = tester.renderObject<RenderParagraph>(find.text('225,000'));
-        expect(figure.didExceedMaxLines, isFalse, reason: 'the figure is drawn whole at $width, ×$scale');
-        expect(find.text('من 160,000 ريال'), findsOneWidget);
+        // The price box (owner, 15 Nov 2026: «add from to»): «من 160,000» over «إلى 225,000 ريال», each figure whole.
+        for (final String amount in <String>['160,000', '225,000']) {
+          expect(tester.renderObject<RenderParagraph>(find.text(amount)).didExceedMaxLines, isFalse,
+              reason: '$amount is drawn whole at $width, ×$scale');
+        }
+        expect(_rectOf(tester, '225,000').top, greaterThan(_rectOf(tester, '160,000').top), reason: 'من over إلى');
       });
     }
   }
@@ -154,7 +156,8 @@ void main() {
         final AskedService fullest = AskedService.fromJson(<String, dynamic>{
           ..._row().toJson(),
           'projectType': 'extension', 'contractScope': 'maintenanceContract', 'location': 'المنطقة الشرقية',
-          'districtName': 'حي الأمير عبدالعزيز بن مساعد', 'budgetMin': 100000000, 'budgetMax': 100000000, 'isUrgent': true,
+          // The widest price box: two lines, «من 90,000,000» over «إلى 100,000,000 ريال».
+          'districtName': 'حي الأمير عبدالعزيز بن مساعد', 'budgetMin': 90000000, 'budgetMax': 100000000, 'isUrgent': true,
           'date': DateTime.now().toUtc().subtract(const Duration(days: 400)).toIso8601String(),
           'applicationsCount': 12, 'views': 1234, 'photoCount': 6, 'posterFirstName': 'عبدالرحمنالطويلالاسم',
           // The photo beside the description and the longest start window (owner's «A», 15 Nov 2026).
@@ -165,6 +168,7 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'nothing overflowed at $width, ×$scale');
         expect(find.text('طلب قديم'), findsOneWidget, reason: 'CONTROL: the stale line is drawn');
         expect(find.text('البدء: خلال ٣ أشهر'), findsOneWidget, reason: 'CONTROL: the start window is drawn');
+        expect(find.text('إلى'), findsOneWidget, reason: 'CONTROL: the price box has its two lines');
         final RenderParagraph details = tester.renderObject<RenderParagraph>(find.text(_details));
         expect(details.maxLines, 2, reason: 'two description lines at $width, ×$scale');
         expect(tester.getRect(find.text('عبدالرحمنالطويلالاسم')).bottom,
