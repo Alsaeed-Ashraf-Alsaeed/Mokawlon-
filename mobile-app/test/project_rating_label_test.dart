@@ -80,10 +80,9 @@ void main() {
     expect(RatingKind.good.ratingOf, 'تقييم السلع');
   });
 
-  test('the own-profile strip and the public contractor page say «تقييم المشاريع», not a bare «التقييم»', () {
+  test('the public contractor page says «تقييم المشاريع», not a bare «التقييم»; the own profile has no strip at all (owner, 15 Nov)', () {
     final String strip = _src('lib/ui/widgets/profile/profile_shell.dart');
-    expect(strip, contains('_stat(RatingKind.project.ratingOf, _ratingLabel, Icons.star_rounded)'));
-    expect(strip, isNot(contains("_stat('التقييم'")), reason: 'the strip names the rating again by a bare word');
+    expect(strip, isNot(contains('ratingOf')), reason: 'the own profile\'s header names no rating: the ratings card under it does');
     final String page = _src('lib/ui/pages/each_worker_page.dart');
     expect(page, contains('RatingKind.project.ratingOf,\n                  Icons.star,'));
     expect(page, isNot(contains("'التقييم',\n                  Icons.star,")), reason: 'the public page names the rating again by a bare word');

@@ -33,7 +33,6 @@ import 'package:real_state/ui/pages/contractor_works_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/profile/portfolio_tile.dart';
-import 'package:real_state/ui/widgets/profile/profile_shell.dart' show jobsDoneLabel;
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
 const String _c1 = '01a0c1d2-0000-7000-8000-00000000cc72';
@@ -211,16 +210,13 @@ void main() {
       expect(_profile(portfolioTotal: 23, shelf: 12).portfolioCount, 23);
     });
 
-    test('the account\'s own «أعمال منجزة»: /me\'s count when it serves one; «—», never a 0 nobody counted, when it does not', () {
+    test('the account\'s own works count: /me\'s count when it serves one, none when it does not (the own profile draws no strip since '
+        '15 Nov; the count stays on the account)', () {
       UserModel me(Map<String, dynamic> contractor) =>
           userModelFromMe(<String, dynamic>{'id': _c1, 'name': 'م', 'role': 'contractor', 'contractor': contractor});
       expect(me(<String, dynamic>{'jobsDoneCount': 4}).jobsDoneCount, 4);
-      expect(jobsDoneLabel(me(<String, dynamic>{'jobsDoneCount': 4})), '4');
-      expect(jobsDoneLabel(me(<String, dynamic>{'jobsDoneCount': 0})), '0', reason: 'a served zero is a zero');
+      expect(me(<String, dynamic>{'jobsDoneCount': 0}).jobsDoneCount, 0, reason: 'a served zero is a zero');
       expect(me(<String, dynamic>{}).jobsDoneCount, isNull);
-      expect(jobsDoneLabel(me(<String, dynamic>{})), '—');
-      expect(jobsDoneLabel(null), '—');
-      expect(jobsDoneLabel(UserModel.fromJson(<String, dynamic>{'jobsDone': <Object>['a', 'b']})), '2', reason: 'a document\'s list still counts');
     });
   });
 

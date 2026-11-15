@@ -79,4 +79,21 @@ void main() {
     await tester.tap(_camera(), warnIfMissed: false);
     expect(taps, 0, reason: 'a second upload cannot start over the first');
   });
+
+  testWidgets('A CONTRACTOR\'S HEADER DRAWS NO ROW OF NUMBERS (owner, 15 Nov 2026: «this whole row remove it»): no hourly rate, no works '
+      'done, no project rating; the name, the role and the city stay', (WidgetTester tester) async {
+    final UserModel contractor = _user()
+      ..wasCustomer = false
+      ..hourlyRate = '150'
+      ..commulativeRating = 4.8;
+    await _pump(tester, user: contractor);
+    expect(find.text('سلطان'), findsOneWidget);
+    expect(find.text('مقاول'), findsOneWidget, reason: 'the control: this is a contractor\'s header, where the row used to be drawn');
+    for (final String gone in <String>['سعر الساعة', 'أعمال منجزة', 'تقييم المشاريع', '150 ريال', '4.8', 'جديد']) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    expect(find.byIcon(Icons.payments_outlined), findsNothing);
+    expect(find.byIcon(Icons.done_all), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

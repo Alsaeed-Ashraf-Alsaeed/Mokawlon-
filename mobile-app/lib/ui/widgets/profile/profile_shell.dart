@@ -4,7 +4,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
@@ -218,16 +217,12 @@ class ProfileTile extends StatelessWidget {
 /// frame and the camera badge floated away from the edge it was meant to hug.
 ///
 /// Now: white ground, one centred circular avatar with the camera badge on its
-/// rim, the name under it, and the numbers in a quiet tinted strip.
-/// «أعمال منجزة» on the account's own card: the server's count when it served one, else the
-/// document's list when it holds any, else «—» — `/me` carried no count, and a 0 there read as
-/// «you have done nothing» to a contractor with jobs on his public page (the full walk, 9 Nov).
-String jobsDoneLabel(UserModel? u) {
-  if (u == null) return '—';
-  if (u.jobsDoneCount == null && u.jobsDone.isEmpty) return '—';
-  return '${u.jobsDoneTotal}';
-}
-
+/// rim, and the name, the role and the city under it. No numbers: the strip of
+/// «سعر الساعة», «أعمال منجزة» and «تقييم المشاريع» is gone (the owner, 15 Nov
+/// 2026, first-hand: «in the profile page, I can see two ratings: the projects
+/// one beside the number of projects done and hourly price — this whole row
+/// remove it; below it there is a row for the rating keep this one»). The
+/// ratings card the profile draws under this one is its rating.
 class ProfileHeaderCard extends StatelessWidget {
   const ProfileHeaderCard({
     super.key,
@@ -247,26 +242,9 @@ class ProfileHeaderCard extends StatelessWidget {
   /// is still changed on «ملفي الشخصي»), and it is off while a photo is uploading.
   final VoidCallback? onChangePhoto;
 
-  bool get _isContractor => !isGuest && user != null && !user!.wasCustomer;
-
   String get _roleLabel {
     if (isGuest || user == null) return 'زائر';
     return user!.wasCustomer ? 'صاحب مشروع أو عقار' : 'مقاول';
-  }
-
-  String get _ratingLabel {
-    final UserModel? u = user;
-    if (u == null) return '—';
-    final num? rating = u.commulativeRating;
-    // The aggregate decides, not the legacy `assessments` array: post-
-    // migration reviews live in the subcollection and the array stays empty,
-    // so gating on it showed a contractor with a 4.8 across seven lifecycle
-    // reviews as "جديد" on their own حسابي while every other surface
-    // (ContractorCard, EachWorkerPage) showed the 4.8.
-    if (rating == null || !rating.isFinite || rating <= 0) {
-      return 'جديد';
-    }
-    return rating.toStringAsFixed(1);
   }
 
   @override
@@ -311,84 +289,8 @@ class ProfileHeaderCard extends StatelessWidget {
           _rolePill(),
           SizedBox(height: 8.h),
           _cityRow(u),
-          if (_isContractor) ...[
-            SizedBox(height: 18.h),
-            Container(
-              padding: EdgeInsetsDirectional.symmetric(vertical: 12.h),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(12.r),
-                border: Border.all(color: AppTheme.border),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _stat(
-                      'سعر الساعة',
-                      (u?.hourlyRate ?? '').trim().isEmpty
-                          ? '—'
-                          : '${u!.hourlyRate.trim()} ريال',
-                      Icons.payments_outlined,
-                    ),
-                  ),
-                  _statDivider(),
-                  Expanded(
-                    child: _stat(
-                      'أعمال منجزة',
-                      jobsDoneLabel(u),
-                      Icons.done_all,
-                    ),
-                  ),
-                  _statDivider(),
-                  Expanded(
-                    child: _stat(RatingKind.project.ratingOf, _ratingLabel, Icons.star_rounded),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
-    );
-  }
-
-  Widget _statDivider() => Container(
-        width: 1,
-        height: 28.h,
-        color: AppTheme.border,
-      );
-
-  Widget _stat(String label, String value, IconData icon) {
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Flexible(
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-            ),
-            SizedBox(width: 4.w),
-            Icon(icon, size: 14.r, color: AppTheme.accent),
-          ],
-        ),
-        SizedBox(height: 3.h),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.rtl,
-          style: TextStyle(fontSize: 10.5.r, color: AppTheme.textSecondary),
-        ),
-      ],
     );
   }
 
