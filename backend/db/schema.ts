@@ -827,6 +827,9 @@ export interface ContractorDirectory {
   ownerVisible: boolean | null;
   ratingAvg: Numeric | null;
   ratingCount: number | null;
+  ratingFair: Numeric | null;
+  ratingOverall: Numeric | null;
+  ratingOverallCount: number | null;
   ratingScore: Numeric | null;
   regionId: number | null;
   search: string | null;
@@ -912,6 +915,18 @@ export interface ContractorProfiles {
   quoteResponses: Generated<number>;
   ratingAvg: Numeric | null;
   ratingCount: Generated<number>;
+  /**
+   * 0456: rating_score(rating_overall_count, rating_overall), the Bayesian average «الأفضل تقييماً» is ordered by (C 4.0, m 5). Never shown.
+   */
+  ratingFair: Generated<Numeric | null>;
+  /**
+   * 0456: the overall rating, every kind (rating_overall_of over account_ratings), one decimal; NULL with no rating. Written by account_rating_add and at the profile's birth only. The card's stars and the star filters.
+   */
+  ratingOverall: Numeric | null;
+  /**
+   * 0456: how many ratings of every kind rating_overall is made of. Written with it.
+   */
+  ratingOverallCount: Generated<number>;
   ratingScore: Numeric | null;
   ratingSum: Generated<Numeric>;
   ratingUpdatedAt: Timestamp | null;

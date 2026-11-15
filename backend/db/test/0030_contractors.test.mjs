@@ -468,23 +468,32 @@ describe('the directory lists everyone, and its rating order can reach an index'
   //
   // So a later hand "restoring" the predicate would make the first test pass and
   // the second fail, and adding the clause to C1 would do the reverse.
+  //
+  // 0456 MOVED THE ORDER to the fair score of the overall (`rating_fair`), whose
+  // index is `contractor_profiles_fair`, and dropped `contractor_profiles_rank`
+  // with its query. The decision above holds for the new index word for word.
   test('the rating index is not partial, so the sort can use it', async () => {
     const { rows } = await db.query(
       `SELECT pg_get_expr(i.indpred, i.indrelid) AS pred
          FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-        WHERE c.relname = 'contractor_profiles_rank'`);
-    assert.equal(rows.length, 1, 'contractor_profiles_rank is gone');
+        WHERE c.relname = 'contractor_profiles_fair'`);
+    assert.equal(rows.length, 1, 'contractor_profiles_fair is gone');
     assert.equal(rows[0].pred, null,
-      `contractor_profiles_rank is partial again (${rows[0].pred}); C1 does not filter `
+      `contractor_profiles_fair is partial (${rows[0].pred}); C1 does not filter `
       + 'that column, so the index is unusable and the rating board sorts every row');
     // The control: the index still orders the way the route asks, or reaching it
-    // buys nothing. `indoption` 1 is DESC NULLS LAST, measured not remembered.
+    // buys nothing. `indoption` 1 is DESC NULLS LAST and 3 is DESC (NULLS FIRST, the
+    // default, as the route's `d.id DESC`), measured not remembered.
     const key = await db.query(
-      `SELECT pg_get_indexdef(i.indexrelid, 1, true) AS k, i.indoption[0] AS opt
+      `SELECT pg_get_indexdef(i.indexrelid, 1, true) AS k, pg_get_indexdef(i.indexrelid, 2, true) AS t,
+              i.indoption[0] AS opt, i.indoption[1] AS topt
          FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-        WHERE c.relname = 'contractor_profiles_rank'`);
-    assert.equal(key.rows[0].k, 'rating_score');
+        WHERE c.relname = 'contractor_profiles_fair'`);
+    assert.deepEqual([key.rows[0].k, key.rows[0].t], ['rating_fair', 'account_id']);
     assert.equal(Number(key.rows[0].opt), 1, 'the rating index is no longer DESC NULLS LAST');
+    assert.equal(Number(key.rows[0].topt), 3, 'the tiebreak no longer runs DESC, as the route reads it');
+    const gone = await db.query(`SELECT 1 FROM pg_class WHERE relname = 'contractor_profiles_rank'`);
+    assert.equal(gone.rows.length, 0, 'the project-only rank index came back, and no query orders by it');
   });
 
   test('and an unavailable contractor is still on the board', async () => {

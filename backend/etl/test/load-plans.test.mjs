@@ -314,7 +314,10 @@ const BODIES = {
   // triggers with the one writer they call, which the rating excuse says count a review at its final state (0402); and the
   // closed chats' sync, which the 0447 excuses say tells nobody in ETL mode, with the insert trigger they say marks a chat opened
   // later.
-  account_rating_add: 'e46dae99de17b64b778a657a0404c602', // 0413 re-read: it learned the goods counter; the 0402 excuse is unchanged
+  // 0456 re-read: it locks the profile first and refreshes the contractor's stored overall; the INSERT trigger runs the same body, so
+  // a row inserted at its final state still skips nothing it does (the excuse says so, and verifier H now recounts the overall too).
+  // Re-pinned once more when the migration was renumbered 0455 -> 0456: a comment in the body names it; nothing else moved.
+  account_rating_add: '867b2e728e259aa6b2e428966e7913a9',
   advert_chats_sync: 'ea0187bcda4a8b6da5b9fa65c1b2bbe6', // 0450: a notice opens the chat it changed; 0454: its label cut at a word, with «…» (the 0447 excuses re-read each time: in ETL mode it still tells nobody)
   trg_conversation_born_closed: '3b99d1fff6c06693a4721831840d2cde',
   app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',

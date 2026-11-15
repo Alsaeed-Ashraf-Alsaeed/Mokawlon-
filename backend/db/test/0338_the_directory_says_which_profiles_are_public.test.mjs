@@ -20,13 +20,15 @@ describe('0338 the directory says which profiles are public', () => {
     assert.deepEqual(r.reloptions, ['security_invoker=true']);
   });
 
-  test('0202\'s nineteen columns, in order, and owner_visible appended', async () => {
+  test('0202\'s nineteen columns, in order, owner_visible appended, and 0456\'s three after it', async () => {
     const { rows } = await db.query(
       "SELECT attname FROM pg_attribute WHERE attrelid = 'contractor_directory'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum");
     assert.deepEqual(rows.map((r) => r.attname), [
       'id', 'slug', 'name', 'name_folded', 'image_url', 'about_me', 'city_id', 'region_id', 'verification_status',
       'nafath_verified_at', 'created_at', 'search', 'is_available', 'rating_count', 'rating_avg', 'rating_score',
-      'avg_response_minutes', 'hourly_rate_minor', 'hourly_rate_text', 'owner_visible']);
+      'avg_response_minutes', 'hourly_rate_minor', 'hourly_rate_text', 'owner_visible',
+      // 0456: the card's stars (the overall and every rating it is made of) and the board's order, appended the same way.
+      'rating_overall', 'rating_overall_count', 'rating_fair']);
   });
 
   test('the column is the profile\'s own flag: one contractor of each, read as the owner (no row security)', async () => {

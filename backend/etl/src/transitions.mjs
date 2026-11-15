@@ -109,10 +109,11 @@ const VOIDS_DEAL = 'it voids the open deal proposal of an ad that leaves the liv
 // AFTER INSERT trigger of the same function counts what is inserted (`reviews_rating_delta_row`, `property_reviews_rating_delta_row`:
 // a review that arrives taken down adds nothing), so a row inserted at its final state skips nothing this one does. A change after
 // cutover is an UPDATE and fires it. Verifier H holds the claim by a recount: every account's counters against the reviews that loaded.
-const COUNTS_BY_DELTA = 'it moves an account\'s rating counter by the change a review\'s rate, takedown or subject makes (0402). The '
-  + 'load inserts each review once, at its final state, and the INSERT trigger of the same function counts a review as inserted '
-  + '(nothing, for one that arrives taken down), so a row inserted at its final state skips nothing it does; verifier H recounts '
-  + 'every account\'s counters against the reviews that loaded.';
+const COUNTS_BY_DELTA = 'it moves an account\'s rating counter by the change a review\'s rate, takedown or subject makes (0402), and '
+  + 'the contractor\'s stored overall with it (0456). The load inserts each review once, at its final state, and the INSERT trigger '
+  + 'of the same function counts a review as inserted (nothing, for one that arrives taken down), so a row inserted at its final '
+  + 'state skips nothing it does; verifier H recounts every account\'s counters against the reviews that loaded, and every '
+  + 'profile\'s overall against its counters.';
 // 0413 (S-G1, the goods deal and rating): the twins of the two above, for a goods listing. A goods deal and its rating are made
 // only in the app after cutover, and no loader writes `listing_deals` or `listing_reviews`.
 const REOPENS_DEAL = 'it marks the confirmed deal that closed a property as reopened when the ad leaves deal_status closed (0424), '

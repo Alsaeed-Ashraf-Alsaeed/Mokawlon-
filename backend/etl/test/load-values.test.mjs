@@ -897,6 +897,36 @@ test('H: the rating counters a load keeps agree with a recount; one that misses 
   });
 });
 
+// ## H recounts the card's STARS too (0456): a contractor's stored overall against its counters
+//
+// account_rating_add writes the profile's overall as each rating loads, and a profile loaded after its ratings starts with theirs. A
+// writer that stood aside for the loader would leave every contractor «جديد» while everything else loaded fine.
+test('H: a contractor\'s stored overall agrees with its counters after a load, either order; one left behind is refused naming the profile (0456)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const idOf = async (p) => (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+    const early = await idOf(await owner(++tag)), late = await idOf(await owner(++tag)), rater = await idOf(await owner(++tag));
+    const mine = async (id) => ((await ratingsRecount.run({ sql: db })).detail ?? []).filter((l) => l.includes(id));
+    const stars = async (id) => (await db.query(
+      'SELECT rating_overall::text AS o, rating_overall_count AS n FROM contractor_profiles WHERE account_id = $1', [id])).rows[0];
+    // The profile first, then its reviews (the writer keeps it), and the reviews first, then the profile (its birth reads them).
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [early]);
+    await db.query('INSERT INTO reviews (subject_id, rater_id, legacy, rate) VALUES ($1, $2, true, 4), ($1, $2, true, 5)', [early, rater]);
+    await db.query('INSERT INTO reviews (subject_id, rater_id, legacy, rate) VALUES ($1, $2, true, 3)', [late, rater]);
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [late]);
+    assert.deepEqual([await stars(early), await stars(late)], [{ o: '4.5', n: 2 }, { o: '3.0', n: 1 }], 'the loader\'s mode kept the stars');
+    assert.deepEqual([...await mine(early), ...await mine(late)], [], 'CONTROL: both agree with their counters');
+    // what a writer that stood aside would leave
+    await db.query('UPDATE contractor_profiles SET rating_overall = NULL, rating_overall_count = 0 WHERE account_id = $1', [early]);
+    const off = await mine(early);
+    assert.equal(off.length, 1, JSON.stringify(off));
+    assert.match(off[0], /the card's overall is none of 0 but its counters give 4\.5 of 2/);
+    const run = await ratingsRecount.run({ sql: db });
+    assert.equal(run.ok, false);
+    assert.ok(run.counts.overallOff >= 1, 'the run counts the profiles whose stars are off');
+  });
+});
+
 // ## A quote's numbers, rounds and milestones move over (LB-3)
 //
 // The loader wrote neither the cost breakdown, the VAT rate, the negotiation rounds nor the proposed

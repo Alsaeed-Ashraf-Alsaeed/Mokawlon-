@@ -706,7 +706,8 @@ export const countersRecompute = {
 };
 
 /**
- * H — every contractor's rating and criteria averages, and every account's rating counters (0402), equal a recount of the reviews that loaded.
+ * H — every contractor's rating and criteria averages, and every account's rating counters (0402), equal a recount of the reviews that
+ * loaded; and every contractor's stored overall (the card's stars, 0456) equals its counters' overall.
  *
  * `trg_reviews_aggregate` and `trg_review_criteria_touch` maintain them, with no ETL guard today, so
  * the load recomputes each subject as its reviews arrive, from scratch. This repo adds `IF
@@ -782,7 +783,25 @@ export const ratingsRecount = {
       bad.push(`account ${c.account_id}: counters ${c.hpc}/${c.hps} projects and ${c.hrc}/${c.hrs} properties `
                + `but a recount gives ${c.wpc}/${c.wps} and ${c.wrc}/${c.wrs}`);
     }
-    return { ok: bad.length === 0, counts: { profilesOff: profiles.length, criteriaOff: criteria.length, countersOff: counters.length },
+    // THE CARD'S STARS (0456): every contractor profile's stored overall and its count, which the directory shows, sorts by (through
+    // the generated rating_fair) and filters on, against the overall of its account's counters, by the function account_rating_add
+    // writes it with. account_rating_add keeps it as each rating loads, and a profile born after its ratings reads them; one that
+    // stood aside for the loader would leave every contractor «جديد» on a board that looked fine. A profile with no counter row is
+    // checked against no ratings.
+    const { rows: overall } = await sql.query(
+      `SELECT p.account_id, p.rating_overall::text AS held, p.rating_overall_count AS held_n,
+              rating_overall_of(r.project_count, r.project_sum, r.property_count, r.property_sum, r.good_count, r.good_sum)::text AS want,
+              coalesce(r.project_count + r.property_count + r.good_count, 0) AS want_n
+         FROM contractor_profiles p LEFT JOIN account_ratings r ON r.account_id = p.account_id
+        WHERE p.rating_overall IS DISTINCT FROM
+              rating_overall_of(r.project_count, r.project_sum, r.property_count, r.property_sum, r.good_count, r.good_sum)
+           OR p.rating_overall_count <> coalesce(r.project_count + r.property_count + r.good_count, 0)`);
+    for (const o of overall) {
+      bad.push(`profile ${o.account_id}: the card's overall is ${o.held ?? 'none'} of ${o.held_n} `
+               + `but its counters give ${o.want ?? 'none'} of ${o.want_n}`);
+    }
+    return { ok: bad.length === 0,
+             counts: { profilesOff: profiles.length, criteriaOff: criteria.length, countersOff: counters.length, overallOff: overall.length },
              detail: bad.slice(0, 8) };
   },
 };

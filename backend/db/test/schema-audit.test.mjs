@@ -3046,6 +3046,7 @@ describe('nothing is declared and then forgotten', () => {
       'advert_contact_note', 'property_deal_propose', 'property_deal_answer', 'property_deal_withdraw',  // S-A: the property deal (0396)
       'property_review_write', 'property_review_reply', 'property_review_can_write',  // S-B: the property rating (0402)
       'account_rating_add', 'trg_rating_delta',            // S-B: the rating counters, by delta (0402)
+      'rating_overall_of', 'trg_profile_overall_start',    // 0456: a contractor's stored overall, and a profile born with it
       'trg_listings_void_deals',                           // S-G1: a listing that left the live set voids its open proposal (0413)
       'listing_deal_propose', 'listing_deal_answer', 'listing_deal_withdraw',  // S-G1: the goods deal (0413)
       'listing_review_write', 'listing_review_reply', 'listing_review_can_write',  // S-G1: the goods rating (0413)
@@ -3731,6 +3732,8 @@ describe('a grant cannot be talked into anything', () => {
       // 0322: the one definition of a complete licence, read by `properties_check1` (so a CHECK keeps
       // its answer) and by the publish trigger. Replacing it re-checks nothing: drop and re-add the check.
       ['property_licence_complete(text,date,advertiser_role,text)', 'boolean', '4e1c1a2c155a7e3937a8138ecb4328c2', 'i', 'sql', false, false, ''],
+      // 0456: the overall rating from the three counters, core's ratingSummaryColumns in SQL; contractor_profiles keeps its answer.
+      ['rating_overall_of(integer,numeric,integer,numeric,integer,numeric)', 'numeric', '92398949486b4d6dd83350facee74c5d', 'i', 'sql', false, false, ''],
       ['rating_score(integer,numeric)', 'numeric', 'e0f0a382bd620d30ff3ddb2e4e4a621d', 'i', 'sql', false, false, ''],
       ['spec_count(jsonb)', 'smallint', '495f1045b5dcb47a493b41202ebfbbfc', 'i', 'plpgsql', false, false, ''],
       ['verification_digits(text)', 'text', '341bce7d0c4c1879b70ad3249c529cc4', 'i', 'sql', true, false, ''],
@@ -3748,7 +3751,12 @@ describe('a grant cannot be talked into anything', () => {
       ['account_is_suspended', 'owner_visible on the five tables that keep it — properties, listings, '
         + 'sponsored_ads, contractor_profiles (0214) and requests (0309) — which the boards and their '
         + 'policies filter on; it has to equal the owner\'s suspension today'],
-      ['rating_score', 'contractor_profiles.rating_score, which the directory sorts on'],
+      ['rating_score', 'contractor_profiles.rating_score (the project figure) and rating_fair, generated from the stored '
+        + 'overall (0456), which the directory sorts on'],
+      ['rating_overall_of', 'contractor_profiles.rating_overall and rating_overall_count (0456): the card\'s stars and the '
+        + 'star floor, and through rating_fair the directory\'s order. It has to equal core\'s ratingSummaryColumns today, '
+        + 'and a new body leaves every stored overall as the old rule made it — re-run 0456\'s backfill in the migration that '
+        + 'replaces it'],
       ['app_trim', 'reviews.reply and reviews.body as the reviews doors stored them (0339): a person\'s text trimmed '
         + 'by the set both clients trim; a new body leaves each stored one as the old set trimmed it'],
       ['message_preview', 'conversations.last_message_text, a copy of the newest message'],
