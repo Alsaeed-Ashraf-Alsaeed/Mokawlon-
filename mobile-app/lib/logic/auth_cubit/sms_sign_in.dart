@@ -101,6 +101,15 @@ class FirebaseSmsSignIn implements SmsSignIn {
       final String host = colon > 0 ? _emulator.substring(0, colon) : _emulator;
       final int port = colon > 0 ? int.tryParse(_emulator.substring(colon + 1)) ?? 9099 : 9099;
       await auth.useAuthEmulator(host, port);
+      // The emulator checks no app, so the SDK must not try to. On an iOS simulator FirebaseAuth
+      // verifies the app with its reCAPTCHA page, which it opens at https://<the emulator's
+      // host>/__/auth/handler; the emulator speaks plain http and serves no such page, so the send
+      // never comes back. FirebaseAuth 12 says it in its own source: with this setting it does not
+      // fetch the reCAPTCHA config, «as this is not implemented in emulator». The URL scheme
+      // check (Info.plist) still runs first, so an emulator walk still proves the scheme is
+      // registered. Only inside this branch: a release build, or a build given no emulator, never
+      // sets it (test/sms_emulator_skips_app_check_test.dart holds both).
+      await auth.setSettings(appVerificationDisabledForTesting: true);
     }
     return _armed = auth;
   }
