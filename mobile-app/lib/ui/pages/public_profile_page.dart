@@ -85,7 +85,7 @@ ProfileList firstProfileList(ProfileDoor door) => switch (door) {
 
 /// The person's ratings page: the account's own page, read only, under the person's name.
 void openPublicRatings(BuildContext context, PublicProfileStore store, ProfileDoor door, String thing,
-    {required String name, RatingsSummary? seed}) {
+    {required String name, RatingsSummary? seed, String imageUrl = ''}) {
   Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (_) => RatingsPage(
       store: store.ratings(door, thing),
@@ -93,6 +93,7 @@ void openPublicRatings(BuildContext context, PublicProfileStore store, ProfileDo
       title: 'تقييمات $name',
       readOnly: true,
       replyLabel: 'رد $name',
+      replierImageUrl: imageUrl,
     ),
   ));
 }
@@ -299,7 +300,7 @@ class _PublicRatingsCardState extends State<PublicRatingsCard> with ReadsAgainWh
       borderRadius: BorderRadius.circular(14.r),
       onTap: () => widget.onOpen != null
           ? widget.onOpen!(p.ratings)
-          : openPublicRatings(context, _store, widget.door, widget.thing, name: widget.name, seed: p.ratings),
+          : openPublicRatings(context, _store, widget.door, widget.thing, name: widget.name, seed: p.ratings, imageUrl: p.imageUrl ?? ''),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[

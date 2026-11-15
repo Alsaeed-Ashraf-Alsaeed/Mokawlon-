@@ -119,9 +119,15 @@ class ReviewTile extends StatelessWidget {
     this.replyLabel = 'رد المقاول',
     this.replyIcon = Icons.storefront_outlined,
     this.onRaterTap,
+    this.replierImageUrl = '',
   });
 
   final RateModel review;
+
+  /// The photo of whoever answers, drawn beside the answer at the end of the thread (owner, 14 Nov 2026: «a Facebook-style reply
+  /// thread … a line from the comment to the rated person's reply»). Empty where the tile does not know it: the avatar then draws
+  /// the person icon every avatar falls back to.
+  final String replierImageUrl;
 
   /// Opens the rater's public profile (S-C1). Null where the tile has nowhere to take it.
   final VoidCallback? onRaterTap;
@@ -149,6 +155,11 @@ class ReviewTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The rater's avatar, and the column it stands in: the words, the scores and the thread's line all hang from it, as a comment
+    // and its answer do on Facebook.
+    final double raterR = 15.r;
+    final double column = 2 * raterR + 8.w;
+    final bool thread = review.hasReply;
     return Container(
       margin: EdgeInsets.only(bottom: 10.h),
       padding: EdgeInsets.all(12.r),
@@ -160,130 +171,164 @@ class ReviewTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
+          Stack(
             children: <Widget>[
-              GestureDetector(
-                onTap: onRaterTap,
-                child: RemoteAvatar(
-                  url: review.raterImageUrl,
-                  radius: 15.r,
-                  backgroundColor: AppTheme.tint,
-                ),
-              ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      review.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.r,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                    SizedBox(height: 3.h),
-                    Row(
-                      children: <Widget>[
-                        ReviewStars(rating: review.rate, size: 12.r),
-                        SizedBox(width: 5.w),
-                        Text(
-                          review.rate.toStringAsFixed(1),
-                          textDirection: TextDirection.ltr,
-                          style: TextStyle(
-                            fontSize: 11.r,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
               Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Text(
-                    _day,
-                    style:
-                        TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
+                  _header(raterR),
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(start: column),
+                    child: _comment(),
                   ),
-                  if (review.isVerified) ...<Widget>[
-                    SizedBox(height: 4.h),
-                    _verifiedChip(),
-                  ],
+                  if (thread) SizedBox(height: 10.h),
                 ],
               ),
-              if (reportable && review.rateAdderPhone.isNotEmpty)
-                // Hides itself on your own content, like every other use of it.
-                ModerationMenu(
-                  authorPhone: review.rateAdderPhone,
-                  authorName: review.displayName,
-                  kind: ReportedContentKind.review,
-                  contentId: review.id,
-                  contentSummary: review.body,
+              // The thread: from under the rater's photo down to the answer, where the elbow takes it into the answerer's photo.
+              if (thread)
+                PositionedDirectional(
+                  key: const ValueKey<String>('review-thread-line'),
+                  start: raterR - 1,
+                  top: 2 * raterR + 3.h,
+                  bottom: 0,
+                  width: 2,
+                  child: const ColoredBox(color: kReviewThreadColor),
                 ),
             ],
           ),
-          if (review.hasBody) ...<Widget>[
-            SizedBox(height: 9.h),
-            Text(
-              review.body,
-              textAlign: TextAlign.right,
-              textDirection: TextDirection.rtl,
-              style: TextStyle(
-                fontSize: 13.r,
-                height: 1.6,
-                color: AppTheme.textPrimary,
-              ),
-            ),
-          ],
-          if (review.criteria.isNotEmpty) ...<Widget>[
-            SizedBox(height: 9.h),
-            Wrap(
-              spacing: 6.w,
-              runSpacing: 6.h,
-              children: <Widget>[
-                for (final MapEntry<ReviewCriterion, double> entry
-                    in review.criteria.entries)
-                  _criterionChip(entry.key, entry.value),
-              ],
-            ),
-          ],
-          if (review.hasReply) ...<Widget>[
-            SizedBox(height: 10.h),
-            _reply(),
-          ] else if (onReply != null) ...<Widget>[
-            SizedBox(height: 6.h),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: onReply,
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.symmetric(horizontal: 8.w),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: Icon(Icons.reply, size: 15.r, color: AppTheme.accent),
-                label: Text(
-                  'رد على التقييم',
-                  style: TextStyle(
-                    fontSize: 12.r,
-                    color: AppTheme.accent,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-          ],
+          if (thread) _reply(context, raterR, column),
         ],
       ),
+    );
+  }
+
+  /// Who, the stars, the day: the photo at the top of its column, so the thread's line starts right under it.
+  Widget _header(double raterR) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        GestureDetector(
+          onTap: onRaterTap,
+          child: RemoteAvatar(
+            url: review.raterImageUrl,
+            radius: raterR,
+            backgroundColor: AppTheme.tint,
+          ),
+        ),
+        SizedBox(width: 8.w),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                review.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13.r,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              SizedBox(height: 3.h),
+              Row(
+                children: <Widget>[
+                  ReviewStars(rating: review.rate, size: 12.r),
+                  SizedBox(width: 5.w),
+                  Text(
+                    review.rate.toStringAsFixed(1),
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                      fontSize: 11.r,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              _day,
+              style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
+            ),
+            if (review.isVerified) ...<Widget>[
+              SizedBox(height: 4.h),
+              _verifiedChip(),
+            ],
+          ],
+        ),
+        if (reportable && review.rateAdderPhone.isNotEmpty)
+          // Hides itself on your own content, like every other use of it.
+          ModerationMenu(
+            authorPhone: review.rateAdderPhone,
+            authorName: review.displayName,
+            kind: ReportedContentKind.review,
+            contentId: review.id,
+            contentSummary: review.body,
+          ),
+      ],
+    );
+  }
+
+  /// The words, the detailed scores, and, while there is no answer, the way to answer.
+  Widget _comment() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (review.hasBody) ...<Widget>[
+          SizedBox(height: 9.h),
+          Text(
+            review.body,
+            textAlign: TextAlign.right,
+            textDirection: TextDirection.rtl,
+            style: TextStyle(
+              fontSize: 13.r,
+              height: 1.6,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+        ],
+        if (review.criteria.isNotEmpty) ...<Widget>[
+          SizedBox(height: 9.h),
+          Wrap(
+            spacing: 6.w,
+            runSpacing: 6.h,
+            children: <Widget>[
+              for (final MapEntry<ReviewCriterion, double> entry in review.criteria.entries) _criterionChip(entry.key, entry.value),
+            ],
+          ),
+        ],
+        if (!review.hasReply && onReply != null) ...<Widget>[
+          SizedBox(height: 6.h),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: onReply,
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.symmetric(horizontal: 8.w),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: Icon(Icons.reply, size: 15.r, color: AppTheme.accent),
+              label: Text(
+                'رد على التقييم',
+                style: TextStyle(
+                  fontSize: 12.r,
+                  color: AppTheme.accent,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -303,8 +348,7 @@ class ReviewTile extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(Icons.verified_user_outlined,
-              size: 9.r, color: AppTheme.accent),
+          Icon(Icons.verified_user_outlined, size: 9.r, color: AppTheme.accent),
           SizedBox(width: 3.w),
           Text(
             'عن مشروع منفَّذ',
@@ -352,51 +396,131 @@ class ReviewTile extends StatelessWidget {
     );
   }
 
-  /// Set apart and labelled. An answer that looked like another review would
-  /// let a contractor add five-star text to their own profile.
-  Widget _reply() {
-    return Container(
-      padding: EdgeInsets.all(10.r),
-      decoration: BoxDecoration(
-        color: AppTheme.tint.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(10.r),
-        border: BorderDirectional(
-          start: BorderSide(color: AppTheme.accent, width: 2.5),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(replyIcon,
-                  size: 13.r, color: AppTheme.accent),
-              SizedBox(width: 5.w),
-              Text(
-                replyLabel,
-                style: TextStyle(
-                  fontSize: 11.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.accent,
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 5.h),
-          Text(
-            review.reply,
-            textAlign: TextAlign.right,
-            textDirection: TextDirection.rtl,
-            style: TextStyle(
-              fontSize: 12.r,
-              height: 1.6,
-              color: AppTheme.textPrimary,
+  /// The end of the thread: the elbow from the line into the answerer's photo, then the answer in its own bubble, labelled and
+  /// dated. Set apart and labelled: an answer that looked like another review would let a contractor add five-star text to their own
+  /// profile.
+  Widget _reply(BuildContext context, double raterR, double column) {
+    final double replierR = 12.r;
+    final String day = review.replyDate.trim().isEmpty ? '' : riyadhDay(review.replyDate);
+    return Row(
+      key: const ValueKey<String>('review-reply'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SizedBox(
+          width: column,
+          // Down to the answerer's photo's middle, where the elbow turns into it.
+          height: replierR,
+          child: CustomPaint(
+            key: const ValueKey<String>('review-thread-elbow'),
+            painter: ReviewThreadElbow(
+              x: raterR,
+              radius: 8.r,
+              color: kReviewThreadColor,
+              direction: Directionality.of(context),
             ),
           ),
-        ],
-      ),
+        ),
+        RemoteAvatar(
+          key: const ValueKey<String>('review-replier-avatar'),
+          url: replierImageUrl,
+          radius: replierR,
+          backgroundColor: AppTheme.tint,
+        ),
+        SizedBox(width: 6.w),
+        Expanded(
+          child: Container(
+            key: const ValueKey<String>('review-reply-bubble'),
+            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+            decoration: BoxDecoration(
+              color: AppTheme.tint.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(12.r),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(replyIcon, size: 12.r, color: AppTheme.accent),
+                    SizedBox(width: 4.w),
+                    Flexible(
+                      child: Text(
+                        replyLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.r,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.accent,
+                        ),
+                      ),
+                    ),
+                    if (day.isNotEmpty) ...<Widget>[
+                      SizedBox(width: 6.w),
+                      Text(day, style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint)),
+                    ],
+                  ],
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  review.reply,
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(
+                    fontSize: 12.r,
+                    height: 1.6,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
+}
+
+/// The thread's grey: the line under the rater's photo and the elbow into the answer.
+const Color kReviewThreadColor = Color(0xFFD5D9DE);
+
+/// The elbow at the end of a review's thread: down from the line under the rater's photo ([x] from the start edge), round a corner
+/// of [radius], and along to the end edge, where the answerer's photo is, at the box's bottom (the photo's middle). Drawn from the
+/// start edge, so right to left in Arabic.
+class ReviewThreadElbow extends CustomPainter {
+  const ReviewThreadElbow({required this.x, required this.radius, required this.color, required this.direction});
+
+  final double x;
+  final double radius;
+  final Color color;
+  final TextDirection direction;
+
+  /// The path in the box: the elbow's corner is never rounder than the box is tall.
+  Path pathIn(Size size) {
+    final bool rtl = direction == TextDirection.rtl;
+    final double sign = rtl ? -1 : 1;
+    final double from = rtl ? size.width - x : x;
+    final double to = rtl ? 0 : size.width;
+    final double r = radius.clamp(0, size.height).toDouble();
+    return Path()
+      ..moveTo(from, 0)
+      ..lineTo(from, size.height - r)
+      ..quadraticBezierTo(from, size.height, from + sign * r, size.height)
+      ..lineTo(to, size.height);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(
+      pathIn(size),
+      Paint()
+        ..color = color
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(ReviewThreadElbow old) => old.x != x || old.radius != radius || old.color != color || old.direction != direction;
 }
 
 /// What this contractor is rated on, averaged across every review that scored

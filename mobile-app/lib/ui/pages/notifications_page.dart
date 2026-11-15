@@ -843,7 +843,7 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
       return ChatsPage(myPhone: phone, initialState: ChatTabState.closed);
     case NotificationTarget.ratings:
       // Every rating the reader was given, as the rating card on the profile opens it (S-R).
-      return RatingsPage(seed: me.ratings);
+      return RatingsPage(seed: me.ratings, replierImageUrl: me.imageUrl);
     case NotificationTarget.myOffers:
       // «عروضي», as «حسابي» opens it (ProfilePage._openMyOffers), with the account's own cubit: a project quoted on that was
       // hidden, closed or deleted, «عادت الطلبات», the other party away or back (0451). It reads its first page when shown, and

@@ -31,7 +31,8 @@ const String kRatingsCriteriaTitle = 'تفاصيل تقييم المشاريع';
 /// never hidden), and under them the ratings newest first, a page at a time. The account answers a rating once, under it; a good has
 /// no answer yet.
 class RatingsPage extends StatelessWidget {
-  const RatingsPage({super.key, this.store, this.seed, this.title = kRatingsTitle, this.readOnly = false, this.replyLabel = kRatingYourReply});
+  const RatingsPage({super.key, this.store, this.seed, this.title = kRatingsTitle, this.readOnly = false, this.replyLabel = kRatingYourReply,
+      this.replierImageUrl = ''});
 
   /// What the page reads and answers through; the API unless a test hands it another.
   final MyRatingsStore? store;
@@ -47,21 +48,26 @@ class RatingsPage extends StatelessWidget {
   final bool readOnly;
   final String replyLabel;
 
+  /// The photo of the person these ratings are of, drawn beside each of their answers at the end of the rating's thread (owner,
+  /// 14 Nov 2026: a Facebook-style reply under the rating): the account's own on its own page, the person's on a public one.
+  final String replierImageUrl;
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider<RatingsCubit>(
       create: (_) => RatingsCubit(store ?? MyRatingsApi.fromEnvironment(), seed: seed)..open(),
-      child: _RatingsView(title: title, readOnly: readOnly, replyLabel: replyLabel),
+      child: _RatingsView(title: title, readOnly: readOnly, replyLabel: replyLabel, replierImageUrl: replierImageUrl),
     );
   }
 }
 
 class _RatingsView extends StatefulWidget {
-  const _RatingsView({required this.title, required this.readOnly, required this.replyLabel});
+  const _RatingsView({required this.title, required this.readOnly, required this.replyLabel, required this.replierImageUrl});
 
   final String title;
   final bool readOnly;
   final String replyLabel;
+  final String replierImageUrl;
 
   @override
   State<_RatingsView> createState() => _RatingsViewState();
@@ -120,6 +126,7 @@ class _RatingsViewState extends State<_RatingsView> with ReadsAgainWhenShown<_Ra
                         replying: state.replying.contains('${item.kind.wire}/${item.id}'),
                         readOnly: widget.readOnly,
                         replyLabel: widget.replyLabel,
+                        replierImageUrl: widget.replierImageUrl,
                       ),
                   if (tab.next != null)
                     Padding(
@@ -295,12 +302,13 @@ class _Retry extends StatelessWidget {
 /// One rating: what it is of (the kind and the title), then the shared review tile, and, under it, the account's answer or the button
 /// to write it.
 class _RatingTile extends StatelessWidget {
-  const _RatingTile({required this.item, required this.replying, required this.readOnly, required this.replyLabel});
+  const _RatingTile({required this.item, required this.replying, required this.readOnly, required this.replyLabel, this.replierImageUrl = ''});
 
   final RatingItem item;
   final bool replying;
   final bool readOnly;
   final String replyLabel;
+  final String replierImageUrl;
 
   Future<void> _reply(BuildContext context) async {
     final RatingsCubit cubit = context.read<RatingsCubit>();
@@ -347,6 +355,7 @@ class _RatingTile extends StatelessWidget {
           review: item.toRateModel(),
           reportable: false,
           replyLabel: replyLabel,
+          replierImageUrl: replierImageUrl,
           onReply: !readOnly && item.canReply && !replying ? () => _reply(context) : null,
           // The rater's avatar opens the rater's public profile, reached through this rating (S-C1, the door `by-review`).
           onRaterTap: () => Navigator.of(context).push(MaterialPageRoute<void>(

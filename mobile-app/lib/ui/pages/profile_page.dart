@@ -285,7 +285,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
   /// «ملفي الشخصي»: the name, the photo, the about, the city, and a contractor's services and work.
   /// The page of every rating the account was given (S-R), seeded with the numbers the card shows.
   void _openRatings(UserModel user) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RatingsPage(seed: user.ratings)));
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RatingsPage(seed: user.ratings, replierImageUrl: user.imageUrl)));
   }
 
   void _openMyProfile() {

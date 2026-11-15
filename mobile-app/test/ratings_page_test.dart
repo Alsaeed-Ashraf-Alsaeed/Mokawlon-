@@ -6,6 +6,8 @@
 // says so and is never hidden), the ratings newest first, a page at a time, and the account's one answer to a rating, stopped at the
 // kind's bound in CODE POINTS (300 for a project's rating, 400 for a property's), which is how the server counts. The store is a fake
 // that pages a fixed list; the cubit is the real one.
+import 'dart:io' show File;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,8 @@ import 'package:real_state/data/api/my_ratings_api.dart';
 import 'package:real_state/data/models/rate__model.dart' show ReviewCriterion;
 import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
+import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
 RatingItem _item(RatingKind kind, String id,
         {double rate = 5, String body = '', String reply = '', String rater = 'ناصر', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) =>
@@ -70,15 +74,26 @@ const RatingsSummary _three = RatingsSummary(
 );
 
 void main() {
-  Future<void> pump(WidgetTester tester, _Store store, {RatingsSummary? seed, double width = 400}) async {
+  Future<void> pump(WidgetTester tester, _Store store,
+      {RatingsSummary? seed, double width = 400, String replierImageUrl = '', String replyLabel = kRatingYourReply, bool readOnly = false, bool settle = true, bool rtl = false}) async {
     tester.view.physicalSize = Size(width, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ScreenUtilInit(
       designSize: const Size(400, 800),
-      builder: (BuildContext context, Widget? _) => MaterialApp(home: RatingsPage(store: store, seed: seed)),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+          // The app is Arabic (main.dart's `Locale('ar')`): [rtl] draws the page right to left, as a phone does.
+          builder: rtl ? (BuildContext _, Widget? child) => Directionality(textDirection: TextDirection.rtl, child: child!) : null,
+          home: RatingsPage(store: store, seed: seed, replierImageUrl: replierImageUrl, replyLabel: replyLabel, readOnly: readOnly)),
     ));
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      // A photo from the network spins until it fails, so the page is pumped a few frames rather than settled.
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
   }
 
   List<RatingItem> three() => <RatingItem>[
@@ -225,6 +240,7 @@ void main() {
   testWidgets('AN ANSWER: THE SHEET, THE SEND, THE ANSWER UNDER THE RATING, AND NO BUTTON LEFT', (WidgetTester tester) async {
     final _Store store = _Store(three(), summary: _three);
     await pump(tester, store);
+    expect(find.byKey(const ValueKey<String>('review-thread-line')), findsOneWidget, reason: 'the property, answered already');
     await tester.tap(find.text('رد على التقييم').first);
     await tester.pumpAndSettle();
     expect(find.text('ردك على تقييم ناصر'), findsOneWidget);
@@ -233,6 +249,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.calls.last, 'reply project p1 15', reason: 'trimmed: 15 code points');
     expect(find.text('شكرًا على الثقة'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('review-thread-line')), findsNWidgets(2), reason: 'the answer just sent hangs from its rating too');
     expect(find.text('رد على التقييم'), findsOneWidget, reason: 'the answered rating keeps a button, or the good\'s lost its own');
     expect(find.text(kRatingReplyDone), findsOneWidget, reason: 'the toast');
     await tester.pump(const Duration(seconds: 6));
@@ -299,5 +316,88 @@ void main() {
     await pump(tester, _Store(three(), summary: _three), width: 320);
     expect(tester.takeException(), isNull);
     expect(find.text('السلع (1)'), findsOneWidget);
+  });
+
+  const Key line = ValueKey<String>('review-thread-line');
+  const Key elbow = ValueKey<String>('review-thread-elbow');
+  const Key replier = ValueKey<String>('review-replier-avatar');
+  const Key bubble = ValueKey<String>('review-reply-bubble');
+
+  testWidgets('A FACEBOOK-STYLE THREAD (owner, 14 Nov 2026): a line from under the rater\'s photo down to the answer, an elbow into the '
+      'answerer\'s photo, and the answer in its bubble with who answered and the day', (WidgetTester tester) async {
+    await pump(tester, _Store(<RatingItem>[_item(RatingKind.property, 'h1', body: 'تعامل راقٍ', reply: 'شكرًا لك')], summary: _three),
+        replierImageUrl: 'https://img.example/me.jpg', settle: false, rtl: true);
+    expect(find.byKey(line), findsOneWidget);
+    expect(find.byKey(elbow), findsOneWidget);
+    expect(tester.widget<RemoteAvatar>(find.byKey(replier)).url, 'https://img.example/me.jpg', reason: 'the page\'s person\'s photo');
+    expect(find.descendant(of: find.byKey(bubble), matching: find.text('شكرًا لك')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(bubble), matching: find.text(kRatingYourReply)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(bubble), matching: find.text('2026-11-12')), findsOneWidget, reason: 'the answer\'s day, in Riyadh');
+
+    // Geometry, in the Arabic page (right to left): one continuous line.
+    final Rect rater = tester.getRect(find.descendant(of: find.byType(ReviewTile), matching: find.byType(RemoteAvatar)).first);
+    final Rect l = tester.getRect(find.byKey(line)), e = tester.getRect(find.byKey(elbow)), a = tester.getRect(find.byKey(replier));
+    expect(rater.right, greaterThan(a.right), reason: 'the rater\'s photo is at the start (right); the answer is indented under it');
+    expect(l.top, greaterThanOrEqualTo(rater.bottom), reason: 'the line starts under the rater\'s photo');
+    expect(l.center.dx, moreOrLessEquals(rater.center.dx, epsilon: 0.5), reason: 'straight down from the photo\'s middle');
+    expect(l.bottom, moreOrLessEquals(e.top, epsilon: 0.5), reason: 'the elbow takes the line on where it stops');
+    final ReviewThreadElbow painter = tester.widget<CustomPaint>(find.byKey(elbow)).painter! as ReviewThreadElbow;
+    expect(painter.direction, TextDirection.rtl);
+    expect(e.right - painter.x, moreOrLessEquals(l.center.dx, epsilon: 0.5), reason: 'the elbow starts down the same x');
+    expect(e.left, moreOrLessEquals(a.right, epsilon: 0.5), reason: 'and ends at the answerer\'s photo');
+    expect(e.bottom, moreOrLessEquals(a.center.dy, epsilon: 0.5), reason: 'at its middle');
+    expect(tester.takeException(), isNull);
+  });
+
+  test('THE ELBOW\'S PATH turns from the start edge toward the end edge, whichever way the page reads', () {
+    const Size box = Size(40, 12);
+    final Rect rtl = const ReviewThreadElbow(x: 15, radius: 8, color: Colors.grey, direction: TextDirection.rtl).pathIn(box).getBounds();
+    expect(rtl.right, 25, reason: 'down at 15 from the right edge');
+    expect(rtl.left, 0, reason: 'to the left edge, where the answerer is');
+    expect(rtl.top, 0);
+    expect(rtl.bottom, 12);
+    final Rect ltr = const ReviewThreadElbow(x: 15, radius: 8, color: Colors.grey, direction: TextDirection.ltr).pathIn(box).getBounds();
+    expect(ltr.left, 15);
+    expect(ltr.right, 40);
+    final Rect flat = const ReviewThreadElbow(x: 15, radius: 30, color: Colors.grey, direction: TextDirection.rtl).pathIn(box).getBounds();
+    expect(flat.top, 0, reason: 'a corner rounder than the box is clamped to it');
+    expect(flat.bottom, 12);
+  });
+
+  testWidgets('NO ANSWER, NO THREAD: no line, no elbow, no answerer\'s photo; the button to answer instead', (WidgetTester tester) async {
+    await pump(tester, _Store(<RatingItem>[_item(RatingKind.project, 'p1', body: 'عمل متقن')], summary: _three),
+        replierImageUrl: 'https://img.example/me.jpg', settle: false);
+    expect(find.byKey(line), findsNothing);
+    expect(find.byKey(elbow), findsNothing);
+    expect(find.byKey(replier), findsNothing);
+    expect(find.byKey(bubble), findsNothing);
+    expect(find.text('رد على التقييم'), findsOneWidget);
+  });
+
+  testWidgets('A NARROW PHONE WITH A LONG ANSWER AND A LONG NAME: the thread fits', (WidgetTester tester) async {
+    await pump(
+      tester,
+      _Store(<RatingItem>[
+        _item(RatingKind.project, 'p1', body: 'عمل متقن ' * 20, reply: 'شكرًا جزيلًا على ثقتك ' * 15,
+            criteria: <ReviewCriterion, double>{for (final ReviewCriterion c in ReviewCriterion.values) c: 4.5}),
+      ], summary: _three),
+      width: 320,
+      rtl: true,
+      readOnly: true,
+      replyLabel: 'رد مؤسسة الإنشاءات والمقاولات العامة المحدودة للتجارة',
+    );
+    expect(find.byKey(bubble), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('EVERY DOOR TO THE PAGE HANDS IT THE PHOTO OF THE PERSON WHO ANSWERS', () {
+    String read(String p) => File(p).readAsStringSync();
+    expect(read('lib/ui/pages/profile_page.dart'), contains('RatingsPage(seed: user.ratings, replierImageUrl: user.imageUrl)'));
+    expect(read('lib/ui/pages/notifications_page.dart'), contains('RatingsPage(seed: me.ratings, replierImageUrl: me.imageUrl)'));
+    expect(read('lib/ui/pages/each_worker_page.dart'), contains('RatingsPage(seed: seed, replierImageUrl: eachWorker!.imageUrl)'));
+    final String public = read('lib/ui/pages/public_profile_page.dart');
+    expect(public, contains('replierImageUrl: imageUrl,'));
+    expect(public, contains("seed: p.ratings, imageUrl: p.imageUrl ?? '')"));
+    expect(read('lib/ui/pages/ratings_page.dart'), contains('replierImageUrl: replierImageUrl,'), reason: 'and the page hands it to the tile');
   });
 }

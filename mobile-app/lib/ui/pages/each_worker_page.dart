@@ -554,7 +554,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
               key: ValueKey<int>(_reviewsWritten),
               // The contractor on his own page opens his own ratings page, where he answers them.
               onOpen: isViewingSelf
-                  ? (RatingsSummary seed) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RatingsPage(seed: seed)))
+                  ? (RatingsSummary seed) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RatingsPage(seed: seed, replierImageUrl: eachWorker!.imageUrl)))
                   : null,
             ),
           ],
