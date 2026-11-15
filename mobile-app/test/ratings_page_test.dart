@@ -106,7 +106,7 @@ void main() {
     await pump(tester, _Store(three(), summary: _three));
     expect(find.text(kRatingsTitle), findsOneWidget);
     expect(find.text('4.5'), findsOneWidget, reason: 'the combined average, one decimal');
-    expect(find.text('من 3 تقييم'), findsOneWidget);
+    expect(find.text('من 3 تقييمات'), findsOneWidget);
     for (final String tab in <String>['الكل (3)', 'المشاريع (1)', 'العقارات (1)', 'السلع (1)']) {
       expect(find.text(tab), findsOneWidget, reason: tab);
     }

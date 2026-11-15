@@ -165,7 +165,7 @@ void main() {
     final _Server server = _Server();
     final GlobalKey<NavigatorState> nav = await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: server));
     expect(find.text('سلطان'), findsOneWidget);
-    expect(find.text('من 2 تقييم'), findsOneWidget);
+    expect(find.text('من تقييمين'), findsOneWidget);
 
     server
       ..name = 'سلطان العتيبي'
@@ -174,7 +174,7 @@ void main() {
     await _coverAndReturn(tester, nav, server);
     expect(server.calls, <String>['load', 'properties -'], reason: 'the person once, and the tab shown from its top');
     expect(find.text('سلطان العتيبي'), findsOneWidget);
-    expect(find.text('من 3 تقييم'), findsOneWidget, reason: 'the card is drawn from the person read again, not from the first read');
+    expect(find.text('من 3 تقييمات'), findsOneWidget, reason: 'the card is drawn from the person read again, not from the first read');
   });
 
   testWidgets('a push heard while it is shown reads it again; one heard while it is covered waits for the return',
@@ -362,21 +362,21 @@ void main() {
             body: PublicRatingsCard(door: ProfileDoor.contractor, thing: 'sultan-1', name: 'سلطان', store: server),
           ));
       expect(server.calls, <String>['load']);
-      expect(find.text('من 2 تقييم'), findsOneWidget);
+      expect(find.text('من تقييمين'), findsOneWidget);
 
       server
         ..rated = 5
         ..calls.clear();
       await _coverAndReturn(tester, nav, server);
       expect(server.calls, <String>['load']);
-      expect(find.text('من 5 تقييم'), findsOneWidget);
+      expect(find.text('من 5 تقييمات'), findsOneWidget);
 
       server
         ..failing = true
         ..calls.clear();
       await _coverAndReturn(tester, nav, server);
       expect(server.calls, <String>['load']);
-      expect(find.text('من 5 تقييم'), findsOneWidget);
+      expect(find.text('من 5 تقييمات'), findsOneWidget);
     });
 
     testWidgets('handed the person, it reads nothing, then or later', (WidgetTester tester) async {
@@ -388,7 +388,7 @@ void main() {
           Scaffold(
             body: PublicRatingsCard(door: ProfileDoor.contractor, thing: 'sultan-1', name: 'سلطان', profile: person, store: server),
           ));
-      expect(find.text('من 2 تقييم'), findsOneWidget);
+      expect(find.text('من تقييمين'), findsOneWidget);
       await _coverAndReturn(tester, nav, server);
       ShownPageNudge.pushHeard();
       await _frames(tester);

@@ -302,7 +302,7 @@ void main() {
     expect(find.text(kPublicNafath), findsNothing);
     expect(find.byType(RatingsOverallCard), findsOneWidget);
     expect(find.text('4.5'), findsOneWidget);
-    expect(find.text('من 2 تقييم'), findsOneWidget);
+    expect(find.text('من تقييمين'), findsOneWidget);
   });
 
   testWidgets('THE CARD OPENS EVERY RATING, READ ONLY: the person\'s name on top, no button to answer, the answers given kept', (WidgetTester tester) async {

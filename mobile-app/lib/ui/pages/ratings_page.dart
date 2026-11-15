@@ -11,6 +11,7 @@ import 'package:real_state/data/models/rate__model.dart' show RateModel;
 import 'package:real_state/logic/ratings_cubit/ratings_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/profile/profile_rating_card.dart' show ratingsCounted;
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
@@ -184,7 +185,7 @@ class RatingsOverallCard extends StatelessWidget {
                       SizedBox(height: 4.h),
                       ReviewStars(rating: avg, size: 16.r),
                       SizedBox(height: 4.h),
-                      Text('من ${rating.count} تقييم', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                      Text('من ${ratingsCounted(rating.count, afterPreposition: true)}', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
                     ],
                   ),
                 ),

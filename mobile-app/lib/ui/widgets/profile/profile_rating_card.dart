@@ -182,10 +182,17 @@ class PublisherRatingLine extends StatelessWidget {
   }
 }
 
-/// «(٣ تقييمات)»: how many ratings the number is made of, in the plural Arabic counts by.
-String kPublisherRatingCount(int n) {
-  if (n == 1) return '(تقييم واحد)';
-  if (n == 2) return '(تقييمان)';
-  if (n >= 3 && n <= 10) return '($n تقييمات)';
-  return '($n تقييم)';
+/// «(3 تقييمات)»: how many ratings the number is made of, in brackets, in the plural Arabic counts by ([ratingsCounted]).
+String kPublisherRatingCount(int n) => '(${ratingsCounted(n)})';
+
+/// How many ratings, in the words Arabic counts them by: «تقييم واحد», «تقييمان» («تقييمين» after a preposition: «من تقييمين»),
+/// «7 تقييمات», «12 تقييمًا», «100 تقييم». Past a hundred the last two digits decide, as they do when the number is read out: «103
+/// تقييمات», «112 تقييمًا», «200 تقييم». (phone's finding, 15 Nov 2026, on «مقاول 1»'s page: «من 7 تقييم».)
+String ratingsCounted(int n, {bool afterPreposition = false}) {
+  if (n == 1) return 'تقييم واحد';
+  if (n == 2) return afterPreposition ? 'تقييمين' : 'تقييمان';
+  final int tail = n % 100;
+  if (tail >= 3 && tail <= 10) return '$n تقييمات';
+  if (tail >= 11) return '$n تقييمًا';
+  return '$n تقييم';
 }

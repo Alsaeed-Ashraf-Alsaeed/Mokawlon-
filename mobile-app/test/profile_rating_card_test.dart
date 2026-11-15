@@ -47,7 +47,7 @@ void main() {
     expect(find.text(kRatingCardTitle), findsOneWidget);
     expect(find.text('4.6'), findsOneWidget);
     expect(find.text('$kRatingCardOverall ${kPublisherRatingCount(12)}'), findsOneWidget);
-    expect(find.text('التقييم العام (12 تقييم)'), findsOneWidget, reason: 'the words themselves, not only the constants');
+    expect(find.text('التقييم العام (12 تقييمًا)'), findsOneWidget, reason: 'the words themselves, not only the constants');
     expect(find.byIcon(Icons.star), findsNWidgets(4), reason: 'the overall\'s stars only: no kind here has any, so no kind draws stars');
     expect(find.byIcon(Icons.star_half), findsOneWidget, reason: '4.6 is drawn to the nearest half: four and a half stars');
     expect(find.text(kRatingCardNone), findsNothing);
@@ -80,7 +80,7 @@ void main() {
     await _pump(tester, _mixed, () {});
     final Finder overall = find.byKey(const ValueKey<String>('profile-rating-overall'));
     expect(find.descendant(of: overall, matching: find.text('4.7')), findsOneWidget);
-    expect(find.descendant(of: overall, matching: find.text('التقييم العام (12 تقييم)')), findsOneWidget);
+    expect(find.descendant(of: overall, matching: find.text('التقييم العام (12 تقييمًا)')), findsOneWidget);
     Finder row(RatingKind k) => find.byKey(ValueKey<String>('profile-rating-kind-${k.wire}'));
     Finder inRow(RatingKind k, String text) => find.descendant(of: row(k), matching: find.text(text));
     expect(inRow(RatingKind.project, 'المشاريع'), findsOneWidget);
@@ -155,5 +155,21 @@ void main() {
     // Not a contractor-only block: the card sits outside the `_isContractor` strip, which is in the shell.
     final String shell = File('lib/ui/widgets/profile/profile_shell.dart').readAsStringSync();
     expect(shell, isNot(contains('ProfileRatingCard')));
+  });
+
+  test('HOW MANY RATINGS, IN THE WORDS ARABIC COUNTS THEM BY (phone\'s finding, 15 Nov: «من 7 تقييم» on a contractor\'s page)', () {
+    const Map<int, String> alone = <int, String>{
+      1: 'تقييم واحد', 2: 'تقييمان', 3: '3 تقييمات', 7: '7 تقييمات', 10: '10 تقييمات', 11: '11 تقييمًا', 12: '12 تقييمًا',
+      99: '99 تقييمًا', 100: '100 تقييم', 101: '101 تقييم', 102: '102 تقييم', 103: '103 تقييمات', 110: '110 تقييمات',
+      111: '111 تقييمًا', 200: '200 تقييم', 1234: '1234 تقييمًا',
+    };
+    alone.forEach((int n, String words) => expect(ratingsCounted(n), words, reason: '$n'));
+    expect(ratingsCounted(2, afterPreposition: true), 'تقييمين', reason: '«من تقييمين»: the dual after a preposition');
+    for (final int n in <int>[1, 3, 12, 100]) {
+      expect(ratingsCounted(n, afterPreposition: true), ratingsCounted(n), reason: 'only the dual changes after «من»: $n');
+    }
+    expect(kPublisherRatingCount(1), '(تقييم واحد)');
+    expect(kPublisherRatingCount(2), '(تقييمان)');
+    expect(kPublisherRatingCount(12), '(12 تقييمًا)');
   });
 }
