@@ -399,7 +399,9 @@ describe("the card carries the heading's trades and the photo COUNT (7a)", () =>
     assert.deepEqual([none.trades, none.photoCount], [[], 0]);
   });
 
-  test('THE PHOTOS THEMSELVES ARE NOT ON THE CARD, only how many', async () => {
+  // The gallery is the page's; the card carries how many and, since the owner's «yes is should» (15 Nov 2026), ONE of
+  // them as its cover (coverPhoto, read by its own column). A row's other photos never reach it.
+  test('THE GALLERY IS NOT ON THE CARD, only how many and its cover', async () => {
     const { db } = fakeDb([row({ photos: ['https://x/PHOTO-SENTINEL.webp'] })]);
     const [c] = (await listRequests(db, {})).items;
     assert.ok(!JSON.stringify(c).includes('PHOTO-SENTINEL'), `a photo reached the card: ${JSON.stringify(c)}`);
@@ -413,7 +415,10 @@ describe("the card carries the heading's trades and the photo COUNT (7a)", () =>
     // The SITE's photos, not the inspiration pictures too: the card's number on every path (rev, H5-0b-2b).
     assert.ok(/count\(\*\) FROM request_photos p\s+WHERE p\.request_id = b\.id AND p\.kind = 'site'/.test(sql), sql);
     assert.ok(!/JOIN request_trades/.test(sql), 'the trades are joined, so a page can carry duplicates');
-    assert.ok(!/p\.url/.test(sql), 'the statement selects a photo URL');
+    // ONE photo address a card, never the gallery: the first SITE photo by ordinal, and no list of URLs.
+    assert.equal((sql.match(/p\.url/g) ?? []).length, 1, `the statement selects photo URLs more than once: ${sql}`);
+    assert.ok(/SELECT p\.url FROM request_photos p\s+WHERE p\.request_id = b\.id AND p\.kind = 'site'\s+ORDER BY p\.ordinal LIMIT 1\) AS cover_photo/.test(sql), sql);
+    assert.ok(!/array_agg\(p\.url/.test(sql), 'the statement gathers the gallery');
   });
 
   test('and the response schema names them, so the serialiser keeps them', () => {

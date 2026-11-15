@@ -787,6 +787,120 @@ describe('S-C3: each detail page carries its publisher\'s picture, the very one 
   });
 });
 
+// S-C3c (the owner, 15 Nov 2026: the project card is design B «but add also the avatar of the publisher», and «yes is should» to a
+// real photo of the project and «موعد البدء» on it). D1's card on both tabs carries the poster's picture — the very one D2 and the
+// profile show, through the same door — the first SITE photo by ordinal, and the start window when it is one of the catalogue's
+// own choices and nothing else: a written «أخرى: …» is the customer's words, and a card is everyone's on every tab.
+describe('S-C3c: the board card carries the poster\'s picture, the first site photo and «موعد البدء»', () => {
+  const get = (app: Server, who: Who | null, path: string) =>
+    app.inject({ method: 'GET', url: `/api/v1/${path}`, headers: who === null ? APP : who.headers });
+  const A_IMAGE = 'https://files.example/public/a.webp';
+  let k = 0;
+  /** A published project of `customer`'s, the newest on its tab, with the type, the answers and the photos asked for. */
+  const job = async (customer: string, o: { status?: string; type?: string | null; specs?: Record<string, unknown>;
+    photos?: [string, number, string][] } = {}): Promise<string> => {
+    const id = (await inEtl(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, project_type_key, specs)
+      VALUES ($1, $2, 'مشروع للبطاقة', $3::request_status, now() + make_interval(secs => $4), now(), $5, $6::jsonb) RETURNING id`,
+      [customer, `${TAG}${process.pid}-c${++k}`, o.status ?? 'open', k, o.type === undefined ? 'bathroom' : o.type,
+        JSON.stringify(o.specs ?? {})])).rows[0].id as string;
+    for (const [kind, ordinal, url] of o.photos ?? []) {
+      await inEtl('INSERT INTO request_photos (request_id, kind, ordinal, url) VALUES ($1, $2, $3, $4)', [id, kind, ordinal, url]);
+    }
+    return id;
+  };
+  /** The card D1 serves for `id`, on its tab, to `who`. */
+  const cardOf = async (app: Server, who: Who | null, id: string, tab: 'open' | 'closed' = 'open') => {
+    const r = await get(app, who, `requests?limit=50${tab === 'closed' ? '&status=closed' : ''}`);
+    assert.equal(r.statusCode, 200, r.body);
+    const found = (r.json().items as Record<string, unknown>[]).find((i) => i.id === id);
+    assert.ok(found, `${id} is not on the ${tab} tab`);
+    return found;
+  };
+
+  test('the picture is the one the project\'s page and its profile show, on both tabs, to anybody; null for none', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const jobs = { a: await job(a), d: await job(d), aClosed: await job(a, { status: 'closed' }), dClosed: await job(d, { status: 'closed' }) };
+      for (const who of [c, null]) {
+        for (const [key, tab, image] of [['a', 'open', A_IMAGE], ['d', 'open', null], ['aClosed', 'closed', A_IMAGE], ['dClosed', 'closed', null]] as const) {
+          const id = jobs[key];
+          const card = await cardOf(app, who, id, tab);
+          assert.equal(card.posterImageUrl, image, `${key}: the card's picture`);
+          const page = await get(app, who, `requests/${id}`);
+          assert.equal(page.statusCode, 200, page.body);
+          assert.equal(card.posterImageUrl, page.json().posterImageUrl, `${key}: the card and the project's page`);
+          assert.equal(card.posterImageUrl, (await get(app, who, `profiles/by-request/${id}`)).json().imageUrl, `${key}: the card and the profile`);
+          assert.ok(!JSON.stringify(card).includes(key.startsWith('a') ? a : d), 'an account id is on a card');
+        }
+      }
+      // It follows the account, as the page's does: removed, the card has none.
+      await inEtl("UPDATE accounts SET image_url = '  ' WHERE id = $1", [a]);
+      try {
+        assert.equal((await cardOf(app, c, jobs.a)).posterImageUrl, null, 'a blank picture is none');
+      } finally { await inEtl('UPDATE accounts SET image_url = $2 WHERE id = $1', [a, A_IMAGE]); }
+    } finally { await app.close(); }
+  });
+
+  test('the cover is the first SITE photo by ordinal, the page\'s first; an inspiration picture is never one; null for none', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const S1 = 'https://files.example/public/site-1.webp';
+      const jobs = {
+        // Inserted out of order, and with an inspiration picture at a lower ordinal than every site photo.
+        mixed: await job(a, { photos: [['site', 3, 'https://files.example/public/site-3.webp'], ['inspiration', 1, 'https://files.example/public/idea-1.webp'],
+          ['site', 2, 'https://files.example/public/site-2.webp']] }),
+        inspirationOnly: await job(a, { photos: [['inspiration', 1, 'https://files.example/public/idea-only.webp']] }),
+        none: await job(a),
+        closed: await job(a, { status: 'closed', photos: [['site', 2, 'https://files.example/public/later.webp'], ['site', 1, S1]] }),
+      };
+      for (const who of [c, null]) {
+        for (const [key, tab, cover, count] of [['mixed', 'open', 'https://files.example/public/site-2.webp', 2], ['inspirationOnly', 'open', null, 0],
+          ['none', 'open', null, 0], ['closed', 'closed', S1, 2]] as const) {
+          const card = await cardOf(app, who, jobs[key], tab);
+          assert.deepEqual([card.coverPhoto, card.photoCount], [cover, count], `${key}: the cover and the count`);
+          const page = (await get(app, who, `requests/${jobs[key]}`)).json();
+          assert.equal(card.coverPhoto, page.sitePhotos[0] ?? null, `${key}: the card's cover is the page's first site photo`);
+        }
+      }
+    } finally { await app.close(); }
+  });
+
+  test('«موعد البدء» is shown only as one of the catalogue\'s choices; free text, another kind, no type or no answer is null', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const choices = (await owner!.query(
+        "SELECT options FROM spec_fields WHERE catalogue = 'project' AND owner_key = 'TIMELINE' AND key = 'startWindow'")).rows[0].options as string[];
+      assert.ok(choices.includes('خلال أسبوع') && choices.includes('فوراً'), `CONTROL: the catalogue's choices are ${choices}`);
+      const jobs = {
+        week: await job(a, { specs: { startWindow: 'خلال أسبوع', durationExpectation: 'شهر' } }),
+        written: await job(a, { specs: { startWindow: 'أخرى: بعد رمضان، كلمني' } }),
+        nearMiss: await job(a, { specs: { startWindow: 'خلال أسبوع ' } }),
+        number: await job(a, { specs: { startWindow: 7 } }),
+        list: await job(a, { specs: { startWindow: ['فوراً'] } }),
+        untyped: await job(a, { type: null, specs: { startWindow: 'فوراً' } }),
+        unanswered: await job(a, { specs: { durationExpectation: 'شهر' } }),
+        closed: await job(a, { status: 'closed', specs: { startWindow: 'فوراً' } }),
+        closedWritten: await job(a, { status: 'closed', specs: { startWindow: 'أخرى: بعد رمضان، كلمني' } }),
+      };
+      for (const who of [c, null]) {
+        for (const [key, tab, shown] of [['week', 'open', 'خلال أسبوع'], ['written', 'open', null], ['nearMiss', 'open', null], ['number', 'open', null],
+          ['list', 'open', null], ['untyped', 'open', null], ['unanswered', 'open', null], ['closed', 'closed', 'فوراً'],
+          ['closedWritten', 'closed', null]] as const) {
+          const card = await cardOf(app, who, jobs[key], tab);
+          assert.equal(card.startWindow, shown, `${key}: the card's start window`);
+          assert.ok(!JSON.stringify(card).includes('رمضان'), `${key}: the customer's own words are on a card`);
+          if (shown !== null) {
+            assert.equal((await get(app, who, `requests/${jobs[key]}`)).json().specs.startWindow, shown, `${key}: the card and the page agree`);
+          }
+        }
+      }
+    } finally { await app.close(); }
+  });
+});
+
 // S-C3b (0432; owner, 12 Nov: «the admin page should have the same avatar»): an item waiting for review is in no public set, so its
 // own door names nobody and the queue's avatar would open the profile's one 404. The door `by-account` takes the id the queue row
 // already gave a MODERATOR (app_is_moderator(): a live elevation on this session, the switch being closed here) and opens that

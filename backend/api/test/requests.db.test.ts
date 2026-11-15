@@ -314,7 +314,12 @@ describe('the board serves what it is given, newest first', () => {
       const noPhotos = all.items.find((r) => r.slug === 'd1-fixture-1');
       assert.equal(noPhotos?.photoCount, 0, 'a request with no photos counted some');
       assert.equal(noPhotos?.trades.length, 1);
-      assert.ok(!JSON.stringify(all.items).includes('PHOTO-SENTINEL'), 'a photo URL reached the board');
+      // The SITE photo is the card's cover since the owner's «yes is should» (15 Nov 2026); the inspiration picture,
+      // and any other photo, never reaches the board, and the one URL is on the card that owns it alone.
+      assert.equal(withBoth.coverPhoto, 'https://x/PHOTO-SENTINEL-1.webp', 'the site photo is not the cover');
+      assert.equal(noPhotos?.coverPhoto, null, 'a request with no photos has a cover');
+      assert.ok(!JSON.stringify(all.items).includes('PHOTO-SENTINEL-2'), 'an inspiration picture reached the board');
+      assert.equal(JSON.stringify(all.items).split('PHOTO-SENTINEL').length - 1, 1, 'a photo URL is on the board more than once');
 
       // THE SITEMAP (7c): the open fixtures by slug, never the one that is not open, and
       // the last change rather than the posting date.

@@ -115,7 +115,8 @@ export interface RequestCard {
    */
   trades: number[];
   /**
-   * How many SITE photographs the request carries — the card prints the count, never the photos.
+   * How many SITE photographs the request carries — the card prints the count, and shows the first as its cover
+   * (`coverPhoto`, 15 Nov 2026), never the gallery.
    * The site's, not the inspiration pictures too (rev, H5-0b-2b): a Firestore card counts `images`,
    * which is the site's, and a project's page shows `sitePhotos`; counting both kinds here made one
    * project read "5" on its board card and "2" on its page and on Firestore.
@@ -144,6 +145,24 @@ export interface RequestCard {
    * '' when that word is anything but letters — a phone number, an address, a digit.
    */
   posterFirstName: string;
+  /**
+   * The poster's picture, the very one D2 shows (`posterImageUrl`, through `public_profile`'s request door, 0427), or
+   * null when they have none (the owner, 15 Nov 2026: «add also the avatar of the publisher»). The card draws their
+   * first letter instead.
+   */
+  posterImageUrl: string | null;
+  /**
+   * The project's FIRST site photograph (the lowest ordinal), as stored, or null when it has none (the owner, 15 Nov
+   * 2026: the card shows a real photo of the project, «yes is should»). The site's, never an inspiration picture — the
+   * same set `photoCount` counts. The original's address: the app sizes it through its image variants, as it sizes D2's.
+   */
+  coverPhoto: string | null;
+  /**
+   * «موعد البدء» (`specs.startWindow`) when it is one of the catalogue's own choices, else null. ONLY a bounded value:
+   * a written «أخرى: …» is the customer's free text, which D2 shows off the board to the parties alone (owner, 4 Oct
+   * 2026), and a card is everyone's on every tab. Null too when the project has no type, as D2's specs are then `{}`.
+   */
+  startWindow: string | null;
 }
 
 /** The two tabs (0317): the open board, and every published project that is no longer open. */
@@ -279,6 +298,9 @@ export function card(r: Record<string, unknown>): RequestCard {
     views: Number(r.views ?? 0),
     status: shownState(r.status ?? 'open'),
     posterFirstName: String(r.poster_first_name ?? ''),
+    posterImageUrl: str(r.poster_image),
+    coverPhoto: str(r.cover_photo),
+    startWindow: str(r.start_window),
   };
 }
 
@@ -304,7 +326,28 @@ export const cardColumns = (status: string): string => `b.id, b.slug, b.details,
             , COALESCE((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                           FROM request_trades t WHERE t.request_id = b.id), '{}') AS trades
             , (SELECT count(*) FROM request_photos p
-                WHERE p.request_id = b.id AND p.kind = 'site') AS photo_count`;
+                WHERE p.request_id = b.id AND p.kind = 'site') AS photo_count
+            -- The card's three additions (the owner, 15 Nov 2026). MEASURED as mokawlon_app at 40,000 projects
+            -- (20,000 open, 20,000 closed, 120,000 photos), a page of 50: the open board 1,383 buffers and 0.5 ms
+            -- before, 3,834 and 5.2 ms after; the closed tab 159 before, 1,386 after. Each is a probe per CARD,
+            -- not per project stored: the cover as much as the count beside it (both pay the photo row policy's
+            -- parent probe), the picture about 21 buffers a card, the choices 3 buffers once.
+            --
+            -- The first SITE photo, by the lowest ordinal.
+            , (SELECT p.url FROM request_photos p
+                WHERE p.request_id = b.id AND p.kind = 'site'
+                ORDER BY p.ordinal LIMIT 1) AS cover_photo
+            -- The poster's picture through the door D2 reads it by, so the card and the page cannot show two
+            -- people: the same function, the same key. No row for a miss, so a scalar subquery gives NULL.
+            , (SELECT pub.image_url FROM public_profile('request', b.id::text) pub) AS poster_image
+            -- «موعد البدء», a catalogue choice and nothing else (see RequestCard.startWindow). A number or a list
+            -- comes out of ->> as text no choice equals. The choices are an uncorrelated subquery, hashed once a
+            -- statement, never read per row.
+            , CASE WHEN b.project_type_key IS NOT NULL
+                    AND b.specs->>'startWindow' IN (SELECT unnest(f.options) FROM spec_fields f
+                                                     WHERE f.catalogue = 'project' AND f.owner_key = 'TIMELINE'
+                                                       AND f.key = 'startWindow')
+                   THEN b.specs->>'startWindow' END AS start_window`;
 
 /**
  * D1. Newest first, keyset paged — the open board, or the closed tab (0317).
@@ -532,6 +575,10 @@ export const REQUEST_PAGE_SCHEMA = {
           status: { type: 'string', enum: ['open', 'closed', 'inProgress', 'completed'] },
           // The poster's first name or '' (0318) — the one field of the customer a card carries.
           posterFirstName: { type: 'string' },
+          // The card's three additions (15 Nov 2026), each null when there is nothing to show.
+          posterImageUrl: { type: ['string', 'null'] },
+          coverPhoto: { type: ['string', 'null'] },
+          startWindow: { type: ['string', 'null'] },
         },
         // NOT `trades`/`photoCount`: `fast-json-stringify` REFUSES a response missing a
         // required property, and a handler that answers with a hand-built item — which is
