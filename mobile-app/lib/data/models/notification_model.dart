@@ -282,6 +282,12 @@ class NotificationTarget {
   /// signed in.
   static const String myOffers = 'myOffers';
 
+  /// A rating the reader GAVE, by its id, the API's (0459/0460; the owner, 15 Nov 2026: «… and when reply push a notifcation to the
+  /// one who got replied»): the notice that the person they rated replied, «رد على تقييمك». Its tap opens that person's ratings page,
+  /// read only, on the rating, with the reply under it (the profile door `rated`, which answers the rating's rater alone). An item
+  /// target: it opens nothing without its id.
+  static const String ratingGiven = 'ratingGiven';
+
   /// The reader's own lists among the targets.
   static const Set<String> mine = <String>{
     myProperties, myListings, myAds, myRequests, myPortfolio, myChats, myClosedChats, ratings, myOffers,

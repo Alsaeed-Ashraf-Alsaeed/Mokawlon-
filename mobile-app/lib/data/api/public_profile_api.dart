@@ -27,16 +27,18 @@ import 'trades_api.dart';
 
 /// The thing a profile is reached through. by-review opens the RATER of that rating (the avatar on a rating row). by-account
 /// opens the person behind a moderator's queue row, by the account id the queue gave the moderator (0432, S-C3b); to anyone but a
-/// moderator it is the profile's one miss.
-enum ProfileDoor { property, listing, request, review, thread, contractor, account }
+/// moderator it is the profile's one miss. by-rated opens the SUBJECT of a rating the caller wrote, by the rating's id (0460): the
+/// notice of a reply to it opens their ratings page on it; to anyone but the rating's rater it is the one miss.
+enum ProfileDoor { property, listing, request, review, thread, contractor, account, rated }
 
 extension ProfileDoorWire on ProfileDoor {
-  /// The route's segment: `by-property`, ..., `by-contractor`, `by-account`.
+  /// The route's segment: `by-property`, ..., `by-contractor`, `by-account`, `by-rated`.
   String get segment => 'by-$name';
 
-  /// A thread's other party is answered only to a party of it, and an account's only to a moderator, so those two doors are
-  /// signed (a guest is refused both, 401); the others are public reads, signed when there is an account (the server varies on it).
-  bool get signed => this == ProfileDoor.thread || this == ProfileDoor.account;
+  /// A thread's other party is answered only to a party of it, an account's only to a moderator, and a rating's subject only to
+  /// its rater, so those three doors are signed (a guest is refused each, 401); the others are public reads, signed when there is
+  /// an account (the server varies on it).
+  bool get signed => this == ProfileDoor.thread || this == ProfileDoor.account || this == ProfileDoor.rated;
 }
 
 /// What anybody may see of a person: no id, no phone, no contact. [ratings] is the same card as the account's own (GET /me).
@@ -123,6 +125,14 @@ class PublicProfileApi implements PublicProfileStore {
         _givenTrades = trades;
 
   factory PublicProfileApi.fromEnvironment() => PublicProfileApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
+
+  static PublicProfileStore? _shared;
+
+  /// The reader where no page hands its own: a notice's tap (a reply to a rating the reader gave, `ratingGiven`) reads through it.
+  static PublicProfileStore get shared => _shared ??= PublicProfileApi.fromEnvironment();
+
+  /// A test's fake; null builds the real one again.
+  static set shared(PublicProfileStore? store) => _shared = store;
 
   final ApiClient _client;
   final PlacesApi? _givenPlaces;

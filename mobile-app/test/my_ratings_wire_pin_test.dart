@@ -209,9 +209,18 @@ void main() {
     expect(_client, contains("error.code == 'not_found'"));
   });
 
-  test('every place the server can open a notice at is one the client names, and `ratings` is the last, opened with no id', () {
+  test('every place the server can open a notice at is one the client names; `ratings` opens with no id, and the last, `ratingGiven`, with one', () {
     final List<String> server = _words(RegExp(r'NOTIFICATION_PLACES = \[([^\]]*)\]').firstMatch(_places)![1]!);
-    expect(server.last, 'ratings', reason: 'the ratings place is no longer the last the server added');
+    // 0459 appended `ratingGiven` after `ratings`: a rating the reader GAVE, by its id, where the notice of a reply to it opens (0460).
+    expect(server.sublist(server.length - 2), <String>['ratings', 'ratingGiven'],
+        reason: 'a place was added after the last this client learned: name it, and open it');
+    expect(NotificationTarget.ratingGiven, 'ratingGiven');
+    expect(NotificationTarget.withoutId, isNot(contains('ratingGiven')), reason: 'it is ONE rating: no id opens nothing');
+    expect(NotificationTarget.mine, isNot(contains('ratingGiven')), reason: 'it is the rated person\'s page, not the reader\'s own');
+    expect(NotificationTarget.opens('ratingGiven', '01a1e146-d5cd-78be-a859-7d749207fdff'), isTrue);
+    expect(NotificationTarget.opens('ratingGiven', null), isFalse);
+    expect(NotificationTarget.namesARating('ratingGiven', '01a1e146-d5cd-78be-a859-7d749207fdff'), isFalse,
+        reason: 'a rating the reader gave offers no «رد»: the reply is the rated person\'s, once');
     for (final String place in server) {
       expect(_notice, contains("static const String $place = '$place';"), reason: 'the client does not name the place `$place`');
     }

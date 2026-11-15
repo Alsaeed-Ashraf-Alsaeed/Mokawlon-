@@ -37,7 +37,9 @@ import 'package:real_state/ui/pages/ad_queue_api_page.dart';
 import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
 import 'package:real_state/ui/pages/listing_queue_api_page.dart';
 import 'package:real_state/data/api/my_complaint_case_api.dart';
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor, PublicProfile, PublicProfileApi, PublicProfileStore;
 import 'package:real_state/ui/pages/my_complaint_case_page.dart';
+import 'package:real_state/ui/pages/public_profile_page.dart' show publicRatingsPage;
 import 'package:real_state/ui/widgets/profile/profile_sub_pages.dart' show ProfileProjectsPage;
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
@@ -738,6 +740,18 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
           otherName: thread.otherName(phone),
         ),
       );
+    case NotificationTarget.ratingGiven:
+      // A reply to a rating the reader GAVE (0460; the owner, 15 Nov 2026: «… and when reply push a notifcation to the one who got
+      // replied»): the rated person's ratings page, read only, on that rating, its reply drawn under it, as their profile opens it
+      // ([publicRatingsPage]). Through the door `rated`, which answers the rating's own rater alone: a guest has none, and a rating
+      // taken down, its person gone, an id that is not the API's or a read that fails open nothing.
+      final String phone = context.read<NotificationsCubit>().phone;
+      if (phone.isEmpty || phone == 'guest' || !isApiId(id)) return null;
+      final PublicProfileStore profiles = PublicProfileApi.shared;
+      final PublicProfile? rated = await _quietly(() => profiles.load(ProfileDoor.rated, id));
+      if (rated == null) return null;
+      return publicRatingsPage(profiles, ProfileDoor.rated, id,
+          name: rated.name, seed: rated.ratings, imageUrl: rated.imageUrl ?? '', focusId: id);
     case NotificationTarget.complaint:
       // A party's own case, by its id (TAP GAP part 2): the door answers the complainant and the
       // account it is against, and 404s anyone else, so a stranger is told it is not available.

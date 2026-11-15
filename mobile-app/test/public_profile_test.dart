@@ -217,8 +217,8 @@ void main() {
   // The cards' hearts read the device's saved ids.
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-  test('THE DOORS: one route per thing, the key as one segment; a thread and a moderator\'s account door are signed, the rest are '
-      'public reads', () async {
+  test('THE DOORS: one route per thing, the key as one segment; a thread, a moderator\'s account door and a rater\'s rated door are '
+      'signed, the rest are public reads', () async {
     final _Wire wire = _Wire((_) => http.Response(jsonEncode(_body()), 200, headers: _json));
     final Map<ProfileDoor, String> paths = <ProfileDoor, String>{
       ProfileDoor.property: '/api/v1/profiles/by-property/k%2F1',
@@ -228,6 +228,7 @@ void main() {
       ProfileDoor.thread: '/api/v1/profiles/by-thread/k%2F1',
       ProfileDoor.contractor: '/api/v1/profiles/by-contractor/k%2F1',
       ProfileDoor.account: '/api/v1/profiles/by-account/k%2F1',
+      ProfileDoor.rated: '/api/v1/profiles/by-rated/k%2F1',
     };
     expect(paths.keys.toSet(), ProfileDoor.values.toSet());
     for (final MapEntry<ProfileDoor, String> door in paths.entries) {
@@ -239,12 +240,17 @@ void main() {
     final _Wire guest = _Wire((_) => http.Response(jsonEncode(_body()), 200, headers: _json), signedIn: false);
     expect(await guest.api.load(ProfileDoor.review, 'r1'), isNotNull);
     expect(guest.requests.last.headers['authorization'], isNull);
-    expect(ProfileDoor.values.where((ProfileDoor d) => d.signed), <ProfileDoor>[ProfileDoor.thread, ProfileDoor.account]);
+    expect(ProfileDoor.values.where((ProfileDoor d) => d.signed), <ProfileDoor>[ProfileDoor.thread, ProfileDoor.account, ProfileDoor.rated]);
     // A moderator's door is always signed: the server answers it only to a moderator, and a guest gets 401.
     final _Wire moderator = _Wire((_) => http.Response(jsonEncode(_body()), 200, headers: _json));
     expect(await moderator.api.load(ProfileDoor.account, 'a1'), isNotNull);
     expect(moderator.requests.last.url.path, '/api/v1/profiles/by-account/a1');
     expect(moderator.requests.last.headers['authorization'], 'Bearer acc');
+    // So is a rater's (0460): the server names a rating's subject only to the person who wrote it, and a guest gets 401.
+    final _Wire rater = _Wire((_) => http.Response(jsonEncode(_body()), 200, headers: _json));
+    expect(await rater.api.load(ProfileDoor.rated, 'r1'), isNotNull);
+    expect(rater.requests.last.url.path, '/api/v1/profiles/by-rated/r1');
+    expect(rater.requests.last.headers['authorization'], 'Bearer acc');
   });
 
   test('THE ONE MISS: a 404 is «not available» (null); any other failure is a failure, not a missing person', () async {
@@ -338,6 +344,8 @@ void main() {
       // The profile already read for the row's avatar travels with it (taker, 12 Nov: the publisher's picture on the ad).
       'lib/ui/pages/property_page.dart': 'PublicProfilePage(door: ProfileDoor.property, thing: property.id, initial: _publisherProfile',
       'lib/ui/pages/listing_page.dart': 'PublicProfilePage(door: ProfileDoor.listing, thing: listing.id)',
+      // A rating the reader gave, from the notice of a reply to it (0460): the rated person's ratings page, on that rating.
+      'lib/ui/pages/notifications_page.dart': 'publicRatingsPage(profiles, ProfileDoor.rated, id,',
       'lib/ui/pages/full_asked_service_page.dart': 'PublicProfilePage(door: ProfileDoor.request, thing: widget.askedService.apiId)',
       'lib/ui/pages/ratings_page.dart': 'PublicProfilePage(door: ProfileDoor.review, thing: item.id)',
       'lib/ui/pages/each_worker_page.dart': 'PublicRatingsCard(door: ProfileDoor.contractor, thing: eachWorker!.slug',
@@ -349,8 +357,9 @@ void main() {
     final Set<String> used = <String>{};
     for (final FileSystemEntity f in Directory('lib/ui').listSync(recursive: true)) {
       if (f is! File || !f.path.endsWith('.dart')) continue;
-      for (final RegExpMatch m in RegExp(r'\(door: ProfileDoor\.(\w+), thing: ').allMatches(f.readAsStringSync())) {
-        used.add(m[1]!);
+      for (final RegExpMatch m in RegExp(r'\(door: ProfileDoor\.(\w+), thing: |publicRatingsPage\(\w+, ProfileDoor\.(\w+), ')
+          .allMatches(f.readAsStringSync())) {
+        used.add(m[1] ?? m[2]!);
       }
     }
     expect(used, <String>{for (final ProfileDoor d in ProfileDoor.values) d.name});
@@ -430,7 +439,7 @@ void main() {
     final Map<ProfileDoor, String> first = <ProfileDoor, String>{
       ProfileDoor.property: 'properties', ProfileDoor.listing: 'listings', ProfileDoor.request: 'projects',
       ProfileDoor.review: 'properties', ProfileDoor.thread: 'properties', ProfileDoor.contractor: 'properties',
-      ProfileDoor.account: 'properties',
+      ProfileDoor.account: 'properties', ProfileDoor.rated: 'properties',
     };
     expect(first.keys.toSet(), ProfileDoor.values.toSet());
     for (final MapEntry<ProfileDoor, String> e in first.entries) {

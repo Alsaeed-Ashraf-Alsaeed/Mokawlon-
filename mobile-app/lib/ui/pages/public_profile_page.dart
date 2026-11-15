@@ -87,16 +87,23 @@ ProfileList firstProfileList(ProfileDoor door) => switch (door) {
 void openPublicRatings(BuildContext context, PublicProfileStore store, ProfileDoor door, String thing,
     {required String name, RatingsSummary? seed, String imageUrl = ''}) {
   Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => RatingsPage(
+    builder: (_) => publicRatingsPage(store, door, thing, name: name, seed: seed, imageUrl: imageUrl),
+  ));
+}
+
+/// The person's ratings page as [openPublicRatings] shows it; with [focusId], on that rating (the notice of a reply to a rating the
+/// reader gave opens it so, 0460).
+RatingsPage publicRatingsPage(PublicProfileStore store, ProfileDoor door, String thing,
+        {required String name, RatingsSummary? seed, String imageUrl = '', String? focusId}) =>
+    RatingsPage(
       store: store.ratings(door, thing),
       seed: seed,
       title: 'تقييمات $name',
       readOnly: true,
       replyLabel: 'رد $name',
       replierImageUrl: imageUrl,
-    ),
-  ));
-}
+      focusId: focusId,
+    );
 
 /// Opens [slug]'s contractor page in place of the route it is called from, and says whether it did.
 ///
