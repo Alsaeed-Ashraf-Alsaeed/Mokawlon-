@@ -20,6 +20,7 @@ import 'package:real_state/data/properties/maps_config.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/ui/pages/update_required_page.dart';
 import 'package:real_state/ui/widgets/sbc_seal_strip.dart';
+import 'package:real_state/ui/portrait_only.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/favourites/bid_defaults.dart';
@@ -58,6 +59,11 @@ bool isGuestUser = false;
 void main() async {
   isGuestUser = false;
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Upright only: the app does not turn with the phone (owner, 15 Nov 2026, first-hand: «the app should not rotate at
+  // all»). Not awaited: the platforms already start the app upright (AndroidManifest.xml, Info.plist), so the first frame
+  // need not wait on this message.
+  unawaited(holdAppUpright());
 
   // Firebase carries push alone: the API's sender is FCM v1, and the device
   // token comes from firebase_messaging. Nothing else here reaches Firebase —

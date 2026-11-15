@@ -101,9 +101,13 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/launcher_icon">
+        <!-- Upright only (owner, 15 Nov 2026, first-hand: «the app should not rotate at all»): the app's only
+             activity is held in portrait before any Dart runs; lib/ui/portrait_only.dart says it again from Dart, and
+             test/app_stays_upright_test.dart holds every activity in this file to it. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:screenOrientation="portrait"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"

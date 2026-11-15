@@ -94,11 +94,12 @@
 		<string>LaunchScreen</string>
 		<key>UIMainStoryboardFile</key>
 		<string>Main</string>
-		<!-- Portrait only. Every screen is laid out against ScreenUtil's 400x800
-	     design size and the app never calls SystemChrome.setPreferredOrientations,
-	     so landscape renders a stretched, clipped RTL layout. Android has shipped
-	     without an orientation lock; this pins iOS to the orientation the UI was
-	     actually designed for rather than reproducing that. -->
+		<!-- Portrait only (the owner, 15 Nov 2026, first-hand: «the app should not
+	     rotate at all»). Every screen is laid out against ScreenUtil's 400x800
+	     design size, so landscape renders a stretched, clipped RTL layout. This
+	     holds iOS upright before any Dart runs; AndroidManifest.xml holds
+	     Android's only activity the same way, lib/ui/portrait_only.dart says it
+	     again from Dart, and test/app_stays_upright_test.dart holds all three. -->
 		<key>UISupportedInterfaceOrientations</key>
 		<array>
 			<string>UIInterfaceOrientationPortrait</string>
