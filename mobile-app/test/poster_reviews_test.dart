@@ -72,8 +72,9 @@ void main() {
     expect(find.text(kPosterReplyLabel), findsOneWidget, reason: 'one reply, under the review it answers');
     expect(find.text('شكرًا لك'), findsOneWidget);
     expect(find.text('رد المقاول'), findsNothing, reason: 'the customer answers here, not a contractor');
-    expect(find.byIcon(Icons.person_outline), findsOneWidget, reason: 'the reply is marked as a person\'s');
-    expect(find.byIcon(Icons.storefront_outlined), findsNothing);
+    // Marked by who answered, inside its own bubble at the end of the thread (the owner's «B», 15 Nov 2026: no icon over it).
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('review-reply-bubble')), matching: find.text(kPosterReplyLabel)),
+        findsOneWidget, reason: 'the reply is marked as the customer\'s, in its own bubble');
     expect(find.byType(ModerationMenu), findsNothing);
     expect(find.text('رد على التقييم'), findsNothing);
     expect(find.text(kLoadMore), findsNothing);

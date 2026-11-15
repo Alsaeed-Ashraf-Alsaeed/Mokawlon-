@@ -108,8 +108,15 @@ String labelForScore(double score) {
   return '';
 }
 
-/// One review: who, when, the stars, the words, the detailed scores, and the
-/// contractor's answer.
+/// One rating, as a Facebook comment (the owner, 15 Nov 2026, picked «B» of the drawn options: «the top line names what was rated
+/// with the stars beside it, then the Facebook comment and its reply … this good»):
+///
+/// * the top line: what was rated ([kindLabel] and [title], where the list knows them) with the stars and the number beside it,
+///   or the stars and the day where it does not; the day and «عن مشروع منفَّذ» under it;
+/// * the comment: the rater's photo beside a rounded grey bubble holding the name and the words; the detailed scores and the way to
+///   answer under the bubble;
+/// * the answer: a line from under the rater's photo down to the answerer's photo, and the answer in its own bubble with who
+///   answered and the day. Labelled, so an answer never reads as another rating.
 class ReviewTile extends StatelessWidget {
   const ReviewTile({
     super.key,
@@ -117,25 +124,30 @@ class ReviewTile extends StatelessWidget {
     this.onReply,
     this.reportable = true,
     this.replyLabel = 'رد المقاول',
-    this.replyIcon = Icons.storefront_outlined,
     this.onRaterTap,
     this.replierImageUrl = '',
+    this.kindLabel,
+    this.title,
   });
 
   final RateModel review;
+
+  /// What was rated, on the top line: the kind («مشروع», «عقار», «سلعة») and the thing's title. Null where the list is of one thing
+  /// already (a contractor's project ratings, a customer's): the top line is then the stars and the day.
+  final String? kindLabel;
+  final String? title;
 
   /// The photo of whoever answers, drawn beside the answer at the end of the thread (owner, 14 Nov 2026: «a Facebook-style reply
   /// thread … a line from the comment to the rated person's reply»). Empty where the tile does not know it: the avatar then draws
   /// the person icon every avatar falls back to.
   final String replierImageUrl;
 
-  /// Opens the rater's public profile (S-C1). Null where the tile has nowhere to take it.
+  /// Opens the rater's public profile (S-C1), from the photo and the name. Null where the tile has nowhere to take it.
   final VoidCallback? onRaterTap;
 
   /// Who answered, over the answer: the reviewed contractor on a profile («رد المقاول»), the
-  /// customer under their ratings as a customer («رد صاحب الطلب», 0391).
+  /// customer under their ratings as a customer («رد صاحب الطلب», 0391), «ردّك» on the account's own page.
   final String replyLabel;
-  final IconData replyIcon;
 
   /// Whether to offer the report control.
   ///
@@ -153,33 +165,52 @@ class ReviewTile extends StatelessWidget {
   /// The day the review was written, in Riyadh: F's stamps are UTC (`writtenAt`).
   String get _day => riyadhDay(review.date);
 
+  bool get _heading => (kindLabel ?? '').trim().isNotEmpty || (title ?? '').trim().isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
-    // The rater's avatar, and the column it stands in: the words, the scores and the thread's line all hang from it, as a comment
-    // and its answer do on Facebook.
-    final double raterR = 15.r;
+    // The rater's photo, and the column it stands in: the bubble, the scores and the thread's line all hang from it.
+    final double raterR = 18.r;
     final double column = 2 * raterR + 8.w;
     final bool thread = review.hasReply;
     return Container(
       margin: EdgeInsets.only(bottom: 10.h),
       padding: EdgeInsets.all(12.r),
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.05)),
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          _topLine(),
+          if (_heading || review.isVerified) ...<Widget>[
+            SizedBox(height: 3.h),
+            Row(
+              children: <Widget>[
+                if (_heading) Text(_day, style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint)),
+                if (_heading && review.isVerified) SizedBox(width: 6.w),
+                if (review.isVerified) _verifiedChip(),
+              ],
+            ),
+          ],
+          SizedBox(height: 10.h),
           Stack(
             children: <Widget>[
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  _header(raterR),
-                  Padding(
-                    padding: EdgeInsetsDirectional.only(start: column),
-                    child: _comment(),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      GestureDetector(
+                        onTap: onRaterTap,
+                        child: RemoteAvatar(url: review.raterImageUrl, radius: raterR, backgroundColor: AppTheme.tint),
+                      ),
+                      SizedBox(width: 8.w),
+                      Expanded(child: _comment()),
+                    ],
                   ),
                   if (thread) SizedBox(height: 10.h),
                 ],
@@ -189,7 +220,7 @@ class ReviewTile extends StatelessWidget {
                 PositionedDirectional(
                   key: const ValueKey<String>('review-thread-line'),
                   start: raterR - 1,
-                  top: 2 * raterR + 3.h,
+                  top: 2 * raterR + 4.h,
                   bottom: 0,
                   width: 2,
                   child: const ColoredBox(color: kReviewThreadColor),
@@ -202,68 +233,47 @@ class ReviewTile extends StatelessWidget {
     );
   }
 
-  /// Who, the stars, the day: the photo at the top of its column, so the thread's line starts right under it.
-  Widget _header(double raterR) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  /// What was rated, with the stars beside it; or, in a list of one thing, the stars and the day. The report control at its end.
+  Widget _topLine() {
+    final Widget stars = Row(
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        GestureDetector(
-          onTap: onRaterTap,
-          child: RemoteAvatar(
-            url: review.raterImageUrl,
-            radius: raterR,
-            backgroundColor: AppTheme.tint,
-          ),
+        ReviewStars(rating: review.rate, size: 13.r),
+        SizedBox(width: 5.w),
+        Text(
+          review.rate.toStringAsFixed(1),
+          textDirection: TextDirection.ltr,
+          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
         ),
-        SizedBox(width: 8.w),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                review.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-              SizedBox(height: 3.h),
-              Row(
-                children: <Widget>[
-                  ReviewStars(rating: review.rate, size: 12.r),
-                  SizedBox(width: 5.w),
-                  Text(
-                    review.rate.toStringAsFixed(1),
-                    textDirection: TextDirection.ltr,
-                    style: TextStyle(
-                      fontSize: 11.r,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              _day,
-              style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
+      ],
+    );
+    return Row(
+      key: const ValueKey<String>('review-top-line'),
+      children: <Widget>[
+        if (_heading) ...<Widget>[
+          if ((kindLabel ?? '').trim().isNotEmpty) ...<Widget>[
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
+              decoration: BoxDecoration(color: AppTheme.tint.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(20.r)),
+              child: Text(kindLabel!.trim(), style: TextStyle(fontSize: 10.r, color: AppTheme.accent, fontWeight: FontWeight.bold)),
             ),
-            if (review.isVerified) ...<Widget>[
-              SizedBox(height: 4.h),
-              _verifiedChip(),
-            ],
+            SizedBox(width: 6.w),
           ],
-        ),
+          Expanded(
+            child: Text(
+              (title ?? '').trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+            ),
+          ),
+          SizedBox(width: 6.w),
+          stars,
+        ] else ...<Widget>[
+          stars,
+          const Spacer(),
+          Text(_day, style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint)),
+        ],
         if (reportable && review.rateAdderPhone.isNotEmpty)
           // Hides itself on your own content, like every other use of it.
           ModerationMenu(
@@ -277,26 +287,43 @@ class ReviewTile extends StatelessWidget {
     );
   }
 
-  /// The words, the detailed scores, and, while there is no answer, the way to answer.
+  /// The Facebook comment: the name and the words in a rounded grey bubble; under it the detailed scores and, while there is no
+  /// answer, the way to answer.
   Widget _comment() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        if (review.hasBody) ...<Widget>[
-          SizedBox(height: 9.h),
-          Text(
-            review.body,
-            textAlign: TextAlign.right,
-            textDirection: TextDirection.rtl,
-            style: TextStyle(
-              fontSize: 13.r,
-              height: 1.6,
-              color: AppTheme.textPrimary,
-            ),
+        Container(
+          key: const ValueKey<String>('review-comment-bubble'),
+          padding: EdgeInsets.fromLTRB(12.w, 7.h, 12.w, 8.h),
+          decoration: BoxDecoration(color: kReviewBubbleColor, borderRadius: BorderRadius.circular(18.r)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              GestureDetector(
+                onTap: onRaterTap,
+                child: Text(
+                  review.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+              ),
+              if (review.hasBody) ...<Widget>[
+                SizedBox(height: 2.h),
+                Text(
+                  review.body,
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(fontSize: 13.r, height: 1.6, color: AppTheme.textPrimary),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
         if (review.criteria.isNotEmpty) ...<Widget>[
-          SizedBox(height: 9.h),
+          SizedBox(height: 7.h),
           Wrap(
             spacing: 6.w,
             runSpacing: 6.h,
@@ -306,25 +333,18 @@ class ReviewTile extends StatelessWidget {
           ),
         ],
         if (!review.hasReply && onReply != null) ...<Widget>[
-          SizedBox(height: 6.h),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: onReply,
-              style: TextButton.styleFrom(
-                padding: EdgeInsets.symmetric(horizontal: 8.w),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              icon: Icon(Icons.reply, size: 15.r, color: AppTheme.accent),
-              label: Text(
-                'رد على التقييم',
-                style: TextStyle(
-                  fontSize: 12.r,
-                  color: AppTheme.accent,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+          SizedBox(height: 4.h),
+          TextButton.icon(
+            onPressed: onReply,
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.symmetric(horizontal: 8.w),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: Icon(Icons.reply, size: 15.r, color: AppTheme.accent),
+            label: Text(
+              'رد على التقييم',
+              style: TextStyle(fontSize: 12.r, color: AppTheme.accent, fontWeight: FontWeight.bold),
             ),
           ),
         ],
@@ -400,7 +420,7 @@ class ReviewTile extends StatelessWidget {
   /// dated. Set apart and labelled: an answer that looked like another review would let a contractor add five-star text to their own
   /// profile.
   Widget _reply(BuildContext context, double raterR, double column) {
-    final double replierR = 12.r;
+    final double replierR = 14.r;
     final String day = review.replyDate.trim().isEmpty ? '' : riyadhDay(review.replyDate);
     return Row(
       key: const ValueKey<String>('review-reply'),
@@ -412,12 +432,7 @@ class ReviewTile extends StatelessWidget {
           height: replierR,
           child: CustomPaint(
             key: const ValueKey<String>('review-thread-elbow'),
-            painter: ReviewThreadElbow(
-              x: raterR,
-              radius: 8.r,
-              color: kReviewThreadColor,
-              direction: Directionality.of(context),
-            ),
+            painter: ReviewThreadElbow(x: raterR, radius: 10.r, color: kReviewThreadColor, direction: Directionality.of(context)),
           ),
         ),
         RemoteAvatar(
@@ -430,28 +445,19 @@ class ReviewTile extends StatelessWidget {
         Expanded(
           child: Container(
             key: const ValueKey<String>('review-reply-bubble'),
-            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
-            decoration: BoxDecoration(
-              color: AppTheme.tint.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(12.r),
-            ),
+            padding: EdgeInsets.fromLTRB(12.w, 7.h, 12.w, 8.h),
+            decoration: BoxDecoration(color: kReviewBubbleColor, borderRadius: BorderRadius.circular(18.r)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    Icon(replyIcon, size: 12.r, color: AppTheme.accent),
-                    SizedBox(width: 4.w),
                     Flexible(
                       child: Text(
                         replyLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.r,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.accent,
-                        ),
+                        style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
                       ),
                     ),
                     if (day.isNotEmpty) ...<Widget>[
@@ -460,16 +466,12 @@ class ReviewTile extends StatelessWidget {
                     ],
                   ],
                 ),
-                SizedBox(height: 4.h),
+                SizedBox(height: 2.h),
                 Text(
                   review.reply,
                   textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,
-                  style: TextStyle(
-                    fontSize: 12.r,
-                    height: 1.6,
-                    color: AppTheme.textPrimary,
-                  ),
+                  style: TextStyle(fontSize: 12.5.r, height: 1.6, color: AppTheme.textPrimary),
                 ),
               ],
             ),
@@ -479,6 +481,9 @@ class ReviewTile extends StatelessWidget {
     );
   }
 }
+
+/// The grey of a comment's bubble and of its answer's, as Facebook draws them.
+const Color kReviewBubbleColor = Color(0xFFF0F2F5);
 
 /// The thread's grey: the line under the rater's photo and the elbow into the answer.
 const Color kReviewThreadColor = Color(0xFFD5D9DE);

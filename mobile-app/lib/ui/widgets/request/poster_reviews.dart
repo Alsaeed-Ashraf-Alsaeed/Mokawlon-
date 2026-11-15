@@ -91,7 +91,6 @@ class _PosterReviewsListState extends State<PosterReviewsList> {
             ),
             reportable: false,
             replyLabel: kPosterReplyLabel,
-            replyIcon: Icons.person_outline,
           ),
         if (_cursor != null)
           Padding(

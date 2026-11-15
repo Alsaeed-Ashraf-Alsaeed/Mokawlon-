@@ -328,42 +328,19 @@ class _RatingTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: EdgeInsets.only(bottom: 6.h),
-          child: Row(
-            children: <Widget>[
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
-                decoration: BoxDecoration(color: AppTheme.tint.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(20.r)),
-                child: Text(item.kind.single, style: TextStyle(fontSize: 10.r, color: AppTheme.accent, fontWeight: FontWeight.bold)),
-              ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-        ),
-        ReviewTile(
-          review: item.toRateModel(),
-          reportable: false,
-          replyLabel: replyLabel,
-          replierImageUrl: replierImageUrl,
-          onReply: !readOnly && item.canReply && !replying ? () => _reply(context) : null,
-          // The rater's avatar opens the rater's public profile, reached through this rating (S-C1, the door `by-review`).
-          onRaterTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => PublicProfilePage(door: ProfileDoor.review, thing: item.id),
-          )),
-        ),
-      ],
+    // What was rated is the tile's own top line, beside the stars (the owner's «B», 15 Nov 2026).
+    return ReviewTile(
+      review: item.toRateModel(),
+      kindLabel: item.kind.single,
+      title: item.title,
+      reportable: false,
+      replyLabel: replyLabel,
+      replierImageUrl: replierImageUrl,
+      onReply: !readOnly && item.canReply && !replying ? () => _reply(context) : null,
+      // The rater's avatar opens the rater's public profile, reached through this rating (S-C1, the door `by-review`).
+      onRaterTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => PublicProfilePage(door: ProfileDoor.review, thing: item.id),
+      )),
     );
   }
 }

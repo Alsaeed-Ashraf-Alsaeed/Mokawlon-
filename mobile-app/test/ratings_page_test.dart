@@ -400,4 +400,62 @@ void main() {
     expect(public, contains("seed: p.ratings, imageUrl: p.imageUrl ?? '')"));
     expect(read('lib/ui/pages/ratings_page.dart'), contains('replierImageUrl: replierImageUrl,'), reason: 'and the page hands it to the tile');
   });
+
+  testWidgets('THE OWNER\'S «B» (15 Nov 2026): the top line names what was rated with the stars beside it; then the photo beside a '
+      'Facebook bubble holding the name and the words; the scores under the bubble; then the answer', (WidgetTester tester) async {
+    await pump(
+      tester,
+      _Store(<RatingItem>[
+        _item(RatingKind.project, 'p1', rate: 4.5, body: 'عمل متقن', reply: 'شكرًا لك',
+            criteria: <ReviewCriterion, double>{ReviewCriterion.workmanship: 5}),
+      ], summary: _three),
+      rtl: true,
+    );
+    final Finder top = find.byKey(const ValueKey<String>('review-top-line'));
+    final Finder bubble = find.byKey(const ValueKey<String>('review-comment-bubble'));
+    Finder inTop(Finder f) => find.descendant(of: top, matching: f);
+    Finder inBubble(Finder f) => find.descendant(of: bubble, matching: f);
+    expect(inTop(find.text('مشروع')), findsOneWidget, reason: 'the kind on the top line');
+    expect(inTop(find.text('عنوان p1')), findsOneWidget, reason: 'the thing\'s title on the top line');
+    expect(inTop(find.byType(ReviewStars)), findsOneWidget, reason: 'the stars beside it');
+    expect(inTop(find.text('4.5')), findsOneWidget);
+    expect(find.text('مشروع'), findsOneWidget, reason: 'said once: no line above the tile any more');
+    expect(inBubble(find.text('ناصر')), findsOneWidget, reason: 'the name inside the comment\'s bubble');
+    expect(inBubble(find.text('عمل متقن')), findsOneWidget, reason: 'and the words');
+    expect(inBubble(find.textContaining(ReviewCriterion.workmanship.label)), findsNothing, reason: 'the scores sit under the bubble');
+    expect(find.textContaining(ReviewCriterion.workmanship.label), findsOneWidget);
+
+    // Right to left, as the phone draws it.
+    final Rect title = tester.getRect(inTop(find.text('عنوان p1'))), stars = tester.getRect(inTop(find.byType(ReviewStars)));
+    expect(stars.right, lessThanOrEqualTo(title.left + 0.5), reason: 'the stars beside the title, after it in Arabic');
+    final Rect rater = tester.getRect(find.descendant(of: find.byType(ReviewTile), matching: find.byType(RemoteAvatar)).first);
+    final Rect b = tester.getRect(bubble);
+    expect(rater.left, greaterThanOrEqualTo(b.right - 0.5), reason: 'the photo at the start (right), the bubble beside it');
+    expect(rater.top, moreOrLessEquals(b.top, epsilon: 0.5), reason: 'level with the bubble\'s top, as a comment\'s photo is');
+    expect(tester.getRect(top).bottom, lessThanOrEqualTo(b.top), reason: 'the top line first');
+    expect(b.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('review-reply-bubble'))).top),
+        reason: 'then the comment, then the answer');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('A LIST OF ONE THING (no kind, no title: a contractor\'s project ratings): the top line is the stars and the day', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(body: ReviewTile(review: _item(RatingKind.project, 'p1', rate: 4, body: 'جيد').toRateModel(), reportable: false)),
+        ),
+      ),
+    ));
+    final Finder top = find.byKey(const ValueKey<String>('review-top-line'));
+    expect(find.descendant(of: top, matching: find.byType(ReviewStars)), findsOneWidget);
+    expect(find.descendant(of: top, matching: find.text('4.0')), findsOneWidget);
+    expect(find.descendant(of: top, matching: find.text('2026-11-12')), findsOneWidget, reason: 'the day, in Riyadh');
+    expect(find.text('مشروع'), findsNothing, reason: 'no kind where the tile was given none');
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('review-comment-bubble')), matching: find.text('ناصر')), findsOneWidget);
+  });
 }
