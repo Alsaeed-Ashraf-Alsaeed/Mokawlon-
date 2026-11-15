@@ -42,6 +42,9 @@ class ContractorCard extends StatelessWidget {
 
   bool get _isCompany => worker.serial.trim().isNotEmpty;
 
+  /// Whether the contractor has a city to show; with none, the card draws no pin.
+  bool get _hasPlace => worker.location.trim().isNotEmpty;
+
   Widget _busyPill() {
     const Color amber = Color(0xFFB07A05);
     return Container(
@@ -142,41 +145,48 @@ class ContractorCard extends StatelessWidget {
                           ],
                         ],
                       ),
-                      SizedBox(height: 2.h),
                       // The city, and beside it the «busy» pill. The pill sat in the top row until 15 Nov 2026, as a Flexible
                       // beside the name's Expanded(flex: 5): it could never have more than a sixth of the free width, so its words
                       // «غير متاح حاليًا» were cut to «…» on every phone, beside a short name too (measured at 360: a 5px box), and
                       // the star pill's count (0456) left it less than its own icon: an overflow at 320 with large text. Here it
                       // has the line under the name, and when the city and the pill do not fit side by side, the pill takes the
                       // next line, whole.
-                      Wrap(
-                        spacing: 6.w,
-                        runSpacing: 2.h,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.place_outlined,
-                                  size: 12.r, color: AppTheme.textFaint),
-                              SizedBox(width: 3.w),
-                              Flexible(
-                                child: Text(
-                                  worker.location,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: 11.r, color: AppTheme.textSecondary),
-                                ),
+                      //
+                      // No city, no pin: a contractor who has not set one drew the pin alone, beside nothing (seen on the demo
+                      // phone, 15 Nov 2026, on «مقاول 1»). The home strip and the profile's share text already left the city
+                      // out when there was none; this card and the profile page's header did not.
+                      if (_hasPlace || !worker.isAvailable) ...[
+                        SizedBox(height: 2.h),
+                        Wrap(
+                          spacing: 6.w,
+                          runSpacing: 2.h,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (_hasPlace)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.place_outlined,
+                                      size: 12.r, color: AppTheme.textFaint),
+                                  SizedBox(width: 3.w),
+                                  Flexible(
+                                    child: Text(
+                                      worker.location.trim(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: 11.r, color: AppTheme.textSecondary),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          // Only ever shown when it is *bad* news. A green "available"
-                          // badge on every card is decoration; the one thing a customer
-                          // needs told is which contractors will not be picking up.
-                          if (!worker.isAvailable) _busyPill(),
-                        ],
-                      ),
+                            // Only ever shown when it is *bad* news. A green "available"
+                            // badge on every card is decoration; the one thing a customer
+                            // needs told is which contractors will not be picking up.
+                            if (!worker.isAvailable) _busyPill(),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),

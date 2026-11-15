@@ -489,19 +489,22 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
               ],
             ],
           ),
-          SizedBox(height: 4.h),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                eachWorker!.location,
-                style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
-              ),
-              SizedBox(width: 4.w),
-              Icon(Icons.place_outlined,
-                  size: 14.r, color: AppTheme.textFaint),
-            ],
-          ),
+          // No city, no pin: with none set, the pin stood alone under the name (15 Nov 2026, the directory card's twin).
+          if (eachWorker!.location.trim().isNotEmpty) ...[
+            SizedBox(height: 4.h),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  eachWorker!.location.trim(),
+                  style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
+                ),
+                SizedBox(width: 4.w),
+                Icon(Icons.place_outlined,
+                    size: 14.r, color: AppTheme.textFaint),
+              ],
+            ),
+          ],
           // Draws itself only once this contractor has answered enough
           // projects for the average to mean anything.
           if (eachWorker!.responseLabel != null) ...<Widget>[
