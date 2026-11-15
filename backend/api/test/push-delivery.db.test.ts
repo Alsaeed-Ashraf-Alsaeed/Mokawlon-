@@ -150,6 +150,23 @@ describe('the worker delivering pushes, as the worker role', () => {
     assert.deepEqual(fcm.data, { targetType: 'reportQueue', type: 'system', notificationId: n.id }, 'a place\'s push carries more, or less, than the app reads');
   });
 
+  test('a notice of one rating (0458) pushes the ratings place AND the rating\'s id, which the app opens with the box to answer it', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    // The row as the rating doors write it since 0458 (their own writes are read in the inbox by the database suite, 0458's test).
+    const rating = '01a1e09d-f496-7cb7-93c2-b057858deac9';
+    const { rows: [n] } = await owner!.query(`INSERT INTO notifications (account_id, type, title, body, by_system, opens, target_id)
+      VALUES ($1, 'newRating', 'تقييم جديد', 'قام بتقييمك بـ 4.5 من 5', true, 'ratings', $2) RETURNING id`, [reader, rating]);
+    const s = sender();
+    const out = await deliverPushes(worker!, s, () => {});
+    assert.equal(out.sent, 1);
+    assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type, s.sent[0].message.notificationId],
+      ['ratings', rating, 'newRating', n.id]);
+    const fcm = fcmMessage('reader-phone-000000000001', 'android', s.sent[0].message, 0) as { data: Record<string, string> };
+    assert.deepEqual(fcm.data, { targetType: 'ratings', targetId: rating, type: 'newRating', notificationId: n.id },
+      'a rating\'s push carries more, or less, than the app reads');
+  });
+
   test('a notice naming a chat (0450: a deal\'s) pushes the chat, its id, the notice\'s type and the notice\'s own id, and FCM\'s data carries those four keys and no other', async (t) => {
     if (needDb(t)) return;
     await emptyQueue();

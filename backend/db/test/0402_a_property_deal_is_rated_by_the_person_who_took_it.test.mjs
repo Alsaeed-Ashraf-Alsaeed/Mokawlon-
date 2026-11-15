@@ -316,8 +316,8 @@ describe('0402 the person named rates the owner', () => {
     assert.equal(await ratingRow(ids.taker), null, 'the rater has no counter row: nothing was added to them');
     assert.deepEqual(await notices(ids.owner), [{
       type: 'propertyRated', title: 'وصلك تقييم جديد', body: 'وصلك تقييم جديد على «شقة للبيع في حي الملقا».',
-      // opens the owner's ratings page (0410; 0402 opened the profile, `account`)
-      target_type: null, target_id: null, opens: 'ratings', actor_id: ids.taker, by_system: false }]);
+      // opens the owner's ratings page (0410; 0402 opened the profile, `account`) on THIS review, whose id it carries (0458)
+      target_type: null, target_id: r.review_id, opens: 'ratings', actor_id: ids.taker, by_system: false }]);
     assert.deepEqual(await notices(ids.taker), [], 'the rater is told nothing');
     assert.doesNotMatch((await notices(ids.owner))[0].body, /4|٤|نجم/, 'no stars in the notice');
     // the answer by the owner's read of the deal

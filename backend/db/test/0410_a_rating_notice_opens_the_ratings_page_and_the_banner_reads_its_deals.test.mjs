@@ -53,12 +53,13 @@ describe('0409/0410 a rating notice opens the ratings page, and the banner reads
     }
   });
 
-  test('each door\'s notice opens `ratings` with no target, and nothing else in either body moved', async () => {
+  test('each door\'s notice opens `ratings` with no target type, and nothing else in either body moved', async () => {
     const pr = await def('property_review_write(uuid,numeric,text)');
     const rw = await def('review_write(uuid,uuid,numeric,text,jsonb)');
-    // The notice statements, read from the live bodies.
-    assert.match(pr, /INSERT INTO notifications \(account_id, type, title, body, opens, actor_id, by_system\)\s+VALUES \(d\.owner_id, 'propertyRated',[\s\S]*?'ratings', me, false\);/);
-    assert.match(rw, /INSERT INTO notifications \(account_id, type, title, body, opens, actor_id, by_system\)\s+VALUES \(p_subject, 'newRating',[\s\S]*?'ratings', me, false\);/);
+    // The notice statements, read from the live bodies. 0458 gave each the id of the rating it wrote (`target_id`), the one
+    // change to them since; that file's test holds each body to its last statement with that change and no other.
+    assert.match(pr, /INSERT INTO notifications \(account_id, type, title, body, opens, target_id, actor_id, by_system\)\s+VALUES \(d\.owner_id, 'propertyRated',[\s\S]*?'ratings', review_id, me, false\);/);
+    assert.match(rw, /INSERT INTO notifications \(account_id, type, title, body, opens, target_id, actor_id, by_system\)\s+VALUES \(p_subject, 'newRating',[\s\S]*?'ratings', rid, me, false\);/);
     assert.doesNotMatch(rw, /target_type|'request', p_request/, 'the project notice still names a target');
     assert.doesNotMatch(pr, /'account', me/, 'the property notice still opens the profile');
     // The rest of each body is what 0406 and 0389 left: their rules, in order (a body cut short would lose one of these).

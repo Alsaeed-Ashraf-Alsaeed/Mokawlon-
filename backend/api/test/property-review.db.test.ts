@@ -199,9 +199,10 @@ describe('POST /api/v1/deals/:id/review — the person named rates the owner', (
       assert.deepEqual([row.subject_id, row.rater_id], [o.id, t.id]);
       assert.deepEqual(await counter(o), { project_count: 0, property_count: 1, property_sum: 4.5 });
       for (const p of PHONES) assert.ok(!res.body.includes(p.slice(4)), 'a number is in the body');
-      // The tap opens the owner's ratings page (0410; it opened the profile, `account`, before).
+      // The tap opens the owner's ratings page (0410; it opened the profile, `account`, before) on THIS review, whose id it
+      // carries (0458).
       assert.deepEqual(await notices(o), [{ type: 'propertyRated', title: 'وصلك تقييم جديد', body: `وصلك تقييم جديد على «${TITLE}».`,
-        target_type: null, target_id: null, opens: 'ratings', actor_id: t.id, by_system: false }]);
+        target_type: null, target_id: row.id, opens: 'ratings', actor_id: t.id, by_system: false }]);
       // both strips: the owner reads the rating (mine: owner), the person named reads theirs and may not rate again
       const so = (await strip(app, o, thread)).json().deal, st = (await strip(app, t, thread)).json().deal;
       assert.deepEqual([so.mine, so.review.rate, so.review.body, so.canRate], ['owner', 4.5, 'ممتاز، شكراً', false]);

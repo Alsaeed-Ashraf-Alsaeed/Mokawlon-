@@ -293,8 +293,9 @@ describe('0413 the person named rates the publisher, once per good', () => {
     assert.deepEqual((await db.query('SELECT listing_id, subject_id, rater_id, rate::text AS rate, body FROM listing_reviews WHERE id = $1', [w.review_id])).rows,
       [{ listing_id: ad, subject_id: ids.owner, rater_id: ids.taker, rate: '4.5', body: 'جودة ممتازة' }]);
     assert.deepEqual(await counter(ids.owner), { good_count: (before?.good_count ?? 0) + 1, good_sum: String(Number(before?.good_sum ?? 0) + 4.5) });
+    // The ratings page, on THIS review, whose id it carries (0458).
     assert.deepEqual(await notices(ids.owner), [{ type: 'newRating', title: 'وصلك تقييم جديد', body: 'وصلك تقييم جديد على «رمل أحمر مغسول».',
-      opens: 'ratings', target_type: null, target_id: null, actor_id: ids.taker, by_system: false }]);
+      opens: 'ratings', target_type: null, target_id: w.review_id, actor_id: ids.taker, by_system: false }]);
     assert.deepEqual(await rate(ids.taker, p.deal_id, 3), { outcome: 'already_rated', review_id: null });
     assert.equal(await canRate(ids.taker, p.deal_id), false);
     // sold again after a reopen: the second buyer finds the good already rated (once per THING, not per person)

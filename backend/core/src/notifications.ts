@@ -27,7 +27,8 @@ export interface Notification {
    * opens. BOTH null when the target did not resolve during the ETL: the row is still one
    * the person received, and a tap on it goes nowhere rather than to H12 with a string
    * the app role cannot read. Or a place (`NOTIFICATION_PLACES`, 0374) for a notice about no
-   * content row — a moderator queue, the reader's profile, one of the reader's own lists — with `targetId` null.
+   * content row — a moderator queue, the reader's profile, one of the reader's own lists — with `targetId` null,
+   * but for two: a complaint's case (0375), and the rating a ratings-page notice is about (0458), which the page opens on.
    */
   targetType: string | null;
   targetId: string | null;

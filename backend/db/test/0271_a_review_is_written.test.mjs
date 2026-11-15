@@ -110,8 +110,9 @@ describe('0271 the review, the reply, and who is told', () => {
     assert.equal(Number(r.rate), 4.5); assert.equal(r.body, 'عمل ممتاز'); assert.ok(r.engagement_id); assert.equal(r.legacy, false);
     assert.deepEqual((await db.query('SELECT criterion::text AS c, score FROM review_criteria_scores WHERE review_id = $1 ORDER BY 1', [id])).rows.map((x) => [x.c, Number(x.score)]), [['priceAccuracy', 4], ['workmanship', 5]]);
     const t = await told(ids.contractor, 'newRating');
-    // The tap opens the rated person's ratings page (0410: `opens`, no target); 0271 opened the project (target `request`).
-    assert.deepEqual(t.map((x) => [x.title, x.body, x.actor_id, x.target_type, x.target_id, x.opens]), [['تقييم جديد', `${NAMES.customer} قام بتقييمك بـ 4.5 من 5`, ids.customer, null, null, 'ratings']]);
+    // The tap opens the rated person's ratings page (0410: `opens`, no target type) on THIS review, whose id it carries (0458);
+    // 0271 opened the project (target `request`).
+    assert.deepEqual(t.map((x) => [x.title, x.body, x.actor_id, x.target_type, x.target_id, x.opens]), [['تقييم جديد', `${NAMES.customer} قام بتقييمك بـ 4.5 من 5`, ids.customer, null, id, 'ratings']]);
     assert.equal(Number((await db.query('SELECT rating_count FROM contractor_profiles WHERE account_id = $1', [ids.contractor])).rows[0].rating_count), 1);
     // Once per job — and the other direction is its own review: the CUSTOMER is rated (0272,
     // Elsaid: both sides rate), written with criteria, told, and feeding no cache — the
