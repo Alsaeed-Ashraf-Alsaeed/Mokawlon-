@@ -254,6 +254,17 @@ void main() {
           RequestProblem(RequestField.budgetMax, kApiMessages['budget_backwards']!));
     });
 
+    test('a duplicate project is the DESCRIPTION\'s: the server measures it there, and changing it is the way past', () {
+      expect(
+          problemsFromApi(const ApiException(409, 'duplicate_request', extra: <String, dynamic>{'field': 'details'}))
+              .single,
+          RequestProblem(RequestField.details, kApiMessages['duplicate_request']!));
+      expect(
+          problemsFromApi(const ApiException(422, 'duplicate_photo', extra: <String, dynamic>{'field': 'inspirationPhotos'}))
+              .single,
+          RequestProblem(RequestField.inspiration, kApiMessages['duplicate_photo']!));
+    });
+
     test('a refusal that names no field names none: the network, a duplicate, an unknown field', () {
       expect(problemsFromApi(const ApiException(0, 'network')), isEmpty);
       expect(problemsFromApi(const ApiException(409, 'duplicate_request')), isEmpty);

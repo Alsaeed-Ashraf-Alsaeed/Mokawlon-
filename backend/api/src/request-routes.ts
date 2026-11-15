@@ -26,11 +26,32 @@ import {
 } from '../../core/src/application-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
+import { repeatsAPhoto, type DraftPhoto } from '../../core/src/photo-list.ts';
 import { decideRequest, requestQueue, requestHistory, type RequestDecision } from '../../core/src/request-admin.ts';
 import { inviteContractor, recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT } from './quote-schema.ts';
+
+// WHICH GALLERY a photograph refusal is about, read off the body that earned it, so the form can
+// turn that gallery red (owner, 15 Nov 2026: «show each error … the field should be red»). The
+// site gallery when it is the one over six or repeating itself; else the reference gallery — a
+// picture in both is the reference gallery's repeat, the site's having come first. Named the way
+// the body named it (its uploads, or its ordered list).
+export const galleryField = (body: RequestDraft, outcome: 'too_many_photos' | 'duplicate_photo'): string => {
+  // Not `photoList`, which throws on a gallery named neither way: this runs on a refusal, and must
+  // answer it rather than turn it into a 500.
+  const list = (uploadIds?: string[], photos?: DraftPhoto[]): DraftPhoto[] =>
+    photos ?? (uploadIds ?? []).map((uploadId) => ({ uploadId }));
+  const site = list(body.siteUploadIds, body.sitePhotos);
+  const inspiration = list(body.inspirationUploadIds, body.inspirationPhotos);
+  const siteKey = body.sitePhotos !== undefined ? 'sitePhotos' : 'siteUploadIds';
+  const inspirationKey = body.inspirationPhotos !== undefined ? 'inspirationPhotos' : 'inspirationUploadIds';
+  const inspirationAtFault = outcome === 'too_many_photos'
+    ? site.length <= 6 && inspiration.length > 6
+    : !repeatsAPhoto(site) && repeatsAPhoto([...site, ...inspiration]);
+  return inspirationAtFault ? inspirationKey : siteKey;
+};
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -57,8 +78,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     allOf: [oneGallery('siteUploadIds', 'sitePhotos'), oneGallery('inspirationUploadIds', 'inspirationPhotos')],
     properties: {
       // Four thousand is the column's cap. There is no floor in the schema, but a project
-      // nobody can act on helps nobody, so twenty characters is asked for here — the same
-      // number the Flutter form already asks for.
+      // nobody can act on helps nobody, so twenty characters is asked for here. The app's form
+      // asks the same twenty, counted the same way (code points), since 15 Nov 2026: before
+      // that it asked three words, and «دهان شقة كاملة» passed it to be refused here as
+      // «أحد الحقول غير صحيح». Its test reads these two numbers out of this line.
       details: { type: 'string', minLength: 20, maxLength: 4000 },
       cityId: { type: ['integer', 'null'], minimum: 1, maximum: 32767 },
       districtId: { type: ['integer', 'null'], minimum: 1 },
@@ -92,7 +115,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     },
   } as const;
 
-  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
+  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string, body: RequestDraft) => {
     switch (outcome) {
       case 'unknown': return fail(reply, 404, 'not_found');
       // D3 only: a contractor's account posts no request (NOT-A-CUSTOMER, owner 6 Nov; 0369).
@@ -102,17 +125,18 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown_project_type': return fail(reply, 409, 'conflict', { reason: 'unknown_project_type', field: 'projectTypeKey' });
       case 'unknown_scope': return fail(reply, 409, 'conflict', { reason: 'unknown_scope', field: 'contractScope' });
       // THE ONE REFUSAL NO OTHER BOARD HAS. 409 rather than 422: nothing about the project is
-      // malformed — it conflicts with one the customer already posted.
-      case 'duplicate_request': return fail(reply, 409, 'duplicate_request');
+      // malformed — it conflicts with one the customer already posted. The field is the
+      // description: the similarity is measured on it, and changing it is the way past.
+      case 'duplicate_request': return fail(reply, 409, 'duplicate_request', { field: 'details' });
       case 'budget_backwards': return fail(reply, 422, 'budget_backwards', { field: 'budgetMax' });
       // Reachable in process; over HTTP the schema's caps refuse first with a 400 whose
       // `issues` name the field. Same in-process contract as `ad-routes.ts`.
       case 'too_many_trades': return fail(reply, 422, 'too_many_trades', { field: 'tradeIds' });
       case 'duplicate_trade': return fail(reply, 422, 'duplicate_trade', { field: 'tradeIds' });
-      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'siteUploadIds' });
+      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: galleryField(body, 'too_many_photos') });
       // A picture in BOTH galleries, or twice in one — reachable over HTTP, because
       // `uniqueItems` guards each list separately and cannot see across them.
-      case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: 'siteUploadIds' });
+      case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: galleryField(body, 'duplicate_photo') });
       // Only a `sitePhotos`/`inspirationPhotos` list can earn these two, and the answer to both is
       // «close the form and open it again» (H4i, 0302). NO FIELD: the door does not say which
       // gallery, and naming one would be a guess.
@@ -172,7 +196,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     if (out.outcome === 'created') {
       return reply.code(200).send({ id: out.id, slug: out.slug, status: 'pending' });
     }
-    return draftRefusal(reply, out.outcome);
+    return draftRefusal(reply, out.outcome, req.body as RequestDraft);
   });
 
   // D4 — edit. The whole project as it now stands, and it KEEPS its status.
@@ -192,7 +216,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => editRequest(tx, id, req.body as RequestDraft));
-    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome);
+    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body as RequestDraft);
     // The status is returned UNCHANGED, and saying so is the point: a client coming from the
     // other three boards would reasonably expect an edit to have reset it.
     return reply.code(200).send({ id, status: out.status });

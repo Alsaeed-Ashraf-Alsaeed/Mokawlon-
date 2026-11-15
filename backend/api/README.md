@@ -490,9 +490,11 @@ boards will not expect:
 * **Two galleries.** `siteUploadIds` is what the place looks like now, `inspirationUploadIds`
   what the customer wants — six EACH, ordinals restarting per kind, and they are one save.
   A picture may not appear in both, which `uniqueItems` cannot catch because it guards each
-  list separately.
+  list separately. A photograph refusal (`duplicate_photo`, `too_many_photos`) names the gallery
+  at fault in `field`, the way the body named it: the reference gallery for a picture in both
+  (the site's came first), so the app's form turns that gallery red.
 * **A duplicate check nothing else has.** Same customer, same trade set, `similarity > 0.85`
-  over the details, within 24 hours → 409 `duplicate_request`. Approval fans out to EVERY
+  over the details, within 24 hours → 409 `duplicate_request`, `field: 'details'`. Approval fans out to EVERY
   contractor's inbox (0392; the 25 best fits first, in the words «يناسب تخصصك»), so a double-tap
   is refused rather than discouraged. Three
   narrowings, each tested: 24 hours not for ever, trade sets must match exactly, and withdrawn

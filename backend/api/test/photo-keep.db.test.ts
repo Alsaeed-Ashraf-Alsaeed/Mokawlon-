@@ -402,9 +402,10 @@ describe('H4i: an edit keeps the photographs the migration carried over, over HT
       // the door does not say which gallery, and naming one would be a guess.
       const crossed = await patch({ sitePhotos: [{ uploadId: s1 }], inspirationPhotos: [{ keep: oldSite }, { uploadId: i1 }] });
       assert.deepEqual(refusal(crossed), { status: 409, code: 'conflict', reason: 'photo_gone' });
-      // One address in both galleries is one photograph twice.
+      // One address in both galleries is one photograph twice: the reference gallery's repeat (the
+      // site's came first), named the way this body named it (15 Nov 2026: the form turns it red).
       const both = await patch({ sitePhotos: [{ keep: oldSite }], inspirationPhotos: [{ keep: oldSite }] });
-      assert.deepEqual(refusal(both), { status: 422, code: 'duplicate_photo', field: 'siteUploadIds' });
+      assert.deepEqual(refusal(both), { status: 422, code: 'duplicate_photo', field: 'inspirationPhotos' });
       // Each gallery named exactly one way, and the two ways are per gallery.
       for (const [gallery, why] of [[{ siteUploadIds: [s1], sitePhotos: [{ uploadId: s1 }], inspirationUploadIds: [i1] }, 'site named twice'],
         [{ sitePhotos: asPhotos(site) }, 'inspiration named neither way']] as const) {

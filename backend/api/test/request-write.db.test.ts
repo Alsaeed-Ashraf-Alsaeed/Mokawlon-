@@ -152,7 +152,7 @@ describe('posting a project (D3)', () => {
     // The same words, the same trades, minutes later. Approval fans out to as many as 25
     // contractors' inboxes, so this is refused rather than merely discouraged.
     assert.deepEqual(refusal(await post(app, draft({ details: words }))),
-      { status: 409, code: 'duplicate_request' });
+      { status: 409, code: 'duplicate_request', field: 'details' });
     // NEARLY the same words still counts — `similarity > 0.85` over the raw text.
     assert.equal((await post(app, draft({ details: words + ' من فضلك' }))).statusCode, 409);
 
@@ -188,10 +188,18 @@ describe('posting a project (D3)', () => {
     assert.equal((await post(app, { ...uniq('تبليط الحوش بالكامل بالانترلوك'), budgetMin: 0, budgetMax: 50000 })).statusCode, 200);
     // A picture in BOTH galleries — reachable over HTTP, because `uniqueItems` guards each
     // list separately and cannot see across them.
+    // The field is the REFERENCE gallery: the site's copy came first, so the second is the repeat.
     const p = await uploaded(app);
     assert.deepEqual(refusal(await post(app, { ...uniq('تركيب مكيفات سبليت في أربع غرف'),
       siteUploadIds: [p], inspirationUploadIds: [p] })),
-      { status: 422, code: 'duplicate_photo', field: 'siteUploadIds' });
+      { status: 422, code: 'duplicate_photo', field: 'inspirationUploadIds' });
+    // Named the way the body named it: the ordered list, when the body sent one.
+    // (The draft names both galleries by their uploads; JSON drops the `undefined`s, so this body
+    // names them by their lists alone.)
+    assert.deepEqual(refusal(await post(app, { ...uniq('تركيب مكيفات سبليت في خمس غرف'),
+      siteUploadIds: undefined, inspirationUploadIds: undefined,
+      sitePhotos: [{ uploadId: p }], inspirationPhotos: [{ uploadId: p }] })),
+      { status: 422, code: 'duplicate_photo', field: 'inspirationPhotos' });
     await app.close();
   });
 
