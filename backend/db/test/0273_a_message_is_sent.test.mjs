@@ -111,7 +111,8 @@ describe('0273 the send, the counters, the queue, and the worker\'s job', () => 
     const conv = await open(ids.a, ids.b);
     await device(ids.b, 'tok-b-0273-device-000000002');
     const long = await send(ids.a, conv, 'ك'.repeat(300));
-    assert.equal((await job(long.id))[0].body, 'ك'.repeat(120) + '...');
+    // Since 0455 the preview is notice_cut(text, 120): one long word is the hard cut, then «…» (its words are 0455's test).
+    assert.equal((await job(long.id))[0].body, 'ك'.repeat(120) + '…');
     // The loader's picture path (the API sends NULL until J-3).
     const pic = (await asApp(ids.a, 'SELECT id FROM message_send($1, $2, $3)', [conv, '', 'https://firebasestorage.googleapis.com/x.webp'])).rows[0];
     assert.equal((await job(pic.id))[0].body, '📷 صورة');
