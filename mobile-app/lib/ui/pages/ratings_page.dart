@@ -7,6 +7,7 @@ import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/my_ratings_api.dart';
+import 'package:real_state/data/models/rate__model.dart' show RateModel;
 import 'package:real_state/logic/ratings_cubit/ratings_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
@@ -22,6 +23,8 @@ const String kRatingsMore = 'عرض المزيد';
 const String kRatingsRetry = 'إعادة المحاولة';
 const String kRatingReplyDone = 'تم نشر ردك';
 const String kRatingYourReply = 'ردّك';
+/// Over the projects tab's criteria summary (owner, 14 Nov 2026: the contractor page's «الالتزام بالمواعيد» and the rest move here).
+const String kRatingsCriteriaTitle = 'تفاصيل تقييم المشاريع';
 
 /// Every rating the account was given, of all three kinds (S-R; owner, 12 Nov 2026): the rating card on the profile and the notice of
 /// a rating open it. The combined rating is on top, a tab for each kind with its own count and average (an empty one says so; it is
@@ -109,6 +112,9 @@ class _RatingsViewState extends State<_RatingsView> with ReadsAgainWhenShown<_Ra
                   // The combined tab with nothing in it is already said by the card on top; a kind with nothing in it says so itself.
                   (state.tab == null ? const SizedBox.shrink() : _EmptyLine(text: state.tab!.emptyLine))
                 else ...<Widget>[
+                  // The projects tab: each criterion averaged over the project ratings in hand, as the contractor page drew it.
+                  if (state.tab == RatingKind.project && tab.items.any((RatingItem i) => i.criteria.isNotEmpty))
+                    _CriteriaSummary(items: tab.items),
                   for (final RatingItem item in tab.items) _RatingTile(
                         item: item,
                         replying: state.replying.contains('${item.kind.wire}/${item.id}'),
@@ -225,6 +231,28 @@ class _KindLine extends StatelessWidget {
         Text(avg.toStringAsFixed(1), textDirection: TextDirection.ltr, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
         SizedBox(width: 6.w),
         Text('${kind.ratingOf} · ${rating.count}', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+      ],
+    );
+  }
+}
+
+/// «تفاصيل تقييم المشاريع»: the shared per-criterion bars, over the project ratings this tab holds.
+class _CriteriaSummary extends StatelessWidget {
+  const _CriteriaSummary({required this.items});
+
+  final List<RatingItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: const ValueKey<String>('ratings-criteria-summary'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: EdgeInsets.only(bottom: 6.h),
+          child: Text(kRatingsCriteriaTitle, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+        ),
+        ReviewCriteriaSummary(reviews: <RateModel>[for (final RatingItem i in items) i.toRateModel()]),
       ],
     );
   }

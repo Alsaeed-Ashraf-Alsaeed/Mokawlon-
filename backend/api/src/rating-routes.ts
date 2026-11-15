@@ -14,12 +14,20 @@ import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.
 // item's field set, so no other required list, and no comment spelling one out, may come before it.
 export const RATING_ITEM_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['kind', 'id', 'thingId', 'title', 'rate', 'body', 'writtenAt', 'reply', 'repliedAt', 'raterName', 'raterImageUrl'],
+  required: ['kind', 'id', 'thingId', 'title', 'rate', 'body', 'writtenAt', 'reply', 'repliedAt', 'raterName', 'raterImageUrl', 'criteria'],
   properties: {
     kind: { type: 'string', enum: [...RATING_KINDS] }, id: { type: 'string' }, thingId: { type: ['string', 'null'] },
     title: { type: 'string' }, rate: { type: 'number' }, body: { type: 'string' }, writtenAt: { type: 'string' },
     reply: { type: ['string', 'null'] }, repliedAt: { type: ['string', 'null'] },
     raterName: { type: 'string' }, raterImageUrl: { type: ['string', 'null'] },
+    // A project rating's four scores, `{}` otherwise (ratings.ts). The labels are the database's enum, so they are named, not open.
+    criteria: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        workmanship: { type: 'number' }, punctuality: { type: 'number' },
+        cleanliness: { type: 'number' }, priceAccuracy: { type: 'number' },
+      },
+    },
   },
 } as const;
 

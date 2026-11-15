@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import type { PropertyCard, Queryer } from './properties.ts';
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 import {
-  ratingItemFrom, ratingSummaryColumns, ratingSummaryFrom, RATINGS_PAGE_SIZE, NO_NAME,
+  attachCriteria, ratingItemFrom, ratingSummaryColumns, ratingSummaryFrom, RATINGS_PAGE_SIZE, NO_NAME,
   type RatingKind, type RatingsPage, type RatingSummary,
 } from './ratings.ts';
 import { listingCardsByIds, propertyCardsByIds, requestCardsByIds } from './saved-cards.ts';
@@ -102,7 +102,7 @@ export async function publicRatings(
   const last = kept.length > 0 ? kept[kept.length - 1] : null;
   return {
     summary: profile.ratings,
-    items: kept.map(ratingItemFrom),
+    items: await attachCriteria(tx, kept.map(ratingItemFrom)),
     nextCursor: rows.length > RATINGS_PAGE_SIZE && last !== null ? cursorFor(last, name) : null,
   };
 }

@@ -338,7 +338,8 @@ class ReviewTile extends StatelessWidget {
           Icon(Icons.star, size: 10.r, color: kStarGold),
           SizedBox(width: 2.w),
           Text(
-            score.toStringAsFixed(0),
+            // A half is a half («4.5»), a whole star a whole number («4»).
+            score == score.roundToDouble() ? score.toStringAsFixed(0) : score.toStringAsFixed(1),
             textDirection: TextDirection.ltr,
             style: TextStyle(
               fontSize: 10.r,

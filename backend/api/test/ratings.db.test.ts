@@ -73,7 +73,7 @@ async function clean(): Promise<void> {
 let n = 0;
 /** A project rating. `hire`: a real hire behind it, the subject the contractor (or, `subjectIsCustomer`, the customer); else legacy. */
 async function projectRating(o: { subject: string; rater: string; rate: number; at: string; type?: string | null; hire?: boolean;
-  subjectIsCustomer?: boolean; reply?: string; takenDown?: boolean; body?: string }): Promise<{ id: string; request: string | null }> {
+  subjectIsCustomer?: boolean; reply?: string; takenDown?: boolean; body?: string; criteria?: Record<string, number> }): Promise<{ id: string; request: string | null }> {
   let request: string | null = null, engagement: string | null = null;
   if (o.hire !== false) {
     const customer = o.subjectIsCustomer ? o.subject : o.rater, contractor = o.subjectIsCustomer ? o.rater : o.subject;
@@ -86,6 +86,9 @@ async function projectRating(o: { subject: string; rater: string; rate: number; 
     VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8, CASE WHEN $8::text IS NULL THEN NULL ELSE $7::timestamptz + interval '1 hour' END,
             CASE WHEN $9 THEN now() END) RETURNING id`,
     [o.subject, o.rater, engagement, engagement === null, o.rate, o.body ?? 'عمل متقن', o.at, o.reply ?? null, o.takenDown === true])).rows[0].id;
+  for (const [criterion, score] of Object.entries(o.criteria ?? {})) {
+    await inEtl('INSERT INTO review_criteria_scores (review_id, criterion, score) VALUES ($1, $2, $3)', [id, criterion, score]);
+  }
   return { id, request };
 }
 /** A property rating: an ad of the subject's, the deal the rater took, the rating, and the pair's thread. */
@@ -176,7 +179,9 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
       const T = (h: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - h * 3_600_000).toISOString();
       const pr1 = await propertyRating({ subject: s.id, rater: a, rate: 4, at: T(0.5), title: 'فيلا للبيع في حي النرجس' });
       // A project rating and a property rating written at ONE instant: the id decides (both uuidv7, the later one larger).
-      const rv1 = await projectRating({ subject: s.id, rater: a, rate: 4.5, at: T(1), type: 'structure', reply: 'شكرًا لك' });
+      // Its criteria (owner, 14 Nov 2026: the contractor page's «الالتزام بالوقت» and the rest move to the ratings page): three of four.
+      const rv1 = await projectRating({ subject: s.id, rater: a, rate: 4.5, at: T(1), type: 'structure', reply: 'شكرًا لك',
+        criteria: { workmanship: 5, punctuality: 4.5, priceAccuracy: 3 } });
       const pr2 = await propertyRating({ subject: s.id, rater: d, rate: 5, at: T(1), title: 'أرض للبيع', dealTitle: '   ' });
       assert.ok(pr2.id > rv1.id, 'CONTROL: the later row has the larger id');
       // s as the CUSTOMER, rated by the contractor it hired, on a project with no type: a project rating all the same (0272).
@@ -205,20 +210,21 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
         summary,
         items: [
           { kind: 'property', id: pr1.id, thingId: pr1.property, title: 'فيلا للبيع في حي النرجس', rate: 4, body: 'تعامل راقٍ', writtenAt: T(0.5),
-            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
+            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp', criteria: {} },
           // d shares a thread with s (the deal's), so its name is readable; it has no picture; the deal's title was blank.
           { kind: 'property', id: pr2.id, thingId: pr2.property, title: 'عقار', rate: 5, body: 'تعامل راقٍ', writtenAt: T(1),
-            reply: null, repliedAt: null, raterName: 'دانة', raterImageUrl: null },
+            reply: null, repliedAt: null, raterName: 'دانة', raterImageUrl: null, criteria: {} },
           { kind: 'project', id: rv1.id, thingId: rv1.request, title: await label('structure'), rate: 4.5, body: 'عمل متقن', writtenAt: T(1),
-            reply: 'شكرًا لك', repliedAt: new Date(Date.parse(T(1)) + 3_600_000).toISOString(), raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
+            reply: 'شكرًا لك', repliedAt: new Date(Date.parse(T(1)) + 3_600_000).toISOString(), raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp',
+            criteria: { workmanship: 5, punctuality: 4.5, priceAccuracy: 3 } },
           { kind: 'good', id: gr1.id, thingId: gr1.listing, title: 'بلك أسمنتي', rate: 2, body: 'سلعة ممتازة', writtenAt: T(1.5),
-            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
+            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp', criteria: {} },
           { kind: 'project', id: rv2.id, thingId: rv2.request, title: NO_PROJECT_TITLE, rate: 3, body: 'عمل متقن', writtenAt: T(2),
-            reply: null, repliedAt: null, raterName: NO_NAME, raterImageUrl: null },
+            reply: null, repliedAt: null, raterName: NO_NAME, raterImageUrl: null, criteria: {} },
           { kind: 'good', id: gr2.id, thingId: gr2.listing, title: 'سلعة', rate: 3.5, body: 'سلعة ممتازة', writtenAt: T(2.5),
-            reply: null, repliedAt: null, raterName: 'دانة', raterImageUrl: null },
+            reply: null, repliedAt: null, raterName: 'دانة', raterImageUrl: null, criteria: {} },
           { kind: 'project', id: rv3.id, thingId: null, title: NO_PROJECT_TITLE, rate: 4.3, body: 'عمل متقن', writtenAt: T(3),
-            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
+            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp', criteria: {} },
         ],
         nextCursor: null,
       });
@@ -371,7 +377,8 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
       const T = (h: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - h * 3_600_000).toISOString();
       const pr1 = await propertyRating({ subject: s.id, rater: a, rate: 4, at: T(0.5), title: 'فيلا للبيع في حي النرجس' });
       const pr2 = await propertyRating({ subject: s.id, rater: d, rate: 5, at: T(1), title: 'أرض للبيع' });
-      const rv1 = await projectRating({ subject: s.id, rater: a, rate: 4.5, at: T(2), type: 'structure', reply: 'شكرًا لك' });
+      const rv1 = await projectRating({ subject: s.id, rater: a, rate: 4.5, at: T(2), type: 'structure', reply: 'شكرًا لك',
+        criteria: { cleanliness: 4, workmanship: 3.5 } });
       const gr1 = await goodRating({ subject: s.id, rater: d, rate: 3, at: T(3), title: 'بلك أسمنتي' });
       await inEtl("UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days', deal_status = 'available', is_active = true WHERE id = $1", [pr1.property]);
       const thread = (await owner!.query('SELECT id FROM conversations WHERE party_low = least($1::uuid, $2::uuid) AND party_high = greatest($1::uuid, $2::uuid)', [s.id, d])).rows[0].id as string;
@@ -399,6 +406,11 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
       }
       assert.deepEqual((await profile(app, c, `by-listing/${gr1.listing}/ratings`)).json().items.map((i: { id: string }) => i.id),
         [pr1.id, pr2.id, rv1.id, gr1.id]);
+      // The project rating carries its criteria to a stranger and to a guest alike; the other kinds carry none.
+      for (const who of [c, null]) {
+        assert.deepEqual((await profile(app, who, `by-property/${pr1.property}/ratings`)).json().items.map((i: { criteria: unknown }) => i.criteria),
+          [{}, {}, { cleanliness: 4, workmanship: 3.5 }, {}], who === null ? 'a guest' : 'a stranger');
+      }
       // A rating's RATER through its row (any kind), the project's CUSTOMER through the project, the OTHER party through the thread.
       const aProfile = { name: 'أحمد', imageUrl: 'https://files.example/public/a.webp', kind: 'customer', city: null, joinedAt: await joined(a),
         verified: false, nafathVerified: false, contractorSlug: null,

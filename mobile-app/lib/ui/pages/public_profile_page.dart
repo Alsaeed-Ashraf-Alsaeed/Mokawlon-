@@ -251,13 +251,17 @@ class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWh
 /// once; otherwise it reads the profile through [door] itself (one small read: the contractor page has no counts of the three kinds)
 /// and draws nothing for a miss, since the page around it already says who this is.
 class PublicRatingsCard extends StatefulWidget {
-  const PublicRatingsCard({super.key, required this.door, required this.thing, required this.name, this.profile, this.store});
+  const PublicRatingsCard({super.key, required this.door, required this.thing, required this.name, this.profile, this.store, this.onOpen});
 
   final ProfileDoor door;
   final String thing;
   final String name;
   final PublicProfile? profile;
   final PublicProfileStore? store;
+
+  /// Opens something else than the person's public ratings page, handed the card's numbers: the contractor on his own page
+  /// opens his own, where he answers them. Null: the public page, read only.
+  final void Function(RatingsSummary seed)? onOpen;
 
   @override
   State<PublicRatingsCard> createState() => _PublicRatingsCardState();
@@ -293,7 +297,9 @@ class _PublicRatingsCardState extends State<PublicRatingsCard> with ReadsAgainWh
     if (p == null) return const SizedBox.shrink();
     return InkWell(
       borderRadius: BorderRadius.circular(14.r),
-      onTap: () => openPublicRatings(context, _store, widget.door, widget.thing, name: widget.name, seed: p.ratings),
+      onTap: () => widget.onOpen != null
+          ? widget.onOpen!(p.ratings)
+          : openPublicRatings(context, _store, widget.door, widget.thing, name: widget.name, seed: p.ratings),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[

@@ -10,7 +10,6 @@
 // address of the project; a refusal by name is said as its sentence, and "already reviewed" at the
 // door turns the card to «قيّمت». Controls: a guest asks nothing, and a card with no address yet
 // is asked about once the page has fetched one.
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -109,55 +108,6 @@ class _Customer extends UsersCubit {
   }
 }
 
-/// The contractor on their own profile, with one review of them by [_customer]: a reply is
-/// theirs to write.
-class _Self extends UsersCubit {
-  _Self(_Stand stand) : super() {
-    contractorReviews = stand;
-    currentUserModel = UserModel(
-      name: 'مقاول الاختبار', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
-      comments: <dynamic>[], phone: _contractor, stars: '0', wasCustomer: false, jobsDone: <dynamic>[], assessments: <dynamic>[],
-      imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
-    );
-  }
-
-  @override
-  String get phone => _contractor;
-
-  @override
-  Future<UserModel?> loadProfile(String address) async => null;
-
-  @override
-  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async => ReviewsPage(reviews: <RateModel>[
-        RateModel(id: _r1, rateAdderPhone: _customer, date: '2026-10-01 10:00:00.000', rate: 4, raterName: 'عميل', body: 'عمل جيد'),
-      ], cursor: null, exhausted: true);
-}
-
-/// C3 answers at once with one review; C2 answers when the test completes [profile] (rev22, O-1).
-class _Race extends _Customer {
-  _Race(this.profile, [_Stand? stand]) : super(stand ?? _Stand());
-  final Future<UserModel?> profile;
-
-  @override
-  Future<UserModel?> loadProfile(String address) {
-    profileReads.add(address);
-    return profile;
-  }
-
-  @override
-  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async {
-    reviewReads.add(address);
-    return ReviewsPage(reviews: <RateModel>[
-      RateModel(id: _r1, rateAdderPhone: _customer, date: '2026-10-01 10:00:00.000', rate: 4, raterName: 'عميل', body: 'عمل جيد'),
-    ], cursor: null, exhausted: true);
-  }
-}
-
-/// The inbox cubit the page reads.
-class _Told extends NotificationsCubit {
-  _Told() : super();
-}
-
 /// A directory card from the API: the contractor's account, their name, no phone.
 UserModel _apiCard() => UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': '', 'wasCustomer': false});
 
@@ -185,8 +135,9 @@ Future<void> _pump(WidgetTester tester, UsersCubit cubit, UserModel worker) asyn
     ),
   ));
   await _settle(tester);
-  // Down to the reviews card: the page is a lazy list.
-  await tester.scrollUntilVisible(find.textContaining('تقييمات المشاريع ('), 300, scrollable: find.byType(Scrollable).first);
+  // Down to the review rule under the rating card, where «اكتب تقييمًا» is (owner, 14 Nov 2026: the reviews are listed on the
+  // ratings page, not here): the page is a lazy list.
+  await tester.scrollUntilVisible(find.textContaining('لا يمكن التقييم إلا لعميل'), 300, scrollable: find.byType(Scrollable).first);
   await _settle(tester);
 }
 
@@ -275,16 +226,17 @@ void main() {
     userPhone = wasPhone;
   });
 
-  testWidgets('THE REVIEWS are read by the address the store answers to — the ACCOUNT for anything the API served, a phone beside it or not (C2 and C3 resolve an id or a slug, never a phone), the phone for Firestore\'s — once (API)', (WidgetTester tester) async {
-    // A directory card (the account, no phone), whose profile then arrives WITH the phone.
+  // The owner, 14 Nov 2026: «remove projects rating below all the ratings and add it to the projects ratings in the rating page».
+  // The page lists no review, so it reads none: the rating card on it opens the ratings page, which reads them.
+  testWidgets('NO REVIEW IS READ by the contractor\'s page: a directory card whose profile arrives, and C2\'s detail handed in whole',
+      (WidgetTester tester) async {
     final _Customer card = _Customer(_Stand(), fetched: _apiProfile());
     await _pump(tester, card, _apiCard());
-    expect(<Object>[card.profileReads, card.reviewReads], <Object>[<String>[_c1], <String>[_c1]],
-        reason: 'the phone the profile arrived with is not an address C3 answers to (404), and the account was asked already');
-    // C2's detail handed in whole (a quote's «عرض الملف», a notification's opener): not read again.
+    expect(<Object>[card.profileReads, card.reviewReads], <Object>[<String>[_c1], <String>[]]);
+    expect(find.textContaining('تقييمات المشاريع ('), findsNothing, reason: 'the project reviews card is still on the page');
     final _Customer whole = _Customer(_Stand());
     await _pump(tester, whole, _apiProfile());
-    expect(<Object>[whole.profileReads, whole.reviewReads], <Object>[<String>[], <String>[_c1]]);
+    expect(<Object>[whole.profileReads, whole.reviewReads], <Object>[<String>[], <String>[]]);
     await _drainToasts(tester);
   });
 
@@ -310,65 +262,7 @@ void main() {
     await _drainToasts(tester);
   });
 
-  testWidgets('THE REVIEWS SURVIVE A PROFILE THAT ARRIVES AFTER THEM (rev22, O-1): C3 answered before C2, and the profile\'s array — empty on the API — no longer replaces the page C3 served', (WidgetTester tester) async {
-    final Completer<UserModel?> profile = Completer<UserModel?>();
-    final _Race race = _Race(profile.future);
-    // «تقييمات المشاريع (1)» («التقييمات (1)» as rev22 walked it): the card lists the served page only when its count says there is one.
-    UserModel counted(UserModel m) => m..ratingCount = 1;
-    await _pump(tester, race, counted(_apiCard()));
-    await tester.scrollUntilVisible(find.text('عمل جيد'), 300, scrollable: find.byType(Scrollable).first);
-    expect(find.text('عمل جيد'), findsOneWidget, reason: 'CONTROL: C3 answered first, and its review is drawn');
-    profile.complete(counted(_apiProfile()));
-    await _settle(tester);
-    expect(<Object>[race.profileReads, race.reviewReads], <Object>[<String>[_c1], <String>[_c1]]);
-    expect(find.text('عمل جيد'), findsOneWidget, reason: 'the profile that arrived after C3 put its empty array back over the served page');
-    await _drainToasts(tester);
-  });
-
-  testWidgets('A REVIEW FILED BEFORE THE PROFILE ARRIVES STAYS LISTED (rev22, O-1): the row the store handed back joins the served page, so C2 answering afterwards does not draw the page without it', (WidgetTester tester) async {
-    final Completer<UserModel?> profile = Completer<UserModel?>();
-    final _Race race = _Race(profile.future, _Stand(answer: const HireStanding(project: _r1, reviewDue: true)));
-    await _pump(tester, race, _apiCard()..ratingCount = 1);
-    await _reviewOneStar(tester);
-    expect(find.text('كتبته للتو'), findsOneWidget, reason: 'CONTROL: the filed review is listed before the profile arrives');
-    // C2 counts it now.
-    profile.complete(_apiProfile()..ratingCount = 2);
-    await _settle(tester);
-    expect(find.text('كتبته للتو'), findsOneWidget, reason: 'the profile that arrived after the filing drew the served page without it');
-    await _drainToasts(tester);
-  });
-
-  testWidgets('A REPLY goes through the store — F3 tells the reviewer inside the reply', (WidgetTester tester) async {
-    userPhone = _contractor;
-    final _Stand stand = _Stand();
-    final _Told bell = _Told();
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(BlocProvider<NotificationsCubit>.value(
-      value: bell,
-      child: ScreenUtilInit(
-        designSize: const Size(400, 800),
-        builder: (BuildContext context, Widget? _) => MaterialApp(
-          home: Directionality(
-            textDirection: TextDirection.rtl,
-            child: BlocProvider<UsersCubit>.value(
-              value: _Self(stand),
-              // One review on the profile: the card lists the served page only when its count says there is one.
-              child: EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false, 'ratingCount': 1})),
-            ),
-          ),
-        ),
-      ),
-    ));
-    await _settle(tester);
-    await tester.scrollUntilVisible(find.text('رد على التقييم'), 300, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('رد على التقييم'));
-    await _settle(tester);
-    await tester.enterText(find.descendant(of: find.byType(ReviewReplySheet), matching: find.byType(TextField)), 'شكرًا لك');
-    await tester.tap(find.text('نشر الرد'));
-    await _settle(tester);
-    expect(stand.replied, <String>['$_r1 شكرًا لك'], reason: 'the reply went through the store the build chose');
-    await _drainToasts(tester);
-  });
+  // A reply to a review is written on the ratings page now (ratings_page_test.dart: «AN ANSWER»), where the reviews are.
 
   testWidgets('AN API CARD is asked about by the contractor\'s ACCOUNT, once — not again when the profile arrives — and a DUE review is filed through the store against its project, then said', (WidgetTester tester) async {
     final _Stand stand = _Stand(answer: const HireStanding(project: _r1, reviewDue: true));
@@ -382,7 +276,7 @@ void main() {
     expect(stand.filed, <String>['$_c1|$_r1|stamped $_r1|1.0']);
     expect(find.text('قيّمت هذا المقاول'), findsOneWidget);
     expect(find.text('اكتب تقييمًا'), findsNothing);
-    expect(find.text('كتبته للتو'), findsOneWidget, reason: 'the row the store handed back is the one listed');
+    expect(find.text('كتبته للتو'), findsNothing, reason: 'a review is listed on the ratings page, not here');
     expect(find.text('شكرًا على تقييمك'), findsOneWidget);
     await _drainToasts(tester);
   });
@@ -440,8 +334,7 @@ void main() {
     expect(cubit.profileReads, <String>['muqawil-abc123']);
     expect(stand.asked, <String>[_c1]);
     expect(find.text('اكتب تقييمًا'), findsOneWidget);
-    // A slug alone is an address the page waits on: the reviews are read once the fetch gives it the account.
-    expect(cubit.reviewReads, <String>[_c1]);
+    expect(cubit.reviewReads, <String>[], reason: 'the page lists no review, so it reads none');
   });
 
   testWidgets("ON THE API BUILD the profile's menu blocks the contractor by the account the page holds, even with no phone (M2)", (WidgetTester tester) async {

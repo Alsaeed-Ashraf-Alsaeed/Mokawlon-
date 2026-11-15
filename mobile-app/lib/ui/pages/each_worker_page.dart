@@ -4,10 +4,15 @@
 //
 // A CONTRACTOR'S PAGE, SHOWN AGAIN (owner, 12 Nov 2026: «update any page you navigate to it», and every push refreshes the
 // page it is heard on). A page above it closing, or a push heard while it is on screen, reads its three things again,
-// quietly: the profile (C2), the first page of project reviews (C3) and where this customer stands with the contractor (B7).
+// quietly: the profile (C2) and where this customer stands with the contractor (B7).
 // What is drawn stays while they run, a failure keeps it and says nothing, and an answer is drawn only while it is the
 // latest of its kind: a later read of the same thing, or a write of this page's own (a review, a reply), makes it stale.
 // The rating card and the contractor's lists below read themselves again (public_profile_page.dart).
+//
+// THE PROJECT REVIEWS ARE NOT LISTED HERE (owner, 14 Nov 2026: «in the contractor page there is a card for ratings and bewlo it
+// there are projects ratings , remove projects rating below all the ratings and add it to the projects ratings in the rating page
+// when pressing on the rating card»): the rating card opens the ratings page, whose projects tab carries each review's criteria
+// and their summary, and the contractor answers a review there. «اكتب تقييمًا» and the rule under it stay, under the card.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -18,7 +23,6 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/chat_store.dart' show ChatOpened, ChatParty;
 import 'package:real_state/data/api/contractor_reviews.dart';
-import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/api/project_reviews.dart' show AlreadyReviewedException;
 import 'package:real_state/data/models/json_parsing.dart';
@@ -33,10 +37,9 @@ import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
-import 'package:real_state/ui/pages/contractor_reviews_page.dart';
+import 'package:real_state/ui/pages/ratings_page.dart' show RatingsPage;
 import 'package:real_state/ui/pages/contractor_works_page.dart';
 import 'package:real_state/ui/widgets/profile/portfolio_tile.dart';
-import 'package:real_state/data/api/contractors_reads.dart' show ReviewsPage;
 import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
 import 'package:real_state/ui/widgets/request/response_badge.dart';
@@ -55,7 +58,6 @@ import '../widgets/home/remote_image.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import 'idea_photo_page.dart';
-import 'package:real_state/data/riyadh_time.dart';
 
 /// Whether a handed-in model must be fetched before it is the profile: false
 /// only for a model read whole from C2's detail ([UserModel.isPublicProfile]),
@@ -86,13 +88,11 @@ class EachWorkerPage extends StatefulWidget {
 class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShown<EachWorkerPage> {
   UserModel? eachWorker;
 
-  // The page's three reads, each numbered: an answer is drawn only while its number is still the latest of its kind
+  // The page's two reads, each numbered: an answer is drawn only while its number is still the latest of its kind
   // (see [_overtakeReads]), and a read that is out is not asked a second time.
   int _profileReads = 0;
-  int _reviewReads = 0;
   int _hireReads = 0;
   bool _profileOut = false;
-  bool _reviewsOut = false;
   bool _hireOut = false;
 
   late UsersCubit usersCubit;
@@ -109,19 +109,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
   /// Rebuilt by [setProjects] whenever [eachWorker] changes, so the attribution
   /// follows an edit to the profile above it.
   List<IdeaPhoto> ideaPhotos = <IdeaPhoto>[];
-  List<CommentModel> comments = [];
 
   /// True while [_message] is opening the thread, so the button shows the
   /// round-trip instead of looking ignored on a slow connection.
   bool _openingChat = false;
-
-  /// Every review on this profile, newest first.
-  ///
-  /// Parsed from the raw `assessments` array once per change rather than in
-  /// `build`: the profile rebuilds on every keystroke of a reply and on every
-  /// entrance animation frame, and re-parsing a list of maps each time is work
-  /// spent for nothing.
-  List<RateModel> reviews = <RateModel>[];
 
   /// Where this customer stands with this contractor, or `null` if they never
   /// hired them. The whole right to review turns on it — see [canReview].
@@ -132,6 +123,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
   /// Whether the hire lookup has come back. The review action stays hidden
   /// until it has, so it cannot flash into view and then vanish.
   bool hireChecked = false;
+
+  /// How many reviews this page wrote: the rating card's key, so it reads its numbers again after each.
+  int _reviewsWritten = 0;
 
   bool openCommissionBar = false;
 
@@ -233,13 +227,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     if (!mounted || fetched == null || read != _profileReads) return;
     setState(() {
       eachWorker = fetched;
-      setReviews();
-      setComments();
       setProjects();
     });
-    // Asked again only by a new address: a card that had none the store answers
-    // to. The API's card already carried its id, and the reviews were asked by it.
-    if (_address != asked) loadReviews();
     // Asked once: here only when the card could not be asked about (a slug alone, say).
     if (!couldAskHire && usersCubit.canAskHire(fetched)) loadHire();
   }
@@ -276,107 +265,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     });
   }
 
-  /// The legacy `assessments` array, parsed.
-  ///
-  /// What every build before the migration read, and what this one still falls
-  /// back to. Reviews written by an old build land here until the backfill
-  /// sweeps them, so dropping it during the compatibility window would make
-  /// them invisible.
-  List<RateModel> get _legacyReviews {
-    final List<RateModel> parsed = eachWorker!.assessments
-        .whereType<Map>()
-        .map((Map e) => RateModel.fromJson(e))
-        .toList();
-    parsed.sort((RateModel a, RateModel b) => b.date.compareTo(a.date));
-    return parsed;
-  }
-
-  /// The page the review store served, once it has answered; null before.
-  /// Kept, so a profile swapped in afterwards does not put the array back over
-  /// it: C3 often answers before C2, and the fetched model's
-  /// array is empty there, so the reviews drew for a moment and vanished
-  /// (rev22, O-1).
-  List<RateModel>? _served;
-
-  /// Where C3 continues after [_served]; null when that page was all of them, or none came.
-  /// «عرض كل تقييمات المشاريع» carries on from it, so opening the list reads nothing.
-  PageCursor? _reviewsCursor;
-
-  /// Whether [reviews] is the served page (and [_reviewsCursor] continues it), not the array.
-  bool _drawingServed = false;
-
-  /// The reviews to draw: the array until the store has answered, then
-  /// whichever of the two [loadReviews] explains.
-  void setReviews() {
-    final List<RateModel> legacy = _legacyReviews;
-    final List<RateModel>? served = _served;
-    if (served == null) {
-      reviews = legacy;
-      _drawingServed = false;
-      return;
-    }
-    // Whichever source has more is the one that has been migrated. During
-    // the window an old build's review is in the array and not yet in the
-    // subcollection, so taking the longer list is what keeps both visible.
-    //
-    // A FULL served page also wins, whatever the raw lengths say: the fetch
-    // is capped at [ContractorReviews.pageSize], so on a profile with more
-    // legacy rows than one page the length comparison alone picked the
-    // frozen array forever — every review filed through the completion
-    // prompt, and every reply the contractor wrote (both live only in the
-    // subcollection), stayed invisible.
-    final bool servedIsMigrated = served.length >= legacy.length || served.length >= ContractorReviews.pageSize;
-    reviews = servedIsMigrated ? served : legacy;
-    _drawingServed = servedIsMigrated;
-  }
-
-  /// Loads the first page of reviews from the subcollection.
-  ///
-  /// Falls back to the legacy array rather than to an empty list: before the
-  /// migration's backfill has run, the subcollection is empty for everyone, and
-  /// a profile that showed no reviews because of a data move nobody told the
-  /// user about would read as reviews having been deleted.
-  ///
-  /// [quiet] when the page asks again: a failure then keeps the reviews drawn.
-  Future<void> loadReviews({bool quiet = false}) async {
-    final int read = ++_reviewReads;
-    _reviewsOut = true;
-    List<RateModel> served = <RateModel>[];
-    PageCursor? cursor;
-    bool failed = false;
-    try {
-      final ReviewsPage page = await usersCubit.loadReviewsPage(_address);
-      served = page.reviews;
-      cursor = page.exhausted ? null : page.cursor;
-    } catch (e) {
-      failed = true;
-      debugPrint('each_worker_page: reviews unreadable, using the array: $e');
-    } finally {
-      if (read == _reviewReads) _reviewsOut = false;
-    }
-    if (!mounted || read != _reviewReads || (quiet && failed)) return;
-    setState(() {
-      _served = served;
-      _reviewsCursor = cursor;
-      setReviews();
-    });
-  }
-
-  void setComments() {
-    comments =
-        eachWorker!.comments.map((e) => CommentModel.fromJson(e)).toList();
-    comments.sort(
-      (a, b) => b.date.compareTo(a.date),
-    );
-  }
-
   @override
   void initState() {
     usersCubit = BlocProvider.of<UsersCubit>(context);
     notificationsCubit = BlocProvider.of<NotificationsCubit>(context);
     eachWorker = widget.worker;
-    setReviews();
-    setComments();
     setProjects();
     // The handed-in model draws the whole page on frame one, as before; the
     // page then fetches its own (54c) — a directory card from the API carries
@@ -384,7 +277,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     // soon as the model has one the store answers to — the account, which a
     // card already carries, or the phone — else after the fetch. The hire is
     // asked by whatever the review store keys on (H6-2).
-    if (eachWorker!.apiId.isNotEmpty || eachWorker!.phone.trim().isNotEmpty) loadReviews();
     if (usersCubit.canAskHire(eachWorker!)) loadHire();
     // Only a model that is NOT the whole profile fetches (54c fix, c8): C2's
     // detail is, and a second read would buy nothing. A card (a popup's worth)
@@ -404,7 +296,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     final UserModel worker = eachWorker!;
     await Future.wait(<Future<void>>[
       if (!_profileOut) _fetchProfile(),
-      if (!_reviewsOut && (worker.apiId.isNotEmpty || worker.phone.trim().isNotEmpty)) loadReviews(quiet: true),
       if (!_hireOut && hireChecked && !isGuestUser && usersCubit.canAskHire(worker)) loadHire(quiet: true),
     ]);
   }
@@ -414,14 +305,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
   /// reply gone — so every read out now is made stale and asked again, after the write.
   void _overtakeReads() {
     final bool profile = _profileOut;
-    final bool reviews = _reviewsOut;
     final bool hire = _hireOut;
     _profileReads++;
-    _reviewReads++;
     _hireReads++;
-    _profileOut = _reviewsOut = _hireOut = false;
+    _profileOut = _hireOut = false;
     if (profile) unawaited(_fetchProfile());
-    if (reviews) unawaited(loadReviews(quiet: true));
     if (hire) unawaited(loadHire(quiet: true));
   }
 
@@ -526,7 +414,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
               _profileHeader(),
               _aboutCard(),
               _servicesCard(),
-              _reviewsCard(),
               _projectsSection(),
             ].asMap().entries.map((MapEntry<int, Widget> e) {
               // The header carries the avatar and the stat counters, which have
@@ -662,8 +549,20 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
           // to the users main profile so other users can see it»): projects, properties and goods together; a tap opens them all.
           if (eachWorker!.slug.isNotEmpty) ...<Widget>[
             SizedBox(height: 12.h),
-            PublicRatingsCard(door: ProfileDoor.contractor, thing: eachWorker!.slug, name: eachWorker!.name),
+            PublicRatingsCard(door: ProfileDoor.contractor, thing: eachWorker!.slug, name: eachWorker!.name,
+              // A review written here moves the card's numbers: a new key reads it again.
+              key: ValueKey<int>(_reviewsWritten),
+              // The contractor on his own page opens his own ratings page, where he answers them.
+              onOpen: isViewingSelf
+                  ? (RatingsSummary seed) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RatingsPage(seed: seed)))
+                  : null,
+            ),
           ],
+          if (_reviewAction() case final Widget action) ...<Widget>[
+            SizedBox(height: 8.h),
+            Align(alignment: AlignmentDirectional.centerStart, child: action),
+          ],
+          _reviewRule(),
         ],
       ),
     );
@@ -810,80 +709,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     );
   }
 
-  /// Reviews: the stars, the words, the per-criterion scores and the
-  /// contractor's answers, in one place.
-  ///
-  /// This card used to show `comments` — text with no score on it — under the
-  /// heading "التقييمات", while the *scores* lived behind a separate collapsible
-  /// slider further up the page and were never displayed at all beyond feeding
-  /// the average. Two half-features reading as one broken one. See [RateModel].
-  Widget _reviewsCard() {
-    // The served count, not the page in hand — `reviews` is one page once the
-    // subcollection is live, and a heading that counted it would say "15" to a
-    // contractor with forty.
-    final int total = eachWorker!.reviewCount + comments.length;
-
-    return _sectionCard(
-      title: '$kProjectReviewsTitle ($total)',
-      icon: Icons.reviews_outlined,
-      action: _reviewAction(),
-      child: total == 0
-          ? Text(
-              kProjectReviewsNone,
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                ReviewCriteriaSummary(
-                  reviews: reviews,
-                  served: eachWorker!.criteriaAvg,
-                ),
-                for (final RateModel review in reviews.take(kReviewsOnProfile))
-                  ReviewTile(
-                    review: review,
-                    // Only the contractor being reviewed, and only once.
-                    onReply: isViewingSelf && !review.hasReply
-                        ? () => _replyToReview(review)
-                        : null,
-                  ),
-                if (_hasMoreReviews)
-                  _seeAll('$kAllReviewsLink (${eachWorker!.reviewCount > reviews.length ? eachWorker!.reviewCount : reviews.length})', _openAllReviews),
-                // Comments left before a review carried a score. Kept and shown
-                // — deleting somebody's account of a job because the schema
-                // changed under them is not a migration, it is data loss.
-                for (final CommentModel comment in comments.take(6))
-                  _commentTile(comment),
-              ],
-            ),
-      footer: _reviewRule(),
-    );
-  }
-
-  /// Whether there are reviews past the six drawn here: more in hand, or another page behind them.
-  bool get _hasMoreReviews => reviews.length > kReviewsOnProfile || (_drawingServed && _reviewsCursor != null);
-
-  /// Every review, from the page in hand on (C3).
-  Future<void> _openAllReviews() async {
-    final String address = _address;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ContractorReviewsPage(
-          total: eachWorker!.reviewCount,
-          first: reviews,
-          // The cursor continues the served page only: the array, when it is what is drawn, is whole.
-          cursor: _drawingServed ? _reviewsCursor : null,
-          loadMore: (PageCursor at) => usersCubit.loadReviewsPage(address, startAfter: at),
-          readFirst: () => usersCubit.loadReviewsPage(address),
-          onReply: isViewingSelf ? _replyToReview : null,
-        ),
-      ),
-    );
-    // A reply written there is on these same tiles.
-    if (mounted) setState(() {});
-  }
-
   /// «عرض كل …»: the link under a section to the page that holds all of it.
   Widget _seeAll(String label, VoidCallback onTap) {
     return Align(
@@ -1018,11 +843,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     );
     if (review == null || !mounted) return;
 
-    RateModel stored;
     try {
       // Through the review store (H6-2): by the contractor's account and the
       // project.
-      stored = await usersCubit.reviewContractor(eachWorker!, hired, review);
+      await usersCubit.reviewContractor(eachWorker!, hired, review);
     } on AlreadyReviewedException {
       if (!mounted) return;
       // The database refused because a review for this project already exists —
@@ -1049,9 +873,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     // client that computed its own would be
     // guessing at a number it is no longer allowed to write.
     setState(() {
-      reviews = <RateModel>[stored, ...reviews];
-      // Into the served page too, so a profile read landing after it keeps it.
-      if (_served != null) _served = <RateModel>[stored, ..._served!];
+      _reviewsWritten++;
       standing = hired.reviewedNow;
       eachWorker!.ratingCount = (eachWorker!.ratingCount ?? 0) + 1;
     });
@@ -1061,86 +883,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     // No notification from here. The contractor is told by the server: the
     // review door tells them (0271). A client that also wrote one would defeat that — two
     // rows, two pushes, one review.
-  }
-
-  /// The contractor's one public answer to a review of them.
-  Future<void> _replyToReview(RateModel review) async {
-    if (!isViewingSelf) return;
-
-    final String? reply = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => ReviewReplySheet(review: review),
-    );
-    if (reply == null || reply.trim().isEmpty || !mounted) return;
-
-    try {
-      // The id the review was READ under, never a derived one: migrated rows do
-      // not follow the "{rater}|{projectDate}" shape.
-      await usersCubit.replyToRatingFromCubit(
-        reviewId: review.id,
-        reply: reply,
-      );
-    } catch (_) {
-      if (!mounted) return;
-      showAlertToast('تعذر نشر الرد، حاول مرة أخرى', context);
-      return;
-    }
-
-    // Mutated in place on the object the list is already holding; the reply
-    // lives on its own document now, so there is no array to write back to.
-    review.reply = reply.trim();
-    review.replyDate = DateTime.now().toString();
-
-    // The reviewer is told by F3 itself, inside the reply.
-
-    if (!mounted) return;
-    _overtakeReads();
-    setState(() {});
-    showDoneToast('تم نشر ردك', context);
-  }
-
-  Widget _commentTile(CommentModel comment) {
-    return Container(
-      margin: EdgeInsets.only(bottom: 10.h),
-      padding: EdgeInsets.all(11.r),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(12.r),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.person_outline, size: 14.r, color: AppTheme.textFaint),
-              SizedBox(width: 5.w),
-              Text(
-                comment.commenterName,
-                style: TextStyle(
-                  fontSize: 13.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                riyadhDay(comment.date),
-                style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
-              ),
-            ],
-          ),
-          SizedBox(height: 5.h),
-          Text(
-            comment.body,
-            textAlign: TextAlign.right,
-            textDirection: TextDirection.rtl,
-            style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _projectsSection() {

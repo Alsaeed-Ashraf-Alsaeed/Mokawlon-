@@ -11,10 +11,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/my_ratings_api.dart';
+import 'package:real_state/data/models/rate__model.dart' show ReviewCriterion;
 import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
 
-RatingItem _item(RatingKind kind, String id, {double rate = 5, String body = '', String reply = '', String rater = 'ناصر'}) => RatingItem(
+RatingItem _item(RatingKind kind, String id,
+        {double rate = 5, String body = '', String reply = '', String rater = 'ناصر', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) =>
+    RatingItem(
       kind: kind,
       id: id,
       thingId: 't-$id',
@@ -25,6 +28,7 @@ RatingItem _item(RatingKind kind, String id, {double rate = 5, String body = '',
       reply: reply,
       repliedAt: reply.isEmpty ? null : DateTime.utc(2026, 11, 12, 12),
       raterName: rater,
+      criteria: criteria,
     );
 
 class _Store implements MyRatingsStore {
@@ -150,6 +154,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('عنوان p1'), findsOneWidget);
     expect(find.text('عنوان g1'), findsOneWidget);
+  });
+
+  // The owner, 14 Nov 2026: «the outter ratings has details that are not in the rating in the ratings page liek the time compliance
+  // and so on , move these to the ratings page». Each project rating carries its scores; the projects tab sums them up on top.
+  testWidgets('THE PROJECTS TAB: «تفاصيل تقييم المشاريع» averages each criterion over its ratings; every project rating shows its own '
+      'scores, a half as a half; no other tab has the summary', (WidgetTester tester) async {
+    final _Store store = _Store(<RatingItem>[
+      _item(RatingKind.project, 'p1', rate: 4, criteria: <ReviewCriterion, double>{ReviewCriterion.workmanship: 5, ReviewCriterion.punctuality: 4.5}),
+      _item(RatingKind.project, 'p2', rate: 4, criteria: <ReviewCriterion, double>{ReviewCriterion.workmanship: 4, ReviewCriterion.cleanliness: 3}),
+      _item(RatingKind.property, 'h1', rate: 3.5),
+    ], summary: _three);
+    await pump(tester, store);
+    final Finder summary = find.byKey(const ValueKey<String>('ratings-criteria-summary'));
+    expect(summary, findsNothing, reason: 'the combined tab has no criteria summary');
+    final Finder p1 = find.ancestor(of: find.text('عنوان p1'), matching: find.byType(Column)).first;
+    expect(find.descendant(of: p1, matching: find.text('الالتزام بالمواعيد')), findsOneWidget, reason: 'the rating\'s own scores');
+    expect(find.descendant(of: p1, matching: find.text('4.5')), findsOneWidget, reason: 'a half is drawn as a half');
+    expect(find.descendant(of: p1, matching: find.text('5')), findsOneWidget);
+
+    await tester.tap(find.textContaining('${RatingKind.project.plural} ('));
+    await tester.pumpAndSettle();
+    expect(summary, findsOneWidget);
+    expect(find.descendant(of: summary, matching: find.text(kRatingsCriteriaTitle)), findsOneWidget);
+    // جودة التنفيذ (5 + 4) / 2 = 4.5, الالتزام بالمواعيد 4.5 alone, نظافة الموقع 3 alone; مطابقة السعر scored by nobody: left out.
+    expect(find.descendant(of: summary, matching: find.text('4.5')), findsNWidgets(2));
+    expect(find.descendant(of: summary, matching: find.text('3.0')), findsOneWidget);
+    expect(find.descendant(of: summary, matching: find.text(ReviewCriterion.priceAccuracy.label)), findsNothing);
+
+    await tester.tap(find.textContaining('${RatingKind.property.plural} ('));
+    await tester.pumpAndSettle();
+    expect(summary, findsNothing, reason: 'a property rating has no criteria');
+  });
+
+  testWidgets('THE PROJECTS TAB WITH NO SCORED RATING draws no summary, only its ratings', (WidgetTester tester) async {
+    final _Store store = _Store(<RatingItem>[_item(RatingKind.project, 'p1', rate: 4)], summary: _three);
+    await pump(tester, store);
+    await tester.tap(find.textContaining('${RatingKind.project.plural} ('));
+    await tester.pumpAndSettle();
+    expect(find.text('عنوان p1'), findsOneWidget, reason: 'CONTROL: the tab is drawn');
+    expect(find.byKey(const ValueKey<String>('ratings-criteria-summary')), findsNothing);
+    expect(find.text(kRatingsCriteriaTitle), findsNothing);
   });
 
   testWidgets('«عرض المزيد» READS THE NEXT PAGE AND GOES WHEN THERE IS NONE', (WidgetTester tester) async {

@@ -9,7 +9,7 @@
 //   POST /property-reviews/:id/reply    {reply: 1..400}   ... to a PROPERTY rating (S-B)
 //   POST /good-reviews/:id/reply        {reply: 1..400}   ... to a GOOD's rating (S-G2)
 // The account itself carries the same `summary` on `GET /me` as `ratings`, so the card on the account tab needs no request of its own.
-import '../models/rate__model.dart' show RateModel;
+import '../models/rate__model.dart' show RateModel, ReviewCriterion;
 import '../models/ratings_summary_model.dart';
 import 'api_client.dart';
 import 'api_messages.dart';
@@ -31,6 +31,7 @@ class RatingItem {
     this.repliedAt,
     this.raterName = '',
     this.raterImageUrl = '',
+    this.criteria = const <ReviewCriterion, double>{},
   });
 
   final RatingKind kind;
@@ -51,6 +52,10 @@ class RatingItem {
   final String raterName;
   final String raterImageUrl;
 
+  /// A project rating's per-criterion scores (owner, 14 Nov 2026: «الالتزام بالمواعيد» and the rest, which the contractor page drew,
+  /// now on this page); empty for a rating with none, and for every property and goods rating.
+  final Map<ReviewCriterion, double> criteria;
+
   bool get hasReply => reply.trim().isNotEmpty;
 
   /// Whether the account may answer it from this page: not yet answered, and the kind has a route to answer by.
@@ -68,6 +73,7 @@ class RatingItem {
         repliedAt: at,
         raterName: raterName,
         raterImageUrl: raterImageUrl,
+        criteria: criteria,
       );
 
   /// The review tile every other list of reviews draws; no phone, so the tile offers no report (the page has no account to report).
@@ -81,6 +87,7 @@ class RatingItem {
         body: body,
         reply: reply,
         replyDate: repliedAt?.toUtc().toIso8601String() ?? '',
+        criteria: criteria,
       );
 
   /// The server's item, or null for a row that is not one to draw: a kind this build does not know, no id, no stars, or stars
@@ -93,7 +100,7 @@ class RatingItem {
     final double stars = rate.toDouble();
     if (!(stars >= 1 && stars <= 5)) return null;
     final Object? thing = json['thingId'], title = json['title'], body = json['body'], reply = json['reply'], repliedAt = json['repliedAt'];
-    final Object? name = json['raterName'], image = json['raterImageUrl'];
+    final Object? name = json['raterName'], image = json['raterImageUrl'], scores = json['criteria'];
     return RatingItem(
       kind: kind,
       id: id,
@@ -106,7 +113,18 @@ class RatingItem {
       repliedAt: repliedAt is String ? DateTime.tryParse(repliedAt) : null,
       raterName: name is String ? name.trim() : '',
       raterImageUrl: image is String ? image.trim() : '',
+      criteria: criteriaFrom(scores),
     );
+  }
+
+  /// The server's `criteria`: the four labels it names, each one to five; anything else (a label this build does not know, a score
+  /// out of range, not a map) is left out rather than drawn wrong.
+  static Map<ReviewCriterion, double> criteriaFrom(Object? json) {
+    if (json is! Map) return const <ReviewCriterion, double>{};
+    return <ReviewCriterion, double>{
+      for (final ReviewCriterion c in ReviewCriterion.values)
+        if (json[c.name] case final num v when v >= 1 && v <= 5) c: v.toDouble(),
+    };
   }
 }
 

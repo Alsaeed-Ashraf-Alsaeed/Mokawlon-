@@ -29,8 +29,17 @@
 // disclosed. `title` is never empty: the ad's title as it was at the deal (`property_deals.property_title`, the ad may since be
 // closed), the project type's Arabic label for a project, and a fallback word where neither is readable. The WRITER's id is withheld on
 // purpose (contractor-reviews.ts says why: a uuid is a perfect grouping key); the name and the picture are what a reader needs.
+//
+// A PROJECT rating also carries its CRITERIA (owner, 14 Nov 2026: «the outter ratings has details that are not in the rating in the
+// ratings page liek the time compliance and so on, move these to the ratings page»): the four scores of `review_criteria_scores`, as
+// the contractor page drew them, `{}` for a rating with none and for every property and goods rating. They are read for the page's
+// project ratings in ONE query by its primary key (attachCriteria), so a page is still a bounded read. `review_criteria_read` (0190)
+// admits a score exactly when its review is readable, the set this list is already drawn from.
 import type { Queryer } from './properties.ts';
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
+import { CRITERIA } from './contractor-reviews.ts';
+
+export type Criterion = typeof CRITERIA[number];
 
 /** The three things a rating is about, in the order the page draws them. */
 export const RATING_KINDS = ['project', 'property', 'good'] as const;
@@ -65,6 +74,8 @@ export interface RatingItem {
   /** The writer's name, or «أحد المستخدمين» when it is blank, unreadable or the account is deleted. Never their id. */
   raterName: string;
   raterImageUrl: string | null;
+  /** A project rating's per-criterion scores (1 to 5, in halves); `{}` when it has none and for a property or goods rating. */
+  criteria: Partial<Record<Criterion, number>>;
 }
 
 export interface RatingsPage {
@@ -209,7 +220,7 @@ export async function myRatings(
   const last = kept.length > 0 ? kept[kept.length - 1] : null;
   return {
     summary,
-    items: kept.map(ratingItemFrom),
+    items: await attachCriteria(tx, kept.map(ratingItemFrom)),
     nextCursor: rows.length > RATINGS_PAGE_SIZE && last !== null ? cursorFor(last, name) : null,
   };
 }
@@ -233,5 +244,27 @@ export function ratingItemFrom(r: Record<string, unknown>): RatingItem {
     repliedAt: isoOrNull(r.replied_at),
     raterName: live ? textOr(r.rater_name, NO_NAME) : NO_NAME,
     raterImageUrl: live && typeof r.rater_image === 'string' ? r.rater_image : null,
+    criteria: {},
   };
+}
+
+/**
+ * The page's project ratings get their criteria: ONE read of `review_criteria_scores` by its primary key's leading column, for at
+ * most a page of ids, and none at all for a page with no project rating. Only the four declared labels are kept (a numeric score
+ * arrives from `pg` as a string), as contractor-reviews.ts does. The items are returned in their order, changed in place.
+ */
+export async function attachCriteria(tx: Queryer, items: RatingItem[]): Promise<RatingItem[]> {
+  const ids = items.filter((i) => i.kind === 'project').map((i) => i.id);
+  if (ids.length === 0) return items;
+  const { rows } = await tx.query(
+    `SELECT c.review_id::text AS id, c.criterion::text AS criterion, c.score
+       FROM review_criteria_scores c
+      WHERE c.review_id = ANY($1::uuid[])`, [ids]);
+  const byId = new Map(items.filter((i) => i.kind === 'project').map((i) => [i.id, i]));
+  for (const r of rows) {
+    const item = byId.get(String(r.id));
+    const c = String(r.criterion);
+    if (item !== undefined && (CRITERIA as readonly string[]).includes(c)) item.criteria[c as Criterion] = Number(r.score);
+  }
+  return items;
 }

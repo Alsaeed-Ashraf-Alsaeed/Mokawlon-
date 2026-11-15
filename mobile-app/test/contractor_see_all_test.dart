@@ -231,19 +231,20 @@ void main() {
           <String>['تقييمات المشاريع', 'لا توجد تقييمات مشاريع بعد', 'عرض كل تقييمات المشاريع']);
     });
 
-    testWidgets('no project review yet: the card says «تقييمات المشاريع (0)» and that there are no PROJECT reviews, never «التقييمات (0)»',
-        (WidgetTester tester) async {
-      final UserModel none = _profile(ratingCount: 0, portfolioTotal: 0, shelf: 0);
+    // The owner, 14 Nov 2026: the contractor's page lists no project review (they are on the ratings page), so no card says
+    // «تقييمات المشاريع (0)» there, nor links to the list; the list itself is held below.
+    testWidgets('the contractor\'s page lists no project review, reads none and links to no list of them', (WidgetTester tester) async {
+      final _Reads reads = _Reads(_profile(), firstReviews: _reviews(1, 15), reviewsCursor: 'rv-2');
       final UsersCubit cubit = UsersCubit()
-        ..contractorsReads = _Reads(none, firstReviews: const <RateModel>[])
+        ..contractorsReads = reads
         ..contractorReviews = _NoStanding();
       addTearDown(cubit.close);
-      await _pump(tester, EachWorkerPage(worker: none), cubit: cubit);
-      await tester.scrollUntilVisible(find.text('$kProjectReviewsTitle (0)'), 300, scrollable: find.byType(Scrollable).first);
-      expect(find.text('$kProjectReviewsTitle (0)'), findsOneWidget);
-      expect(find.text(kProjectReviewsNone), findsOneWidget);
-      expect(find.text('التقييمات (0)'), findsNothing);
-      expect(find.text('لا توجد تقييمات بعد'), findsNothing);
+      await _pump(tester, EachWorkerPage(worker: _profile()), cubit: cubit);
+      expect(find.text('الأعمال السابقة (23)'), findsOneWidget, reason: 'CONTROL: the page is drawn whole');
+      expect(_tileIds(tester), isEmpty);
+      expect(reads.reviewAsks, isEmpty);
+      expect(find.textContaining(kProjectReviewsTitle), findsNothing);
+      expect(find.textContaining(kAllReviewsLink), findsNothing);
       await tester.pump(const Duration(seconds: 6));
     });
 
@@ -372,9 +373,8 @@ void main() {
     });
   });
 
-  group('the profile\'s two links', () {
-    testWidgets('39 reviews and 23 works: the heading says (23), «عرض كل التقييمات (39)» opens the fifteen in hand and reads '
-        'nothing until «عرض المزيد», «عرض كل الأعمال (23)» reads C4 from the top', (WidgetTester tester) async {
+  group('the profile\'s works link', () {
+    testWidgets('23 works: the heading says (23), «عرض كل الأعمال (23)» reads C4 from the top', (WidgetTester tester) async {
       final _Reads reads = _Reads(_profile(), firstReviews: _reviews(1, 15), reviewsCursor: 'rv-2',
           works: <Map<String, dynamic>>[for (int i = 1; i <= 3; i++) _row('w$i')]);
       final UsersCubit cubit = UsersCubit()
@@ -383,20 +383,6 @@ void main() {
       addTearDown(cubit.close);
       await _pump(tester, EachWorkerPage(worker: _profile()), cubit: cubit);
       expect(find.text('الأعمال السابقة (23)'), findsOneWidget);
-      expect(_tileIds(tester).length, kReviewsOnProfile);
-      expect(reads.reviewAsks, <String?>[null]);
-
-      await tester.tap(find.text('$kAllReviewsLink (39)'));
-      await _settle(tester);
-      expect(find.text('$kProjectReviewsTitle (39)'), findsOneWidget);
-      expect(_tileIds(tester), <String>[for (int i = 1; i <= 15; i++) 'r$i']);
-      expect(reads.reviewAsks, <String?>[null], reason: 'the page in hand, not read again');
-      await tester.tap(find.text(kLoadMore));
-      await _settle(tester);
-      expect(reads.reviewAsks, <String?>[null, 'rv-2']);
-      expect(_tileIds(tester).length, 18);
-      Navigator.of(tester.element(find.byType(ContractorReviewsPage))).pop();
-      await _settle(tester);
 
       await tester.tap(find.text('$kAllWorksLink (23)'));
       await _settle(tester);
@@ -405,7 +391,7 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
-    testWidgets('five reviews that are all of them and two works that are all of them: no link to more', (WidgetTester tester) async {
+    testWidgets('two works that are all of them: no link to more', (WidgetTester tester) async {
       final UserModel small = _profile(ratingCount: 5, portfolioTotal: 2, shelf: 2);
       final UsersCubit cubit = UsersCubit()
         ..contractorsReads = _Reads(small, firstReviews: _reviews(1, 5))
@@ -413,25 +399,9 @@ void main() {
       addTearDown(cubit.close);
       await _pump(tester, EachWorkerPage(worker: small), cubit: cubit);
       expect(find.text('الأعمال السابقة (2)'), findsOneWidget);
-      expect(_tileIds(tester).length, 5);
-      expect(find.textContaining(kAllReviewsLink), findsNothing);
       expect(find.textContaining(kAllWorksLink), findsNothing);
       await tester.pump(const Duration(seconds: 6));
     });
 
-    testWidgets('seven reviews on one exhausted page: the link shows, for the seventh', (WidgetTester tester) async {
-      final UserModel seven = _profile(ratingCount: 7, portfolioTotal: 0, shelf: 0);
-      final UsersCubit cubit = UsersCubit()
-        ..contractorsReads = _Reads(seven, firstReviews: _reviews(1, 7))
-        ..contractorReviews = _NoStanding();
-      addTearDown(cubit.close);
-      await _pump(tester, EachWorkerPage(worker: seven), cubit: cubit);
-      expect(find.text('$kAllReviewsLink (7)'), findsOneWidget);
-      await tester.tap(find.text('$kAllReviewsLink (7)'));
-      await _settle(tester);
-      expect(_tileIds(tester).length, 7);
-      expect(find.text(kLoadMore), findsNothing);
-      await tester.pump(const Duration(seconds: 6));
-    });
   });
 }

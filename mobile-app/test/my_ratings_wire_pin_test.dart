@@ -13,7 +13,7 @@ import 'dart:io' show Directory, File, FileSystemEntity;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/my_ratings_api.dart';
 import 'package:real_state/data/models/notification_model.dart' show NotificationTarget;
-import 'package:real_state/data/models/rate__model.dart' show kMaxReviewReplyChars;
+import 'package:real_state/data/models/rate__model.dart' show kMaxReviewReplyChars, ReviewCriterion;
 
 String _read(String path) => File(path).readAsStringSync();
 
@@ -87,7 +87,7 @@ void main() {
   test('an item has the fields the server requires, the client reads every one, and the ones that may be null parse as nothing', () {
     // The server's file keeps the item's list of required fields FIRST, so the first such list here is the item's.
     final List<String> fields = _required(_page);
-    expect(fields, <String>['kind', 'id', 'thingId', 'title', 'rate', 'body', 'writtenAt', 'reply', 'repliedAt', 'raterName', 'raterImageUrl']);
+    expect(fields, <String>['kind', 'id', 'thingId', 'title', 'rate', 'body', 'writtenAt', 'reply', 'repliedAt', 'raterName', 'raterImageUrl', 'criteria']);
     for (final String f in fields) {
       expect(_client, contains("json['$f']"), reason: 'the client never reads the item\'s `$f`');
     }
@@ -109,6 +109,7 @@ void main() {
       'repliedAt': '2026-11-12T11:00:00.000Z',
       'raterName': 'سعد',
       'raterImageUrl': 'https://example.invalid/a.jpg',
+      'criteria': <String, Object?>{},
     };
     expect(full.keys.toSet(), fields.toSet(), reason: 'this sample is not the server\'s item: add the new field to it, and decide what the page does with it');
     expect(RatingItem.tryParse(full), isNotNull);
@@ -120,6 +121,18 @@ void main() {
     expect(bare.hasReply, isFalse);
     expect(bare.repliedAt, isNull);
     expect(bare.raterImageUrl, '');
+    // A project rating's criteria: the server's four labels are the client's four, by name, each read; an out-of-range score
+    // and an unknown label are left out.
+    final String labels = _between(schema, 'criteria: {', '},\n  },');
+    final List<String> served = <String>[for (final RegExpMatch m in RegExp(r"([a-zA-Z]+): \{ type: 'number' \}").allMatches(labels)) m[1]!];
+    expect(served, <String>[for (final ReviewCriterion c in ReviewCriterion.values) c.name]);
+    expect(
+      RatingItem.tryParse(<String, Object?>{...full, 'kind': 'project', 'criteria': <String, Object?>{
+        'workmanship': 5, 'punctuality': 4.5, 'cleanliness': 0, 'priceAccuracy': '4', 'speed': 3,
+      }})!.criteria,
+      <ReviewCriterion, double>{ReviewCriterion.workmanship: 5, ReviewCriterion.punctuality: 4.5},
+    );
+    expect(RatingItem.tryParse(<String, Object?>{...full, 'criteria': null})!.criteria, isEmpty);
     // the server writes the time as `toISOString()`, with a Z; the client reads it as the same instant
     expect(RatingItem.tryParse(full)!.writtenAt, DateTime.utc(2026, 11, 12, 10));
     expect(_core, contains('new Date(v as string).toISOString()'), reason: 'the server no longer writes its times as ISO strings');

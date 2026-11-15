@@ -206,7 +206,7 @@ String _replyOn(WidgetTester tester, String id) =>
 
 List<String> _sorted(Iterable<String> calls) => List<String>.of(calls)..sort();
 
-const List<String> _three = <String>['hire', 'profile', 'reviews -'];
+const List<String> _two = <String>['hire', 'profile'];
 
 /// From the profile's button: the composer, one star, the pledge, and send.
 Future<void> _reviewOneStar(WidgetTester tester) async {
@@ -241,12 +241,13 @@ void main() {
   });
 
   group('the contractor\'s page', () {
-    testWidgets('a page above it closed: the profile, the reviews and the standing are read again, and drawn — a new name, a new '
-        'review at the top, and a review now due offers «اكتب تقييمًا»', (WidgetTester tester) async {
+    // The owner, 14 Nov 2026: the project reviews are listed on the ratings page, not here, so the page reads two things, not three.
+    testWidgets('a page above it closed: the profile and the standing are read again, and drawn — a new name, and a review now due '
+        'offers «اكتب تقييمًا»; no review is read or listed', (WidgetTester tester) async {
       final _Server server = _Server();
       final GlobalKey<NavigatorState> nav = await _pumpProfile(tester, server);
-      expect(_sorted(server.calls), _three, reason: 'CONTROL: the first reads');
-      expect(_tileIds(tester), <String>['r1']);
+      expect(_sorted(server.calls), _two, reason: 'CONTROL: the first reads');
+      expect(_tileIds(tester), isEmpty, reason: 'the page lists no review');
       expect(find.text('اكتب تقييمًا'), findsNothing, reason: 'CONTROL: never hired');
 
       await _coverAndReturn(tester, nav, whileCovered: () {
@@ -254,13 +255,12 @@ void main() {
           ..name = _after
           ..rows.insert(0, 'r2');
         server.stand.answer = const HireStanding(project: _r1, reviewDue: true);
-        expect(server.calls.length, 3, reason: 'a covered page reads nothing');
+        expect(server.calls.length, 2, reason: 'a covered page reads nothing');
       });
-      expect(_sorted(server.calls.sublist(3)), _three);
+      expect(_sorted(server.calls.sublist(2)), _two);
       expect(find.text(_after), findsWidgets);
       expect(find.text(_before), findsNothing);
-      expect(_tileIds(tester), <String>['r2', 'r1']);
-      expect(find.text('$kProjectReviewsTitle (2)'), findsOneWidget);
+      expect(_tileIds(tester), isEmpty);
       expect(find.text('اكتب تقييمًا'), findsOneWidget, reason: 'the hire ended since: the review is due now');
     });
 
@@ -271,17 +271,17 @@ void main() {
       server.name = _after;
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(_sorted(server.calls.sublist(3)), _three);
+      expect(_sorted(server.calls.sublist(2)), _two);
       expect(find.text(_after), findsWidgets);
 
       unawaited(nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('صفحة فوقها')))));
       await _frames(tester);
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(server.calls.length, 6, reason: 'a covered page ignores a push');
+      expect(server.calls.length, 4, reason: 'a covered page ignores a push');
       nav.currentState!.pop();
       await _frames(tester);
-      expect(server.calls.length, 9);
+      expect(server.calls.length, 6);
     });
 
     testWidgets('while the reads are out the page keeps what it draws; a failure of each keeps it and says nothing — a due review '
@@ -290,58 +290,50 @@ void main() {
       server.stand.answer = const HireStanding(project: _r1, reviewDue: true);
       await _pumpProfile(tester, server);
       expect(find.text('اكتب تقييمًا'), findsOneWidget, reason: 'CONTROL');
-      final List<Completer<void>> held = <Completer<void>>[Completer<void>(), Completer<void>(), Completer<void>()];
+      final List<Completer<void>> held = <Completer<void>>[Completer<void>(), Completer<void>()];
       server
         ..profileHolds.add(held[0])
-        ..reviewHolds.add(held[1])
-        ..profileFails = true
-        ..reviewsFails = true;
+        ..profileFails = true;
       server.stand
-        ..holds.add(held[2])
+        ..holds.add(held[1])
         ..fails = true;
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(_sorted(server.calls.sublist(3)), _three);
+      expect(_sorted(server.calls.sublist(2)), _two);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(<Object>[_tileIds(tester), find.text('اكتب تقييمًا').evaluate().length], <Object>[<String>['r1'], 1]);
+      expect(find.text('اكتب تقييمًا'), findsOneWidget);
       for (final Completer<void> c in held) {
         c.complete();
       }
       await _frames(tester);
       expect(find.text(_before), findsWidgets);
-      expect(_tileIds(tester), <String>['r1'], reason: 'reviews that did not come are not an empty page');
       expect(find.text('اكتب تقييمًا'), findsOneWidget, reason: 'a standing that did not come is not «never hired»');
-      expect(find.text('$kProjectReviewsTitle (1)'), findsOneWidget);
     });
 
-    testWidgets('nothing is read again while the first reads are out; once they answered, a push reads all three',
+    testWidgets('nothing is read again while the first reads are out; once they answered, a push reads both',
         (WidgetTester tester) async {
       final _Server server = _Server();
-      final List<Completer<void>> first = <Completer<void>>[Completer<void>(), Completer<void>(), Completer<void>()];
-      server
-        ..profileHolds.add(first[0])
-        ..reviewHolds.add(first[1]);
-      server.stand.holds.add(first[2]);
+      final List<Completer<void>> first = <Completer<void>>[Completer<void>(), Completer<void>()];
+      server.profileHolds.add(first[0]);
+      server.stand.holds.add(first[1]);
       await _pumpProfile(tester, server);
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(_sorted(server.calls), _three, reason: 'each read is out: none is asked twice');
+      expect(_sorted(server.calls), _two, reason: 'each read is out: none is asked twice');
       for (final Completer<void> c in first) {
         c.complete();
       }
       await _frames(tester);
       // The quiet reads held out now, and a second push heard: the page is still reading again, and reads nothing more.
-      final List<Completer<void>> quiet = <Completer<void>>[Completer<void>(), Completer<void>(), Completer<void>()];
-      server
-        ..profileHolds.add(quiet[0])
-        ..reviewHolds.add(quiet[1]);
-      server.stand.holds.add(quiet[2]);
+      final List<Completer<void>> quiet = <Completer<void>>[Completer<void>(), Completer<void>()];
+      server.profileHolds.add(quiet[0]);
+      server.stand.holds.add(quiet[1]);
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(_sorted(server.calls.sublist(3)), _three);
+      expect(_sorted(server.calls.sublist(2)), _two);
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(server.calls.length, 6, reason: 'a quiet read out is not asked a second time');
+      expect(server.calls.length, 4, reason: 'a quiet read out is not asked a second time');
       for (final Completer<void> c in quiet) {
         c.complete();
       }
@@ -349,32 +341,27 @@ void main() {
     });
 
     testWidgets('a review written while the quiet reads are out: they are asked again after it, and their older answers, landing '
-        'last, neither take the review away nor offer «اكتب تقييمًا» again nor count one review fewer', (WidgetTester tester) async {
+        'last, do not offer «اكتب تقييمًا» again', (WidgetTester tester) async {
       final _Server server = _Server();
       server.stand.answer = const HireStanding(project: _r1, reviewDue: true);
       await _pumpProfile(tester, server);
-      final List<Completer<void>> held = <Completer<void>>[Completer<void>(), Completer<void>(), Completer<void>()];
-      server
-        ..profileHolds.add(held[0])
-        ..reviewHolds.add(held[1]);
-      server.stand.holds.add(held[2]);
+      final List<Completer<void>> held = <Completer<void>>[Completer<void>(), Completer<void>()];
+      server.profileHolds.add(held[0]);
+      server.stand.holds.add(held[1]);
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(_sorted(server.calls.sublist(3)), _three, reason: 'CONTROL: the quiet reads are out, holding the page before the review');
+      expect(_sorted(server.calls.sublist(2)), _two, reason: 'CONTROL: the quiet reads are out, holding the page before the review');
 
       await _reviewOneStar(tester);
-      expect(server.calls.sublist(6), <String>['write', 'profile', 'reviews -', 'hire'], reason: 'asked again, after the write');
-      expect(_tileIds(tester), <String>['v1', 'r1']);
+      expect(server.calls.sublist(4), <String>['write', 'profile', 'hire'], reason: 'asked again, after the write');
       expect(find.text('قيّمت هذا المقاول'), findsOneWidget);
 
       for (final Completer<void> c in held) {
         c.complete();
       }
       await _frames(tester);
-      expect(_tileIds(tester), <String>['v1', 'r1'], reason: 'the older reviews answer would draw the page without the review');
       expect(find.text('قيّمت هذا المقاول'), findsOneWidget);
       expect(find.text('اكتب تقييمًا'), findsNothing, reason: 'the older standing would offer a review the store refuses');
-      expect(find.text('$kProjectReviewsTitle (2)'), findsOneWidget, reason: 'the older profile counts one review');
       await _drain(tester);
     });
 
@@ -393,65 +380,24 @@ void main() {
       await _frames(tester);
       await _reviewOneStar(tester);
       expect(find.text('قيّمت هذا المقاول'), findsOneWidget, reason: 'CONTROL: the refusal turned the card');
-      expect(server.calls.sublist(6), <String>['write', 'hire'], reason: 'only the standing was still out');
+      expect(server.calls.sublist(4), <String>['write', 'hire'], reason: 'only the standing was still out');
       stale.complete();
       await _frames(tester);
       expect(find.text('اكتب تقييمًا'), findsNothing);
       expect(find.text('قيّمت هذا المقاول'), findsOneWidget);
 
       // The read asked after the write is still out (held), and the push's own read again has ended: a push now asks the
-      // profile and the reviews, and not the standing a second time.
+      // profile, and not the standing a second time.
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(_sorted(server.calls.sublist(8)), <String>['profile', 'reviews -']);
+      expect(server.calls.sublist(6), <String>['profile']);
       again.complete();
       await _frames(tester);
       expect(find.text('قيّمت هذا المقاول'), findsOneWidget);
       await _drain(tester);
     });
 
-    testWidgets('the contractor answers a review while the reviews are being read again: the older answer, landing last, does not '
-        'take the reply away', (WidgetTester tester) async {
-      final _Server server = _Server(self: true);
-      await _pumpProfile(tester, server);
-      expect(find.text('رد على التقييم'), findsOneWidget, reason: 'CONTROL: his own page, one review without an answer');
-      final Completer<void> held = Completer<void>();
-      server.reviewHolds.add(held);
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      await tester.tap(find.text('رد على التقييم'));
-      await _frames(tester);
-      await tester.enterText(find.descendant(of: find.byType(ReviewReplySheet), matching: find.byType(TextField)), 'شكرًا لك');
-      await tester.tap(find.text('نشر الرد'));
-      await _frames(tester);
-      expect(server.calls.where((String c) => c == 'reply'), hasLength(1), reason: 'CONTROL: the reply was written');
-      held.complete();
-      await _frames(tester);
-      expect(_replyOn(tester, 'r1'), 'شكرًا لك');
-      expect(find.text('رد على التقييم'), findsNothing);
-      await _drain(tester);
-    });
-
-    testWidgets('«عرض كل تقييمات المشاريع» opens a list that reads itself again on a push — the profile under it, covered, reads nothing '
-        '— and closing it reads the profile again', (WidgetTester tester) async {
-      final _Server server = _Server();
-      server.rows
-        ..clear()
-        ..addAll(<String>[for (int i = 1; i <= 7; i++) 'r$i']);
-      await _pumpProfile(tester, server);
-      await tester.tap(find.textContaining(kAllReviewsLink));
-      await _frames(tester);
-      expect(find.byType(ContractorReviewsPage), findsOneWidget, reason: 'CONTROL: the list opened');
-      final int before = server.calls.length;
-      server.rows.insert(0, 'r0');
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      expect(server.calls.sublist(before), <String>['reviews -'], reason: 'the list, once; the covered profile, nothing');
-      expect(_tileIds(tester).first, 'r0');
-      Navigator.of(tester.element(find.byType(ContractorReviewsPage))).pop();
-      await _frames(tester);
-      expect(_sorted(server.calls.sublist(before + 1)), _three);
-    });
+    // A reply is written on the ratings page (ratings_page_test.dart), and «عرض كل تقييمات المشاريع» is gone with the list.
   });
 
   group('every project review (the list)', () {
