@@ -3163,3 +3163,21 @@ Before trusting an exemption, list who can satisfy it. `app_is_etl()` is true fo
 ## 2026-11-15 — Marking a project removed by hand tells its chat partners at COMMIT: `requests_chats_follow` is a deferred trigger, so count the notices after `SET CONSTRAINTS ALL IMMEDIATE`, and close the chats first with `advert_chats_sync(…, false)` when nobody is to be told (phone, the shared server's cleanup)
 
 `UPDATE requests SET deleted_at = now()` writes no notice in its own statement. The deferred `requests_chats_follow` runs `advert_chats_sync` at COMMIT, which closes each chat about the project and tells the other party «تم إغلاق المشروع … وأُغلقت المحادثة بشأنه», and the worker pushes it. A count of `notifications` taken before the COMMIT reads zero and is wrong. For the cleanup of test data the owner asked to have removed: inside the one transaction, after the updates, `advert_chats_sync('request', id, false)` closes the chats the way the backfill does (its `p_tell` false tells nobody). Then `SET CONSTRAINTS ALL IMMEDIATE` fires the deferred triggers, which find nothing left to change, and `notifications WHERE created_at = now()` is counted before the COMMIT. Run it once with ROLLBACK in place of COMMIT. A hired project also takes `request_cancel`'s rows first, since the app never deletes one in progress. And a superuser session is not the loader: `app_is_etl()` reads `session_user`.
+
+## 2026-11-15 — A worktree made for app work has no `backend/etl/node_modules`, and the pre-push hook installs nothing: the etl step and every db test that imports `../../etl/src` fail to load, which reads like a red suite (general, iOS push)
+
+The first push of 90078c24, from `wt/nios` (a worktree added to change `mobile-app/` only), was refused:
+
+- five etl test files each failed at `:1:1` with «'test failed'» and no assertion;
+- five backend/db test files (0327, 0328, 0329, 0348, 0355) failed the same way;
+- the etl loader suite failed on `1 !== 2`.
+
+Nothing in the push touched either package. The failure was at the import: `npm ci` had been run in `backend/api` and `backend/db` there, for a local stack, but never in `backend/etl`. So every etl test file died while loading, and so did every db test that imports `../../etl/src/load/*.mjs`. `load.mjs` crashed with exit 1 where the test expects its refusal's 2. The hook runs each package's tests and installs none of them: `backend/infra/scripts/pre-push` has no `npm ci` or `npm install`.
+
+Before pushing from a new worktree, run `npm ci` in every package the hook runs that has no `node_modules`, whatever the change touches. A test that fails at `file:1:1` with no assertion has not run. Read it as «it could not load», and look for a missing module before you read the diff. The retry added only `npm ci` in `backend/etl` (etl `npm test`: 202 pass, 0 fail) and passed the whole hook on the same sha.
+
+## 2026-11-15 — In `backend/api`, a plain `npm test` with `DATABASE_URL` set runs every `*.db.test.ts` at once against one database: nineteen red tests across files the change never touched (general, 0458)
+
+A gate script exported `DATABASE_URL` once at its top, for the db suite and the API's `test:db`, and then ran the API's plain `npm test` under it. That script sets `MK_DB_OPTIONAL=1`, which skips a db file only when there is no database, and it runs files at node's default concurrency. With the variable set, it ran the 919 db tests together over one database. Nineteen failed, in reports, sign-out, the worker and the moderators' hub, and the change touched none of them. On the same database `test:db` passed 922/922, and `npm test` with no `DATABASE_URL` passed 795/0 with the 919 skipped. That is the hook's own pair: `npm test` with no URL, then `test:db` with one, a file at a time.
+
+So run the API's plain suite as `env -u DATABASE_URL npm test`, and its db files only through `test:db`. When failures are spread over files the change never touched, in a run that had a database it did not need, suspect a race. Read the command before you read the diff.
