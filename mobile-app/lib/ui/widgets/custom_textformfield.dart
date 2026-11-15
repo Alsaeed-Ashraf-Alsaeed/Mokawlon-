@@ -24,6 +24,7 @@ class CustomField extends StatelessWidget {
         this.minLines,
         this.maxLength,
         this.inputFormatters,
+        this.focusNode,
       })
       : super(key: key);
   final String hint;
@@ -57,6 +58,9 @@ class CustomField extends StatelessWidget {
   final int? maxLength;
 
   final List<TextInputFormatter>? inputFormatters;
+
+  /// The caller's focus, for a form that sends the cursor to a field it found a problem in.
+  final FocusNode? focusNode;
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -64,6 +68,7 @@ class CustomField extends StatelessWidget {
       width: width??340.w,
       child: TextFormField(
         enabled: enabled,
+        focusNode: focusNode,
         textAlignVertical: TextAlignVertical.center,
         textAlign: textAlign==null?TextAlign.right:textAlign!,
         style: TextStyle(fontSize: 17.r),

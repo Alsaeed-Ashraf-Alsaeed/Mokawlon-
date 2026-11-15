@@ -30,7 +30,7 @@ UserModel _me() => UserModel.fromJson(<String, dynamic>{'name': 'سالم', 'pho
 
 class _ApiWrites implements RequestsWrites {
   _ApiWrites({this.refuse});
-  final ApiException? refuse;
+  ApiException? refuse;
   final List<AskedService> published = <AskedService>[];
   final List<AskedService> updated = <AskedService>[];
   /// The invitations asked of the store, as `requestId|contractorId`; [invitedBefore] answers false.
@@ -149,11 +149,23 @@ void main() {
     expect(api.updated.length, 1);
   });
 
+  test('the refusal kept whole is the LAST edit\'s: a save that lands clears it', () async {
+    final _ApiWrites api = _ApiWrites(refuse: const ApiException(400, 'validation_failed', issues: <String>['/details x']));
+    final UsersCubit c = _cubit(writes: api, owner: _Owner());
+    expect(await c.updateAskedServiceFromCubit(_one(apiId: _id), _Ctx()), isFalse);
+    expect(c.lastRequestError?.issues, <String>['/details x']);
+    api.refuse = null;
+    expect(await c.updateAskedServiceFromCubit(_one(apiId: _id), _Ctx()), isTrue);
+    expect(c.lastRequestError, isNull, reason: 'a refusal from before the save that landed is still held');
+  });
+
   test('a refusal lands by its reason, for the form: the edit answers false and says why; a publish throws it and lists nothing', () async {
     final UsersCubit refused = _cubit(
         writes: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'duplicate_request'})), owner: _Owner());
     expect(await refused.updateAskedServiceFromCubit(_one(apiId: _id), _Ctx()), isFalse);
     expect(refused.lastRequestFailure, 'duplicate_request');
+    expect(refused.lastRequestError?.extra['reason'], 'duplicate_request',
+        reason: 'the form draws a refusal on the field it names, so it needs the refusal whole (owner, 15 Nov)');
     await expectLater(refused.uploadAskedService(_one(), _Ctx()), throwsA(isA<ApiException>()));
     expect(refused.myAskedServices, isEmpty, reason: 'a refused project was listed as mine');
   });

@@ -16,6 +16,7 @@ import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/projects/project_prefill.dart';
 import '../../data/projects/project_schema.dart';
+import '../../data/projects/request_draft_rules.dart';
 import '../../data/projects/trades_follow_type.dart';
 import '../widgets/notifications/arabic_relative_time.dart' show arabicCounted;
 import '../../logic/moderation/content_filter.dart';
@@ -31,23 +32,14 @@ import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/request/trade_picker.dart';
+import '../widgets/reviews/review_words_limit.dart' show CodePointLimit;
 
-/// Field ceilings, mirroring the API's draft schema (request-routes.ts) and the
-/// site's form.
-///
-/// ALL THREE MUST STAY IN SYNC — a form that accepts more than the API does
-/// produces a publish that fails at the last step with nothing useful to say.
+/// Field ceilings: the API's draft schema (request-routes.ts), held in
+/// `request_draft_rules.dart`, where a test reads them out of the route.
 class _Limits {
   const _Limits._();
 
-  static const int details = 4000;
-  static const int trades = 5;
-  static const num budgetCeiling = 100000000;
-
-  /// Words, the way the old sheet counted them, so the three-word floor keeps
-  /// meaning exactly what it has always meant.
-  static int wordCount(String text) =>
-      text.trim().split(RegExp(r'\s+')).where((String w) => w.isNotEmpty).length;
+  static const int trades = kRequestMaxTrades;
 }
 
 /// Publishing — or editing — one project request: a six-step wizard.
@@ -168,7 +160,29 @@ class _RequestFormPageState extends State<RequestFormPage> {
   late List<PickedPhoto> _inspiration;
 
   bool _busy = false;
+
+  /// A refusal that names no field: the network, a duplicate project, a 400 about the body as a
+  /// whole. Every problem a field can own is a [RequestProblem] instead, drawn on that field.
   String? _error;
+
+  /// The highest step whose problems are drawn: a step's are shown once «التالي» was pressed on it,
+  /// and every step's once «أنشر طلبك» was. Computed from the answers on every build, so a problem
+  /// fixed is gone the moment it is fixed, and a step not reached yet is never red.
+  int _shownThrough = -1;
+
+  /// What the server refused, each beside the value its field held then: shown until that value
+  /// changes, so the field stays red with the server's reason until the customer touches it.
+  final List<({RequestProblem problem, String snapshot})> _serverProblems =
+      <({RequestProblem problem, String snapshot})>[];
+
+  /// The problems drawn this build, read by every frame.
+  List<RequestProblem> _shownNow = const <RequestProblem>[];
+
+  /// One key per frame, so a tap on a problem can scroll to its field.
+  final Map<String, GlobalKey> _frames = <String, GlobalKey>{};
+  final FocusNode _detailsFocus = FocusNode(debugLabel: 'request-details');
+  final FocusNode _budgetMinFocus = FocusNode(debugLabel: 'request-budget-min');
+  final FocusNode _budgetMaxFocus = FocusNode(debugLabel: 'request-budget-max');
 
   /// Set once a draft has been offered back, so the notice does not reappear
   /// every time the customer steps backwards.
@@ -247,6 +261,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
     _locationUrl.dispose();
     _budgetMin.dispose();
     _budgetMax.dispose();
+    _detailsFocus.dispose();
+    _budgetMinFocus.dispose();
+    _budgetMaxFocus.dispose();
     super.dispose();
   }
 
@@ -386,6 +403,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
     setState(() {
       _draftRestored = false;
       _error = null;
+      _shownThrough = -1;
+      _serverProblems.clear();
       _family = ProjectFamily.build;
       _typeKey = null;
       _scope = null;
@@ -416,67 +435,112 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   // -------------------------------------------------------------- validation
 
-  /// The first thing wrong with [step], or `null`.
+  /// Every problem with the answers as they stand, each on its field (`request_draft_rules.dart`).
   ///
-  /// One message, never a list: a list of errors is a list nobody reads, and
-  /// the first one is the one the customer is about to fix. The catalogue steps
-  /// delegate to `validateProjectSpecsSection`, which reports only its own
-  /// section's problems — a gate that complained about a screen the customer
-  /// has not reached yet is a form that refuses to advance for no visible
-  /// reason.
-  String? _validateStep(int step) {
-    final ProjectTypeSpec? spec = _typeSpec;
-    final ProjectScope? scope = _scope;
+  /// It used to be one message per step, the first, and the submit's own reached the customer with
+  /// nothing on screen: it set the message and then moved to the step, and moving cleared it. Now
+  /// every problem is listed above the form and drawn on its field, red, with its sentence under it.
+  List<RequestProblem> _problems() => requestProblems(
+        spec: _typeSpec,
+        scope: _scope,
+        specs: _specs,
+        cityChosen: AllCities.isPlace(_city),
+        lat: _location.lat,
+        lng: _location.lng,
+        budgetMin: _budgetMin.text,
+        budgetMax: _budgetMax.text,
+        trades: _services,
+        details: _details.text,
+        sitePhotos: _images,
+        inspiration: _inspiration,
+        creating: !_isEditing,
+        rejects: ContentFilter.rejectionReason,
+      );
 
-    switch (step) {
-      case 0:
-        if (spec == null) return 'اختر نوع المشروع';
-        if (scope == null) return 'اختر نطاق التعاقد';
-        return null;
+  int _stepOf(RequestProblem p) => requestProblemStep(p, _typeSpec, _scope);
 
-      case 2:
-        if (!AllCities.isPlace(_city)) return 'اختر مدينة المشروع';
-        // No pasted-link check any more: the form has no link field (owner, 10 Nov 2026: "google map link
-        // remove it"), so a link the customer cannot see or fix must not stop them. One that an old draft
-        // or an edited request still carries is cleaned by `mapsUrlOrEmpty` on the way out.
-        break;
+  List<RequestProblem> _problemsAt(int step) =>
+      <RequestProblem>[for (final RequestProblem p in _problems()) if (_stepOf(p) == step) p];
 
-      case 4:
-        final num min = num.tryParse(_budgetMin.text.trim()) ?? 0;
-        final num max = num.tryParse(_budgetMax.text.trim()) ?? 0;
-        // Caught rather than swapped silently: a customer who typed 500,000
-        // then 300,000 meant something, and guessing which is which puts a
-        // number they never chose in front of every contractor.
-        if (min > 0 && max > 0 && min > max) {
-          return 'أقل ميزانية يجب أن تكون أصغر من أعلى ميزانية';
-        }
-        if (min > _Limits.budgetCeiling || max > _Limits.budgetCeiling) {
-          return 'الميزانية أكبر من المسموح';
-        }
-        // The site has always required a trade and the app never did, and the
-        // app was wrong: `onAskedServiceCreated` returns early on an empty
-        // `services`, so an uncategorised request is published to nobody and
-        // says nothing about it. The catalogue seeds these from the project
-        // type, so this asks the customer to confirm rather than to guess.
-        if (_services.isEmpty) {
-          return 'اختر تخصصاً واحداً على الأقل ليصل طلبك للمقاولين';
-        }
-        break;
-
-      case 5:
-        final String details = _details.text.trim();
-        if (_Limits.wordCount(details) < 3) {
-          return 'لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات';
-        }
-        // Guideline 1.2: objectionable material is refused before it is posted.
-        return requestTextRejection(details, _specs);
+  /// What the field a problem is about holds now: a server problem stands while this is unchanged.
+  String _snapshotOf(RequestProblem p) {
+    switch (p.field) {
+      case RequestField.type:
+        return '$_typeKey';
+      case RequestField.scope:
+        return '${_scope?.name}';
+      case RequestField.spec:
+        return jsonEncode(p.specKey == null ? _specs : _specs[p.specKey]);
+      case RequestField.city:
+        return _city;
+      case RequestField.pin:
+        return '${_location.lat},${_location.lng}';
+      case RequestField.budgetMin:
+      case RequestField.budgetMax:
+        return '${_budgetMin.text}|${_budgetMax.text}';
+      case RequestField.trades:
+        return _services.join('|');
+      case RequestField.details:
+        return _details.text.trim();
+      case RequestField.sitePhotos:
+        return _images.urls.join('|');
+      case RequestField.inspiration:
+        return _inspiration.urls.join('|');
     }
+  }
 
-    // The catalogue steps.
-    final int section = _sectionOfStep[step];
-    if (section < 0) return null;
-    if (spec == null || scope == null) return 'اختر نوع المشروع أولاً';
-    return validateProjectSpecsSection(spec, scope, _specs, section);
+  /// The problems to draw: the answers' own, on the steps already tried, and the server's that still
+  /// stand — in the order the form asks, first step first.
+  List<RequestProblem> _shown() {
+    final List<RequestProblem> all = <RequestProblem>[
+      for (final RequestProblem p in _problems()) if (_stepOf(p) <= _shownThrough) p,
+    ];
+    for (final ({RequestProblem problem, String snapshot}) s in _serverProblems) {
+      if (_snapshotOf(s.problem) == s.snapshot && !all.contains(s.problem)) all.add(s.problem);
+    }
+    return <RequestProblem>[
+      for (int step = 0; step < kRequestSteps; step++)
+        for (final RequestProblem p in all) if (_stepOf(p) == step) p,
+    ];
+  }
+
+  /// Takes the customer to [p]'s field: its step, then the field scrolled into view, then the cursor
+  /// in it when it is one that takes text.
+  Future<void> _reveal(RequestProblem p) async {
+    final int step = _stepOf(p);
+    FocusScope.of(context).unfocus();
+    if (step != _step) {
+      setState(() => _step = step);
+      if (_pager.hasClients) {
+        await _pager.animateToPage(step, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+      }
+      if (!_isEditing) _saveDraft();
+    }
+    if (!mounted) return;
+    // The step's page is built when the pager arrives on it: its frames exist from the next frame.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final BuildContext? at = _frames[p.frame]?.currentContext;
+    if (at != null && at.mounted) {
+      // The step's own scroll, and only it: `Scrollable.ensureVisible` would move the pager too.
+      final ScrollableState? list = Scrollable.maybeOf(at);
+      final RenderObject? box = at.findRenderObject();
+      if (list != null && box != null) {
+        await list.position.ensureVisible(box,
+            alignment: 0.1, duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic);
+      }
+    }
+    if (!mounted) return;
+    switch (p.field) {
+      case RequestField.details:
+        _detailsFocus.requestFocus();
+      case RequestField.budgetMin:
+        _budgetMinFocus.requestFocus();
+      case RequestField.budgetMax:
+        _budgetMaxFocus.requestFocus();
+      default:
+        break;
+    }
   }
 
   // ------------------------------------------------------------------ submit
@@ -487,20 +551,23 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
     // Every step, not only the last. A restored draft can carry a stale answer
     // behind a gate that has already been passed, and an edit can invalidate a
-    // step the customer never revisited.
-    for (int step = 0; step < _stepTitles.length; step++) {
-      final String? problem = _validateStep(step);
-      if (problem != null) {
-        setState(() => _error = problem);
-        if (step != _step) _goTo(step);
-        return;
-      }
+    // step the customer never revisited. All of them listed, the first one shown.
+    setState(() {
+      _shownThrough = kRequestSteps - 1;
+      _serverProblems.clear();
+      _error = null;
+    });
+    final List<RequestProblem> problems = _shown();
+    if (problems.isNotEmpty) {
+      await _reveal(problems.first);
+      return;
     }
     if (spec == null || scope == null) return;
 
-    // The whole map at once, on top of the per-section gates: a spec written by
-    // a draft from an older catalogue can hold a key this pair never asks.
-    final String? specProblem = validateProjectSpecs(spec, scope, _specs);
+    // Only what this type and scope ask: another type's answers stay in the form, for a customer who
+    // goes back to it, and never reach the server, which counts them against its ceiling.
+    final Map<String, dynamic> specs = requestSpecsToSend(spec, scope, _specs);
+    final String? specProblem = validateProjectSpecs(spec, scope, specs);
     if (specProblem != null) {
       setState(() => _error = specProblem);
       return;
@@ -573,10 +640,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       // Nulls stripped rather than stored: a cleared answer is an absent one,
       // and a stored null spends an entry against the rules' ceiling for
       // nothing.
-      specs: <String, dynamic>{
-        for (final MapEntry<String, dynamic> e in _specs.entries)
-          if (!specAnswerMissing(e.value)) e.key: e.value,
-      },
+      specs: specs,
       // What the API needs and the form does not show (H4g-2): the project's
       // API address, the district and the pin carried through from the whole
       // project the page opened, and the upload behind each photograph.
@@ -593,10 +657,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       if (_isEditing) {
         if (!await widget.cubit.updateAskedServiceFromCubit(request, context)) {
           if (!mounted) return;
-          setState(() {
-            _busy = false;
-            _error = _failureText(widget.cubit.lastRequestFailure);
-          });
+          _refused(widget.cubit.lastRequestError, widget.cubit.lastRequestFailure);
           return;
         }
       } else {
@@ -604,10 +665,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _failureText(e is ApiException ? (e.reason ?? e.code) : null);
-      });
+      _refused(e is ApiException ? e : null, e is ApiException ? (e.reason ?? e.code) : null);
       return;
     }
 
@@ -615,6 +673,24 @@ class _RequestFormPageState extends State<RequestFormPage> {
     await _clearDraft();
     if (!mounted) return;
     Navigator.of(context).pop(true);
+  }
+
+  /// A refused save: each problem the server named, on its field, kept until that field changes; or,
+  /// when it named none, the one line above the form.
+  void _refused(ApiException? e, String? token) {
+    final List<RequestProblem> named = e == null ? const <RequestProblem>[] : problemsFromApi(e);
+    setState(() {
+      _busy = false;
+      _serverProblems
+        ..clear()
+        ..addAll(<({RequestProblem problem, String snapshot})>[
+          for (final RequestProblem p in named) (problem: p, snapshot: _snapshotOf(p)),
+        ]);
+      _error = named.isEmpty ? _failureText(token) : null;
+    });
+    // The first in the form's order, not the server's: the list above reads first step first.
+    final List<RequestProblem> shown = _shown();
+    if (shown.isNotEmpty) _reveal(shown.first);
   }
 
   /// The line under the form when a save is refused: the server's reason in
@@ -695,9 +771,13 @@ class _RequestFormPageState extends State<RequestFormPage> {
   }
 
   void _next() {
-    final String? problem = _validateStep(_step);
-    if (problem != null) {
-      setState(() => _error = problem);
+    final List<RequestProblem> here = _problemsAt(_step);
+    if (here.isNotEmpty) {
+      setState(() {
+        if (_shownThrough < _step) _shownThrough = _step;
+        _error = null;
+      });
+      _reveal(here.first);
       return;
     }
     if (_step < _stepTitles.length - 1) _goTo(_step + 1);
@@ -729,6 +809,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    _shownNow = _shown();
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(
@@ -742,12 +823,17 @@ class _RequestFormPageState extends State<RequestFormPage> {
           child: Column(
             children: <Widget>[
               _stepHeader(),
-              if (_error != null)
+              if (_shownNow.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
+                  child: _summary(_shownNow),
+                )
+              else if (_error != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
                   child: _banner(_error!, isError: true),
                 ),
-              if (_draftRestored && _error == null)
+              if (_draftRestored && _error == null && _shownNow.isEmpty)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
                   child: _banner('استعدنا مسودة طلبك غير المنشور',
@@ -777,6 +863,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
   }
 
   Widget _stepHeader() {
+    final Set<int> red = <int>{for (final RequestProblem p in _shownNow) _stepOf(p)};
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 4.h),
       child: Column(
@@ -787,9 +874,12 @@ class _RequestFormPageState extends State<RequestFormPage> {
               for (int i = 0; i < _stepTitles.length; i++) ...<Widget>[
                 Expanded(
                   child: Container(
+                    key: ValueKey<String>('request-step-bar-$i'),
                     height: 4.h,
                     decoration: BoxDecoration(
-                      color: i <= _step ? AppTheme.accent : AppTheme.border,
+                      color: red.contains(i)
+                          ? _red
+                          : (i <= _step ? AppTheme.accent : AppTheme.border),
                       borderRadius: BorderRadius.circular(4.r),
                     ),
                   ),
@@ -809,6 +899,119 @@ class _RequestFormPageState extends State<RequestFormPage> {
               color: AppTheme.textSecondary,
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  static const Color _red = Color(0xFFB3261E);
+  static const Color _redGround = Color(0xFFFDEDED);
+  static const Color _redEdge = Color(0xFFF5C6C4);
+
+  /// Every problem drawn, above the form, each a tap away from its field.
+  Widget _summary(List<RequestProblem> shown) {
+    final int n = shown.length;
+    final String head = n == 1
+        ? 'يوجد خطأ واحد — اضغط عليه للانتقال إليه'
+        : 'يوجد ${arabicCounted(n, const <String>['خطأ', 'خطآن', 'أخطاء', 'خطأً'])} — اضغط على أي منها للانتقال إليه';
+    return Container(
+      key: const ValueKey<String>('request-problems'),
+      padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 4.h),
+      decoration: BoxDecoration(
+        color: _redGround,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: _redEdge),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.error_outline, size: 18.r, color: _red),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(head,
+                    style: TextStyle(fontSize: 12.r, height: 1.4, fontWeight: FontWeight.bold, color: _red)),
+              ),
+            ],
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: 118.h),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (int i = 0; i < n; i++)
+                    InkWell(
+                      key: ValueKey<String>('request-problem-$i'),
+                      onTap: _busy ? null : () => _reveal(shown[i]),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6.h),
+                        child: Row(
+                          children: <Widget>[
+                            SizedBox(width: 26.w),
+                            Expanded(
+                              child: Text(
+                                'الخطوة ${_stepOf(shown[i]) + 1} · ${shown[i].message}',
+                                style: TextStyle(fontSize: 12.r, height: 1.4, color: _red),
+                              ),
+                            ),
+                            Icon(Icons.arrow_forward, size: 14.r, color: _red),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A field the form may find a problem in: red, with its sentence under it, while it has one.
+  ///
+  /// The tree is the same shape either way — the border and the ground go transparent, the padding
+  /// stays — so a text field inside keeps its state and its cursor as it turns red or back, and the
+  /// field does not move under the customer's finger as they fix it.
+  Widget _framed(String id, Widget child) {
+    final List<String> said = <String>[
+      for (final RequestProblem p in _shownNow) if (p.frame == id) p.message,
+    ];
+    final bool red = said.isNotEmpty;
+    return Container(
+      key: _frames.putIfAbsent(id, () => GlobalKey(debugLabel: 'request-$id')),
+      padding: EdgeInsets.all(5.r),
+      decoration: BoxDecoration(
+        color: red ? _redGround : Colors.transparent,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: red ? _red : Colors.transparent, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          child,
+          if (red)
+            Padding(
+              padding: EdgeInsets.only(top: 6.h),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(Icons.error_outline, size: 15.r, color: _red),
+                  SizedBox(width: 6.w),
+                  Expanded(
+                    child: Text(
+                      said.join('\n'),
+                      key: ValueKey<String>('request-error-$id'),
+                      style: TextStyle(fontSize: 12.r, height: 1.4, color: _red),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -889,10 +1092,15 @@ class _RequestFormPageState extends State<RequestFormPage> {
     );
   }
 
-  ListView _stepBody(List<Widget> children) {
-    return ListView(
+  /// A step's scroll. Every field built, not only those in view (a `ListView` builds lazily), so a
+  /// tap on a problem at the foot of a long step finds its field to scroll to.
+  Widget _stepBody(List<Widget> children) {
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 24.h),
-      children: children,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
   }
 
@@ -987,7 +1195,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       SizedBox(height: 18.h),
       _label('التخصص'),
       SizedBox(height: 8.h),
-      Wrap(
+      _framed('type', Wrap(
         spacing: 8.w,
         runSpacing: 8.h,
         children: <Widget>[
@@ -998,7 +1206,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
               onSelected: _busy ? null : (_) => _pickType(t),
             ),
         ],
-      ),
+      )),
       if (spec != null) ...<Widget>[
         SizedBox(height: 20.h),
         _label(
@@ -1007,6 +1215,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
               'للمقارنة',
         ),
         SizedBox(height: 8.h),
+        _framed('scope', Column(children: <Widget>[
         for (final ProjectScope s in spec.scopes)
           Padding(
             padding: EdgeInsets.only(bottom: 8.h),
@@ -1059,6 +1268,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
               ),
             ),
           ),
+        ])),
       ],
     ]);
   }
@@ -1099,7 +1309,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
   List<Widget> _sectionFields(SpecSection section) {
     return <Widget>[
       for (final SpecField field in section.fields) ...<Widget>[
-        SpecFieldInput(
+        _framed('spec:${field.key}', SpecFieldInput(
           // Keyed on the pair as well as the field: moving between types must
           // rebuild the control rather than hand the new question the old
           // question's controller.
@@ -1117,7 +1327,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
             if (field.key == 'propertyKind') _kindFilled = false;
             if (field.key == 'buildingSubType') _prefillKind(v);
           }),
-        ),
+        )),
         SizedBox(height: 14.h),
       ],
     ];
@@ -1131,7 +1341,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     return _stepBody(<Widget>[
       _label('مدينة المشروع', 'يحدد أي المقاولين يصلهم طلبك'),
       SizedBox(height: 8.h),
-      GestureDetector(
+      _framed('city', GestureDetector(
         onTap: _busy
             ? null
             : () async {
@@ -1177,7 +1387,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
             ],
           ),
         ),
-      ),
+      )),
       SizedBox(height: 16.h),
       // The property form's own map (the owner, 6 Nov 2026: "make it like publish a property
       // where they pick the location then mapbox"): search, a pin on the map, and the pasted link
@@ -1185,7 +1395,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       // hidden; the map's camera follows it.
       _label('موقع المشروع على الخريطة', 'اختياري — المسافة نصف التسعير'),
       SizedBox(height: 8.h),
-      PropertyLocationPicker(
+      _framed('pin', PropertyLocationPicker(
         value: _location..city = _city,
         enabled: !_busy,
         showPlaceField: false,
@@ -1193,7 +1403,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
           _locationUrl.text = next.locationUrl;
           _error = null;
         }),
-      ),
+      )),
       SizedBox(height: 20.h),
       if (spec != null && scope != null) ...<Widget>[
         _label('الوصول للموقع',
@@ -1214,13 +1424,15 @@ class _RequestFormPageState extends State<RequestFormPage> {
         ..._sectionFields(sectionsFor(spec, scope)[3]),
       _label('الميزانية التقريبية', 'اختياري — نطاق تقريبي يكفي'),
       SizedBox(height: 8.h),
-      Row(
+      _framed('budget', Row(
         children: <Widget>[
           Expanded(
             child: CustomField(
               height: 52.h,
               maxLength: 9,
               controller: _budgetMin,
+              focusNode: _budgetMinFocus,
+              onChanged: (_) => setState(() {}),
               enabled: !_busy,
               keyType: TextInputType.number,
               inputFormatters: <TextInputFormatter>[
@@ -1236,6 +1448,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
               height: 52.h,
               maxLength: 9,
               controller: _budgetMax,
+              focusNode: _budgetMaxFocus,
+              onChanged: (_) => setState(() {}),
               enabled: !_busy,
               keyType: TextInputType.number,
               inputFormatters: <TextInputFormatter>[
@@ -1246,19 +1460,19 @@ class _RequestFormPageState extends State<RequestFormPage> {
             ),
           ),
         ],
-      ),
+      )),
       SizedBox(height: 20.h),
       _label('التخصصات المطلوبة',
           'اخترناها من نوع مشروعك — عدّلها إن أردت. هي التي تحدد من يصله طلبك'),
       SizedBox(height: 8.h),
-      TradePicker(
+      _framed('trades', TradePicker(
         selected: _services,
         maxSelection: _Limits.trades,
         onChanged: (List<String> next) => setState(() {
           _services = next;
           _error = null;
         }),
-      ),
+      )),
       SizedBox(height: 16.h),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
@@ -1282,27 +1496,30 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _label('اشرح المطلوب بكلماتك',
           'الأسئلة السابقة غطّت الأرقام — هنا ما لا تلتقطه خانة'),
       SizedBox(height: 8.h),
-      CustomField(
+      _framed('details', CustomField(
         width: double.infinity,
         height: 150.h,
         maxLines: 7,
-        maxLength: _Limits.details,
+        maxLength: kRequestDetailsMaxChars,
+        // The server's unit: code points, which a letter with its marks is more than one of.
+        inputFormatters: const <TextInputFormatter>[CodePointLimit(kRequestDetailsMaxChars)],
+        focusNode: _detailsFocus,
         controller: _details,
         enabled: !_busy,
         hint: 'مثال: ترميم حمامين في شقة مسكونة، مع تغيير السباكة بالكامل…',
         onChanged: (_) => setState(() {}),
         onTap: () => adjustCursor(_details, setState),
-      ),
+      )),
       SizedBox(height: 20.h),
       _label('صور الموقع',
           'اختياري وحتى $kMaxRequestImages — صورة واحدة توفّر زيارة معاينة'),
       SizedBox(height: 8.h),
-      SitePhotoPicker(
+      _framed('sitePhotos', SitePhotoPicker(
         upload: widget.cubit.uploadPublicPhoto,
         photos: _images,
         enabled: !_busy,
         onChanged: (List<PickedPhoto> next) => setState(() => _images = next),
-      ),
+      )),
       if (_inspiration.isNotEmpty) ...<Widget>[
         SizedBox(height: 20.h),
         _label('صور مرجعية — الشكل المطلوب',
@@ -1310,13 +1527,13 @@ class _RequestFormPageState extends State<RequestFormPage> {
                 ? 'من دفتر أفكارك'
                 : 'من ${widget.inspirationSource}'),
         SizedBox(height: 8.h),
-        SitePhotoPicker(
+        _framed('inspiration', SitePhotoPicker(
           upload: widget.cubit.uploadPublicPhoto,
           photos: _inspiration,
           enabled: !_busy,
           onChanged: (List<PickedPhoto> next) =>
               setState(() => _inspiration = next),
-        ),
+        )),
       ],
     ]);
   }

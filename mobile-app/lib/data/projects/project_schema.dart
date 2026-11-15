@@ -1742,10 +1742,15 @@ String? validateProjectSpecs(
     if (problem != null) return problem;
   }
 
-  // The one rule no single field can see: a binding deadline on a job with no
-  // start date is a promise nobody can price. Checked after the loop so a
-  // field-level problem is still reported first — it is the one the customer is
-  // looking at.
+  // Checked after the loop so a field-level problem is still reported first —
+  // it is the one the customer is looking at.
+  return projectDeadlineProblem(specs);
+}
+
+/// The one rule no single field can see: a binding deadline on a job with no
+/// start date is a promise nobody can price. Its own function so the form can
+/// put it on the deadline's question rather than on the form as a whole.
+String? projectDeadlineProblem(Map<String, dynamic> specs) {
   final Object? deadline = specs['hardDeadline'];
   final Object? start = specs['startWindow'];
   if (!specAnswerMissing(deadline) && start == 'غير محدد') {

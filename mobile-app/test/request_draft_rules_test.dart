@@ -1,0 +1,255 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// «انشر مشروعك»'s rules (the owner, 15 Nov 2026, first-hand: «sometimes I get a generic error, some
+// fields is not correct; be specific and show each error»). The generic one was a 400 the form let
+// through: three words of description passed it, and the API asks twenty characters.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/photo_uploads.dart';
+import 'package:real_state/data/projects/project_schema.dart';
+import 'package:real_state/data/projects/request_draft_rules.dart';
+
+/// A whole bathroom project's answers, every required one given.
+Map<String, dynamic> _specs() => <String, dynamic>{
+      'bathroomCount': 2,
+      'propertyKind': 'شقة',
+      'propertyStatus': 'مسكون حالياً',
+      'accessRoad': 'شارع فرعي',
+      'startWindow': 'خلال أسبوع',
+      'materialsBy': 'على المقاول بالكامل',
+    };
+
+const String _good = 'تجديد حمامين في شقة مسكونة بحي الملقا';
+
+List<RequestProblem> _problems({
+  String type = 'bathroom',
+  ProjectScope? scope = ProjectScope.supplyAndInstall,
+  Map<String, dynamic>? specs,
+  bool city = true,
+  double? lat,
+  double? lng,
+  String min = '',
+  String max = '',
+  List<String>? trades,
+  String details = _good,
+  List<PickedPhoto> site = const <PickedPhoto>[],
+  List<PickedPhoto> inspiration = const <PickedPhoto>[],
+  bool creating = true,
+  String? Function(String)? rejects,
+}) =>
+    requestProblems(
+      spec: kProjectTypes[type],
+      scope: scope,
+      specs: specs ?? _specs(),
+      cityChosen: city,
+      lat: lat,
+      lng: lng,
+      budgetMin: min,
+      budgetMax: max,
+      trades: trades ?? <String>['سباكة'],
+      details: details,
+      sitePhotos: site,
+      inspiration: inspiration,
+      creating: creating,
+      rejects: rejects ?? (_) => null,
+    );
+
+void main() {
+  group('THE DESCRIPTION, counted as the API counts it', () {
+    test('«دهان شقة كاملة» — three words, fourteen letters — is short, and says how short', () {
+      expect(requestDetailsProblem('دهان شقة كاملة'), '$kRequestDetailsShort (كتبت 14)');
+    });
+
+    test('19 code points is short, 20 is enough, and the text is TRIMMED first, as it is sent', () {
+      const String twenty = 'دهان شقة كاملة بالرل'; // 20 code points, 3 words.
+      expect(twenty.runes.length, 20);
+      expect(requestDetailsProblem(twenty), isNull);
+      expect(requestDetailsProblem(twenty.substring(0, 19)), isNotNull);
+      expect(requestDetailsProblem('   ${twenty.substring(0, 19)}      '), '$kRequestDetailsShort (كتبت 19)',
+          reason: 'spaces around the text are not sent, so they do not count');
+    });
+
+    test('a letter\'s marks are code points of their own: the API counts them, and so does this', () {
+      // Twelve letters, each with a fatha: 24 code points, though a reader sees twelve letters.
+      const String marked = 'بَيْتٌ كَبِيرٌ جِدًّا';
+      expect(marked.runes.length, greaterThanOrEqualTo(20));
+      expect(requestDetailsProblem(marked), isNull);
+    });
+
+    test('4000 code points is the ceiling: an emoji is ONE code point and two UTF-16 units', () {
+      const String head = 'كلمة كلمة ';
+      final String at = head + '😀' * (kRequestDetailsMaxChars - head.runes.length);
+      expect(at.runes.length, kRequestDetailsMaxChars);
+      expect(at.length, greaterThan(kRequestDetailsMaxChars), reason: 'or this does not tell code points from units');
+      expect(requestDetailsProblem(at), isNull);
+      expect(requestDetailsProblem('$at😀'), kRequestDetailsLong);
+    });
+
+    test('empty, and fewer than three words, each have their own sentence', () {
+      expect(requestDetailsProblem('   '), kRequestDetailsEmpty);
+      expect(requestDetailsProblem('ترميمشاملللحماماتوالمطبخ والصالة'), kRequestDetailsFewWords);
+    });
+  });
+
+  test('THE BOUNDS ARE THE API\'S: read out of request-routes.ts DRAFT_BODY', () {
+    final String routes = File('../backend/api/src/request-routes.ts').readAsStringSync();
+    final String body = routes.substring(routes.indexOf('const DRAFT_BODY'), routes.indexOf('const draftRefusal'));
+    expect(body, contains("details: { type: 'string', minLength: $kRequestDetailsMinChars, maxLength: $kRequestDetailsMaxChars }"));
+    expect(body, contains("lat: { type: ['number', 'null'], minimum: ${kRequestLatMin.toInt()}, maximum: ${kRequestLatMax.toInt()} }"));
+    expect(body, contains("lng: { type: ['number', 'null'], minimum: ${kRequestLngMin.toInt()}, maximum: ${kRequestLngMax.toInt()} }"));
+    expect(body, contains("budgetMin: { type: 'number', minimum: 0, maximum: ${kRequestBudgetCeiling.toInt()} }"));
+    expect(body, contains("budgetMax: { type: 'number', minimum: 0, maximum: ${kRequestBudgetCeiling.toInt()} }"));
+    expect(RegExp("tradeIds: \\{\\s*type: 'array', maxItems: $kRequestMaxTrades,").hasMatch(body), isTrue);
+    expect(RegExp("siteUploadIds: \\{\\s*type: 'array', maxItems: $kMaxRequestPhotos,").hasMatch(body), isTrue);
+    expect(RegExp("inspirationUploadIds: \\{\\s*type: 'array', maxItems: $kMaxRequestPhotos,").hasMatch(body), isTrue);
+  });
+
+  group('EVERY PROBLEM, each on its field and its step', () {
+    test('a whole project has none', () {
+      expect(_problems(), isEmpty);
+    });
+
+    test('several at once are all listed, in the order the form asks, each on its step', () {
+      final List<RequestProblem> all = _problems(
+        specs: <String, dynamic>{..._specs()}..remove('bathroomCount')..remove('startWindow'),
+        city: false,
+        trades: <String>[],
+        details: 'دهان شقة كاملة',
+      );
+      expect(all.map((RequestProblem p) => p.frame).toList(),
+          <String>['spec:bathroomCount', 'spec:startWindow', 'city', 'trades', 'details']);
+      final ProjectTypeSpec spec = kProjectTypes['bathroom']!;
+      expect(all.map((RequestProblem p) => requestProblemStep(p, spec, ProjectScope.supplyAndInstall)).toList(),
+          <int>[1, 3, 2, 4, 5]);
+      expect(all.firstWhere((RequestProblem p) => p.field == RequestField.city).message, kRequestPickCity);
+      expect(all.firstWhere((RequestProblem p) => p.field == RequestField.trades).message, kRequestPickTrade);
+    });
+
+    test('no type: the type; a type without a scope (or with one it does not offer): the scope', () {
+      expect(_problems(type: 'nope').map((RequestProblem p) => p.field), contains(RequestField.type));
+      expect(_problems(scope: null).single.field, RequestField.scope);
+      final ProjectTypeSpec spec = kProjectTypes['bathroom']!;
+      final ProjectScope foreign = ProjectScope.values.firstWhere((ProjectScope s) => !spec.scopes.contains(s));
+      expect(_problems(scope: foreign).single.field, RequestField.scope);
+    });
+
+    test('a deadline with no start date is the DEADLINE\'s problem, on the timing step', () {
+      final List<RequestProblem> p =
+          _problems(specs: <String, dynamic>{..._specs(), 'startWindow': 'غير محدد', 'hardDeadline': 'قبل رمضان'});
+      expect(p.single.specKey, 'hardDeadline');
+      expect(p.single.message, projectDeadlineProblem(<String, dynamic>{'startWindow': 'غير محدد', 'hardDeadline': 'x'}));
+      expect(requestProblemStep(p.single, kProjectTypes['bathroom'], ProjectScope.supplyAndInstall), 3);
+    });
+
+    test('a pin outside the Kingdom\'s box, or half a pin, is the map\'s problem', () {
+      expect(_problems(lat: 24.7, lng: 46.7), isEmpty);
+      expect(_problems(lat: 51.5, lng: 46.7).single.field, RequestField.pin);
+      expect(_problems(lat: 24.7, lng: -0.1).single.field, RequestField.pin);
+      expect(_problems(lat: 24.7).single.field, RequestField.pin);
+    });
+
+    test('the budget: backwards is the lower one\'s, over the ceiling is each one\'s own', () {
+      expect(_problems(min: '500000', max: '300000').single, const RequestProblem(RequestField.budgetMin, kRequestBudgetBackwards));
+      expect(_problems(min: '100000001').single.field, RequestField.budgetMin);
+      expect(_problems(max: '100000001').single.field, RequestField.budgetMax);
+      expect(_problems(min: '100000000', max: '100000000'), isEmpty);
+      expect(_problems(min: '300000', max: '300000'), isEmpty);
+    });
+
+    test('the content filter: on the description, or on the catalogue answer that holds the word', () {
+      String? rude(String t) => t.contains('بذيء') ? 'كلمة غير لائقة' : null;
+      expect(_problems(details: '$_good بذيء', rejects: rude).single.field, RequestField.details);
+      final List<RequestProblem> spec =
+          _problems(specs: <String, dynamic>{..._specs(), 'hardDeadline': 'بذيء'}, rejects: rude);
+      expect(spec.single.specKey, 'hardDeadline');
+      expect(spec.single.message, contains('كلمة غير لائقة'));
+    });
+
+    test('a photograph with no upload stops a CREATE (it cannot be kept by address), never an edit', () {
+      const PickedPhoto bare = PickedPhoto(url: 'https://x/1.jpg');
+      const PickedPhoto sent = PickedPhoto(url: 'https://x/2.jpg', uploadId: 'u-2');
+      expect(_problems(site: const <PickedPhoto>[sent]), isEmpty);
+      expect(_problems(site: const <PickedPhoto>[sent, bare]).single,
+          const RequestProblem(RequestField.sitePhotos, kRequestSitePhotoNotUploaded));
+      expect(_problems(inspiration: const <PickedPhoto>[bare]).single,
+          const RequestProblem(RequestField.inspiration, kRequestInspirationNotUploaded));
+      expect(_problems(site: const <PickedPhoto>[bare], inspiration: const <PickedPhoto>[bare], creating: false), isEmpty);
+    });
+  });
+
+  test('ONLY WHAT THE PAIR ASKS IS SENT: another type\'s answers, and empty ones, stay behind', () {
+    final ProjectTypeSpec bathroom = kProjectTypes['bathroom']!;
+    final Set<String> asked = <String>{
+      for (final SpecField f in fieldsFor(bathroom, ProjectScope.supplyAndInstall)) f.key,
+    };
+    // A question another type asks and this one does not: what a type change leaves in the form.
+    final String foreign = kProjectTypes.values
+        .expand((ProjectTypeSpec t) => t.fields)
+        .map((SpecField f) => f.key)
+        .firstWhere((String k) => !asked.contains(k));
+    final Map<String, dynamic> sent = requestSpecsToSend(bathroom, ProjectScope.supplyAndInstall,
+        <String, dynamic>{..._specs(), foreign: 3, 'hardDeadline': '  ', 'notAQuestion': 'x'});
+    expect(sent, _specs());
+  });
+
+  group('THE SERVER\'S REFUSAL, on the field it names', () {
+    test('a 400\'s issues: each path\'s first segment is the field, in the form\'s words', () {
+      final List<RequestProblem> p = problemsFromApi(const ApiException(400, 'validation_failed', issues: <String>[
+        '/details must NOT have fewer than 20 characters',
+        '/cityId must be >= 1',
+        '/lat must be <= 33',
+        '/tradeIds must NOT have more than 5 items',
+        '/inspirationUploadIds/0 must match pattern "^[0-9a-f-]{36}\$"',
+        '/sitePhotos must NOT have more than 6 items',
+        '/budgetMax must be <= 100000000',
+        '/projectTypeKey must NOT have more than 60 characters',
+        '/contractScope must be string,null',
+        'body must have required property \'details\'',
+        'body must match exactly one schema in oneOf',
+      ]));
+      expect(p, <RequestProblem>[
+        const RequestProblem(RequestField.details, kRequestDetailsShort),
+        const RequestProblem(RequestField.city, kRequestCityRefused),
+        const RequestProblem(RequestField.pin, kRequestPinRefused),
+        const RequestProblem(RequestField.trades, kRequestTooManyTrades),
+        const RequestProblem(RequestField.inspiration, kRequestInspirationRefused),
+        const RequestProblem(RequestField.sitePhotos, kRequestTooManyPhotos),
+        const RequestProblem(RequestField.budgetMax, kRequestBudgetMaxTooBig),
+        const RequestProblem(RequestField.type, kRequestTypeRefused),
+        const RequestProblem(RequestField.scope, kRequestScopeRefused),
+      ], reason: 'the two body-level issues name no field, and are left to the line above the form');
+      expect(
+          problemsFromApi(const ApiException(400, 'validation_failed',
+                  issues: <String>['/details must NOT have more than 4000 characters']))
+              .single
+              .message,
+          kRequestDetailsLong);
+    });
+
+    test('a 409/422\'s field, in the message table\'s words for its reason', () {
+      expect(
+          problemsFromApi(const ApiException(409, 'conflict',
+                  extra: <String, dynamic>{'reason': 'unknown_city', 'field': 'cityId'}))
+              .single,
+          RequestProblem(RequestField.city, kApiMessages['unknown_city']!));
+      expect(
+          problemsFromApi(const ApiException(422, 'budget_backwards', extra: <String, dynamic>{'field': 'budgetMax'}))
+              .single,
+          RequestProblem(RequestField.budgetMax, kApiMessages['budget_backwards']!));
+    });
+
+    test('a refusal that names no field names none: the network, a duplicate, an unknown field', () {
+      expect(problemsFromApi(const ApiException(0, 'network')), isEmpty);
+      expect(problemsFromApi(const ApiException(409, 'duplicate_request')), isEmpty);
+      expect(problemsFromApi(const ApiException(0, 'photo_not_uploaded')), isEmpty);
+      expect(problemsFromApi(const ApiException(409, 'conflict', extra: <String, dynamic>{'field': 'whatever'})),
+          isEmpty);
+      expect(problemsFromApi(const ApiException(400, 'validation_failed')), isEmpty);
+    });
+  });
+}

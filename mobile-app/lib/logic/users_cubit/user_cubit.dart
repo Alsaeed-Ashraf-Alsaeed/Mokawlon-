@@ -184,6 +184,10 @@ class UsersCubit extends Cubit<UserStates> {
   /// completion, the withdrawal — so the page can say why rather than only that.
   String? lastRequestFailure;
 
+  /// The last project EDIT's refusal whole, beside [lastRequestFailure]'s token: the form draws each
+  /// field the server named (a 400's `issues`, a 409's `field`) on that field (owner, 15 Nov 2026).
+  ApiException? lastRequestError;
+
   /// A project's `date` as an instant, whichever shape it arrived in — the
   /// phone's local `DateTime.toString()` or the server's ISO `postedAt` — and
   /// the epoch for anything unparseable, so it sorts last rather than throwing.
@@ -2769,6 +2773,7 @@ class UsersCubit extends Cubit<UserStates> {
     if (me == null) return false;
     if (edited.customerPhone != me.phone) return false;
     lastRequestFailure = null;
+    lastRequestError = null;
     try {
       // Through the seam (H4g-2): D4.
       await _requests.updateContent(edited);
@@ -2792,6 +2797,7 @@ class UsersCubit extends Cubit<UserStates> {
       // The form says why, in its own line (H4g-2) — the toast that used to
       // go here said only that, and the form then closed on top of it.
       lastRequestFailure = _failureToken(e);
+      lastRequestError = e is ApiException ? e : null;
       return false;
     }
   }
