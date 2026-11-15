@@ -175,6 +175,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
   final List<({RequestProblem problem, String snapshot})> _serverProblems =
       <({RequestProblem problem, String snapshot})>[];
 
+  /// The galleries whose copy failed at the last publish: a photograph there that is still held by
+  /// its address alone is then a problem on that gallery. Cleared at each publish, which tries again.
+  final Set<RequestField> _uncopied = <RequestField>{};
+
   /// The problems drawn this build, read by every frame.
   List<RequestProblem> _shownNow = const <RequestProblem>[];
 
@@ -454,6 +458,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
         sitePhotos: _images,
         inspiration: _inspiration,
         creating: !_isEditing,
+        uncopied: _uncopied,
         rejects: ContentFilter.rejectionReason,
       );
 
@@ -555,6 +560,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     setState(() {
       _shownThrough = kRequestSteps - 1;
       _serverProblems.clear();
+      _uncopied.clear();
       _error = null;
     });
     final List<RequestProblem> problems = _shown();
@@ -617,6 +623,17 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _error = null;
     });
 
+    // A new project keeps a photograph only by an upload of the customer's own: one carried in by
+    // its address (an idea's, through «اطلب هذا», or an old draft's) is uploaded again first.
+    if (!_isEditing && !await _copyUnsent()) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final List<RequestProblem> shown = _shown();
+      if (shown.isNotEmpty) await _reveal(shown.first);
+      return;
+    }
+    if (!mounted) return;
+
     final AskedService request = AskedService(
       customerName: widget.user.name,
       customerImageUrl: widget.user.imageUrl,
@@ -673,6 +690,36 @@ class _RequestFormPageState extends State<RequestFormPage> {
     await _clearDraft();
     if (!mounted) return;
     Navigator.of(context).pop(true);
+  }
+
+  /// Each photograph held by its address alone, in both galleries, replaced by an upload of a copy;
+  /// false when one could not be, its gallery then named in [_uncopied] and the photograph kept.
+  Future<bool> _copyUnsent() async {
+    Future<List<PickedPhoto>> copied(List<PickedPhoto> photos, RequestField gallery) async {
+      final List<PickedPhoto> out = <PickedPhoto>[];
+      for (final PickedPhoto p in photos) {
+        if (p.uploadId != null && p.uploadId!.isNotEmpty) {
+          out.add(p);
+          continue;
+        }
+        try {
+          out.add(await widget.cubit.copyPublicPhoto(p.url));
+        } catch (_) {
+          out.add(p);
+          _uncopied.add(gallery);
+        }
+      }
+      return out;
+    }
+
+    final List<PickedPhoto> site = await copied(_images, RequestField.sitePhotos);
+    final List<PickedPhoto> inspiration = await copied(_inspiration, RequestField.inspiration);
+    if (!mounted) return false;
+    setState(() {
+      _images = site;
+      _inspiration = inspiration;
+    });
+    return _uncopied.isEmpty;
   }
 
   /// A refused save: each problem the server named, on its field, kept until that field changes; or,

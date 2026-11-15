@@ -20,6 +20,8 @@ import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/reviews_api.dart';
+import 'package:http/http.dart' as http;
+import 'package:real_state/data/api/photo_copy.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/portfolio_api.dart';
@@ -2336,6 +2338,16 @@ class UsersCubit extends Cubit<UserStates> {
   /// A photo anyone may see — a listing's, a property's, an announcement's, a
   /// request's (H4c-2): the address, and the upload id the write routes take.
   Future<PickedPhoto> uploadPublicPhoto(File file) => _uploads.uploadPublicImage(file);
+
+  /// A photograph held by its address alone, made the customer's own: fetched, then uploaded as
+  /// [uploadPublicPhoto] uploads a picked one. «اطلب هذا» carries an idea's photograph into a new
+  /// project by its address, and a new project keeps a photograph only by an upload (owner, 15 Nov
+  /// 2026: «do a» — the app uploads a copy at publish).
+  Future<PickedPhoto> copyPublicPhoto(String url) =>
+      copyPhotoByAddress(url, upload: uploadPublicPhoto, client: photoFetch);
+
+  /// Where [copyPublicPhoto] fetches from; null is the platform's own. A test sets it.
+  http.Client? photoFetch;
 
   /// A milestone's photograph goes where the plan goes (E-3b): a PRIVATE upload
   /// (`stage_evidence`), served only to the schedule's two parties through a

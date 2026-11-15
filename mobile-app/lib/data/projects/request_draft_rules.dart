@@ -117,8 +117,9 @@ const String kRequestDetailsFewWords = 'لا يمكن أن تكون تفاصيل
 const String kRequestDetailsShort = 'تفاصيل المشروع قصيرة — اكتب $kRequestDetailsMinChars حرفًا على الأقل';
 const String kRequestDetailsLong = 'تفاصيل المشروع أطول من المسموح — $kRequestDetailsMaxChars حرف كحد أقصى';
 const String kRequestDetailsRefused = 'تفاصيل المشروع غير مقبولة — راجع ما كتبته';
-const String kRequestSitePhotoNotUploaded = 'صورة من صور الموقع لم تُرفع بعد — أزلها وأضفها من جديد';
-const String kRequestInspirationNotUploaded = 'صورة من الصور المرجعية لم تُرفع بعد — أزلها وأضفها من جديد';
+const String kRequestSitePhotoNotUploaded = 'تعذّر رفع صورة من صور الموقع — تحقق من الاتصال وأعد المحاولة، أو أزلها';
+const String kRequestInspirationNotUploaded =
+    'تعذّر رفع صورة من الصور المرجعية — تحقق من الاتصال وأعد المحاولة، أو أزلها';
 const String kRequestSitePhotosRefused = 'صور الموقع غير مقبولة — أزلها وأضفها من جديد';
 const String kRequestInspirationRefused = 'الصور المرجعية غير مقبولة — أزلها وأضفها من جديد';
 const String kRequestTooManyPhotos = 'الصور أكثر من المسموح — $kMaxRequestPhotos كحد أقصى';
@@ -159,7 +160,9 @@ Map<String, dynamic> requestSpecsToSend(ProjectTypeSpec spec, ProjectScope scope
 ///
 /// [rejects] is the content filter (`ContentFilter.rejectionReason`), passed in because this file is
 /// data and the filter is logic. [creating] is true for a new project: a create cannot keep a photograph
-/// by its address alone, only by its upload (`createUploadsToApi`).
+/// by its address alone, only by its upload (`createUploadsToApi`), so the publish uploads a copy of
+/// each such one first (`copyPhotoByAddress`); [uncopied] names the galleries where that copy failed,
+/// and only there is a photograph with no upload a problem.
 List<RequestProblem> requestProblems({
   required ProjectTypeSpec? spec,
   required ProjectScope? scope,
@@ -174,6 +177,7 @@ List<RequestProblem> requestProblems({
   required List<PickedPhoto> sitePhotos,
   required List<PickedPhoto> inspiration,
   required bool creating,
+  Set<RequestField> uncopied = const <RequestField>{},
   required String? Function(String text) rejects,
 }) {
   final List<RequestProblem> out = <RequestProblem>[];
@@ -248,12 +252,12 @@ List<RequestProblem> requestProblems({
   bool unsent(PickedPhoto p) => p.uploadId == null || p.uploadId!.isEmpty;
   if (sitePhotos.length > kMaxRequestPhotos) {
     out.add(const RequestProblem(RequestField.sitePhotos, kRequestTooManyPhotos));
-  } else if (creating && sitePhotos.any(unsent)) {
+  } else if (creating && uncopied.contains(RequestField.sitePhotos) && sitePhotos.any(unsent)) {
     out.add(const RequestProblem(RequestField.sitePhotos, kRequestSitePhotoNotUploaded));
   }
   if (inspiration.length > kMaxRequestPhotos) {
     out.add(const RequestProblem(RequestField.inspiration, kRequestTooManyPhotos));
-  } else if (creating && inspiration.any(unsent)) {
+  } else if (creating && uncopied.contains(RequestField.inspiration) && inspiration.any(unsent)) {
     out.add(const RequestProblem(RequestField.inspiration, kRequestInspirationNotUploaded));
   }
   return out;

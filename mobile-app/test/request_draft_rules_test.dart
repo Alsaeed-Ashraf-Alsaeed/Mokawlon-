@@ -40,6 +40,7 @@ List<RequestProblem> _problems({
   List<PickedPhoto> site = const <PickedPhoto>[],
   List<PickedPhoto> inspiration = const <PickedPhoto>[],
   bool creating = true,
+  Set<RequestField> uncopied = const <RequestField>{},
   String? Function(String)? rejects,
 }) =>
     requestProblems(
@@ -56,6 +57,7 @@ List<RequestProblem> _problems({
       sitePhotos: site,
       inspiration: inspiration,
       creating: creating,
+      uncopied: uncopied,
       rejects: rejects ?? (_) => null,
     );
 
@@ -170,15 +172,24 @@ void main() {
       expect(spec.single.message, contains('كلمة غير لائقة'));
     });
 
-    test('a photograph with no upload stops a CREATE (it cannot be kept by address), never an edit', () {
+    test('a photograph with no upload stops a CREATE only where its copy FAILED; never an edit', () {
       const PickedPhoto bare = PickedPhoto(url: 'https://x/1.jpg');
       const PickedPhoto sent = PickedPhoto(url: 'https://x/2.jpg', uploadId: 'u-2');
-      expect(_problems(site: const <PickedPhoto>[sent]), isEmpty);
-      expect(_problems(site: const <PickedPhoto>[sent, bare]).single,
+      const Set<RequestField> both = <RequestField>{RequestField.sitePhotos, RequestField.inspiration};
+      expect(_problems(site: const <PickedPhoto>[sent], uncopied: both), isEmpty);
+      expect(_problems(site: const <PickedPhoto>[sent, bare], inspiration: const <PickedPhoto>[bare]), isEmpty,
+          reason: 'before a copy was tried, the publish copies them: nothing to tell the customer yet');
+      expect(_problems(site: const <PickedPhoto>[sent, bare], uncopied: const <RequestField>{RequestField.sitePhotos}).single,
           const RequestProblem(RequestField.sitePhotos, kRequestSitePhotoNotUploaded));
-      expect(_problems(inspiration: const <PickedPhoto>[bare]).single,
+      expect(
+          _problems(inspiration: const <PickedPhoto>[bare], uncopied: const <RequestField>{RequestField.inspiration}).single,
           const RequestProblem(RequestField.inspiration, kRequestInspirationNotUploaded));
-      expect(_problems(site: const <PickedPhoto>[bare], inspiration: const <PickedPhoto>[bare], creating: false), isEmpty);
+      expect(_problems(inspiration: const <PickedPhoto>[bare], uncopied: const <RequestField>{RequestField.sitePhotos}),
+          isEmpty, reason: 'one gallery\'s failed copy is not the other\'s');
+      expect(
+          _problems(
+              site: const <PickedPhoto>[bare], inspiration: const <PickedPhoto>[bare], uncopied: both, creating: false),
+          isEmpty);
     });
   });
 

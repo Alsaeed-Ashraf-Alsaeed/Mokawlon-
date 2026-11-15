@@ -14,6 +14,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/projects/project_schema.dart';
@@ -31,7 +32,7 @@ const String _good = 'تجديد حمامين في شقة مسكونة بحي ا
 /// asks twenty, and the customer read «أحد الحقول غير صحيح».
 const String _short = 'دهان شقة كاملة';
 
-String _draft({String details = _good}) => jsonEncode(<String, dynamic>{
+String _draft({String details = _good, List<String> inspiration = const <String>[]}) => jsonEncode(<String, dynamic>{
       'savedAt': DateTime.now().toString(),
       'typeKey': 'bathroom',
       'scope': ProjectScope.supplyAndInstall.name,
@@ -51,13 +52,24 @@ String _draft({String details = _good}) => jsonEncode(<String, dynamic>{
       'isUrgent': false,
       'details': details,
       'images': <dynamic>[],
-      'inspiration': <dynamic>[],
+      'inspiration': inspiration,
     });
 
 /// The publish: refused with [refusal] while it is set, else counted.
 class _Users extends UsersCubit {
   final List<AskedService> published = <AskedService>[];
   Object? refusal;
+
+  /// The addresses copied at publish, and whether the copy fails.
+  final List<String> copies = <String>[];
+  bool copyFails = false;
+
+  @override
+  Future<PickedPhoto> copyPublicPhoto(String url) async {
+    copies.add(url);
+    if (copyFails) throw const ApiException(0, 'photo_not_uploaded');
+    return PickedPhoto(url: 'https://store.example/copy-${copies.length}.jpg', uploadId: 'u-copy-${copies.length}');
+  }
 
   @override
   Future uploadAskedService(AskedService askedService, BuildContext context) async {
@@ -88,9 +100,9 @@ void main() {
   setUp(() => wasPhone = userPhone);
   tearDown(() => userPhone = wasPhone);
 
-  Future<_Users> open(WidgetTester tester, {String details = _good}) async {
+  Future<_Users> open(WidgetTester tester, {String details = _good, List<String> inspiration = const <String>[]}) async {
     userPhone = _phone;
-    SharedPreferences.setMockInitialValues(<String, Object>{_key: _draft(details: details)});
+    SharedPreferences.setMockInitialValues(<String, Object>{_key: _draft(details: details, inspiration: inspiration)});
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
@@ -110,10 +122,22 @@ void main() {
     return users;
   }
 
-  Future<void> toLastStep(WidgetTester tester) async {
+  /// The last step holds a photograph loading from an address no test can reach, whose spinner never
+  /// settles: frames, then, not settling.
+  Future<void> frames(WidgetTester tester) async {
+    for (int i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> toLastStep(WidgetTester tester, {bool photos = false}) async {
     for (int step = 1; step < 6; step++) {
       await tester.tap(find.text('التالي'));
-      await tester.pumpAndSettle();
+      if (photos) {
+        await frames(tester);
+      } else {
+        await tester.pumpAndSettle();
+      }
       expect(find.textContaining('الخطوة ${step + 1} من 6'), findsOneWidget, reason: 'step ${step + 1} not reached');
     }
   }
@@ -288,5 +312,40 @@ void main() {
     expect(isRed(tester, 'details'), isTrue);
     expect(find.text(kRequestDetailsShort), findsOneWidget);
     expect(find.text(kApiMessages['validation_failed']!), findsNothing);
+  });
+
+  testWidgets('«اطلب هذا»: an idea\'s photograph is UPLOADED AGAIN as the customer\'s own, and the project carries the copy',
+      (WidgetTester tester) async {
+    const String idea = 'https://store.example/ideas/villa.jpg';
+    final _Users users = await open(tester, inspiration: const <String>[idea]);
+    await toLastStep(tester, photos: true);
+    await tester.tap(find.text('أنشر طلبك'));
+    await frames(tester);
+    expect(users.copies, <String>[idea]);
+    final AskedService sent = users.published.single;
+    expect(sent.inspirationUploadIds, <String?>['u-copy-1'], reason: 'the project went out without its photograph\'s upload');
+    expect(sent.inspirationImages, <String>['https://store.example/copy-1.jpg']);
+    expect(find.text(kApiMessages['photo_not_uploaded']!), findsNothing);
+  });
+
+  testWidgets('a copy that FAILS: the gallery is red with what to do, nothing is sent, and the next publish tries again',
+      (WidgetTester tester) async {
+    const String idea = 'https://store.example/ideas/villa.jpg';
+    final _Users users = await open(tester, inspiration: const <String>[idea]);
+    users.copyFails = true;
+    await toLastStep(tester, photos: true);
+    expect(isRed(tester, 'inspiration'), isFalse, reason: 'red before the copy was even tried');
+    await tester.tap(find.text('أنشر طلبك'));
+    await frames(tester);
+    expect(users.published, isEmpty);
+    expect(isRed(tester, 'inspiration'), isTrue);
+    expect(find.text('الخطوة 6 · $kRequestInspirationNotUploaded'), findsOneWidget);
+    expect(find.text(kApiMessages['photo_not_uploaded']!), findsNothing);
+
+    users.copyFails = false;
+    await tester.tap(find.text('أنشر طلبك'));
+    await frames(tester);
+    expect(users.copies, <String>[idea, idea], reason: 'the second publish did not try the copy again');
+    expect(users.published.single.inspirationUploadIds, <String?>['u-copy-2']);
   });
 }
