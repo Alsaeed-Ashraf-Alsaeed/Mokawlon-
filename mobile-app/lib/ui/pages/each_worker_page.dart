@@ -135,9 +135,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
   /// populated asynchronously by `UsersCubit`, so it can still be null for a
   /// signed-in user who taps fast — every read goes through the helpers below.
   UserModel? currentUser;
-  /// Set once a review is stored, so the header's average updates without a
-  /// re-read of the profile.
-  double? workerRate;
 
   /// A user may never rate or comment on their own profile, and is offered no way to message,
   /// call or WhatsApp themselves (the owner, 2 Nov 2026).
@@ -449,9 +446,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     );
   }
 
-  /// Identity and the numbers people judge on, on one white card.
+  /// Identity and the ratings card, on one white card. No row of numbers: «تقييم المشاريع», «أعمال منجزة» and «سعر الساعة» went
+  /// (the owner, 15 Nov 2026, first-hand: «remove the whole row», as on the account's own profile); the ratings card is the page's
+  /// one rating.
   Widget _profileHeader() {
-    final double? rating = workerRate ?? _parsedRating;
     return Container(
       margin: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 0),
       padding: EdgeInsets.all(16.r),
@@ -511,43 +509,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
             SizedBox(height: 9.h),
             ResponseBadge(user: eachWorker!),
           ],
-          SizedBox(height: 14.h),
-          Container(
-            padding: EdgeInsets.symmetric(vertical: 12.h),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(12.r),
-            ),
-            child: Row(
-              children: [
-                _stat(
-                  rating == null ? 'جديد' : rating.toStringAsFixed(1),
-                  RatingKind.project.ratingOf,
-                  Icons.star,
-                  const Color(0xFFB26A00),
-                  // 'جديد' is a word, not a number, so it stays static.
-                  countTo: rating,
-                  decimals: 1,
-                ),
-                _statDivider(),
-                _stat('${eachWorker!.jobsDoneTotal}', 'أعمال منجزة',
-                    Icons.done_all, AppTheme.accent,
-                    countTo: eachWorker!.jobsDoneTotal.toDouble()),
-                _statDivider(),
-                _stat(
-                  eachWorker!.hourlyRate.trim().isEmpty
-                      ? '—'
-                      : eachWorker!.hourlyRate,
-                  'سعر الساعة',
-                  Icons.payments_outlined,
-                  AppTheme.accent,
-                  // hourlyRate is free text: only animate it when it really is
-                  // a number, otherwise print whatever the contractor typed.
-                  countTo: double.tryParse(eachWorker!.hourlyRate.trim()),
-                ),
-              ],
-            ),
-          ),
           // The same combined rating card as the account's own (S-C1; owner, 12 Nov 2026: «I want that the same rating to appear
           // to the users main profile so other users can see it»): projects, properties and goods together; a tap opens them all.
           if (eachWorker!.slug.isNotEmpty) ...<Widget>[
@@ -569,71 +530,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
         ],
       ),
     );
-  }
-
-  /// One figure in the profile's stats row.
-  ///
-  /// [countTo] makes the number roll up from zero the first time the profile
-  /// is drawn. These three figures are what someone actually judges a
-  /// contractor on, and a number that simply appears is easy to read straight
-  /// past. Pass null for anything that is not numeric ('جديد', '—') — those
-  /// print as given.
-  Widget _stat(String value, String label, IconData icon, Color color,
-      {double? countTo, int decimals = 0}) {
-    final TextStyle numberStyle = TextStyle(
-      fontSize: 15.r,
-      fontWeight: FontWeight.bold,
-      color: AppTheme.textPrimary,
-    );
-
-    return Expanded(
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Held to its third of the row, and shrunk to fit it rather than cut: the hourly rate is free text and ran
-              // past the third (the owner, 12 Nov 2026: «the hourly rate is overflowed»). A figure that fits is drawn as before.
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: countTo == null
-                      ? Text(value, maxLines: 1, style: numberStyle)
-                      : AnimatedCount(
-                          value: countTo,
-                          builder: (BuildContext context, double v) => Text(
-                            v.toStringAsFixed(decimals),
-                            maxLines: 1,
-                            style: numberStyle,
-                          ),
-                        ),
-                ),
-              ),
-              SizedBox(width: 4.w),
-              Icon(icon, size: 15.r, color: color),
-            ],
-          ),
-          SizedBox(height: 2.h),
-          Text(
-            label,
-            style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statDivider() =>
-      Container(width: 1, height: 26.h, color: AppTheme.divider);
-
-  double? get _parsedRating {
-    final num? cumulative = eachWorker!.commulativeRating;
-    if (cumulative != null && cumulative > 0) {
-      return cumulative.toDouble().clamp(0, 5).toDouble();
-    }
-    final double? parsed = double.tryParse(eachWorker!.stars.trim());
-    if (parsed != null && parsed > 0) return parsed.clamp(0, 5).toDouble();
-    return null;
   }
 
   Widget _sectionCard({

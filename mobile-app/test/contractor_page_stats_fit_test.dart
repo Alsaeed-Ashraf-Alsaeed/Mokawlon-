@@ -7,6 +7,10 @@
 // projects rating, the jobs done and the hourly rate. The figure was not held to its third, so an hourly rate longer
 // than a third (free text: «1500000», «حسب المشروع والاتفاق») ran past it and Flutter drew the overflow stripes. Held
 // here at a narrow phone's width and at a large text size: nothing overflows, and the whole figure is still drawn.
+//
+// Then the owner, 15 Nov 2026, first-hand: «remove the whole row» (the account's own profile first, then this page). The row is
+// gone; what this file holds now is that it stays gone, for a contractor whose rate would have filled it, and that the header
+// still draws without overflow at the same narrow width and text sizes.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -22,7 +26,7 @@ void main() {
 
   for (final String rate in <String>['1500000', 'حسب المشروع والاتفاق']) {
     for (final double scale in <double>[1.0, 1.3]) {
-      testWidgets('THE HOURLY RATE «$rate» stays inside its third at 360 wide, text ×$scale', (WidgetTester tester) async {
+      testWidgets('NO ROW OF NUMBERS for a contractor with the rate «$rate», and the header fits at 360 wide, text ×$scale', (WidgetTester tester) async {
         tester.view.physicalSize = const Size(360 * 3, 800 * 3);
         tester.view.devicePixelRatio = 3;
         addTearDown(tester.view.reset);
@@ -51,8 +55,12 @@ void main() {
         for (int i = 0; i < 20; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
-        expect(find.text('سعر الساعة'), findsOneWidget, reason: 'the control: the stats row is drawn');
-        expect(find.text(rate), findsOneWidget, reason: 'the whole figure is drawn, not cut');
+        expect(find.text('مؤسسة قمم الحديثة للمقاولات العامة'), findsOneWidget, reason: 'the control: the contractor\'s header is drawn');
+        for (final String gone in <String>['سعر الساعة', 'أعمال منجزة', 'تقييم المشاريع', rate]) {
+          expect(find.text(gone), findsNothing, reason: '$gone: the row is gone (owner, 15 Nov 2026)');
+        }
+        expect(find.byIcon(Icons.payments_outlined), findsNothing);
+        expect(find.byIcon(Icons.done_all), findsNothing);
         expect(tester.takeException(), isNull, reason: 'nothing overflowed');
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 6));
