@@ -365,9 +365,40 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
   const profile = (app: Server, who: Who | null, path: string) =>
     app.inject({ method: 'GET', url: `/api/v1/profiles/${path}`, headers: who === null ? APP : who.headers });
 
-  test('the doors are the six things a profile is opened through, and a moderator\'s seventh (0432); two refuse a guest', () => {
-    assert.deepEqual([...PROFILE_DOORS], ['property', 'listing', 'request', 'review', 'thread', 'contractor', 'account']);
-    assert.deepEqual([...SIGNED_DOORS].sort(), ['account', 'thread']);
+  test('the doors are the six things a profile is opened through, a moderator\'s seventh (0432) and a rater\'s eighth (0460); three refuse a guest', () => {
+    assert.deepEqual([...PROFILE_DOORS], ['property', 'listing', 'request', 'review', 'thread', 'contractor', 'account', 'rated']);
+    assert.deepEqual([...SIGNED_DOORS].sort(), ['account', 'rated', 'thread']);
+  });
+
+  test('by-rated (0460): the person a rating is about, to the person who wrote it alone — the same card and list as their other doors; 404 to anyone else, 401 to a guest', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      // c rates s for a good; the notice of s's reply carries the rating's id, and c's tap reads s through it.
+      const gr = await goodRating({ subject: s.id, rater: c.id, rate: 4, at: '2026-11-10T11:00:00Z', title: 'بلك أسمنتي' });
+      const down = await propertyRating({ subject: s.id, rater: c.id, rate: 2, at: '2026-11-10T12:00:00Z', takenDown: true });
+      const card = await profile(app, c, `by-rated/${gr.id}`);
+      assert.equal(card.statusCode, 200, card.body);
+      // The same person, the same answer, as the listing's door gives it to the same caller; and so the list.
+      assert.deepEqual(card.json(), (await profile(app, c, `by-listing/${gr.listing}`)).json());
+      assert.equal(card.json().name, 'مقيَّم');
+      assert.equal(card.headers['cache-control'], 'private, no-cache');
+      for (const id of [s.id, c.id]) assert.ok(!card.body.includes(id), 'an account id is in the body');
+      const list = await profile(app, c, `by-rated/${gr.id}/ratings`);
+      assert.equal(list.statusCode, 200, list.body);
+      assert.deepEqual(list.json(), (await profile(app, c, `by-listing/${gr.listing}/ratings`)).json());
+      assert.deepEqual(list.json().items.map((i: { id: string }) => i.id), [gr.id], 'the taken-down rating is not listed');
+      // Anyone else: the subject themself, through their own rating's id — one 404, the card and the list alike.
+      for (const [who, path, why] of [[s, `by-rated/${gr.id}`, 'the subject'], [c, `by-rated/${down.id}`, 'a taken-down rating'],
+        [c, 'by-rated/01890a5d-ac96-774b-bcce-b30209a00999', 'nothing there'], [c, 'by-rated/not-a-rating', 'a key of the wrong shape']] as const) {
+        for (const p of [path, `${path}/ratings`]) {
+          const r = await profile(app, who, p);
+          assert.deepEqual([r.statusCode, r.json()], [404, { error: { code: 'not_found' } }], `${why}: ${p}`);
+        }
+      }
+      // A guest is refused before the database is asked.
+      for (const p of [`by-rated/${gr.id}`, `by-rated/${gr.id}/ratings`]) assert.equal((await profile(app, null, p)).statusCode, 401, p);
+    } finally { await app.close(); }
   });
 
   test('every door names its person; the card and the list are the person\'s own; nobody\'s id or phone; a stranger and a guest read the same', async (t) => {

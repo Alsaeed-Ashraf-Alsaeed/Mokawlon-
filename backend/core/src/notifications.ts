@@ -28,7 +28,8 @@ export interface Notification {
    * the person received, and a tap on it goes nowhere rather than to H12 with a string
    * the app role cannot read. Or a place (`NOTIFICATION_PLACES`, 0374) for a notice about no
    * content row — a moderator queue, the reader's profile, one of the reader's own lists — with `targetId` null,
-   * but for two: a complaint's case (0375), and the rating a ratings-page notice is about (0458), which the page opens on.
+   * but for three: a complaint's case (0375), the rating a ratings-page notice is about (0458), which the page opens on, and
+   * the rating a reply was given to (`ratingGiven`, 0460), which the rated person's ratings page opens on.
    */
   targetType: string | null;
   targetId: string | null;
@@ -68,8 +69,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * TAP GAP (owner, 7 Nov: "pressing any notification … should redirect the user to the linked page"): the places a
  * notice opens when it is about no content row — `notifications.opens` (0374), a type of its own because
  * `notification_target` is also the content kinds' (content_view, slug_resolve). Reported as `targetType`, with
- * `targetId` null, or a case's id for `complaint`, so a client reads one field. Held equal to the enum by the
- * database suite.
+ * `targetId` null, or a case's id for `complaint`, or a rating's for `ratings` (0458) and `ratingGiven` (0460), so a
+ * client reads one field. Held equal to the enum by the database suite.
  */
 export const NOTIFICATION_PLACES = [
   'propertyQueue', 'listingQueue', 'adQueue', 'reportQueue', 'projectQueue', 'verificationQueue', 'complaintQueue',
@@ -83,6 +84,9 @@ export const NOTIFICATION_PLACES = [
   'myOffers',
   // 0409: the reader's own ratings page (GET /api/v1/me/ratings), where a notice about a rating they received opens (0410).
   'ratings',
+  // 0459: a rating the reader GAVE, by its id: the rated person's ratings page (GET /api/v1/profiles/by-rated/:id/ratings), on that
+  // rating, where the notice of a reply to it opens (0460). Appended: the last place the server added.
+  'ratingGiven',
 ] as const;
 
 const row = (r: Record<string, unknown>): Notification => {

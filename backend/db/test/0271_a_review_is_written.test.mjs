@@ -146,7 +146,9 @@ describe('0271 the review, the reply, and who is told', () => {
     const at = (await reply(ids.contractor, id, '  شكرًا لك، سعدت بالعمل معك  ')).rows[0].at;
     const r = (await db.query('SELECT reply, replied_at FROM reviews WHERE id = $1', [id])).rows[0];
     assert.equal(r.reply, 'شكرًا لك، سعدت بالعمل معك'); assert.ok(r.replied_at); assert.equal(new Date(at).toISOString(), new Date(r.replied_at).toISOString());
-    assert.deepEqual((await told(ids.customer, 'newComment')).map((x) => [x.title, x.body, x.target_type, x.target_id]), [['رد على تقييمك', `${NAMES.contractor}: شكرًا لك، سعدت بالعمل معك`, 'worker', ids.contractor]]);
+    // The tap opens THIS review, its reply under it, on the rated person's ratings page (0460: `opens` 'ratingGiven' with the
+    // review's id; it was the replier's contractor page, `worker` with their id).
+    assert.deepEqual((await told(ids.customer, 'newComment')).map((x) => [x.title, x.body, x.target_type, x.target_id, x.opens]), [['رد على تقييمك', `${NAMES.contractor}: شكرًا لك، سعدت بالعمل معك`, null, id, 'ratingGiven']]);
     assert.deepEqual(await refusalOf(() => reply(ids.contractor, id, 'ورد آخر')), { code: '23505', constraint: 'reply_once' });
     assert.equal((await told(ids.customer, 'newComment')).length, 1);
   });

@@ -275,12 +275,14 @@ for (const board of ['property', 'listing']) {
       assert.equal(await answer(board, Y, second.deal_id, true), 'confirmed');
       assert.deepEqual(await told(X), [opensChat('dealConfirmed', TITLES.confirmed, tY, Y)]);
       assert.deepEqual(await told(Z), [opensChat('system', 'تم إغلاق الإعلان', tZ, null)], 'the close: the chat it closed');
-      // The rating and its reply: the rater's notice opens the chat of the deal rated.
+      // The rating and its reply: the rater's notice opened the chat of the deal rated, whose strip draws no reply; since 0460 it
+      // opens the rating itself, the reply under it, on the publisher's ratings page (`ratingGiven` with the rating's id).
       const r = await rate(board, Y, second.deal_id);
       assert.equal(r.outcome, 'written');
       await clear([X, Y, Z]);
       assert.equal(await reply(board, X, r.review_id), 'replied');
-      assert.deepEqual(await told(Y), [opensChat('newComment', 'رد على تقييمك', tY, X)]);
+      assert.deepEqual(await told(Y), [{ type: 'newComment', title: 'رد على تقييمك', target_type: null, target_id: r.review_id,
+        opens: 'ratingGiven', actor_id: X, by_system: false }]);
       // Back on sale through the owner's door: both contacts are told, each in their own chat.
       await clear([X, Y, Z]);
       assert.equal((await flags(ad, { dealStatus: 'available' })).outcome, 'saved');
@@ -305,7 +307,8 @@ for (const board of ['property', 'listing']) {
     });
 
     test('CONTROL: the party check above read every chat notice of this section', () => {
-      assert.ok(parties >= 9, `only ${parties} chat notices were held to their chat`);
+      // Eight: the reply's notice was the ninth until 0460 sent it to the rating.
+      assert.ok(parties >= 8, `only ${parties} chat notices were held to their chat`);
     });
   });
 }
@@ -346,14 +349,14 @@ for (const board of ['property', 'listing']) {
       assert.deepEqual((await inbox(W)).map((x) => [x.title, x.target_type, x.target_id, x.opens]),
         [['سحب صاحب الإعلان طلب التأكيد', null, null, 'myChats'], ['أُلغي طلب التأكيد', null, null, 'myChats']]);
     });
-    test('the reply to a rating: the chats page, as before', async () => {
+    test('the reply to a rating: the rating itself, chat or none (0460; it was the chats page here)', async () => {
       const ad = await MAKE[board](X, 'تقييم بلا محادثة');
       const d = await planted(ad, 'confirmed');
       const r = await rate(board, W, d);
       assert.equal(r.outcome, 'written');
       await clear([X, W]);
       assert.equal(await reply(board, X, r.review_id), 'replied');
-      assert.deepEqual((await inbox(W)).map((x) => [x.type, x.target_type, x.target_id, x.opens]), [['newComment', null, null, 'myChats']]);
+      assert.deepEqual((await inbox(W)).map((x) => [x.type, x.target_type, x.target_id, x.opens]), [['newComment', null, r.review_id, 'ratingGiven']]);
     });
   });
 }

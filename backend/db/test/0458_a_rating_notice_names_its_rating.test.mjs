@@ -198,9 +198,10 @@ describe('C the constraint: a place carries an id only for a case or a rating', 
 
   test('every other place, each by name, still refuses an id, and still takes none', async () => {
     const places = (await db.query('SELECT unnest(enum_range(NULL::notification_place))::text AS p')).rows.map((r) => r.p);
-    // CONTROL: the two that may carry one are places, so the loop below is over the rest and not over everything.
-    assert.ok(places.includes('ratings') && places.includes('complaint'), JSON.stringify(places));
-    const others = places.filter((p) => p !== 'ratings' && p !== 'complaint');
+    // CONTROL: the ones that may carry one are places, so the loop below is over the rest and not over everything. 0460 added a
+    // third, `ratingGiven`, which needs its rating's id (held by 0460's own test).
+    assert.ok(places.includes('ratings') && places.includes('complaint') && places.includes('ratingGiven'), JSON.stringify(places));
+    const others = places.filter((p) => p !== 'ratings' && p !== 'complaint' && p !== 'ratingGiven');
     assert.ok(others.length >= 10, `only ${others.length} other places`);
     for (const p of others) {
       await refused(ins('opens, target_id', `'${p}', ${NOW}`), `${p} took an id`);

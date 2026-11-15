@@ -323,9 +323,10 @@ describe('POST /api/v1/property-reviews/:id/reply — the owner answers, once', 
       assert.equal(res.body, JSON.stringify({ repliedAt: res.json().repliedAt }));
       assert.ok(!Number.isNaN(Date.parse(res.json().repliedAt)));
       assert.equal((await reviewRows(id))[0].reply, 'شكراً لك');
-      // 0450: the tap opens the chat of the deal rated, the one the person who rated contacted the ad through.
-      assert.deepEqual(await notices(t), [{ type: 'newComment', title: 'رد على تقييمك', body: 'ناشر: شكراً لك', target_type: 'chat', target_id: thread,
-        opens: null, actor_id: o.id, by_system: false }]);
+      // 0460: the tap opens THIS rating, its reply under it, on the owner's ratings page (`ratingGiven` with the rating's id); 0450
+      // opened the chat of the deal rated, whose strip (read below) carries the reply but draws only the rating.
+      assert.deepEqual(await notices(t), [{ type: 'newComment', title: 'رد على تقييمك', body: 'ناشر: شكراً لك', target_type: null, target_id: rev,
+        opens: 'ratingGiven', actor_id: o.id, by_system: false }]);
       assert.deepEqual(await notices(o), []);
       // The deal's own thread: the pair's thread about its property (0436: a pair has one per advert).
       assert.equal((await owner!.query(`SELECT c.id FROM conversations c JOIN property_deals d ON d.id = $1

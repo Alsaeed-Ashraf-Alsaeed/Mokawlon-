@@ -26,16 +26,16 @@ before(async () => {
 });
 after(async () => { await db?.end(); });
 
-test('the place is right after myChats, once, and ratings stays the last place', async () => {
+test('the place is right after myChats, once, and ratings stays after the reader\'s own lists', async () => {
   const places = (await db.query('SELECT unnest(enum_range(NULL::notification_place))::text AS p')).rows.map((r) => r.p);
-  // 0451 put `myOffers` right after it, the last of the reader's own lists; `ratings` stays last.
-  assert.deepEqual(places.slice(-4), ['myChats', 'myClosedChats', 'myOffers', 'ratings']);
+  // 0451 put `myOffers` right after it, the last of the reader's own lists; `ratings` follows, and 0459 appended `ratingGiven`.
+  assert.deepEqual(places.slice(-5), ['myChats', 'myClosedChats', 'myOffers', 'ratings', 'ratingGiven']);
   assert.equal(places.filter((p) => p === 'myClosedChats').length, 1);
 });
 
 test('core names it in the same place, so the API reports it and the site\'s map is held to it', () => {
   const core = /NOTIFICATION_PLACES = \[([\s\S]*?)\] as const/.exec(CORE)[1].match(/'([a-zA-Z]+)'/g).map((s) => s.slice(1, -1));
-  assert.deepEqual(core.slice(-4), ['myChats', 'myClosedChats', 'myOffers', 'ratings']);
+  assert.deepEqual(core.slice(-5), ['myChats', 'myClosedChats', 'myOffers', 'ratings', 'ratingGiven']);
 });
 
 test('the file is that one statement and its comments', () => {

@@ -217,9 +217,9 @@ const k1 = async (who) => (await inApp(who, (c) => myNotifications(c, {}))).item
 
 // =====================================================================================================================================
 describe('V the place', () => {
-  test('myOffers is right after myClosedChats, the last of the reader\'s own lists, once, and ratings stays the last place; core names it in the same place', async () => {
+  test('myOffers is right after myClosedChats, the last of the reader\'s own lists, once, and ratings follows them (0459 appended ratingGiven after it); core names it in the same place', async () => {
     const places = (await db.query('SELECT unnest(enum_range(NULL::notification_place))::text AS p')).rows.map((r) => r.p);
-    assert.deepEqual(places.slice(-3), ['myClosedChats', 'myOffers', 'ratings']);
+    assert.deepEqual(places.slice(-4), ['myClosedChats', 'myOffers', 'ratings', 'ratingGiven']);
     assert.equal(places.filter((p) => p === 'myOffers').length, 1);
     const core = /NOTIFICATION_PLACES = \[([\s\S]*?)\] as const/.exec(CORE)[1].match(/'([a-zA-Z]+)'/g).map((s) => s.slice(1, -1));
     assert.deepEqual(core, places, 'core\'s NOTIFICATION_PLACES is not the enum, in order');

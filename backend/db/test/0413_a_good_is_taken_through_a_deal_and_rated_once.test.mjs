@@ -305,7 +305,8 @@ describe('0413 the person named rates the publisher, once per good', () => {
     await answer(ids.other, again.deal_id, true);
     assert.equal(await canRate(ids.other, again.deal_id), false);
     assert.equal((await rate(ids.other, again.deal_id, 5)).outcome, 'already_rated');
-    // the reply: the publisher only, once, not blank; the rater is told
+    // the reply: the publisher only, once, not blank; the rater is told, and the tap opens THIS rating, its reply under it, on the
+    // publisher's ratings page (0460: `ratingGiven` with the rating's id; 0450 opened the deal's chat, `th`, whose strip draws no reply)
     await inEtl('DELETE FROM notifications WHERE account_id = $1', [ids.taker]);
     assert.equal((await reply(ids.owner, w.review_id, '   ')).outcome, 'blank');
     assert.equal((await reply(ids.owner, '01890a5d-ac96-774b-bcce-b30209a00413', 'شكرًا')).outcome, 'unknown');
@@ -313,7 +314,7 @@ describe('0413 the person named rates the publisher, once per good', () => {
     const rp = await reply(ids.owner, w.review_id, 'شكرًا لتعاملك');
     assert.equal(rp.outcome, 'replied'); assert.ok(rp.replied);
     assert.deepEqual((await notices(ids.taker)).map((x) => [x.type, x.title, x.body, x.target_type, x.target_id, x.opens, x.actor_id]),
-      [['newComment', 'رد على تقييمك', 'حساب owner: شكرًا لتعاملك', 'chat', th, null, ids.owner]]);
+      [['newComment', 'رد على تقييمك', 'حساب owner: شكرًا لتعاملك', null, w.review_id, 'ratingGiven', ids.owner]]);
     assert.equal((await reply(ids.owner, w.review_id, 'مرة أخرى')).outcome, 'already_replied');
   });
 

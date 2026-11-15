@@ -8,8 +8,10 @@
 //   GET /api/v1/profiles/by-thread/:key     the OTHER party of the caller's chat thread; signed in only; a blocked pair is not there
 //   GET /api/v1/profiles/by-contractor/:key the contractor at that address (C2's slug)
 //   GET /api/v1/profiles/by-account/:key    the person behind a moderator's queue row, by the id it gave them (0432); moderators only
+//   GET /api/v1/profiles/by-rated/:key      the SUBJECT of a live rating, of any kind, that the caller wrote (0460); signed in only
 // each → 200 PublicProfile, and each + /ratings?kind=&cursor= → /me/ratings' body exactly. Every miss is ONE 404 `not_found`, whatever
-// the cause, and by-account for anyone but a moderator is such a miss. A guest reads every door but by-thread and by-account (401).
+// the cause, and by-account for anyone but a moderator is such a miss, as by-rated is for anyone but the rating's rater. A guest
+// reads every door but by-thread, by-account and by-rated (401).
 // The answers of by-thread and by-account turn on who asks, so no answer here is kept for anybody else: `private, no-cache`, varying
 // on the two headers that name the caller.
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -45,7 +47,7 @@ export const REFUSALS = { ...errorResponses, 404: errorResponses[400] };
  * of the wrong shape names nothing (0427's profile_subject), so it is the same 404 as any miss. */
 export const DOORS: Readonly<Record<string, ProfileDoor>> = {
   'by-property': 'property', 'by-listing': 'listing', 'by-request': 'request',
-  'by-review': 'review', 'by-thread': 'thread', 'by-contractor': 'contractor', 'by-account': 'account',
+  'by-review': 'review', 'by-thread': 'thread', 'by-contractor': 'contractor', 'by-account': 'account', 'by-rated': 'rated',
 };
 export const PARAMS = {
   type: 'object', additionalProperties: false, required: ['door', 'key'],
