@@ -27,6 +27,32 @@
 		<string>$(FLUTTER_BUILD_NAME)</string>
 		<key>CFBundleSignature</key>
 		<string>????</string>
+		<!-- Firebase's SMS sign-in comes back to the app through this scheme, and
+		     FirebaseAuth sends no code without it: the first thing its
+		     verifyPhoneNumber does is look for the scheme here, and with none every
+		     send failed, on every iPhone, real or simulator, before anything reached
+		     the network (the owner, 15 Nov 2026, first-hand: «sms is not working on
+		     ios»). When the silent push that proves a request came from this app
+		     does not arrive (always, on a simulator), Firebase shows its «not a
+		     robot» page, and that page sends the person back to the app here.
+
+		     The value is Firebase's Encoded App ID: «app-», then GOOGLE_APP_ID from
+		     GoogleService-Info.plist with each «:» made «-». A new
+		     GoogleService-Info.plist needs a new value here, and
+		     test/ios_sms_return_scheme_test.dart holds this one to that file. -->
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLName</key>
+				<string>com.mokawlon78.mokawlon.firebase-auth</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>app-1-381966654879-ios-4fe3261742c0a8b3beb1aa</string>
+				</array>
+			</dict>
+		</array>
 	<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
 		<!-- app_links routes Mokawlon's links (DeepLinkService). Flutter's own
