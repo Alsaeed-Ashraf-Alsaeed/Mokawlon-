@@ -147,6 +147,7 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     'date': a['publishedAt'] ?? '',
     'location': names.cityName(a['cityId']),
     'districtId': a['districtId'],
+    'districtName': names.districtName(a['districtId']),
     'isOpen': status == 'open',
     'status': status,
     'applicationsCount': a['applicationsCount'] ?? 0,

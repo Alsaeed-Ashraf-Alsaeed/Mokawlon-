@@ -1,0 +1,251 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The project card, design B (the owner, 15 Nov 2026, first-hand: «projects cards in the home page or in all projects
+// page … way better modern look and the price more highlighted, add more details», then, of six rendered designs, «B is
+// good but add also the avatar of the publisher»). Every rule the card draws by, each with a fixture where the wrong
+// answer exists: the title is the job, not the person; the place line names the contract, the city and the district; the
+// price box's figure is the largest text on the card and says which bound it is; the offers are counted in Arabic forms
+// and a contractor is invited where there are none; «مفتوح» is no badge on the board; the poster's picture, else the
+// first letter of the name.
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/requests_api.dart';
+import 'package:real_state/data/api/requests_owner.dart';
+import 'package:real_state/data/api/trades_api.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
+import 'package:real_state/ui/widgets/project_card.dart';
+import 'package:real_state/ui/widgets/request/save_request_button.dart';
+
+const String _phone = '+966500000001';
+
+AskedService _row([Map<String, dynamic> m = const <String, dynamic>{}]) => AskedService.fromJson(<String, dynamic>{
+      'apiId': '01a0c1d2-0000-7000-8000-00000000cb01', 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
+      'serviceDetails': 'ترميم حمامين في شقة مسكونة مع تغيير السباكة', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
+      'date': DateTime.now().toUtc().subtract(const Duration(hours: 3)).toIso8601String(),
+      'services': <String>['سباك', 'مبلط'], 'posterFirstName': 'سلطان', ...m,
+    });
+
+class _Me extends UsersCubit {
+  _Me(UserModel me) {
+    currentUserModel = me;
+  }
+}
+
+Future<void> _pump(WidgetTester tester, AskedService row, {bool compact = false, UserModel? me}) async {
+  tester.view.physicalSize = const Size(411 * 3, 2400);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: BlocProvider<UsersCubit>(
+          create: (_) => me == null ? UsersCubit() : _Me(me),
+          child: Scaffold(
+            body: compact
+                ? SizedBox(
+                    height: 400,
+                    child: ListView(scrollDirection: Axis.horizontal, children: <Widget>[
+                      ProjectCard(askedService: row, onTap: () {}, compact: true, width: 270.w),
+                    ]),
+                  )
+                : ListView(children: <Widget>[ProjectCard(askedService: row, onTap: () {})]),
+          ),
+        ),
+      ),
+    ),
+  ));
+  await tester.pump();
+  expect(tester.takeException(), isNull);
+}
+
+void main() {
+  late bool wasGuest;
+  setUp(() {
+    wasGuest = isGuestUser;
+    isGuestUser = true;
+  });
+  tearDown(() => isGuestUser = wasGuest);
+
+  group('the words', () {
+    test('THE TITLE is the type\'s own name; else the trades; else «طلب مشروع» — never the poster', () {
+      expect(projectCardTitle(_row(<String, dynamic>{'projectType': 'bathroom'})), 'تجديد حمامات');
+      expect(projectCardTitle(_row(<String, dynamic>{'projectType': 'noSuchType'})), 'سباك · مبلط', reason: 'a type this build does not know');
+      expect(projectCardTitle(_row(<String, dynamic>{'services': <String>[]})), 'طلب مشروع');
+      expect(projectCardTitle(_row(<String, dynamic>{'customerName': 'سعود', 'projectType': 'bathroom'})), 'تجديد حمامات',
+          reason: 'the queue\'s row names the customer, and the title is still the job');
+    });
+
+    test('THE PLACE LINE: the scope it names (only a known one), the city, the district', () {
+      expect(projectCardPlace(_row(<String, dynamic>{'contractScope': 'labourOnly', 'districtName': 'الملقا'})), 'مصنعية فقط · الرياض، الملقا');
+      expect(projectCardPlace(_row(<String, dynamic>{'contractScope': 'labourOnly'})), 'مصنعية فقط · الرياض');
+      expect(projectCardPlace(_row(<String, dynamic>{'contractScope': 'somethingNew', 'districtName': 'الملقا'})), 'الرياض، الملقا',
+          reason: 'an unknown scope is not printed as the widest one');
+      expect(projectCardPlace(_row(<String, dynamic>{'location': ''})), 'مدينة غير محددة');
+    });
+
+    test('THE PRICE: the most the customer will pay big, and what it is under it; nothing where none was stated', () {
+      expect(projectCardPrice(_row(<String, dynamic>{'budgetMin': 20000, 'budgetMax': 40000})), (figure: '40,000', note: 'من 20,000 ريال'));
+      expect(projectCardPrice(_row(<String, dynamic>{'budgetMax': 15000})), (figure: '15,000', note: 'ريال كحد أعلى'));
+      expect(projectCardPrice(_row(<String, dynamic>{'budgetMin': 80000})), (figure: '80,000', note: 'ريال كحد أدنى'));
+      expect(projectCardPrice(_row()), isNull);
+    });
+
+    test('THE OFFERS in Arabic number forms', () {
+      expect(<String>[for (final int n in <int>[1, 2, 3, 10, 11, 100]) offersCountLabel(n)],
+          <String>['عرض واحد', 'عرضان', '3 عروض', '10 عروض', '11 عرضًا', '100 عرضًا']);
+    });
+
+    test('THE MAPPERS carry the district\'s name, from the catalogue, on the board\'s row and on «طلباتي»\'s', () {
+      final PlaceNames names = PlaceNames.fromJson(<String, dynamic>{
+        'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'الرياض', 'regionId': 1}],
+        'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'cityId': 1, 'name': 'الملقا'}],
+      });
+      final TradeNames trades = TradeNames.fromJson(const <String, dynamic>{});
+      final Map<String, dynamic> api = <String, dynamic>{'id': 'r1', 'cityId': 1, 'districtId': 7, 'status': 'open'};
+      expect(AskedService.fromJson(requestJsonFromBoard(api, names, trades)).districtName, 'الملقا');
+      expect(AskedService.fromJson(requestJsonFromMine(api, names, trades, phone: _phone)).districtName, 'الملقا');
+      expect(AskedService.fromJson(requestJsonFromBoard(<String, dynamic>{...api, 'districtId': null}, names, trades)).districtName, '');
+      expect(AskedService.fromJson(requestJsonFromBoard(<String, dynamic>{...api, 'districtId': 99}, names, trades)).districtName, '',
+          reason: 'a district the catalogue does not know');
+    });
+  });
+
+  group('the card', () {
+    testWidgets('THE PRICE IS THE LOUDEST: its figure is larger than every other text on the card, full and compact', (WidgetTester tester) async {
+      for (final bool compact in <bool>[false, true]) {
+        await _pump(tester, _row(<String, dynamic>{'projectType': 'bathroom', 'budgetMin': 20000, 'budgetMax': 40000, 'isUrgent': true}),
+            compact: compact);
+        final RenderParagraph figure = tester.renderObject<RenderParagraph>(find.byKey(const ValueKey<String>('projectCardPriceFigure')));
+        final double size = figure.text.style!.fontSize!;
+        final Iterable<RenderParagraph> others = tester
+            .renderObjectList<RenderParagraph>(find.descendant(of: find.byType(ProjectCard), matching: find.byType(RichText)))
+            .where((RenderParagraph p) => p != figure && p.text.toPlainText().trim().isNotEmpty && !_isIcon(p));
+        expect(others, isNotEmpty, reason: 'CONTROL');
+        for (final RenderParagraph p in others) {
+          final double other = _largest(p.text);
+          expect(other, lessThan(size), reason: '«${p.text.toPlainText()}» ($other) against the price ($size), compact=$compact');
+        }
+        expect(find.text('40,000'), findsOneWidget);
+        expect(find.text('من 20,000 ريال'), findsOneWidget);
+        // In the box at the card's top END (the left, in Arabic), beside the title.
+        final Rect card = tester.getRect(find.byType(ProjectCard));
+        final Rect box = tester.getRect(find.byKey(const ValueKey<String>('projectCardPrice')));
+        final Rect title = tester.getRect(find.text('تجديد حمامات'));
+        expect(box.center.dx, lessThan(card.center.dx), reason: 'at the end, compact=$compact');
+        expect(box.right, lessThan(title.left), reason: 'beside the title, compact=$compact');
+        expect(box.top, lessThan(title.bottom), reason: 'at the top, compact=$compact');
+      }
+    });
+
+    testWidgets('NO BUDGET: a grey «بدون / ميزانية», not a figure', (WidgetTester tester) async {
+      await _pump(tester, _row());
+      expect(find.text(kNoBudgetTop), findsOneWidget);
+      expect(find.text(kNoBudgetBottom), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('projectCardPriceFigure')), findsNothing);
+    });
+
+    testWidgets('THE OFFERS: counted; none on an open board card invites the first; none on the viewer\'s own, or a closed one, says nothing',
+        (WidgetTester tester) async {
+      await _pump(tester, _row(<String, dynamic>{'applicationsCount': 11}));
+      expect(find.text('11 عرضًا'), findsOneWidget);
+      expect(find.text(kFirstOfferInvite), findsNothing);
+      await _pump(tester, _row());
+      expect(find.text(kFirstOfferInvite), findsOneWidget, reason: 'an open board card with no offer');
+      await _pump(tester, _row(<String, dynamic>{'status': 'closed', 'isOpen': false}));
+      expect(find.text(kFirstOfferInvite), findsNothing, reason: 'a closed project takes no offer');
+      await _pump(tester, _row(<String, dynamic>{'customerPhone': _phone}));
+      expect(find.text(kFirstOfferInvite), findsNothing, reason: 'the customer is not invited to quote on their own project');
+    });
+
+    testWidgets('THE BADGE: «عاجل» while open; no «مفتوح» on the board; «مفتوح» on the viewer\'s own list; every other status always',
+        (WidgetTester tester) async {
+      await _pump(tester, _row(<String, dynamic>{'isUrgent': true}));
+      expect(find.text('عاجل'), findsOneWidget);
+      expect(find.text('مفتوح'), findsNothing);
+      await _pump(tester, _row());
+      expect(find.text('عاجل'), findsNothing);
+      expect(find.text('مفتوح'), findsNothing, reason: 'every board card is open: the pill said nothing');
+      await _pump(tester, _row(<String, dynamic>{'customerPhone': _phone}));
+      expect(find.text('مفتوح'), findsOneWidget, reason: 'on «طلباتي», open is news beside pending and rejected');
+      await _pump(tester, _row(<String, dynamic>{'isUrgent': true, 'status': 'closed', 'isOpen': false}));
+      expect(find.text('عاجل'), findsNothing, reason: 'a closed urgent job is finished business');
+      expect(find.text('مغلق'), findsOneWidget);
+      await _pump(tester, _row(<String, dynamic>{'customerPhone': _phone, 'status': 'pending', 'isOpen': false}));
+      expect(find.text(AskedServiceStatus.pending.label), findsOneWidget);
+    });
+
+    testWidgets('THE POSTER: the picture the row carries, else the first letter of the first name; the name beside it, in the bottom row',
+        (WidgetTester tester) async {
+      await _pump(tester, _row(<String, dynamic>{'customerImageUrl': 'https://files.mokawlon.com/public/images/p.webp'}));
+      final RemoteAvatar withPicture = tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('projectCardPosterAvatar')));
+      expect(withPicture.url, 'https://files.mokawlon.com/public/images/p.webp');
+      expect(find.text('سلطان'), findsOneWidget);
+
+      await _pump(tester, _row());
+      final RemoteAvatar letter = tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('projectCardPosterAvatar')));
+      expect(letter.url, '');
+      expect(letter.fallbackLetter, 'س');
+      expect(find.descendant(of: find.byType(RemoteAvatar), matching: find.text('س')), findsOneWidget,
+          reason: 'the letter is drawn, not the stock picture');
+      final Rect name = tester.getRect(find.text('سلطان'));
+      expect(name.top, greaterThan(tester.getRect(find.text(kNoBudgetBottom)).bottom), reason: 'in the bottom row');
+
+      await _pump(tester, _row(<String, dynamic>{'posterFirstName': ''}));
+      expect(tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('projectCardPosterAvatar'))).fallbackLetter, '',
+          reason: 'no name: no letter, the stock picture');
+    });
+
+    testWidgets('THE VIEWER\'S OWN ROW: their own picture and the first word of their own name', (WidgetTester tester) async {
+      isGuestUser = false;
+      final UserModel me = UserModel.fromJson(<String, dynamic>{'apiId': 'u1', 'name': 'مها العتيبي', 'phone': _phone, 'imageUrl': 'https://files.mokawlon.com/public/images/me.webp'});
+      await _pump(tester, _row(<String, dynamic>{'customerPhone': _phone, 'posterFirstName': ''}), me: me);
+      expect(tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('projectCardPosterAvatar'))).url,
+          'https://files.mokawlon.com/public/images/me.webp');
+      expect(find.text('مها'), findsOneWidget);
+    });
+
+    testWidgets('THE COUNTS: the views and the photos on the board card; the carousel\'s leaves the views; the save button on the board card alone',
+        (WidgetTester tester) async {
+      final AskedService row = _row(<String, dynamic>{'views': 37, 'photoCount': 3, 'applicationsCount': 4});
+      await _pump(tester, row);
+      expect(find.text('37'), findsOneWidget);
+      expect(find.text('3 صور'), findsOneWidget);
+      expect(find.text('4 عروض'), findsOneWidget);
+      expect(find.byType(SaveRequestButton), findsOneWidget);
+      await _pump(tester, row, compact: true);
+      expect(find.text('37'), findsNothing);
+      expect(find.text('3 صور'), findsOneWidget);
+      expect(find.byType(SaveRequestButton), findsNothing);
+    });
+
+    testWidgets('THE DISTRICT AND THE SCOPE are drawn under the title', (WidgetTester tester) async {
+      await _pump(tester, _row(<String, dynamic>{'projectType': 'bathroom', 'contractScope': 'supplyAndInstall', 'districtName': 'الملقا'}));
+      final Rect title = tester.getRect(find.text('تجديد حمامات'));
+      final Rect place = tester.getRect(find.text('توريد وتنفيذ · الرياض، الملقا'));
+      expect(place.top, greaterThanOrEqualTo(title.bottom - 0.5));
+    });
+  });
+}
+
+bool _isIcon(RenderParagraph p) => p.text.style?.fontFamily == 'MaterialIcons';
+
+double _largest(InlineSpan span) {
+  double most = span.style?.fontSize ?? 0;
+  span.visitChildren((InlineSpan child) {
+    if (child.style?.fontSize != null && child.style!.fontSize! > most) most = child.style!.fontSize!;
+    return true;
+  });
+  return most;
+}

@@ -140,6 +140,7 @@ Map<String, dynamic> requestJsonFromMine(
     'date': a['postedAt'] ?? '',
     'location': names.cityName(a['cityId']),
     'districtId': a['districtId'],
+    'districtName': names.districtName(a['districtId']),
     'lat': a['lat'],
     'lng': a['lng'],
     'isOpen': status == 'open',

@@ -12,7 +12,8 @@ import '../../styles/app_theme.dart';
 import 'asked_service_status.dart';
 import 'home/remote_image.dart';
 import 'notifications/arabic_relative_time.dart';
-import 'request/budget_chip.dart';
+import '../../data/projects/project_schema.dart';
+import 'project_plan/plan_widgets.dart' show formatAmount;
 import 'request/save_request_button.dart';
 import 'request/site_photos.dart';
 import 'request/trade_picker.dart';
@@ -66,6 +67,55 @@ UserModel? signedInUser(BuildContext context) {
   }
 }
 
+/// How many offers a project has, in Arabic number forms (`arabicCounted`): «عرض واحد», «عرضان», «3 عروض», «11 عرضًا».
+String offersCountLabel(int n) => arabicCounted(n, const <String>['عرض واحد', 'عرضان', 'عروض', 'عرضًا']);
+
+/// What a contractor reads first on a card with no offers yet, while the project still takes them.
+const String kFirstOfferInvite = 'كن أول من يقدّم';
+
+/// What the price box says where the customer stated no budget: grey, because an absent price must not shout.
+const String kNoBudgetTop = 'بدون';
+const String kNoBudgetBottom = 'ميزانية';
+
+/// The project card's title: the project type's own name («تجديد حمامات»), where it has one the catalogue knows; else
+/// the trades it was filed under, else «طلب مشروع» ([AskedService.publicHeading]). Never the poster's name: that
+/// said nothing about the job (the owner, 15 Nov 2026: «add more details»); the poster has the card's bottom row.
+String projectCardTitle(AskedService s) => s.spec?.label ?? s.publicHeading;
+
+/// The line under the title: what the contract covers, then where — «توريد وتنفيذ · الرياض، الملقا». The scope only
+/// when the row names one this build knows ([projectScopeFrom] reads anything else as the widest, which would be a
+/// guess printed as a fact); the district only where the row names one.
+String projectCardPlace(AskedService s) {
+  final String raw = s.contractScope.trim();
+  String scope = '';
+  for (final ProjectScope known in ProjectScope.values) {
+    if (known.name == raw) scope = known.label;
+  }
+  final String district = s.districtName.trim();
+  final String place = district.isEmpty ? s.locationLabel : '${s.locationLabel}، $district';
+  return scope.isEmpty ? place : '$scope · $place';
+}
+
+/// The price box's two lines, figure first: the most the customer will pay (or the only bound stated) big, and what
+/// that figure is, small under it. Null where no budget was stated.
+({String figure, String note})? projectCardPrice(AskedService s) {
+  final bool hasMin = s.budgetMin > 0;
+  final bool hasMax = s.budgetMax > 0;
+  if (hasMin && hasMax) return (figure: formatAmount(s.budgetMax), note: 'من ${formatAmount(s.budgetMin)} ريال');
+  if (hasMax) return (figure: formatAmount(s.budgetMax), note: 'ريال كحد أعلى');
+  if (hasMin) return (figure: formatAmount(s.budgetMin), note: 'ريال كحد أدنى');
+  return null;
+}
+
+/// One published project (service request), the same on every surface that lists projects: the home carousel, all
+/// projects, saved, «طلباتي», a public profile and the moderators' queue.
+///
+/// The owner's design B (15 Nov 2026, first-hand: «B is good but add also the avatar of the publisher»): the price in a
+/// dark green box at the top end, the biggest text on the card (the owner: «the price more highlighted»); the project
+/// type as the title, the contract and the place under it; two lines of description; the trades in grey; a line of
+/// counts (offers in Arabic forms, views, photos); and a bottom row with the poster's picture and first name, the age
+/// and the save button. The customer's phone number is deliberately absent — contact happens through the chat that
+/// approval creates.
 class ProjectCard extends StatelessWidget {
   const ProjectCard({
     Key? key,
@@ -84,8 +134,15 @@ class ProjectCard extends StatelessWidget {
   /// Carousel form: fewer lines, fixed height.
   final bool compact;
 
+  /// The viewer's own project: a «طلباتي» row names the bearer's phone, and no other row names one.
+  bool get _own => askedService.customerPhone.isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
+    // The signed-in account is read only for a row that can be the viewer's own (it names a phone and carries no
+    // picture): a board's card names nobody, and asks nothing.
+    final UserModel? me = _own && askedService.customerImageUrl.trim().isEmpty ? signedInUser(context) : null;
+    final Widget? counts = _counts();
     return InkWell(
       onTap: onTap,
       borderRadius: AppTheme.radius,
@@ -95,251 +152,88 @@ class ProjectCard extends StatelessWidget {
         decoration: AppTheme.cardDecoration,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          // The carousel hands every card the same fixed height, so a short
-          // request left a band of empty white above the footer while a long
-          // one filled the card — the two read as different components. Taking
-          // the whole height and letting the description absorb the slack puts
-          // the footer on the same baseline across the row.
+          // The carousel hands every card the same fixed height: the description takes the slack, so the bottom row
+          // sits on the same baseline across the row.
           mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            // The signed-in account is read only for a row that can be the viewer's own (it names a phone and carries no
-            // picture): a board's card names nobody, and asks nothing.
-            _header(askedService.customerPhone.isNotEmpty && askedService.customerImageUrl.trim().isEmpty ? signedInUser(context) : null),
+          children: <Widget>[
+            _header(),
             SizedBox(height: 10.h),
             if (compact) Expanded(child: _description()) else _description(),
-            // What a contractor scans for before reading the description: is
-            // this my trade, and is the money in my range. Both render nothing
-            // when unstated, so an uncategorised request keeps the card it
-            // always had.
-            if (askedService.services.isNotEmpty ||
-                askedService.hasBudget ||
-                _countsPhotos) ...[
-              SizedBox(height: 10.h),
+            if (askedService.services.isNotEmpty) ...<Widget>[
+              SizedBox(height: 8.h),
               if (compact)
-                ..._carouselChips()
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TradeChips(services: askedService.services, compact: true, max: 2, oneLine: true, neutral: true),
+                )
               else
-                Wrap(
-                  spacing: 5.w,
-                  runSpacing: 5.h,
-                  alignment: WrapAlignment.end,
-                  children: [
-                    // The board's card counts the photos when it has none to show (the API's board, H5-0b).
-                    if (_countsPhotos)
-                      AppChip(
-                        label: photoCountLabel(askedService.photoTotal),
-                        icon: Icons.photo_camera_outlined,
-                      ),
-                    // The trades before the budget, the order the reader asks in: a range is the
-                    // widest chip and takes a row of its own, and after the trades it no longer
-                    // pushes them onto a third (rev22's F-2 on HOME-LARGE-TEXT).
-                    TradeChips(services: askedService.services, max: 3),
-                    BudgetChip(askedService: askedService),
-                  ],
-                ),
+                TradeChips(services: askedService.services, max: 3, neutral: true),
             ],
+            if (counts != null) ...<Widget>[SizedBox(height: 10.h), counts],
             SizedBox(height: 10.h),
             Divider(height: 1.h, color: AppTheme.divider),
             SizedBox(height: 8.h),
-            _footer(),
+            _footer(me),
           ],
         ),
       ),
     );
   }
 
-  /// The description, with the site photo beside it when there is one.
-  ///
-  /// Beside rather than above: a photo banner across the top of every card
-  /// would push the trade, the budget and the age below the fold, and those are
-  /// what the list is scanned for. A thumbnail answers "what is this job" at a
-  /// glance and the viewer is one tap away on the detail page.
-  ///
-  /// The compact carousel card is left as text only. It is already showing
-  /// three lines in a 200-wide box, and taking half that width for a 64px
-  /// square would leave room for about four words.
-  /// The photo COUNT goes on the chip row where no thumbnail can show it: always on the compact
-  /// carousel card, and on the board card when the row carries a count but not the photos — the
-  /// API's board, whose card has no photo to show (H5-0b).
-  bool get _countsPhotos =>
-      askedService.photoTotal > 0 && (compact || !askedService.hasImages);
-
-  /// The carousel card's chips on two lines at most, whatever the trades are called: the photos and the trades on ONE
-  /// line that never wraps ([TradeChips.oneLine]: as many trades as fit, the rest counted), the budget on the next.
-  /// The carousel hands every card one fixed height ([AskedServicesCarousel.cardHeight]); in the wrap, two long trades
-  /// and a third took a line each for the photos, the two trades, the «+1» and the budget, and pushed the footer out
-  /// of the card (the owner, 14 Nov 2026, first-hand: «projects has overflow», on the home page: «ملاعب رياضية»,
-  /// «تنسيق حدائق و عشب صناعي» and one more).
-  List<Widget> _carouselChips() {
-    final bool trades = askedService.services.isNotEmpty;
-    return <Widget>[
-      if (_countsPhotos || trades)
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: <Widget>[
-            if (_countsPhotos)
-              AppChip(
-                label: photoCountLabel(askedService.photoTotal),
-                icon: Icons.photo_camera_outlined,
-              ),
-            if (_countsPhotos && trades) SizedBox(width: 5.w),
-            if (trades)
-              Flexible(
-                child: TradeChips(services: askedService.services, compact: true, max: 2, oneLine: true),
-              ),
-          ],
-        ),
-      if (askedService.hasBudget) ...<Widget>[
-        if (_countsPhotos || trades) SizedBox(height: 5.h),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: BudgetChip(askedService: askedService, compact: true),
-        ),
-      ],
-    ];
-  }
-
-  Widget _description() {
-    final TextStyle style = TextStyle(
-      fontSize: 13.r,
-      color: AppTheme.textPrimary,
-      height: 1.5,
-    );
-    Text text(int lines) => Text(
-          askedService.serviceDetails,
-          textAlign: TextAlign.right,
-          textDirection: TextDirection.rtl,
-          maxLines: lines,
-          overflow: TextOverflow.ellipsis,
-          style: style,
-        );
-
-    // The carousel's card hands the description the height the rest leaves, which is never a whole number of lines: as many
-    // WHOLE lines as fit there (three at most), the last ending in «…», and never one cut through its middle (as on 5556,
-    // 14 Nov 2026, once the chips took their two lines).
-    if (compact) {
-      return LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints box) {
-          final TextPainter one = TextPainter(
-            text: TextSpan(text: 'م', style: DefaultTextStyle.of(context).style.merge(style)),
-            textDirection: TextDirection.rtl,
-            textScaler: MediaQuery.textScalerOf(context),
-            maxLines: 1,
-          )..layout();
-          final double line = one.height;
-          one.dispose();
-          // A pixel of grace: the foot of a line at 1.5 is its leading, and losing it shows nothing, where losing the line
-          // would leave the card without its description (19px left for a 19.5px line at 411 wide).
-          final int lines = line <= 0 ? 3 : ((box.maxHeight + 1) / line).floor().clamp(0, 3);
-          if (lines == 0) return const SizedBox.shrink();
-          return Align(alignment: AlignmentDirectional.topStart, child: text(lines));
-        },
-      );
-    }
-
-    if (!askedService.hasImages) return text(4);
-
+  /// The badge line, the title and the place line at the start; the price box at the end. The title and the place take
+  /// a second line rather than cut: beside the price box at the largest text, «تجديد حمامات» drew «تجديد ح…».
+  Widget _header() {
+    final Widget? badge = _badge();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SitePhotoThumbnail(urls: askedService.images, size: 64.r),
-        SizedBox(width: 10.w),
-        Expanded(child: text(4)),
-      ],
-    );
-  }
-
-  /// Avatar first, status pill last.
-  ///
-  /// Written in *logical* order — leading child first — and left to the
-  /// ambient `Directionality` to place, which puts the avatar on the right and
-  /// the pill on the left in this app's RTL. It used to be written back to
-  /// front, with the pill first and the avatar last, because the app had no
-  /// locale and every layout resolved as LTR; that hand-mirroring produced the
-  /// right picture only for as long as the direction stayed wrong. See the
-  /// `locale:` note in `main.dart`.
-  Widget _header(UserModel? me) {
-    return Row(
-      children: [
-        RemoteAvatar(
-          key: const ValueKey<String>('projectCardPosterAvatar'),
-          url: projectPosterPicture(askedService, me),
-          radius: 21.r,
-          backgroundColor: AppTheme.tint,
-          fallbackAsset: 'assets/images/owner1.png',
-        ),
-        SizedBox(width: 10.w),
+      children: <Widget>[
         Expanded(
-          flex: 5,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                // The customer's name where the row has one, else the
-                // poster's first name (0318), else the job.
-                askedService.heading,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.start,
-                style: TextStyle(
-                  fontSize: 14.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
+            children: <Widget>[
+              if (badge != null) ...<Widget>[
+                // Scaled down rather than overflow where a long pill («أُخفي بعد مراجعة بلاغ») meets the price box.
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: badge),
                 ),
+                SizedBox(height: 6.h),
+              ],
+              Text(
+                projectCardTitle(askedService),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
               ),
               SizedBox(height: 2.h),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.start,
-                children: [
-                  Icon(Icons.place_outlined,
-                      size: 12.r, color: AppTheme.textFaint),
-                  SizedBox(width: 3.w),
-                  // One line, cut like the heading above it: beside a wide
-                  // pill on a narrow phone, a long city ran off the card.
-                  Flexible(
-                    child: Text(
-                      askedService.locationLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 11.r, color: AppTheme.textSecondary),
-                    ),
-                  ),
-                ],
+              Text(
+                projectCardPlace(askedService),
+                // One line on the carousel's card, whose height is fixed for the fullest card: the scope and the city
+                // lead, and a long district is what is cut.
+                maxLines: compact ? 1 : 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
               ),
             ],
           ),
         ),
-        const Spacer(),
-        // Urgency next to the status, because they answer the same question —
-        // "should I open this one first?" — and only while the request is
-        // still open: a closed urgent job is finished business.
-        if (askedService.isUrgent && askedService.isOpen) ...[
-          const _UrgentChip(),
-          SizedBox(width: 5.w),
-        ],
-        _statusPill(),
-        // The carousel card is too narrow for a third control in this row. A project hidden after
-        // a report is read-only, so it offers no save either, and its longer pill needs the room.
-        if (!compact && !askedService.takenDown) SaveRequestButton(askedService: askedService, size: 18.r),
+        SizedBox(width: 8.w),
+        _PriceBox(price: projectCardPrice(askedService), compact: compact),
       ],
     );
   }
 
-  Widget _statusPill() {
+  /// «عاجل» while the project is open; otherwise its status. The open pill only on the viewer's own list, where open
+  /// is news beside pending and rejected: on the board every project is open, and «مفتوح» on each said nothing.
+  Widget? _badge() {
     // TAKEDOWN READ-ONLY: served on the owner's own list alone, so no board card is ever one.
     if (askedService.takenDown) return const TakenDownPill();
     final AskedServiceStatus status = askedService.status;
-    // The open pill keeps the app's own accent instead of the raw palette
-    // green, exactly as it always has; the other three states take their
-    // shared lifecycle colours so a card and the detail page agree.
     if (status == AskedServiceStatus.open) {
-      return AppChip(
-        label: 'مفتوح',
-        icon: Icons.lock_open,
-        color: AppTheme.accent,
-        background: AppTheme.tint,
-      );
+      if (askedService.isUrgent) return const _UrgentChip();
+      if (!_own) return null;
+      return AppChip(label: 'مفتوح', icon: Icons.lock_open, color: AppTheme.accent, background: AppTheme.tint);
     }
     final Color colour = askedServiceStatusColor(status);
     return AppChip(
@@ -351,101 +245,213 @@ class ProjectCard extends StatelessWidget {
     );
   }
 
-  /// The numbers a contractor uses to judge whether it is worth applying:
-  /// how much competition there already is, and how much attention the post
-  /// has had. Both are hidden at zero rather than shown as "0", because a
-  /// project posted before these counters existed would otherwise read as
-  /// ignored.
-  /// The project's age, read the way a person would say it.
-  ///
-  /// A truncated timestamp made every project look equally current, so a
-  /// four-month-old request — usually one that is already built — sat in the
-  /// feed looking exactly like this morning's. "منذ 4 أشهر" is the cheapest
-  /// signal a contractor has for not wasting an evening pricing it.
-  ///
-  /// Falls back to the old truncation for a date that will not parse, rather
-  /// than showing nothing.
+  /// Two lines, with the site photo beside it where the row carries the photos (a project's own read); the carousel's
+  /// card keeps as many WHOLE lines as its fixed height leaves (two at most), never one cut through its middle.
+  Widget _description() {
+    final TextStyle style = TextStyle(fontSize: 12.5.r, color: const Color(0xB3000000), height: 1.5);
+    Text text(int lines) => Text(
+          askedService.serviceDetails,
+          textAlign: TextAlign.start,
+          maxLines: lines,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+
+    if (compact) {
+      return LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          final TextPainter one = TextPainter(
+            text: TextSpan(text: 'م', style: DefaultTextStyle.of(context).style.merge(style)),
+            textDirection: TextDirection.rtl,
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1,
+          )..layout();
+          final double line = one.height;
+          one.dispose();
+          // A pixel of grace: the foot of a line at 1.5 is its leading, and losing it shows nothing.
+          final int lines = line <= 0 ? 2 : ((box.maxHeight + 1) / line).floor().clamp(0, 2);
+          if (lines == 0) return const SizedBox.shrink();
+          return Align(alignment: AlignmentDirectional.topStart, child: text(lines));
+        },
+      );
+    }
+
+    if (!askedService.hasImages) return text(2);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SitePhotoThumbnail(urls: askedService.images, size: 56.r),
+        SizedBox(width: 10.w),
+        Expanded(child: text(3)),
+      ],
+    );
+  }
+
+  /// The photo COUNT where no thumbnail shows the photos: always on the carousel's card, and on a board card, which
+  /// carries a count and not the photos (H5-0b).
+  bool get _countsPhotos => askedService.photoTotal > 0 && (compact || !askedService.hasImages);
+
+  /// Whether a contractor is told no offer has been made yet: on an open project that is not the viewer's own.
+  bool get _invites => askedService.applicationsCount == 0 && askedService.isOpen && !_own;
+
+  /// The line a contractor judges a project by besides its price: how many offers already (competition), how many
+  /// looked, how many photos, and whether it has sat open long enough to check before quoting. Null when it says
+  /// nothing. The carousel's card leaves the views to the project's page.
+  Widget? _counts() {
+    final List<Widget> items = <Widget>[
+      if (askedService.applicationsCount > 0)
+        _Meta(icon: Icons.people_alt_outlined, label: offersCountLabel(askedService.applicationsCount))
+      else if (_invites)
+        _Meta(icon: Icons.people_alt_outlined, label: kFirstOfferInvite, colour: AppTheme.accent),
+      if (askedService.views > 0 && !compact)
+        _Meta(icon: Icons.visibility_outlined, label: '${askedService.views}'),
+      if (_countsPhotos) _Meta(icon: Icons.photo_camera_outlined, label: photoCountLabel(askedService.photoTotal)),
+      if (_isStale) const _Meta(icon: Icons.history, label: 'طلب قديم', colour: Color(0xFFB07A05)),
+    ];
+    if (items.isEmpty) return null;
+    return Wrap(spacing: 12.w, runSpacing: 4.h, crossAxisAlignment: WrapCrossAlignment.center, children: items);
+  }
+
+  /// Who posted it, and when; the save button at the end (not on the carousel's narrow card, nor on a project hidden
+  /// after a report, which is read-only). The picture: the row's (or, on the viewer's own row, the viewer's); where
+  /// there is none, the first letter of the name, never the stock picture.
+  Widget _footer(UserModel? me) {
+    final String name = _posterName(me);
+    return Row(
+      children: <Widget>[
+        RemoteAvatar(
+          key: const ValueKey<String>('projectCardPosterAvatar'),
+          url: projectPosterPicture(askedService, me),
+          radius: 12.r,
+          backgroundColor: AppTheme.tint,
+          fallbackAsset: 'assets/images/owner1.png',
+          fallbackLetter: name.isEmpty ? '' : name.characters.first,
+        ),
+        SizedBox(width: 6.w),
+        Expanded(
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w700, color: AppTheme.textSecondary),
+          ),
+        ),
+        SizedBox(width: 6.w),
+        Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
+        SizedBox(width: 3.w),
+        Text(
+          _dateLabel,
+          maxLines: 1,
+          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+        ),
+        if (!compact && !askedService.takenDown) ...<Widget>[
+          SizedBox(width: 4.w),
+          SaveRequestButton(askedService: askedService, size: 18.r),
+        ],
+      ],
+    );
+  }
+
+  /// The customer's name where the row carries one (the moderators' queue); else the poster's first name (0318); else,
+  /// on the viewer's own row, the first word of the viewer's own name.
+  String _posterName(UserModel? me) {
+    if (askedService.customerName.trim().isNotEmpty) return askedService.customerName.trim();
+    if (askedService.posterFirstName.trim().isNotEmpty) return askedService.posterFirstName.trim();
+    final String mine = me?.name.trim() ?? '';
+    return mine.isEmpty ? '' : mine.split(RegExp(r'\s+')).first;
+  }
+
+  /// The project's age, read the way a person would say it («منذ 4 أشهر»): a truncated timestamp made every project
+  /// look equally current. Falls back to the old truncation for a date that will not parse.
   String get _dateLabel {
     final String raw = askedService.date;
     final DateTime? posted = DateTime.tryParse(raw);
     if (posted != null) return arabicRelativeTime(posted);
-
-    final int cut = compact ? 10 : 16;
-    return raw.length >= cut ? raw.substring(0, cut) : raw;
+    return raw.length >= 10 ? raw.substring(0, 10) : raw;
   }
 
-  /// Whether this project has been sitting open long enough to be worth
-  /// flagging.
-  ///
-  /// Only ever shown on an *open* project: a closed one is finished business
-  /// and its age is not news. Ninety days is deliberately conservative — real
-  /// construction requests do stay open for months, so this says "check before
-  /// you quote", not "this is dead".
+  /// Open for ninety days or more: «check before you quote», not «this is dead». Only on an open project.
   bool get _isStale {
     if (!askedService.isOpen) return false;
     final DateTime? posted = DateTime.tryParse(askedService.date);
     if (posted == null) return false;
     return DateTime.now().difference(posted).inDays >= 90;
   }
+}
 
-  /// The counters, and when it was posted.
-  ///
-  /// Wraps, the time onto its own line when the chips leave it no room: as one row, «1 متقدم» and
-  /// «1 مشاهدة» with the date ran 8.8px past the home carousel's card at the largest text size
-  /// (rev22's F-2 on HOME-LARGE-TEXT). On one line the chips stay together at the start and the time
-  /// at the end, as they were. The carousel's card leaves out the views.
-  Widget _footer() {
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      runSpacing: 4.h,
-      children: [
-        Wrap(
-          spacing: 6.w,
-          runSpacing: 4.h,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (askedService.applicationsCount > 0)
-              AppChip(
-                label: '${askedService.applicationsCount} متقدم',
-                icon: Icons.how_to_reg,
-              ),
-            if (_isStale)
-              const AppChip(
-                label: 'طلب قديم',
-                icon: Icons.history,
-                color: Color(0xFFB07A05),
-                background: Color(0x14B07A05),
-              ),
-            // Not on the carousel's card: the request's page shows the views among its facts,
-            // and on this card they took the row the date needs.
-            if (askedService.views > 0 && !compact)
-              AppChip(
-                label: '${askedService.views} مشاهدة',
-                icon: Icons.visibility_outlined,
-                color: AppTheme.textSecondary,
-                background: Colors.grey.shade100,
-              ),
-          ],
+/// The price box at the card's top end: the figure in white on the app's dark green, the biggest text on the card;
+/// grey «بدون / ميزانية» where none was stated. The figure scales down rather than overflow (100,000,000 at the largest
+/// text), and never ellipsises: a cut budget reads as another budget.
+class _PriceBox extends StatelessWidget {
+  const _PriceBox({required this.price, required this.compact});
+
+  final ({String figure, String note})? price;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final ({String figure, String note})? p = price;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: compact ? 104.w : 132.w, minWidth: 64.w),
+      child: Container(
+        key: const ValueKey<String>('projectCardPrice'),
+        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: p == null ? const Color(0xFFF1F3F2) : AppTheme.accent,
+          borderRadius: BorderRadius.circular(14.r),
         ),
-        // The compact form drops the clock time and keeps just the date.
-        Padding(
-          padding: EdgeInsetsDirectional.only(start: 6.w),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
-              SizedBox(width: 4.w),
-              Flexible(
-                child: Text(
-                  _dateLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.start,
-                  style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-                ),
-              ),
-            ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: p == null
+              ? <Widget>[
+                  Text(kNoBudgetTop, maxLines: 1, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w800, color: AppTheme.textSecondary)),
+                  Text(kNoBudgetBottom, maxLines: 1, style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint)),
+                ]
+              : <Widget>[
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      p.figure,
+                      key: const ValueKey<String>('projectCardPriceFigure'),
+                      maxLines: 1,
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(fontSize: (compact ? 17 : 19).r, fontWeight: FontWeight.w900, color: Colors.white),
+                    ),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(p.note, maxLines: 1, style: TextStyle(fontSize: 9.5.r, color: Colors.white70)),
+                  ),
+                ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One count on the card's counts line: a small grey icon and its words; [colour] for the one that is news.
+class _Meta extends StatelessWidget {
+  const _Meta({required this.icon, required this.label, this.colour});
+
+  final IconData icon;
+  final String label;
+  final Color? colour;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(icon, size: 13.r, color: colour ?? AppTheme.textFaint),
+        SizedBox(width: 3.w),
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.r,
+              color: colour ?? AppTheme.textSecondary,
+              fontWeight: colour == null ? FontWeight.w400 : FontWeight.w700,
+            ),
           ),
         ),
       ],

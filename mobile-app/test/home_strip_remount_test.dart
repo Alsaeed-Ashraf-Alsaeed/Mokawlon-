@@ -429,15 +429,17 @@ void main() {
         users.emit(CustomersAskedServices(<AskedService>[request], true));
         await _pump<UsersCubit>(tester, users, const AskedServicesCarousel(), shown: true);
         expect(tester.takeException(), isNull, reason: 'the requests carousel $at');
-        whole(BudgetChip.describe(request), at);
-        expect(find.text('12 متقدم'), findsOneWidget, reason: 'the footer\'s widest row is drawn $at');
-        expect(find.text('طلب قديم'), findsOneWidget, reason: 'the footer\'s widest row is drawn $at');
-        expect(find.text('1234 مشاهدة'), findsNothing, reason: 'the carousel\'s card leaves the views to the page $at');
+        // Design B (15 Nov 2026): the budget's figure in the price box, the counts on their own line.
+        whole('100,000,000', at);
+        whole('من 100,000,000 ريال', at);
+        expect(find.text('12 عرضًا'), findsOneWidget, reason: 'the counts\' widest line is drawn $at');
+        expect(find.text('طلب قديم'), findsOneWidget, reason: 'the counts\' widest line is drawn $at');
+        expect(find.text('1234'), findsNothing, reason: 'the carousel\'s card leaves the views to the page $at');
         await _pump<UsersCubit>(tester, users, Column(children: <Widget>[ProjectCard(askedService: request, onTap: () {})]),
             shown: true);
         expect(tester.takeException(), isNull, reason: 'the request card on the board $at');
-        whole(BudgetChip.describe(request), at);
-        expect(find.text('1234 مشاهدة'), findsOneWidget, reason: 'the board\'s card keeps the views $at');
+        whole('100,000,000', at);
+        expect(find.text('1234'), findsOneWidget, reason: 'the board\'s card keeps the views $at');
 
         users.emit(WorkersByRatingStates(workersByRating: <UserModel>[worker], completed: true));
         await _pump<UsersCubit>(tester, users, const RatedWorkersSection(), shown: true);

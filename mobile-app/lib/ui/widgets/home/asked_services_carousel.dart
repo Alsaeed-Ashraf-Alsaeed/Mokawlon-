@@ -38,16 +38,17 @@ class AskedServicesCarousel extends StatelessWidget {
   /// Nothing is wasted on a short card: the description is `Expanded`, so it
   /// takes the slack, and the footer stays pinned to the bottom.
   ///
-  /// It grows with the phone's text size by [kRequestCarouselGrowth] a step ([cardTextGrowth]): at
-  /// 190.h the fullest card overflowed from 1.5, by 77px at 2.0. Fullest is the widest value each
-  /// field takes, not a typical one: a budget of 100,000,000 to 100,000,000, the stale chip, two
-  /// trades and the photos. That card ran 2px past 190.h at the default size, 11px at 411 wide, and
-  /// 78px at 2.0 (rev22's F-2 on HOME-LARGE-TEXT), so the default is 202.h and the step is 204.
-  static double cardHeight(BuildContext context) => 202.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
+  /// It grows with the phone's text size by [kRequestCarouselGrowth] a step ([cardTextGrowth]). Fullest is the widest
+  /// value each field takes, not a typical one: urgent, a budget of 100,000,000 to 100,000,000, the longest type and a
+  /// long district, three long trades, 12 offers, six photos, the stale line, a long first name. Measured for design B
+  /// (the owner, 15 Nov 2026) in the phone's font, 270.w wide, two description lines and a two-line title: 232 design
+  /// units at 320 wide, 251 at 360 and 261 at 411 at the default size; 386, 422 and 452 at 2.0. The fit test's own frame
+  /// (project_card_trades_fit_test.dart, «THE FULLEST CARD») needed 268 at 411, so the default is 270.h and the step 190.
+  static double cardHeight(BuildContext context) => 270.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
 
   /// How far the carousel's height grows for each step of text size above the default; measured as
   /// the most the fullest card needs.
-  static const double kRequestCarouselGrowth = 204;
+  static const double kRequestCarouselGrowth = 190;
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +58,7 @@ class AskedServicesCarousel extends StatelessWidget {
         // The list held, not the cubit's state ([UsersCubit.heldRequests]).
         final CustomersAskedServices? states = context.read<UsersCubit>().heldRequests;
         if (states == null) {
-          return SkeletonCarousel(height: cardHeight(context), itemWidth: 250.w);
+          return SkeletonCarousel(height: cardHeight(context), itemWidth: 270.w);
         }
 
         final List<AskedService> askedServices = states.askedServices;
@@ -101,7 +102,7 @@ class _AskedServiceCard extends StatelessWidget {
 
     return ProjectCard(
       askedService: askedService,
-      width: 250.w,
+      width: 270.w,
       compact: true,
       // Open to guests, for the reasons set out on the same tap handler in
       // `workers_page.dart`. [FullAskedServcePoge] already expects one: its

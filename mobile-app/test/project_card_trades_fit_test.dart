@@ -8,6 +8,9 @@
 // photos, the two trades, the «+1» on its own, the budget) and pushed the footer out of the carousel's fixed height.
 // Held here in the phone's own Arabic font, in the carousel's own frame: the photos and the trades share ONE line that
 // never wraps (as many trades as fit, the rest counted), the budget takes the next, and nothing overflows.
+// Design B (the owner, 15 Nov 2026: «B is good but add also the avatar of the publisher»): the budget left the chips for
+// the price box at the card's top end, and the photos for the counts line under the trades; the trades keep their ONE
+// line, now beside nothing, and the carousel's card is 270.w wide.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -36,7 +39,7 @@ AskedService _row({List<String> services = _ownersTrades, bool budget = true, in
       if (budget) ...<String, dynamic>{'budgetMin': 160000, 'budgetMax': 225000},
     });
 
-/// The card in the carousel's own frame (asked_services_carousel.dart): its height, horizontal, 250.w wide.
+/// The card in the carousel's own frame (asked_services_carousel.dart): its height, horizontal, 270.w wide.
 Future<void> _pumpCarousel(WidgetTester tester, AskedService row) async {
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -50,7 +53,7 @@ Future<void> _pumpCarousel(WidgetTester tester, AskedService row) async {
               builder: (BuildContext context) => SizedBox(
                 height: AskedServicesCarousel.cardHeight(context),
                 child: ListView(scrollDirection: Axis.horizontal, children: <Widget>[
-                  ProjectCard(askedService: row, onTap: () {}, compact: true, width: 250.w),
+                  ProjectCard(askedService: row, onTap: () {}, compact: true, width: 270.w),
                 ]),
               ),
             ),
@@ -84,7 +87,7 @@ void main() {
   for (final double scale in <double>[1.0, 1.3, 2.0]) {
     for (final double width in <double>[360, 390, 411]) {
       testWidgets('THE OWNER\'S CARD (two long trades, a third, the photos, a budget) fits the home carousel\'s card at '
-          '$width wide, text ×$scale: the photos and the trades on ONE line, the budget on the next, the footer inside',
+          '$width wide, text ×$scale: the trades on ONE line, the counts under them, the poster\'s row inside, the price whole',
           (WidgetTester tester) async {
         tester.view.physicalSize = Size(width * 3, 2400);
         tester.view.devicePixelRatio = 3;
@@ -95,13 +98,14 @@ void main() {
 
         expect(tester.takeException(), isNull, reason: 'nothing overflowed at $width, ×$scale');
         final Rect card = tester.getRect(find.byType(ProjectCard));
-        final Rect footer = _rectOf(tester, '2 متقدم');
-        expect(footer.bottom, lessThanOrEqualTo(card.bottom), reason: 'the footer is inside the card at $width, ×$scale');
+        final Rect poster = _rectOf(tester, 'elsaid');
+        expect(poster.bottom, lessThanOrEqualTo(card.bottom), reason: 'the poster\'s row is inside the card at $width, ×$scale');
         // The description takes the height the rest leaves, never a whole number of lines: it shows whole lines only, never one
         // cut through its middle (as on 5556 once the chips took two lines).
         final RenderParagraph details = tester.renderObject<RenderParagraph>(find.text(_details));
         expect(details.size.height, greaterThanOrEqualTo(details.getMaxIntrinsicHeight(details.size.width) - 1),
             reason: 'no line of the description cut through at $width, ×$scale (a pixel of its foot\'s leading may go)');
+        expect(details.maxLines, 2, reason: 'the measured height leaves the fullest card its two lines at $width, ×$scale');
 
         // Every trade is either drawn or counted: none is dropped without a word.
         final List<String> drawn = _ownersTrades.where((String t) => find.text(t).evaluate().isNotEmpty).toList();
@@ -114,23 +118,59 @@ void main() {
           expect(find.textContaining('+'), findsNothing, reason: 'nothing counted when all are drawn');
         }
 
-        // ONE line for the photos and the trades; the budget below them.
-        final Rect photos = _rectOf(tester, 'صورة واحدة');
+        // ONE line for the trades; the counts (the offers, the photos) on the next.
+        final Rect first = _rectOf(tester, _ownersTrades.first);
         for (final String trade in drawn) {
-          expect((_rectOf(tester, trade).center.dy - photos.center.dy).abs(), lessThan(1),
-              reason: '«$trade» on the photos\' line at $width, ×$scale');
+          expect((_rectOf(tester, trade).center.dy - first.center.dy).abs(), lessThan(1),
+              reason: '«$trade» on the trades\' line at $width, ×$scale');
         }
         if (counted > 0) {
-          expect((_rectOf(tester, '+$counted').center.dy - photos.center.dy).abs(), lessThan(1),
-              reason: 'the count on the photos\' line at $width, ×$scale');
+          expect((_rectOf(tester, '+$counted').center.dy - first.center.dy).abs(), lessThan(1),
+              reason: 'the count on the trades\' line at $width, ×$scale');
         }
-        final Rect budget = _rectOf(tester, 'من 160,000 إلى 225,000 ريال');
-        expect(budget.top, greaterThan(photos.bottom), reason: 'the budget on the next line at $width, ×$scale');
+        final Rect photos = _rectOf(tester, 'صورة واحدة');
+        expect(photos.top, greaterThan(first.bottom), reason: 'the counts under the trades at $width, ×$scale');
+        expect(find.text('عرضان'), findsOneWidget, reason: 'two offers, in their Arabic form, at $width, ×$scale');
+        // The price box: the most the customer will pay, whole, and what it is under it.
+        final RenderParagraph figure = tester.renderObject<RenderParagraph>(find.text('225,000'));
+        expect(figure.didExceedMaxLines, isFalse, reason: 'the figure is drawn whole at $width, ×$scale');
+        expect(find.text('من 160,000 ريال'), findsOneWidget);
       });
     }
   }
 
-  testWidgets('TWO SHORT TRADES are both drawn beside the photos, with nothing counted', (WidgetTester tester) async {
+  // The fullest card the carousel's height was measured for (asked_services_carousel.dart): the widest value each field
+  // takes. Urgent, the longest type that wraps, a long district, a budget of 100,000,000 to 100,000,000, three long
+  // trades, 12 offers, six photos, the stale line, a long first name: it keeps its two description lines and overflows
+  // nothing, from the smallest width to the largest text.
+  for (final double scale in <double>[1.0, 1.3, 1.5, 2.0]) {
+    for (final double width in <double>[320, 360, 411]) {
+      testWidgets('THE FULLEST CARD fits the carousel at $width wide, text ×$scale, its description two whole lines', (WidgetTester tester) async {
+        tester.view.physicalSize = Size(width * 3, 2340);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final AskedService fullest = AskedService.fromJson(<String, dynamic>{
+          ..._row().toJson(),
+          'projectType': 'extension', 'contractScope': 'maintenanceContract', 'location': 'المنطقة الشرقية',
+          'districtName': 'حي الأمير عبدالعزيز بن مساعد', 'budgetMin': 100000000, 'budgetMax': 100000000, 'isUrgent': true,
+          'date': DateTime.now().toUtc().subtract(const Duration(days: 400)).toIso8601String(),
+          'applicationsCount': 12, 'views': 1234, 'photoCount': 6, 'posterFirstName': 'عبدالرحمنالطويلالاسم',
+        });
+        expect(fullest.districtName, isNotEmpty, reason: 'CONTROL: the district reaches the card');
+        await _pumpCarousel(tester, fullest);
+        expect(tester.takeException(), isNull, reason: 'nothing overflowed at $width, ×$scale');
+        expect(find.text('طلب قديم'), findsOneWidget, reason: 'CONTROL: the stale line is drawn');
+        final RenderParagraph details = tester.renderObject<RenderParagraph>(find.text(_details));
+        expect(details.maxLines, 2, reason: 'two description lines at $width, ×$scale');
+        expect(tester.getRect(find.text('عبدالرحمنالطويلالاسم')).bottom,
+            lessThanOrEqualTo(tester.getRect(find.byType(ProjectCard)).bottom), reason: 'the poster\'s row inside at $width, ×$scale');
+      });
+    }
+  }
+
+  testWidgets('TWO SHORT TRADES are both drawn on their line, with nothing counted', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(411 * 3, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -139,8 +179,7 @@ void main() {
     expect(find.text('سباكة'), findsOneWidget);
     expect(find.text('كهرباء'), findsOneWidget);
     expect(find.textContaining('+'), findsNothing);
-    final Rect photos = _rectOf(tester, 'صورة واحدة');
-    expect((_rectOf(tester, 'كهرباء').center.dy - photos.center.dy).abs(), lessThan(1));
+    expect((_rectOf(tester, 'كهرباء').center.dy - _rectOf(tester, 'سباكة').center.dy).abs(), lessThan(1));
   });
 
   testWidgets('THE COUNT IS PART OF THE MEASURE: a first trade that fits its line alone but not beside its «+1» is '

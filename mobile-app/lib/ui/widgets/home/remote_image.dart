@@ -312,6 +312,7 @@ class RemoteAvatar extends StatelessWidget {
     required this.radius,
     this.fallbackAsset,
     this.backgroundColor,
+    this.fallbackLetter = '',
   });
 
   final String url;
@@ -319,8 +320,23 @@ class RemoteAvatar extends StatelessWidget {
   final String? fallbackAsset;
   final Color? backgroundColor;
 
+  /// Drawn, in the accent on [backgroundColor], where there is no [url] at all: the first letter of the person's name
+  /// reads as that person, where the stock picture reads as nobody (the project card's poster, 15 Nov 2026).
+  final String fallbackLetter;
+
   @override
   Widget build(BuildContext context) {
+    if (url.trim().isEmpty && fallbackLetter.isNotEmpty) {
+      return CircleAvatar(
+        radius: radius,
+        backgroundColor: backgroundColor ?? MyStyles.c1,
+        child: Text(
+          fallbackLetter,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(fontSize: radius * 0.95, fontWeight: FontWeight.w800, color: MyStyles.c2, height: 1.1),
+        ),
+      );
+    }
     return CircleAvatar(
       radius: radius,
       backgroundColor: backgroundColor ?? MyStyles.c2,

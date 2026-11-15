@@ -193,11 +193,18 @@ class TradeChips extends StatelessWidget {
     this.compact = false,
     this.max = 4,
     this.oneLine = false,
+    this.neutral = false,
   }) : super(key: key);
 
   final List<String> services;
   final bool compact;
   final int max;
+
+  /// Grey chips, not green: on the project card the green is the price's alone (the owner's design B, 15 Nov 2026).
+  final bool neutral;
+
+  Color get _fg => neutral ? AppTheme.textSecondary : AppTheme.accent;
+  Color get _bg => neutral ? const Color(0xFFF1F3F2) : AppTheme.tint;
 
   /// On ONE line that never wraps, for a card of a fixed height (the home carousel's): as many of the first [max]
   /// trades as fit, in their order, the rest counted in «+N»; the first shortened with «…» when not even it fits
@@ -209,7 +216,7 @@ class TradeChips extends StatelessWidget {
   double get _iconSize => compact ? 10.r : 12.r;
   TextStyle get _label => TextStyle(
         fontSize: compact ? 9.r : 10.r,
-        color: AppTheme.accent,
+        color: _fg,
         fontWeight: FontWeight.bold,
       );
 
@@ -308,13 +315,13 @@ class TradeChips extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: _padX, vertical: 3.h),
       decoration: BoxDecoration(
-        color: AppTheme.tint,
+        color: _bg,
         borderRadius: BorderRadius.circular(20.r),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(serviceIcon(trade), size: _iconSize, color: AppTheme.accent),
+          Icon(serviceIcon(trade), size: _iconSize, color: _fg),
           SizedBox(width: 3.w),
           if (shorten) Flexible(child: label) else label,
         ],
@@ -326,7 +333,7 @@ class TradeChips extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: _padX, vertical: 3.h),
       decoration: BoxDecoration(
-        color: AppTheme.tint,
+        color: _bg,
         borderRadius: BorderRadius.circular(20.r),
       ),
       child: Text('+$hidden', style: _label),

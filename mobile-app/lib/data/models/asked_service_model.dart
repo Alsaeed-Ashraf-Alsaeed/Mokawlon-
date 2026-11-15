@@ -359,6 +359,10 @@ class AskedService {
   /// a save from the phone cannot wipe them; null where none is set, never
   /// written.
   int? districtId;
+
+  /// [districtId]'s name, as the catalogue spells it, for the card's place line («الرياض، الملقا»); '' where the row
+  /// names no district or the catalogue does not know it. Never written by [toJson]: D4 takes the id.
+  String districtName;
   double? lat;
   double? lng;
 
@@ -427,6 +431,7 @@ class AskedService {
     Map<String, dynamic>? specs,
     this.apiId = '',
     this.districtId,
+    this.districtName = '',
     this.lat,
     this.lng,
     List<String?>? siteUploadIds,
@@ -704,6 +709,7 @@ class AskedService {
       // null, and no uploads.
       apiId: asString(e['apiId']),
       districtId: e['districtId'] is num ? (e['districtId'] as num).toInt() : null,
+      districtName: asString(e['districtName']).trim(),
       lat: e['lat'] is num ? (e['lat'] as num).toDouble() : null,
       lng: e['lng'] is num ? (e['lng'] as num).toDouble() : null,
       siteUploadIds: _uploadIdsFrom(e['siteUploadIds']),

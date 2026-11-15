@@ -175,12 +175,16 @@ void main() {
   tearDown(() => isGuestUser = wasGuest);
 
   group('the board card', () {
-    testWidgets('THE POSTER\'S FIRST NAME (0318) heads an API card and its page — no photo, the job still on the card\'s chips — and the page takes D2\'s name over the card\'s', (WidgetTester tester) async {
+    testWidgets('THE POSTER\'S FIRST NAME (0318) is on an API card (its bottom row, under the job) and heads its page — and the page takes D2\'s name over the card\'s', (WidgetTester tester) async {
       isGuestUser = true;
       await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(poster: 'سارة'), onTap: () {})));
-      expect(find.text('سارة'), findsOneWidget, reason: 'the card is not headed by the poster\'s first name');
-      expect(find.text('سباكة · كهرباء'), findsNothing, reason: 'the job still heads a card that has a name to show');
-      expect(find.text('سباكة'), findsWidgets, reason: 'the job left the card with the heading');
+      // Design B (the owner, 15 Nov 2026): the job heads the card, and the poster's first name sits in its bottom row
+      // beside the picture.
+      expect(find.text('سارة'), findsOneWidget, reason: 'the poster\'s first name is on the card');
+      expect(find.text('سباكة · كهرباء'), findsOneWidget, reason: 'the job heads the card, a name to show or not');
+      expect(tester.getRect(find.text('سارة')).top, greaterThan(tester.getRect(find.text('سباكة · كهرباء')).bottom),
+          reason: 'the name below the heading, in the bottom row');
+      expect(find.text('سباكة'), findsWidgets, reason: 'the trades on their chips');
       // The page: D2 says the account has been renamed since the card was read.
       final _Cubit cubit = _Cubit(whole: _row(poster: 'نورة'));
       await _pump(tester, FullAskedServcePoge(askedService: _row(poster: 'سارة')), cubit: cubit);
@@ -223,13 +227,13 @@ void main() {
           tester.view.devicePixelRatio = 3;
           addTearDown(tester.view.reset);
           // Hosted as each is drawn: the board's card in a vertical list; the carousel's in the carousel's own
-          // frame (asked_services_carousel.dart: 190.h tall, horizontal, each card 250.w wide), since the
+          // frame (asked_services_carousel.dart: its height, horizontal, each card 270.w wide), since the
           // compact card fills the height it is handed and has none in a vertical list.
           await _pump(tester, Scaffold(body: Builder(builder: (BuildContext context) => compact
               ? SizedBox(
                   height: AskedServicesCarousel.cardHeight(context),
                   child: ListView(scrollDirection: Axis.horizontal, children: <Widget>[
-                    ProjectCard(askedService: _row(details: details), onTap: () {}, compact: true, width: 250.w),
+                    ProjectCard(askedService: _row(details: details), onTap: () {}, compact: true, width: 270.w),
                   ]),
                 )
               : ListView(children: <Widget>[
