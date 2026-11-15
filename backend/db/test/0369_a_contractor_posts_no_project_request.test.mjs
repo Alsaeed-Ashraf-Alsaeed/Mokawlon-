@@ -1,5 +1,6 @@
 // منصة مقاولون — 0369: a contractor's account posts no project request (NOT-A-CUSTOMER). The floor under D3's own
-// question: refused for a signed-in caller holding a contractor profile; the loader and an owner's fixture are not.
+// question: refused for a signed-in caller holding a contractor profile; an owner's fixture is not asked. Since 0457 the loader
+// passes only with the request's own Firebase id (0457's test holds the rest).
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -25,9 +26,12 @@ async function cleanup() {
 }
 after(async () => { if (db) await cleanup(); await db?.end(); await app?.end(); });
 
-const insert = (c, who) => c.query(
-  `INSERT INTO requests (customer_id, slug, details, city_id) VALUES ($1, 'nac-' || gen_random_uuid(), 'طلب تجربة', $2) RETURNING id`,
-  [who, city]);
+// The Firebase id only when the loader writes one: the app role may not name `legacy_key` at all (0040).
+const insert = (c, who, key = null) => key === null
+  ? c.query(`INSERT INTO requests (customer_id, slug, details, city_id) VALUES ($1, 'nac-' || gen_random_uuid(), 'طلب تجربة', $2) RETURNING id`,
+    [who, city])
+  : c.query(`INSERT INTO requests (customer_id, slug, details, city_id, legacy_key) VALUES ($1, 'nac-' || gen_random_uuid(), 'طلب تجربة', $2, $3) RETURNING id`,
+    [who, city, key]);
 const as = async (c, settings, run) => {
   await c.query('BEGIN');
   try {
@@ -47,15 +51,16 @@ describe('0369 a contractor posts no project request', () => {
     assert.equal(await count(ids.customer), 1, 'CONTROL: a customer\'s request did not land');
   });
 
-  test('the loader brings a contractor\'s Firebase request over, and an owner\'s fixture with no caller is not refused', async () => {
-    await as(db, { 'app.role': 'etl' }, () => insert(db, ids.contractor));
+  test('the loader brings a contractor\'s Firebase request over (its Firebase id, since 0457), and an owner\'s fixture with no caller is not refused', async () => {
+    await as(db, { 'app.role': 'etl' }, () => insert(db, ids.contractor, 'nac-firebase-doc'));
     await insert(db, ids.contractor);
     assert.equal(await count(ids.contractor), 2);
   });
 
-  test('the trigger fires on INSERT only: an existing request stays its poster\'s to edit', async () => {
+  test('an existing request stays its poster\'s to edit: since 0457 the trigger reads only an insert, customer_id and deleted_at', async () => {
     const { rows: [t] } = await db.query(
-      `SELECT tgtype & 4 > 0 AS on_insert, tgtype & 16 > 0 AS on_update FROM pg_trigger WHERE tgname = 'requests_customer_only'`);
-    assert.deepEqual(t, { on_insert: true, on_update: false });
+      `SELECT pg_get_triggerdef(oid) ~ 'BEFORE INSERT OR UPDATE OF customer_id, deleted_at ON public.requests ' AS shape
+         FROM pg_trigger WHERE tgname = 'requests_customer_only'`);
+    assert.deepEqual(t, { shape: true });
   });
 });

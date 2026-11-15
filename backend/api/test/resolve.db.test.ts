@@ -150,10 +150,11 @@ describe('H12 resolves a real legacy address', () => {
     if (needDb(t)) return;
     // A closed project's page opens for everyone since the closed tab, so a notification about it
     // reaches it; `request_shown` decides, as the board's view decided before. The customer is the
-    // fixture's account: a project needs one, and nothing here is about who.
+    // fixture's account: a project needs one, and nothing here is about who. That account is a contractor's, so the row is
+    // written as the loader brings an old-app project over, with its Firebase id: the one way a contractor holds one (0457).
     const { rows: [r] } = await client!.query(
-      `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
-       VALUES ($1, 'h12-closed-project', 'مشروع', 'closed', now(), now()) RETURNING id`, [accountId]);
+      `INSERT INTO requests (customer_id, slug, legacy_key, details, status, published_at, reviewed_at)
+       VALUES ($1, 'h12-closed-project', 'h12-legacy-project', 'مشروع', 'closed', now(), now()) RETURNING id`, [accountId]);
     await client!.query(
       `INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('request'::notification_target, 'h12-legacy-project', $1)`, [r.id]);
     const hit = await resolveTarget(via(client!), 'request', 'h12-legacy-project');

@@ -220,7 +220,7 @@ describe('the demo seed', () => {
     } finally { await dropGuests(); }
   });
 
-  test('the FULL pack (--full): each guest owns four published ads, one waiting and one refused, projects in every state with quotes from seeded contractors, is told by the doors themselves, is pushed nothing, and `down` leaves every table and the guest as it was', async () => {
+  test('the FULL pack (--full): each guest owns four published ads, one waiting and one refused, a customer guest projects in every state with quotes from seeded contractors (a contractor guest none), is told by the doors themselves, is pushed nothing, and `down` leaves every table and the guest as it was', async () => {
     await down(db);
     const [pro, cust] = [await makeGuest(3), await makeGuest(4)];
     try {
@@ -246,12 +246,15 @@ describe('the demo seed', () => {
         assert.equal(await n("SELECT count(*) AS n FROM properties WHERE owner_id = $1 AND status = 'rejected' AND review_note <> ''"), 1);
         assert.equal(await n("SELECT count(*) AS n FROM listings WHERE owner_id = $1 AND status = 'approved'"), 1);
         const states = (await db.query('SELECT status::text AS s, applications_count AS q FROM requests WHERE customer_id = $1 ORDER BY 1', [g])).rows;
-        assert.deepEqual(states.map((x) => x.s), ['completed', 'inProgress', 'open', 'pending', 'rejected']);
-        assert.equal(states.find((x) => x.s === 'open').q, 3, 'three quotes to choose from');
+        if (g === cust) {
+          assert.deepEqual(states.map((x) => x.s), ['completed', 'inProgress', 'open', 'pending', 'rejected']);
+          assert.equal(states.find((x) => x.s === 'open').q, 3, 'three quotes to choose from');
+        } else assert.deepEqual(states, [], 'a contractor\'s account holds no project request (0457)');
         // told by the doors: every notice in the inbox is the door's own, from a seeded person or about seeded content
         const types = (await db.query('SELECT type::text AS t, count(*)::int AS n FROM notifications WHERE account_id = $1 GROUP BY 1', [g])).rows;
         const has = Object.fromEntries(types.map((x) => [x.t, x.n]));
-        assert.equal(has.serviceRequested >= 5, true, 'quotes on the projects'); assert.equal(has.newRating >= 1, true);
+        if (g === cust) assert.equal(has.serviceRequested >= 5, true, 'quotes on the projects');
+        assert.equal(has.newRating >= 1, true);
         assert.equal(has.propertyUpdate, 2, 'two of the ads saved'); assert.equal(has.goodInterest, 1); assert.equal(has.dealProposed, 1, 'a goods deal to answer');
         // people wrote about the guest's ads, in each ad's own chat
         assert.equal(await n(`SELECT count(DISTINCT c.id) AS n FROM conversations c JOIN properties p ON p.id = c.advert_id
@@ -263,7 +266,8 @@ describe('the demo seed', () => {
       const mine = (await db.query('SELECT status::text AS s FROM applications WHERE contractor_id = $1 ORDER BY 1', [pro])).rows.map((x) => x.s);
       assert.deepEqual(mine, ['approved', 'approved', 'pending', 'rejected']);
       assert.equal(Number((await db.query('SELECT count(*) AS n FROM request_invitations WHERE contractor_id = $1', [pro])).rows[0].n), 1);
-      assert.equal(Number((await db.query('SELECT count(*) AS n FROM reviews WHERE subject_id = $1', [pro])).rows[0].n), 2, 'rated as a contractor and as a customer');
+      assert.equal(Number((await db.query('SELECT count(*) AS n FROM reviews WHERE subject_id = $1', [pro])).rows[0].n), 1,
+        'rated as a contractor (a contractor guest owns no project to be rated on as a customer, 0457)');
       assert.deepEqual(Object.keys(made.guestNotices).sort(), [pro, cust].sort());
       // and all of it leaves with `down`; the guests are as they were (their own meters are theirs, cleared by this test)
       await down(db);
@@ -275,7 +279,7 @@ describe('the demo seed', () => {
     } finally { await dropGuests(); }
   });
 
-  test('the GUESTS-ONLY mode (--only): no seeded account; each guest owns twenty ads, twelve goods and ten projects; every other party to anything is another guest; nobody is pushed, no meter moves, and `down` leaves every table and the guests as they were', async () => {
+  test('the GUESTS-ONLY mode (--only): no seeded account; each guest owns twenty ads and twelve goods, a customer guest ten projects and a contractor guest none; every other party to anything is another guest; nobody is pushed, no meter moves, and `down` leaves every table and the guests as they were', async () => {
     await down(db);
     const [cust, proA, proB] = [await makeGuest(5), await makeGuest(6), await makeGuest(7)];
     const ids = [cust, proA, proB];
@@ -319,9 +323,13 @@ describe('the demo seed', () => {
           { approved: ONLY.properties - 2, pending: 1, rejected: 1 });
         assert.deepEqual(await by('SELECT status::text AS s, count(*) AS n FROM listings WHERE owner_id = $1 GROUP BY 1'),
           { approved: ONLY.goods - 2, pending: 1, rejected: 1 });
-        assert.equal(await n('SELECT count(*) AS n FROM requests WHERE customer_id = $1'), ONLY_PROJECTS.length);
-        assert.equal(await n("SELECT count(*) AS n FROM requests WHERE customer_id = $1 AND status = 'completed'"), 2, 'two finished');
-        assert.ok(await n('SELECT count(*) AS n FROM request_board WHERE customer_id = $1') >= 3, 'open projects on the board');
+        if (g === cust) {
+          assert.equal(await n('SELECT count(*) AS n FROM requests WHERE customer_id = $1'), ONLY_PROJECTS.length);
+          assert.equal(await n("SELECT count(*) AS n FROM requests WHERE customer_id = $1 AND status = 'completed'"), 2, 'two finished');
+          assert.ok(await n('SELECT count(*) AS n FROM request_board WHERE customer_id = $1') >= 3, 'open projects on the board');
+        } else {
+          assert.equal(await n('SELECT count(*) AS n FROM requests WHERE customer_id = $1'), 0, 'a contractor\'s account holds no project request (0457)');
+        }
         assert.ok(await n('SELECT count(*) AS n FROM properties_live WHERE owner_id = $1') >= 10, 'ads on the board');
         // the deals: one to answer and one to rate, in each guest's own banner
         assert.equal(await n("SELECT count(*) AS n FROM property_deals WHERE taker_id = $1 AND state = 'proposed'"), 1, 'a deal to answer');

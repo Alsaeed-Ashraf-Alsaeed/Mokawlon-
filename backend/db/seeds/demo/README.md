@@ -25,8 +25,9 @@ cases», «each user published at least three or four properties»). On top of t
 
 - **its own** ads and projects, tagged `legacy_date_text = 'demo-seed:v1'` (no reader shows it, the app cannot write it), so `down`
   finds them: 4 published properties, 1 waiting for review, 1 refused with its reason; 1 published goods listing and 1 waiting;
-  5 projects — open with 3 quotes, in progress (hired), done (the contractor has rated the guest; the guest's rating is still to
-  write), waiting for review, refused;
+  for a **customer** guest only, 5 projects — open with 3 quotes, in progress (hired), done (the contractor has rated the guest;
+  the guest's rating is still to write), waiting for review, refused. A contractor's account holds no project request (0457; the
+  owner, 15 Nov 2026: «yes remove them and add a constraint for this»), so a contractor guest gets none;
 - **what seeded people do to it**, through the product's own doors (`backend/core`, as each of them in turn), so every notice is
   the door's own text: the quotes, the hire chat, the rating; chats and saves on the guest's ads; a goods deal to answer
   («هل أخذت هذه السلعة؟»); and for a **contractor** guest: an invitation to quote, a quote pending, one accepted (with a chat),
@@ -35,11 +36,12 @@ cases», «each user published at least three or four properties»). On top of t
 
 **The guests-only mode, `--only`** (owner, 14 Nov 2026: «all the data should be related to the three accounts only … any other data
 remove it and seed a lot of data related to these three accounts only like a lot of properties, goods and projects»; asked, «20 / 12
-/ 10 each»). **No seeded account is made.** Each guest (at least two) owns 20 properties, 12 goods listings and 10 projects, the
-last two of each waiting for review and refused, tagged like the full pack's. Everything else is between the guests: quotes on each
-other's projects from the contractor guests, two hires under way and two finished (one rated both ways, one the customer still has
-to rate), four deals on each guest's sale ads (two taken and rated, one to answer, one to rate), chats about the ads, a goods deal
-to answer, saves, and for a contractor guest an invitation, a quote accepted and one waiting. The doors' part tells the guests in
+/ 10 each»). **No seeded account is made.** Each guest (at least two) owns 20 properties and 12 goods listings, and each
+**customer** guest 10 projects (a contractor guest none: 0457), the last two of each waiting for review and refused, tagged like the
+full pack's. Everything else is between the guests: quotes on the customer guests' projects from the contractor guests, two hires
+under way and two finished on each (one rated both ways, one the customer still has to rate), four deals on each guest's sale ads
+(two taken and rated, one to answer, one to rate), chats about the ads, a goods deal to answer, saves, and for each contractor
+guest an invitation to a customer guest's project: the first contractor on it is hired there, any other's quote waits. The doors' part tells the guests in
 their inbox (those notices are tagged in `legacy_date_text`); no push is sent, and every meter the doors moved is put back, so the
 seed spends none of the real people's allowance. `down` removes it like the rest. `--only` and `--full` do not mix.
 

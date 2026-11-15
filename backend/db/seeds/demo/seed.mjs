@@ -192,9 +192,11 @@ const FROM_PUBLISHER = ['نعم متاح، تفضل بالمعاينة في ال
  * remove it and seed a lot of data related to these three accounts only like a lot of properties, goods and projects», and asked,
  * «20 / 12 / 10 each»). No seeded account at all: each guest OWNS this many, tagged as the full pack's are, and every quote,
  * hire, chat, deal, rating and save is between the guests themselves. The last two of each kind wait for review and are refused.
+ * The projects are a CUSTOMER guest's only: a contractor's account holds no project request (0457; the owner, 15 Nov 2026, on
+ * seeing this pack's contractor projects on the board: «yes remove them and add a constraint for this»).
  */
 export const ONLY = { properties: 20, goods: 12 };
-/** A guest's ten projects in the guests-only mode, by what happens to each. */
+/** A customer guest's ten projects in the guests-only mode, by what happens to each. A contractor guest owns none (0457). */
 export const ONLY_PROJECTS = ['quotes', 'open1', 'open2', 'free', 'hire', 'hireDoor', 'done', 'doneDoor', 'pending', 'rejected'];
 
 /**
@@ -518,8 +520,9 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
     // goods: one live, one waiting
     const goods = GUEST_GOODS.filter(([t, o]) => cat.listingOffers.has(`${t}:${o}`))
       .map((g, j) => addListing(me, g, own(j === 1 ? { status: 'pending' } : {})));
-    // projects: one open for quotes, one to hire (in progress), one to hire and finish, one waiting for review, one refused
-    const kinds = ['quotes', 'hire', 'done', 'pending', 'rejected'];
+    // projects, a customer guest's only (a contractor's account holds none, 0457): one open for quotes, one to hire (in
+    // progress), one to hire and finish, one waiting for review, one refused
+    const kinds = guest.contractor ? [] : ['quotes', 'hire', 'done', 'pending', 'rejected'];
     const projects = Object.fromEntries(kinds.map((kind, j) => [kind, addRequest(me, types[(gi * 5 + j * 3) % types.length], 'open',
       own(kind === 'pending' ? { status: 'pending' } : kind === 'rejected' ? { status: 'rejected', note: 'الوصف غير كافٍ، أضف تفاصيل العمل والموقع' } : {}))]));
     const fitting = (p) => {
@@ -555,8 +558,10 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
     return {
       guest: guest.id, contractor: guest.contractor,
       props: props.filter((p) => p.status === 'approved').map((p) => p.id), goods: goods.filter((l) => l.status === 'approved').map((l) => l.id),
-      projects: Object.fromEntries(Object.entries(projects).map(([k, v]) => [k, v.id])), titles: Object.fromEntries(Object.entries(projects).map(([k, v]) => [k, v.title])),
-      quoters: { quotes: fitting(projects.quotes).slice(0, 3).map((x) => x.id), hire: fitting(projects.hire)[0].id, done: fitting(projects.done)[0].id },
+      projects: guest.contractor ? null : Object.fromEntries(Object.entries(projects).map(([k, v]) => [k, v.id])),
+      titles: guest.contractor ? null : Object.fromEntries(Object.entries(projects).map(([k, v]) => [k, v.title])),
+      quoters: guest.contractor ? null
+        : { quotes: fitting(projects.quotes).slice(0, 3).map((x) => x.id), hire: fitting(projects.hire)[0].id, done: fitting(projects.done)[0].id },
       asContractor: asContractor.map((q) => ({ id: q.id, customer: q.customer_id })),
       good: good ? { id: good.id, owner: good.owner_id, thread: goodThread } : null,
       // who writes to the guest's ads, saves them, and what the guest has saved
@@ -609,7 +614,8 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
         if (!cat.listingOffers.has(`${g0[0]}:${g0[1]}`)) continue;
         goods.push(addListing(at(), g0, own(last2(goods.length, ONLY.goods, 'الصور لا تطابق السلعة المعروضة'))));
       }
-      const projects = Object.fromEntries(ONLY_PROJECTS.map((kind, j) => [kind, addRequest({ id: g.id, city: g.home },
+      // a customer guest's only: a contractor's account holds no project request (0457)
+      const projects = g.contractor ? null : Object.fromEntries(ONLY_PROJECTS.map((kind, j) => [kind, addRequest({ id: g.id, city: g.home },
         types[(gi * 10 + j * 3) % types.length], ['hire', 'hireDoor'].includes(kind) ? 'inProgress' : ['done', 'doneDoor'].includes(kind) ? 'completed' : 'open',
         own(kind === 'pending' ? { status: 'pending' } : kind === 'rejected' ? { status: 'rejected', note: 'الوصف غير كافٍ، أضف تفاصيل العمل والموقع' } : {}))]));
       const live = props.filter((p) => p.status === 'approved' && p.offer_group !== 'wanted');
@@ -623,10 +629,10 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
     for (const m of mine) {
       const { g, gi, projects: P } = m;
       const others = othersOf(g), builders = buildersFor(g);
-      // quotes waiting on two open projects, from every other contractor
-      for (const req of [P.open1, P.open2]) builders.forEach((b, i) => addQuote(req, b.id, i));
+      // quotes waiting on two open projects, from every other contractor (a contractor guest owns none)
+      if (P) for (const req of [P.open1, P.open2]) builders.forEach((b, i) => addQuote(req, b.id, i));
       // a hire under way and a finished one, rated both ways (up's HIRES loop does the rest)
-      if (builders.length) {
+      if (P && builders.length) {
         for (const [kind, state, b] of [['hire', 'inProgress', builders[gi % builders.length]], ['done', 'completed', builders[(gi + 1) % builders.length]]]) {
           const { appId, filed } = addQuote(P[kind], b.id, 0);
           hires.push({ request: P[kind].id, application: appId, contractor: b.id, customer: g.id, state, title: P[kind].title, decided: filed + r.int(1, 5) * DAY });
@@ -666,28 +672,30 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [], ful
           GUEST_CHAT_GOOD.map(([takerSpeaks, t, text]) => [takerSpeaks, start + t, text])) };
       }
       doors.push({ guest: g.id, contractor: g.contractor,
-        quotes: { request: P.quotes.id, by: builders.map((b) => b.id) },
-        hire: builders.length ? { request: P.hireDoor.id, title: P.hireDoor.title, by: builders[(gi + 1) % builders.length].id } : null,
-        done: builders.length ? { request: P.doneDoor.id, title: P.doneDoor.title, by: builders[gi % builders.length].id } : null,
-        free: P.free.id,
+        quotes: P ? { request: P.quotes.id, by: builders.map((b) => b.id) } : null,
+        hire: P && builders.length ? { request: P.hireDoor.id, title: P.hireDoor.title, by: builders[(gi + 1) % builders.length].id } : null,
+        done: P && builders.length ? { request: P.doneDoor.id, title: P.doneDoor.title, by: builders[gi % builders.length].id } : null,
+        free: P ? P.free.id : null,
         adChats: [{ kind: 'property', id: rest[0].id }, ...m.liveGoods.slice(0, 1).map((l) => ({ kind: 'listing', id: l.id }))].map((ad) => ({ ...ad, by: others.map((x) => x.id) })),
         good });
     }
     // ---- what each guest saves of the others', and a contractor guest's own side (needs every guest's projects)
     const byId = new Map(mine.map((m) => [m.g.id, m]));
     const contractorGuests = people.filter((x) => x.contractor);
+    const customerGuests = people.filter((x) => !x.contractor);
     for (const d of doors) {
       const m = byId.get(d.guest), others = othersOf(m.g);
       d.saves = others.flatMap((x, k) => {
         const o = byId.get(x.id), rest = o.live.filter((p) => !o.sale.slice(0, 4).includes(p));
-        return [{ kind: 'property', id: rest[3 + k].id }, ...o.liveGoods.slice(1, 2).map((l) => ({ kind: 'listing', id: l.id })), { kind: 'request', id: o.projects.open1.id }];
+        return [{ kind: 'property', id: rest[3 + k].id }, ...o.liveGoods.slice(1, 2).map((l) => ({ kind: 'listing', id: l.id })),
+          ...(o.projects ? [{ kind: 'request', id: o.projects.open1.id }] : [])];
       });
-      // as a contractor: invited to quote on one guest's open project and hired there; a quote pending on another's
+      // as a contractor: invited to quote on a customer guest's free project, the contractors shared out among the customers. The
+      // first on each project is hired there; any other's quote waits. With no customer guest there is no project to be invited to.
       const ci = contractorGuests.findIndex((x) => x.id === d.guest);
-      d.asContractor = ci < 0 ? null : {
-        hiredBy: { customer: others[ci % others.length].id, request: byId.get(others[ci % others.length].id).projects.free.id },
-        pending: others.length > 1 ? { customer: others[(ci + 1) % others.length].id, request: byId.get(others[(ci + 1) % others.length].id).projects.free.id } : null,
-      };
+      const host = ci < 0 || !customerGuests.length ? null : customerGuests[ci % customerGuests.length];
+      d.asContractor = host === null ? null
+        : { customer: host.id, request: byId.get(host.id).projects.free.id, hired: ci < customerGuests.length };
     }
     return { doors };
   }
@@ -787,19 +795,22 @@ async function guestActivity(db, packs, log) {
   const told = {};
   for (const g of packs) {
     const P = g.projects;
-    // ---- the guest as a customer: three quotes to choose from; a hire in progress, with the contractor writing in its chat;
-    // a hire finished, the contractor's rating of the guest in, the guest's of the contractor still to write
-    for (const [k, x] of g.quoters.quotes.entries()) await as(x, (tx) => fileQuote(tx, P.quotes, quote(k))).then((o) => must('quote', o, 'filed'));
-    for (const [kind, x] of [['hire', g.quoters.hire], ['done', g.quoters.done]]) {
-      must('quote', await as(x, (tx) => fileQuote(tx, P[kind], quote(1))), 'filed');
-      const app = await appOf(P[kind], x);
-      must('hire', await as(g.guest, (tx) => decideApplication(tx, P[kind], app, 'approved')), 'decided');
-      const th = must('hire chat', await as(x, (tx) => openThreadAsHired(tx, P[kind], g.titles[kind])), 'opened');
-      must('message', await as(x, (tx) => sendMessage(tx, th.id, TO_GUEST_HIRE)), 'sent');
+    // ---- the guest as a customer (a customer guest only: a contractor guest owns no project, 0457): three quotes to choose from; a
+    // hire in progress, with the contractor writing in its chat; a hire finished, the contractor's rating of the guest in, the
+    // guest's of the contractor still to write
+    if (P) {
+      for (const [k, x] of g.quoters.quotes.entries()) await as(x, (tx) => fileQuote(tx, P.quotes, quote(k))).then((o) => must('quote', o, 'filed'));
+      for (const [kind, x] of [['hire', g.quoters.hire], ['done', g.quoters.done]]) {
+        must('quote', await as(x, (tx) => fileQuote(tx, P[kind], quote(1))), 'filed');
+        const app = await appOf(P[kind], x);
+        must('hire', await as(g.guest, (tx) => decideApplication(tx, P[kind], app, 'approved')), 'decided');
+        const th = must('hire chat', await as(x, (tx) => openThreadAsHired(tx, P[kind], g.titles[kind])), 'opened');
+        must('message', await as(x, (tx) => sendMessage(tx, th.id, TO_GUEST_HIRE)), 'sent');
+      }
+      must('complete', await as(g.guest, (tx) => completeRequest(tx, P.done, g.titles.done)), 'completed');
+      must('rating', await as(g.quoters.done, (tx) => writeCounterpartyReview(tx, P.done,
+        { rate: 5, body: 'عميل متعاون وواضح في طلباته، والدفع في موعده. أنصح بالتعامل معه.' })), 'written');
     }
-    must('complete', await as(g.guest, (tx) => completeRequest(tx, P.done, g.titles.done)), 'completed');
-    must('rating', await as(g.quoters.done, (tx) => writeCounterpartyReview(tx, P.done,
-      { rate: 5, body: 'عميل متعاون وواضح في طلباته، والدفع في موعده. أنصح بالتعامل معه.' })), 'written');
     // ---- the guest as a contractor: invited; a quote waiting; one accepted (in progress); one refused; one done and rated
     if (g.contractor && g.asContractor.length === 5) {
       const [invited, pending, hired, refused, done] = g.asContractor;
@@ -848,7 +859,7 @@ async function onlyActivity(db, { doors }, log) {
   const { as, must, quote, appOf } = doorKit(db);
   // ---- as customers: quotes to choose from; a hire under way; a hire finished and rated by its contractor
   for (const d of doors) {
-    for (const [k, b] of d.quotes.by.entries()) must('quote', await as(b, (tx) => fileQuote(tx, d.quotes.request, quote(k))), 'filed');
+    if (d.quotes) for (const [k, b] of d.quotes.by.entries()) must('quote', await as(b, (tx) => fileQuote(tx, d.quotes.request, quote(k))), 'filed');
     for (const h of [d.hire, d.done].filter(Boolean)) {
       must('quote', await as(h.by, (tx) => fileQuote(tx, h.request, quote(1))), 'filed');
       must('hire', await as(d.guest, async (tx) => decideApplication(tx, h.request, await appOf(h.request, h.by), 'approved')), 'decided');
@@ -861,13 +872,15 @@ async function onlyActivity(db, { doors }, log) {
         { rate: 5, body: 'عميل متعاون وواضح في طلباته، والدفع في موعده. أنصح بالتعامل معه.' })), 'written');
     }
   }
-  // ---- as contractors: every quote that waits goes in first (a project that hires is closed to new quotes), then the invitation,
-  // the quote, the hire and its chat
-  for (const d of doors) if (d.asContractor?.pending) {
-    must('own quote', await as(d.guest, (tx) => fileQuote(tx, d.asContractor.pending.request, quote(2))), 'filed');
+  // ---- as contractors, each invited to a customer guest's project: every quote that waits goes in first (a project that hires is
+  // closed to new quotes), then the hired one's invitation, quote, hire and chat
+  for (const d of doors) if (d.asContractor && !d.asContractor.hired) {
+    const { customer, request } = d.asContractor;
+    must('invite', await as(customer, (tx) => inviteContractor(tx, request, d.guest)), 'invited');
+    must('own quote', await as(d.guest, (tx) => fileQuote(tx, request, quote(2))), 'filed');
   }
-  for (const d of doors) if (d.asContractor) {
-    const { customer, request } = d.asContractor.hiredBy;
+  for (const d of doors) if (d.asContractor?.hired) {
+    const { customer, request } = d.asContractor;
     must('invite', await as(customer, (tx) => inviteContractor(tx, request, d.guest)), 'invited');
     must('own quote', await as(d.guest, (tx) => fileQuote(tx, request, quote(0))), 'filed');
     must('decide', await as(customer, async (tx) => decideApplication(tx, request, await appOf(request, d.guest), 'approved')), 'decided');

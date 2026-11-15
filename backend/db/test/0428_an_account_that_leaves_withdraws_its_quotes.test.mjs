@@ -91,10 +91,10 @@ const mk = async (name, { contractor = false } = {}) => {
   ids.push(id);
   return id;
 };
-/** A project in any state, written the way the loader writes it (the publish guards stand aside). */
+/** A project in any state, written the way the loader writes it (the publish guards stand aside). With its Firebase id, as the loader always writes one: a contractor's project is Firebase history only (0457). */
 const project = async (customer, { status = 'open', withdrawn = false } = {}) => (await inEtl(
-  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at, deleted_at)
-   VALUES ($1, $2, 'ترميم واجهة فيلا', $3::request_status, CASE WHEN $4 THEN now() END, CASE WHEN $5 THEN now() END,
+  `INSERT INTO requests (customer_id, slug, legacy_key, details, status, published_at, reviewed_at, completed_at, deleted_at)
+   VALUES ($1, $2, $2, 'ترميم واجهة فيلا', $3::request_status, CASE WHEN $4 THEN now() END, CASE WHEN $5 THEN now() END,
            CASE WHEN $6 THEN now() END, CASE WHEN $7 THEN now() END) RETURNING id`,
   [customer, `e421-${process.pid}-${++n}`, status, ['open', 'closed', 'inProgress', 'completed'].includes(status), status !== 'pending',
    status === 'completed', withdrawn])).rows[0].id;

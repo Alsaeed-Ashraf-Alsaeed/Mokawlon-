@@ -158,9 +158,9 @@ const mk = async (name, { contractor = false } = {}) => {
   ids.push(id);
   return id;
 };
-/** An open project, written the way the loader writes it (the publish guards stand aside). */
+/** An open project, written the way the loader writes it (the publish guards stand aside). With its Firebase id, as the loader always writes one: a contractor's project is Firebase history only (0457). */
 const project = async (customer) => (await inEtl(
-  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at) VALUES ($1, $2, 'ترميم حمامات شقة', 'open', now(), now()) RETURNING id`,
+  `INSERT INTO requests (customer_id, slug, legacy_key, details, status, published_at, reviewed_at) VALUES ($1, $2, $2, 'ترميم حمامات شقة', 'open', now(), now()) RETURNING id`,
   [customer, `l1-${process.pid}-${++n}`])).rows[0].id;
 const quote = async (req, contractor) => (await inEtl(
   `INSERT INTO applications (request_id, contractor_id, message, price, status) VALUES ($1, $2, 'عرض', 300000, 'pending') RETURNING id`, [req, contractor])).rows[0].id;
