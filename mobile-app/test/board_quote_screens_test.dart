@@ -368,6 +368,11 @@ void main() {
     String textOf(WidgetTester tester, Finder f) => tester.widget<TextField>(f).controller!.text;
     Finder stageAmount(int i) =>
         find.descendant(of: find.byKey(ValueKey<String>('stage-amount-$i')), matching: find.byType(TextField));
+    Finder stageDays(int i) =>
+        find.descendant(of: find.byKey(ValueKey<String>('stage-days-$i')), matching: find.byType(TextField));
+    const String days = 'اختياري';
+    Finder daysTile(String text) =>
+        find.descendant(of: find.byKey(const ValueKey<String>('quote-days-from-stages')), matching: find.text(text));
     Future<void> typeIn(WidgetTester tester, Finder f, String text) async {
       await tester.ensureVisible(f);
       await tester.enterText(f, text);
@@ -404,13 +409,17 @@ void main() {
       await _sentAndClosed(tester);
     });
 
-    testWidgets('BY MILESTONE the total is the milestones\' prices added up, not typed — and that sum is what is filed', (WidgetTester tester) async {
+    testWidgets('BY MILESTONE the total and «مدة التنفيذ» are the milestones\' prices and days added up, not typed — and those sums are what is filed', (WidgetTester tester) async {
       final _Quotes quotes = _Quotes();
       await openOnPhone(tester, quotes);
       await typeIn(tester, hinted(message), 'أنفذ العمل خلال شهر بجودة عالية');
       await typeIn(tester, hinted(top), '50000');
+      await typeIn(tester, hinted(days), '40');
       await tapText(tester, 'عرض على مراحل');
       expect(textOf(tester, stageAmount(0)), '50000', reason: 'the price typed became the first milestone\'s, not lost');
+      expect(textOf(tester, stageDays(0)), '40', reason: 'the days typed became the first milestone\'s too');
+      expect(daysTile('40 يوم'), findsOneWidget);
+      expect(hinted(days), findsNothing, reason: 'a staged duration is the milestones\' days added up, not a field');
       expect(find.text('50,000 ريال'), findsOneWidget);
       expect(hinted(top), findsNothing, reason: 'a staged total is the milestones\' sum, not a field');
       expect(find.byKey(const ValueKey<String>('quote-total-from-stages')), findsOneWidget);
@@ -421,28 +430,34 @@ void main() {
       await typeIn(tester, stageAmount(0), '30000');
       await typeIn(tester, stageAmount(1), '25000');
       expect(find.text('55,000 ريال'), findsOneWidget, reason: 'the total follows each milestone\'s price');
+      await typeIn(tester, stageDays(0), '10');
+      await typeIn(tester, stageDays(1), '20');
+      expect(daysTile('30 يوم'), findsOneWidget, reason: 'the duration follows each milestone\'s days');
 
       await tapText(tester, 'إرسال العرض');
       expect(quotes.filed, 1);
       expect(quotes.last!.price, 55000);
       expect(quotes.last!.proposedStages.map((ProposedStage s) => s.amount).toList(), <num>[30000, 25000]);
+      expect(quotes.last!.durationDays, 30);
       await _sentAndClosed(tester);
     });
 
-    testWidgets('BACK to «عرض إجمالي», the price is the milestones\' sum, not the number from before them', (WidgetTester tester) async {
+    testWidgets('BACK to «عرض إجمالي», the price and the days are the milestones\' sums, not the numbers from before them', (WidgetTester tester) async {
       await openOnPhone(tester, _Quotes());
       await typeIn(tester, hinted(top), '50000');
       await tapText(tester, 'عرض على مراحل');
       await typeIn(tester, stageAmount(0), '30000');
+      await typeIn(tester, stageDays(0), '12');
       await tapText(tester, 'عرض إجمالي');
       expect(textOf(tester, hinted(top)), '30000');
+      expect(textOf(tester, hinted(days)), '12');
       expect(textOf(tester, hinted(whole)), '30000');
     });
 
     testWidgets('AN EDIT of a staged offer filed with an older price files its milestones\' sum, the number the sheet showed', (WidgetTester tester) async {
       final _Quotes quotes = _Quotes(
         mine: ServiceApplication.fromJson(<String, dynamic>{
-          'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 90000, 'status': 'pending',
+          'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 90000, 'durationDays': 45, 'status': 'pending',
           'date': '2026-09-25T10:00:00.000Z',
           'proposedStages': <Map<String, dynamic>>[
             <String, dynamic>{'id': 'p1', 'title': 'الأساسات', 'amount': 60000, 'durationDays': 10, 'note': ''},
@@ -461,6 +476,7 @@ void main() {
       await tapText(tester, 'إرسال العرض');
       expect(quotes.filed, 1);
       expect(quotes.last!.price, 60000, reason: 'the 90,000 held from before was filed beside a 60,000 plan');
+      expect(quotes.last!.durationDays, 10, reason: 'the 45 days held from before was filed beside a 10-day plan');
       await _sentAndClosed(tester);
     });
 

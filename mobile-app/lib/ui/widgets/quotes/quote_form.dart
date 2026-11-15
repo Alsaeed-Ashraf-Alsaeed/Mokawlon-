@@ -58,6 +58,12 @@ const Duration kQuoteSentHold = Duration(milliseconds: 1300);
 num stagesTotal(List<ProposedStage> stages) =>
     stages.fold<num>(0, (num n, ProposedStage s) => n + s.amount);
 
+/// How long a staged bid takes: its milestones' days added up. The sheet's «مدة التنفيذ» while
+/// «عرض على مراحل» is picked, and the duration the offer is filed with (the owner, 15 Nov 2026,
+/// asked whether the days should be summed: «yes it has to be summed»).
+int stagesDays(List<ProposedStage> stages) =>
+    stages.fold<int>(0, (int n, ProposedStage s) => n + s.durationDays);
+
 /// The form a contractor fills in to bid on a project.
 ///
 /// Presentational on purpose: it owns no controllers, does no validation and
@@ -188,12 +194,15 @@ class QuoteFormSheet extends StatelessWidget {
     if (sum > 0) priceController.text = '${sum.round()}';
   }
 
-  /// Every change to the milestones goes through here, so the price the sheet holds is always
-  /// their sum: «عرض إجمالي» picked after them opens on that number, not on one from before.
+  /// Every change to the milestones goes through here, so the price and the duration the sheet
+  /// holds are always their sums: «عرض إجمالي» picked after them opens on those numbers, not on
+  /// ones from before.
   void _setStages(List<ProposedStage> next) {
     if (next.isNotEmpty) {
       final num total = stagesTotal(next);
       priceController.text = total > 0 ? '${total.round()}' : '';
+      final int days = stagesDays(next);
+      durationController.text = days > 0 ? '$days' : '';
     }
     onStagesChanged(next);
   }
@@ -250,13 +259,17 @@ class QuoteFormSheet extends StatelessWidget {
                         SizedBox(height: 12.h),
                         _label('مدة التنفيذ'),
                         SizedBox(height: 6.h),
-                        _field(
-                          controller: durationController,
-                          hint: 'اختياري',
-                          suffix: 'يوم',
-                          icon: Icons.schedule,
-                          maxLength: 4,
-                        ),
+                        if (stages.isNotEmpty)
+                          _stagedDays()
+                        else
+                          _field(
+                            controller: durationController,
+                            hint: 'اختياري',
+                            suffix: 'يوم',
+                            icon: Icons.schedule,
+                            maxLength: 4,
+                            enabled: !_busy,
+                          ),
                         SizedBox(height: 12.h),
                         _label('السعر ساري لمدة'),
                         SizedBox(height: 6.h),
@@ -825,14 +838,17 @@ class QuoteFormSheet extends StatelessWidget {
                 onStagesChanged(<ProposedStage>[]);
                 return;
               }
-              // The price already typed becomes the first milestone's, so switching does not lose
-              // it: the total stays what it was until the contractor splits it.
+              // The price and the days already typed become the first milestone's, so switching
+              // loses neither: the totals stay what they were until the contractor splits them.
               final num typed = _parse(priceController);
+              final num typedDays = _parse(durationController);
               _setStages(<ProposedStage>[
                 ProposedStage(
                   id: nextStageId(const <ProposedStage>[]),
                   title: '',
                   amount: typed > 0 && typed <= kMaxQuotePrice ? typed : 0,
+                  durationDays:
+                      typedDays > 0 && typedDays <= kMaxQuoteDurationDays ? typedDays.toInt() : 0,
                 ),
               ]);
             },
@@ -943,6 +959,7 @@ class QuoteFormSheet extends StatelessWidget {
                     SizedBox(width: 6.w),
                     Expanded(
                       child: TextFormField(
+                        key: ValueKey<String>('stage-days-$i'),
                         initialValue: stages[i].durationDays > 0
                             ? '${stages[i].durationDays}'
                             : '',
@@ -1100,27 +1117,61 @@ class QuoteFormSheet extends StatelessWidget {
   /// the one the milestones already state.
   Widget _stagedTotal() {
     final num total = stagesTotal(stages);
-    return Column(
+    return _lockedSum(
       key: const ValueKey<String>('quote-total-from-stages'),
+      icon: Icons.functions_rounded,
+      value: total > 0 ? formatRiyals(total) : null,
+      empty: 'يظهر هنا مجموع أسعار المراحل',
+      caption: 'يُحسب تلقائيًا من مجموع أسعار المراحل',
+      large: true,
+    );
+  }
+
+  /// «مدة التنفيذ» of a staged bid: the milestones' days added up, the same way.
+  Widget _stagedDays() {
+    final int days = stagesDays(stages);
+    return _lockedSum(
+      key: const ValueKey<String>('quote-days-from-stages'),
+      icon: Icons.schedule,
+      value: days > 0 ? '$days يوم' : null,
+      empty: 'يظهر هنا مجموع أيام المراحل',
+      caption: 'يُحسب تلقائيًا من مجموع أيام المراحل',
+      large: false,
+    );
+  }
+
+  /// A number the sheet works out rather than asks for: drawn in the green wash with a lock, and
+  /// a line under it naming where it comes from.
+  Widget _lockedSum({
+    required Key key,
+    required IconData icon,
+    required String? value,
+    required String empty,
+    required String caption,
+    required bool large,
+  }) {
+    return Column(
+      key: key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Container(
-          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: large ? 12.h : 10.h),
           decoration: BoxDecoration(
             color: _tint,
             borderRadius: BorderRadius.circular(12.r),
           ),
           child: Row(
             children: <Widget>[
-              Icon(Icons.functions_rounded, size: 18.r, color: MyStyles.c2),
+              Icon(icon, size: 18.r, color: MyStyles.c2),
               SizedBox(width: 8.w),
               Expanded(
                 child: Text(
-                  total > 0 ? formatRiyals(total) : 'يظهر هنا مجموع أسعار المراحل',
+                  value ?? empty,
                   textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,
-                  style: total > 0
-                      ? TextStyle(fontSize: 18.r, fontWeight: FontWeight.bold, color: MyStyles.c2)
+                  style: value != null
+                      ? TextStyle(
+                          fontSize: large ? 18.r : 14.r, fontWeight: FontWeight.bold, color: MyStyles.c2)
                       : TextStyle(fontSize: 12.r, color: Colors.black45),
                 ),
               ),
@@ -1128,7 +1179,7 @@ class QuoteFormSheet extends StatelessWidget {
             ],
           ),
         ),
-        _caption('يُحسب تلقائيًا من مجموع أسعار المراحل'),
+        _caption(caption),
       ],
     );
   }

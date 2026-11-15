@@ -587,11 +587,16 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 return;
               }
 
+              // A staged bid takes what its milestones add up to, as its price is what they cost
+              // (the owner, 15 Nov 2026: the days «have to be summed»): the sum is filed, not the field.
               final String rawDuration = _durationController.text.trim();
-              final int duration =
-                  rawDuration.isEmpty ? 0 : (int.tryParse(rawDuration) ?? -1);
+              final int duration = _stages.isNotEmpty
+                  ? stagesDays(_stages)
+                  : (rawDuration.isEmpty ? 0 : (int.tryParse(rawDuration) ?? -1));
               if (duration < 0 || duration > kMaxQuoteDurationDays) {
-                setSheetState(() => formError = 'اكتب مدة صحيحة بالأيام');
+                setSheetState(() => formError = _stages.isNotEmpty
+                    ? 'مجموع أيام المراحل أكبر من الحد المسموح'
+                    : 'اكتب مدة صحيحة بالأيام');
                 return;
               }
 
