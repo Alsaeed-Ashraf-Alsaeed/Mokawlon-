@@ -107,6 +107,36 @@ Color notificationTypeColor(NotificationType type) {
   }
 }
 
+/// What a notice of one rating offers, on its row and on its banner (0458; the owner, 15 Nov 2026: «when a user get a rating show
+/// them a notifcation and a banner with reply to this notifcation»). It opens what a tap opens: the rating, with the box to answer it.
+const String kNoticeReply = 'رد';
+
+/// The «رد» a notice of one rating carries ([kNoticeReply]): a small button that does what the tap on the notice does.
+class NoticeReplyButton extends StatelessWidget {
+  const NoticeReplyButton({super.key, required this.onPressed, this.color});
+
+  final VoidCallback? onPressed;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color tint = color ?? MyStyles.c2;
+    return TextButton.icon(
+      key: const ValueKey<String>('notice-reply'),
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: tint.withValues(alpha: 0.1),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
+      ),
+      icon: Icon(Icons.reply, size: 14.r, color: tint),
+      label: Text(kNoticeReply, style: TextStyle(fontSize: 12.r, color: tint, fontWeight: FontWeight.bold)),
+    );
+  }
+}
+
 /// Sticky-looking header introducing one calendar day's notifications.
 class NotificationDayHeader extends StatelessWidget {
   const NotificationDayHeader({super.key, required this.label});
@@ -257,7 +287,11 @@ class NotificationTile extends StatelessWidget {
                               color: Colors.black45,
                             ),
                           ),
-                          if (notification.hasTarget) ...[
+                          // A notice of one rating offers its answer (0458): the same place the tap opens, said as «رد».
+                          if (NotificationTarget.namesARating(notification.targetType, notification.targetId)) ...[
+                            SizedBox(width: 10.w),
+                            NoticeReplyButton(onPressed: busy ? null : onTap),
+                          ] else if (notification.hasTarget) ...[
                             SizedBox(width: 10.w),
                             Text(
                               'اضغط للعرض',

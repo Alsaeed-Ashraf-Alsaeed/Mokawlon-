@@ -75,7 +75,8 @@ const RatingsSummary _three = RatingsSummary(
 
 void main() {
   Future<void> pump(WidgetTester tester, _Store store,
-      {RatingsSummary? seed, double width = 400, String replierImageUrl = '', String replyLabel = kRatingYourReply, bool readOnly = false, bool settle = true, bool rtl = false}) async {
+      {RatingsSummary? seed, double width = 400, String replierImageUrl = '', String replyLabel = kRatingYourReply, bool readOnly = false, bool settle = true, bool rtl = false,
+      String? focusId}) async {
     tester.view.physicalSize = Size(width, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -84,7 +85,7 @@ void main() {
       builder: (BuildContext context, Widget? _) => MaterialApp(
           // The app is Arabic (main.dart's `Locale('ar')`): [rtl] draws the page right to left, as a phone does.
           builder: rtl ? (BuildContext _, Widget? child) => Directionality(textDirection: TextDirection.rtl, child: child!) : null,
-          home: RatingsPage(store: store, seed: seed, replierImageUrl: replierImageUrl, replyLabel: replyLabel, readOnly: readOnly)),
+          home: RatingsPage(store: store, seed: seed, replierImageUrl: replierImageUrl, replyLabel: replyLabel, readOnly: readOnly, focusId: focusId)),
     ));
     if (settle) {
       await tester.pumpAndSettle();
@@ -312,6 +313,87 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  // 0458 (the owner, 15 Nov 2026: «when a user get a rating show them a notifcation and a banner with reply to this notifcation»): a
+  // notice of one rating opens this page on it — marked, in view — with the box to answer it while it may still be answered.
+  group('A NOTICE OF ONE RATING OPENS THE PAGE ON IT, WITH THE BOX TO ANSWER IT', () {
+    const Key focused = ValueKey<String>('rating-focused');
+    List<RatingItem> projects(int n) => <RatingItem>[for (int i = 0; i < n; i++) _item(RatingKind.project, 'p$i', body: 'تقييم رقم $i')];
+    bool onScreen(WidgetTester tester, Finder f) {
+      final Rect r = tester.getRect(f);
+      return r.top >= 0 && r.top < 1600;
+    }
+
+    testWidgets('on the first page: that rating marked, the box open over it with its stars, and the answer sent drawn under it', (WidgetTester tester) async {
+      final _Store store = _Store(three(), summary: _three);
+      await pump(tester, store, focusId: 'g1');
+      expect(find.byType(ReviewReplySheet), findsOneWidget, reason: 'the box opened by itself');
+      expect(find.byKey(const ValueKey<String>('reply-sheet-stars')), findsOneWidget, reason: 'the stars it gave, over a rating with no words');
+      expect(find.byKey(focused), findsOneWidget, reason: 'one rating marked');
+      expect(find.descendant(of: find.byKey(focused), matching: find.text('عنوان g1')), findsOneWidget, reason: 'the one the notice named');
+      await tester.enterText(find.byType(TextField), 'شكرًا جزيلًا');
+      await tester.tap(find.text('نشر الرد'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['page all -', 'reply good g1 12'], reason: 'one page read, and the answer to THAT rating (12 code points)');
+      expect(find.descendant(of: find.byKey(focused), matching: find.text('شكرًا جزيلًا')), findsOneWidget);
+      expect(find.text(kRatingReplyDone), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('further back: the pages are read until it is found and no further, and it is brought into view', (WidgetTester tester) async {
+      final _Store store = _Store(projects(45), summary: _three);
+      await pump(tester, store, focusId: 'p33');
+      expect(store.calls, <String>['page all -', 'page all 20'], reason: 'p33 is on the second page: two reads, not three');
+      expect(find.byType(ReviewReplySheet), findsOneWidget);
+      expect(find.descendant(of: find.byKey(focused), matching: find.text('تقييم رقم 33')), findsWidgets);
+      expect(onScreen(tester, find.byKey(focused)), isTrue, reason: 'scrolled to: ${tester.getRect(find.byKey(focused))}');
+      await tester.tapAt(const Offset(200, 20));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReviewReplySheet), findsNothing, reason: 'the box closes as any sheet does');
+      expect(store.calls.where((String c) => c.startsWith('reply')), isEmpty, reason: 'closing the box sends nothing');
+      expect(find.text('رد على التقييم'), findsWidgets, reason: 'the rating\'s own button is still there for later');
+    });
+
+    testWidgets('answered already: marked, its answer under it, and no box', (WidgetTester tester) async {
+      final _Store store = _Store(three(), summary: _three);
+      await pump(tester, store, focusId: 'h1');
+      expect(find.byType(ReviewReplySheet), findsNothing);
+      expect(find.descendant(of: find.byKey(focused), matching: find.text('شكرًا لك')), findsOneWidget);
+    });
+
+    testWidgets('not there (taken down since): the list read to its end, then said, and no box', (WidgetTester tester) async {
+      final _Store store = _Store(projects(25), summary: _three);
+      await pump(tester, store, focusId: '01a1e09d-f496-7cb7-93c2-b057858deac9');
+      expect(store.calls, <String>['page all -', 'page all 20']);
+      expect(find.text(kRatingGone), findsWidgets);
+      expect(find.byType(ReviewReplySheet), findsNothing);
+      expect(find.byKey(focused), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a bounded search: five pages at most, then the page as it is, and nothing said', (WidgetTester tester) async {
+      final _Store store = _Store(projects(150), summary: _three);
+      await pump(tester, store, focusId: 'p140');
+      expect(store.calls, <String>['page all -', 'page all 20', 'page all 40', 'page all 60', 'page all 80']);
+      expect(find.text(kRatingGone), findsNothing, reason: 'not read to its end: it may be further back, so nothing is claimed');
+      expect(find.byType(ReviewReplySheet), findsNothing);
+    });
+
+    testWidgets('a page that cannot answer (a public profile\'s) marks it and opens no box', (WidgetTester tester) async {
+      final _Store store = _Store(three(), summary: _three);
+      await pump(tester, store, focusId: 'p1', readOnly: true);
+      expect(find.byKey(focused), findsOneWidget);
+      expect(find.byType(ReviewReplySheet), findsNothing);
+    });
+
+    testWidgets('CONTROL: the page opened with no rating named reads one page and opens nothing', (WidgetTester tester) async {
+      final _Store store = _Store(three(), summary: _three);
+      await pump(tester, store);
+      expect(store.calls, <String>['page all -']);
+      expect(find.byType(ReviewReplySheet), findsNothing);
+      expect(find.byKey(focused), findsNothing);
+    });
+  });
+
   testWidgets('A NARROW PHONE: NOTHING OVERFLOWS, THE TABS WRAP', (WidgetTester tester) async {
     await pump(tester, _Store(three(), summary: _three), width: 320);
     expect(tester.takeException(), isNull);
@@ -393,7 +475,8 @@ void main() {
   test('EVERY DOOR TO THE PAGE HANDS IT THE PHOTO OF THE PERSON WHO ANSWERS', () {
     String read(String p) => File(p).readAsStringSync();
     expect(read('lib/ui/pages/profile_page.dart'), contains('RatingsPage(seed: user.ratings, replierImageUrl: user.imageUrl)'));
-    expect(read('lib/ui/pages/notifications_page.dart'), contains('RatingsPage(seed: me.ratings, replierImageUrl: me.imageUrl)'));
+    // ...and a notice of one rating names it besides (0458).
+    expect(read('lib/ui/pages/notifications_page.dart'), contains('RatingsPage(seed: me.ratings, replierImageUrl: me.imageUrl, focusId: '));
     expect(read('lib/ui/pages/each_worker_page.dart'), contains('RatingsPage(seed: seed, replierImageUrl: eachWorker!.imageUrl)'));
     final String public = read('lib/ui/pages/public_profile_page.dart');
     expect(public, contains('replierImageUrl: imageUrl,'));

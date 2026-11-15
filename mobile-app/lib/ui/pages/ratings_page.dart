@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
 import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -11,6 +12,7 @@ import 'package:real_state/data/models/rate__model.dart' show RateModel;
 import 'package:real_state/logic/ratings_cubit/ratings_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/styles/motion.dart';
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart' show ratingsCounted;
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
@@ -29,11 +31,10 @@ const String kRatingsCriteriaTitle = 'تفاصيل تقييم المشاريع';
 
 /// Every rating the account was given, of all three kinds (S-R; owner, 12 Nov 2026): the rating card on the profile and the notice of
 /// a rating open it. The combined rating is on top, a tab for each kind with its own count and average (an empty one says so; it is
-/// never hidden), and under them the ratings newest first, a page at a time. The account answers a rating once, under it; a good has
-/// no answer yet.
+/// never hidden), and under them the ratings newest first, a page at a time. The account answers each rating once, under it.
 class RatingsPage extends StatelessWidget {
   const RatingsPage({super.key, this.store, this.seed, this.title = kRatingsTitle, this.readOnly = false, this.replyLabel = kRatingYourReply,
-      this.replierImageUrl = ''});
+      this.replierImageUrl = '', this.focusId});
 
   /// What the page reads and answers through; the API unless a test hands it another.
   final MyRatingsStore? store;
@@ -53,22 +54,46 @@ class RatingsPage extends StatelessWidget {
   /// 14 Nov 2026: a Facebook-style reply under the rating): the account's own on its own page, the person's on a public one.
   final String replierImageUrl;
 
+  /// The rating a notice of one names (0458; the owner, 15 Nov 2026: «when a user get a rating show them a notifcation and a
+  /// banner with reply to this notifcation»): the page looks for it in «الكل» ([RatingsCubit.seek]), draws it marked and in view,
+  /// and opens the box to answer it while it may still be answered — a tap on the notice, its push or its banner is how a rating
+  /// is answered from its notice. One that is not there is said so ([kRatingGone]). Null: the page as the rating card opens it.
+  final String? focusId;
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider<RatingsCubit>(
       create: (_) => RatingsCubit(store ?? MyRatingsApi.fromEnvironment(), seed: seed)..open(),
-      child: _RatingsView(title: title, readOnly: readOnly, replyLabel: replyLabel, replierImageUrl: replierImageUrl),
+      child: _RatingsView(title: title, readOnly: readOnly, replyLabel: replyLabel, replierImageUrl: replierImageUrl, focusId: focusId),
     );
   }
 }
 
+/// The box to answer [item], and the answer sent: from the rating's own button, and from a notice of it (0458). Nothing for a
+/// rating that is answered already, whose answer is on its way, or whose kind has no way to answer.
+Future<void> answerRating(BuildContext context, RatingItem item) async {
+  final RatingsCubit cubit = context.read<RatingsCubit>();
+  final int? max = item.kind.replyMax;
+  if (max == null || !item.canReply || cubit.state.replying.contains('${item.kind.wire}/${item.id}')) return;
+  final String? text = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => ReviewReplySheet(review: item.toRateModel(), maxChars: max),
+  );
+  if (text == null || text.trim().isEmpty) return;
+  final bool sent = await cubit.reply(item, text);
+  if (sent && context.mounted) showDoneToast(kRatingReplyDone, context);
+}
+
 class _RatingsView extends StatefulWidget {
-  const _RatingsView({required this.title, required this.readOnly, required this.replyLabel, required this.replierImageUrl});
+  const _RatingsView({required this.title, required this.readOnly, required this.replyLabel, required this.replierImageUrl, this.focusId});
 
   final String title;
   final bool readOnly;
   final String replyLabel;
   final String replierImageUrl;
+  final String? focusId;
 
   @override
   State<_RatingsView> createState() => _RatingsViewState();
@@ -78,6 +103,47 @@ class _RatingsViewState extends State<_RatingsView> with ReadsAgainWhenShown<_Ra
   /// Shown again (a rater's page opened from here closed): the shown tab's first page read again, quietly.
   @override
   Future<void> readAgain() => context.read<RatingsCubit>().refresh(quiet: true);
+
+  /// The rating a notice named, once found ([RatingsPage.focusId]).
+  String? _focused;
+  final GlobalKey _focusKey = GlobalKey(debugLabel: 'rating-focused');
+
+  /// While the named rating is looked for and brought into view, every tile read so far is built (a list builds only what is near
+  /// the screen, and a tile not built cannot be scrolled to): at most [RatingsCubit.seek]'s five pages, and only until then.
+  bool _seeking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final String? id = widget.focusId;
+    if (id != null && id.isNotEmpty) {
+      _seeking = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _seek(id));
+    }
+  }
+
+  Future<void> _seek(String id) async {
+    if (!mounted) return;
+    final ({RatingItem? item, bool ended}) found = await context.read<RatingsCubit>().seek(id);
+    if (!mounted) return;
+    final RatingItem? item = found.item;
+    if (item == null) {
+      setState(() => _seeking = false);
+      if (found.ended) showAlertToast(kRatingGone, context);
+      return;
+    }
+    setState(() => _focused = item.id);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final BuildContext? tile = _focusKey.currentContext;
+    if (tile != null && tile.mounted) await Scrollable.ensureVisible(tile, duration: AppMotion.medium, alignment: 0.05);
+    if (!mounted) return;
+    setState(() => _seeking = false);
+    if (widget.readOnly) return;
+    // The item as the page holds it now: an answer that landed meanwhile (another device) is drawn, and no box opens on it.
+    final RatingItem now = context.read<RatingsCubit>().state.current.items.firstWhere((RatingItem i) => i.id == item.id, orElse: () => item);
+    if (now.canReply) await answerRating(context, now);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -98,6 +164,7 @@ class _RatingsViewState extends State<_RatingsView> with ReadsAgainWhenShown<_Ra
             onRefresh: cubit.refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
+              scrollCacheExtent: _seeking ? const ScrollCacheExtent.pixels(100000) : null,
               padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 24.h),
               children: <Widget>[
                 RatingsOverallCard(rating: summary.overall),
@@ -123,7 +190,9 @@ class _RatingsViewState extends State<_RatingsView> with ReadsAgainWhenShown<_Ra
                   if (state.tab == RatingKind.project && tab.items.any((RatingItem i) => i.criteria.isNotEmpty))
                     _CriteriaSummary(items: tab.items),
                   for (final RatingItem item in tab.items) _RatingTile(
+                        key: item.id == _focused ? _focusKey : null,
                         item: item,
+                        focused: item.id == _focused,
                         replying: state.replying.contains('${item.kind.wire}/${item.id}'),
                         readOnly: widget.readOnly,
                         replyLabel: widget.replyLabel,
@@ -300,47 +369,46 @@ class _Retry extends StatelessWidget {
   }
 }
 
-/// One rating: what it is of (the kind and the title), then the shared review tile, and, under it, the account's answer or the button
-/// to write it.
+/// One rating: the shared review tile, which says what it is of (the kind and the title) beside the stars, and, under it, the account's
+/// answer or the button to write it. [focused]: the one a notice named (0458), marked so the eye finds it.
 class _RatingTile extends StatelessWidget {
-  const _RatingTile({required this.item, required this.replying, required this.readOnly, required this.replyLabel, this.replierImageUrl = ''});
+  const _RatingTile({super.key, required this.item, required this.replying, required this.readOnly, required this.replyLabel, this.replierImageUrl = '',
+      this.focused = false});
 
   final RatingItem item;
   final bool replying;
   final bool readOnly;
   final String replyLabel;
   final String replierImageUrl;
-
-  Future<void> _reply(BuildContext context) async {
-    final RatingsCubit cubit = context.read<RatingsCubit>();
-    final int? max = item.kind.replyMax;
-    if (max == null || replying) return;
-    final String? text = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => ReviewReplySheet(review: item.toRateModel(), maxChars: max),
-    );
-    if (text == null || text.trim().isEmpty) return;
-    final bool sent = await cubit.reply(item, text);
-    if (sent && context.mounted) showDoneToast(kRatingReplyDone, context);
-  }
+  final bool focused;
 
   @override
   Widget build(BuildContext context) {
     // What was rated is the tile's own top line, beside the stars (the owner's «B», 15 Nov 2026).
-    return ReviewTile(
+    final Widget tile = ReviewTile(
       review: item.toRateModel(),
       kindLabel: item.kind.single,
       title: item.title,
       reportable: false,
       replyLabel: replyLabel,
       replierImageUrl: replierImageUrl,
-      onReply: !readOnly && item.canReply && !replying ? () => _reply(context) : null,
+      onReply: !readOnly && item.canReply && !replying ? () => answerRating(context, item) : null,
       // The rater's avatar opens the rater's public profile, reached through this rating (S-C1, the door `by-review`).
       onRaterTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => PublicProfilePage(door: ProfileDoor.review, thing: item.id),
       )),
+    );
+    if (!focused) return tile;
+    return Container(
+      key: const ValueKey<String>('rating-focused'),
+      margin: EdgeInsets.only(bottom: 6.h),
+      padding: EdgeInsets.fromLTRB(8.w, 8.h, 8.w, 0),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.6), width: 1.2),
+      ),
+      child: tile,
     );
   }
 }

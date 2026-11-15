@@ -770,7 +770,7 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       final UsersCubit users = context.read<UsersCubit>();
       final UserModel? me = users.currentUserModel;
       if (phone.isEmpty || phone == 'guest' || me == null) return null;
-      return ownListFor(targetType, me, users, phone);
+      return ownListFor(targetType, me, users, phone, targetId: targetId);
     default:
       final Widget? queue = moderatorQueueFor(targetType);
       if (queue == null) return null;
@@ -815,8 +815,9 @@ Widget? moderatorQueueFor(String? targetType) {
 }
 
 /// A read whose failure is "nothing to open", as the cubits' own loaders take it.
-/// The reader's own list a NOTIFY-ALL C notice names, as «حسابي» opens it; null for anything else.
-Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String phone) {
+/// The reader's own list a NOTIFY-ALL C notice names, as «حسابي» opens it; null for anything else. [targetId] is read by the
+/// ratings place alone: a notice of one rating (0458) opens the page on it, with the box to answer it.
+Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String phone, {String? targetId}) {
   switch (targetType) {
     case NotificationTarget.myProperties:
       return MyPropertiesPage(user: me);
@@ -842,8 +843,9 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
       // A chat that closed with its listing (0447, «تم إغلاق الإعلان» / «تم إغلاق المشروع»): the chats page on «مغلقة».
       return ChatsPage(myPhone: phone, initialState: ChatTabState.closed);
     case NotificationTarget.ratings:
-      // Every rating the reader was given, as the rating card on the profile opens it (S-R).
-      return RatingsPage(seed: me.ratings, replierImageUrl: me.imageUrl);
+      // Every rating the reader was given, as the rating card on the profile opens it (S-R); on the one a notice names, with the
+      // box to answer it (0458; the owner, 15 Nov 2026: «… a banner with reply to this notifcation»).
+      return RatingsPage(seed: me.ratings, replierImageUrl: me.imageUrl, focusId: NotificationTarget.namesARating(targetType, targetId) ? targetId : null);
     case NotificationTarget.myOffers:
       // «عروضي», as «حسابي» opens it (ProfilePage._openMyOffers), with the account's own cubit: a project quoted on that was
       // hidden, closed or deleted, «عادت الطلبات», the other party away or back (0451). It reads its first page when shown, and

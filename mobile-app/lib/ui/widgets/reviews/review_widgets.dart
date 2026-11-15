@@ -1153,7 +1153,22 @@ class _ReviewReplySheetState extends State<ReviewReplySheet> {
                   textAlign: TextAlign.center,
                   style: AppTheme.title,
                 ),
-                SizedBox(height: 4.h),
+                // The stars it gave: a notice of a rating opens this box straight away (0458), often over a rating with no words.
+                SizedBox(height: 6.h),
+                Row(
+                  key: const ValueKey<String>('reply-sheet-stars'),
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    ReviewStars(rating: widget.review.rate, size: 16.r),
+                    SizedBox(width: 6.w),
+                    Text(
+                      widget.review.rate.toStringAsFixed(1),
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 6.h),
                 Text(
                   'يظهر ردك تحت التقييم لكل من يزور ملفك، ولا يمكن تعديله بعد '
                   'الإرسال.',

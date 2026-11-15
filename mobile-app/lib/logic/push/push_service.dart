@@ -461,6 +461,8 @@ class PushService {
       onTap: () => _handleTap(message),
       // The navigator's OWN overlay: [context] is the navigator's, and its overlay is below it, where no lookup from it reaches.
       overlay: navigatorKey.currentState?.overlay,
+      // A notice of one rating: «رد», which the tap answers too — the rating, with the box to answer it (0458).
+      reply: NotificationTarget.namesARating((data['targetType'] ?? '').toString(), (data['targetId'] ?? '').toString()),
     );
   }
 

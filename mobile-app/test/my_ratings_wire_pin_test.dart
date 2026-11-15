@@ -216,7 +216,13 @@ void main() {
       expect(_notice, contains("static const String $place = '$place';"), reason: 'the client does not name the place `$place`');
     }
     expect(NotificationTarget.ratings, 'ratings');
-    expect(NotificationTarget.withoutId, contains('ratings'), reason: 'a notice of a rating carries no id: the place is the page');
+    expect(NotificationTarget.withoutId, contains('ratings'), reason: 'a notice written before 0458 carries no id: the place is the page');
     expect(NotificationTarget.mine, contains('ratings'), reason: 'the page is the reader\'s own: it opens for anyone signed in');
+    // 0458: a notice written since carries the rating's id (core's row sends a place's id as `targetId`; the worker sends it as the
+    // push's), and the app reads it as the rating to open, with the box to answer it.
+    expect(_places, contains('targetType: String(r.opens), targetId: resolved ? String(r.target_id) : null'),
+        reason: 'core no longer sends a place\'s id: the app would never see the rating');
+    expect(NotificationTarget.namesARating('ratings', '01a1e09d-f496-7cb7-93c2-b057858deac9'), isTrue);
+    expect(NotificationTarget.namesARating('ratings', null), isFalse);
   });
 }

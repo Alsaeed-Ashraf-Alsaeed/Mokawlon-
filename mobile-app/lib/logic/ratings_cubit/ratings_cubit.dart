@@ -187,6 +187,34 @@ class RatingsCubit extends Cubit<RatingsState> {
     }
   }
 
+  /// The rating a notice names (0458; the owner, 15 Nov 2026: «when a user get a rating show them a notifcation and a banner with
+  /// reply to this notifcation»), looked for in «الكل» as the page reads it: the first page, then the next, at most [pages] pages
+  /// (twenty each), so an old notice costs a bounded read. `item` is the rating, or null when it is not there; `ended` says the
+  /// list was read to its end without it (taken down, or not this account's), as against stopped at the bound, or by a read that
+  /// failed, or by the person choosing a kind's tab meanwhile.
+  Future<({RatingItem? item, bool ended})> seek(String id, {int pages = 5}) async {
+    RatingsTab all = state.tabs[null] ?? const RatingsTab();
+    if (!all.loaded) {
+      // The first read is the one [open] began; a seek never starts a second.
+      final RatingsState now = await stream
+          .firstWhere((RatingsState s) => (s.tabs[null]?.loaded ?? false) || (s.tabs[null]?.failed ?? false), orElse: () => state);
+      all = now.tabs[null] ?? const RatingsTab();
+    }
+    for (int read = 1;; read++) {
+      for (final RatingItem i in all.items) {
+        if (i.id == id) return (item: i, ended: false);
+      }
+      if (!all.loaded || isClosed || state.tab != null) return (item: null, ended: false);
+      if (all.next == null) return (item: null, ended: true);
+      if (read >= pages) return (item: null, ended: false);
+      final int before = all.items.length;
+      await more();
+      all = state.tabs[null] ?? const RatingsTab();
+      // A further page that failed added nothing: stop rather than ask again.
+      if (all.items.length == before && all.next != null) return (item: null, ended: false);
+    }
+  }
+
   /// The account's one answer to [item]. True when the server took it, and the answer is then drawn under the rating in every
   /// tab that holds it. A rating that was already answered (another device) is read again so its answer shows; one that is gone
   /// is said so. [text] is cut nowhere: the sheet stops it at the kind's bound in code points, and a longer one is refused here.

@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 
+import '../api/saved_remote.dart' show isApiId;
 import 'json_parsing.dart';
 
 /// The kinds of event that can land in a user's inbox.
@@ -99,7 +100,8 @@ enum NotificationType {
   /// The person named said no: the ad stands. Opens the conversation (14 Nov 2026; the ad before).
   dealDeclined,
 
-  /// The person named rated the publisher (S-B: `property_review_write` writes it when the rating is made). Opens the account.
+  /// The person named rated the publisher (S-B: `property_review_write` writes it when the rating is made). Opens the ratings page
+  /// (0410) on that rating, with the box to answer it (0458; [NotificationTarget.namesARating]).
   propertyRated,
 
   // THE ADMINISTRATION (owner, 11 Nov 2026: a moderator's notices "always show"). Appended LAST: the database enum and this one are
@@ -269,7 +271,8 @@ class NotificationTarget {
   static const String myClosedChats = 'myClosedChats';
 
   /// The page of every rating the reader was given, of all three kinds (S-R; owner, 12 Nov 2026): a notice of a rating opens it, as
-  /// the rating card on the profile does. The reader's own, so it needs no id and opens for anyone signed in.
+  /// the rating card on the profile does. The reader's own, so it needs no id and opens for anyone signed in. A notice written since
+  /// 0458 carries the rating's id as well ([namesARating]): the page opens on that rating, with the box to answer it.
   static const String ratings = 'ratings';
 
   /// «عروضي», every offer the contractor filed (0451; the owner, 14 Nov 2026: «every notifcation should redirect to the exact
@@ -296,6 +299,13 @@ class NotificationTarget {
   /// «لم يعد هذا العنصر متاحا», as the site does.
   static bool gone(String? targetType, String? targetId) =>
       targetType != null && content.contains(targetType) && (targetId == null || targetId.isEmpty);
+
+  /// Whether [targetType] with [targetId] is a notice of ONE rating the reader was given (0458; the owner, 15 Nov 2026: «when a user
+  /// get a rating show them a notifcation and a banner with reply to this notifcation»): the ratings place with the rating's id, the
+  /// API's. Its row and its banner offer «رد», and every tap on it opens the rating with the box to answer it. A ratings notice with
+  /// no id (one written before 0458) opens the page alone.
+  static bool namesARating(String? targetType, String? targetId) =>
+      targetType == ratings && targetId != null && isApiId(targetId);
 
   /// Whether [targetType] with [targetId] names something a tap can open.
   static bool opens(String? targetType, String? targetId) =>

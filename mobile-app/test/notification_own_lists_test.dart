@@ -107,6 +107,25 @@ void main() {
     }
   });
 
+  testWidgets('a notice of ONE rating opens the ratings page on it (0458); with no id, or one that is not the API\'s, the page alone',
+      (WidgetTester tester) async {
+    final BuildContext ctx = await _pump(tester, phone: _me, user: _user());
+    const String id = '01a1e09d-f496-7cb7-93c2-b057858deac9';
+    final Widget? named = await resolveNotificationTarget(ctx, 'ratings', id);
+    expect(named, isA<RatingsPage>());
+    expect((named! as RatingsPage).focusId, id);
+    for (final String? none in <String?>[null, '', 'not-an-id', 'owner/2026-01-01']) {
+      final Widget? page = await resolveNotificationTarget(ctx, 'ratings', none);
+      expect(page, isA<RatingsPage>(), reason: '$none');
+      expect((page! as RatingsPage).focusId, isNull, reason: 'the page alone for «$none»');
+    }
+    // No other own list reads an id it is handed.
+    final UsersCubit users = UsersCubit()..currentUserModel = _user();
+    for (final String type in _lists.keys.where((String t) => t != 'ratings')) {
+      expect(_pageOf(ownListFor(type, _user(), users, _me, targetId: id)!), _lists[type], reason: type);
+    }
+  });
+
   testWidgets('a signed-in reader\'s tap opens their own list', (WidgetTester tester) async {
     final BuildContext ctx = await _pump(tester, phone: _me, user: _user());
     for (final MapEntry<String, Type> e in _lists.entries) {

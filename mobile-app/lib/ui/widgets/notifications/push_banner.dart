@@ -59,6 +59,9 @@ class PushBanner {
   /// (`PushService.navigatorKey`), and the navigator's overlay lies BELOW that context, never above it, so a lookup from it finds
   /// nothing and the banner was silently dropped every time (12 Nov 2026: the first real push reached the owner's Pixel and
   /// drew nothing; test/push_banner_foreground_test.dart builds that wiring).
+  ///
+  /// [reply]: the banner of a notice of one rating carries «رد» (0458; the owner, 15 Nov 2026: «a banner with reply to this
+  /// notifcation»), which does what the tap does — the rating, with the box to answer it.
   static void show(
     BuildContext context, {
     required String title,
@@ -66,6 +69,7 @@ class PushBanner {
     required NotificationType type,
     VoidCallback? onTap,
     OverlayState? overlay,
+    bool reply = false,
   }) {
     final OverlayState? target = overlay ?? Overlay.maybeOf(context, rootOverlay: true);
     if (target == null) return;
@@ -78,6 +82,7 @@ class PushBanner {
         title: title,
         body: body,
         type: type,
+        reply: reply,
         onTap: () {
           dismiss();
           onTap?.call();
@@ -107,6 +112,7 @@ class _PushBannerView extends StatefulWidget {
     required this.type,
     required this.onTap,
     required this.onDismiss,
+    this.reply = false,
   });
 
   final String title;
@@ -114,6 +120,7 @@ class _PushBannerView extends StatefulWidget {
   final NotificationType type;
   final VoidCallback onTap;
   final VoidCallback onDismiss;
+  final bool reply;
 
   @override
   State<_PushBannerView> createState() => _PushBannerViewState();
@@ -218,6 +225,13 @@ class _PushBannerViewState extends State<_PushBannerView>
                               ],
                             ),
                           ),
+                          if (widget.reply) ...<Widget>[
+                            SizedBox(width: 8.w),
+                            Padding(
+                              padding: EdgeInsets.only(top: 4.h),
+                              child: NoticeReplyButton(onPressed: widget.onTap, color: accent),
+                            ),
+                          ],
                         ],
                       ),
                     ),
