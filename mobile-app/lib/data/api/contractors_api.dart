@@ -220,8 +220,10 @@ class _Position {
 ///   id → apiId, slug → slug (new on the model; the card's address for C2/C3)
 ///   · cityId/regionId → location (the city's name, else the region's) ·
 ///   trades[int] → services (labels from the catalogue; an unknown id is no
-///   chip) · ratingAvg → commulativeRating (null stays absent: «جديد») ·
-///   ratingCount → ratingCount · responseMinutes → quoteResponses 3 and
+///   chip) · ratingAvg → commulativeRating (the PROJECT average: the contractor
+///   page's «تقييم المشاريع»; null stays absent) · ratingCount → ratingCount ·
+///   overall {count, avg} → overall, the card's stars (0456; absent from an older
+///   server, so absent here) · responseMinutes → quoteResponses 3 and
 ///   quoteResponseMinutes 3×m, so `responseLabel` reads the same figure
 ///   (null → 0/0: no badge) · verified → verificationStatus 'verified'|
 ///   'unverified' (C1 collapses the enum to the badge) · joinedAt → date ·
@@ -274,6 +276,7 @@ Map<String, dynamic> contractorJsonFromApi(Map<String, dynamic> a, PlaceNames na
     'services': services,
     if (a['ratingAvg'] is num) 'commulativeRating': a['ratingAvg'],
     if (a['ratingCount'] is num) 'ratingCount': a['ratingCount'],
+    if (a['overall'] is Map) 'overall': a['overall'],
     'quoteResponses': responseMinutes == null ? 0 : 3,
     'quoteResponseMinutes': responseMinutes == null ? 0 : responseMinutes * 3,
     'verificationStatus': a['verified'] == true ? 'verified' : 'unverified',

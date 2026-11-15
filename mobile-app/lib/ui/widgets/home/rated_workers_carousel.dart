@@ -187,7 +187,9 @@ class _RatedWorkerCard extends StatelessWidget {
     // idea gallery is built from, so these photos are usually already on disk
     // by the time this row is reached and cost nothing to draw again.
     final List<IdeaPhoto> portfolio = IdeaPhoto.fromContractor(worker);
-    final double? rating = ratingOf(worker);
+    // The card's stars: the overall and every rating it is made of (owner, 15 Nov 2026; reputation_badge.dart's cardStarsOf). The
+    // count read `assessments.length` before, which the API never fills, so it never showed.
+    final CardStars stars = cardStarsOf(worker);
 
     return SizedBox(
       width: RatedWorkersCarousel.cardWidth,
@@ -210,7 +212,7 @@ class _RatedWorkerCard extends StatelessWidget {
                       children: <Widget>[
                         _identity(context),
                         SizedBox(height: 5.h),
-                        _stars(rating, ratingCountOf(worker)),
+                        _stars(stars.rating, stars.overall ? stars.count : 0),
                         if (worker.location.trim().isNotEmpty) ...<Widget>[
                           SizedBox(height: 4.h),
                           _place(),

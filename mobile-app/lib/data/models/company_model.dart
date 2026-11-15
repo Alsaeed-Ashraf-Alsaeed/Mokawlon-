@@ -121,8 +121,15 @@ class UserModel {
 
   /// The ratings of all three kinds, projects, properties and goods, with their combination, as `GET /me` counts them (S-R; owner,
   /// 12 Nov 2026: every account has the three, and the card on its profile shows the combination). Null until the server serves
-  /// them, and not the contractor's project rating above, which the directory still shows on its own.
+  /// them, and not the contractor's project rating above.
   RatingsSummary? ratings;
+
+  /// THE CARD'S STARS (owner, 15 Nov 2026, first-hand: «use the starts on hte cards and this should be the over all rating which is
+  /// the avrage of the three ratings types the goods the projects and hre properties»): the overall, the average of the kinds' own
+  /// averages over the kinds that have a rating, with every rating it is made of, as the directory (C1) and the contractor page (C2)
+  /// serve it in `overall` (0456). Null where the server sent none, a server from before it: the card then draws the project rating,
+  /// as it did. Never [commulativeRating], which stays the PROJECT average the contractor page shows under «تقييم المشاريع».
+  KindRating? overallRating;
 
   /// The directory's sort key. Never displayed; never written by a client.
   num? ratingScore;
@@ -215,6 +222,7 @@ class UserModel {
     this.isAvailable = true,
     this.ratingCount,
     this.ratings,
+    this.overallRating,
     this.ratingScore,
     this.criteriaAvg = const <String, dynamic>{},
     this.quoteResponses = 0,
@@ -298,6 +306,9 @@ class UserModel {
           ? null
           : asNum(e['ratingCount']).toInt(),
       ratings: RatingsSummary.tryParse(e['ratings']),
+      // A block the server sent, as KindRating reads one (a count that is not whole, or an average outside 1-5, is no rating); none
+      // sent, null, so the card can tell an older server from an unrated contractor.
+      overallRating: e['overall'] is Map ? KindRating.parse(e['overall']) : null,
       ratingScore: asNullableNum(e['ratingScore']),
       criteriaAvg: e['criteriaAvg'] is Map
           ? Map<String, dynamic>.from(e['criteriaAvg'] as Map)

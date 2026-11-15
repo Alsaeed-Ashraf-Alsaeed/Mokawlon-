@@ -58,7 +58,8 @@ extension RatingKindWords on RatingKind {
   }
 
   /// «The rating of the projects»: what a number is called where it is the project rating alone (the contractor's hiring signal on the
-  /// profile strip, the public profile and the directory card), and the line under a kind's tab. One word, one place.
+  /// profile strip and the public profile; the directory card's only on a server that serves no overall, 0456), and the line under a
+  /// kind's tab. One word, one place.
   String get ratingOf => 'تقييم $plural';
 
   /// The little label over a rating: what it was given for.
@@ -85,6 +86,10 @@ extension RatingKindWords on RatingKind {
     }
   }
 }
+
+/// What the combination of the three kinds is called wherever it is drawn: the profile's card and the ratings page («التقييم العام»,
+/// ratings_page.dart's kRatingsOverall says the same word, held to this one by a test), and the directory card's words (0456).
+const String kOverallRatingWord = 'التقييم العام';
 
 /// How many ratings, and their average, of one kind or of all three together.
 class KindRating {

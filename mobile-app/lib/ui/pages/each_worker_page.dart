@@ -28,6 +28,7 @@ import 'package:real_state/data/api/project_reviews.dart' show AlreadyReviewedEx
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/ratings_summary_model.dart';
+import 'package:real_state/ui/widgets/request/reputation_badge.dart' show cardStarsShareLine;
 import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor, PublicProfileApi, PublicProfileStore;
 import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -341,10 +342,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     if (worker.location.trim().isNotEmpty) {
       lines.add('المنطقة: ${worker.location.trim()}');
     }
-    final num? rating = worker.commulativeRating;
-    if (rating != null && rating > 0) {
-      lines.add('التقييم: ${rating.toDouble().clamp(0, 5).toStringAsFixed(1)} من 5');
-    }
+    // The stars the contractor's card shows, in words (owner, 15 Nov 2026: reputation_badge.dart's cardStarsShareLine).
+    final String? ratingLine = cardStarsShareLine(worker);
+    if (ratingLine != null) lines.add(ratingLine);
 
     await openExternalUri(
       context,
