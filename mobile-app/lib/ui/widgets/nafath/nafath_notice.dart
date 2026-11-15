@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -112,8 +114,9 @@ class NafathSoonPill extends StatelessWidget {
 /// dismisses it for good on this device. Neither removes [NafathBanner] or the
 /// red dot — the prompt is the introduction, not the reminder.
 ///
-/// Shown with [showNafathPrompt], which does the preference read first so a
-/// user who turned it off never sees it flash.
+/// Asked for with [NafathPromptWhenShown.askNafathPrompt], which does the
+/// preference read first so a user who turned it off never sees it flash, and
+/// opens it only over the page that asked for it.
 class NafathPromptSheet extends StatefulWidget {
   const NafathPromptSheet({
     Key? key,
@@ -229,34 +232,76 @@ class _NafathPromptSheetState extends State<NafathPromptSheet> {
   }
 }
 
-/// Shows [NafathPromptSheet] if it is owed, and does nothing otherwise.
+/// The page that asks for [NafathPromptSheet] (the home shell), and opens it only while that page is the one on top.
 ///
-/// Reads the preference **before** presenting anything, so a user who chose
-/// «لا تظهر هذه الرسالة مرة أخرى» never sees a flash of it. The gate read is
-/// deliberately after that check: somebody who dismissed it costs no document
-/// at all.
-Future<void> showNafathPrompt(
+/// A cold start from a notification opens the tapped page (a chat) over the shell while the profile is still loading,
+/// and the sheet, which waits for the profile, opened over the chat (general, 15 Nov 2026). Now, a page covering the
+/// one that asked keeps the sheet waiting, and it opens the moment that page is closed. [ModalRoute.isCurrentOf],
+/// read in [didChangeDependencies], is what tells the page: it turns false the moment a page is pushed over it, before
+/// any of it is drawn, and true again on the pop. Once per ask.
+mixin NafathPromptWhenShown<T extends StatefulWidget> on State<T> {
+  String _promptPhone = '';
+  NafathGate? _promptOwed;
+  bool _promptQueued = false;
+
+  /// Shows [NafathPromptSheet] if it is owed, now or once this page is the one on top again, and does nothing otherwise.
+  ///
+  /// Reads the preference **before** presenting anything, so a user who chose
+  /// «لا تظهر هذه الرسالة مرة أخرى» never sees a flash of it. The gate read is
+  /// deliberately after that check: somebody who dismissed it costs no document
+  /// at all.
+  Future<void> askNafathPrompt({required String phone, required bool verified}) async {
+    final bool show = await NafathPromptPrefs.shouldShow(phone: phone, verified: verified);
+    if (!show || !mounted) return;
+
+    final NafathGate gate = await NafathConfig.cached();
+    if (!mounted) return;
+
+    _promptPhone = phone;
+    _promptOwed = gate;
+    _openWhenOnTop();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Read on every call, so the page hears each time a page is pushed over it or popped off it.
+    if (ModalRoute.isCurrentOf(context) ?? true) _openWhenOnTop();
+  }
+
+  bool get _onTop => ModalRoute.isCurrentOf(context) ?? true;
+
+  void _openWhenOnTop() {
+    if (_promptOwed == null || _promptQueued || !_onTop) return;
+    _promptQueued = true;
+    // After the frame: didChangeDependencies runs inside a build, and a route is not pushed from one.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _promptQueued = false;
+      final NafathGate? gate = _promptOwed;
+      if (gate == null || !mounted || !_onTop) return;
+      _promptOwed = null;
+      unawaited(presentNafathPrompt(context, phone: _promptPhone, gate: gate));
+    });
+    // The frame the callback waits for, when the ask lands with no frame coming.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+}
+
+/// [NafathPromptSheet] itself, over [context]'s page. Asked for through [NafathPromptWhenShown.askNafathPrompt].
+Future<void> presentNafathPrompt(
   BuildContext context, {
   required String phone,
-  required bool verified,
-}) async {
-  final bool show =
-      await NafathPromptPrefs.shouldShow(phone: phone, verified: verified);
-  if (!show || !context.mounted) return;
-
-  final NafathGate gate = await NafathConfig.cached();
-  if (!context.mounted) return;
-
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: AppTheme.card,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-    ),
-    builder: (_) => NafathPromptSheet(phone: phone, gate: gate),
-  );
-}
+  required NafathGate gate,
+}) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+      ),
+      builder: (_) => NafathPromptSheet(phone: phone, gate: gate),
+    );
 
 /// A profile banner that fetches its own gate, so the profile page does not
 /// have to hold one. One document per app run at most — see

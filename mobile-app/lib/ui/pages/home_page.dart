@@ -50,7 +50,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver, NafathPromptWhenShown {
   late final UsersCubit usersCubit;
 
   /// Drives the fade-through when switching tabs. The IndexedStack itself is
@@ -187,10 +187,10 @@ class _HomePageState extends State<HomePage>
     // Skippable — «تخطٍّ الآن» for this run of the app, or the
     // checkbox for good on this device. It reads the preference before showing
     // anything, so somebody who turned it off never sees it flash, and it costs
-    // no document at all in that case.
+    // no document at all in that case. Over the shell only: a page opened on top while the profile loaded (a
+    // notification's chat, on a cold start) keeps it waiting until that page is closed ([NafathPromptWhenShown]).
     if (!mounted || isGuestUser) return;
-    await showNafathPrompt(
-      context,
+    await askNafathPrompt(
       phone: widget.phone,
       verified: usersCubit.currentUserModel?.nafathVerified ?? false,
     );
