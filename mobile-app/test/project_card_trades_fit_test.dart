@@ -87,7 +87,7 @@ void main() {
   for (final double scale in <double>[1.0, 1.3, 2.0]) {
     for (final double width in <double>[360, 390, 411]) {
       testWidgets('THE OWNER\'S CARD (two long trades, a third, the photos, a budget) fits the home carousel\'s card at '
-          '$width wide, text ×$scale: the trades on ONE line, the counts under them, the poster\'s row inside, the price whole',
+          '$width wide, text ×$scale: the trades on ONE line, the counts under them, the last line inside, the price whole',
           (WidgetTester tester) async {
         tester.view.physicalSize = Size(width * 3, 2400);
         tester.view.devicePixelRatio = 3;
@@ -98,8 +98,10 @@ void main() {
 
         expect(tester.takeException(), isNull, reason: 'nothing overflowed at $width, ×$scale');
         final Rect card = tester.getRect(find.byType(ProjectCard));
-        final Rect poster = _rectOf(tester, 'elsaid');
-        expect(poster.bottom, lessThanOrEqualTo(card.bottom), reason: 'the poster\'s row is inside the card at $width, ×$scale');
+        // Design E: the last line (counts, age) is inside the card, and the poster is named nowhere on it.
+        final Rect line = tester.getRect(find.byKey(const ValueKey<String>('projectCardBottomLine')));
+        expect(line.bottom, lessThanOrEqualTo(card.bottom), reason: 'the last line is inside the card at $width, ×$scale');
+        expect(find.text('elsaid'), findsNothing, reason: 'no poster name on the card at $width, ×$scale');
         // The description takes the height the rest leaves, never a whole number of lines: it shows whole lines only, never one
         // cut through its middle (as on 5556 once the chips took two lines).
         final RenderParagraph details = tester.renderObject<RenderParagraph>(find.text(_details));
@@ -171,8 +173,8 @@ void main() {
         expect(find.text('إلى'), findsOneWidget, reason: 'CONTROL: the price box has its two lines');
         final RenderParagraph details = tester.renderObject<RenderParagraph>(find.text(_details));
         expect(details.maxLines, 2, reason: 'two description lines at $width, ×$scale');
-        expect(tester.getRect(find.text('عبدالرحمنالطويلالاسم')).bottom,
-            lessThanOrEqualTo(tester.getRect(find.byType(ProjectCard)).bottom), reason: 'the poster\'s row inside at $width, ×$scale');
+        expect(tester.getRect(find.byKey(const ValueKey<String>('projectCardAge'))).bottom,
+            lessThanOrEqualTo(tester.getRect(find.byType(ProjectCard)).bottom), reason: 'the age, in the last line, inside at $width, ×$scale');
       });
     }
   }

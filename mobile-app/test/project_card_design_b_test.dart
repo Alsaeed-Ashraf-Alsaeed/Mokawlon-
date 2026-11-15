@@ -194,34 +194,38 @@ void main() {
       expect(find.text(AskedServiceStatus.pending.label), findsOneWidget);
     });
 
-    testWidgets('THE POSTER: the picture the row carries, else the first letter of the first name; the name beside it, in the bottom row',
-        (WidgetTester tester) async {
-      await _pump(tester, _row(<String, dynamic>{'customerImageUrl': 'https://files.mokawlon.com/public/images/p.webp'}));
-      final RemoteAvatar withPicture = tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('projectCardPosterAvatar')));
-      expect(withPicture.url, 'https://files.mokawlon.com/public/images/p.webp');
-      expect(find.text('سلطان'), findsOneWidget);
-
-      await _pump(tester, _row());
-      final RemoteAvatar letter = tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('projectCardPosterAvatar')));
-      expect(letter.url, '');
-      expect(letter.fallbackLetter, 'س');
-      expect(find.descendant(of: find.byType(RemoteAvatar), matching: find.text('س')), findsOneWidget,
-          reason: 'the letter is drawn, not the stock picture');
-      final Rect name = tester.getRect(find.text('سلطان'));
-      expect(name.top, greaterThan(tester.getRect(find.text(kNoBudgetBottom)).bottom), reason: 'in the bottom row');
-
-      await _pump(tester, _row(<String, dynamic>{'posterFirstName': ''}));
-      expect(tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('projectCardPosterAvatar'))).fallbackLetter, '',
-          reason: 'no name: no letter, the stock picture');
-    });
-
-    testWidgets('THE VIEWER\'S OWN ROW: their own picture and the first word of their own name', (WidgetTester tester) async {
+    testWidgets('THE LAST LINE (design E, owner 15 Nov: «remove the publisher avatar», «the time … to the left below beside the number '
+        'of images and the number of applications», then «E»): one grey strip, the counts at its start, the age and the save at its '
+        'end; no poster picture or name on the card, the viewer\'s own included', (WidgetTester tester) async {
       isGuestUser = false;
       final UserModel me = UserModel.fromJson(<String, dynamic>{'apiId': 'u1', 'name': 'مها العتيبي', 'phone': _phone, 'imageUrl': 'https://files.mokawlon.com/public/images/me.webp'});
-      await _pump(tester, _row(<String, dynamic>{'customerPhone': _phone, 'posterFirstName': ''}), me: me);
-      expect(tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('projectCardPosterAvatar'))).url,
-          'https://files.mokawlon.com/public/images/me.webp');
-      expect(find.text('مها'), findsOneWidget);
+      for (final (String what, AskedService row, bool compact) in <(String, AskedService, bool)>[
+        ('a board card with a picture', _row(<String, dynamic>{'customerImageUrl': 'https://files.mokawlon.com/public/images/p.webp', 'applicationsCount': 4, 'photoCount': 3}), false),
+        ('the carousel\'s card', _row(<String, dynamic>{'applicationsCount': 4, 'photoCount': 3}), true),
+        ('the viewer\'s own row', _row(<String, dynamic>{'customerPhone': _phone, 'posterFirstName': '', 'applicationsCount': 4, 'photoCount': 3}), false),
+      ]) {
+        await _pump(tester, row, compact: compact, me: me);
+        expect(find.byType(RemoteAvatar), findsNothing, reason: '$what: no poster picture');
+        expect(find.text('سلطان'), findsNothing, reason: '$what: no poster name');
+        expect(find.text('مها'), findsNothing, reason: '$what: not the viewer\'s own name either');
+        final Finder strip = find.byKey(const ValueKey<String>('projectCardBottomLine'));
+        // The grey of the design the owner picked (E, rendered at 0xFFF3F5F4), held here as a literal, not read from the code.
+        expect((tester.widget<Container>(strip).decoration! as BoxDecoration).color, const Color(0xFFF3F5F4), reason: '$what: the grey strip');
+        final Rect line = tester.getRect(strip);
+        final Rect age = tester.getRect(find.byKey(const ValueKey<String>('projectCardAge')));
+        final Rect offers = tester.getRect(find.text('4 عروض'));
+        for (final Rect r in <Rect>[age, offers, tester.getRect(find.text('3 صور'))]) {
+          expect(line.contains(r.center), isTrue, reason: '$what: in the strip');
+        }
+        expect(age.right, lessThan(offers.left), reason: '$what: the age at the end (left), the counts at the start');
+        expect(line.bottom, greaterThan(tester.getRect(find.text('سباك')).bottom), reason: '$what: the strip is the last line');
+        if (compact) {
+          expect(find.byType(SaveRequestButton), findsNothing, reason: '$what: no save on the narrow card');
+        } else {
+          final Rect save = tester.getRect(find.byType(SaveRequestButton));
+          expect(line.contains(save.center) && save.right <= age.left + 0.5, isTrue, reason: '$what: the save at the strip\'s far end');
+        }
+      }
     });
 
     testWidgets('THE COUNTS: the views and the photos on the board card; the carousel\'s leaves the views; the save button on the board card alone',

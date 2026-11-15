@@ -261,12 +261,13 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
     );
   }
 
-  /// The customer: a tap opens their profile (S-C3b). Their picture is the card's header avatar above, so the line draws
-  /// none of its own. The same line on a waiting row and on a history row.
+  /// The customer: a tap opens their profile (S-C3b), with their picture on this line. The card above no longer draws
+  /// the poster (design «E», the owner, 15 Nov 2026), so the moderator's line is where the person is. The same line on
+  /// a waiting row and on a history row.
   Widget _who(AskedService project) => QueuePersonLine(
         row: project,
         profiles: widget.profiles,
-        avatar: false,
+        avatar: true,
         child: Text(
           project.customerName.trim().isEmpty ? 'بدون اسم' : project.customerName,
           style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),

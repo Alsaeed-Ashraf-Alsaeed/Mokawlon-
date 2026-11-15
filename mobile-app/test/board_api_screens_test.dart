@@ -175,15 +175,11 @@ void main() {
   tearDown(() => isGuestUser = wasGuest);
 
   group('the board card', () {
-    testWidgets('THE POSTER\'S FIRST NAME (0318) is on an API card (its bottom row, under the job) and heads its page — and the page takes D2\'s name over the card\'s', (WidgetTester tester) async {
+    testWidgets('THE POSTER\'S FIRST NAME (0318) heads the page, not the card (design E, the owner, 15 Nov 2026: the card\'s poster row removed) — and the page takes D2\'s name over the card\'s', (WidgetTester tester) async {
       isGuestUser = true;
       await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(poster: 'سارة'), onTap: () {})));
-      // Design B (the owner, 15 Nov 2026): the job heads the card, and the poster's first name sits in its bottom row
-      // beside the picture.
-      expect(find.text('سارة'), findsOneWidget, reason: 'the poster\'s first name is on the card');
-      expect(find.text('سباكة · كهرباء'), findsOneWidget, reason: 'the job heads the card, a name to show or not');
-      expect(tester.getRect(find.text('سارة')).top, greaterThan(tester.getRect(find.text('سباكة · كهرباء')).bottom),
-          reason: 'the name below the heading, in the bottom row');
+      expect(find.text('سارة'), findsNothing, reason: 'the card names no poster since design E');
+      expect(find.text('سباكة · كهرباء'), findsOneWidget, reason: 'the job heads the card');
       expect(find.text('سباكة'), findsWidgets, reason: 'the trades on their chips');
       // The page: D2 says the account has been renamed since the card was read.
       final _Cubit cubit = _Cubit(whole: _row(poster: 'نورة'));
@@ -359,7 +355,7 @@ void main() {
       expect(avatarUrl(tester, 'requestPosterAvatar'), '');
     });
 
-    testWidgets('F2: your own project from «طلباتي» draws your picture, on the page and on its card', (WidgetTester tester) async {
+    testWidgets('F2: your own project from «طلباتي» draws your picture on the page; its card draws no picture (design E)', (WidgetTester tester) async {
       isGuestUser = false;
       final _Viewer cubit = _Viewer(404)..currentUserModel = me();
       final AskedService own = _row()..customerPhone = _viewerPhone;
@@ -367,10 +363,9 @@ void main() {
       await tester.pump();
       expect(find.text(kOwnProjectBanner), findsOneWidget, reason: 'CONTROL: the page knows the project is yours');
       expect(avatarUrl(tester, 'requestPosterAvatar'), mine);
+      // The card's poster row went with design E (the owner, 15 Nov 2026): no picture on the card, yours or anybody's.
       await _pump(tester, Scaffold(body: ProjectCard(askedService: own, onTap: () {})), cubit: cubit);
-      expect(avatarUrl(tester, 'projectCardPosterAvatar'), mine);
-      await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(), onTap: () {})), cubit: cubit);
-      expect(avatarUrl(tester, 'projectCardPosterAvatar'), '', reason: 'a board card is not yours');
+      expect(find.byType(RemoteAvatar), findsNothing);
     });
   });
 

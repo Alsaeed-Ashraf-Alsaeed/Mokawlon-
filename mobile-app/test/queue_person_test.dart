@@ -268,21 +268,14 @@ void main() {
           final Finder line = find.byKey(const ValueKey<String>('queuePerson:$_who'));
           expect(line, findsOneWidget, reason: 'one row has a person, the other none');
           final Finder avatar = find.descendant(of: line, matching: find.byType(RemoteAvatar));
-          // A projects row draws its person once, in its card's header (whose tap opens the project); the others on the line.
-          final bool byCard = q.role == 'customer';
-          if (byCard) {
-            expect(avatar, findsNothing, reason: 'a projects row draws a second picture under its card');
-            expect(<String>[
-              for (final RemoteAvatar a in tester.widgetList<RemoteAvatar>(
-                  find.descendant(of: find.byType(ProjectCard), matching: find.byType(RemoteAvatar))))
-                a.url,
-            ], <String>[_pic, _pic], reason: 'each card\'s header draws the queue\'s picture, also on the row named nobody');
-          } else {
-            expect(avatar, findsOneWidget);
-            expect(tester.widget<RemoteAvatar>(avatar).url, _pic);
-          }
-          // One picture a row at most, page-wide: the projects page's two cards, the others' one line.
-          expect(find.byType(RemoteAvatar), findsNWidgets(byCard ? 2 : 1));
+          // Every queue draws its person on the row's line, the projects queue too: its card names no poster since
+          // design «E» (the owner, 15 Nov 2026).
+          expect(avatar, findsOneWidget);
+          expect(tester.widget<RemoteAvatar>(avatar).url, _pic);
+          expect(find.descendant(of: find.byType(ProjectCard), matching: find.byType(RemoteAvatar)), findsNothing,
+              reason: 'no poster picture on a project card');
+          // One picture a row at most, page-wide: the one line.
+          expect(find.byType(RemoteAvatar), findsOneWidget);
           // The row named nobody: no person's line on the page but the one.
           expect(
               find.byWidgetPredicate((Widget w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('queuePerson:')),
@@ -300,7 +293,7 @@ void main() {
           expect(<int>[
             find.descendant(of: lines, matching: find.byType(RemoteAvatar)).evaluate().length,
             find.descendant(of: lines, matching: find.byType(InkWell)).evaluate().length,
-          ], <int>[if (byCard) 0 else 1, 1]);
+          ], <int>[1, 1]);
 
           await tester.ensureVisible(line);
           await tester.tap(line);

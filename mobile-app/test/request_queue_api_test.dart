@@ -165,9 +165,9 @@ void main() {
       expect(s.said, <String>[_read]);
       expect(find.text('مراجعة المشاريع'), findsOneWidget);
       expect(find.text('سبب الرفض السابق: الصور غير واضحة'), findsOneWidget);
-      // A named customer is said twice, as on the Firebase page: the card's heading, then the row's
-      // footer. A nameless one only in the footer; the heading falls back to the job.
-      expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('بدون اسم').evaluate().length], <int>[2, 1]);
+      // A named customer is said once, on the row's line under the card: the card names no poster since design «E»
+      // (the owner, 15 Nov 2026). A nameless one is «بدون اسم» there.
+      expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('بدون اسم').evaluate().length], <int>[1, 1]);
       expect(find.textContaining('+966'), findsNothing, reason: 'no customer\'s phone is drawn, as D20 sends none');
       expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
       // G5 (owner, 6 Nov): «المرفوضة» is back, as one of four tabs over the same queue.
@@ -188,7 +188,7 @@ void main() {
       await _settle(tester);
       expect(<Object?>[s.said.last, jsonDecode(s.requests.last.body)],
           <Object?>['POST /admin/requests/$_r1/decision', <String, dynamic>{'status': 'open'}]);
-      expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('عميل ثان').evaluate().length], <int>[0, 2]);
+      expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('عميل ثان').evaluate().length], <int>[0, 1]);
       expect(find.text('تم نشر المشروع'), findsOneWidget);
       await _drainToasts(tester);
     });
@@ -231,7 +231,7 @@ void main() {
       await pump(tester, s);
       await tester.tap(find.text('اعتماد ونشر'));
       await _settle(tester);
-      expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length], <int>[2, 1]);
+      expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length], <int>[1, 1]);
       await _drainToasts(tester);
       s.decision = () => throw http.ClientException('offline');
       await tester.tap(find.text('رفض'));
@@ -240,7 +240,7 @@ void main() {
       await _settle(tester);
       await tester.tap(find.text('رفض المشروع'));
       await _settle(tester);
-      expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length], <int>[2, 1]);
+      expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length], <int>[1, 1]);
       await _drainToasts(tester);
       expect(find.text('اعتماد ونشر'), findsOneWidget, reason: 'a failed verdict left its row busy');
       s.decision = () => _refusal(404, 'not_found');
@@ -275,7 +275,7 @@ void main() {
       s.rows = _items(<Map<String, dynamic>>[_row(_r1)]);
       await tester.tap(find.text('إعادة المحاولة'));
       await _settle(tester);
-      expect(<Object>[s.said.length, find.text('عميل التجربة').evaluate().length], <Object>[2, 2]);
+      expect(<Object>[s.said.length, find.text('عميل التجربة').evaluate().length], <Object>[2, 1]);
     });
 
     testWidgets('A FULL PAGE (fifty) says there may be more, in the site\'s words; forty-nine does not', (WidgetTester tester) async {

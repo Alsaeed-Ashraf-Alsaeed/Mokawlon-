@@ -48,11 +48,15 @@ class AskedServicesCarousel extends StatelessWidget {
   /// («البدء: خلال ٣ أشهر», the longest choice): the same test then needed 283 and a step of 210 (205 cut the
   /// description to one line at 411, ×2.0), so the default is 285.h and the step 215. The photo itself costs no height:
   /// it sits beside the description and is left out where the description's room is under 40.
-  static double cardHeight(BuildContext context) => 285.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
+  /// Design «E» (the owner, 15 Nov 2026: «projects card to high», the poster's row removed, one grey last line with the
+  /// age at its end): the same test then needed 260 and a step of 260 (258 cut the description to one line at 411, ×2.0,
+  /// where the age and the save button leave the counts less room and they wrap), so 262.h and 265: shorter at the
+  /// default size (285 before), taller only at the largest text.
+  static double cardHeight(BuildContext context) => 262.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
 
   /// How far the carousel's height grows for each step of text size above the default; measured as
   /// the most the fullest card needs.
-  static const double kRequestCarouselGrowth = 215;
+  static const double kRequestCarouselGrowth = 265;
 
   @override
   Widget build(BuildContext context) {

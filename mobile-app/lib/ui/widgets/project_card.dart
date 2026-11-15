@@ -10,7 +10,6 @@ import '../../data/models/company_model.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import 'asked_service_status.dart';
-import 'home/remote_image.dart';
 import 'notifications/arabic_relative_time.dart';
 import '../../data/projects/project_schema.dart';
 import 'project_plan/plan_widgets.dart' show formatAmount;
@@ -123,15 +122,19 @@ String? projectCardStart(AskedService s) {
   return 'البدء: $start';
 }
 
+/// The light grey of the card's last line (design E).
+const Color kProjectCardStrip = Color(0xFFF3F5F4);
+
 /// One published project (service request), the same on every surface that lists projects: the home carousel, all
 /// projects, saved, «طلباتي», a public profile and the moderators' queue.
 ///
-/// The owner's design B (15 Nov 2026, first-hand: «B is good but add also the avatar of the publisher»): the price in a
-/// dark green box at the top end, the biggest text on the card (the owner: «the price more highlighted»); the project
-/// type as the title, the contract and the place under it; two lines of description; the trades in grey; a line of
-/// counts (offers in Arabic forms, views, photos); and a bottom row with the poster's picture and first name, the age
-/// and the save button. The customer's phone number is deliberately absent — contact happens through the chat that
-/// approval creates.
+/// The owner's design B (15 Nov 2026, first-hand), as the owner went on to shape it the same day: the price in a dark
+/// green box at the top end, «من … / إلى … ريال», smaller than the title; the project type as the title, the contract and
+/// the place under it; the description, with the project's first photo beside it (placement «A»); the trades in grey;
+/// and ONE last line in a light grey strip (design «E»): offers in Arabic forms, views, photos and the start window,
+/// with the age and the save button at its end. No poster picture or name: the owner removed that row («projects card
+/// to high»). The customer's phone number is deliberately absent — contact happens through the chat that approval
+/// creates.
 class ProjectCard extends StatelessWidget {
   const ProjectCard({
     Key? key,
@@ -155,10 +158,6 @@ class ProjectCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The signed-in account is read only for a row that can be the viewer's own (it names a phone and carries no
-    // picture): a board's card names nobody, and asks nothing.
-    final UserModel? me = _own && askedService.customerImageUrl.trim().isEmpty ? signedInUser(context) : null;
-    final Widget? counts = _counts();
     return InkWell(
       onTap: onTap,
       borderRadius: AppTheme.radius,
@@ -185,11 +184,8 @@ class ProjectCard extends StatelessWidget {
               else
                 TradeChips(services: askedService.services, max: 3, neutral: true),
             ],
-            if (counts != null) ...<Widget>[SizedBox(height: 10.h), counts],
             SizedBox(height: 10.h),
-            Divider(height: 1.h, color: AppTheme.divider),
-            SizedBox(height: 8.h),
-            _footer(me),
+            _bottomLine(),
           ],
         ),
       ),
@@ -326,10 +322,14 @@ class ProjectCard extends StatelessWidget {
   /// Whether a contractor is told no offer has been made yet: on an open project that is not the viewer's own.
   bool get _invites => askedService.applicationsCount == 0 && askedService.isOpen && !_own;
 
-  /// The line a contractor judges a project by besides its price: how many offers already (competition), how many
-  /// looked, how many photos, and whether it has sat open long enough to check before quoting. Null when it says
-  /// nothing. The carousel's card leaves the views to the project's page. And when the work starts («موعد البدء»).
-  Widget? _counts() {
+  /// The card's last line, in a light grey strip (the owner, 15 Nov 2026, first-hand: «projects card to high, remove the
+  /// publisher avatar at the bottom and the time should be to the left below beside the number of images and the number
+  /// of applications», then, of six rendered designs, «E»). At the start, what a contractor judges a project by besides
+  /// its price: how many offers already (competition), how many looked (not on the carousel's card), how many photos,
+  /// when the work starts, and whether it has sat open long enough to check before quoting. At the end (the left, in
+  /// Arabic): how long ago it was posted, and the save button (not on the carousel's narrow card, nor on a project hidden
+  /// after a report, which is read-only). The poster is no longer named on the card; their page names them.
+  Widget _bottomLine() {
     final List<Widget> items = <Widget>[
       if (askedService.applicationsCount > 0)
         _Meta(icon: Icons.people_alt_outlined, label: offersCountLabel(askedService.applicationsCount))
@@ -341,58 +341,27 @@ class ProjectCard extends StatelessWidget {
       if (projectCardStart(askedService) case final String start) _Meta(icon: Icons.event_outlined, label: start),
       if (_isStale) const _Meta(icon: Icons.history, label: 'طلب قديم', colour: Color(0xFFB07A05)),
     ];
-    if (items.isEmpty) return null;
-    return Wrap(spacing: 12.w, runSpacing: 4.h, crossAxisAlignment: WrapCrossAlignment.center, children: items);
-  }
-
-  /// Who posted it, and when; the save button at the end (not on the carousel's narrow card, nor on a project hidden
-  /// after a report, which is read-only). The picture: the row's (or, on the viewer's own row, the viewer's); where
-  /// there is none, the first letter of the name, never the stock picture.
-  Widget _footer(UserModel? me) {
-    final String name = _posterName(me);
-    return Row(
-      children: <Widget>[
-        RemoteAvatar(
-          key: const ValueKey<String>('projectCardPosterAvatar'),
-          url: projectPosterPicture(askedService, me),
-          radius: 12.r,
-          backgroundColor: AppTheme.tint,
-          fallbackAsset: 'assets/images/owner1.png',
-          fallbackLetter: name.isEmpty ? '' : name.characters.first,
-        ),
-        SizedBox(width: 6.w),
-        Expanded(
-          child: Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w700, color: AppTheme.textSecondary),
-          ),
-        ),
-        SizedBox(width: 6.w),
-        Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
-        SizedBox(width: 3.w),
-        Text(
-          _dateLabel,
-          maxLines: 1,
-          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-        ),
-        if (!compact && !askedService.takenDown) ...<Widget>[
-          SizedBox(width: 4.w),
-          SaveRequestButton(askedService: askedService, size: 18.r),
+    return Container(
+      key: const ValueKey<String>('projectCardBottomLine'),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+      decoration: BoxDecoration(color: kProjectCardStrip, borderRadius: BorderRadius.circular(10.r)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Expanded(child: Wrap(spacing: 12.w, runSpacing: 4.h, crossAxisAlignment: WrapCrossAlignment.center, children: items)),
+          SizedBox(width: 8.w),
+          Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
+          SizedBox(width: 3.w),
+          Text(_dateLabel, key: const ValueKey<String>('projectCardAge'), maxLines: 1, style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)),
+          if (!compact && !askedService.takenDown) ...<Widget>[
+            SizedBox(width: 4.w),
+            SaveRequestButton(askedService: askedService, size: 18.r),
+          ],
         ],
-      ],
+      ),
     );
   }
 
-  /// The customer's name where the row carries one (the moderators' queue); else the poster's first name (0318); else,
-  /// on the viewer's own row, the first word of the viewer's own name.
-  String _posterName(UserModel? me) {
-    if (askedService.customerName.trim().isNotEmpty) return askedService.customerName.trim();
-    if (askedService.posterFirstName.trim().isNotEmpty) return askedService.posterFirstName.trim();
-    final String mine = me?.name.trim() ?? '';
-    return mine.isEmpty ? '' : mine.split(RegExp(r'\s+')).first;
-  }
 
   /// The project's age, read the way a person would say it («منذ 4 أشهر»): a truncated timestamp made every project
   /// look equally current. Falls back to the old truncation for a date that will not parse.
