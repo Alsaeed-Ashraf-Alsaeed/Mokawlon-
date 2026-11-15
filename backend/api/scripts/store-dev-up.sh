@@ -23,7 +23,13 @@
 set -euo pipefail
 : "${CONTAINER:?CONTAINER is required: the name of a container of your own, which this script destroys and rebuilds}"
 : "${PORT:?PORT is required: a free port for that container}"
-IMAGE=${IMAGE:-quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e}
+# STORE_IMAGE, NOT IMAGE: the pre-push hook runs this and backend/db/sql/dev-up.sh in one environment, and that script
+# reads IMAGE for its Postgres. With one name, a push given IMAGE= for the store ran MinIO as the hook's Postgres and hung
+# its db tests (15 Nov 2026). Since the owner's cleaning agent removed the last local copy of the digest below (quay
+# answers 401, see backend/staging/Dockerfile.store), a machine without it builds the same release from source:
+#   docker build -f backend/staging/Dockerfile.store -t mk-store-local:01ce918d backend/staging
+# and runs this, and the hook, with STORE_IMAGE=mk-store-local:01ce918d.
+IMAGE=${STORE_IMAGE:-quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e}
 ROOT_USER=${STORE_ROOT_USER:-mkdevroot}
 ROOT_PASSWORD=${STORE_ROOT_PASSWORD:-mkdevrootsecret123}
 API_SECRET=${STORE_API_SECRET:-mkdevapisecret123}
