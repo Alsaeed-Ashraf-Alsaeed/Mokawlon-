@@ -136,10 +136,11 @@ describe('the directory route', () => {
     const code = sql.replace(/--[^\n]*/g, '');
     assert.equal(/(^|[^$\w])7(?![\w.])/.test(code), false, 'a filter value was written into the SQL');
     assert.deepEqual(params, [7, 3, 4, 6]);
-    // The floor is on the SCORE the rating order sorts by, as the live Firestore filter is,
-    // never on the printed average (mokawlon-47, 8b audit).
-    assert.match(code, /d\.rating_score >= \$3/);
-    assert.ok(!/rating_avg >=/.test(code), 'the floor compares the raw average');
+    // The floor is on the STARS THE CARD SHOWS, the overall rating (owner, 15 Nov 2026: «use the
+    // starts on hte cards and this should be the over all rating»): not the fair score the order
+    // sorts by, which it read before (mokawlon-47, 8b), and not the project-only average.
+    assert.match(code, /d\.rating_overall >= \$3/);
+    assert.ok(!/rating_(avg|score|fair) >=/.test(code), 'the floor compares a number the card does not show');
     await app.close();
   });
 });
@@ -284,6 +285,20 @@ describe("the card carries what the website's card shows (8a)", () => {
     const props = CONTRACTOR_PAGE_SCHEMA.properties.items.items.properties as Record<string, unknown>;
     for (const k of ['trades', 'portfolioCount', 'responseMinutes', 'joinedAt']) assert.ok(k in props, k);
   });
+
+  test('the card carries its stars: the overall and every rating it is made of, beside the project figures (0456)', async () => {
+    // From the row the query returns, as the view sends numerics: text.
+    const { db } = fakeDb([row({ rating_overall: '4.8', rating_overall_count: 12 }), row({ id: '00000000-0000-7000-8000-000000000002' })]);
+    const app = buildServer({ probes: [], keys: [], db });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/contractors?sort=rating' });
+    assert.equal(res.statusCode, 200, res.body);
+    const items = (JSON.parse(res.body) as { items: Record<string, unknown>[] }).items;
+    // Over the ROUTE, so the serialiser is in the path: a field its schema does not name is dropped there.
+    assert.deepEqual(items[0].overall, { count: 12, avg: 4.8 });
+    assert.deepEqual([items[0].ratingCount, items[0].ratingAvg], [4, 4.5], 'the project figures are not the card stars, and stay');
+    assert.deepEqual(items[1].overall, { count: 0, avg: null }, 'an unrated contractor: no stars, never 0.0');
+    await app.close();
+  });
 });
 
 describe('whether the rating sort is offered (8a)', () => {
@@ -293,7 +308,8 @@ describe('whether the rating sort is offered (8a)', () => {
     assert.equal(await anyRatedContractor(answer(true)), true);
     assert.equal(await anyRatedContractor(answer(false)), false);
     assert.equal(await anyRatedContractor(answer(null)), false);
-    assert.ok(/EXISTS \(SELECT 1 FROM contractor_directory WHERE rating_count > 0\)/.test(seen[0]), seen[0]);
+    // Rated of ANY kind (0456): the order is the overall's, so a contractor rated only on a property is in its rated region.
+    assert.ok(/EXISTS \(SELECT 1 FROM contractor_directory WHERE rating_fair IS NOT NULL\)/.test(seen[0]), seen[0]);
   });
 });
 

@@ -76,6 +76,7 @@
 import {
   encodeCursor as encode, decodeOrder, cursorFor, BadCursorError, type OrderKey,
 } from './cursor.ts';
+import { TALLY_SCHEMA, type RatingTally } from './ratings.ts';
 export interface Queryer {
   query(sql: string, params?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
@@ -112,13 +113,15 @@ export interface ListQuery {
   joinedAfter?: string;
   verified?: boolean;
   /**
-   * A floor on the RATING SCORE, the Bayesian figure the rating order sorts by (the average
-   * pulled toward 4 by five phantom reviews), and NOT on the printed average. That is what
-   * the live Firestore filter compares (`ratingScore >= floor`), so «٤٫٥ فأعلى» means the same
-   * contractors on both databases. The order and the floor read one column. On the raw
-   * average, one five-star review cleared «٤٫٥» (its score is 4.17), and at cutover, when
-   * most rated contractors have one or two reviews, that is most of the set (`mokawlon-47`,
-   * 8b audit). An unrated contractor has no score and meets no floor.
+   * A floor on the STARS THE CARD SHOWS: the overall rating, the average of the three kinds
+   * (`overall.avg`, `rating_overall`, 0456). The owner, asked which number «٤٫٥ نجوم فأعلى»
+   * should read, 15 Nov 2026: «use the starts on hte cards and this should be the over all
+   * rating which is the avrage of the three ratings types». It read the Bayesian score the
+   * order sorts by before (`mokawlon-47`, 8b audit, as the live Firestore filter did), so a
+   * card showing 5.0 from four reviews was left out of «٤٫٥»; the owner chose the card's
+   * number. The few-ratings caution is the ORDER's now: inside a floor the list keeps the
+   * fair order (`rating_fair`), so one five-star rating clears «٤٫٥» and sorts below twenty
+   * at 4.9. An unrated contractor has no overall and meets no floor.
    */
   minRating?: number;
   sort?: Sort;
@@ -137,8 +140,16 @@ export interface ContractorCard {
   regionId: number | null;
   verified: boolean;
   isAvailable: boolean;
+  /** The PROJECT rating's count and average (the profile's cache), which the contractor's page shows as «تقييم المشاريع». */
   ratingCount: number;
   ratingAvg: number | null;
+  /**
+   * THE CARD'S STARS (owner, 15 Nov 2026): the overall rating, the average of the kinds' own
+   * averages over the kinds that have a rating, and the count of every rating of every kind —
+   * the same figure as a profile's «التقييم العام» (ratings.ts), stored on the profile by
+   * 0456. One decimal; `avg` null at a count of 0. The rating sort and the star filter read it.
+   */
+  overall: RatingTally;
   /**
    * What the website's card shows beside the name (8a), each already on the public
    * Firestore card today:
@@ -224,6 +235,7 @@ export interface Page { items: ContractorCard[]; nextCursor: string | null }
  */
 export const CARD_COLUMNS = `d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
             d.verification_status, d.is_available, d.rating_count, d.rating_avg,
+            d.rating_overall, d.rating_overall_count,
             -- The directory view carries the average but not how many answers it is an
             -- average OF, so the evidence floor reads the counter from the profile, on the
             -- primary key of a row the view already admits. The lasting fix is for the
@@ -261,7 +273,13 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   // `created_at` here is the ACCOUNT's, which is what the view exposes — not
   // `contractor_profiles.created_at`, whose index shares the name and does not
   // back this sort.
-  const keyCol = sort === 'rating' ? 'rating_score' : 'created_at';
+  //
+  // THE RATING ORDER IS THE FAIR SCORE OF THE OVERALL (owner, 15 Nov 2026: «one with 5 ratings can be on top of one
+  // with 20 rating with 4.9 right»): `rating_fair` = rating_score(every rating, the overall), the Bayesian average
+  // (C 4.0, m 5) that pulls few ratings toward four, so five at 5.0 (4.50) sort below twenty at 4.9 (4.72). Stored and
+  // indexed by 0456 (`contractor_profiles_fair`). It was the project-only `rating_score`, on the same 1-5 scale, so a
+  // cursor minted before 0456 still casts and lands in the right region of the new order.
+  const keyCol = sort === 'rating' ? 'rating_fair' : 'created_at';
 
   const where: string[] = [];
   const params: unknown[] = [];
@@ -283,7 +301,8 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
     add("d.created_at > (date_trunc('day', ?::timestamptz AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh')", q.joinedAfter);
   }
   if (q.verified) where.push("d.verification_status = 'verified'");
-  if (q.minRating !== undefined) add('d.rating_score >= ?', q.minRating);
+  // The stars the card shows (`ListQuery.minRating` says why), not the score the order sorts by.
+  if (q.minRating !== undefined) add('d.rating_overall >= ?', q.minRating);
   // THE VIEWER'S OWN BLOCKS (W-8b): a contractor the caller blocked is off their directory, as the app's directory
   // left them out on Firebase (UsersCubit's worker lists, by the worker's number). The API sends a card no phone, so
   // the filter is here or it is lost. The request board's rule and reasons (requests.ts, H5-0b-1; W-8a for the
@@ -360,7 +379,7 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   params.push(limit + 1);
   const rows = (await db.query(
     `SELECT ${CARD_COLUMNS},
-            ${sort === 'rating' ? 'd.rating_score::text' : 'NULL::text'} AS sort_key
+            ${sort === 'rating' ? 'd.rating_fair::text' : 'NULL::text'} AS sort_key
        FROM contractor_directory d
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY d.${keyCol} DESC ${sort === 'rating' ? 'NULLS LAST' : ''}, d.id DESC
@@ -385,7 +404,7 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   // correctness rests wholly on the id tiebreak and an exact key.
   //
   // `::text` keeps full precision and round-trips verbatim, and
-  // `rating_score::text` still casts cleanly to `numeric`.
+  // `rating_fair::text` still casts cleanly to `numeric`.
   const more = rows.length > limit;
   const page = more ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];
@@ -446,10 +465,15 @@ export async function contractorSitemap(
  * and a directory that dead-ends on its own sort tab is a board that looks broken. One
  * EXISTS over the view, so a suspended or deleted contractor's reviews do not switch the
  * sort on for a board that would show none of them.
+ *
+ * RATED OF ANY KIND, since the sort is the overall's (0456): a contractor rated only on a
+ * property is in the rated region of that order. Asked as `rating_fair IS NOT NULL`, which
+ * is the same set (the fair score is NULL exactly at no rating: 0456's CHECK and the
+ * generation) in the form the order's own index answers from its first entry.
  */
 export async function anyRatedContractor(db: Queryer): Promise<boolean> {
   const { rows } = await db.query(
-    'SELECT EXISTS (SELECT 1 FROM contractor_directory WHERE rating_count > 0) AS rated');
+    'SELECT EXISTS (SELECT 1 FROM contractor_directory WHERE rating_fair IS NOT NULL) AS rated');
   return rows[0]?.rated === true;
 }
 
@@ -469,6 +493,10 @@ export function card(r: Record<string, unknown>): ContractorCard {
     isAvailable: r.is_available === true,
     ratingCount: Number(r.rating_count ?? 0),
     ratingAvg: r.rating_avg === null || r.rating_avg === undefined ? null : Number(r.rating_avg),
+    overall: {
+      count: Number(r.rating_overall_count ?? 0),
+      avg: r.rating_overall === null || r.rating_overall === undefined ? null : Number(r.rating_overall),
+    },
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
     portfolioCount: Number(r.portfolio_count ?? 0),
     responseMinutes: r.avg_response_minutes === null || r.avg_response_minutes === undefined
@@ -492,13 +520,15 @@ export const CONTRACTOR_PAGE_SCHEMA = {
           cityId: { type: ['integer', 'null'] }, regionId: { type: ['integer', 'null'] },
           verified: { type: 'boolean' }, isAvailable: { type: 'boolean' },
           ratingCount: { type: 'integer' }, ratingAvg: { type: ['number', 'null'] },
+          overall: TALLY_SCHEMA,
           trades: { type: 'array', items: { type: 'integer' } },
           portfolioCount: { type: 'integer' },
           responseMinutes: { type: ['number', 'null'] },
           joinedAt: { type: 'string' },
         },
-        // Not the four new fields: fast-json-stringify refuses a response missing a
-        // required property (7a's lesson), so naming them in `properties` keeps them.
+        // Not the four new fields, nor `overall` (0456): fast-json-stringify refuses a response
+        // missing a required property (7a's lesson), so naming them in `properties` keeps them;
+        // `ContractorCard`'s type is what makes `card()` build each.
         required: ['id', 'name', 'verified'],
       },
     },

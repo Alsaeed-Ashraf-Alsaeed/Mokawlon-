@@ -120,8 +120,8 @@ const tally = (count: unknown, avg: unknown): RatingTally => ({
   avg: avg === null || avg === undefined ? null : Number(avg),
 });
 
-/** One kind's count and average on the wire (one decimal; null at a count of 0). */
-const TALLY_SCHEMA = {
+/** One kind's count and average on the wire (one decimal; null at a count of 0). A contractor's card carries one as `overall` (0456). */
+export const TALLY_SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: { count: { type: 'integer' }, avg: { type: ['number', 'null'] } },
   required: ['count', 'avg'],

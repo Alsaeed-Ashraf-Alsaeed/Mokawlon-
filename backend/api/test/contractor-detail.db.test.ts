@@ -283,6 +283,11 @@ describe("C2's collections come back in the shape the route promises", () => {
          RETURNING id, slug, created_at`,
         [SUBJECT_PHONE, 'مؤسسة الاختبار', ABOUT, cities[0].id]);
       const id = acct.id as string;
+      // Its counters before its profile, whose birth reads them for the stored overall (0456): three projects (13.5) and two
+      // properties (8.0), so the overall, (4.5 + 4.0) / 2 = 4.25, rounds half away from zero to 4.3 over five ratings.
+      await owner.query(
+        `INSERT INTO account_ratings (account_id, project_count, project_sum, property_count, property_sum)
+         VALUES ($1, 3, 13.5, 2, 8)`, [id]);
       await owner.query(
         `INSERT INTO contractor_profiles (account_id, rating_count, rating_avg, rating_score)
          VALUES ($1, 3, 4.5, 2.25)`, [id]);
@@ -355,6 +360,8 @@ describe("C2's collections come back in the shape the route promises", () => {
       assert.equal(body.jobsDoneCount, 1);
       assert.equal(body.ratingCount, 3);
       assert.equal(body.ratingAvg, 4.5);
+      // The overall beside the project figures (0456): the card's stars, which the page's share text reads.
+      assert.deepEqual(body.overall, { count: 5, avg: 4.3 });
       // The photos come back in album order, not whatever the planner chose —
       // and 2 and 3 are absent because they are hidden, so this one assertion
       // carries the order AND the switch.

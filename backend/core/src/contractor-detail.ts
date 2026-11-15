@@ -32,6 +32,7 @@
 // `resolveContractor` rather than here, because that is where they bite.
 import { type Queryer } from './contractors.ts';
 import { projectPhotosSql } from './portfolio-photos.ts';
+import { TALLY_SCHEMA, type RatingTally } from './ratings.ts';
 
 /** How the caller's address matched. Anything but `slug` wants a 301. */
 export type MatchedBy = 'id' | 'slug' | 'legacy';
@@ -97,8 +98,11 @@ export interface ContractorDetail {
   nafathVerified: boolean;
   joinedAt: string;
   isAvailable: boolean;
+  /** The PROJECT rating (the profile's cache): the page's «تقييم المشاريع». */
   ratingCount: number;
   ratingAvg: number | null;
+  /** The overall rating and every rating's count, as C1's card carries it (0456): the page's share text, and the card it swaps in. */
+  overall: RatingTally;
   avgResponseMinutes: number | null;
   hourlyRateMinor: number | null;
   hourlyRateText: string;
@@ -279,6 +283,7 @@ function detail(r: Record<string, unknown>, matchedBy: MatchedBy): ContractorDet
     isAvailable: r.is_available === true,
     ratingCount: Number(r.rating_count ?? 0),
     ratingAvg: num(r.rating_avg),
+    overall: { count: Number(r.rating_overall_count ?? 0), avg: num(r.rating_overall) },
     avgResponseMinutes: num(r.avg_response_minutes),
     hourlyRateMinor: num(r.hourly_rate_minor),
     hourlyRateText: String(r.hourly_rate_text ?? ''),
@@ -322,6 +327,7 @@ export async function contractorById(
             d.verification_status, d.nafath_verified_at,
             to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
             d.is_available, d.rating_count, d.rating_avg,
+            d.rating_overall, d.rating_overall_count,
             -- THE SAME EVIDENCE FLOOR AS C1's CARD: three answered quotes, or no
             -- response time at all. The view carries the average and not how many
             -- answers it averages, so the counter is read from the profile, as C1 does.
@@ -416,6 +422,7 @@ export const CONTRACTOR_DETAIL_SCHEMA = {
     isAvailable: { type: 'boolean' },
     ratingCount: { type: 'integer' },
     ratingAvg: { type: ['number', 'null'] },
+    overall: TALLY_SCHEMA,
     avgResponseMinutes: { type: ['number', 'null'] },
     hourlyRateMinor: { type: ['integer', 'null'] },
     hourlyRateText: { type: 'string' },

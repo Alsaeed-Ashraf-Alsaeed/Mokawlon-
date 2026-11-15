@@ -378,6 +378,16 @@ describe('the directory query is valid against the schema it describes', () => {
             3: [6, 3], 4: [4, 5], 5: [5, 4], 6: [5, 4],
           };
           const pair = RATED[i];
+          // THE ORDER READS THE OVERALL'S FAIR SCORE NOW (0456), rating_score(every rating, the overall),
+          // stored on the profile from the counters. So the counters are written as the rating triggers
+          // leave them, BEFORE the profile, whose birth reads them (0456's trigger). A contractor rated on
+          // projects alone has its project average as its overall, so each fair score is the score above
+          // and the expected order below is unchanged.
+          if (pair) {
+            await owner.query(
+              'INSERT INTO account_ratings (account_id, project_count, project_sum) VALUES ($1, $2, $3)',
+              [rows[0].id, pair[0], pair[0] * pair[1]]);
+          }
           await owner.query(
             `INSERT INTO contractor_profiles
                (account_id, rating_count, rating_avg, rating_score)
@@ -504,8 +514,8 @@ describe('the directory query is valid against the schema it describes', () => {
           // each, and the ids ascend with `i`:
           //
           //     newest   created_at DESC, id DESC   ->  3 2 1 0 4 5 6
-          //     rating   score DESC NULLS LAST,     ->  4 5 6 3 2 1 0
-          //              id DESC                        (scores 3,2,1 for 4,5,6)
+          //     rating   fair DESC NULLS LAST,      ->  4 6 5 3 2 1 0
+          //              id DESC                        (4.4444, the 4.0000 tie by id, 3.4545)
           //
           // Neither is `6 5 4 3 2 1 0`, which is what plain id DESC gives, so
           // both arms now distinguish an implementation that reads its key from
@@ -718,8 +728,11 @@ describe("the card's new fields over real rows (8a)", () => {
   });
 });
 
-describe('the rating floor reads the score, as the live filter does (8b)', () => {
-  test('one five-star review does not clear 4.5; many 4.6s do', async (t) => {
+describe("the card's stars, the board's order and the star floor are the OVERALL's (owner, 15 Nov 2026; 0456)", () => {
+  // The owner, asked which number «٤٫٥ نجوم فأعلى» should read: «use the starts on hte cards and this should be the over all
+  // rating which is the avrage of the three ratings types the goods the projects and hre properties»; and on the order: «one with
+  // 5 ratings can be on top of one with 20 rating with 4.9 right». It replaces 8b's floor on the Bayesian score (mokawlon-47).
+  test('the order is the fair score of the overall, the floor is the overall, and the card carries the overall beside the project figures', async (t) => {
     if (!CONN) { t.skip('no database'); return; }
     const owner = new pg.Client({ connectionString: CONN });
     await owner.connect();
@@ -729,22 +742,73 @@ describe('the rating floor reads the score, as the live filter does (8b)', () =>
         query: async (sql: string, params: readonly unknown[] = []) =>
           ({ rows: (await owner.query(sql, params as unknown[])).rows as Record<string, unknown>[] }),
       };
-      // Scored by the schema's own rating_score(), so the fixture cannot disagree with it:
-      // 5.0 over 1 is 4.1667, and 4.6 over 50 is 4.5455.
-      const rated = async (phone: string, slug: string, n: number, avg: number) => {
+      // Inside a transaction that is rolled back, so this file's numbers serve again (the walk above rolls back too).
+      const PHONES = [...FIXTURE_PHONES, '+966552170003', '+966552170004', '+966552170005', '+966552170006'];
+      const ids: Record<string, string> = {};
+      // A contractor as the product leaves one: its counters first (account_ratings, as the rating triggers keep them), then its
+      // profile, whose birth reads them (0456), with the project cache as reviews_aggregate leaves it. [count, sum] per kind.
+      const contractor = async (slug: string, kinds: { project?: [number, number]; property?: [number, number]; good?: [number, number] }) => {
         const { rows: [a] } = await owner.query(
-          `INSERT INTO accounts (phone, name, slug) VALUES ($1, 'تقييم', $2) RETURNING id`, [phone, slug]);
+          `INSERT INTO accounts (phone, name, slug) VALUES ($1, 'نجوم', $2) RETURNING id`, [PHONES[Object.keys(ids).length], slug]);
+        const [pc, ps] = kinds.project ?? [0, 0], [yc, ys] = kinds.property ?? [0, 0], [gc, gs] = kinds.good ?? [0, 0];
+        if (pc + yc + gc > 0) {
+          await owner.query(
+            `INSERT INTO account_ratings (account_id, project_count, project_sum, property_count, property_sum, good_count, good_sum)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`, [a.id, pc, ps, yc, ys, gc, gs]);
+        }
         await owner.query(
-          `INSERT INTO contractor_profiles (account_id, rating_count, rating_avg, rating_score)
-           VALUES ($1, $2, $3, rating_score($2::int, $3::numeric))`, [a.id, n, avg]);
+          `INSERT INTO contractor_profiles (account_id, rating_count, rating_sum, rating_avg, rating_score)
+           VALUES ($1, $2::int, $3::numeric, CASE WHEN $2::int > 0 THEN round($3::numeric / $2::int, 3) END,
+                   rating_score($2::int, CASE WHEN $2::int > 0 THEN $3::numeric / $2::int END))`, [a.id, pc, ps]);
+        ids[slug] = a.id as string;
       };
-      await rated('+966552170004', 'c8b-one-five', 1, 5);
-      await rated('+966552170005', 'c8b-many', 50, 4.6);
-      const slugs = (await listContractors(via, { minRating: 4.5, sort: 'rating', limit: 50 })).items.map((c) => c.slug);
-      // Presence first: the floor admitted the row it should, so the absence below is a
-      // decision and not an empty page.
-      assert.ok(slugs.includes('c8b-many'), `4.6 over 50 reviews (score 4.55) did not clear 4.5: ${slugs}`);
-      assert.ok(!slugs.includes('c8b-one-five'), 'one five-star review (score 4.17) cleared 4.5: the floor reads the raw average');
+      // WRITTEN OUT FROM THE CONSTRUCTION, never asked of the code: the overall (the kinds' one-decimal averages, averaged over
+      // the kinds that have a rating), and rating_score(every rating, overall) = (n x overall + 20) / (n + 5).
+      await contractor('q455-twenty-at-49', { project: [20, 98] });                  // 4.9 (20)  fair 4.7200  (the owner's example)
+      await contractor('q455-fifty-at-46', { project: [50, 230] });                  // 4.6 (50)  fair 4.5455
+      await contractor('q455-five-at-5', { project: [5, 25] });                      // 5.0 (5)   fair 4.5000  (the owner's example)
+      await contractor('q455-twenty-at-44', { project: [20, 88] });                  // 4.4 (20)  fair 4.3200
+      await contractor('q455-one-five', { project: [1, 5] });                        // 5.0 (1)   fair 4.1667
+      await contractor('q455-half-and-half', { project: [1, 4], property: [1, 5] }); // 4.5 (2)   fair 4.1429  (4.0 and 5.0)
+      await contractor('q455-five-and-three', { project: [3, 15], good: [1, 3] });   // 4.0 (4)   fair 4.0000  (5.0 and 3.0)
+      await contractor('q455-five-and-one', { project: [10, 50], property: [10, 10] }); // 3.0 (20) fair 3.2000 (5.0 and 1.0)
+      await contractor('q455-unrated', {});                                         // none
+      const FAIR = ['q455-twenty-at-49', 'q455-fifty-at-46', 'q455-five-at-5', 'q455-twenty-at-44', 'q455-one-five',
+                    'q455-half-and-half', 'q455-five-and-three', 'q455-five-and-one', 'q455-unrated'];
+      // THE THREE ORDERS DISAGREE on these rows, so the assertion below tells the fair one from each other: by the plain overall
+      // 'five-at-5' and 'one-five' (5.0) lead; by the project-only score (the order before 0456) 'five-and-one' is second (4.6667).
+      const mine = (slugs: (string | null)[]) => slugs.filter((x): x is string => x !== null && x in ids);
+
+      // The walk, two to a page, so the cursor is minted ON fixture rows and crosses the rated region into the unrated tail.
+      const walked: (string | null)[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 60; page++) {
+        const r = await listContractors(via, { sort: 'rating', limit: 2, cursor });
+        walked.push(...r.items.map((c) => c.slug));
+        if (!r.nextCursor) break;
+        cursor = r.nextCursor;
+      }
+      assert.deepEqual(mine(walked), FAIR, 'the rating order is not the fair score of the overall');
+
+      // «٤٫٥ نجوم فأعلى»: the overall the card shows, 4.5 included, in the fair order. Not 'twenty-at-44' (4.4); not
+      // 'five-and-three' or 'five-and-one', whose PROJECT average is 5.0 (the card's number before 0456); not the unrated.
+      const floor = (await listContractors(via, { sort: 'rating', minRating: 4.5, limit: 50 })).items.map((c) => c.slug);
+      assert.deepEqual(mine(floor),
+        ['q455-twenty-at-49', 'q455-fifty-at-46', 'q455-five-at-5', 'q455-one-five', 'q455-half-and-half'],
+        'the star floor is not the stars the card shows');
+
+      // The card: the overall and every rating it is made of, and the project figures beside it, unchanged.
+      const cards = new Map((await listContractors(via, { sort: 'rating', limit: 50 })).items.map((c) => [c.slug, c]));
+      assert.deepEqual(cards.get('q455-five-and-one')?.overall, { count: 20, avg: 3 });
+      assert.deepEqual([cards.get('q455-five-and-one')?.ratingCount, cards.get('q455-five-and-one')?.ratingAvg], [10, 5],
+        'the project figures (the page\'s «تقييم المشاريع») moved with the card\'s stars');
+      assert.deepEqual(cards.get('q455-half-and-half')?.overall, { count: 2, avg: 4.5 });
+      assert.deepEqual(cards.get('q455-unrated')?.overall, { count: 0, avg: null }, 'no rating is no stars, never 0.0');
+
+      // A CURSOR MINTED BEFORE 0456 carries a project-only score, on the same scale: it casts, and lands in the new order where its
+      // number is. 'five-and-one''s old score with its id: everything below 4.6667 follows, so the page starts at 'fifty-at-46'.
+      const old = await listContractors(via, { sort: 'rating', limit: 50, cursor: encodeCursor('rating', '4.6667', ids['q455-five-and-one']) });
+      assert.deepEqual(mine(old.items.map((c) => c.slug)), FAIR.slice(1), 'an old cursor did not land where its number is');
     } finally {
       await owner.query('ROLLBACK');
       await owner.end();
