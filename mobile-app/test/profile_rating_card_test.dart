@@ -108,6 +108,15 @@ void main() {
       good: KindRating(count: 111, avg: 3.5),
     ), () {}, width: 320);
     expect(find.byKey(const ValueKey<String>('profile-rating-kind-good')), findsOneWidget);
+  });
+
+  testWidgets('THE CARD IS AS TALL AS WHAT IT SAYS: a parent offering the whole screen does not stretch it', (WidgetTester tester) async {
+    // A render in the phone's face (15 Nov) showed the first version of the rows filling a 800-high Align: its Column took the most.
+    await _pump(tester, _mixed, () {});
+    final double h = tester.getSize(find.byKey(const ValueKey<String>('profile-rating-card'))).height;
+    expect(h, lessThan(300), reason: 'title, overall, rule and three rows: about 200 on a 400x800 design, not the screen');
+    await _pump(tester, RatingsSummary.empty, () {});
+    expect(tester.getSize(find.byKey(const ValueKey<String>('profile-rating-card'))).height, lessThan(120));
     expect(tester.takeException(), isNull);
   });
 

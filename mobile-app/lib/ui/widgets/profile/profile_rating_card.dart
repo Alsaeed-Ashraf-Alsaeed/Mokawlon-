@@ -48,6 +48,8 @@ class ProfileRatingCard extends StatelessWidget {
         child: Padding(
           padding: EdgeInsetsDirectional.symmetric(horizontal: 14.w, vertical: 12.h),
           child: Column(
+            // As tall as what it says: a parent that offers more height (a Center, an Align) must not stretch the card.
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Row(
