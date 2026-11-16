@@ -594,7 +594,8 @@ describe('D4 a project turned down while open, or approved again, tells the cont
   const titles = (who) => everything(who).then((rows) => rows.map((r) => r.title));
   const statusOf = async (req) => (await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s;
 
-  test('turned down: each pending quote\'s contractor is told once and the tap opens nothing; the answered, the withdrawn, the departed and the moderator are not', async () => {
+  // 0466 (16 Nov 2026): the tap opens «عروضي», as the same words after a report's takedown do; it opened nothing.
+  test('turned down: each pending quote\'s contractor is told once and the tap opens «عروضي»; the answered, the withdrawn, the departed and the moderator are not', async () => {
     await forget();
     const req = await project(customer);
     const qs = { A: await quote(req, A), B: await quote(req, B), R: await quote(req, R, 'rejected'), W: await quote(req, W, 'withdrawn'),
@@ -604,7 +605,7 @@ describe('D4 a project turned down while open, or approved again, tells the cont
       const out = (await decide(req, 'rejected', 'ملاحظة للعميل')).rows[0].told;
       assert.equal(out, 0, 'a turn-down announces nothing');
       for (const who of [A, B]) {
-        assert.deepEqual(await everything(who), [{ type: 'moderation', title: STOPPED.title, body: STOPPED.body, target_type: null, target_id: null, opens: null,
+        assert.deepEqual(await everything(who), [{ type: 'moderation', title: STOPPED.title, body: STOPPED.body, target_type: null, target_id: null, opens: 'myOffers',
           actor_id: null, by_system: true }]);
       }
       for (const who of [R, W, H, M]) assert.deepEqual(await everything(who), [], 'a contractor who should not be told was');

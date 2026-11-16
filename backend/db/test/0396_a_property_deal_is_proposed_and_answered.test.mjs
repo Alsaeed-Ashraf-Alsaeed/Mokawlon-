@@ -227,7 +227,8 @@ describe('0396 the owner proposes', () => {
     await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [ids.gone]);
     const contactedAd = await contacted();
     for (const [blocker, blocked] of [[ids.owner, ids.taker], [ids.taker, ids.owner]]) {
-      await asApp(blocker, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blocker, blocked]);
+      // The block is the setting, not the subject: loaded, so it writes no «تم حظرك» (0467) into the inbox this reads.
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blocker, blocked]);
       const before = await meterRows();
       assert.equal((await propose(ids.owner, contactedAd, threads.taker)).outcome, 'blocked');
       assert.deepEqual(await dealsOf(contactedAd), []);
@@ -341,7 +342,7 @@ describe('0396 the person named answers', () => {
   });
   test('a block between the two refuses the answer openly and moves nothing', async () => {
     const { ad, id } = await proposed();
-    await asApp(ids.taker, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [ids.taker, ids.owner]);
+    await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [ids.taker, ids.owner]); // the setting (0467)
     try {
       assert.deepEqual(await answer(ids.taker, id, true), { outcome: 'blocked', deal_state: 'proposed' });
       assert.deepEqual(await dealsOf(ad), ['proposed']);

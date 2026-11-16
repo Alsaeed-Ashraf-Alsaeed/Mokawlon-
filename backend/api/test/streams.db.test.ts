@@ -175,9 +175,9 @@ describe('J7 — a thread, live', () => {
       assert.equal(await f.ended(), true, 'the stream is quiet but not ended');
       assert.equal(realtime!.size(), 0);
       await owner!.query('UPDATE sessions SET revoked_at = NULL, revoked_reason = NULL WHERE id = $1', [sid]);
-      // A block after connect: the pair is closed on every surface, the stream included.
+      // A block after connect: the pair is closed on every surface, the stream included. (Loaded, 0467: no «تم حظرك» frame.)
       const res2 = await stream(s.base, a, `/api/v1/chats/${id}/stream`); const f2 = frames(res2); await f2.next();
-      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [b.id]);
       await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
       try {
         // Nothing can be sent across a block, so wake the topic with a read-mark by the blocker.
@@ -186,7 +186,7 @@ describe('J7 — a thread, live', () => {
         assert.equal(await f2.next(), null, 'a frame crossed a block');
         assert.equal(await f2.ended(), true);
       } finally {
-        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [b.id]);
         await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
       }
     } finally { await s.close(); }
@@ -207,13 +207,13 @@ describe('the keepalive is a re-check (42 fix)', () => {
       await owner!.query('UPDATE sessions SET revoked_at = NULL, revoked_reason = NULL WHERE id = $1', [sid]);
       const res2 = await stream(s.base, a, `/api/v1/notifications/stream`); const f2 = frames(res2); await f2.next();
       const res3 = await stream(s.base, a, `/api/v1/chats/${id}/stream`); const f3 = frames(res3); await f3.next();
-      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [b.id]);
       await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
       try {
         assert.equal(await f3.ended(2500), true, 'a blocked pair\'s idle thread stream stayed open past the keepalive');
         assert.equal(await f2.ended(1000), false, 'the inbox stream, which a block does not touch, was ended too');
       } finally {
-        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [b.id]);
         await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
       }
     } finally { await s.close(); }
@@ -243,7 +243,9 @@ describe('K3 — the inbox, live', () => {
       await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [a.id]);
       await owner!.query(sql, [a.id, b.id]); await owner!.query('COMMIT');
     };
-    await asA('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING');
+    // The block is the setting, not the subject: loaded, so it writes no «تم حظرك» (0467) to wake a stream.
+    await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [a.id]);
+    await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [a.id, b.id]); await owner!.query('COMMIT');
     try {
       const res = await stream(s.base, a, '/api/v1/notifications/stream'); const f = frames(res);
       // The case above left a's row from b unread; blocked, the badge does not count it.
@@ -259,7 +261,8 @@ describe('K3 — the inbox, live', () => {
       const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [a.id])).rows[0].id as string;
       assert.equal(await withActor(pool!, { role: 'user', accountId: a.id, sessionId: session }, (tx) => notificationById(tx, blocked)), null);
     } finally {
-      await asA('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2');
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [a.id]);
+      await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [a.id, b.id]); await owner!.query('COMMIT');
       await s.close();
     }
   });

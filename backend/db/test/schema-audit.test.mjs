@@ -3162,6 +3162,7 @@ describe('nothing is declared and then forgotten', () => {
       'conversation_read_only',                          // 0448: the send-side question, the chat closed with its advert
       'trg_ideabooks_cap', 'trg_ideabook_items_touch',
       'trg_blocks_own', 'conversation_recount',
+      'trg_blocks_tell',                                 // 0467: a block and its lifting tell the person blocked
       'outbox_emit', 'outbox_claim', 'outbox_ack', 'outbox_fail', 'trg_outbox_wake',
       'trg_notifications_emit', 'notification_mark_read', 'notifications_mark_all_read',
       'trg_notifications_skip_deleted',                  // 0464: a deleted account is written no notice, by any writer

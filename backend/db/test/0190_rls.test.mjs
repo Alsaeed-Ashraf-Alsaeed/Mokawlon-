@@ -193,6 +193,8 @@ describe('what a person keeps to themselves', () => {
     await app.query('COMMIT');
     await own.query(
       `INSERT INTO notifications (account_id, type, title) VALUES ($1,'system','عنوان')`, [A]);
+    // The block above tells S «تم حظرك» (0467); this suite counts what S can read of A's, so S's own notice goes.
+    await own.query("DELETE FROM notifications WHERE account_id = $1 AND title = 'تم حظرك'", [S]);
   });
 
   test('the shortlist, the block, the book and the inbox are the owner’s alone', async () => {
