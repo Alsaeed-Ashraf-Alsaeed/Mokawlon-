@@ -114,6 +114,14 @@ List<ProjectPriceLine>? projectCardPrice(AskedService s) {
   return null;
 }
 
+/// The price box's words as one line, for the project page's photo and its bottom bar: «من 20,000 إلى 40,000 ريال»,
+/// «حتى 15,000 ريال», «100,000 ريال». Null where no budget was stated.
+String? projectPriceSentence(AskedService s) {
+  final List<ProjectPriceLine>? lines = projectCardPrice(s);
+  if (lines == null) return null;
+  return '${lines.map((ProjectPriceLine l) => l.word.isEmpty ? l.figure : '${l.word} ${l.figure}').join(' ')} ريال';
+}
+
 /// «موعد البدء» for the card's line of counts: «البدء: خلال أسبوع». Null where the row carries none, and for «غير محدد»,
 /// which tells a contractor nothing a missing line does not.
 String? projectCardStart(AskedService s) {

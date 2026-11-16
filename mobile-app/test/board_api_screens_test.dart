@@ -37,7 +37,6 @@ import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
 import 'package:real_state/ui/pages/contractor_reviews_page.dart' show kLoadMore;
-import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:real_state/ui/widgets/request/poster_reviews.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/own_content_banner.dart';
@@ -282,7 +281,7 @@ void main() {
 
     // rev22's F-3 on HOME-LARGE-TEXT: cut to one line, the budget tile read «من 80,000 إلى 12…» at the
     // default size and «من 80,0…» at 2.0, which no overflow sees.
-    testWidgets('THE WIDEST BUDGET THE FORM TAKES is drawn whole in the request page\'s facts, at 1.0 and 2.0, 360 and 411',
+    testWidgets('THE WIDEST BUDGET THE FORM TAKES is drawn whole in the project page\'s price, at 1.0 and 2.0, 360 and 411 (design F: on the photo\'s foot)',
         (WidgetTester tester) async {
       final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
       for (final String family in <String>['font', 'Roboto']) {
@@ -291,9 +290,9 @@ void main() {
       isGuestUser = true;
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      final AskedService wide = _row(budgetMin: 100000000, budgetMax: 100000000);
-      const String budget = 'من 100,000,000 إلى 100,000,000 ريال';
-      expect(BudgetChip.describe(wide), budget, reason: 'CONTROL: the form\'s ceiling, both ends');
+      final AskedService wide = _row(budgetMin: 99999999, budgetMax: 100000000);
+      const String budget = 'من 99,999,999 إلى 100,000,000 ريال';
+      expect(projectPriceSentence(wide), budget, reason: 'CONTROL: the form\'s ceiling, both ends, in the card\'s words');
       for (final double width in <double>[360, 411]) {
         tester.view.physicalSize = Size(width * 3, 2340);
         tester.view.devicePixelRatio = 3;
@@ -304,13 +303,13 @@ void main() {
           await _pump(tester, FullAskedServcePoge(askedService: wide), cubit: cubit);
           await tester.pump();
           expect(tester.takeException(), isNull, reason: at);
-          final List<RenderParagraph> drawn = tester.renderObjectList<RenderParagraph>(find.byType(RichText))
-              .where((RenderParagraph p) => p.text.toPlainText() == budget)
-              .toList();
-          expect(drawn, isNotEmpty, reason: 'the budget is drawn $at');
-          for (final RenderParagraph p in drawn) {
-            expect(p.didExceedMaxLines, isFalse, reason: 'the budget is drawn whole $at');
-          }
+          final Finder price = find.descendant(of: find.byKey(const ValueKey<String>('projectPagePrice')), matching: find.text(budget));
+          expect(price, findsOneWidget, reason: 'the budget is drawn $at');
+          final Rect r = tester.getRect(price);
+          expect(r.left, greaterThanOrEqualTo(-0.5), reason: 'it starts inside the screen $at');
+          expect(r.right, lessThanOrEqualTo(width + 0.5), reason: 'it ends inside the screen $at');
+          final RenderParagraph p = tester.renderObject<RenderParagraph>(find.descendant(of: price, matching: find.byType(RichText)));
+          expect(p.didExceedMaxLines, isFalse, reason: 'whole $at');
         }
       }
     });

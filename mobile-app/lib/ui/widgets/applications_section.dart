@@ -91,14 +91,25 @@ String projectLabelOf(String serviceDetails) {
 /// The customer's phone is deliberately never surfaced here — contact happens
 /// through the chat that approval creates, so posting a request does not mean
 /// being cold-called by everyone who sees it.
+/// The quote door a page draws in its bar fixed at the screen's bottom (the project page, design F: the owner, 16 Nov
+/// 2026, first-hand: «F»): whether the contractor has quoted already («تعديل عرضك») or not («تقديم عرض سعر»), and
+/// what the button opens.
+typedef QuoteBarDoor = ({bool applied, VoidCallback open});
+
 class ApplicationsSection extends StatefulWidget {
   const ApplicationsSection({
     Key? key,
     required this.askedService,
     this.onLifecycleChanged,
+    this.quoteBar,
   }) : super(key: key);
 
   final AskedService askedService;
+
+  /// Where the page wants the contractor's quote button, lifted out of this section into its bottom bar. Set, the
+  /// section publishes the door there whenever it would draw the button itself (a contractor, the project open, no
+  /// hire on their quote), and null otherwise; and it draws no button of its own. Unset, the button stays here.
+  final ValueNotifier<QuoteBarDoor?>? quoteBar;
 
   /// Called after this section moves the request itself — an approval (open →
   /// قيد التنفيذ) or a completion (→ مكتمل) — so the page hosting it can
@@ -1531,8 +1542,30 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   // --------------------------------------------------------------------- build
 
+  /// The door [ApplicationsSection.quoteBar] carries now: exactly where [_contractorView] would draw the apply or
+  /// edit button.
+  QuoteBarDoor? _barDoor() {
+    if (isGuestUser || _loading || _error != null || _isOwner || !_isContractor) return null;
+    if (_mine != null && _mine!.isApproved) return null;
+    if (!widget.askedService.isOpen) return null;
+    return (applied: _mine != null, open: _openApplySheet);
+  }
+
+  /// Told after the frame, since a page's bar is not this build's to change during it; only a change is told.
+  void _publishBar() {
+    final ValueNotifier<QuoteBarDoor?>? bar = widget.quoteBar;
+    if (bar == null) return;
+    final QuoteBarDoor? door = _barDoor();
+    final QuoteBarDoor? was = bar.value;
+    if ((was == null) == (door == null) && (door == null || was!.applied == door.applied)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) bar.value = _barDoor();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    _publishBar();
     if (_loading) {
       // Shaped like the card that replaces it, rather than a spinner in the
       // middle of nowhere: the page stops changing height when the offers
@@ -1838,6 +1871,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ],
               ),
             )
+          // The page draws this button in its bottom bar (design F), so it is not drawn twice.
+          else if (widget.quoteBar != null)
+            const SizedBox.shrink()
           else
             SizedBox(
               height: 48.h,

@@ -13,7 +13,6 @@ import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
-import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
@@ -35,7 +34,48 @@ import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
-import 'package:real_state/ui/widgets/project_card.dart' show projectPosterPicture;
+import 'package:real_state/ui/widgets/project_card.dart'
+    show kFirstOfferInvite, offersCountLabel, projectCardPlace, projectCardTitle, projectPosterPicture, projectPriceSentence;
+
+/// The project page's ground: the cards sit white on it (design F).
+const Color kProjectPageGround = Color(0xFFF6F7F6);
+
+/// «ما تحتاجه للتسعير» (design F, the owner, 16 Nov 2026): the project type's own answers read as lines a contractor
+/// prices from — a yes as its question («تغيير السباكة بالكامل»), a choice or a number as «السؤال: الجواب» — then who
+/// supplies the materials, and a welcome to visit before pricing. From the catalogue only, never by iterating the stored
+/// map, as [_FullAskedServcePogeState._briefCard] reads it; a «لا» and a free-text answer are left to that full list.
+/// Empty for a project the catalogue does not describe.
+List<String> projectQuoteChecklist(AskedService s) {
+  final ProjectTypeSpec? spec = s.spec;
+  if (spec == null) return const <String>[];
+  final List<String> out = <String>[];
+  String said(Object? v, SpecField f) {
+    if (v is String) return v.trim();
+    if (v is num) return f.unit == null ? '$v' : '$v ${f.unit}';
+    if (v is List) return v.whereType<String>().map((String e) => e.trim()).where((String e) => e.isNotEmpty).join('، ');
+    return '';
+  }
+
+  for (final SpecField f in spec.fields) {
+    if (f.kind == SpecKind.text) continue;
+    final Object? v = s.specs[f.key];
+    if (v == true) {
+      out.add(f.label);
+      continue;
+    }
+    final String answer = said(v, f);
+    if (answer.isNotEmpty) out.add('${f.label}: $answer');
+  }
+  // The two answers from the shared blocks that change a price most, where this project's contract asks them.
+  for (final SpecSection section in sectionsFor(spec, s.scope)) {
+    for (final SpecField f in section.fields) {
+      final Object? v = s.specs[f.key];
+      if (f.key == 'materialsBy' && v is String && v.trim().isNotEmpty) out.add('${f.label}: ${v.trim()}');
+      if (f.key == 'siteVisitWelcome' && v == true) out.add('يرحّب بزيارة الموقع قبل التسعير');
+    }
+  }
+  return out;
+}
 
 /// One published service request.
 ///
@@ -44,6 +84,11 @@ import 'package:real_state/ui/widgets/project_card.dart' show projectPosterPictu
 /// almost every request rendered as a mostly empty green box. The page now
 /// grows with its content and separates the poster, the description, and the
 /// application flow into their own blocks.
+///
+/// Design F (the owner, 16 Nov 2026, first-hand: «F», of six rendered designs): the project's photos fill the top
+/// under round buttons, with the title, the place and the price written on them; the publisher right under the photos
+/// («put the publisher avatar to the top below the image», the same day); «ما تحتاجه للتسعير»; and the quote button in
+/// a bar fixed at the screen's bottom. No new read: the page reads what it read before.
 ///
 /// The customer's phone number is no longer surfaced here. Contact happens
 /// through the chat that approval opens, so publishing a request no longer
@@ -151,9 +196,17 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     return arabicRelativeTime(posted);
   }
 
+  /// The contractor's quote button, lifted out of [ApplicationsSection] into the bar fixed at the screen's bottom
+  /// (design F): set by the section exactly when it would have drawn the button itself.
+  final ValueNotifier<QuoteBarDoor?> _quoteBar = ValueNotifier<QuoteBarDoor?>(null);
+
+  /// The photo the top shows, as the reader swipes through them.
+  int _photoIndex = 0;
+
   @override
   void dispose() {
     editServiveController.dispose();
+    _quoteBar.dispose();
     super.dispose();
   }
 
@@ -165,383 +218,491 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
       usersCubit.currentUserModel != null &&
       widget.askedService.customerPhone == usersCubit.currentUserModel!.phone;
 
+  /// The photos the top of the page shows: the project's own, else the board card's cover until the whole read lands.
+  List<String> get _heroPhotos {
+    final AskedService s = widget.askedService;
+    if (s.images.isNotEmpty) return s.images;
+    return s.coverPhoto.isEmpty ? const <String>[] : <String>[s.coverPhoto];
+  }
+
+  /// «موعد البدء»: the board card's, else the project's own answer; none for «غير محدد», which says nothing.
+  String? get _start {
+    final AskedService s = widget.askedService;
+    final Object? raw = s.startWindow.isNotEmpty ? s.startWindow : s.specs['startWindow'];
+    final String start = raw is String ? raw.trim() : '';
+    return start.isEmpty || start == 'غير محدد' ? null : start;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final AskedService s = widget.askedService;
     return Scaffold(
-      backgroundColor: Colors.white,
-      // The shared white chrome. This was the last dark-green bar in the app,
-      // opened straight off a white projects list.
-      appBar: AppTheme.appBar(
-        context,
-        'تفاصيل المشروع',
-        actions: [
-          // G3: a listed moderator takes an open request down from here (the review door's rejection);
-          // a hired one is past it, and the door refuses it.
-          ModeratorTakedownButton(
-            live: requestIsLive(widget.askedService),
-            hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, note: note),
-          ),
-          // Bookmarking your own request is nonsense — you already have
-          // "طلباتي"; for everyone else this is how the job gets kept for
-          // tomorrow's quoting session.
-          if (!_isOwner)
-            SaveRequestButton(askedService: widget.askedService, size: 21.r),
-          if (_isOwner)
-            IconButton(
-              tooltip: 'تعديل',
-              onPressed: _openEditSheet,
-              icon: Icon(Icons.edit, size: 20.r, color: AppTheme.textPrimary),
-            ),
-          if (_isOwner)
-            IconButton(
-              tooltip: 'حذف',
-              onPressed: _confirmDelete,
-              icon: Icon(Icons.delete_outline,
-                  size: 22.r, color: AppTheme.textPrimary),
-            ),
-          // By the request's id (REPORT-BY-CONTENT): a board's row names no customer, and the server finds
-          // whom. Never on your own, so it never sits beside the owner's edit/delete pair: by the row, or by
-          // the server's word ([_mineOnServer]).
-          if (!_isOwner && !_mineOnServer)
-            ModerationMenu(
-              authorPhone: widget.askedService.customerPhone,
-              authorName: widget.askedService.customerName,
-              kind: ReportedContentKind.askedService,
-              contentId: widget.askedService.apiId,
-              contentSummary: widget.askedService.serviceDetails,
-              content: contentRefOf(ContentRefKind.request, widget.askedService.apiId),
-              // The server's 409 `self` is its word that this is the viewer's own, where the own door failed (rev22's F-2).
-              onOwnContent: () {
-                if (mounted) setState(() => _mineOnServer = true);
-              },
-              onBlocked: () => Navigator.of(context).maybePop(),
-            ),
-        ],
+      backgroundColor: kProjectPageGround,
+      // The quote button stays on the screen (design F): the budget and «تقديم عرض سعر», wherever the reader has
+      // scrolled to. Drawn only when the section would have drawn the button.
+      bottomNavigationBar: ValueListenableBuilder<QuoteBarDoor?>(
+        valueListenable: _quoteBar,
+        builder: (BuildContext context, QuoteBarDoor? door, Widget? _) =>
+            door == null ? const SizedBox.shrink() : _quoteBarView(door),
       ),
       body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.only(bottom: 28.h),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // The page arrives a block at a time rather than all at once,
-              // in the order it is read: who posted it, the numbers that decide
-              // whether to bid, then the detail behind them.
-              // «تم إلغاء هذا المشروع», first, for the project's parties (owner, 10 Nov: a status on the top of the
-              // project, both sides). It draws for whatever this page holds that reads as cancelled: the customer's
-              // own row (D10 carries it) and a hired contractor's D2 read. A stranger's D2 carries no cancelledAt
-              // (0390: the public page says only «مغلق»), so a stranger is never shown this.
-              if (widget.askedService.isCancelled) const ProjectCancelledBanner(),
-              // «مشروعك», to the publisher only: by the row or by the server's word, as the report menu is.
-              if (_isOwner || _mineOnServer) const OwnContentBanner.project(),
-              FadeSlideIn(child: _posterCard()),
-              // Marking a request closed is how the customer stops new
-              // applications once they have chosen someone.
-              if (_isOwner)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-                  child: AskedServiceStatusToggle(
-                      askedService: widget.askedService),
-                ),
-              FadeSlideIn(
-                delay: const Duration(milliseconds: 60),
-                child: _factsRow(),
+        bottom: false,
+        child: Stack(
+          children: <Widget>[
+            SingleChildScrollView(
+              padding: EdgeInsets.only(bottom: 28.h),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  // Design F (the owner, 16 Nov 2026, first-hand: «F», of six rendered): the project's photos fill the
+                  // top, its title and price written on them; the publisher right under them (the owner, the same day:
+                  // «put the publisher avatar to the top below the image»); then what a contractor prices from.
+                  _hero(),
+                  // «تم إلغاء هذا المشروع», for the project's parties (owner, 10 Nov: a status on the top of the
+                  // project, both sides). It draws for whatever this page holds that reads as cancelled: the customer's
+                  // own row (D10 carries it) and a hired contractor's D2 read. A stranger's D2 carries no cancelledAt
+                  // (0390: the public page says only «مغلق»), so a stranger is never shown this.
+                  if (s.isCancelled) const ProjectCancelledBanner(),
+                  // «مشروعك», to the publisher only: by the row or by the server's word, as the report menu is.
+                  if (_isOwner || _mineOnServer) const OwnContentBanner.project(),
+                  FadeSlideIn(child: _posterBlock()),
+                  // Marking a request closed is how the customer stops new applications once they have chosen someone.
+                  if (_isOwner)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+                      child: AskedServiceStatusToggle(askedService: s),
+                    ),
+                  FadeSlideIn(delay: const Duration(milliseconds: 60), child: _checklistCard()),
+                  FadeSlideIn(delay: const Duration(milliseconds: 120), child: _descriptionCard()),
+                  // What the customer wants it to look like, carried over from a دفتر أفكار — see
+                  // [AskedService.inspirationImages]. The site's own photos are the top of the page now.
+                  SitePhotoStrip(
+                    urls: s.inspirationImages,
+                    singleLabel: 'صورة مرجعية — الشكل المطلوب',
+                    pluralLabel: 'صور مرجعية — الشكل المطلوب',
+                    icon: Icons.lightbulb_outline,
+                    hint: 'أعمال منفذة اختارها العميل كمرجع لما يريده',
+                  ),
+                  _addPhotosPrompt(),
+                  _briefCard(),
+                  _readinessCard(),
+                  _mapCard(),
+                  // On a public row the section is a contractor's own quote, through the seam (H5-1b-3: D12 read, D13
+                  // filed); its button is drawn in the bottom bar ([_quoteBar]). The customer's side never draws on a
+                  // public row, and a guest or a browsing customer gets nothing from the section at all.
+                  ApplicationsSection(
+                    askedService: s,
+                    quoteBar: _quoteBar,
+                    // An approval or a completion down in the section moves the status pill drawn on the photo.
+                    onLifecycleChanged: () {
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                ],
               ),
-              FadeSlideIn(
-                delay: const Duration(milliseconds: 120),
-                child: _descriptionCard(),
-              ),
-              // Above the scope card and below the description: a contractor
-              // reads what is wanted, then looks at it, then checks the trade and
-              // the budget. Renders nothing when the request has no photos.
-              SitePhotoStrip(urls: widget.askedService.images),
-              // The other half of the same question, and the more useful half
-              // when it is there: not what the site looks like now, but what
-              // the customer wants it to look like. Carried over from a
-              // دفتر أفكار — see [AskedService.inspirationImages]. Renders
-              // nothing when the request has none, which is every request
-              // written before the gallery shipped.
-              SitePhotoStrip(
-                urls: widget.askedService.inspirationImages,
-                singleLabel: 'صورة مرجعية — الشكل المطلوب',
-                pluralLabel: 'صور مرجعية — الشكل المطلوب',
-                icon: Icons.lightbulb_outline,
-                hint: 'أعمال منفذة اختارها العميل كمرجع لما يريده',
-              ),
-              _addPhotosPrompt(),
-              _scopeCard(),
-              _briefCard(),
-              _readinessCard(),
-              // On a public row the section is a contractor's own quote, through the seam
-              // (H5-1b-3: D12 read, D13 filed). The customer's side never draws on a public
-              // row: no row the board answered is the viewer's own project, and a guest or a
-              // browsing customer gets nothing from the section at all.
-              ApplicationsSection(
-                  askedService: widget.askedService,
-                  // An approval or a completion down in the section moves the
-                  // status pill drawn up in `_posterCard`.
-                  onLifecycleChanged: () {
-                    if (mounted) setState(() {});
-                  },
-                ),
-            ],
-          ),
+            ),
+            PositionedDirectional(top: 10.h, start: 12.w, end: 12.w, child: _topButtons()),
+          ],
         ),
       ),
     );
   }
 
-  /// Who is asking, and how much they can be trusted.
-  ///
-  /// Was a solid [MyStyles.c2] slab carrying white text — the last dark panel
-  /// left in the app, dropped onto a white page directly under a white app bar.
-  /// It is now the same white card as everything below it, with the green kept
-  /// for the avatar ring and the icons, so the page reads as one surface
-  /// instead of a green box with a document stapled underneath.
-  Widget _posterCard() {
+  /// Round white buttons over the photo: back at the start; the page's own actions in one pill at the end.
+  Widget _topButtons() {
+    Widget round(Widget child) => Container(
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24.r), boxShadow: AppTheme.shadow),
+          child: child,
+        );
+    return Row(
+      children: <Widget>[
+        round(IconButton(
+          key: const ValueKey<String>('projectPageBack'),
+          tooltip: 'رجوع',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: Icon(Icons.arrow_back, size: 20.r, color: AppTheme.textPrimary),
+        )),
+        const Spacer(),
+        round(Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            // G3: a listed moderator takes an open request down from here (the review door's rejection); a hired one
+            // is past it, and the door refuses it.
+            ModeratorTakedownButton(
+              live: requestIsLive(widget.askedService),
+              hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, note: note),
+            ),
+            // Bookmarking your own request is nonsense — you already have "طلباتي"; for everyone else this is how the
+            // job gets kept for tomorrow's quoting session.
+            if (!_isOwner) SaveRequestButton(askedService: widget.askedService, size: 21.r),
+            if (_isOwner)
+              IconButton(
+                tooltip: 'تعديل',
+                onPressed: _openEditSheet,
+                icon: Icon(Icons.edit, size: 20.r, color: AppTheme.textPrimary),
+              ),
+            if (_isOwner)
+              IconButton(
+                tooltip: 'حذف',
+                onPressed: _confirmDelete,
+                icon: Icon(Icons.delete_outline, size: 22.r, color: AppTheme.textPrimary),
+              ),
+            // By the request's id (REPORT-BY-CONTENT): a board's row names no customer, and the server finds whom.
+            // Never on your own, so it never sits beside the owner's edit/delete pair: by the row, or by the server's
+            // word ([_mineOnServer]).
+            if (!_isOwner && !_mineOnServer)
+              ModerationMenu(
+                authorPhone: widget.askedService.customerPhone,
+                authorName: widget.askedService.customerName,
+                kind: ReportedContentKind.askedService,
+                contentId: widget.askedService.apiId,
+                contentSummary: widget.askedService.serviceDetails,
+                content: contentRefOf(ContentRefKind.request, widget.askedService.apiId),
+                // The server's 409 `self` is its word that this is the viewer's own, where the own door failed (rev22's F-2).
+                onOwnContent: () {
+                  if (mounted) setState(() => _mineOnServer = true);
+                },
+                onBlocked: () => Navigator.of(context).maybePop(),
+              ),
+          ],
+        )),
+      ],
+    );
+  }
+
+  /// The top of the page: the project's photos to swipe, darkened at the foot where its words are written — the
+  /// urgency, the status, which photo of how many, the project type, the contract and the place, and the price. A
+  /// project with no photo draws the same words on the app's green, so it never opens on an empty frame.
+  Widget _hero() {
+    final AskedService s = widget.askedService;
+    final List<String> photos = _heroPhotos;
+    final bool hasPhoto = photos.isNotEmpty;
+    final int at = _photoIndex.clamp(0, photos.isEmpty ? 0 : photos.length - 1);
+    final Widget words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Wrap(
+          spacing: 6.w,
+          runSpacing: 4.h,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            // Urgency while the request is open — a closed urgent job is finished business.
+            if (s.isUrgent && s.isOpen)
+              const AppChip(label: 'عاجل', icon: Icons.bolt, color: Colors.white, background: Color(0xFFC62828)),
+            AskedServiceStatusBadge(status: s.status, label: s.statusLabel),
+            if (photos.length > 1)
+              Container(
+                key: const ValueKey<String>('projectPhotoCount'),
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 3.h),
+                decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(20.r)),
+                child: Text('${at + 1} / ${photos.length}',
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(fontSize: 11.r, fontWeight: FontWeight.w700, color: Colors.white)),
+              ),
+          ],
+        ),
+        SizedBox(height: 8.h),
+        Text(
+          projectCardTitle(s),
+          key: const ValueKey<String>('projectPageTitle'),
+          style: TextStyle(fontSize: 23.r, fontWeight: FontWeight.w800, color: Colors.white, height: 1.3),
+        ),
+        SizedBox(height: 2.h),
+        Text(projectCardPlace(s), style: TextStyle(fontSize: 13.r, color: Colors.white70)),
+        SizedBox(height: 10.h),
+        _pricePill(onPhoto: hasPhoto),
+      ],
+    );
+    // Room above the words for the round buttons, which float over the top of the page.
+    final Widget foot = IgnorePointer(
+      child: Container(
+        constraints: BoxConstraints(minHeight: hasPhoto ? 300.h : 0),
+        padding: EdgeInsets.fromLTRB(16.w, 70.h, 16.w, 16.h),
+        alignment: AlignmentDirectional.bottomStart,
+        child: words,
+      ),
+    );
+    if (!hasPhoto) return ColoredBox(key: const ValueKey<String>('projectPageTop'), color: AppTheme.accent, child: foot);
+    final double width = MediaQuery.sizeOf(context).width;
+    return Stack(
+      key: const ValueKey<String>('projectPageTop'),
+      children: <Widget>[
+        Positioned.fill(
+          child: PageView.builder(
+            key: const ValueKey<String>('projectPagePhotos'),
+            itemCount: photos.length,
+            onPageChanged: (int i) => setState(() => _photoIndex = i),
+            // The small variant the width asks for (image_variants.dart); the viewer is what fetches the full size.
+            itemBuilder: (BuildContext context, int i) => GestureDetector(
+              onTap: () => SitePhotoViewer.open(context, urls: photos, initialIndex: i),
+              child: RemoteImage(url: photos[i], width: width, height: 300.h, backgroundColor: AppTheme.tint),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const <double>[0.3, 1],
+                  colors: <Color>[Colors.transparent, Colors.black.withValues(alpha: 0.78)],
+                ),
+              ),
+            ),
+          ),
+        ),
+        foot,
+      ],
+    );
+  }
+
+  /// The price as one line of words, on the green over a photo and in white over the green: «من 20,000 إلى 40,000
+  /// ريال» (the card's «من / إلى», the owner, 15 Nov 2026). Grey where no budget was stated.
+  Widget _pricePill({required bool onPhoto}) {
+    final String? price = projectPriceSentence(widget.askedService);
+    final Color ground = price == null ? Colors.black38 : (onPhoto ? AppTheme.accent : Colors.white);
+    final Color ink = price == null || onPhoto ? Colors.white : AppTheme.accent;
     return Container(
-      margin: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
+      key: const ValueKey<String>('projectPagePrice'),
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+      decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(12.r)),
+      child: Text(price ?? 'بدون ميزانية', style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.w800, color: ink)),
+    );
+  }
+
+  /// Who posted it, right under the photo (the owner, 16 Nov 2026: «put the publisher avatar to the top below the
+  /// image»), and the project's counts under them: offers, views, the start, and its age at the end. The whole row opens
+  /// the customer's public profile, reached through this request (S-C1, `by-request`).
+  Widget _posterBlock() {
+    final AskedService s = widget.askedService;
+    final bool opens = s.apiId.isNotEmpty;
+    final String? start = _start;
+    Widget meta(IconData icon, String label, {Color? colour}) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 14.r, color: colour ?? AppTheme.textFaint),
+            SizedBox(width: 4.w),
+            // Breaks under its icon rather than run past the line, at a large text size.
+            Flexible(
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 12.r,
+                      color: colour ?? AppTheme.textSecondary,
+                      fontWeight: colour == null ? FontWeight.w400 : FontWeight.w700)),
+            ),
+          ],
+        );
+    return Material(
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          InkWell(
+            key: const ValueKey<String>('requestPublisherProfile'),
+            onTap: opens
+                ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => PublicProfilePage(door: ProfileDoor.request, thing: widget.askedService.apiId)))
+                : null,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    padding: EdgeInsets.all(2.5.r),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: AppTheme.tint.withValues(alpha: 0.6)),
+                    child: RemoteAvatar(
+                      key: const ValueKey<String>('requestPosterAvatar'),
+                      url: projectPosterPicture(s, usersCubit.currentUserModel),
+                      radius: 22.r,
+                      backgroundColor: AppTheme.tint,
+                      fallbackAsset: 'assets/images/owner1.png',
+                    ),
+                  ),
+                  SizedBox(width: 12.w),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        // The customer's name where the row has one, else the poster's first name (0318), else the job.
+                        Text(s.heading,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+                        SizedBox(height: 2.h),
+                        Text(opens ? 'صاحب المشروع · عرض الملف' : 'صاحب المشروع',
+                            style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                      ],
+                    ),
+                  ),
+                  // Mirrored in RTL: it points left, into the profile.
+                  if (opens) Icon(Icons.chevron_right, size: 22.r, color: AppTheme.textFaint),
+                ],
+              ),
+            ),
+          ),
+          Divider(height: 1, thickness: 1, indent: 16.w, endIndent: 16.w, color: Colors.black.withValues(alpha: 0.06)),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Wrap(
+                    spacing: 14.w,
+                    runSpacing: 4.h,
+                    children: <Widget>[
+                      meta(
+                        Icons.groups_outlined,
+                        s.applicationsCount == 0 && s.isOpen ? kFirstOfferInvite : offersCountLabel(s.applicationsCount),
+                        colour: AppTheme.accent,
+                      ),
+                      // Older requests predate the counter and read 0: no count rather than a zero that says «ignored».
+                      if (s.views > 0) meta(Icons.visibility_outlined, '${s.views}'),
+                      if (start != null) meta(Icons.event_outlined, 'البدء: $start'),
+                    ],
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                Flexible(child: meta(Icons.schedule, _postedAgo)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// «ما تحتاجه للتسعير» ([projectQuoteChecklist]); to the customer, their own project read back as «ملخص مشروعك». None
+  /// for a project the catalogue does not describe.
+  Widget _checklistCard() {
+    final List<String> lines = projectQuoteChecklist(widget.askedService);
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey<String>('projectQuoteChecklist'),
+      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
       padding: EdgeInsets.all(14.r),
       decoration: AppTheme.cardDecoration,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              // A tinted ring rather than a bare circle: it separates the
-              // avatar from the white card without needing a border colour the
-              // palette does not have.
-              // The customer's picture opens the customer's public profile, reached through this request (S-C1, `by-request`).
-              GestureDetector(
-                key: const ValueKey<String>('requestPublisherProfile'),
-                onTap: widget.askedService.apiId.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(door: ProfileDoor.request, thing: widget.askedService.apiId))),
-                child: Container(
-                  padding: EdgeInsets.all(2.5.r),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppTheme.tint.withValues(alpha: 0.6),
+          _cardHeading(Icons.checklist, _isOwner ? 'ملخص مشروعك' : 'ما تحتاجه للتسعير'),
+          SizedBox(height: 8.h),
+          for (final String line in lines)
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 4.h),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(Icons.check_circle, size: 17.r, color: AppTheme.accent),
+                  SizedBox(width: 8.w),
+                  Expanded(
+                    child: Text(line,
+                        style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w600, color: Colors.black87, height: 1.5)),
                   ),
-                  child: RemoteAvatar(
-                    key: const ValueKey<String>('requestPosterAvatar'),
-                    url: projectPosterPicture(widget.askedService, usersCubit.currentUserModel),
-                    radius: 25.r,
-                    backgroundColor: AppTheme.tint,
-                    fallbackAsset: 'assets/images/owner1.png',
-                  ),
-                ),
-              ),
-              SizedBox(width: 12.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      // The customer's name where the row has one, else the poster's first name
-                      // (0318), else the job.
-                      widget.askedService.heading,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16.r,
-                        color: AppTheme.textPrimary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    SizedBox(height: 4.h),
-                    Row(
-                      children: <Widget>[
-                        Icon(Icons.place_outlined,
-                            size: 13.r, color: AppTheme.textFaint),
-                        SizedBox(width: 3.w),
-                        Flexible(
-                          child: Text(
-                            widget.askedService.locationLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 12.r,
-                                color: AppTheme.textSecondary),
-                          ),
-                        ),
-                        SizedBox(width: 10.w),
-                        Icon(Icons.schedule,
-                            size: 13.r, color: AppTheme.textFaint),
-                        SizedBox(width: 3.w),
-                        Text(
-                          _postedAgo,
-                          style: TextStyle(
-                              fontSize: 12.r, color: AppTheme.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(width: 8.w),
-              // Urgency beside the status while the request is open — the two
-              // answer the same "how soon?" question; a closed urgent job is
-              // finished business.
-              if (widget.askedService.isUrgent &&
-                  widget.askedService.isOpen) ...<Widget>[
-                const AppChip(
-                  label: 'عاجل',
-                  icon: Icons.bolt,
-                  color: Color(0xFFC62828),
-                  background: Color(0x14C62828),
-                ),
-                SizedBox(width: 5.w),
-              ],
-              AskedServiceStatusBadge(status: widget.askedService.status, label: widget.askedService.statusLabel),
-            ],
-          ),
-          // The site itself, when the customer pinned it on the map (or an older request carries a maps link).
-          // Half of pricing is distance, and until this button contractors asked for the location in chat on
-          // every single job. A link has already passed the maps-host gate in `AskedService.fromJson`;
-          // a pin is two numbers, built into the URL by [propertyMapsUrl].
-          if (widget.askedService.hasSiteLocation) ...<Widget>[
-            SizedBox(height: 12.h),
-            SizedBox(
-              height: 40.h,
-              child: OutlinedButton.icon(
-                onPressed: () => openExternalUri(
-                  context,
-                  Uri.parse(propertyMapsUrl(
-                    locationUrl: widget.askedService.locationUrl,
-                    lat: widget.askedService.lat,
-                    lng: widget.askedService.lng,
-                  )),
-                  failureMessage: 'تعذر فتح الخرائط',
-                ),
-                icon: Icon(Icons.location_on_outlined,
-                    size: 18.r, color: AppTheme.accent),
-                label: Text(
-                  'افتح موقع المشروع في الخرائط',
-                  style: TextStyle(
-                    fontSize: 13.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.accent,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(
-                      color: AppTheme.accent.withValues(alpha: 0.5)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.r),
-                  ),
-                ),
+                ],
               ),
             ),
-          ],
         ],
       ),
     );
   }
 
-  /// The three numbers a contractor weighs before opening the description:
-  /// what the job is worth, how much competition there already is, and how
-  /// much attention the post has had.
-  ///
-  /// All three were already on the model — the budget was buried at the bottom
-  /// of the scope card and the two counters were not on this page at all, even
-  /// though the feed card that led here showed them.
-  Widget _factsRow() {
-    final bool hasBudget = widget.askedService.hasBudget;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      // The three tiles one height: the budget's range breaks onto more lines than a count does.
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Expanded(
-              child: _factTile(
-                icon: Icons.payments_outlined,
-                label: 'الميزانية',
-                value: hasBudget
-                    ? BudgetChip.describe(widget.askedService)
-                    : 'غير محددة',
-                muted: !hasBudget,
+  /// The bar at the screen's bottom: the budget, and the quote button the section handed up ([QuoteBarDoor]).
+  Widget _quoteBarView(QuoteBarDoor door) {
+    final String? price = projectPriceSentence(widget.askedService);
+    return Container(
+      key: const ValueKey<String>('projectQuoteBar'),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: <BoxShadow>[
+          BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, -2)),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 10.h),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text('الميزانية', style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)),
+                    Text(price ?? 'بدون ميزانية',
+                        style: TextStyle(
+                            fontSize: 14.r,
+                            fontWeight: FontWeight.w800,
+                            color: price == null ? AppTheme.textSecondary : AppTheme.accent)),
+                  ],
+                ),
               ),
-            ),
-            SizedBox(width: 9.w),
-            Expanded(
-              child: _factTile(
-                icon: Icons.groups_outlined,
-                label: 'العروض',
-                value: '${widget.askedService.applicationsCount}',
+              SizedBox(width: 12.w),
+              SizedBox(
+                height: 48.h,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accent,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: EdgeInsets.symmetric(horizontal: 18.w),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
+                  ),
+                  onPressed: door.open,
+                  icon: Icon(door.applied ? Icons.edit : Icons.send, size: 17.r),
+                  label: Text(door.applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                      style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white)),
+                ),
               ),
-            ),
-            SizedBox(width: 9.w),
-            Expanded(
-              child: _factTile(
-                icon: Icons.visibility_outlined,
-                label: 'المشاهدات',
-                // Legacy requests predate the counter and read as 0; an em dash
-                // says "not counted" where a zero would say "ignored".
-                value: widget.askedService.views > 0
-                    ? '${widget.askedService.views}'
-                    : '—',
-                muted: widget.askedService.views == 0,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _factTile({
-    required IconData icon,
-    required String label,
-    required String value,
-    bool muted = false,
-  }) {
+  /// The site on the map, when the customer pinned it (or an older request carries a maps link). Half of pricing is
+  /// distance, and until this button contractors asked for the location in chat on every single job. A link has
+  /// already passed the maps-host gate in `AskedService.fromJson`; a pin is two numbers, built into the URL by
+  /// [propertyMapsUrl].
+  Widget _mapCard() {
+    if (!widget.askedService.hasSiteLocation) return const SizedBox.shrink();
     return Container(
-      padding: EdgeInsets.symmetric(vertical: 11.h, horizontal: 6.w),
-      decoration: BoxDecoration(
-        color: AppTheme.tint.withValues(alpha: 0.28),
-        borderRadius: BorderRadius.circular(14.r),
-        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.14)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          Icon(icon, size: 17.r, color: AppTheme.accent),
-          SizedBox(height: 6.h),
-          // Whole, breaking between its words: cut to one line, a range read «من 80,000 إلى 12…»
-          // at the default text size (rev22's F-3 on HOME-LARGE-TEXT).
-          Text(
-            value,
-            textAlign: TextAlign.center,
-            textDirection: TextDirection.rtl,
-            style: TextStyle(
-              fontSize: 12.5.r,
-              fontWeight: FontWeight.bold,
-              color: muted ? AppTheme.textFaint : AppTheme.textPrimary,
-            ),
+      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: AppTheme.cardDecoration,
+      child: SizedBox(
+        height: 42.h,
+        child: OutlinedButton.icon(
+          onPressed: () => openExternalUri(
+            context,
+            Uri.parse(propertyMapsUrl(
+              locationUrl: widget.askedService.locationUrl,
+              lat: widget.askedService.lat,
+              lng: widget.askedService.lng,
+            )),
+            failureMessage: 'تعذر فتح الخرائط',
           ),
-          SizedBox(height: 2.h),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
+          icon: Icon(Icons.location_on_outlined, size: 18.r, color: AppTheme.accent),
+          label: Text(
+            'افتح موقع المشروع في الخرائط',
+            style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
           ),
-        ],
+          style: OutlinedButton.styleFrom(
+            side: BorderSide(color: AppTheme.accent.withValues(alpha: 0.5)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+          ),
+        ),
       ),
     );
   }
 
-  /// The heading every card on this page carries: a tinted icon badge and a
-  /// title, drawn once instead of hand-rolled per card.
-  ///
-  /// The three cards previously each built their own right-aligned icon-and-
-  /// text row at slightly different sizes, which is why they never quite lined
-  /// up down the page.
+  /// The heading every card on this page carries: a tinted icon badge and a title, drawn once instead of hand-rolled
+  /// per card.
   Widget _cardHeading(IconData icon, String title) {
     return Row(
       children: <Widget>[
@@ -557,37 +718,35 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
         Expanded(
           child: Text(
             title,
-            style: TextStyle(
-              fontSize: 14.r,
-              color: AppTheme.textPrimary,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(fontSize: 14.r, color: AppTheme.textPrimary, fontWeight: FontWeight.bold),
           ),
         ),
       ],
     );
   }
 
+  /// The customer's words, and the trades it was filed under at their foot.
   Widget _descriptionCard() {
+    final List<String> trades = widget.askedService.services;
     return Container(
       margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
       padding: EdgeInsets.all(14.r),
       decoration: AppTheme.cardDecoration,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _cardHeading(Icons.description_outlined, 'تفاصيل المشروع'),
+        children: <Widget>[
+          _cardHeading(Icons.description_outlined, 'وصف المشروع'),
           SizedBox(height: 12.h),
           Text(
-              widget.askedService.serviceDetails,
-              textDirection: TextDirection.rtl,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 14.r,
-                color: Colors.black87,
-                height: 1.6,
-              ),
-            ),
+            widget.askedService.serviceDetails,
+            textDirection: TextDirection.rtl,
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 14.r, color: Colors.black87, height: 1.6),
+          ),
+          if (trades.isNotEmpty) ...<Widget>[
+            SizedBox(height: 12.h),
+            Align(alignment: Alignment.centerRight, child: TradeChips(services: trades, max: 8)),
+          ],
         ],
       ),
     );
@@ -665,43 +824,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  /// The trades wanted and the budget, when either was stated.
-  ///
-  /// Its own block rather than a row inside the description: these are the two
-  /// facts a contractor checks before deciding whether to read the rest, and
-  /// burying them under a paragraph defeats that.
-  Widget _scopeCard() {
-    final bool hasTrades = widget.askedService.services.isNotEmpty;
-    // Trades are all this card holds now, so an uncategorised request renders
-    // nothing rather than an empty titled box.
-    if (!hasTrades) return const SizedBox.shrink();
-
-    return Container(
-      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      padding: EdgeInsets.all(14.r),
-      decoration: AppTheme.cardDecoration,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _cardHeading(Icons.handyman_outlined, 'نطاق العمل'),
-          // The budget used to be repeated here. It is the first tile in the
-          // facts strip at the top of the page now, so saying it again three
-          // cards later only made the reader check whether the two agreed.
-          if (hasTrades) ...[
-            SizedBox(height: 12.h),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TradeChips(
-                services: widget.askedService.services,
-                max: 8,
-              ),
-            ),
-          ],
         ],
       ),
     );
