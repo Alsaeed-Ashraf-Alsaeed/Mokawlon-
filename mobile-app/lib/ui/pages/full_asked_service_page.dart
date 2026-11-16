@@ -43,43 +43,6 @@ import 'package:real_state/ui/widgets/project_card.dart'
 /// The project page's ground: the cards sit white on it (design F).
 const Color kProjectPageGround = Color(0xFFF6F7F6);
 
-/// «ما تحتاجه للتسعير» (design F, the owner, 16 Nov 2026): the project type's own answers read as lines a contractor
-/// prices from — a yes as its question («تغيير السباكة بالكامل»), a choice or a number as «السؤال: الجواب» — then who
-/// supplies the materials, and a welcome to visit before pricing. From the catalogue only, never by iterating the stored
-/// map, as [_FullAskedServcePogeState._briefCard] reads it; a «لا» and a free-text answer are left to that full list.
-/// Empty for a project the catalogue does not describe.
-List<String> projectQuoteChecklist(AskedService s) {
-  final ProjectTypeSpec? spec = s.spec;
-  if (spec == null) return const <String>[];
-  final List<String> out = <String>[];
-  String said(Object? v, SpecField f) {
-    if (v is String) return v.trim();
-    if (v is num) return f.unit == null ? '$v' : '$v ${f.unit}';
-    if (v is List) return v.whereType<String>().map((String e) => e.trim()).where((String e) => e.isNotEmpty).join('، ');
-    return '';
-  }
-
-  for (final SpecField f in spec.fields) {
-    if (f.kind == SpecKind.text) continue;
-    final Object? v = s.specs[f.key];
-    if (v == true) {
-      out.add(f.label);
-      continue;
-    }
-    final String answer = said(v, f);
-    if (answer.isNotEmpty) out.add('${f.label}: $answer');
-  }
-  // The two answers from the shared blocks that change a price most, where this project's contract asks them.
-  for (final SpecSection section in sectionsFor(spec, s.scope)) {
-    for (final SpecField f in section.fields) {
-      final Object? v = s.specs[f.key];
-      if (f.key == 'materialsBy' && v is String && v.trim().isNotEmpty) out.add('${f.label}: ${v.trim()}');
-      if (f.key == 'siteVisitWelcome' && v == true) out.add('يرحّب بزيارة الموقع قبل التسعير');
-    }
-  }
-  return out;
-}
-
 /// One published service request.
 ///
 /// Rebuilt: the previous version was a single fixed `520.h` textured panel that
@@ -90,7 +53,7 @@ List<String> projectQuoteChecklist(AskedService s) {
 ///
 /// Design F (the owner, 16 Nov 2026, first-hand: «F», of six rendered designs): the project's photos fill the top
 /// under round buttons, with the title, the place and the price written on them; the publisher right under the photos
-/// («put the publisher avatar to the top below the image», the same day); «ما تحتاجه للتسعير»; and the quote button in
+/// («put the publisher avatar to the top below the image», the same day); «مواصفات المشروع»; and the quote button in
 /// a bar fixed at the screen's bottom. No new read: the page reads what it read before.
 ///
 /// The customer's phone number is no longer surfaced here. Contact happens
@@ -281,7 +244,9 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
                       child: AskedServiceStatusToggle(askedService: s),
                     ),
-                  FadeSlideIn(delay: const Duration(milliseconds: 60), child: _checklistCard()),
+                  // «مواصفات المشروع» right under the publisher: the owner, 16 Nov 2026, first-hand («DO IT», to removing
+                  // «ما تحتاجه للتسعير», which said again what this card says, and moving this card up to its place).
+                  FadeSlideIn(delay: const Duration(milliseconds: 60), child: _briefCard()),
                   FadeSlideIn(delay: const Duration(milliseconds: 120), child: _descriptionCard()),
                   // What the customer wants it to look like, carried over from a دفتر أفكار — see
                   // [AskedService.inspirationImages]. The site's own photos are the top of the page now.
@@ -293,7 +258,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                     hint: 'أعمال منفذة اختارها العميل كمرجع لما يريده',
                   ),
                   _addPhotosPrompt(),
-                  _briefCard(),
                   _readinessCard(),
                   _mapCard(),
                   // On a public row the section is a contractor's own quote, through the seam (H5-1b-3: D12 read, D13
@@ -583,41 +547,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  /// «ما تحتاجه للتسعير» ([projectQuoteChecklist]); to the customer, their own project read back as «ملخص مشروعك». None
-  /// for a project the catalogue does not describe.
-  Widget _checklistCard() {
-    final List<String> lines = projectQuoteChecklist(widget.askedService);
-    if (lines.isEmpty) return const SizedBox.shrink();
-    return Container(
-      key: const ValueKey<String>('projectQuoteChecklist'),
-      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      padding: EdgeInsets.all(14.r),
-      decoration: AppTheme.cardDecoration,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _cardHeading(Icons.checklist, _isOwner ? 'ملخص مشروعك' : 'ما تحتاجه للتسعير'),
-          SizedBox(height: 8.h),
-          for (final String line in lines)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: 4.h),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Icon(Icons.check_circle, size: 17.r, color: AppTheme.accent),
-                  SizedBox(width: 8.w),
-                  Expanded(
-                    child: Text(line,
-                        style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w600, color: Colors.black87, height: 1.5)),
-                  ),
-                ],
-              ),
-            ),
         ],
       ),
     );
@@ -956,6 +885,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     if (blocks.isEmpty) return const SizedBox.shrink();
 
     return Container(
+      key: const ValueKey<String>('projectSpecsCard'),
       margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
       padding: EdgeInsets.all(14.r),
       decoration: AppTheme.cardDecoration,

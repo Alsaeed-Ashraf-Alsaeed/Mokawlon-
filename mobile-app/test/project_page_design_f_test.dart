@@ -4,9 +4,9 @@
 //
 // The project page, design F (the owner, 16 Nov 2026, first-hand: «F», of six rendered designs; then «put the publisher
 // avatar to the top below the image»): the photos fill the top with the title, the place and the price written on them;
-// the publisher right under them; «ما تحتاجه للتسعير» read from the catalogue; and the quote button in a bar fixed at the
+// the publisher right under them; «مواصفات المشروع» next (16 Nov: «DO IT», «ما تحتاجه للتسعير» removed); and the quote button in a bar fixed at the
 // screen's bottom, drawn exactly where the section would have drawn it. Each rule with a fixture where the wrong answer
-// exists: no photo still draws the words; one photo draws no counter; a «لا» and a free-text answer are not lines; a
+// exists: no photo still draws the words; one photo draws no counter; the pricing list is drawn for nobody; a
 // closed project, a guest and a contractor's page with no bar keep the old places.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -135,22 +135,26 @@ void main() {
     expect(of(0, 0), isNull);
   });
 
-  test('«ما تحتاجه للتسعير»: a yes as its question, an answer as «السؤال: الجواب», then the visit and the materials; never a «لا», free text, or a stray key', () {
-    expect(projectQuoteChecklist(_row(<String, dynamic>{
-      'specs': <String, dynamic>{..._json()['specs'] as Map<String, dynamic>, 'notAField': 'x'},
-    })), <String>[
-      'نوع الحمام: حمام عائلي مشترك',
-      'عدد دورات المياه: 2',
-      'تغيير السباكة بالكامل',
-      'مطلوب عزل مائي',
-      'الأطقم والخلاطات على: المقاول',
-      'نوع الحمام: دش',
-      'يرحّب بزيارة الموقع قبل التسعير',
-      'توريد المواد: على المقاول بالكامل',
-    ]);
-    // A «لا» to the visit is no line; a project the catalogue does not describe has none at all.
-    expect(projectQuoteChecklist(_row(<String, dynamic>{'specs': <String, dynamic>{'siteVisitWelcome': false, 'replumb': false}})), isEmpty);
-    expect(projectQuoteChecklist(_row(<String, dynamic>{'projectType': ''})), isEmpty);
+  testWidgets('«مواصفات المشروع» FIRST under the publisher (the owner, 16 Nov 2026: «DO IT»); «ما تحتاجه للتسعير» is '
+      'gone, for a contractor and for the customer («ملخص مشروعك»), and no answer is lost', (WidgetTester tester) async {
+    for (final bool owner in <bool>[false, true]) {
+      isGuestUser = false;
+      await _pump(tester, _row(owner ? <String, dynamic>{'customerPhone': _me} : const <String, dynamic>{}),
+          cubit: _Cubit(contractor: true));
+      final String who = owner ? 'the customer' : 'a contractor';
+      expect(find.text('ما تحتاجه للتسعير'), findsNothing, reason: who);
+      expect(find.text('ملخص مشروعك'), findsNothing, reason: who);
+      expect(find.byKey(const ValueKey<String>('projectQuoteChecklist')), findsNothing, reason: who);
+      final Finder specs = find.byKey(const ValueKey<String>('projectSpecsCard'));
+      expect(specs, findsOneWidget, reason: who);
+      final Rect card = tester.getRect(specs);
+      expect(card.top, greaterThan(tester.getRect(find.byKey(const ValueKey<String>('requestPosterAvatar'))).bottom), reason: who);
+      expect(card.bottom, lessThan(tester.getRect(find.text('وصف المشروع')).top), reason: '$who: before the description');
+      // What the removed list said is still on the page, in the card.
+      for (final String words in <String>['حمام عائلي مشترك', 'دش', 'على المقاول بالكامل']) {
+        expect(find.descendant(of: specs, matching: find.text(words)), findsOneWidget, reason: '$who: $words');
+      }
+    }
   });
 
   testWidgets('THE TOP: the title, the contract and place, and the price on the photos; the counter only for more than one', (WidgetTester tester) async {
@@ -180,10 +184,10 @@ void main() {
     await _pump(tester, _row());
     final Rect top = tester.getRect(find.byKey(_top));
     final Rect avatar = tester.getRect(find.byKey(const ValueKey<String>('requestPosterAvatar')));
-    final Rect checklist = tester.getRect(find.byKey(const ValueKey<String>('projectQuoteChecklist')));
+    final Rect specs = tester.getRect(find.byKey(const ValueKey<String>('projectSpecsCard')));
     expect(avatar.top, greaterThanOrEqualTo(top.bottom - 0.5));
     expect(avatar.top - top.bottom, lessThan(30), reason: 'the first thing under the photos');
-    expect(avatar.bottom, lessThan(checklist.top));
+    expect(avatar.bottom, lessThan(specs.top));
     expect(find.text('سلطان'), findsOneWidget);
     expect(find.text('4 عروض'), findsOneWidget);
     expect(find.text('البدء: خلال أسبوع'), findsOneWidget);
