@@ -17,7 +17,7 @@ import '../widgets/project_plan/plan_widgets.dart';
 import '../widgets/quotes/quote_widgets.dart';
 import '../../data/models/service_application_model.dart';
 import '../widgets/quotes/site_visit_card.dart';
-import 'full_asked_service_page.dart';
+import 'my_quote_page.dart';
 import '../widgets/reads_again_when_shown.dart';
 
 /// "عروضي" — every offer the signed-in contractor has filed, in one place.
@@ -190,7 +190,9 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: _usersCubit,
-          child: FullAskedServcePoge(askedService: project!),
+          // The quote's own page (the owner, 16 Nov 2026: the contractor's quote lives on «عرضي على هذا المشروع»), whose
+          // strip opens the project.
+          child: MyQuotePage(askedService: project!),
         ),
       ),
     );

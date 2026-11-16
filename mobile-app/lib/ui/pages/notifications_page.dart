@@ -30,6 +30,7 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/data.dart' show Moderators;
 import 'package:real_state/styles/app_theme.dart';
@@ -211,7 +212,7 @@ class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWh
   /// What a tapped row opens: [resolveNotificationTarget], which a push tap
   /// reaches too, so the inbox and the tray resolve a target one way.
   Future<Widget?> resolveTarget(NotificationModel notification) =>
-      resolveNotificationTarget(context, notification.targetType, notification.targetId);
+      resolveNotificationTarget(context, notification.targetType, notification.targetId, type: notification.type);
 
   @override
   Widget build(BuildContext context) {
@@ -634,7 +635,12 @@ Future<Widget?> _openListing(BuildContext context, {String? byId, String? byLega
 /// A row (K1, P-30) names its target by the API's id; each branch reads it
 /// from the new backend (P-31). Anything else names nothing this app can
 /// read, and opens nothing.
-Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetType, String? targetId) async {
+///
+/// [type], the notice's kind, picks between a project's two pages for a contractor (the owner, 16 Nov 2026: the quote
+/// lives on «عرضي على هذا المشروع»): a notice about their quote ([opensMyQuote]) opens the quote's page, any other the
+/// project's.
+Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetType, String? targetId,
+    {NotificationType? type}) async {
   final String id = targetId ?? '';
   switch (targetType) {
     case NotificationTarget.worker:
@@ -673,12 +679,13 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       // 12 Nov 2026: «projects listing should not appear to the normal user»; [seesProjectsBoard]).
       final UsersCubit users = context.read<UsersCubit>();
       final bool board = seesProjectsBoard(guest: isGuestUser, user: users.currentUserModel);
-      final AskedService? request = isApiId(id)
-          ? await users.mineDetailById(id) ?? (board ? await _quietly(() => users.loadBoardProject(id)) : null)
-          : null;
-      return request == null
-          ? null
-          : FullAskedServcePoge(askedService: request);
+      final AskedService? mine = isApiId(id) ? await users.mineDetailById(id) : null;
+      final AskedService? request =
+          mine ?? (isApiId(id) && board ? await _quietly(() => users.loadBoardProject(id)) : null);
+      if (request == null) return null;
+      // Not the reader's own project, so read from the board: a notice about the contractor's quote opens the quote.
+      if (mine == null && await opensMyQuote(users, type, request)) return MyQuotePage(askedService: request);
+      return FullAskedServcePoge(askedService: request);
     case NotificationTarget.sponsoredAd:
       // Both cubits are read *before* the await, not after: this widget can
       // be disposed while the document is in flight, and reading an
@@ -867,6 +874,17 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
       return BlocProvider<UsersCubit>.value(value: users, child: const MyOffersPage());
   }
   return null;
+}
+
+/// Whether a notice of [type] on a board [project] is about the contractor's own quote, and so opens «عرضي على هذا
+/// المشروع» rather than the project (the owner, 16 Nov 2026). `applicationUpdate` is the quote's own news: accepted, not
+/// accepted, a counter-price, a site visit. `serviceRequested` is work under way (a plan, a stage) and also an
+/// invitation to quote: the quote's page only when the contractor has a quote there, one read on tap. Every other kind
+/// (the project edited, closed or withdrawn; a new project) opens the project.
+Future<bool> opensMyQuote(UsersCubit users, NotificationType? type, AskedService project) async {
+  if (type == NotificationType.applicationUpdate) return true;
+  if (type != NotificationType.serviceRequested) return false;
+  return await _quietly(() => users.loadMyApplication(project)) != null;
 }
 
 Future<T?> _quietly<T>(Future<T?> Function() read) async {

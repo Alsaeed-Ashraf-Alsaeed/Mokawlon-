@@ -523,7 +523,9 @@ class PushService {
     if (targetType == _reportTarget) return;
     // The list is the page on top now: just opened, or found there.
     final Route<dynamic>? inbox = _topRoute(Navigator.of(context));
-    if (inbox != null) unawaited(_openOverTheInbox(tap, inbox, targetType, targetId));
+    if (inbox != null) {
+      unawaited(_openOverTheInbox(tap, inbox, targetType, targetId, notificationTypeFromWire(data['type'])));
+    }
   }
 
   /// Taps counted, so a read that lands after a newer tap opens nothing ([_handleTap]).
@@ -534,7 +536,8 @@ class PushService {
   /// (Back), or covered by a page the person opened from it, keeps what they did. A target that names nothing opens and
   /// says nothing, as a row with none; one that is gone, reads as nothing or whose read fails is said on the list, in the
   /// row's own words ([notificationGoneMessage]).
-  Future<void> _openOverTheInbox(int tap, Route<dynamic> inbox, String targetType, String targetId) async {
+  Future<void> _openOverTheInbox(
+      int tap, Route<dynamic> inbox, String targetType, String targetId, NotificationType type) async {
     final bool gone = NotificationTarget.gone(targetType, targetId);
     if (!gone && !NotificationTarget.opens(targetType, targetId)) return;
     Widget? place;
@@ -542,7 +545,7 @@ class PushService {
       final BuildContext? context = navigatorKey.currentContext;
       if (context == null) return;
       try {
-        place = await resolveNotificationTarget(context, targetType, targetId);
+        place = await resolveNotificationTarget(context, targetType, targetId, type: type);
       } catch (e, s) {
         // A cubit this tree does not hold, or a read the resolver lets through: nothing to open, and said so.
         _log('openTarget', e, s);
