@@ -26,7 +26,6 @@ import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
-import 'package:real_state/ui/pages/contractor_reviews_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
@@ -200,9 +199,6 @@ Future<void> _drain(WidgetTester tester) => tester.pump(const Duration(seconds: 
 
 List<String> _tileIds(WidgetTester tester) =>
     <String>[for (final ReviewTile t in tester.widgetList<ReviewTile>(find.byType(ReviewTile))) t.review.id];
-
-String _replyOn(WidgetTester tester, String id) =>
-    tester.widgetList<ReviewTile>(find.byType(ReviewTile)).firstWhere((ReviewTile t) => t.review.id == id).review.reply;
 
 List<String> _sorted(Iterable<String> calls) => List<String>.of(calls)..sort();
 
@@ -398,139 +394,5 @@ void main() {
     });
 
     // A reply is written on the ratings page (ratings_page_test.dart), and «عرض كل تقييمات المشاريع» is gone with the list.
-  });
-
-  group('every project review (the list)', () {
-    late List<String> rows;
-    late Map<String, String> replies;
-    late List<String> calls;
-    late List<Completer<void>> holds;
-    late bool fails;
-
-    Future<ReviewsPage> read(String? after) async {
-      calls.add(after == null ? 'first' : 'after $after');
-      final ReviewsPage answer = _pageOf(List<String>.of(rows), after, Map<String, String>.of(replies));
-      final bool failing = fails;
-      if (holds.isNotEmpty) await holds.removeAt(0).future;
-      if (failing) throw StateError('the network went away');
-      return answer;
-    }
-
-    Widget list({int handed = 15, bool readsAgain = true, Future<void> Function(RateModel)? onReply}) => ContractorReviewsPage(
-          total: rows.length,
-          first: <RateModel>[for (final String id in rows.take(handed)) _review(id)],
-          cursor: rows.length > handed ? PageCursor(rows[handed - 1]) : null,
-          loadMore: (PageCursor at) => read(at.token as String),
-          readFirst: readsAgain ? () => read(null) : null,
-          onReply: onReply,
-        );
-
-    setUp(() {
-      rows = <String>[for (int i = 1; i <= 18; i++) 'r$i'];
-      replies = <String, String>{};
-      calls = <String>[];
-      holds = <Completer<void>>[];
-      fails = false;
-    });
-
-    testWidgets('walked to the end (18), a review added on top: a push reads from the top as far as walked, and the list is whole',
-        (WidgetTester tester) async {
-      await _pump(tester, list());
-      await tester.tap(find.text(kLoadMore));
-      await _frames(tester);
-      expect(<Object>[calls, _tileIds(tester).length], <Object>[<String>['after r15'], 18], reason: 'CONTROL');
-      rows.insert(0, 'r0');
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      expect(calls.sublist(1), <String>['first', 'after r14']);
-      expect(_tileIds(tester), <String>[for (int i = 0; i <= 18; i++) 'r$i']);
-      expect(find.text(kLoadMore), findsNothing);
-    });
-
-    testWidgets('walked one page (15): a push reads that one page again, and «عرض المزيد» goes on from its new last review',
-        (WidgetTester tester) async {
-      await _pump(tester, list());
-      rows.insert(0, 'r0');
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      expect(calls, <String>['first'], reason: 'fifteen asked for, fifteen in hand: no second page');
-      expect(_tileIds(tester), <String>[for (int i = 0; i <= 14; i++) 'r$i']);
-      await tester.tap(find.text(kLoadMore));
-      await _frames(tester);
-      expect(calls.last, 'after r14');
-      expect(_tileIds(tester), <String>[for (int i = 0; i <= 18; i++) 'r$i'], reason: 'r15 drawn once, nothing skipped');
-    });
-
-    testWidgets('a reply written while the walk is out: the walk\'s older answer, landing last, does not take it away',
-        (WidgetTester tester) async {
-      rows = <String>['r1'];
-      final Completer<void> held = Completer<void>();
-      await _pump(tester, list(onReply: (RateModel review) async {
-        review
-          ..reply = 'شكرًا لك'
-          ..replyDate = '2026-11-12';
-        replies[review.id] = 'شكرًا لك';
-      }));
-      holds.add(held);
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      expect(calls, <String>['first'], reason: 'CONTROL: the walk is out');
-      await tester.tap(find.text('رد على التقييم'));
-      await _frames(tester);
-      held.complete();
-      await _frames(tester);
-      expect(_replyOn(tester, 'r1'), 'شكرًا لك');
-      expect(find.text('رد على التقييم'), findsNothing);
-    });
-
-    testWidgets('«عرض المزيد» while the walk is out reads nothing, and a push while «عرض المزيد» is out walks nothing',
-        (WidgetTester tester) async {
-      await _pump(tester, list());
-      final Completer<void> walk = Completer<void>();
-      holds.add(walk);
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      await tester.tap(find.text(kLoadMore));
-      await _frames(tester);
-      expect(calls, <String>['first']);
-      walk.complete();
-      await _frames(tester);
-
-      final Completer<void> more = Completer<void>();
-      holds.add(more);
-      await tester.tap(find.text(kLoadMore));
-      await _frames(tester);
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      expect(calls, <String>['first', 'after r15']);
-      more.complete();
-      await _frames(tester);
-      expect(_tileIds(tester).length, 18);
-    });
-
-    testWidgets('no read again when the list was handed no first page, or holds more than 90; a walk that fails keeps the list '
-        'and says nothing', (WidgetTester tester) async {
-      await _pump(tester, list(readsAgain: false));
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      expect(calls, isEmpty);
-
-      rows = <String>[for (int i = 1; i <= kReviewsAgainMaxRows + 1; i++) 'r$i'];
-      await _pump(tester, list(handed: kReviewsAgainMaxRows + 1));
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      expect(calls, isEmpty);
-
-      rows = <String>[for (int i = 1; i <= 18; i++) 'r$i'];
-      await _pump(tester, list());
-      fails = true;
-      rows.insert(0, 'r0');
-      ShownPageNudge.pushHeard();
-      await _frames(tester);
-      expect(calls, <String>['first']);
-      expect(_tileIds(tester), <String>[for (int i = 1; i <= 15; i++) 'r$i']);
-      expect(find.text(kLoadMoreFailed), findsNothing);
-      expect(find.text(kLoadMore), findsOneWidget);
-    });
   });
 }

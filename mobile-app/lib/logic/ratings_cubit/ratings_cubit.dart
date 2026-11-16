@@ -5,13 +5,14 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../data/api/api_client.dart' show ApiException;
+import '../../data/api/api_client.dart' show ApiException, sendMayBeTriedAgain;
 import '../../data/api/my_ratings_api.dart';
 import '../../data/text_cut.dart';
 
 /// One tab's list: the ratings read so far, where the next page starts, and what is on its way.
 class RatingsTab {
-  const RatingsTab({this.items = const <RatingItem>[], this.next, this.loaded = false, this.loading = false, this.loadingMore = false, this.failed = false});
+  const RatingsTab(
+      {this.items = const <RatingItem>[], this.next, this.loaded = false, this.loading = false, this.loadingMore = false, this.failed = false, this.stale = false});
 
   final List<RatingItem> items;
 
@@ -30,7 +31,12 @@ class RatingsTab {
   /// The last read of this tab failed and nothing is drawn for it yet: the page offers to read it again.
   final bool failed;
 
-  RatingsTab copyWith({List<RatingItem>? items, String? next, bool clearNext = false, bool? loaded, bool? loading, bool? loadingMore, bool? failed}) =>
+  /// Read before another tab was read again (a push, the page shown again, a pull): its list may be behind the counts the
+  /// newer read brought, so choosing it reads it again (the ratings audit, 16 Nov 2026: «المشاريع (2)» over a list of one).
+  final bool stale;
+
+  RatingsTab copyWith(
+          {List<RatingItem>? items, String? next, bool clearNext = false, bool? loaded, bool? loading, bool? loadingMore, bool? failed, bool? stale}) =>
       RatingsTab(
         items: items ?? this.items,
         next: clearNext ? null : (next ?? this.next),
@@ -38,6 +44,7 @@ class RatingsTab {
         loading: loading ?? this.loading,
         loadingMore: loadingMore ?? this.loadingMore,
         failed: failed ?? this.failed,
+        stale: stale ?? this.stale,
       );
 }
 
@@ -115,34 +122,70 @@ class RatingsCubit extends Cubit<RatingsState> {
   /// Reads the shown tab from the top: the first page, replacing what the tab held.
   Future<void> open() => _readFirst(state.tab);
 
-  /// Reads the shown tab again from the top (pull to refresh, or "try again").
+  /// Reads the shown tab again from the top (pull to refresh, or "try again"), as far down as it had been read, and marks every
+  /// other tab read before as [RatingsTab.stale].
   ///
   /// [quiet]: the page was shown again (a page above it closed). The ratings stay drawn while the read
   /// runs, as on a pull, and a failure keeps them and says nothing.
-  Future<void> refresh({bool quiet = false}) => _readFirst(state.tab, quiet: quiet);
+  Future<void> refresh({bool quiet = false}) {
+    if (!isClosed) {
+      emit(state.copyWith(tabs: <RatingKind?, RatingsTab>{
+        for (final MapEntry<RatingKind?, RatingsTab> t in state.tabs.entries) t.key: t.key == state.tab || !t.value.loaded ? t.value : t.value.copyWith(stale: true),
+      }));
+    }
+    return _readFirst(state.tab, quiet: quiet);
+  }
 
-  /// Shows [kind]'s tab (null: all three), reading its first page when it has not been read.
+  /// Shows [kind]'s tab (null: all three), reading its first page when it has not been read, and reading it again, quietly, when
+  /// it is [RatingsTab.stale].
   Future<void> select(RatingKind? kind) async {
     if (isClosed) return;
-    if (kind == state.tab && state.current.loaded) return;
+    if (kind == state.tab && state.current.loaded && !state.current.stale) return;
     emit(state.copyWith(tab: kind, allTabs: kind == null));
     final RatingsTab held = state.tabs[kind] ?? const RatingsTab();
-    if (!held.loaded && !held.loading) await _readFirst(kind);
+    if (held.loading) return;
+    if (!held.loaded) {
+      await _readFirst(kind);
+    } else if (held.stale) {
+      await _readFirst(kind, quiet: true);
+    }
   }
+
+  /// The most pages a read again walks to get back as far down as the tab had been read: twenty ratings each.
+  static const int kReadAgainPages = 10;
 
   Future<void> _readFirst(RatingKind? kind, {bool quiet = false}) async {
     if (isClosed) return;
     final int mine = (_reads[kind] ?? 0) + 1;
     _reads[kind] = mine;
     final RatingsTab before = state.tabs[kind] ?? const RatingsTab();
+    // As far down as it had been read: a read again that drew only the first page cut a long list to twenty, and lost the
+    // place and a rating a notice had found further down (the ratings audit, 16 Nov 2026).
+    final int walked = before.items.length;
     _put(kind, before.copyWith(loading: true, loadingMore: false, failed: false));
     try {
       final RatingsRead page = await _store.page(kind: kind);
       if (isClosed || _reads[kind] != mine) return;
+      final List<RatingItem> items = <RatingItem>[...page.items];
+      final Set<String> have = <String>{for (final RatingItem i in items) _key(i)};
+      String? next = page.next;
+      RatingsSummary summary = page.summary;
+      for (int read = 1; next != null && items.length < walked && read < kReadAgainPages; read++) {
+        final RatingsRead further;
+        try {
+          further = await _store.page(kind: kind, cursor: next);
+        } catch (_) {
+          break; // What was read stands, and «عرض المزيد» goes on from it.
+        }
+        if (isClosed || _reads[kind] != mine) return;
+        items.addAll(further.items.where((RatingItem i) => have.add(_key(i))));
+        next = further.next;
+        summary = further.summary;
+      }
       _put(
         kind,
-        RatingsTab(items: page.items, next: page.next, loaded: true),
-        summary: page.summary,
+        RatingsTab(items: items, next: next, loaded: true),
+        summary: summary,
       );
     } catch (_) {
       if (isClosed || _reads[kind] != mine) return;
@@ -218,17 +261,25 @@ class RatingsCubit extends Cubit<RatingsState> {
   /// The account's one answer to [item]. True when the server took it, and the answer is then drawn under the rating in every
   /// tab that holds it. A rating that was already answered (another device) is read again so its answer shows; one that is gone
   /// is said so. [text] is cut nowhere: the sheet stops it at the kind's bound in code points, and a longer one is refused here.
-  Future<bool> reply(RatingItem item, String text) async {
-    if (isClosed) return false;
+  Future<bool> reply(RatingItem item, String text) async => (await _reply(item, text, fromBox: false)).done;
+
+  /// [reply] sent from the box it was written in ([BoxSend]; the ratings audit, 16 Nov 2026: a failed send emptied the box).
+  /// `done`: the reply is published. `retry` null: the box closes, published or no longer to be sent (answered elsewhere, the
+  /// rating gone, a send of it already out), which the page says as it says every refusal. Else the sentence the box shows while
+  /// it stays open with the words, for another try; the page does not say it again beneath the box.
+  Future<({bool done, String? retry})> replyFromBox(RatingItem item, String text) => _reply(item, text, fromBox: true);
+
+  Future<({bool done, String? retry})> _reply(RatingItem item, String text, {required bool fromBox}) async {
+    if (isClosed) return (done: false, retry: null);
     final int? max = item.kind.replyMax;
     final String clean = text.trim();
-    if (max == null || clean.isEmpty || codePointCount(clean) > max) return false;
+    if (max == null || clean.isEmpty || codePointCount(clean) > max) return (done: false, retry: null);
     final String key = _key(item);
-    if (state.replying.contains(key)) return false;
+    if (state.replying.contains(key)) return (done: false, retry: null);
     emit(state.copyWith(replying: <String>{...state.replying, key}));
     try {
       final DateTime at = (await _store.reply(item, clean)).toUtc();
-      if (isClosed) return true;
+      if (isClosed) return (done: true, retry: null);
       emit(state.copyWith(
         tabs: <RatingKind?, RatingsTab>{
           for (final MapEntry<RatingKind?, RatingsTab> t in state.tabs.entries)
@@ -238,13 +289,20 @@ class RatingsCubit extends Cubit<RatingsState> {
         },
         replying: <String>{...state.replying}..remove(key),
       ));
-      return true;
+      return (done: true, retry: null);
     } catch (e) {
-      if (isClosed) return false;
-      emit(state.copyWith(replying: <String>{...state.replying}..remove(key), error: ratingReplyFailureText(e), errors: state.errors + 1));
-      // A refusal usually means the world moved (answered elsewhere, taken down): read the tab again.
-      if (e is ApiException && (e.code == 'conflict' || e.code == 'not_found')) unawaited(_readFirst(state.tab));
-      return false;
+      if (isClosed) return (done: false, retry: null);
+      // A refusal usually means the world moved (answered elsewhere, taken down): read the tab again, and the box closes.
+      final bool moved = e is ApiException && (e.code == 'conflict' || e.code == 'not_found');
+      final String say = ratingReplyFailureText(e);
+      if (fromBox && sendMayBeTriedAgain(e)) {
+        emit(state.copyWith(replying: <String>{...state.replying}..remove(key)));
+        return (done: false, retry: say);
+      }
+      emit(state.copyWith(replying: <String>{...state.replying}..remove(key), error: say, errors: state.errors + 1));
+      if (moved) unawaited(_readFirst(state.tab));
+      return (done: false, retry: null);
     }
   }
+
 }

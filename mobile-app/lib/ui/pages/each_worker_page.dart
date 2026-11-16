@@ -19,13 +19,9 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:real_state/data/api/api_client.dart';
-import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/chat_store.dart' show ChatOpened, ChatParty;
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/api/project_reviews.dart' show AlreadyReviewedException;
-import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/ui/widgets/request/reputation_badge.dart' show cardStarsShareLine;
@@ -726,7 +722,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
       return;
     }
 
-    final RateModel? review = await showModalBottomSheet<RateModel>(
+    final RatingBoxOutcome outcome = RatingBoxOutcome();
+    await showModalBottomSheet<RateModel>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -738,16 +735,15 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
         // The project as the store addresses it: the API files by the project.
         projectDate: hired.project,
         projectSummary: hired.projectSummary,
+        // Sent from the box, which keeps everything written until the store takes it (the ratings audit, 16 Nov 2026).
+        // Through the review store (H6-2): by the contractor's account and the project.
+        onSend: (RateModel r) => outcome.send(() => usersCubit.reviewContractor(eachWorker!, hired, r)),
       ),
     );
-    if (review == null || !mounted) return;
-
-    try {
-      // Through the review store (H6-2): by the contractor's account and the
-      // project.
-      await usersCubit.reviewContractor(eachWorker!, hired, review);
-    } on AlreadyReviewedException {
-      if (!mounted) return;
+    // What the send did, however the box closed: a box swiped away while its send was out still ends in its answer.
+    await outcome.settled;
+    if (!mounted) return;
+    if (outcome.already) {
       // The database refused because a review for this project already exists —
       // which is a different sentence from "you may not review this person",
       // and the only one of the two that is the customer's to fix.
@@ -755,18 +751,15 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
       _overtakeReads();
       showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
       return;
-    } on ApiException catch (e) {
+    }
+    final String? refused = outcome.refused;
+    if (refused != null) {
       // The API's refusal by name (H6-2): no hire with this contractor there.
-      if (!mounted) return;
-      showAlertToast(apiMessage(e), context);
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      showAlertToast('تعذر إضافة التقييم، حاول مرة أخرى', context);
+      showAlertToast(refused, context);
       return;
     }
+    if (!outcome.taken) return;
 
-    if (!mounted) return;
     // Mirrored locally only once the write landed. The *average* is not touched
     // here: the server recomputes it — the review trigger on Postgres — and a
     // client that computed its own would be
@@ -1049,32 +1042,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
   // — a deterministic id, so the same event replayed cannot notify twice. A
   // client writing its own auto-id row alongside it would put that guarantee
   // straight back where it was.
-
-  /// Recomputes the local average after a rating is stored.
-  ///
-  /// Every value goes through [asDouble] and entries that are not rating maps
-  /// are skipped. Reading `e['rate']` raw threw `NoSuchMethodError` on a
-  /// non-map entry and `type 'String' is not a subtype of type 'num'` on the
-  /// legacy documents that store `rate` as text — and because this runs after
-  /// the write has landed, that exception left the review saved on the server
-  /// with the page reporting a failure.
-  ///
-  /// An empty list no longer divides by zero: `0/0` is `NaN`, which
-  /// `_parsedRating` then rejects, silently reverting the display to `stars`.
-  void setWorkerRating() {
-    double sumOfAllRatings = 0;
-    int ratingsCount = 0;
-
-    for (final dynamic stored in eachWorker!.assessments) {
-      if (stored is Map && stored['rate'] != null) {
-        sumOfAllRatings += asDouble(stored['rate']);
-        ratingsCount++;
-      }
-    }
-
-    eachWorker!.commulativeRating =
-        ratingsCount == 0 ? 0 : sumOfAllRatings / ratingsCount;
-  }
 
   SliverAppBar buildSliverAppBar(String title) {
     return SliverAppBar(

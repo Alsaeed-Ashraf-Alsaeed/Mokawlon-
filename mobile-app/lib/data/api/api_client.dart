@@ -38,6 +38,12 @@ class ApiException implements Exception {
   String toString() => 'ApiException($status $code${issues.isEmpty ? '' : ' $issues'})';
 }
 
+/// Whether a send that failed is worth another try from the box it was written in (the ratings audit, 16 Nov 2026): no network,
+/// the server's own fault, a meter, or anything that is not the server's answer. A refusal by name (already rated, not yours,
+/// gone, not allowed) would say the same again: its box closes, and the page says why.
+bool sendMayBeTriedAgain(Object error) =>
+    error is! ApiException || error.isNetwork || error.status >= 500 || error.code == 'rate_limited';
+
 /// What one refresh (A4) came to: the new pair, or none — and when the server refused it, the
 /// refusal's own code, which the session ends with and a signed request is refused with.
 typedef _Refreshed = ({Tokens? tokens, String? refusal});

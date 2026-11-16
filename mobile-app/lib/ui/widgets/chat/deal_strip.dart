@@ -238,9 +238,18 @@ class DealStrip extends StatelessWidget {
             // The deal this sheet is opened for: by the time it is sent the strip can show another (the publisher confirms
             // another ad, a read comes back), and the rating goes to this deal or to none (DealCubit.rate).
             final String dealId = band.deal!.id;
-            final DealReviewDraft? draft = await showDealReviewSheet(context, name: _name);
-            if (draft == null) return;
-            final bool taken = await cubit.rate(dealId, draft.rate, draft.body);
+            bool taken = false;
+            // Sent from the box, which keeps the stars and the words until the rating is taken (the ratings audit, 16 Nov
+            // 2026): a send that failed while the deal is still this person's to rate is said in the box, for another try;
+            // one the deal no longer offers closes it, and the strip says why, as it says every refusal.
+            Future<String?>? out;
+            await showDealReviewSheet(context, name: _name, onSend: (DealReviewDraft d) => out = () async {
+                  final ({bool done, String? retry}) sent = await cubit.rateFromBox(dealId, d.rate, d.body);
+                  taken = sent.done;
+                  return sent.retry;
+                }());
+            // What the send did, however the box closed (a box swiped away while its send was out still ends in its answer).
+            if (out != null) await out;
             if (taken && context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(kDealRateThanks)));
             }

@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/api_client.dart' show ApiException, sendMayBeTriedAgain;
+import '../../../data/api/api_messages.dart' show apiMessage;
+import '../../../data/api/project_reviews.dart' show AlreadyReviewedException;
 import '../../../data/models/content_report_model.dart';
 import '../../../data/models/rate__model.dart';
 import '../../../data/text_cut.dart';
@@ -661,6 +664,107 @@ class ReviewCriteriaSummary extends StatelessWidget {
   }
 }
 
+/// A box's own send (the owner's ratings audit, 16 Nov 2026, «fix them all»: a send that failed after its box had closed threw
+/// away what the person wrote). Null: done, and the box closes, with what it composed. Else the sentence the box shows while it
+/// stays open with everything in it, for another try. A caller whose send can no longer succeed (the world moved: rated or
+/// answered already, the thing gone) answers null too and says so itself once the box is closed.
+typedef BoxSend<T> = Future<String?> Function(T value);
+
+/// A box's button while its send is out.
+const String kBoxSending = 'جارٍ الإرسال…';
+
+/// Every rating and reply box sends through this: one send at a time (the button is off and turns, so a second tap sends
+/// nothing), the box closes only on a send that is done, and a failure is said inside the box, above its button, where the
+/// person is looking (the page's own messages draw beneath a box).
+mixin SendsFromBox<W extends StatefulWidget> on State<W> {
+  bool sending = false;
+  String? sendFailure;
+
+  /// [value] sent by [send], or handed back at once when the caller sends it itself ([send] null).
+  Future<void> sendFromBox<T>(T value, BoxSend<T>? send) async {
+    if (sending) return;
+    if (send == null) {
+      Navigator.of(context).pop(value);
+      return;
+    }
+    setState(() {
+      sending = true;
+      sendFailure = null;
+    });
+    final String? failure = await send(value);
+    if (!mounted) return;
+    if (failure == null) {
+      Navigator.of(context).pop(value);
+      return;
+    }
+    setState(() {
+      sending = false;
+      sendFailure = failure;
+    });
+  }
+
+  /// The failed send's sentence, or nothing.
+  Widget sendFailureLine() {
+    final String? say = sendFailure;
+    if (say == null) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(bottom: 8.h),
+      child: Text(
+        say,
+        key: const ValueKey<String>('box-send-failure'),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: const Color(0xFFC62828)),
+      ),
+    );
+  }
+
+  /// The button's face: [label] at rest, «جارٍ الإرسال…» while the send is out (words, not a wheel: a wheel turns for ever).
+  Widget sendingFace(Widget label) => sending
+      ? Text(kBoxSending,
+          key: const ValueKey<String>('box-sending'),
+          style: TextStyle(fontSize: 14.r, color: Colors.white, fontWeight: FontWeight.bold))
+      : label;
+}
+
+/// What a project rating's send says when it failed for no reason the server named.
+const String kRateSendFailed = 'تعذر إضافة التقييم، حاول مرة أخرى';
+/// What a rating box's send came to, for the page that opened it to act on however the box closed (a box swiped away while its
+/// send was out still ends in its answer): taken, «already reviewed», or refused by name (said by the page once the box is
+/// closed). A failure worth another try ([sendMayBeTriedAgain]) is the box's to say: the box stays open with the words.
+class RatingBoxOutcome {
+  bool taken = false;
+  bool already = false;
+  String? refused;
+
+  Future<String?>? _out;
+
+  /// The box's [BoxSend]: [write], and what it came to.
+  Future<String?> send(Future<void> Function() write) => _out = _send(write);
+
+  /// Done once the last send is answered: the box can be gone before it is.
+  Future<void> get settled async {
+    final Future<String?>? out = _out;
+    if (out != null) await out;
+  }
+
+  Future<String?> _send(Future<void> Function() write) async {
+    try {
+      await write();
+      taken = true;
+      return null;
+    } on AlreadyReviewedException {
+      already = true;
+      return null;
+    } on ApiException catch (e) {
+      if (sendMayBeTriedAgain(e)) return apiMessage(e);
+      refused = apiMessage(e);
+      return null;
+    } catch (_) {
+      return kRateSendFailed;
+    }
+  }
+}
+
 /// «قيّم العميل» (C2): the contractor's review of the customer who hired them, once the hire has
 /// ended, done or cancelled (owner, 9 Nov, item 13; 0389). Word for word as agreed with the site.
 const String kRateCustomerTitle = 'قيّم العميل';
@@ -675,18 +779,20 @@ const String kRateCustomerAlready = 'سبق أن قيّمت هذا المشرو�
 /// «قيّم العميل» — the stars and the words, nothing else: the customer has no detailed scores, and
 /// the review names nobody (F4 finds the customer). «أرسل التقييم» waits for a star, and a star
 /// only chooses: a rating is published and final (the note says so). Pops with the composed
-/// [RateModel], or with `null` if dismissed; the caller owns the write.
+/// [RateModel], or with `null` if dismissed; [onSend] sends it from the box ([BoxSend]).
 class CustomerReviewSheet extends StatefulWidget {
-  const CustomerReviewSheet({super.key, required this.raterName});
+  const CustomerReviewSheet({super.key, required this.raterName, this.onSend});
 
   /// The contractor's own name, as the review is stamped locally; the server keeps its own.
   final String raterName;
+
+  final BoxSend<RateModel>? onSend;
 
   @override
   State<CustomerReviewSheet> createState() => _CustomerReviewSheetState();
 }
 
-class _CustomerReviewSheetState extends State<CustomerReviewSheet> {
+class _CustomerReviewSheetState extends State<CustomerReviewSheet> with SendsFromBox<CustomerReviewSheet> {
   final TextEditingController _body = TextEditingController();
   double _stars = 0;
 
@@ -698,13 +804,16 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> {
 
   void _send() {
     if (_stars < 1) return;
-    Navigator.of(context).pop(RateModel(
-      rateAdderPhone: '',
-      date: DateTime.now().toString(),
-      rate: _stars,
-      raterName: widget.raterName,
-      body: _body.text.trim(),
-    ));
+    sendFromBox(
+      RateModel(
+        rateAdderPhone: '',
+        date: DateTime.now().toString(),
+        rate: _stars,
+        raterName: widget.raterName,
+        body: _body.text.trim(),
+      ),
+      widget.onSend,
+    );
   }
 
   @override
@@ -760,20 +869,22 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> {
                     style: TextStyle(fontSize: 11.r, height: 1.6, color: AppTheme.textSecondary),
                   ),
                   SizedBox(height: 10.h),
+                  sendFailureLine(),
                   SizedBox(
                     height: 46.h,
                     child: ElevatedButton.icon(
-                      onPressed: _stars < 1 ? null : _send,
+                      onPressed: _stars < 1 || sending ? null : _send,
                       style: ElevatedButton.styleFrom(
                         elevation: 0,
                         backgroundColor: AppTheme.accent,
+                        disabledBackgroundColor: sending ? AppTheme.accent : null,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
                       ),
-                      icon: Icon(Icons.send, size: 17.r, color: Colors.white),
-                      label: Text(
+                      icon: sending ? const SizedBox.shrink() : Icon(Icons.send, size: 17.r, color: Colors.white),
+                      label: sendingFace(Text(
                         kRateCustomerSend,
                         style: TextStyle(fontSize: 14.r, color: Colors.white, fontWeight: FontWeight.bold),
-                      ),
+                      )),
                     ),
                   ),
                 ],
@@ -791,7 +902,7 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> {
 /// Replaces two separate flows that produced two unrelated records: a slider
 /// that stored a number with no text, and a dialog that stored text with no
 /// number. Pops with the composed [RateModel], or with `null` if dismissed;
-/// the caller owns the write.
+/// [onSend] sends it from the box ([BoxSend]).
 class ReviewComposerSheet extends StatefulWidget {
   const ReviewComposerSheet({
     super.key,
@@ -801,7 +912,10 @@ class ReviewComposerSheet extends StatefulWidget {
     required this.raterImageUrl,
     required this.projectDate,
     this.projectSummary = '',
+    this.onSend,
   });
+
+  final BoxSend<RateModel>? onSend;
 
   final String contractorName;
   final String raterPhone;
@@ -820,7 +934,7 @@ class ReviewComposerSheet extends StatefulWidget {
   State<ReviewComposerSheet> createState() => _ReviewComposerSheetState();
 }
 
-class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
+class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFromBox<ReviewComposerSheet> {
   final TextEditingController _body = TextEditingController();
   final Map<ReviewCriterion, double> _criteria = <ReviewCriterion, double>{};
 
@@ -848,7 +962,7 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
       return;
     }
 
-    Navigator.of(context).pop(
+    sendFromBox(
       RateModel(
         rateAdderPhone: widget.raterPhone,
         date: DateTime.now().toString(),
@@ -859,6 +973,7 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
         criteria: Map<ReviewCriterion, double>.from(_criteria),
         projectDate: widget.projectDate,
       ),
+      widget.onSend,
     );
   }
 
@@ -1028,26 +1143,28 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
                     ),
                   ),
                   SizedBox(height: 6.h),
+                  sendFailureLine(),
                   SizedBox(
                     height: 46.h,
                     child: ElevatedButton.icon(
-                      onPressed: _submit,
+                      onPressed: sending ? null : _submit,
                       style: ElevatedButton.styleFrom(
                         elevation: 0,
                         backgroundColor: AppTheme.accent,
+                        disabledBackgroundColor: AppTheme.accent,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12.r),
                         ),
                       ),
-                      icon: Icon(Icons.send, size: 17.r, color: Colors.white),
-                      label: Text(
+                      icon: sending ? const SizedBox.shrink() : Icon(Icons.send, size: 17.r, color: Colors.white),
+                      label: sendingFace(Text(
                         'أرسل التقييم',
                         style: TextStyle(
                           fontSize: 14.r,
                           color: Colors.white,
                           fontWeight: FontWeight.bold,
                         ),
-                      ),
+                      )),
                     ),
                   ),
                 ],
@@ -1105,9 +1222,10 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
   }
 }
 
-/// "رد على التقييم" — the contractor's one public answer.
+/// "رد على التقييم" — the one public answer of the person rated. It scrolls: on a small phone with large text and the keyboard
+/// up, «نشر الرد» was below the screen's edge (the ratings audit, 16 Nov 2026). [onSend] sends it from the box ([BoxSend]).
 class ReviewReplySheet extends StatefulWidget {
-  const ReviewReplySheet({super.key, required this.review, this.maxChars = kMaxReviewReplyChars});
+  const ReviewReplySheet({super.key, required this.review, this.maxChars = kMaxReviewReplyChars, this.onSend});
 
   final RateModel review;
 
@@ -1115,17 +1233,25 @@ class ReviewReplySheet extends StatefulWidget {
   /// so the field stops there, whatever its own counter shows.
   final int maxChars;
 
+  final BoxSend<String>? onSend;
+
   @override
   State<ReviewReplySheet> createState() => _ReviewReplySheetState();
 }
 
-class _ReviewReplySheetState extends State<ReviewReplySheet> {
+class _ReviewReplySheetState extends State<ReviewReplySheet> with SendsFromBox<ReviewReplySheet> {
   final TextEditingController _reply = TextEditingController();
 
   @override
   void dispose() {
     _reply.dispose();
     super.dispose();
+  }
+
+  void _send() {
+    final String text = _reply.text.trim();
+    if (text.isEmpty) return;
+    sendFromBox(text, widget.onSend);
   }
 
   @override
@@ -1144,104 +1270,106 @@ class _ReviewReplySheetState extends State<ReviewReplySheet> {
           ),
           child: SafeArea(
             top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text(
-                  'ردك على تقييم ${widget.review.displayName}',
-                  textAlign: TextAlign.center,
-                  style: AppTheme.title,
-                ),
-                // The stars it gave: a notice of a rating opens this box straight away (0458), often over a rating with no words.
-                SizedBox(height: 6.h),
-                Row(
-                  key: const ValueKey<String>('reply-sheet-stars'),
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    ReviewStars(rating: widget.review.rate, size: 16.r),
-                    SizedBox(width: 6.w),
-                    Text(
-                      widget.review.rate.toStringAsFixed(1),
-                      textDirection: TextDirection.ltr,
-                      style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 6.h),
-                Text(
-                  'يظهر ردك تحت التقييم لكل من يزور ملفك، ولا يمكن تعديله بعد '
-                  'الإرسال.',
-                  textAlign: TextAlign.center,
-                  style: AppTheme.caption.copyWith(height: 1.6),
-                ),
-                SizedBox(height: 14.h),
-                if (widget.review.hasBody)
-                  Container(
-                    padding: EdgeInsets.all(10.r),
-                    margin: EdgeInsets.only(bottom: 12.h),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
-                      borderRadius: BorderRadius.circular(10.r),
-                    ),
-                    child: Text(
-                      widget.review.body,
-                      textAlign: TextAlign.right,
-                      textDirection: TextDirection.rtl,
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.r,
-                        height: 1.6,
-                        color: AppTheme.textSecondary,
+            child: SingleChildScrollView(
+              key: const ValueKey<String>('reply-sheet-scroll'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    'ردك على تقييم ${widget.review.displayName}',
+                    textAlign: TextAlign.center,
+                    style: AppTheme.title,
+                  ),
+                  // The stars it gave: a notice of a rating opens this box straight away (0458), often over a rating with no words.
+                  SizedBox(height: 6.h),
+                  Row(
+                    key: const ValueKey<String>('reply-sheet-stars'),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      ReviewStars(rating: widget.review.rate, size: 16.r),
+                      SizedBox(width: 6.w),
+                      Text(
+                        widget.review.rate.toStringAsFixed(1),
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 6.h),
+                  Text(
+                    'يظهر ردك تحت التقييم لكل من يزور ملفك، ولا يمكن تعديله بعد '
+                    'الإرسال.',
+                    textAlign: TextAlign.center,
+                    style: AppTheme.caption.copyWith(height: 1.6),
+                  ),
+                  SizedBox(height: 14.h),
+                  if (widget.review.hasBody)
+                    Container(
+                      padding: EdgeInsets.all(10.r),
+                      margin: EdgeInsets.only(bottom: 12.h),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(10.r),
+                      ),
+                      child: Text(
+                        widget.review.body,
+                        textAlign: TextAlign.right,
+                        textDirection: TextDirection.rtl,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.r,
+                          height: 1.6,
+                          color: AppTheme.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
-                TextField(
-                  controller: _reply,
-                  maxLines: 4,
-                  maxLength: widget.maxChars,
-                  inputFormatters: <TextInputFormatter>[CodePointLimit(widget.maxChars)],
-                  autofocus: true,
-                  textAlign: TextAlign.right,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(fontSize: 13.r, height: 1.6),
-                  decoration: InputDecoration(
-                    hintText: 'اشرح وجهة نظرك بهدوء — الردود الهادئة تُقنع.',
-                    hintStyle:
-                        TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                  ),
-                ),
-                SizedBox(height: 6.h),
-                SizedBox(
-                  height: 46.h,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      final String text = _reply.text.trim();
-                      if (text.isEmpty) return;
-                      Navigator.of(context).pop(text);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      elevation: 0,
-                      backgroundColor: AppTheme.accent,
-                      shape: RoundedRectangleBorder(
+                  TextField(
+                    controller: _reply,
+                    maxLines: 4,
+                    maxLength: widget.maxChars,
+                    inputFormatters: <TextInputFormatter>[CodePointLimit(widget.maxChars)],
+                    autofocus: true,
+                    readOnly: sending,
+                    textAlign: TextAlign.right,
+                    textDirection: TextDirection.rtl,
+                    style: TextStyle(fontSize: 13.r, height: 1.6),
+                    decoration: InputDecoration(
+                      hintText: 'اشرح وجهة نظرك بهدوء — الردود الهادئة تُقنع.',
+                      hintStyle:
+                          TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+                      border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12.r),
                       ),
                     ),
-                    child: Text(
-                      'نشر الرد',
-                      style: TextStyle(
-                        fontSize: 14.r,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
+                  ),
+                  SizedBox(height: 6.h),
+                  sendFailureLine(),
+                  SizedBox(
+                    height: 46.h,
+                    child: ElevatedButton(
+                      onPressed: sending ? null : _send,
+                      style: ElevatedButton.styleFrom(
+                        elevation: 0,
+                        backgroundColor: AppTheme.accent,
+                        disabledBackgroundColor: AppTheme.accent,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
                       ),
+                      child: sendingFace(Text(
+                        'نشر الرد',
+                        style: TextStyle(
+                          fontSize: 14.r,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      )),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

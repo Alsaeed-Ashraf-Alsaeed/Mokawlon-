@@ -21,6 +21,7 @@ import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/project_card.dart' show offersCountLabel;
 
 /// «مراجعة عروض السوق»: the listings waiting, oldest first (H10), each
 /// approved for a run or refused with a reason the seller reads (H11), whose
@@ -54,7 +55,7 @@ class ListingQueueApiPage extends StatefulWidget {
 const String kListingQueueGone = 'لم يعد هذا العرض بانتظار المراجعة';
 const String kListingNeedsReason = 'اختر سبب الرفض — يصل صاحب العرض كما هو.';
 String listingQueueTruncated(int shown) =>
-    'يعرض هذا الجدول $shown عرضاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
+    'يعرض هذا الجدول ${offersCountLabel(shown)} فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
 class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAgainWhenShown<ListingQueueApiPage> {
   /// G5: the tab showing; the queue opens on «قيد المراجعة».

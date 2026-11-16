@@ -26,24 +26,28 @@ class DealReviewDraft {
   final String body;
 }
 
-/// Answers the stars and words the person sent, or null if the sheet was dismissed. The caller owns the write.
-Future<DealReviewDraft?> showDealReviewSheet(BuildContext context, {required String name}) => showModalBottomSheet<DealReviewDraft>(
+/// Answers the stars and words the person sent, or null if the sheet was dismissed. [onSend] sends them from the box, which
+/// stays open with them until the send is done ([BoxSend]).
+Future<DealReviewDraft?> showDealReviewSheet(BuildContext context, {required String name, BoxSend<DealReviewDraft>? onSend}) =>
+    showModalBottomSheet<DealReviewDraft>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DealReviewSheet(name: name),
+      builder: (_) => DealReviewSheet(name: name, onSend: onSend),
     );
 
 class DealReviewSheet extends StatefulWidget {
-  const DealReviewSheet({super.key, required this.name});
+  const DealReviewSheet({super.key, required this.name, this.onSend});
 
   final String name;
+
+  final BoxSend<DealReviewDraft>? onSend;
 
   @override
   State<DealReviewSheet> createState() => _DealReviewSheetState();
 }
 
-class _DealReviewSheetState extends State<DealReviewSheet> {
+class _DealReviewSheetState extends State<DealReviewSheet> with SendsFromBox<DealReviewSheet> {
   final TextEditingController _body = TextEditingController();
   double _stars = 0;
 
@@ -55,7 +59,7 @@ class _DealReviewSheetState extends State<DealReviewSheet> {
 
   /// «أرسل التقييم» is off until a star is chosen (the button below is the only way here), and a star only chooses: a rating
   /// is published and final, so what leaves the sheet always carries one.
-  void _send() => Navigator.of(context).pop(DealReviewDraft(_stars, _body.text.trim()));
+  void _send() => sendFromBox(DealReviewDraft(_stars, _body.text.trim()), widget.onSend);
 
   @override
   Widget build(BuildContext context) {
@@ -103,18 +107,21 @@ class _DealReviewSheetState extends State<DealReviewSheet> {
                   ),
                   Text(kDealReviewNote, textAlign: TextAlign.right, style: TextStyle(fontSize: 11.r, height: 1.6, color: AppTheme.textSecondary)),
                   SizedBox(height: 10.h),
+                  sendFailureLine(),
                   SizedBox(
                     height: 46.h,
                     child: ElevatedButton.icon(
                       key: const ValueKey<String>('dealReviewSend'),
-                      onPressed: _stars < 1 ? null : _send,
+                      onPressed: _stars < 1 || sending ? null : _send,
                       style: ElevatedButton.styleFrom(
                         elevation: 0,
                         backgroundColor: AppTheme.accent,
+                        disabledBackgroundColor: sending ? AppTheme.accent : null,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
                       ),
-                      icon: Icon(Icons.send, size: 17.r, color: Colors.white),
-                      label: Text(kDealReviewSend, style: TextStyle(fontSize: 14.r, color: Colors.white, fontWeight: FontWeight.bold)),
+                      icon: sending ? const SizedBox.shrink() : Icon(Icons.send, size: 17.r, color: Colors.white),
+                      label: sendingFace(
+                          Text(kDealReviewSend, style: TextStyle(fontSize: 14.r, color: Colors.white, fontWeight: FontWeight.bold))),
                     ),
                   ),
                 ],

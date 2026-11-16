@@ -298,7 +298,7 @@ void main() {
       ];
       final _Server s = _Server(_items(fifty));
       await pump(tester, s);
-      expect(find.text('يعرض هذا الجدول 50 عرضاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
+      expect(find.text('يعرض هذا الجدول 50 عرضًا فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
       s.rows = _items(fifty.sublist(1));
       await tester.fling(find.text('عرض 1'), const Offset(0, 400), 1200);
       await tester.pump();

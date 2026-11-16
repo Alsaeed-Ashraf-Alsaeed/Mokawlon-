@@ -12,9 +12,12 @@ import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/project.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
-import 'package:real_state/ui/pages/contractor_reviews_page.dart' show kLoadMore, kLoadMoreFailed;
 import 'package:real_state/ui/widgets/profile/portfolio_tile.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+
+/// The «more» button of a paged list, and what it says when the next page did not come (C4, and the ratings page before it).
+const String kLoadMore = 'عرض المزيد';
+const String kLoadMoreFailed = 'تعذر تحميل المزيد، حاول مرة أخرى';
 
 /// The words of the profile's link to this page; the site says the same.
 const String kAllWorksLink = 'عرض كل الأعمال';

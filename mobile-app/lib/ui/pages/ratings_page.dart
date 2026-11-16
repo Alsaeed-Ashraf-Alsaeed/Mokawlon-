@@ -75,15 +75,26 @@ Future<void> answerRating(BuildContext context, RatingItem item) async {
   final RatingsCubit cubit = context.read<RatingsCubit>();
   final int? max = item.kind.replyMax;
   if (max == null || !item.canReply || cubit.state.replying.contains('${item.kind.wire}/${item.id}')) return;
-  final String? text = await showModalBottomSheet<String>(
+  // Sent from the box, which keeps the words until the reply is published (the ratings audit, 16 Nov 2026).
+  bool published = false;
+  Future<String?>? out;
+  await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => ReviewReplySheet(review: item.toRateModel(), maxChars: max),
+    builder: (_) => ReviewReplySheet(
+      review: item.toRateModel(),
+      maxChars: max,
+      onSend: (String text) => out = () async {
+        final ({bool done, String? retry}) sent = await cubit.replyFromBox(item, text);
+        published = sent.done;
+        return sent.retry;
+      }(),
+    ),
   );
-  if (text == null || text.trim().isEmpty) return;
-  final bool sent = await cubit.reply(item, text);
-  if (sent && context.mounted) showDoneToast(kRatingReplyDone, context);
+  // What the send did, however the box closed: a box swiped away while its send was out still ends in its answer.
+  if (out != null) await out;
+  if (published && context.mounted) showDoneToast(kRatingReplyDone, context);
 }
 
 class _RatingsView extends StatefulWidget {
@@ -307,7 +318,16 @@ class _KindLine extends StatelessWidget {
         SizedBox(width: 6.w),
         Text(avg.toStringAsFixed(1), textDirection: TextDirection.ltr, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
         SizedBox(width: 6.w),
-        Text('${kind.ratingOf} · ${rating.count}', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+        // Shortened, never past the edge: on a small phone with large text it ran 47 to 177 px over (the ratings audit, 16 Nov 2026).
+        Flexible(
+          child: Text(
+            '${kind.ratingOf} · ${rating.count}',
+            key: const ValueKey<String>('rating-kind-line-label'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+          ),
+        ),
       ],
     );
   }

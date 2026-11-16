@@ -40,7 +40,6 @@ import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/ratings_cubit/ratings_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
-import 'package:real_state/ui/pages/contractor_reviews_page.dart' show kLoadMore;
 import 'package:real_state/ui/pages/contractor_works_page.dart';
 import 'package:real_state/ui/pages/project_plan_page.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';

@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/api_client.dart' show sendMayBeTriedAgain;
 import '../../../data/api/deal_tasks.dart';
 import '../../../logic/push/push_service.dart';
 import '../../../styles/app_theme.dart';
@@ -143,10 +144,21 @@ class DealTasksBanner extends StatelessWidget {
   Future<void> _rate(BuildContext context, DealTasks source, DealTask task) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final String dealId = task.dealId;
-    final DealReviewDraft? draft = await showDealReviewSheet(context, name: dealTaskRatee(task));
-    if (draft == null) return;
-    final String? said = await source.rate(dealId, draft.rate, draft.body);
-    messenger.showSnackBar(SnackBar(content: Text(said ?? kDealRateThanks)));
+    // Sent from the box, which keeps the stars and the words until the rating is taken (the ratings audit, 16 Nov 2026): a
+    // refusal is said in the box, for another try or to read; a row the banner no longer holds closes it, and is said after.
+    String? after;
+    Future<String?>? out;
+    await showDealReviewSheet(context, name: dealTaskRatee(task), onSend: (DealReviewDraft d) => out = () async {
+          final String? said = await source.rate(dealId, d.rate, d.body);
+          final Object? failure = source.lastFailure;
+          if (said != null && failure != null && sendMayBeTriedAgain(failure)) return said;
+          after = said ?? kDealRateThanks;
+          return null;
+        }());
+    // What the send did, however the box closed (a box swiped away while its send was out still ends in its answer).
+    if (out != null) await out;
+    final String? say = after;
+    if (say != null) messenger.showSnackBar(SnackBar(content: Text(say)));
   }
 }
 

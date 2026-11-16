@@ -1,7 +1,6 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../data/api/customer_quotes.dart' show QuotesOnPage;
@@ -1296,30 +1295,32 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   Future<void> _openPartyReview() async {
     final UserModel? me = _usersCubit.currentUserModel;
     if (me == null || !(_partyReview?.mayWrite ?? false) || !mounted) return;
-    final RateModel? review = await showModalBottomSheet<RateModel>(
+    // Sent from the box, which keeps the stars and the words until the store takes them (the ratings audit, 16 Nov 2026): a
+    // failure worth another try is said in the box; a refusal by name closes it and is said here, as before.
+    final RatingBoxOutcome outcome = RatingBoxOutcome();
+    await showModalBottomSheet<RateModel>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => CustomerReviewSheet(raterName: me.name),
+      builder: (_) => CustomerReviewSheet(
+        raterName: me.name,
+        onSend: (RateModel r) => outcome.send(() => _usersCubit.reviewParty(widget.askedService, r)),
+      ),
     );
-    if (review == null || !mounted) return;
-    try {
-      await _usersCubit.reviewParty(widget.askedService, review);
-    } on AlreadyReviewedException {
-      if (!mounted) return;
+    // What the send did, however the box closed: a box swiped away while its send was out still ends in its answer.
+    await outcome.settled;
+    if (!mounted) return;
+    if (outcome.already) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(kRateCustomerAlready)));
       await _askPartyStanding();
       return;
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiMessage(e))));
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر إضافة التقييم، حاول مرة أخرى')));
+    }
+    final String? refused = outcome.refused;
+    if (refused != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refused)));
       return;
     }
-    if (!mounted) return;
+    if (!outcome.taken) return;
     setState(() => _partyReview = const ReviewStanding(written: true, mayWrite: false));
   }
 
@@ -1596,7 +1597,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final UserModel? me = _usersCubit.currentUserModel;
     if (me == null || !_mayReview(approved) || !mounted) return;
 
-    final RateModel? review = await showModalBottomSheet<RateModel>(
+    final RatingBoxOutcome outcome = RatingBoxOutcome();
+    await showModalBottomSheet<RateModel>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1607,15 +1609,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         raterImageUrl: me.imageUrl,
         projectDate: widget.askedService.date,
         projectSummary: _projectLabel,
+        // Sent from the box, which keeps everything written until the store takes it (the ratings audit, 16 Nov 2026).
+        // Through the review store (H6): by account and project.
+        onSend: (RateModel r) => outcome.send(() => _usersCubit.reviewQuote(widget.askedService, approved, r)),
       ),
     );
-    if (review == null || !mounted) return;
-
-    try {
-      // Through the review store (H6): by account and project.
-      await _usersCubit.reviewQuote(widget.askedService, approved, review);
-    } on AlreadyReviewedException {
-      if (!mounted) return;
+    // What the send did, however the box closed: a box swiped away while its send was out still ends in its answer.
+    await outcome.settled;
+    if (!mounted) return;
+    if (outcome.already) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
             content: Text('سبق أن قيّمت هذا المقاول على هذا المشروع')),
@@ -1624,20 +1626,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       // down (neither) — never "recorded" on the refusal's word alone.
       await _askReviewStanding(approved);
       return;
-    } on ApiException catch (e) {
+    }
+    final String? refused = outcome.refused;
+    if (refused != null) {
       // The API's refusal by name (H6): no hire with this contractor on this project.
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiMessage(e))));
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر إضافة التقييم، حاول مرة أخرى')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refused)));
       return;
     }
+    if (!outcome.taken) return;
 
-    if (!mounted) return;
     setState(() => _review = const ReviewStanding(written: true, mayWrite: false));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('شكرًا على تقييمك')),

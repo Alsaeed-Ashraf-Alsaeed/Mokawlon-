@@ -822,7 +822,7 @@ class _RequestCard extends StatelessWidget {
       // The offers are named, because deleting throws away work other people
       // did and they should be told before rather than after.
       message: offers > 0
-          ? 'على هذا المشروع $offers عرضاً. سيتم حذفه نهائياً ولا يمكن التراجع.'
+          ? 'على هذا المشروع ${offersCountLabel(offers)}. سيتم حذفه نهائياً ولا يمكن التراجع.'
           : 'سيتم حذف المشروع نهائياً ولا يمكن التراجع.',
       confirmText: 'حذف نهائي',
       confirmColor: Colors.red.shade700,

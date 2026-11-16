@@ -227,6 +227,10 @@ class DealTasks extends ChangeNotifier {
     return _call(task, () => _store.review(dealId, rate: rate, body: body));
   }
 
+  /// What the last call that failed failed of, so a box can tell a try worth repeating from a refusal (sendMayBeTriedAgain).
+  Object? get lastFailure => _lastFailure;
+  Object? _lastFailure;
+
   static DealTask? _find(List<DealTask> rows, String dealId) {
     for (final DealTask t in rows) {
       if (t.dealId == dealId) return t;
@@ -244,6 +248,7 @@ class DealTasks extends ChangeNotifier {
   /// acceptance has just made rateable). A refusal is read again too: it usually means the world moved.
   Future<String?> _call(DealTask task, Future<Deal> Function() call) async {
     final String dealId = task.dealId;
+    _lastFailure = null;
     _busy = dealId;
     notifyListeners();
     try {
@@ -255,6 +260,7 @@ class DealTasks extends ChangeNotifier {
       return null;
     } catch (e) {
       _busy = null;
+      _lastFailure = e;
       notifyListeners();
       unawaited(refresh());
       return dealFailureText(e, thing: task.thing);

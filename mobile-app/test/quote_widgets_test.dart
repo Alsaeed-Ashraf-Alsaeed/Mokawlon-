@@ -159,7 +159,7 @@ void main() {
       expect(find.text('440,000 ريال'), findsOneWidget); // the average
       expect(find.text('الفرق بين أقل وأعلى عرض 120,000 ريال'), findsOneWidget);
       expect(find.text('عرض واحد بسعر بعد المعاينة'), findsOneWidget);
-      expect(find.text('2 عرض بسعر'), findsOneWidget);
+      expect(find.text('عرضان بسعر'), findsOneWidget);
     });
 
     testWidgets('says nothing about unpriced offers when there are none',

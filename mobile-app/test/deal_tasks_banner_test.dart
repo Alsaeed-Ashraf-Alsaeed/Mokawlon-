@@ -311,7 +311,8 @@ void main() {
       expect(_enabled(tester, 'dealTaskRate'), isTrue, reason: 'back when the call is done, for the next row');
     });
 
-    testWidgets('the thanks is said even if the page the banner was on has been left while the rating was on its way', (WidgetTester tester) async {
+    testWidgets('the thanks is said even if the box was closed and the page the banner was on left while the rating was on its way',
+        (WidgetTester tester) async {
       await pump(tester);
       await serve(tester, dataOf(rate: <String>['r-1']));
       await openSheet(tester);
@@ -320,6 +321,10 @@ void main() {
       store.gate = Completer<Deal>();
       await tester.tap(_key('dealReviewSend'));
       await tester.pumpAndSettle();
+      expect(_key('dealReviewSheet'), findsOneWidget, reason: 'the box waits for its send (the ratings audit, 16 Nov 2026)');
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(_key('dealReviewSheet'), findsNothing, reason: 'CONTROL: the box closed while its send was out');
       tester
           .state<NavigatorState>(find.byType(Navigator))
           .pushReplacement(MaterialPageRoute<void>(builder: (BuildContext _) => const Scaffold(body: Text('صفحة أخرى'))));

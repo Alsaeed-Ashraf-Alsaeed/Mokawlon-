@@ -28,7 +28,6 @@ import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/ui/pages/contractor_reviews_page.dart';
 import 'package:real_state/ui/pages/contractor_works_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
@@ -221,12 +220,6 @@ void main() {
   });
 
   group('«عرض كل التقييمات»', () {
-    test('THE WORDS, literally (a pin on the names alone would let the text drift): the list is a contractor\'s PROJECT reviews, '
-        'and its link is not the overall card\'s «عرض كل التقييمات»', () {
-      expect(<String>[kProjectReviewsTitle, kProjectReviewsNone, kAllReviewsLink],
-          <String>['تقييمات المشاريع', 'لا توجد تقييمات مشاريع بعد', 'عرض كل تقييمات المشاريع']);
-    });
-
     // The owner, 14 Nov 2026: the contractor's page lists no project review (they are on the ratings page), so no card says
     // «تقييمات المشاريع (0)» there, nor links to the list; the list itself is held below.
     testWidgets('the contractor\'s page lists no project review, reads none and links to no list of them', (WidgetTester tester) async {
@@ -239,74 +232,9 @@ void main() {
       expect(find.text('الأعمال السابقة (23)'), findsOneWidget, reason: 'CONTROL: the page is drawn whole');
       expect(_tileIds(tester), isEmpty);
       expect(reads.reviewAsks, isEmpty);
-      expect(find.textContaining(kProjectReviewsTitle), findsNothing);
-      expect(find.textContaining(kAllReviewsLink), findsNothing);
+      expect(find.textContaining('تقييمات المشاريع'), findsNothing);
+      expect(find.textContaining('عرض كل تقييمات المشاريع'), findsNothing);
       await tester.pump(const Duration(seconds: 6));
-    });
-
-    testWidgets('carries on from the page in hand: nothing read on open; «عرض المزيد» asks C3 after its cursor, '
-        'adds what it did not hold, and goes once the list is whole', (WidgetTester tester) async {
-      final List<PageCursor> asked = <PageCursor>[];
-      await _pump(tester, ContractorReviewsPage(
-        total: 18,
-        first: _reviews(1, 15),
-        cursor: const PageCursor('rv-2'),
-        loadMore: (PageCursor at) async {
-          asked.add(at);
-          return ReviewsPage(reviews: <RateModel>[_review('r15'), ..._reviews(16, 18)], cursor: null, exhausted: true);
-        },
-      ));
-      expect(find.text('$kProjectReviewsTitle (18)'), findsOneWidget);
-      expect(_tileIds(tester), <String>[for (int i = 1; i <= 15; i++) 'r$i']);
-      expect(asked, isEmpty, reason: 'opening the list reads nothing');
-      await tester.tap(find.text(kLoadMore));
-      await _settle(tester);
-      expect(asked.single.token, 'rv-2');
-      expect(_tileIds(tester), <String>[for (int i = 1; i <= 18; i++) 'r$i'], reason: 'r15 drawn once');
-      expect(find.text(kLoadMore), findsNothing);
-      expect(find.text('رد على التقييم'), findsNothing, reason: 'nobody but the contractor replies');
-    });
-
-    testWidgets('a page that does not come keeps the button and says so; a mangled cursor in the API\'s words', (WidgetTester tester) async {
-      Object failure = Exception('down');
-      await _pump(tester, ContractorReviewsPage(
-        total: 30,
-        first: _reviews(1, 15),
-        cursor: const PageCursor('rv-2'),
-        loadMore: (PageCursor at) async => throw failure,
-      ));
-      await tester.tap(find.text(kLoadMore));
-      await _settle(tester);
-      expect(find.text(kLoadMoreFailed), findsOneWidget);
-      expect(find.text(kLoadMore), findsOneWidget);
-      expect(_tileIds(tester).length, 15);
-      await tester.pump(const Duration(seconds: 5));
-      failure = const ApiException(400, 'bad_cursor');
-      await tester.tap(find.text(kLoadMore));
-      await _settle(tester);
-      expect(find.text('تعذر تحميل المزيد، أعد فتح الصفحة'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 5));
-    });
-
-    testWidgets('the contractor on his own list: «رد على التقييم» on each review without an answer, through the profile\'s own reply',
-        (WidgetTester tester) async {
-      final List<String> replied = <String>[];
-      await _pump(tester, ContractorReviewsPage(
-        total: 2,
-        first: <RateModel>[_review('r1', reply: 'شكرا'), _review('r2')],
-        cursor: null,
-        loadMore: (PageCursor at) async => ReviewsPage.end,
-        onReply: (RateModel r) async {
-          replied.add(r.id);
-          r.reply = 'تم';
-        },
-      ));
-      expect(find.text(kLoadMore), findsNothing, reason: 'no cursor: the list is whole');
-      expect(find.text('رد على التقييم'), findsOneWidget);
-      await tester.tap(find.text('رد على التقييم'));
-      await _settle(tester);
-      expect(replied, <String>['r2']);
-      expect(find.text('رد على التقييم'), findsNothing, reason: 'answered, redrawn');
     });
   });
 

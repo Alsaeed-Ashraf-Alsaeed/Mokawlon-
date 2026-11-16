@@ -377,14 +377,9 @@ void main() {
     expect(<Object?>[p.items.length, p.items.single.rate, p.items.single.body, p.nextCursor], <Object?>[1, 0.0, '', null]);
   });
 
-  test('G2: the rating in the old badge\'s words, the site\'s six cases (posterRating.test.ts)', () {
-    String label(double? average, int count) => PosterRating(average: average, count: count).label;
-    expect(label(4.25, 3), '4.3 · 3 تقييم');
-    expect(label(4, 1), '4.0 · 1 تقييم');
-    expect(label(3.5, 0), '3.5');
-    expect(label(null, 0), 'لا يوجد تقييم بعد');
-    expect(label(0, 0), 'لا يوجد تقييم بعد');
-    expect(label(7, 2), '5.0 · 2 تقييم');
+  test('G2: a customer is rated only with stars to show; a new one has none (the pill that worded it «3 تقييم» is gone)', () {
+    bool rated(double? average, int count) => PosterRating(average: average, count: count).rated;
+    expect(<bool>[rated(4.25, 3), rated(3.5, 0), rated(null, 0), rated(0, 0), rated(7, 2)], <bool>[true, true, false, false, true]);
     expect(PosterRating.fromJson('4.2'), isNull, reason: 'anything but D2\'s object is no rating');
   });
 

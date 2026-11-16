@@ -757,17 +757,12 @@ class PosterRating {
     );
   }
 
-  /// The old app's ReputationBadge words, as the site says them (posterRatingLabel): «4.2 · 3
-  /// تقييم», the number alone for a rating with no count, and «لا يوجد تقييم بعد» — said
-  /// plainly, since a new customer is not a bad one.
-  String get label {
+  /// A customer with stars to show: a new one is not a bad one, and has none. (Its words went with the project page's pill,
+  /// which drew «3 تقييم»: the ratings audit, 16 Nov 2026.)
+  bool get rated {
     final double? a = average;
-    if (a == null || !(a > 0)) return 'لا يوجد تقييم بعد';
-    final String shown = (a > 5 ? 5.0 : a).toStringAsFixed(1);
-    return count > 0 ? '$shown · $count تقييم' : shown;
+    return a != null && a > 0;
   }
-
-  bool get rated => label != 'لا يوجد تقييم بعد';
 }
 
 /// One of a customer's ratings as a customer (G2, 0391): the stars, the comment, the customer's

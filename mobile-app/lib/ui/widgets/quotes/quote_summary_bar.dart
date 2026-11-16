@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/quote_comparison.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart';
+import '../project_card.dart' show offersCountLabel;
 
 /// What the offers on one project look like as a set: the range they span, and
 /// how many of them named a price at all.
@@ -63,7 +64,7 @@ class QuoteSummaryBar extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                '${summary.quotedCount} عرض بسعر',
+                '${offersCountLabel(summary.quotedCount)} بسعر',
                 style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
               ),
             ],
@@ -95,9 +96,8 @@ class QuoteSummaryBar extends StatelessWidget {
           if (unpriced > 0) ...<Widget>[
             SizedBox(height: 4.h),
             Text(
-              unpriced == 1
-                  ? 'عرض واحد بسعر بعد المعاينة'
-                  : '$unpriced عروض بسعر بعد المعاينة',
+              // In Arabic number agreement at every count (the ratings audit, 16 Nov 2026: «11 عروض»).
+              '${offersCountLabel(unpriced)} بسعر بعد المعاينة',
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
             ),

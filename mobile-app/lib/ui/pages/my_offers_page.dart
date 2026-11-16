@@ -19,6 +19,7 @@ import '../../data/models/service_application_model.dart';
 import '../widgets/quotes/site_visit_card.dart';
 import 'my_quote_page.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/project_card.dart' show offersCountLabel;
 
 /// "عروضي" — every offer the signed-in contractor has filed, in one place.
 ///
@@ -382,7 +383,7 @@ class _OffersSummaryBar extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                '${summary.total} عرض',
+                offersCountLabel(summary.total),
                 style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
               ),
             ],
@@ -394,7 +395,7 @@ class _OffersSummaryBar extends StatelessWidget {
                 child: _figure(
                   'أعمال مقبولة',
                   formatRiyals(summary.approvedValue),
-                  '${summary.approved} عرض',
+                  offersCountLabel(summary.approved),
                 ),
               ),
               Container(width: 1, height: 32.h, color: Colors.white),
@@ -402,7 +403,7 @@ class _OffersSummaryBar extends StatelessWidget {
                 child: _figure(
                   'قيد المراجعة',
                   formatRiyals(summary.pendingValue),
-                  '${summary.pending} عرض',
+                  offersCountLabel(summary.pending),
                 ),
               ),
             ],
@@ -426,7 +427,8 @@ class _OffersSummaryBar extends StatelessWidget {
               // contractor conclude the arithmetic is wrong.
               summary.unpricedCount == 1
                   ? 'عرض واحد بدون سعر غير محتسب في المبالغ'
-                  : '${summary.unpricedCount} عروض بدون سعر غير محتسبة في المبالغ',
+                  // The verb first, so it agrees with any count (the ratings audit, 16 Nov 2026: «2 عروض», «11 عروض»).
+                  : 'لم يُحتسب في المبالغ ${offersCountLabel(summary.unpricedCount)} بدون سعر',
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
             ),

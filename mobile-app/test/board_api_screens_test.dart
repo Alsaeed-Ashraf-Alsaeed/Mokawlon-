@@ -36,8 +36,7 @@ import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
-import 'package:real_state/ui/pages/contractor_reviews_page.dart' show kLoadMore;
-import 'package:real_state/ui/widgets/request/poster_reviews.dart';
+import 'package:real_state/ui/pages/contractor_works_page.dart' show kLoadMore;
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/own_content_banner.dart';
 
@@ -507,7 +506,7 @@ void main() {
         await open(_row(), _Cubit(whole: withRatings()));
         expect(find.text('تقييم صاحب الطلب'), findsNothing, reason: 'guest=$guest');
         expect(find.text('4.3 · 3 تقييم'), findsNothing, reason: 'guest=$guest');
-        expect(find.text(kPosterReviewsTitle), findsNothing, reason: 'guest=$guest');
+        expect(find.text('تقييمات المقاولين لصاحب الطلب'), findsNothing, reason: 'guest=$guest');
         expect(find.text('عميل ملتزم بالدفعات'), findsNothing, reason: 'guest=$guest');
         expect(find.text(kLoadMore), findsNothing, reason: 'guest=$guest');
       }
@@ -516,7 +515,7 @@ void main() {
       final _Cubit poster = _Cubit(whole: withRatings());
       await open(_row()..customerPhone = '+966552160053', poster);
       expect(find.text('تقييم صاحب الطلب'), findsNothing, reason: 'the poster sees none either');
-      expect(find.text(kPosterReviewsTitle), findsNothing);
+      expect(find.text('تقييمات المقاولين لصاحب الطلب'), findsNothing);
       expect(find.text('نص آخر'), findsNothing, reason: 'nothing of D2 replaces the owner\'s row');
       expect(poster.posterPages, isEmpty);
       // CONTROL: the page itself still draws (the row's own description).

@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/api/api_client.dart' show sendMayBeTriedAgain;
 import '../../data/api/deal_tasks.dart';
 import '../../data/api/deals_api.dart';
 
@@ -118,6 +119,23 @@ class DealCubit extends Cubit<DealStripState> {
     return _call(open.thing, () => _store.review(open.id, rate: rate, body: body), _keepCandidates);
   }
 
+  /// [rate] sent from the box it was written in (the ratings audit, 16 Nov 2026: a failed send emptied the box). `done`: the
+  /// server took it. `retry` null: the box closes, taken or refused by name, which the strip says as it says every refusal. Else
+  /// the sentence the box shows while it stays open with the stars and the words, for another try; the strip does not say it too.
+  Future<({bool done, String? retry})> rateFromBox(String dealId, double rate, String body) async {
+    final Deal? open = state.data?.deal;
+    if (open == null) return (done: false, retry: null);
+    if (open.id != dealId || !open.canRate || open.mine != DealSide.taker) {
+      await _notOffered();
+      return (done: false, retry: null);
+    }
+    Object? failure;
+    final bool done = await _call(open.thing, () => _store.review(open.id, rate: rate, body: body), _keepCandidates,
+        quietWhen: sendMayBeTriedAgain, failed: (Object e) => failure = e);
+    final Object? f = failure;
+    return (done: done, retry: f != null && sendMayBeTriedAgain(f) ? dealFailureText(f, thing: open.thing) : null);
+  }
+
   /// An answer or a rating the strip no longer offers for the deal it was meant for: nothing is sent, the person is told to
   /// reopen the chat, and the strip is read again.
   Future<bool> _notOffered() {
@@ -132,7 +150,10 @@ class DealCubit extends Cubit<DealStripState> {
   /// One call: drawn at once from the deal it answers, then read again, because the server knows the rest (the ad a
   /// withdrawal frees, a proposal that voided meanwhile). A refusal is read again too: it usually means the world moved. A
   /// refusal is said in [thing]'s words.
-  Future<bool> _call(DealThing thing, Future<Deal> Function() call, ThreadDeal Function(ThreadDeal before, Deal now) draw) async {
+  ///
+  /// [quietWhen]: a failure it holds is not said here (its box says it); [failed] hears every failure.
+  Future<bool> _call(DealThing thing, Future<Deal> Function() call, ThreadDeal Function(ThreadDeal before, Deal now) draw,
+      {bool Function(Object error)? quietWhen, void Function(Object error)? failed}) async {
     if (isClosed || state.busy) return false;
     final ThreadDeal before = state.data ?? const ThreadDeal();
     emit(state.copyWith(busy: true));
@@ -148,7 +169,13 @@ class DealCubit extends Cubit<DealStripState> {
       return true;
     } catch (e) {
       DealTasks.refreshShared();
+      failed?.call(e);
       if (isClosed) return false;
+      if (quietWhen?.call(e) ?? false) {
+        emit(state.copyWith(busy: false));
+        unawaited(load());
+        return false;
+      }
       emit(state.copyWith(busy: false, error: dealFailureText(e, thing: thing), errors: state.errors + 1));
       unawaited(load());
       return false;
