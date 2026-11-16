@@ -14,11 +14,14 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
@@ -51,7 +54,9 @@ class _Cubit extends UsersCubit {
     }
   }
   final bool contractor;
-  final ServiceApplication? mine;
+  ServiceApplication? mine;
+  int myReads = 0;
+  final List<MyOffer> withdrawn = <MyOffer>[];
   @override
   String get phone => contractor ? _me : '';
   @override
@@ -61,19 +66,48 @@ class _Cubit extends UsersCubit {
   @override
   Future<bool> ownsRequestOnServer(String apiId) async => false;
   @override
-  Future<ServiceApplication?> loadMyApplication(AskedService askedService) async => mine;
+  Future<ServiceApplication?> loadMyApplication(AskedService askedService) async {
+    myReads++;
+    return mine;
+  }
+  @override
+  Future<void> withdrawOfferFromCubit(MyOffer offer) async {
+    withdrawn.add(offer);
+    // As the server answers it: the next read of the quote says it was withdrawn.
+    mine = ServiceApplication.fromJson(<String, dynamic>{..._quoteJson, 'status': 'withdrawn'});
+  }
+}
+
+const Map<String, dynamic> _quoteJson = <String, dynamic>{
+  'contractorPhone': _me, 'message': 'أنفذ العمل خلال أسبوعين', 'price': 30000, 'status': 'pending',
+  'date': '2026-11-16T10:00:00.000Z',
+};
+
+ServiceApplication _quote([String status = 'pending']) =>
+    ServiceApplication.fromJson(<String, dynamic>{..._quoteJson, 'status': status});
+
+/// A loading photo animates for ever, so a step is waited for, never settled.
+Future<void> _frames(WidgetTester tester) async {
+  for (int i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 200));
+  }
 }
 
 Future<void> _pump(WidgetTester tester, AskedService row, {_Cubit? cubit}) async {
   tester.view.physicalSize = const Size(411 * 3, 2400);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(ScreenUtilInit(
-    designSize: const Size(400, 800),
-    builder: (BuildContext context, Widget? _) => MaterialApp(
-      home: Directionality(
-        textDirection: TextDirection.rtl,
-        child: BlocProvider<UsersCubit>(create: (_) => cubit ?? _Cubit(), child: FullAskedServcePoge(askedService: row)),
+  // Above the app, as main.dart has them: a page pushed on top (the quote's own) reads them too, and the hired
+  // quote's «فتح المحادثة» asks the chats.
+  await tester.pumpWidget(MultiBlocProvider(
+    providers: <BlocProvider<dynamic>>[
+      BlocProvider<UsersCubit>(create: (_) => cubit ?? _Cubit()),
+      BlocProvider<ChatCubit>(create: (_) => ChatCubit()),
+    ],
+    child: ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: Directionality(textDirection: TextDirection.rtl, child: FullAskedServcePoge(askedService: row)),
       ),
     ),
   ));
@@ -170,22 +204,78 @@ void main() {
     expect(find.byType(QuoteFormSheet), findsOneWidget, reason: 'the bar opens the section\'s own quote form');
   });
 
-  testWidgets('THE BAR after a quote: «تعديل عرضك»', (WidgetTester tester) async {
+  testWidgets('A QUOTE FILED (the owner, 16 Nov 2026): the project page draws no quote card; its bar says how it stands '
+      'and opens «تفاصيل عرضك», where the quote and «تعديل عرضك» are', (WidgetTester tester) async {
     isGuestUser = false;
-    final ServiceApplication quote = ServiceApplication.fromJson(<String, dynamic>{
-      'contractorPhone': _me, 'message': 'أنفذ العمل خلال أسبوعين', 'price': 30000, 'status': 'pending',
-      'date': '2026-11-16T10:00:00.000Z',
-    });
-    await _pump(tester, _row(), cubit: _Cubit(contractor: true, mine: quote));
-    expect(find.descendant(of: find.byKey(_bar), matching: find.text('تعديل عرضك')), findsOneWidget);
-    expect(find.text('تعديل عرضك'), findsOneWidget);
+    await _pump(tester, _row(), cubit: _Cubit(contractor: true, mine: _quote()));
+    final Finder bar = find.byKey(_bar);
+    expect(find.descendant(of: bar, matching: find.text('عرضك قيد المراجعة')), findsOneWidget);
+    expect(find.descendant(of: bar, matching: find.text('30,000 ريال')), findsOneWidget);
+    expect(find.descendant(of: bar, matching: find.text('تفاصيل عرضك')), findsOneWidget);
+    expect(find.text('تعديل عرضك'), findsNothing, reason: 'the edit button is on the quote\'s own page');
+    expect(find.text('أنفذ العمل خلال أسبوعين'), findsNothing, reason: 'no quote card at the project page\'s end');
+    expect(find.byType(MyQuotePage), findsNothing, reason: 'CONTROL: not open before the tap');
+
+    await tester.tap(find.descendant(of: bar, matching: find.text('تفاصيل عرضك')));
+    await _frames(tester);
+    expect(find.byType(MyQuotePage), findsOneWidget);
+    expect(find.text('عرضي على هذا المشروع'), findsOneWidget);
+    expect(find.text('أنفذ العمل خلال أسبوعين'), findsOneWidget, reason: 'the quote\'s words, on its page');
+    expect(find.text('عرضك قيد المراجعة'), findsOneWidget, reason: 'its status on its page (the bar is behind it)');
+    final Finder edit = find.descendant(of: find.byKey(const ValueKey<String>('myQuoteBar')), matching: find.text('تعديل عرضك'));
+    expect(edit, findsOneWidget);
+    expect(find.text('تعديل عرضك'), findsOneWidget, reason: 'once: in the page\'s bar');
+    expect(find.byKey(const ValueKey<String>('myQuoteWithdraw')), findsOneWidget, reason: 'a waiting quote may be withdrawn');
+    await tester.tap(edit);
+    await _frames(tester);
+    expect(find.byType(QuoteFormSheet), findsOneWidget, reason: 'the same quote form as before');
   });
 
-  testWidgets('NO BAR where the section draws no button: a closed project, and a guest', (WidgetTester tester) async {
+  testWidgets('«سحب العرض» on the quote\'s page: confirmed, withdrawn by the project\'s address, and the project page\'s bar '
+      'reads it again on the way back', (WidgetTester tester) async {
+    isGuestUser = false;
+    final _Cubit cubit = _Cubit(contractor: true, mine: _quote());
+    await _pump(tester, _row(), cubit: cubit);
+    await tester.tap(find.text('تفاصيل عرضك'));
+    await _frames(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('myQuoteWithdraw')));
+    await _frames(tester);
+    expect(cubit.withdrawn, isEmpty, reason: 'CONTROL: nothing before the confirmation');
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, 'سحب العرض')));
+    await _frames(tester);
+    expect(cubit.withdrawn.single.projectApiId, '01a0c1d2-0000-7000-8000-00000000f001');
+    expect(find.text('سحبت هذا العرض'), findsOneWidget, reason: 'the quote\'s page read it again');
+    expect(find.byKey(const ValueKey<String>('myQuoteWithdraw')), findsNothing);
+    await tester.tap(find.widgetWithIcon(IconButton, Icons.arrow_back));
+    await _frames(tester);
+    expect(find.byType(MyQuotePage), findsNothing);
+    expect(find.descendant(of: find.byKey(_bar), matching: find.text('سحبت هذا العرض')), findsOneWidget,
+        reason: 'shown again, the project page read the quote again');
+    await tester.pump(const Duration(seconds: 5)); // the «تم سحب عرضك» toast's timer
+  });
+
+  testWidgets('A HIRED QUOTE: the bar says «تم قبول عرضك» and still opens it; its page has no edit and no withdrawal (locked)',
+      (WidgetTester tester) async {
+    isGuestUser = false;
+    await _pump(tester, _row(), cubit: _Cubit(contractor: true, mine: _quote('approved')));
+    expect(find.descendant(of: find.byKey(_bar), matching: find.text('تم قبول عرضك')), findsOneWidget);
+    await tester.tap(find.text('تفاصيل عرضك'));
+    await _frames(tester);
+    expect(find.byType(MyQuotePage), findsOneWidget);
+    expect(find.text('تم قبول عرضك'), findsWidgets);
+    expect(find.byKey(const ValueKey<String>('myQuoteBar')), findsNothing);
+    expect(find.text('تعديل عرضك'), findsNothing);
+    expect(find.byKey(const ValueKey<String>('myQuoteWithdraw')), findsNothing);
+  });
+
+  testWidgets('A CLOSED PROJECT with no quote: the bar says it takes none, with no button; a guest gets no bar',
+      (WidgetTester tester) async {
     isGuestUser = false;
     await _pump(tester, _row(<String, dynamic>{'status': 'closed', 'isOpen': false}), cubit: _Cubit(contractor: true));
-    expect(find.byKey(_bar), findsNothing);
-    expect(find.text('لم يعد هذا الطلب يستقبل عروضًا'), findsOneWidget, reason: 'the section says so in its place');
+    expect(find.descendant(of: find.byKey(_bar), matching: find.text('لم يعد هذا الطلب يستقبل عروضًا')), findsOneWidget);
+    expect(find.text('لم يعد هذا الطلب يستقبل عروضًا'), findsOneWidget, reason: 'once: in the bar, not again at the end');
+    expect(find.text('تقديم عرض سعر'), findsNothing);
+    expect(find.descendant(of: find.byKey(_bar), matching: find.byType(ElevatedButton)), findsNothing);
     isGuestUser = true;
     await _pump(tester, _row());
     expect(find.byKey(_bar), findsNothing);

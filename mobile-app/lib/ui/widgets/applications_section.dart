@@ -94,7 +94,25 @@ String projectLabelOf(String serviceDetails) {
 /// The quote door a page draws in its bar fixed at the screen's bottom (the project page, design F: the owner, 16 Nov
 /// 2026, first-hand: «F»): whether the contractor has quoted already («تعديل عرضك») or not («تقديم عرض سعر»), and
 /// what the button opens.
-typedef QuoteBarDoor = ({bool applied, VoidCallback open});
+///
+/// Then (the owner, 16 Nov 2026, first-hand: «remove this cards and instead [of] the button edit your offer you add display
+/// your offer that opened the contractor offer and the edit button is there»): the door carries the contractor's own
+/// quote ([mine], null before one is filed), so the project page's bar says how it stands and opens «عرضي على هذا
+/// المشروع»; and [apply], the quote form, null where none may be filed or edited (the project off the market, or the
+/// quote hired and so locked).
+typedef QuoteBarDoor = ({ServiceApplication? mine, VoidCallback? apply});
+
+/// How a contractor's own quote stands, as a colour as well as a sentence: the quote's card and the project page's bar.
+///
+/// The four states used to differ only by an icon and a line of black text,
+/// so "تم قبول عرضك" and "لم يتم قبول عرضك" looked identical at a glance —
+/// which is the one distinction on this screen a contractor cares about.
+({IconData icon, String label, Color colour}) myQuoteStatus(ServiceApplication mine) {
+  if (mine.isApproved) return (icon: Icons.check_circle, label: 'تم قبول عرضك', colour: const Color(0xFF2E7D32));
+  if (mine.isWithdrawn) return (icon: Icons.undo, label: 'سحبت هذا العرض', colour: Colors.blueGrey.shade600);
+  if (mine.isRejected) return (icon: Icons.cancel_outlined, label: 'لم يتم قبول عرضك', colour: Colors.red.shade700);
+  return (icon: Icons.hourglass_top, label: 'عرضك قيد المراجعة', colour: Colors.orange.shade800);
+}
 
 class ApplicationsSection extends StatefulWidget {
   const ApplicationsSection({
@@ -102,7 +120,21 @@ class ApplicationsSection extends StatefulWidget {
     required this.askedService,
     this.onLifecycleChanged,
     this.quoteBar,
+    this.drawsMyQuote = true,
+    this.readsAgain,
+    this.withdrawHere = false,
   }) : super(key: key);
+
+  /// Whether a contractor's own quote is drawn here. The project page passes false (16 Nov 2026): its bar carries the
+  /// quote ([quoteBar]) and «عرضي على هذا المشروع» draws it; the section there draws nothing for a contractor but a
+  /// failed read with its retry.
+  final bool drawsMyQuote;
+
+  /// Told when the page hosting this section is shown again or hears a push: the section reads again, quietly.
+  final Listenable? readsAgain;
+
+  /// «سحب العرض» under a quote still waiting (the quote's own page, 16 Nov 2026; «عروضي» has it too).
+  final bool withdrawHere;
 
   final AskedService askedService;
 
@@ -295,6 +327,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   void initState() {
     super.initState();
     _usersCubit = BlocProvider.of<UsersCubit>(context);
+    widget.readsAgain?.addListener(_readAgainHeard);
     _load();
     if (!isGuestUser && !_isOwner && _usersCubit.currentUserModel == null) {
       _profileWait = _usersCubit.stream.listen((UserStates state) {
@@ -420,8 +453,79 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   // ---------------------------------------------------------------- contractor
 
+  bool _withdrawing = false;
+
+  /// «سحب العرض» on the quote's own page: the confirmation and the write «عروضي» makes, then the quote read again.
+  Future<void> _withdrawMine() async {
+    final ServiceApplication? mine = _mine;
+    if (mine == null || !mine.canWithdraw) return;
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('سحب العرض', style: AppTheme.title),
+          content: Text(
+            'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '
+            'يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.',
+            textAlign: TextAlign.right,
+            style: AppTheme.body,
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء', style: TextStyle(color: AppTheme.textSecondary)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text('سحب العرض', style: TextStyle(color: Colors.red.shade700)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _withdrawing = true);
+    try {
+      await _usersCubit.withdrawOfferFromCubit(MyOffer(
+        application: mine,
+        customerPhone: '',
+        serviceDate: mine.date,
+        projectApiId: widget.askedService.apiId,
+      ));
+    } on StateError catch (e) {
+      if (!mounted) return;
+      setState(() => _withdrawing = false);
+      showAlertToast(e.message, context);
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _withdrawing = false);
+      showAlertToast('تعذر سحب العرض، حاول مرة أخرى', context);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _withdrawing = false);
+    showDoneToast('تم سحب عرضك', context);
+    await _load();
+  }
+
+  void _readAgainHeard() {
+    if (mounted && !_loading) _load();
+  }
+
+  @override
+  void didUpdateWidget(ApplicationsSection old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.readsAgain, widget.readsAgain)) {
+      old.readsAgain?.removeListener(_readAgainHeard);
+      widget.readsAgain?.addListener(_readAgainHeard);
+    }
+  }
+
   @override
   void dispose() {
+    widget.readsAgain?.removeListener(_readAgainHeard);
     _profileWait?.cancel();
     _messageController.dispose();
     _priceController.dispose();
@@ -1546,9 +1650,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// edit button.
   QuoteBarDoor? _barDoor() {
     if (isGuestUser || _loading || _error != null || _isOwner || !_isContractor) return null;
-    if (_mine != null && _mine!.isApproved) return null;
-    if (!widget.askedService.isOpen) return null;
-    return (applied: _mine != null, open: _openApplySheet);
+    final ServiceApplication? mine = _mine;
+    final bool open = widget.askedService.isOpen;
+    return (mine: mine, apply: open && !(mine?.isApproved ?? false) ? _openApplySheet : null);
   }
 
   /// Told after the frame, since a page's bar is not this build's to change during it; only a change is told.
@@ -1557,7 +1661,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (bar == null) return;
     final QuoteBarDoor? door = _barDoor();
     final QuoteBarDoor? was = bar.value;
-    if ((was == null) == (door == null) && (door == null || was!.applied == door.applied)) return;
+    if (was == door) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) bar.value = _barDoor();
     });
@@ -1566,6 +1670,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   @override
   Widget build(BuildContext context) {
     _publishBar();
+    if (_loading && !widget.drawsMyQuote && !_isOwner) return const SizedBox.shrink();
     if (_loading) {
       // Shaped like the card that replaces it, rather than a spinner in the
       // middle of nowhere: the page stops changing height when the offers
@@ -1633,42 +1738,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return const SizedBox.shrink();
   }
 
-  /// How this offer is doing, as a colour as well as a sentence.
-  ///
-  /// The four states used to differ only by an icon and a line of black text,
-  /// so "تم قبول عرضك" and "لم يتم قبول عرضك" looked identical at a glance —
-  /// which is the one distinction on this screen a contractor cares about.
+  /// How this offer is doing ([myQuoteStatus]).
   _OfferStatus get _offerStatus {
-    final ServiceApplication mine = _mine!;
-    if (mine.isApproved) {
-      return const _OfferStatus(
-        Icons.check_circle,
-        'تم قبول عرضك',
-        Color(0xFF2E7D32),
-      );
-    }
-    if (mine.isWithdrawn) {
-      return _OfferStatus(
-        Icons.undo,
-        'سحبت هذا العرض',
-        Colors.blueGrey.shade600,
-      );
-    }
-    if (mine.isRejected) {
-      return _OfferStatus(
-        Icons.cancel_outlined,
-        'لم يتم قبول عرضك',
-        Colors.red.shade700,
-      );
-    }
-    return _OfferStatus(
-      Icons.hourglass_top,
-      'عرضك قيد المراجعة',
-      Colors.orange.shade800,
-    );
+    final ({IconData icon, String label, Color colour}) st = myQuoteStatus(_mine!);
+    return _OfferStatus(st.icon, st.label, st.colour);
   }
 
   Widget _contractorView() {
+    if (!widget.drawsMyQuote) return const SizedBox.shrink();
     final applied = _mine != null;
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h),
@@ -1802,6 +1879,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         ),
                       ),
                     ],
+                    if (widget.withdrawHere && _mine!.canWithdraw && widget.askedService.isOpen)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          key: const ValueKey<String>('myQuoteWithdraw'),
+                          onPressed: _withdrawing ? null : _withdrawMine,
+                          style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                          icon: Icon(Icons.undo, size: 16.r),
+                          label: Text('سحب العرض', style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+                        ),
+                      ),
                   ],
                 ),
               ),

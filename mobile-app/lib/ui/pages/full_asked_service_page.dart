@@ -23,6 +23,9 @@ import '../../styles/app_theme.dart';
 import '../widgets/own_content_banner.dart';
 import '../../styles/my_style.dart';
 import '../widgets/applications_section.dart';
+import '../../data/models/service_application_model.dart';
+import '../widgets/project_plan/plan_widgets.dart' show formatRiyals;
+import 'my_quote_page.dart';
 import '../../data/models/request_completeness.dart';
 import '../../data/projects/project_schema.dart';
 import '../widgets/profile/profile_sheets.dart';
@@ -109,8 +112,13 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   /// opening read, and is left as it is.
   @override
   Future<void> readAgain() async {
+    // The section's quote too: an edit or a withdrawal on «عرضي على هذا المشروع» shows on this page's bar.
+    _sectionReads.value++;
     if (_isPublicApiRow) await _loadWhole();
   }
+
+  /// Bumped by [readAgain], so the [ApplicationsSection] below reads again with the page.
+  final ValueNotifier<int> _sectionReads = ValueNotifier<int>(0);
 
   late UsersCubit usersCubit;
   TextEditingController editServiveController = TextEditingController();
@@ -207,6 +215,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   void dispose() {
     editServiveController.dispose();
     _quoteBar.dispose();
+    _sectionReads.dispose();
     super.dispose();
   }
 
@@ -293,6 +302,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                   ApplicationsSection(
                     askedService: s,
                     quoteBar: _quoteBar,
+                    // The contractor's own quote is not drawn on the project (the owner, 16 Nov 2026): the bar says how
+                    // it stands and opens «عرضي على هذا المشروع».
+                    drawsMyQuote: false,
+                    readsAgain: _sectionReads,
                     // An approval or a completion down in the section moves the status pill drawn on the photo.
                     onLifecycleChanged: () {
                       if (mounted) setState(() {});
@@ -612,7 +625,68 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
 
   /// The bar at the screen's bottom: the budget, and the quote button the section handed up ([QuoteBarDoor]).
   Widget _quoteBarView(QuoteBarDoor door) {
+    final ServiceApplication? mine = door.mine;
+    final VoidCallback? apply = door.apply;
     final String? price = projectPriceSentence(widget.askedService);
+    final Widget words;
+    final Widget? button;
+    if (mine != null) {
+      // A quote filed: how it stands and what it asks, and the door to its page (16 Nov 2026).
+      final ({IconData icon, String label, Color colour}) st = myQuoteStatus(mine);
+      words = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(st.icon, size: 14.r, color: st.colour),
+              SizedBox(width: 4.w),
+              Flexible(
+                child: Text(st.label,
+                    key: const ValueKey<String>('projectQuoteStatus'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: st.colour)),
+              ),
+            ],
+          ),
+          if (mine.hasPrice)
+            Text(formatRiyals(mine.price),
+                key: const ValueKey<String>('projectQuotePrice'),
+                style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+        ],
+      );
+      button = _barButton(Icons.visibility_outlined, 'تفاصيل عرضك', _openMyQuote);
+    } else if (apply != null) {
+      words = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text('الميزانية', style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)),
+          Text(price ?? 'بدون ميزانية',
+              style: TextStyle(
+                  fontSize: 14.r,
+                  fontWeight: FontWeight.w800,
+                  color: price == null ? AppTheme.textSecondary : AppTheme.accent)),
+        ],
+      );
+      button = _barButton(Icons.send, 'تقديم عرض سعر', apply);
+    } else {
+      // No quote, and none may be filed: the project is off the market (the card at the page's end used to say this).
+      words = Row(
+        children: <Widget>[
+          Icon(Icons.lock_outline, size: 16.r, color: Colors.grey.shade600),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              widget.askedService.isCompleted ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا' : 'لم يعد هذا الطلب يستقبل عروضًا',
+              style: TextStyle(fontSize: 12.r, color: Colors.grey.shade700),
+            ),
+          ),
+        ],
+      );
+      button = null;
+    }
     return Container(
       key: const ValueKey<String>('projectQuoteBar'),
       decoration: BoxDecoration(
@@ -627,39 +701,38 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
           padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 10.h),
           child: Row(
             children: <Widget>[
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text('الميزانية', style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)),
-                    Text(price ?? 'بدون ميزانية',
-                        style: TextStyle(
-                            fontSize: 14.r,
-                            fontWeight: FontWeight.w800,
-                            color: price == null ? AppTheme.textSecondary : AppTheme.accent)),
-                  ],
-                ),
-              ),
-              SizedBox(width: 12.w),
-              SizedBox(
-                height: 48.h,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.accent,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: EdgeInsets.symmetric(horizontal: 18.w),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
-                  ),
-                  onPressed: door.open,
-                  icon: Icon(door.applied ? Icons.edit : Icons.send, size: 17.r),
-                  label: Text(door.applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
-                      style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white)),
-                ),
-              ),
+              Expanded(child: words),
+              if (button != null) ...<Widget>[SizedBox(width: 12.w), button],
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _barButton(IconData icon, String label, VoidCallback onPressed) => SizedBox(
+        height: 48.h,
+        child: ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.accent,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: EdgeInsets.symmetric(horizontal: 18.w),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
+          ),
+          onPressed: onPressed,
+          icon: Icon(icon, size: 17.r),
+          label: Text(label, style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white)),
+        ),
+      );
+
+  /// «تفاصيل عرضك»: the contractor's quote on its own page; back here, the bar reads the quote again.
+  Future<void> _openMyQuote() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: MyQuotePage(askedService: widget.askedService, fromProject: true),
         ),
       ),
     );
