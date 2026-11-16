@@ -20,6 +20,9 @@
 //                                person is told (owner, 17 September; 0211).
 //   * session_expire_due       — a sign-in past its ninety days is marked expired, so "live"
 //                                keeps meaning live (0020).
+//   * view_digest_sweep        — each person whose property, listing, announcement or project others
+//                                viewed the day before is told once, between 09:00 and 21:00 Riyadh, how
+//                                many viewed it (owner, 16 Nov 2026: «tell everyone about evevrything»; 0473).
 //   * complaints_undecided_alert — an open complaint no unlinked moderator may decide is raised,
 //                                once a day per case (0165); and
 //     owner_alerts_sweep       — that, a complaint decided by a linked moderator because nobody
@@ -74,6 +77,8 @@ export const SWEEPS: readonly Sweep[] = [
   // An upload nothing has held for a day is LET GO here (0296) — only marked; `sweepUploads`
   // removes its object in a later round, behind the guard `uploads_detached` keeps.
   { name: 'uploads_let_go', sql: 'SELECT uploads_let_go(200) AS n' },
+  // Yesterday's views, told once per person between 09:00 and 21:00 Riyadh (0473); outside those hours it answers 0 at once.
+  { name: 'view_digest_sweep', sql: 'SELECT view_digest_sweep(200) AS n' },
   // Last, because it reads every open complaint and must not hold up the sweeps above; and the owner's
   // alerts right after it, so a case it raises reaches the owner in the same round (0431).
   { name: 'complaints_undecided_alert', sql: 'SELECT complaints_undecided_alert() AS n' },

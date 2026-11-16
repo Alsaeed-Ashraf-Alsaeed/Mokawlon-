@@ -2438,6 +2438,7 @@ describe('every table can be addressed and secured', () => {
       'session_expire_due(integer)',
       'ended_runs_tell_owners(integer)',                 // NOTIFY-ALL B1: an ended run tells its owner (0394)
       'rating_reminders_sweep(integer)',                 // 0453: a rating not given is asked for once (owner, 14 Nov)
+      'view_digest_sweep(integer,timestamp with time zone)', // 0473: yesterday's views, told once a person (owner, 16 Nov)
       // F (0431): the worker runs the stuck-complaint alert at last, and turns the three owner alerts into notices.
       'complaints_undecided_alert()', 'owner_alerts_sweep(integer)',
       // Uploads: what nobody finished, what nobody references, and forgetting one.
@@ -3074,6 +3075,7 @@ describe('nothing is declared and then forgotten', () => {
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'ended_runs_tell_owners',                           // NOTIFY-ALL B1: the worker's, an ended run's notice (0394)
       'rating_reminders_sweep',                           // 0453: the worker's, the reminder to rate (owner, 14 Nov)
+      'view_digest_sweep',                                // 0473: the worker's, yesterday's views told once a person (owner, 16 Nov)
       'owner_alerts_sweep',                               // F: the worker's, the three owner alerts as notices (0431)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'push_legacy_until', 'push_token_deliverable',      // 56b: a push goes only where a sign-in lives (0294)
@@ -3881,6 +3883,8 @@ describe('a grant cannot be talked into anything', () => {
         'ended_runs_tell_owners',
         // 0453: writes rating_reminders and the notices; answers a count the worker logs and never stores.
         'rating_reminders_sweep',
+        // 0473: writes view_digest_items, view_digests and the notices; answers a count the worker logs and never stores.
+        'view_digest_sweep',
         // F (0431): the stuck-complaint alert writes its outbox rows, and the owner-alert sweep writes the notices and marks each
         // event done; each answers a count the worker logs and never stores.
         'complaints_undecided_alert', 'owner_alerts_sweep',
