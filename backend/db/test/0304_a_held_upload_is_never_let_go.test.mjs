@@ -284,6 +284,8 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
     assert.ok(L1_FILE, '0412 (L1) is not in the migrations directory under its name');
     const CUT_FILE = readdirSync(MIGRATIONS).find((f) => f.endsWith('_a_notice_quotes_a_title_cut_at_a_word.sql'));
     assert.ok(CUT_FILE, '0454 is not in the migrations directory under its name');
+    const CLEARED_FILE = readdirSync(MIGRATIONS).find((f) => f.endsWith('_a_milestones_pictures_cleared_tell_the_customer.sql'));
+    assert.ok(CLEARED_FILE, '0470 is not in the migrations directory under its name');
     const LATER = {
       // 0314: E5 refuses once the milestone is approved or paid (rev, E-3b-2 MEDIUM).
       // 0376 (NOTIFY-ALL B4): then tells the customer of the pictures, after the release. 0381 (G6): an addition after
@@ -296,7 +298,13 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         ['0381_work_after_handover_is_its_own_phase.sql', ' AND NOT s.after_handover'],
         // 0454: the milestone's title quoted at its last whole word within forty, with «…» (notice_cut), for the cut at forty
         // with «...».
-        [CUT_FILE, { now: 'notice_cut(s.title, 40)', was: "CASE WHEN length(s.title) > 40 THEN left(s.title, 40) || '...' ELSE s.title END" }]],
+        [CUT_FILE, { now: 'notice_cut(s.title, 40)', was: "CASE WHEN length(s.title) > 40 THEN left(s.title, 40) || '...' ELSE s.title END" }],
+        // 0470 (the owner, 16 Nov 2026: «tell everyone about everything»): the count of pictures before the save, and the customer
+        // told when a save leaves none of them.
+        [CLEARED_FILE, ['had_ int; ', 'had_ := (SELECT count(*) FROM plan_stage_photos i WHERE i.stage_id = p_stage); ',
+          "ELSIF had_ > 0 THEN INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system) "
+          + "SELECT r.customer_id, 'serviceRequested', 'حُذفت صور مرحلة في مشروعك', 'حذف المقاول صور مرحلة \"' || notice_cut(s.title, 40) || '\".', "
+          + "'request', s.plan_id, me, false FROM requests r WHERE r.id = s.plan_id AND r.customer_id <> me; "]]],
       listing_photos_set: [W13C, review('listing_images', 'listing_id', 'p_listing_id', 'listings')],
       property_photos_set: [W13C, review('property_images', 'property_id', 'p_property_id', 'properties')],
       ad_photos_set: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],

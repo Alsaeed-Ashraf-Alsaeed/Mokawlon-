@@ -130,7 +130,13 @@ describe('0301 the door itself', () => {
     };
     const original = between(readFileSync(join(MIGRATIONS, '0264_a_project_is_reviewed_and_announced.sql'), 'utf8'));
     const mine = between(readFileSync(join(MIGRATIONS, '0301_a_projects_flips_have_a_budget.sql'), 'utf8'));
-    const installed = (await db.query("SELECT prosrc FROM pg_proc WHERE oid = 'request_set_open(uuid,boolean)'::regprocedure")).rows[0].prosrc;
+    const now = (await db.query("SELECT prosrc FROM pg_proc WHERE oid = 'request_set_open(uuid,boolean)'::regprocedure")).rows[0].prosrc;
+    // 0469 (the owner, 16 Nov 2026: «tell everyone about everything») inserts one block after the holders' notice: each contractor
+    // invited to quote who never did is told of the flip too. Taken out, what is left is 0390's door, so 0469 changed nothing else.
+    const at469 = now.indexOf('-- And every contractor invited to quote who never did (0469)');
+    const b469 = now.slice(at469, now.indexOf('RETURN next_;', at469));
+    assert.ok(at469 > 0 && b469.includes('FROM request_invitations i') && b469.length < 900, '0469\'s block was not isolated');
+    const installed = now.replace(b469, '');
     // 0390 (item 14) inserts one block more, before the budget: a cancelled project is not reopened. Taken out, what is
     // left is 0301's door, so 0390 changed nothing else.
     const b390 = installed.slice(installed.indexOf('  -- A CANCELLED PROJECT STAYS CLOSED'), installed.indexOf('  next_ := CASE'));
