@@ -3193,3 +3193,20 @@ The convention (0446 for 0447, 0449 for 0450, 0451 for 0452) puts `ALTER TYPE �
 0460 also rebuilt `notifications_check1` with `CASE opens WHEN 'ratingGiven' …`. `npm run migrate` refused it with «unsafe use of new value "ratingGiven" of enum type notification_place» and rolled back both files. node-pg-migrate runs every pending migration in one transaction by default, and every path that migrates goes through it: `backend/db/sql/dev-up.sh`, the hook's database, and `backend/staging/deploy-staging.sh` on the shared server, where 0459 and 0460 arrive together. The separate file only helps a database that applies the two files one run apart, and no deploy does that.
 
 So the constraint compares the place by its name, `CASE opens::text WHEN 'ratingGiven' …`, which names no literal of the enum. A CHECK, an index predicate, a column default or a plain statement that uses the new value needs the same treatment, or a later deploy. Only function bodies may name the value directly. Test the pair the way a deploy runs it: one `npm run migrate` on a database that has neither file (a fresh `dev-up.sh` does exactly that), never one file at a time.
+
+## 2026-11-16 — A build's server address is checked by asking the build a question, not by reading the value: GET a page the app reads at `<API_URL>` for a 200 before the build, and find the same string in the built kernel after (phone, the owner's «both phones are not showing any data»)
+
+The simulator builds installed on the owner's two iPhones on 15 and 16 Nov were made with `--dart-define=API_URL=` set to the shared server's address without `/api/v1`. `ApiConfig.baseUrl` takes the define as it is (its comment says the suffix belongs in the define, and `backend/staging/README.md` gives the full value), so every request answered 404 and no page had data. The build script printed the value after each build, and it was read twice as «the shared server», which it was. The memory held the right value all along. Nothing in the script could fail. rating found the cause.
+
+Now the script asks two questions, and either answer can stop it. Before the build it requests `<API_URL>/places`, a page the app reads without a sign-in, and refuses unless the answer is 200. After the build it looks for the exact string in `Runner.app/Frameworks/App.framework/flutter_assets/kernel_blob.bin` with `LC_ALL=C grep -a -F` (a debug build carries its Dart code there), and the build is not installed unless it is found. After the rebuild, neither phone's log shows an `ApiException`. A printed value is checked by the eye, and the eye sees what it expects. Before an install, ask the build something it can answer wrongly.
+
+## 2026-11-16 — In Postgres, `AT TIME ZONE '+01'` is a POSIX zone and means UTC−1: write `AT TIME ZONE INTERVAL '+01:00'` or a zone name. The `+01` inside a timestamp literal is ISO and means UTC+1, so one script can hold both meanings (phone, a read-only look at the shared server's pushes)
+
+A read-only script converted the shared server's times with `AT TIME ZONE '+01'` and printed every one two hours early. A text zone that is not a known name is read as a POSIX zone, and in POSIX the sign points west, so `'+01'` is one hour behind UTC. The same script's filter `created_at >= '2026-11-16 08:00:00+01'` was right, because an offset inside a timestamp literal is read the ISO way, east positive. On Postgres 18, for 12:00 UTC:
+
+- `AT TIME ZONE '+01'` gives 11:00;
+- `AT TIME ZONE INTERVAL '+01:00'` gives 13:00;
+- `AT TIME ZONE 'Asia/Riyadh'` gives 15:00;
+- and the literal `'2026-11-16 12:00:00+01'`, read in UTC, is 11:00, as an ISO offset should be.
+
+So convert with an INTERVAL or a zone name, never a bare signed text. Before reasoning from a printed time, check one row whose time you already know.
