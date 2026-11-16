@@ -956,6 +956,13 @@ export async function up(db, { images, base, now = Date.now(), seed, guests = []
       await db.query('INSERT INTO reviews (subject_id, rater_id, engagement_id, rate, body, written_at) VALUES ($1, $2, $3, $4, $5, $6)',
         [h.customer, h.contractor, e.id, r.pick([5, 5, 4.5, 4]), r.pick(W.REVIEW_OF_CUSTOMER), iso(written)]);
     }
+    // CHATS, MARKED AS THE PRODUCT MARKS THEM (0447's own backfill, telling nobody). A chat is written before its deal, so
+    // conversations_born_closed read a closed ad with no deal yet and marked the pair who agreed `readOnly`: their chat showed
+    // «تم إغلاق هذا الإعلان» and no «قيّم» while the banner and the door asked for the rating (the rating walk, 16 Nov 2026).
+    await db.query(`SELECT advert_chats_sync(x.advert_kind, x.advert_id, false)
+      FROM (SELECT DISTINCT advert_kind, advert_id FROM jsonb_to_recordset($1::jsonb) AS r(advert_kind text, advert_id uuid)
+             WHERE advert_kind IN ('property', 'listing', 'request')) x`,
+      [JSON.stringify((p.tables.conversations ?? []).map((c) => ({ advert_kind: c.advert_kind ?? null, advert_id: c.advert_id ?? null })))]);
     const after = Number((await db.query('SELECT count(*) AS n FROM notifications')).rows[0].n);
     if (after !== before) throw new Error(`the seed wrote ${after - before} notification(s); it must write none`);
     // The guests' pack: the doors tell whom they tell, and only ever a guest or a seeded account (both are in `down`'s reach).

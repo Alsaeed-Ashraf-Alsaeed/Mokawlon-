@@ -12,8 +12,9 @@
 //   toRate    a confirmed deal the caller may still rate — the button's own question, property_review_can_write (0402/0406: the person
 //             named, confirmed, nothing rated for the PROPERTY, a taken-down rating included), so the banner and the rate card never
 //             disagree. A BLOCK DOES NOT REMOVE IT (the owner: a blocked taker still rates; the strip reads its deal through
-//             blockedTakerDeal). It is left out while the publisher is not live (deleted, or suspended until they return): there is no
-//             profile to rate. `at` is when it was confirmed.
+//             blockedTakerDeal). A PUBLISHER WHO LEFT IS STILL ASKED FOR (the owner, 16 Nov 2026, «a»: an account that has left can still
+//             be rated, and is told nothing): the door takes it, so the banner asks it; this read once left out a publisher who was
+//             not live, and the strip and the door disagreed with it (the rating walk, 16 Nov). `at` is when it was confirmed.
 // Both lists are ALWAYS present (empty is []), newest deal first, at most ten each: one probe apiece of the state's own partial index
 // (`property_deals_taker_proposed`, `_confirmed`, 0410; for a good, `listing_deals_taker_proposed`, `_confirmed`, 0426), which
 // holds only the deals that ask something. S-G2: a good's deal (listing_deals, 0413) asks the same two questions, with its own door
@@ -88,7 +89,7 @@ export async function myDealTasks(tx: Queryer): Promise<DealTasks> {
       FROM ${k.deals} d
       JOIN chat_threads t ON t.id = ${threadOf(k)}
      WHERE d.taker_id = app_account_id() AND d.state = 'confirmed'
-       AND account_is_live(d.owner_id) AND ${k.canRate}
+       AND ${k.canRate}
      ORDER BY d.proposed_at DESC, d.id DESC
      LIMIT $1)`);
   const { rows: a } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at FROM (${answer.join(' UNION ALL ')}) x

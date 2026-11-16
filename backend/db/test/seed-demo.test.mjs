@@ -62,6 +62,22 @@ const dropGuests = async () => {
   await inEtl('DELETE FROM accounts WHERE legacy_phone LIKE $1', [`${GUEST_TAG}-%`]);
 };
 
+/** Every confirmed deal's pair chat is `agreed` (0447: closed, and still writable, with its «قيّم»), never `readOnly`. Returns how many. */
+async function agreedPairs() {
+  const { rows } = await db.query(`
+    SELECT 'property' AS kind, d.id, c.closed_as FROM property_deals d
+      JOIN conversations c ON c.advert_kind = 'property' AND c.advert_id = d.property_id
+       AND c.party_low = least(d.owner_id, d.taker_id) AND c.party_high = greatest(d.owner_id, d.taker_id)
+     WHERE d.state = 'confirmed'
+    UNION ALL
+    SELECT 'listing', d.id, c.closed_as FROM listing_deals d
+      JOIN conversations c ON c.advert_kind = 'listing' AND c.advert_id = d.listing_id
+       AND c.party_low = least(d.owner_id, d.taker_id) AND c.party_high = greatest(d.owner_id, d.taker_id)
+     WHERE d.state = 'confirmed'`);
+  assert.deepEqual(rows.filter((r) => r.closed_as !== 'agreed'), [], 'a confirmed deal\'s pair chat is not `agreed`');
+  return rows.length;
+}
+
 before(async () => {
   db = new pg.Client({ connectionString: OWNER_URL }); await db.connect();
   app = new pg.Client({ connectionString: APP_URL }); await app.connect();
@@ -80,6 +96,7 @@ describe('the demo seed', () => {
     const made = await up(db, { images: IMAGES, base: BASE });
     assert.equal(Number((await db.query('SELECT count(*) AS n FROM notifications')).rows[0].n), notices, 'the seed told somebody');
     assert.deepEqual(made, await countsOf(db));
+    assert.ok(await agreedPairs() >= 4, 'CONTROL: the taken ads have their pair chats');
     // Fifty contractors listed, about fifty of each other kind; the exact counts follow the plan, these are its floor.
     assert.equal(made.contractorsListed, 50);
     for (const [k, floor] of Object.entries({ accounts: 110, portfolio: 100, propertiesLive: 40, propertiesTaken: 4, propertyRatings: 4,
@@ -311,6 +328,7 @@ describe('the demo seed', () => {
            UNION ALL SELECT 'invite', request_id::text || contractor_id::text, contractor_id FROM request_invitations`)).rows;
       const partiesBefore = new Set((await parties()).map((x) => x.key));
       const made = await up(db, { images: IMAGES, base: BASE, guests: ids, only: true });
+      assert.ok(await agreedPairs() >= 1, 'CONTROL: the guests\' confirmed deals have their pair chats');
       if (process.env.SEED_SHOW) console.log(JSON.stringify(made));
       assert.equal(made.accountsSeeded, 0, 'a seeded account');
       assert.equal(Number((await db.query('SELECT count(*) AS n FROM accounts WHERE legacy_serial = $1', [TAG])).rows[0].n), 0);

@@ -209,7 +209,7 @@ describe('S-H: what a deal still asks of the caller', () => {
     } finally { await app.close(); }
   });
 
-  test('a property is rated once: its next taker is asked nothing to rate; a publisher who left asks nothing', async (c) => {
+  test('a property is rated once: its next taker is asked nothing to rate; a publisher who left is still asked for', async (c) => {
     if (needDb(c)) return;
     const app = serve();
     try {
@@ -222,13 +222,17 @@ describe('S-H: what a deal still asks of the caller', () => {
       const second = await propose(app, ad, await contact(app, s, ad));
       await answer(app, s, second.id, true);
       assert.deepEqual(await body(app, s), NONE);
-      // A confirmed, unrated deal of a publisher whose account is then deleted: no profile left to rate.
+      // A confirmed, unrated deal of a publisher whose account is then deleted: the door still takes the rating (the owner, 16 Nov
+      // 2026, «a»), so the banner still asks for it — and once it is given, asks nothing.
       const ad2 = await advert(o, 'شقة أخرى');
       const third = await propose(app, ad2, await contact(app, t, ad2));
       await answer(app, t, third.id, true);
       assert.equal((await body(app, t)).toRate.length, 1);
       await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [o.id]);
-      assert.deepEqual(await body(app, t), NONE);
+      const left = await body(app, t);
+      assert.deepEqual(left.toRate.map((x: { dealId: string }) => x.dealId), [third.id], 'a publisher who left is still asked for');
+      assert.equal((await rate(app, t, third.id)).statusCode, 200, 'the door takes it');
+      assert.deepEqual(await body(app, t), NONE, 'rated: nothing left to ask');
     } finally { await app.close(); }
   });
 
