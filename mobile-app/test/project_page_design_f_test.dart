@@ -135,8 +135,9 @@ void main() {
     expect(of(0, 0), isNull);
   });
 
-  testWidgets('«مواصفات المشروع» FIRST under the publisher (the owner, 16 Nov 2026: «DO IT»); «ما تحتاجه للتسعير» is '
-      'gone, for a contractor and for the customer («ملخص مشروعك»), and no answer is lost', (WidgetTester tester) async {
+  testWidgets('«مواصفات المشروع» right BELOW «وصف المشروع» (the owner, 16 Nov 2026: «make the project details below the '
+      'project description and that\'s it»); «ما تحتاجه للتسعير» is gone, for a contractor and for the customer '
+      '(«ملخص مشروعك»), and no answer is lost', (WidgetTester tester) async {
     for (final bool owner in <bool>[false, true]) {
       isGuestUser = false;
       await _pump(tester, _row(owner ? <String, dynamic>{'customerPhone': _me} : const <String, dynamic>{}),
@@ -148,9 +149,10 @@ void main() {
       final Finder specs = find.byKey(const ValueKey<String>('projectSpecsCard'));
       expect(specs, findsOneWidget, reason: who);
       final Rect card = tester.getRect(specs);
-      expect(card.top, greaterThan(tester.getRect(find.byKey(const ValueKey<String>('requestPosterAvatar'))).bottom), reason: who);
-      expect(card.bottom, lessThan(tester.getRect(find.text('وصف المشروع')).top), reason: '$who: before the description');
-      // What the removed list said is still on the page, in the card.
+      final Rect description = tester.getRect(find.ancestor(of: find.text('وصف المشروع'), matching: find.byType(Container)).first);
+      expect(card.top, greaterThan(tester.getRect(find.text('وصف المشروع')).bottom), reason: '$who: below the description');
+      // Right under it: nothing between the description's card and this one but the gap between cards.
+      expect(card.top - description.bottom, lessThan(30), reason: '$who: the next card after the description');
       for (final String words in <String>['حمام عائلي مشترك', 'دش', 'على المقاول بالكامل']) {
         expect(find.descendant(of: specs, matching: find.text(words)), findsOneWidget, reason: '$who: $words');
       }

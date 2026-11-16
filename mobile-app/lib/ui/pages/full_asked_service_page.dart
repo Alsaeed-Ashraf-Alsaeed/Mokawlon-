@@ -244,10 +244,11 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
                       child: AskedServiceStatusToggle(askedService: s),
                     ),
-                  // «مواصفات المشروع» right under the publisher: the owner, 16 Nov 2026, first-hand («DO IT», to removing
-                  // «ما تحتاجه للتسعير», which said again what this card says, and moving this card up to its place).
-                  FadeSlideIn(delay: const Duration(milliseconds: 60), child: _briefCard()),
-                  FadeSlideIn(delay: const Duration(milliseconds: 120), child: _descriptionCard()),
+                  // «وصف المشروع», then «مواصفات المشروع» right under it: the owner, 16 Nov 2026, first-hand («in the
+                  // project page you make the project details below the project description and that's it»), after
+                  // «ما تحتاجه للتسعير» was removed («DO IT», the same day), which said again what this card says.
+                  FadeSlideIn(delay: const Duration(milliseconds: 60), child: _descriptionCard()),
+                  FadeSlideIn(delay: const Duration(milliseconds: 120), child: _briefCard()),
                   // What the customer wants it to look like, carried over from a دفتر أفكار — see
                   // [AskedService.inspirationImages]. The site's own photos are the top of the page now.
                   SitePhotoStrip(
