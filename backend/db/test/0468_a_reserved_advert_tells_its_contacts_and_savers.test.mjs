@@ -110,7 +110,9 @@ describe('R, A and C: a property', () => {
     assert.deepEqual((await inbox(K)).map((r) => r.title), ['أصبح الإعلان محجوزًا', 'لم يعد الإعلان محجوزًا']);
     await flag(O, 'properties', p, 'reserved');
     await flag(O, 'properties', p, 'closed');
-    assert.deepEqual((await inbox(S)).map((r) => r.title), ['أصبح الإعلان محجوزًا', 'لم يعد الإعلان محجوزًا', 'أصبح الإعلان محجوزًا'],
+    // Only this file's two titles: the close itself now tells the savers too, on 0471's path («إعلان محفوظ لم يعد متاحًا»).
+    const ours = new Set(['أصبح الإعلان محجوزًا', 'لم يعد الإعلان محجوزًا']);
+    assert.deepEqual((await inbox(S)).map((r) => r.title).filter((t) => ours.has(t)), ['أصبح الإعلان محجوزًا', 'لم يعد الإعلان محجوزًا', 'أصبح الإعلان محجوزًا'],
       'reserved then sold: nothing from this trigger for the close');
   });
 });
