@@ -40,6 +40,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
+import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/moderation/content_filter.dart';
@@ -1550,6 +1551,8 @@ void main() {
       blocks = _Blocks();
       await _blockListOn(blocks);
       userPhone = _me;
+      // The contract dialog is chats_contract_test's: here it was shown this run already, so none opens over the page.
+      ChatsContractPrefs.shownForTesting(_me);
     });
     tearDown(() => userPhone = null);
 

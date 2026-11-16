@@ -32,6 +32,7 @@ import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
+import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -221,6 +222,8 @@ NotificationModel _note(int i) => NotificationModel(
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    // The contract dialog is chats_contract_test's: here it was shown this run already, so none opens over the page.
+    ChatsContractPrefs.shownForTesting(_me);
     BlockedUsers.instance.remoteForTesting = _PhoneBlocks();
     BlockedUsers.instance.clearInMemory();
     await BlockedUsers.instance.load(owner: _me);

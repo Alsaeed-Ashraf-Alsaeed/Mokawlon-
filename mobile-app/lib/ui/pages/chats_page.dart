@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -91,6 +93,8 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
   /// unless the tab was marked stale meanwhile (a push under the room, a listing that closed while its room was open).
   @override
   Future<void> readAgain() async {
+    // The contract line, if its first chance was missed: a page covered the chats, or their tab was left, before it could open.
+    unawaited(_askContract());
     if (_coveredLast) {
       _coveredLast = false;
       await _cubit.showTabAgain(widget.myPhone, _tab);
@@ -105,7 +109,15 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
     _cubit = BlocProvider.of<ChatCubit>(context);
     _cubit.openTab(widget.myPhone, _tab);
     _keepChipInView();
+    unawaited(_askContract());
   }
+
+  /// «محادثتك مع المستخدم هي العقد بينكما», in a dialog over the chats as they are seen, at most once a run and never again once
+  /// its box is ticked (the owner, 16 Nov 2026; chats_contract.dart). The card that said it above the conversations is gone.
+  Future<void> _askContract() => askChatsContract(context, account: widget.myPhone, onScreen: () => _onScreen);
+
+  /// Nothing above the page (a room, a dialog, a sheet) and, in the shell, its tab the one shown.
+  bool get _onScreen => (_route?.isCurrent ?? true) && TickerMode.getValuesNotifier(context).value.enabled;
 
   @override
   void dispose() {
@@ -213,8 +225,8 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
         return _list(tab, view);
       },
     );
-    // Under the contract card: what the tab shown holds, then the three top tabs and the chips, each with its count (J8, read
-    // with every tab opened).
+    // At the top of the page: what the tab shown holds, then the three top tabs and the chips, each with its count (J8, read with
+    // every tab opened).
     final Widget tabs = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -256,8 +268,7 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
               // need the bottom bar has it already»): the bottom bar's «المحادثات», chosen, names the page. The pushed
               // page below keeps its AppBar: nothing else names it there, and the AppBar holds the way back.
               SizedBox(height: 10.h),
-              // The contract line, at the top of the page and never inside a room (owner, 13 Nov 2026).
-              const ChatsContractCard(),
+              // No contract card here any more: the contract line is a dialog, once ([_askContract]; the owner, 16 Nov 2026).
               tabs,
               SizedBox(height: 4.h),
               Expanded(child: body),
@@ -276,7 +287,6 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             SizedBox(height: 6.h),
-            const ChatsContractCard(),
             tabs,
             SizedBox(height: 4.h),
             Expanded(child: body),
@@ -290,7 +300,7 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
   /// each means», then «make the hint more smaller and descriptive»): it changes with the top tab chosen, and a screen reader says
   /// it again when it does.
   Widget _hint() => Padding(
-        // The contract card above already leaves its own gap.
+        // The gap above it is the page's own.
         padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 2.h),
         child: Semantics(
           liveRegion: true,

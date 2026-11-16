@@ -193,7 +193,7 @@ void main() {
     await pump(tester, cubit: asked, thread: thread(kind: 'property'));
     expect(find.byKey(const ValueKey<String>('chatTopCard')), findsOneWidget, reason: 'CONTROL: the top card is drawn');
     expect(find.textContaining('العقد'), findsNothing);
-    expect(find.byKey(const ValueKey<String>('chatsContract')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('chatsContractDialog'), skipOffstage: false), findsNothing);
     expect(find.byKey(const ValueKey<String>('chatContract')), findsNothing);
 
     final _Spy none = _Spy(_Deals()..thread = const ThreadDeal());
@@ -203,7 +203,7 @@ void main() {
     await pump(tester, cubit: none, thread: thread());
     expect(find.byType(TextField), findsOneWidget, reason: 'CONTROL: the room is drawn');
     expect(find.textContaining('العقد'), findsNothing);
-    expect(find.byKey(const ValueKey<String>('chatsContract')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('chatsContractDialog'), skipOffstage: false), findsNothing);
   });
 
   testWidgets('a conversation with no deal has no strip', (WidgetTester tester) async {

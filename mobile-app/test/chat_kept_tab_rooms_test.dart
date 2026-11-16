@@ -32,6 +32,7 @@ import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:real_state/data/api/page.dart';
+import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160053', _a = '+966552160050', _b = '+966552160054', _c = '+966552160051';
@@ -162,6 +163,8 @@ int _drawn(String text) => _onTab(text).evaluate().length;
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    // The contract dialog is chats_contract_test's: here it was shown this run already, so none opens over the page.
+    ChatsContractPrefs.shownForTesting(_me);
     BlockedUsers.instance.remoteForTesting = _PhoneBlocks();
     BlockedUsers.instance.clearInMemory();
     await BlockedUsers.instance.load(owner: _me);

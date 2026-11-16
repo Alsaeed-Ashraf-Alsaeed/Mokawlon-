@@ -37,6 +37,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/widgets/chat/chat_about.dart';
+import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 import 'package:real_state/ui/widgets/chat/deal_strip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -137,6 +138,8 @@ void main() {
     BlockedUsers.instance.clearInMemory();
     await BlockedUsers.instance.load(owner: _me);
     store = _Store();
+    // The contract dialog is chats_contract_test's: here it was shown this run already, so none opens over the page.
+    ChatsContractPrefs.shownForTesting(_me);
   });
   tearDown(() async {
     BlockedUsers.instance.remoteForTesting = null;

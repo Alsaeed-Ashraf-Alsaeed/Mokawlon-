@@ -5,8 +5,8 @@
 // THE CHATS PAGE'S TABS (the owner, 13 Nov 2026, first-hand: «top two tabs closed and opened … each chat is a listing» ~17:20; the
 // people tab ~18:38; the plan, approved ~18:10: PLAN §10.1, §19.6; and 14 Nov, first-hand: three top tabs, «active … completed (for
 // the chats that between two parties that reached agreement … and closed for the chats that were about an item but this item is
-// sold to another party», with «a small hint so to tell the user what each means», «more smaller and descriptive»). Under the
-// contract card, the hint of the tab shown, then «نشطة | مكتملة | مغلقة», each with its red count; under «نشطة» five text chips,
+// sold to another party», with «a small hint so to tell the user what each means», «more smaller and descriptive»). At the top of
+// the page, the hint of the tab shown, then «نشطة | مكتملة | مغلقة», each with its red count; under «نشطة» five text chips,
 // «الكل» «العقارات» «المشاريع» «السلع» «الأشخاص», under the other two the first four, each with its red count on its corner (J8's
 // tabs, «99+» above 99). Each top tab remembers its chip, each tab its scroll position; the row of chips scrolls at a large text
 // size and keeps the chosen chip in view; each empty tab says what it would hold; a notice that a chat closed opens the page on
@@ -26,6 +26,7 @@ import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
+import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 const String _me = 'me', _other = 'acct-a';
@@ -136,6 +137,8 @@ void main() {
     counts = _Counts();
     ChatUnread.shared = counts.counter;
     WidgetController.hitTestWarningShouldBeFatal = true;
+    // The contract dialog is chats_contract_test's: here it was shown this run already, so none opens over the page.
+    ChatsContractPrefs.shownForTesting(_me);
   });
   tearDown(() {
     ChatUnread.shared = null;
@@ -379,7 +382,7 @@ void main() {
       expect(<ChatTabState, String>{for (final ChatTabState s in ChatTabState.values) s: s.hint}, hints);
     });
 
-    testWidgets('above the three top tabs, under the contract card: the hint of the tab shown, and only its, changing with the top tab',
+    testWidgets('the first words on the page, above the three top tabs: the hint of the tab shown, and only its, changing with the top tab',
         (WidgetTester tester) async {
       await _pump(tester, _Store());
       final List<ChatTabState> walk = <ChatTabState>[ChatTabState.open, ChatTabState.closed, ChatTabState.agreed, ChatTabState.open];
@@ -394,11 +397,18 @@ void main() {
           expect(<int>[hint(other).evaluate().length, find.text(hints[other]!).evaluate().length], <int>[0, 0],
               reason: '${other.label}\'s hint while ${state.label} is shown');
         }
-        // Above the top tabs, and under the contract card.
+        // Above the top tabs, and the first words on the page: no card above it any more (its words are a dialog now, once; the
+        // owner, 16 Nov 2026: chats_contract_test), and no title (the owner, 14 Nov 2026: «remove the chats title»).
         expect(tester.getBottomLeft(hint(state)).dy, lessThanOrEqualTo(tester.getTopLeft(_top(ChatTabState.open)).dy), reason: state.label);
-        expect(tester.getTopLeft(hint(state)).dy,
-            greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(const ValueKey<String>('chatsContract'))).dy), reason: state.label);
+        final Finder words = find.descendant(of: find.byType(ChatsPage), matching: find.byType(Text));
+        expect(words, findsWidgets, reason: 'CONTROL: the page\'s words are found');
+        final double top = tester.getTopLeft(hint(state)).dy;
+        for (int w = 0; w < words.evaluate().length; w++) {
+          expect(tester.getTopLeft(words.at(w)).dy, greaterThanOrEqualTo(top),
+              reason: '«${tester.widget<Text>(words.at(w)).data}» sits above the hint (${state.label})');
+        }
       }
+      expect(find.text('المحادثات'), findsNothing, reason: 'the tab has no title of its own: the bottom bar names it');
       expect(tester.takeException(), isNull);
     });
 

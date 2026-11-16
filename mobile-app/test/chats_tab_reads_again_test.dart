@@ -22,6 +22,7 @@ import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
+import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -113,6 +114,9 @@ Future<void> _choose(WidgetTester tester, ValueNotifier<int> current, int tab) a
 }
 
 void main() {
+  // The contract dialog is chats_contract_test's: here it was shown this run already, so none opens over the page.
+  setUp(() => ChatsContractPrefs.shownForTesting(_me));
+
   testWidgets('the tab chosen again reads its first page again, inside the five minutes too, and draws it',
       (WidgetTester tester) async {
     final (_Store store, ValueNotifier<int> current) = await _shell(tester);
