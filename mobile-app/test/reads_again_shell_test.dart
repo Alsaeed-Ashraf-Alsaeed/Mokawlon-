@@ -5,8 +5,9 @@
 // THE HOME SHELL'S HALF OF «update any page you navigate to it» (the owner, 12 Nov 2026, first-hand). The shell keeps
 // every tab it has opened built, in an IndexedStack, which does not turn off a hidden tab's TickerMode by itself; the
 // shell does, so a tab chosen again reads again ([ReadsAgainWhenShown]) and a hidden tab stays quiet when a page
-// above the shell pops. Held on the real HomePage, a customer's: the home feed's re-read is counted by its top-rated
-// row, «طلباتي»'s by the customer's own requests. The signal itself is held in reads_again_when_shown_test.dart.
+// above the shell pops. Held on the real HomePage: the home feed's re-read is counted by its top-rated row, a tab's by
+// a contractor's «المشاريع», whose read again is the board's own. A customer's «طلباتي» held it until that tab left the
+// bar (the owner, 16 Nov 2026). The signal itself is held in reads_again_when_shown_test.dart.
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
@@ -32,21 +33,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _phone = '+966552160053';
 
-UserModel _customer() => UserModel(
-      name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
-      comments: <dynamic>[], phone: _phone, stars: '0', wasCustomer: true, jobsDone: <dynamic>[],
-      assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
-      nafathVerified: true,
+UserModel _account({required bool customer}) => UserModel(
+      name: customer ? 'عميل' : 'مقاول', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '',
+      services: <dynamic>[], comments: <dynamic>[], phone: _phone, stars: '0', wasCustomer: customer,
+      jobsDone: <dynamic>[], assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[],
+      projects: <dynamic>[], nafathVerified: true,
     );
 
-/// A customer's account, with the two reads this file counts: the feed's top-rated row (read on every feed re-read)
-/// and the first page of the customer's own requests («طلباتي»). Both answer nothing, so no read leaves the test.
+/// A customer's account, or a contractor's, with the reads this file counts: the feed's top-rated row (read on every
+/// feed re-read) and a contractor's «المشاريع» tab, the board. The tab's opening read is the only board read in the
+/// shell that passes the tab's trades (the shell's and the feed's pass none), and its read again is
+/// [UsersCubit.readAskedServicesAgain], which only the tab makes. All answer nothing, so no read leaves the test.
 class _Me extends UsersCubit {
+  _Me({this.contractor = false});
+
+  final bool contractor;
   int ratingReads = 0;
-  int mineReads = 0;
+  int boardTabOpens = 0;
+  int boardTabAgain = 0;
 
   @override
-  Future<UserModel?> getCurrentUserData(dynamic phone) async => currentUserModel = _customer();
+  Future<UserModel?> getCurrentUserData(dynamic phone) async => currentUserModel = _account(customer: !contractor);
 
   @override
   Future paginateAllAskedServices({
@@ -55,7 +62,14 @@ class _Me extends UsersCubit {
     PostedSince? since,
     bool reset = false,
     int atLeast = 0,
-  }) async {}
+  }) async {
+    if (trades != null) boardTabOpens++;
+  }
+
+  @override
+  Future<void> readAskedServicesAgain({AskedServiceFilter? filter, List<String>? trades, PostedSince? since}) async {
+    boardTabAgain++;
+  }
 
   @override
   Future paginateAllWorkersByRatings(bool? reset) async {
@@ -63,10 +77,7 @@ class _Me extends UsersCubit {
   }
 
   @override
-  Future<void> paginateMyAskedServices({AskedServiceFilter? filter, bool reset = false}) async {
-    // First pages only: the empty list's scroll listener asks for the next page too, which is not a re-read.
-    if (reset) mineReads++;
-  }
+  Future<void> paginateMyAskedServices({AskedServiceFilter? filter, bool reset = false}) async {}
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -175,24 +186,27 @@ void main() {
 
   testWidgets('A TAB CHOSEN AGAIN reads again; a hidden tab stays quiet when a page above the shell pops',
       (WidgetTester tester) async {
-    final _Me me = _Me();
+    // A contractor's «المشاريع»: the same page, and the same mixin, as the customer's «طلباتي» this held before that
+    // tab left the bar (the owner, 16 Nov 2026).
+    final _Me me = _Me(contractor: true);
     await inShell(tester, me, () async {
-      expect(me.mineReads, 0, reason: '«طلباتي» is not built until it is opened');
+      expect(me.boardTabOpens, 0, reason: '«المشاريع» is not built until it is opened');
       await _tab(tester, Icons.assignment_outlined);
-      expect(me.mineReads, 1, reason: 'CONTROL: «طلباتي» opened, and read its first page (its own opening read)');
+      expect(me.boardTabOpens, greaterThan(0), reason: 'CONTROL: «المشاريع» opened, and read its first page');
+      expect(me.boardTabAgain, 0, reason: 'its opening read is not a read again');
       final int feed = me.ratingReads;
 
       await _tab(tester, Icons.home_outlined);
-      expect(<int>[me.ratingReads, me.mineReads], <int>[feed + 1, 1],
-          reason: 'the home tab chosen again reads again; «طلباتي», now hidden, does not');
+      expect(<int>[me.ratingReads, me.boardTabAgain], <int>[feed + 1, 0],
+          reason: 'the home tab chosen again reads again; «المشاريع», now hidden, does not');
 
       await _tab(tester, Icons.assignment_outlined);
-      expect(<int>[me.ratingReads, me.mineReads], <int>[feed + 1, 2], reason: '«طلباتي» chosen again reads again');
+      expect(<int>[me.ratingReads, me.boardTabAgain], <int>[feed + 1, 1], reason: '«المشاريع» chosen again reads again');
 
       await _tab(tester, Icons.home_outlined);
       expect(me.ratingReads, feed + 2);
       await _coverAndUncover(tester);
-      expect(<int>[me.ratingReads, me.mineReads], <int>[feed + 3, 2],
+      expect(<int>[me.ratingReads, me.boardTabAgain], <int>[feed + 3, 1],
           reason: 'a pop over the shell reads the tab shown, never the hidden one');
     });
   });

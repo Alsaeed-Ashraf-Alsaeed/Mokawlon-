@@ -529,7 +529,8 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
             onTap: _openAskService,
           ),
         // The owner, 16 Nov 2026, first-hand: «for the normal user … add a listile with the projects the user
-        // published». The same list as the «طلباتي» tab, a tap away from the row that publishes one.
+        // published». The list the bar's «طلباتي» tab showed, a tap away from the row that publishes one, and the
+        // customer's only way to it since that tab left the bar (the owner, 16 Nov 2026: «no need for it»).
         if (_isCustomer)
           ProfileTile(
             title: 'مشاريعي',
@@ -1011,7 +1012,8 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
     );
   }
 
-  /// «مشاريعي»: the customer's own published projects, the «طلباتي» tab's page with a way back.
+  /// «مشاريعي»: the customer's own published projects, with a way back. The bar has no «طلباتي» tab any more (the
+  /// owner, 16 Nov 2026), so this row is where a customer finds them.
   Future<void> _openMyProjects() async {
     if (isGuestUser) {
       _requireSignIn();

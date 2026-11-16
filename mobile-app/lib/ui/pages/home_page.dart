@@ -264,21 +264,20 @@ class _HomePageState extends State<HomePage>
         selectedIcon: Icons.home_work,
         builder: (context) => const PropertiesPage(),
       ),
-      if (!isGuestUser)
+      // A contractor's only: the projects customers have posted (owner, 10 Nov 2026: "contractor app in the bottom
+      // bar instead of orders make it projects"). The customer's «طلباتي» that shared this place left the bar (the
+      // owner, 16 Nov 2026, first-hand: «remove it no need for it , there is a listile in the profile page for the
+      // user projetcs»): a customer's projects are «مشاريعي» on حسابي, the same page with a way back. A guest
+      // sees the board on the feed instead, and a signed-in account whose profile has not arrived has no tab here
+      // until the profile says contractor: a customer never sees the board, even for the moment the profile is read
+      // (the owner, 12 Nov 2026: «projects listing should not appear to the normal user»).
+      if (!isGuestUser && seesBoard)
         _HomeTab(
           id: _TabId.requests,
-          // A customer's own requests; for a contractor the same page is the projects customers have posted
-          // (owner, 10 Nov 2026: "contractor app in the bottom bar instead of orders make it projects"). Until the
-          // profile says which, it is the reader's own requests: a customer never sees the board, even for the
-          // moment the profile is read (the owner, 12 Nov 2026: «projects listing should not appear to the normal
-          // user»).
-          label: seesBoard ? 'المشاريع' : 'طلباتي',
+          label: 'المشاريع',
           icon: Icons.assignment_outlined,
           selectedIcon: Icons.assignment,
-          builder: (context) => MyRequestsPage(
-            onlyMine: !seesBoard,
-            onCreateRequest: isCustomer ? openRequestService : null,
-          ),
+          builder: (context) => const MyRequestsPage(onlyMine: false),
         ),
       if (!isGuestUser)
         _HomeTab(

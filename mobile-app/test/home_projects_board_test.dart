@@ -89,13 +89,10 @@ class _Me extends UsersCubit {
     ratingReads++;
   }
 
-  /// The reader's own requests, which the tab shows a customer (and anybody not read yet): counted, answering nothing.
-  int mineReads = 0;
-
+  /// The reader's own requests, answering nothing, so no read leaves the test. No tab of the bar shows them since a
+  /// customer's «طلباتي» left it (the owner, 16 Nov 2026); «مشاريعي» on حسابي does.
   @override
-  Future<void> paginateMyAskedServices({AskedServiceFilter? filter, bool reset = false}) async {
-    mineReads++;
-  }
+  Future<void> paginateMyAskedServices({AskedServiceFilter? filter, bool reset = false}) async {}
 }
 
 void main() {
@@ -190,13 +187,13 @@ void main() {
   }
 
   group('THE SHELL', () {
-    testWidgets('A CUSTOMER\'S home has no projects board: not drawn, not read, and the tab is their own «طلباتي»',
-        (WidgetTester tester) async {
+    testWidgets('A CUSTOMER\'S home has no projects board: not drawn, not read, and no tab of it, their own «طلباتي» '
+        'having left the bar (the owner, 16 Nov 2026)', (WidgetTester tester) async {
       final _Me me = _Me(Future<UserModel?>.value(_user(customer: true)));
       await inShell(tester, me, () async {
         expect(find.text(_section), findsNothing);
         expect(find.text('المشاريع'), findsNothing, reason: 'nor the contractor\'s tab');
-        expect(boardTabLabel(tester), 'طلباتي');
+        expect(boardTabLabel(tester), isNull, reason: 'no clipboard tab: «مشاريعي» on حسابي is where their projects are');
         expect(me.boardReads, 0, reason: 'the board is not asked for either');
         expect(me.ratingReads, greaterThan(0), reason: 'the control: the feed did read its other lists');
       });
@@ -224,43 +221,33 @@ void main() {
     });
 
     for (final bool customer in <bool>[false, true]) {
-      for (final bool openTab in <bool>[false, true]) {
-        final String who = customer ? 'a CUSTOMER' : 'a CONTRACTOR';
-        final String tab = openTab ? ', the tab opened meanwhile' : '';
-        testWidgets('BEFORE THE PROFILE ARRIVES nothing of the board shows or is read$tab; then it is $who\'s',
-            (WidgetTester tester) async {
-          final Completer<UserModel?> profile = Completer<UserModel?>();
-          final _Me me = _Me(profile.future);
-          await inShell(tester, me, () async {
-            expect(find.text(_section), findsNothing,
-                reason: 'a customer must never flash it while the profile is read');
-            expect(boardTabLabel(tester), 'طلباتي');
-            expect(me.boardReads, 0);
-            expect(me.ratingReads, greaterThan(0), reason: 'the control: the feed is drawn and reading');
-            if (openTab) {
-              await tester.tap(find.byIcon(Icons.assignment_outlined));
-              await tester.pump();
-              await tester.pump(const Duration(milliseconds: 500));
-              expect(me.boardReads, 0,
-                  reason: 'the tab is the reader\'s own requests until the profile says otherwise');
-              expect(me.mineReads, greaterThan(0), reason: 'the control: the tab was drawn and read its list');
-            }
+      final String who = customer ? 'a CUSTOMER' : 'a CONTRACTOR';
+      testWidgets('BEFORE THE PROFILE ARRIVES nothing of the board shows or is read, and the bar has no tab of it; '
+          'then it is $who\'s', (WidgetTester tester) async {
+        final Completer<UserModel?> profile = Completer<UserModel?>();
+        final _Me me = _Me(profile.future);
+        await inShell(tester, me, () async {
+          expect(find.text(_section), findsNothing,
+              reason: 'a customer must never flash it while the profile is read');
+          expect(boardTabLabel(tester), isNull,
+              reason: 'no tab until the profile says contractor (a customer\'s «طلباتي» left the bar, 16 Nov 2026)');
+          expect(me.boardReads, 0);
+          expect(me.ratingReads, greaterThan(0), reason: 'the control: the feed is drawn and reading');
 
-            profile.complete(_user(customer: customer));
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 300));
-            if (customer) {
-              expect(find.text(_section), findsNothing);
-              expect(boardTabLabel(tester), 'طلباتي');
-              expect(me.boardReads, 0);
-            } else {
-              expect(find.text(_section), findsOneWidget, reason: 'drawn once the profile says contractor');
-              expect(boardTabLabel(tester), 'المشاريع');
-              expect(me.boardReads, greaterThan(0), reason: 'and read then, since the first frame could not know');
-            }
-          });
+          profile.complete(_user(customer: customer));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          if (customer) {
+            expect(find.text(_section), findsNothing);
+            expect(boardTabLabel(tester), isNull, reason: 'a customer\'s bar never gets one');
+            expect(me.boardReads, 0);
+          } else {
+            expect(find.text(_section), findsOneWidget, reason: 'drawn once the profile says contractor');
+            expect(boardTabLabel(tester), 'المشاريع', reason: 'and the tab joins the bar then');
+            expect(me.boardReads, greaterThan(0), reason: 'and read then, since the first frame could not know');
+          }
         });
-      }
+      });
     }
   });
 

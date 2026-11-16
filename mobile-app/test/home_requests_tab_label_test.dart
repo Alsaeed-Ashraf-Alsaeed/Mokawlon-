@@ -3,10 +3,11 @@
 // المؤلف: السيد بدير
 //
 // THE BOARD TAB'S NAME IN A CONTRACTOR'S BAR (the owner, 10 Nov 2026: "contractor app in the bottom bar
-// instead of orders make it projects below the icon the label I mean"). One page, two readers: a customer's
-// is their own requests («طلباتي»), a contractor's is the projects customers have posted («المشاريع», no
-// longer «الطلبات»). Drawn, not read: the bar is built for each, and the label under the clipboard icon is
-// what is looked at.
+// instead of orders make it projects below the icon the label I mean"): the projects customers have posted
+// («المشاريع», no longer «الطلبات»). And A CUSTOMER'S BAR WITHOUT ITS «طلباتي», which shared that place (the owner,
+// 16 Nov 2026, first-hand: «remove it no need for it , there is a listile in the profile page for the user
+// projetcs»): a customer's projects are «مشاريعي» on حسابي. Drawn, not read: the bar is built for each, and what
+// is under its icons is what is looked at.
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
@@ -63,9 +64,8 @@ void main() {
     userPhone = wasPhone;
   });
 
-  /// Draws the signed-in shell for [customer] and answers the label of the destination whose icon is the
-  /// board tab's clipboard.
-  Future<List<String>> barOf(WidgetTester tester, {required bool customer}) async {
+  /// Draws the signed-in shell for [customer] and answers what its bar shows ([_Bar]).
+  Future<_Bar> barOf(WidgetTester tester, {required bool customer}) async {
     final DebugPrintCallback wasDebugPrint = debugPrint;
     // This build has no API address, so every feed under the bar logs its refusal with a stack trace.
     debugPrint = (String? message, {int? wrapWidth}) {};
@@ -77,8 +77,8 @@ void main() {
     Object? failure;
     StackTrace? failureTrace;
     try {
-      final List<String>? words = await runZonedGuarded<Future<List<String>>>(() async {
-      List<String> words = const <String>[];
+      final _Bar? bar = await runZonedGuarded<Future<_Bar?>>(() async {
+      _Bar? bar;
       try {
       await tester.pumpWidget(ScreenUtilInit(
         designSize: const Size(400, 800),
@@ -98,11 +98,18 @@ void main() {
         ),
       ));
       await tester.pump(const Duration(milliseconds: 500));
+      final Finder destinations = find.byType(NavigationDestination);
+      expect(destinations, findsWidgets, reason: 'the control: the bar is drawn at all');
+      String wordsOf(Finder destination) => <String>[
+            for (final Element e in find.descendant(of: destination, matching: find.byType(Text)).evaluate())
+              (e.widget as Text).data ?? '',
+          ].join();
       final Finder board = find.ancestor(of: find.byIcon(Icons.assignment_outlined), matching: find.byType(NavigationDestination));
-      expect(board, findsOneWidget, reason: 'the signed-in bar has one board tab, and the control: the bar is drawn at all');
-      words = <String>[
-        for (final Element e in find.descendant(of: board, matching: find.byType(Text)).evaluate()) (e.widget as Text).data ?? '',
-      ];
+      expect(board.evaluate().length, lessThan(2), reason: 'a bar never has two board tabs');
+      bar = _Bar(
+        <String>[for (int i = 0; i < destinations.evaluate().length; i++) wordsOf(destinations.at(i))],
+        board.evaluate().isEmpty ? null : wordsOf(board),
+      );
       } catch (e, s) {
         failure = e;
         failureTrace = s;
@@ -110,25 +117,38 @@ void main() {
       // Put the tree away before the timers it started are checked, and before the print is put back.
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));
-      return words;
+      return bar;
       }, (Object e, StackTrace _) => escaped.add(e));
       if (failure != null) Error.throwWithStackTrace(failure!, failureTrace!);
       expect(escaped.every((Object e) => e is FirebaseException), isTrue, reason: 'only the push binding\'s refusal may escape: $escaped');
-      // A body that ended in an error leaves no words: say so, rather than fail on a null.
-      expect(words, isNotNull, reason: 'the bar was never read; what escaped: $escaped');
-      return words!;
+      // A body that ended in an error leaves no bar: say so, rather than fail on a null.
+      expect(bar, isNotNull, reason: 'the bar was never read; what escaped: $escaped');
+      return bar!;
     } finally {
       debugPrint = wasDebugPrint;
     }
   }
 
   testWidgets('A CONTRACTOR\'S board tab is «المشاريع» under its icon, not «الطلبات»', (WidgetTester tester) async {
-    final List<String> words = await barOf(tester, customer: false);
-    expect(words, <String>['المشاريع']);
+    final _Bar bar = await barOf(tester, customer: false);
+    expect(bar.board, 'المشاريع');
   });
 
-  testWidgets('A CUSTOMER\'S stays «طلباتي»: the same page, their own requests', (WidgetTester tester) async {
-    final List<String> words = await barOf(tester, customer: true);
-    expect(words, <String>['طلباتي']);
+  testWidgets('A CUSTOMER\'S bar has no «طلباتي» any more (the owner, 16 Nov 2026: «remove it no need for it»), and '
+      'keeps «حسابي», where «مشاريعي» opens the same list', (WidgetTester tester) async {
+    final _Bar bar = await barOf(tester, customer: true);
+    expect(bar.board, isNull, reason: 'no clipboard tab in a customer\'s bar');
+    expect(bar.labels, isNot(contains('طلباتي')));
+    expect(bar.labels, isNot(contains('المشاريع')), reason: 'nor the contractor\'s board, which a customer never sees');
+    expect(bar.labels, contains('حسابي'), reason: 'the control: the bar was read, and the tab holding «مشاريعي» is in it');
   });
+}
+
+/// What a bar shows: every destination's label, in order, and the label under the board tab's clipboard icon (null
+/// when the bar has no such tab).
+class _Bar {
+  const _Bar(this.labels, this.board);
+
+  final List<String> labels;
+  final String? board;
 }
