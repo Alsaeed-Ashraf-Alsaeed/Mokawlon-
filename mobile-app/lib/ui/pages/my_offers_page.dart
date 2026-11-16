@@ -53,6 +53,8 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
   bool _completed = false;
   String? _error;
   OfferFilter _filter = OfferFilter.all;
+  OfferSort _sort = OfferSort.latest;
+  OfferCounts? _counts;
 
   /// Set while a tapped row is fetching its project, so exactly that row shows
   /// a spinner instead of the whole list going blank.
@@ -63,6 +65,8 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     super.initState();
     _usersCubit = BlocProvider.of<UsersCubit>(context);
     _filter = _usersCubit.myOffersFilter;
+    _sort = _usersCubit.myOffersSort;
+    _counts = _usersCubit.myOffersCounts;
     _scrollController.addListener(_onScroll);
     _loadMore(reset: true);
   }
@@ -93,7 +97,7 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     _paginating = true;
     if (mounted) setState(() {});
     try {
-      await _usersCubit.paginateMyOffers(filter: _filter, reset: reset);
+      await _usersCubit.paginateMyOffers(filter: _filter, sort: _sort, reset: reset);
     } finally {
       _paginating = false;
       if (mounted) setState(() {});
@@ -107,6 +111,21 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
       _completed = false;
       _error = null;
     });
+    await _reloadFromTop();
+  }
+
+  Future<void> _changeSort(OfferSort sort) async {
+    if (sort == _sort || _paginating) return;
+    setState(() {
+      _sort = sort;
+      _completed = false;
+      _error = null;
+    });
+    await _reloadFromTop();
+  }
+
+  /// The chip or the order changed: the first page again, and the list back at its top.
+  Future<void> _reloadFromTop() async {
     await _loadMore(reset: true);
     if (!mounted) return;
     if (_scrollController.hasClients) {
@@ -221,13 +240,15 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
                 _completed = state.completed;
                 _error = state.error;
                 _filter = state.filter;
+                _sort = state.sort;
+                _counts = state.counts;
               }
 
               return Column(
                 children: <Widget>[
                   _OffersSummaryBar(summary: OffersSummary.of(offers)),
                   _filterChips(),
-                  SizedBox(height: 6.h),
+                  _hintAndSort(),
                   if (offers.isEmpty &&
                       !_paginating &&
                       _completed &&
@@ -278,38 +299,127 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     );
   }
 
+  /// «عروضي»'s chips (the owner, 16 Nov 2026), each with how many offers it holds, in a row that scrolls sideways: eight
+  /// do not fit across a phone. «مقبولة», «the most important ones» in the owner's words, carries a star.
   Widget _filterChips() {
-    return SizedBox(
-      height: 36.h,
+    // Eight small chips, all built: a lazy list would leave the far ones unbuilt for a screen reader too.
+    return SingleChildScrollView(
+      key: const ValueKey<String>('offerChips'),
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: OfferFilter.values.map((OfferFilter option) {
-          final bool selected = option == _filter;
-          return Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4.w),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20.r),
-              onTap: _paginating ? null : () => _changeFilter(option),
-              child: Container(
-                alignment: Alignment.center,
-                padding: EdgeInsets.symmetric(horizontal: 16.w),
-                decoration: BoxDecoration(
-                  color: selected ? AppTheme.accent : Colors.transparent,
-                  borderRadius: BorderRadius.circular(20.r),
-                  border: Border.all(color: AppTheme.accent),
-                ),
-                child: Text(
-                  option.label,
-                  style: TextStyle(
-                    fontSize: 12.r,
-                    color: selected ? Colors.white : AppTheme.accent,
-                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+        children: <Widget>[
+          for (final OfferFilter option in OfferFilter.values) ...<Widget>[
+            if (option != OfferFilter.values.first) SizedBox(width: 8.w),
+            _chip(option),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(OfferFilter option) {
+    final bool selected = option == _filter;
+    final int? count = _counts?.of(option);
+    final Color ink = selected ? Colors.white : AppTheme.accent;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        key: ValueKey<String>('offerChip:${option.wire}'),
+        borderRadius: BorderRadius.circular(20.r),
+        onTap: _paginating ? null : () => _changeFilter(option),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(20.r),
+            border: Border.all(color: AppTheme.accent),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (option == OfferFilter.accepted) ...<Widget>[
+                Icon(Icons.star_rounded, size: 14.r, color: selected ? Colors.white : const Color(0xFFE0A100)),
+                SizedBox(width: 3.w),
+              ],
+              Text(
+                option.label,
+                style: TextStyle(fontSize: 12.r, color: ink, fontWeight: selected ? FontWeight.bold : FontWeight.w600),
+              ),
+              if (count != null) ...<Widget>[
+                SizedBox(width: 6.w),
+                Container(
+                  key: ValueKey<String>('offerChipCount:${option.wire}'),
+                  padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.h),
+                  decoration: BoxDecoration(
+                    color: selected ? Colors.white : AppTheme.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10.r),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(fontSize: 11.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
                   ),
                 ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// What the chosen chip holds, in the owner's own definitions, and the order the list is in, which opens the four.
+  Widget _hintAndSort() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 6.h, 8.w, 4.h),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              _filter.hint,
+              key: const ValueKey<String>('offerChipHint'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+            ),
+          ),
+          PopupMenuButton<OfferSort>(
+            key: const ValueKey<String>('offersSort'),
+            tooltip: 'ترتيب العروض',
+            initialValue: _sort,
+            enabled: !_paginating,
+            onSelected: _changeSort,
+            itemBuilder: (BuildContext context) => <PopupMenuEntry<OfferSort>>[
+              for (final OfferSort option in OfferSort.values)
+                PopupMenuItem<OfferSort>(
+                  key: ValueKey<String>('offersSort:${option.wire}'),
+                  value: option,
+                  child: Row(
+                    children: <Widget>[
+                      Icon(option == _sort ? Icons.check : Icons.sort, size: 16.r, color: AppTheme.accent),
+                      SizedBox(width: 8.w),
+                      Text(option.label, style: TextStyle(fontSize: 13.r)),
+                    ],
+                  ),
+                ),
+            ],
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(Icons.swap_vert, size: 16.r, color: AppTheme.accent),
+                  SizedBox(width: 4.w),
+                  Text(
+                    _sort.label,
+                    style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+                  ),
+                ],
               ),
             ),
-          );
-        }).toList(),
+          ),
+        ],
       ),
     );
   }
@@ -328,11 +438,11 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
               // Names the filter that emptied the list. "لم تقدم أي عرض" under
               // an active filter would be a false statement about a contractor
               // who has bid plenty and simply won none yet.
-              _filter == OfferFilter.approved
-                  ? 'لا توجد عروض مقبولة بعد'
-                  : _filter == OfferFilter.pending
-                      ? 'لا توجد عروض قيد المراجعة'
-                      : 'لم تقدم أي عرض حتى الآن',
+              switch (_filter) {
+                OfferFilter.all => 'لم تقدم أي عرض حتى الآن',
+                OfferFilter.accepted => 'لا توجد عروض مقبولة بعد',
+                _ => 'لا توجد عروض ${_filter.label}',
+              },
               textAlign: TextAlign.center,
               style: AppTheme.title,
             ),
@@ -628,25 +738,19 @@ class _OfferCard extends StatelessWidget {
     );
   }
 
+  /// The offer's word under its chip (the server's, from the project's state too): a waiting offer on a project that
+  /// closed is «مغلق», never «قيد المراجعة».
   Widget _statusPill() {
-    late final String label;
-    late final Color color;
-
-    if (offer.application.isApproved) {
-      label = 'مقبول';
-      color = AppTheme.accent;
-    } else if (offer.application.isWithdrawn) {
-      label = 'مسحوب';
-      color = AppTheme.textSecondary;
-    } else if (offer.application.isRejected) {
-      label = 'غير مقبول';
-      color = AppTheme.textSecondary;
-    } else {
-      label = 'قيد المراجعة';
-      color = const Color(0xFFB07A05);
-    }
+    final OfferFilter at = offer.standing;
+    final String label = at.cardLabel;
+    final Color color = switch (at) {
+      OfferFilter.accepted || OfferFilter.done => AppTheme.accent,
+      OfferFilter.open || OfferFilter.active || OfferFilter.all => const Color(0xFFB07A05),
+      OfferFilter.notAccepted || OfferFilter.closed || OfferFilter.withdrawn => AppTheme.textSecondary,
+    };
 
     return Container(
+      key: ValueKey<String>('offerStatus:${offer.key}'),
       padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.10),

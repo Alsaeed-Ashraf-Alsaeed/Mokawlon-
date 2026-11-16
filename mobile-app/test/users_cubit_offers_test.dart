@@ -29,7 +29,7 @@ class _Quotes implements ContractorQuotes {
   final List<String> withdrawn = <String>[];
 
   @override
-  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) async {
+  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all, OfferSort sort = OfferSort.latest}) async {
     askedWith.add(filter);
     return QueryPage(rows, exhausted: true);
   }
@@ -85,8 +85,8 @@ void main() {
       PageRow(id: 'q-1', data: <String, dynamic>{..._pendingQuote(), 'projectApiId': _p1, 'date': '2026-09-27T08:00:00.000Z'}),
     ]);
     final _Contractor cubit = _Contractor(quotes: quotes);
-    await cubit.paginateMyOffers(filter: OfferFilter.pending, reset: true);
-    expect(quotes.askedWith, <OfferFilter>[OfferFilter.pending]);
+    await cubit.paginateMyOffers(filter: OfferFilter.open, reset: true);
+    expect(quotes.askedWith, <OfferFilter>[OfferFilter.open]);
     expect(cubit.myOffers.map((MyOffer o) => o.key), <String>['api:$_p1']);
   });
 

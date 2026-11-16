@@ -15,6 +15,7 @@ class MyOffer {
     required this.customerPhone,
     required this.serviceDate,
     this.projectApiId = '',
+    this.chip,
   });
 
   final ServiceApplication application;
@@ -28,6 +29,14 @@ class MyOffer {
 
   /// The project's address on the API (H5-1b-3): what D2 opens it by and D14 withdraws by.
   final String projectApiId;
+
+  /// Which of «عروضي»'s six partitioning chips the server put this offer under (D19 `chip`, from the
+  /// project's state as well as the offer's), or null from a store that sends none.
+  final OfferFilter? chip;
+
+  /// The chip the offer is drawn under: the server's, or, from a store that sends none, the nearest
+  /// the offer's own status says without its project's.
+  OfferFilter get standing => chip ?? OfferFilter.fromStatus(application);
 
   /// One offer's identity on a screen — its project's address, because every offer carries the
   /// same empty phone; the phone and date only for a row with no address.
@@ -51,33 +60,123 @@ class MyOffer {
       application.customerName.trim().isNotEmpty;
 }
 
-/// Which slice of their offers the contractor is looking at.
+/// «عروضي»'s chips (the owner, 16 Nov 2026, first-hand: «add a lof of filters like all, open, closed , acccepted , done ,
+/// there should be all the filters …»), each the server's own question (D19 `filter`, the same names). The six after
+/// [active] partition the offers, so an offer is under exactly one of them ([MyOffer.standing]); [active] is two of
+/// them together, and [all] every offer.
 enum OfferFilter {
   all,
-  pending,
-  approved;
+  active,
+  open,
+  accepted,
+  done,
+  notAccepted,
+  closed,
+  withdrawn;
 
-  String get label {
-    switch (this) {
-      case OfferFilter.all:
-        return 'الكل';
-      case OfferFilter.pending:
-        return 'قيد المراجعة';
-      case OfferFilter.approved:
-        return 'مقبولة';
+  /// The chip's word, and with [plural] the words its empty list says: «لا توجد عروض <plural>».
+  String get label => switch (this) {
+        OfferFilter.all => 'الكل',
+        OfferFilter.active => 'نشطة',
+        OfferFilter.open => 'مفتوحة',
+        OfferFilter.accepted => 'مقبولة',
+        OfferFilter.done => 'مكتملة',
+        OfferFilter.notAccepted => 'غير مقبولة',
+        OfferFilter.closed => 'مغلقة',
+        OfferFilter.withdrawn => 'مسحوبة',
+      };
+
+  /// What the chip holds, in a line: the owner's own definitions, said under the chips.
+  String get hint => switch (this) {
+        OfferFilter.all => 'كل عروضك على المشاريع',
+        OfferFilter.active => 'المفتوحة والمقبولة: ما زالت قائمة',
+        OfferFilter.open => 'بانتظار قرار العميل، والمشروع ما زال مفتوحًا',
+        OfferFilter.accepted => 'قبلها العميل، والعمل لم يكتمل بعد',
+        OfferFilter.done => 'قبلها العميل، واكتمل المشروع',
+        OfferFilter.notAccepted => 'رفضها العميل، أو اختار مقاولًا آخر',
+        OfferFilter.closed => 'أُغلق المشروع قبل أن يقرر العميل',
+        OfferFilter.withdrawn => 'سحبتها أنت',
+      };
+
+  /// The word on one offer's card under this chip (a chip of the partition; [all] and [active] are never one's).
+  String get cardLabel => switch (this) {
+        OfferFilter.open || OfferFilter.active || OfferFilter.all => 'قيد المراجعة',
+        OfferFilter.accepted => 'مقبول',
+        OfferFilter.done => 'مكتمل',
+        OfferFilter.notAccepted => 'غير مقبول',
+        OfferFilter.closed => 'مغلق',
+        OfferFilter.withdrawn => 'مسحوب',
+      };
+
+  /// The server's name for it (D19 `filter`, `chip` and `counts`).
+  String get wire => name;
+
+  /// The chip the server named, or null for a name this build does not know.
+  static OfferFilter? fromWire(Object? value) {
+    for (final OfferFilter f in OfferFilter.values) {
+      if (f.wire == value) return f;
     }
+    return null;
   }
 
-  bool matches(ServiceApplication application) {
-    switch (this) {
-      case OfferFilter.all:
-        return true;
-      case OfferFilter.pending:
-        return application.isPending;
-      case OfferFilter.approved:
-        return application.isApproved;
-    }
+  /// The nearest chip the offer's own status says, for a row with no `chip`: its project's state is unknown, so a
+  /// waiting offer reads as open.
+  static OfferFilter fromStatus(ServiceApplication application) {
+    if (application.isApproved) return OfferFilter.accepted;
+    if (application.isRejected) return OfferFilter.notAccepted;
+    if (application.isWithdrawn) return OfferFilter.withdrawn;
+    return OfferFilter.open;
   }
+
+  /// Whether [offer] is under this chip.
+  bool matches(MyOffer offer) {
+    final OfferFilter at = offer.standing;
+    return switch (this) {
+      OfferFilter.all => true,
+      OfferFilter.active => at == OfferFilter.open || at == OfferFilter.accepted,
+      _ => at == this,
+    };
+  }
+}
+
+/// «عروضي»'s orders (the owner, 16 Nov 2026: «add sorting too and the default should be the latest»), each the server's
+/// own (D19 `sort`, the same names). [latest] is the default.
+enum OfferSort {
+  latest,
+  oldest,
+  priceHigh,
+  priceLow;
+
+  String get label => switch (this) {
+        OfferSort.latest => 'الأحدث',
+        OfferSort.oldest => 'الأقدم',
+        OfferSort.priceHigh => 'الأعلى سعرًا',
+        OfferSort.priceLow => 'الأقل سعرًا',
+      };
+
+  String get wire => name;
+}
+
+/// How many of the contractor's offers each chip holds (D19's first page `counts`): every offer of theirs, never a
+/// page's.
+class OfferCounts {
+  const OfferCounts(this._byChip);
+
+  final Map<OfferFilter, int> _byChip;
+
+  /// The server's counts, or null when it sent none (a later page, or a store that counts nothing).
+  static OfferCounts? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final Map<OfferFilter, int> by = <OfferFilter, int>{};
+    for (final OfferFilter f in OfferFilter.values) {
+      final Object? n = json[f.wire];
+      if (n is num) by[f] = n.toInt();
+    }
+    return OfferCounts(by);
+  }
+
+  /// The chip's count, or null when the server did not say.
+  int? of(OfferFilter filter) => _byChip[filter];
 }
 
 /// The contractor's pipeline, in three numbers.
@@ -141,7 +240,9 @@ class OffersSummary {
       if (application.isApproved) {
         approved++;
         if (application.hasPrice) approvedValue += application.price;
-      } else if (application.isPending) {
+      } else if (offer.standing == OfferFilter.open) {
+        // Waiting on a project still open: a waiting offer on a project that closed is «مغلقة» (16 Nov
+        // 2026), and nobody will decide it, so it is not work in play.
         pending++;
         if (application.hasPrice) pendingValue += application.price;
       }

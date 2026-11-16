@@ -1787,6 +1787,12 @@ class UsersCubit extends Cubit<UserStates> {
 
   OfferFilter myOffersFilter = OfferFilter.all;
 
+  /// «عروضي»'s order: the newest filed first until the contractor picks another (the owner, 16 Nov 2026).
+  OfferSort myOffersSort = OfferSort.latest;
+
+  /// How many offers each of «عروضي»'s chips holds, as the last first page said; null until one is read.
+  OfferCounts? myOffersCounts;
+
   static const String _myOffersKey = 'myOffers';
 
   /// The pipeline figures for whatever is currently loaded.
@@ -1826,6 +1832,7 @@ class UsersCubit extends Cubit<UserStates> {
         customerPhone: '',
         serviceDate: filed is String ? filed : '',
         projectApiId: apiId,
+        chip: OfferFilter.fromWire(row.data['chip']),
       );
     }
 
@@ -1847,31 +1854,35 @@ class UsersCubit extends Cubit<UserStates> {
 
   Future<void> paginateMyOffers({
     OfferFilter? filter,
+    OfferSort? sort,
     bool reset = false,
   }) async {
     final OfferFilter wanted = filter ?? myOffersFilter;
-    final String key = '$_myOffersKey|${wanted.name}';
+    final OfferSort order = sort ?? myOffersSort;
+    final String key = '$_myOffersKey|${wanted.name}|${order.name}';
 
     await _awaitInFlight(_myOffersKey);
 
-    final bool filterChanged = wanted != myOffersFilter;
+    final bool filterChanged = wanted != myOffersFilter || order != myOffersSort;
     final bool wantsFirstPage = reset || filterChanged || myOffers.isEmpty;
 
     if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
       myOffersFilter = wanted;
-      _safeEmit(MyOffers(myOffers, _completedFor(key), filter: wanted));
+      myOffersSort = order;
+      _safeEmit(MyOffers(myOffers, _completedFor(key), filter: wanted, sort: order, counts: myOffersCounts));
       return;
     }
 
     if (wantsFirstPage) myOffers = <MyOffer>[];
     myOffersFilter = wanted;
+    myOffersSort = order;
 
     final String me = phone;
     if (me.isEmpty) {
       // A guest has no offers, and asking for them would throw in the data
       // layer. Terminal, so the footer settles instead of spinning.
       _markLoaded(key, completed: true);
-      _safeEmit(MyOffers(myOffers, true, filter: wanted));
+      _safeEmit(MyOffers(myOffers, true, filter: wanted, sort: order, counts: myOffersCounts));
       return;
     }
 
@@ -1881,19 +1892,21 @@ class UsersCubit extends Cubit<UserStates> {
         bool isFirstRound = wantsFirstPage;
         int added = 0;
 
-        // Same round loop as the request feed: the status filter runs on the
-        // client, so a whole page can contribute nothing and the caller must
-        // not read that as the end of the list.
+        // Same round loop as the request feed: a page the filter below empties must not be read as
+        // the end of the list.
         for (int round = 0;
             round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
-          // Through the seam (H5-1b-3): the API narrows to [wanted] itself and the filter below
-          // is then a no-op.
+          // Through the seam (H5-1b-3): the API narrows to [wanted] and orders by [order] itself,
+          // and the filter below is then a no-op.
           final QueryPage page = await _quotes.fetchMyOffers(
             contractorPhone: me,
             reset: isFirstRound,
             filter: wanted,
+            sort: order,
           );
+          // The first page's counts: every chip's, over every offer of the caller's.
+          if (isFirstRound && page is OffersPage && page.counts != null) myOffersCounts = page.counts;
           isFirstRound = false;
 
           final List<MyOffer> visible = <MyOffer>[];
@@ -1902,7 +1915,7 @@ class UsersCubit extends Cubit<UserStates> {
             if (offer == null) continue;
             // D19 lists the caller's own offers whoever posted the project: `ContractorQuotes`'
             // declared divergence — the contractor's own record, nothing disclosed (rev, H5-1b-3b).
-            if (!wanted.matches(offer.application)) continue;
+            if (!wanted.matches(offer)) continue;
             visible.add(offer);
           }
 
@@ -1916,12 +1929,12 @@ class UsersCubit extends Cubit<UserStates> {
         }
 
         _markLoaded(key, completed: completed);
-        _safeEmit(MyOffers(myOffers, completed, filter: wanted));
+        _safeEmit(MyOffers(myOffers, completed, filter: wanted, sort: order, counts: myOffersCounts));
       } catch (e, s) {
         _logError('paginateMyOffers', e, s);
         _loadedAt.remove(key);
         _safeEmit(MyOffers(myOffers, true,
-            error: _describeError(e), filter: wanted));
+            error: _describeError(e), filter: wanted, sort: order, counts: myOffersCounts));
       }
     });
   }

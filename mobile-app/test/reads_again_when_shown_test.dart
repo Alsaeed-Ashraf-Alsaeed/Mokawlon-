@@ -34,7 +34,7 @@ import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
-import 'package:real_state/data/models/my_offer.dart' show OfferFilter;
+import 'package:real_state/data/models/my_offer.dart' show OfferFilter, OfferSort;
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
@@ -242,7 +242,7 @@ class _Offers extends UsersCubit {
   int firstPages = 0;
 
   @override
-  Future<void> paginateMyOffers({OfferFilter? filter, bool reset = false}) async {
+  Future<void> paginateMyOffers({OfferFilter? filter, OfferSort? sort, bool reset = false}) async {
     if (reset) firstPages++;
   }
 }

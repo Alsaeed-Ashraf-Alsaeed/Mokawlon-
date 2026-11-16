@@ -86,7 +86,7 @@ class _Users extends UsersCubit {
   @override
   Future<bool> ownsRequestOnServer(String apiId) async => own;
   @override
-  Future<void> paginateMyOffers({OfferFilter? filter, bool reset = false}) async {
+  Future<void> paginateMyOffers({OfferFilter? filter, OfferSort? sort, bool reset = false}) async {
     myOffers = <MyOffer>[
       MyOffer(application: _quote(), customerPhone: '', serviceDate: '2026-11-16T10:00:00.000Z', projectApiId: _project),
     ];

@@ -17,7 +17,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/my_offer.dart' show OfferFilter;
+import 'package:real_state/data/models/my_offer.dart' show OfferFilter, OfferSort;
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
@@ -42,7 +42,7 @@ class _Offers extends UsersCubit {
   int firstPages = 0;
 
   @override
-  Future<void> paginateMyOffers({OfferFilter? filter, bool reset = false}) async {
+  Future<void> paginateMyOffers({OfferFilter? filter, OfferSort? sort, bool reset = false}) async {
     if (reset) firstPages++;
   }
 }

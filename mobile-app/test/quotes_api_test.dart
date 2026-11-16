@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/models/my_offer.dart';
@@ -19,6 +20,7 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/api/page.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const Map<String, dynamic> _places = <String, dynamic>{
@@ -152,21 +154,51 @@ void main() {
     expect(<Object?>[b['projectApiId'], b['projectSummary'], b['projectLocation']], <Object?>[p2, '', ''], reason: 'a project gone: its address still, no summary, no city');
   });
 
-  test('D19\'s filter is the server\'s question — «قيد المراجعة» asks `pending`, «مقبولة» `approved`, «الكل» nothing — and each question walks its own cursor', () async {
+  test('D19\'s chip and order are the server\'s questions — «مفتوحة» asks `filter=open`, «الأقل سعرًا» `sort=priceLow`, «الكل» and «الأحدث» nothing — and each pair walks its own cursor', () async {
     int calls = 0;
     final _Server s = _Server(answer: (http.Request req) {
       calls++;
-      return http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[offer(_p1)], 'nextCursor': 'c$calls'}), 200, headers: _json);
+      return http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[offer(_p1)], 'nextCursor': 'c$calls', 'counts': null}), 200, headers: _json);
     });
     final QuotesApi api = s.api();
     List<http.Request> offersCalls() => s.requests.where((http.Request r) => r.url.path.endsWith('/me/offers')).toList();
-    await api.fetchMyOffers(contractorPhone: _me, reset: true, filter: OfferFilter.pending);
-    await api.fetchMyOffers(contractorPhone: _me, filter: OfferFilter.pending);
-    // NOT reset: «مقبولة» asked mid-walk of «قيد المراجعة» starts from its own top — a reset here
+    String asked(http.Request r) =>
+        '${r.url.queryParameters['filter']}|${r.url.queryParameters['sort']}|${r.url.queryParameters['cursor']}|${r.url.queryParameters.containsKey('status')}';
+    await api.fetchMyOffers(contractorPhone: _me, reset: true, filter: OfferFilter.open);
+    await api.fetchMyOffers(contractorPhone: _me, filter: OfferFilter.open);
+    // NOT reset: «مقبولة» asked mid-walk of «مفتوحة» starts from its own top — a reset here
     // would hide one cursor shared by every question (the first mutation round showed it).
-    await api.fetchMyOffers(contractorPhone: _me, filter: OfferFilter.approved);
-    expect(offersCalls().map((http.Request r) => '${r.url.queryParameters['status']}|${r.url.queryParameters['cursor']}'),
-        <String>['pending|null', 'pending|c1', 'approved|null'], reason: 'a walk of one status continued another\'s');
+    await api.fetchMyOffers(contractorPhone: _me, filter: OfferFilter.accepted);
+    // And an order is a question of its own: «مفتوحة» cheapest first does not continue «مفتوحة» newest first.
+    await api.fetchMyOffers(contractorPhone: _me, filter: OfferFilter.open, sort: OfferSort.priceLow);
+    await api.fetchMyOffers(contractorPhone: _me, reset: true);
+    expect(offersCalls().map(asked), <String>[
+      'open|null|null|false', 'open|null|c1|false', 'accepted|null|null|false', 'open|priceLow|null|false', 'null|null|null|false',
+    ], reason: 'a walk of one chip or order continued another\'s');
+    for (final OfferFilter f in OfferFilter.values.where((OfferFilter f) => f != OfferFilter.all)) {
+      await api.fetchMyOffers(contractorPhone: _me, reset: true, filter: f);
+      expect(offersCalls().last.url.queryParameters['filter'], f.wire);
+    }
+    for (final OfferSort o in OfferSort.values.where((OfferSort o) => o != OfferSort.latest)) {
+      await api.fetchMyOffers(contractorPhone: _me, reset: true, sort: o);
+      expect(offersCalls().last.url.queryParameters['sort'], o.wire);
+    }
+  });
+
+  test('D19\'S FIRST PAGE CARRIES EVERY CHIP\'S COUNT, and each offer the chip the server put it under', () async {
+    final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{
+          'items': <dynamic>[<String, dynamic>{...offer(_p1), 'chip': 'closed'}, offer(p2)], 'nextCursor': null,
+          'counts': <String, dynamic>{'all': 9, 'active': 2, 'open': 1, 'accepted': 1, 'done': 1, 'notAccepted': 2, 'closed': 3, 'withdrawn': 1}}),
+        200, headers: _json));
+    final QueryPage page = await s.api().fetchMyOffers(contractorPhone: _me, reset: true);
+    expect(page, isA<OffersPage>());
+    final OfferCounts? counts = (page as OffersPage).counts;
+    expect(OfferFilter.values.map((OfferFilter f) => counts?.of(f)), <int?>[9, 2, 1, 1, 1, 2, 3, 1]);
+    final List<PageRow> rows = page.wellFormed.toList();
+    expect(<Object?>[rows[0].data['chip'], rows[1].data['chip']], <Object?>['closed', null]);
+    final MyOffer? shut = UsersCubit.offerFrom(rows[0]);
+    expect(<Object?>[shut?.chip, shut?.standing.cardLabel], <Object?>[OfferFilter.closed, 'مغلق'],
+        reason: 'a waiting offer on a closed project reads as closed, not as under review');
   });
 
   test('A READ FROM THE TOP THAT FAILS leaves the place where it was: the next page of the offers follows the ones already read', () async {

@@ -146,6 +146,8 @@ class MyOffers extends UserStates with PaginationErrorState {
     this.completed, {
     this.error,
     this.filter = OfferFilter.all,
+    this.sort = OfferSort.latest,
+    this.counts,
   });
 
   final List<MyOffer> offers;
@@ -157,6 +159,12 @@ class MyOffers extends UserStates with PaginationErrorState {
   /// Which slice the list represents, carried in the state so the filter chips
   /// stay in sync with the data actually loaded.
   final OfferFilter filter;
+
+  /// The order the list is in (newest first by default).
+  final OfferSort sort;
+
+  /// How many offers each chip holds, every offer of the contractor's; null until a first page says.
+  final OfferCounts? counts;
 }
 
 /// One page of معرض الأفكار — portfolio photos from across the platform.

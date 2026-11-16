@@ -28,7 +28,7 @@ import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/my_offer.dart' show OfferFilter;
+import 'package:real_state/data/models/my_offer.dart' show OfferFilter, OfferSort;
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
@@ -137,7 +137,7 @@ class _Server implements NotificationsInbox {
 class _Offers extends UsersCubit {
   int firstPages = 0;
   @override
-  Future<void> paginateMyOffers({OfferFilter? filter, bool reset = false}) async {
+  Future<void> paginateMyOffers({OfferFilter? filter, OfferSort? sort, bool reset = false}) async {
     if (reset) firstPages++;
   }
 }

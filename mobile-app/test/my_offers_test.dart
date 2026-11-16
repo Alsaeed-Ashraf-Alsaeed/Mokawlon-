@@ -86,32 +86,91 @@ void main() {
     });
   });
 
-  group('OfferFilter', () {
-    test('الكل keeps every status', () {
-      for (final ServiceApplicationStatus status
-          in ServiceApplicationStatus.values) {
-        expect(OfferFilter.all.matches(_application(status: status)), isTrue);
+  group('OfferFilter: «عروضي»\'s chips (the owner, 16 Nov 2026)', () {
+    MyOffer offer({OfferFilter? chip, ServiceApplicationStatus status = ServiceApplicationStatus.pending}) =>
+        MyOffer(application: _application(status: status), customerPhone: '', serviceDate: '', projectApiId: 'p', chip: chip);
+    const List<OfferFilter> partition = <OfferFilter>[
+      OfferFilter.open, OfferFilter.accepted, OfferFilter.done, OfferFilter.notAccepted, OfferFilter.closed, OfferFilter.withdrawn,
+    ];
+
+    test('the eight chips, in the owner\'s words and in this order, each its server name', () {
+      expect(OfferFilter.values.map((OfferFilter f) => f.label),
+          <String>['الكل', 'نشطة', 'مفتوحة', 'مقبولة', 'مكتملة', 'غير مقبولة', 'مغلقة', 'مسحوبة']);
+      expect(OfferFilter.values.map((OfferFilter f) => f.wire),
+          <String>['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'closed', 'withdrawn']);
+      for (final OfferFilter f in OfferFilter.values) {
+        expect(OfferFilter.fromWire(f.wire), f);
+      }
+      expect(<OfferFilter?>[OfferFilter.fromWire('pending'), OfferFilter.fromWire(null), OfferFilter.fromWire(3)], <OfferFilter?>[null, null, null]);
+    });
+
+    test('الكل keeps every offer, of every status, under every chip', () {
+      for (final ServiceApplicationStatus status in ServiceApplicationStatus.values) {
+        for (final OfferFilter chip in partition) {
+          expect(OfferFilter.all.matches(offer(chip: chip, status: status)), isTrue);
+        }
       }
     });
 
-    test('قيد المراجعة and مقبولة select exactly their own status', () {
-      final ServiceApplication pending = _application();
-      final ServiceApplication approved =
-          _application(status: ServiceApplicationStatus.approved);
-      final ServiceApplication rejected =
-          _application(status: ServiceApplicationStatus.rejected);
+    test('A CHIP OF THE PARTITION holds exactly the offers the server put under it, and «نشطة» the open and the accepted', () {
+      for (final OfferFilter at in partition) {
+        for (final OfferFilter chip in partition) {
+          expect(chip.matches(offer(chip: at)), chip == at, reason: '«${chip.label}» and an offer under «${at.label}»');
+        }
+        expect(OfferFilter.active.matches(offer(chip: at)), at == OfferFilter.open || at == OfferFilter.accepted, reason: at.label);
+      }
+    });
 
-      expect(OfferFilter.pending.matches(pending), isTrue);
-      expect(OfferFilter.pending.matches(approved), isFalse);
-      expect(OfferFilter.pending.matches(rejected), isFalse);
+    test('THE SERVER\'S CHIP DECIDES, not the offer\'s status: a waiting offer on a closed project is «مغلقة», never «مفتوحة»', () {
+      final MyOffer shut = offer(chip: OfferFilter.closed);
+      expect(<bool>[OfferFilter.closed.matches(shut), OfferFilter.open.matches(shut), OfferFilter.active.matches(shut)], <bool>[true, false, false]);
+      expect(shut.standing.cardLabel, 'مغلق');
+      final MyOffer finished = offer(chip: OfferFilter.done, status: ServiceApplicationStatus.approved);
+      expect(<bool>[OfferFilter.done.matches(finished), OfferFilter.accepted.matches(finished)], <bool>[true, false]);
+      expect(finished.standing.cardLabel, 'مكتمل');
+    });
 
-      expect(OfferFilter.approved.matches(approved), isTrue);
-      expect(OfferFilter.approved.matches(pending), isFalse);
-      expect(OfferFilter.approved.matches(rejected), isFalse);
+    test('FROM A STORE THAT SENDS NO CHIP, the offer\'s own status says the nearest', () {
+      expect(<OfferFilter>[
+        offer().standing,
+        offer(status: ServiceApplicationStatus.approved).standing,
+        offer(status: ServiceApplicationStatus.rejected).standing,
+        offer(status: ServiceApplicationStatus.withdrawn).standing,
+      ], <OfferFilter>[OfferFilter.open, OfferFilter.accepted, OfferFilter.notAccepted, OfferFilter.withdrawn]);
+    });
+
+    test('each offer\'s word on its card', () {
+      expect(partition.map((OfferFilter f) => offer(chip: f).standing.cardLabel),
+          <String>['قيد المراجعة', 'مقبول', 'مكتمل', 'غير مقبول', 'مغلق', 'مسحوب']);
+    });
+  });
+
+  group('OfferSort and OfferCounts', () {
+    test('the four orders, newest first the default', () {
+      expect(OfferSort.values.map((OfferSort o) => o.label), <String>['الأحدث', 'الأقدم', 'الأعلى سعرًا', 'الأقل سعرًا']);
+      expect(OfferSort.values.map((OfferSort o) => o.wire), <String>['latest', 'oldest', 'priceHigh', 'priceLow']);
+      expect(OfferSort.values.first, OfferSort.latest);
+    });
+
+    test('the counts as the server sends them, every chip by its name; none from a page that sends none', () {
+      final OfferCounts? c = OfferCounts.fromJson(<String, dynamic>{
+        'all': 9, 'active': 2, 'open': 1, 'accepted': 1, 'done': 1, 'notAccepted': 2, 'closed': 3, 'withdrawn': 1,
+      });
+      expect(OfferFilter.values.map((OfferFilter f) => c?.of(f)), <int?>[9, 2, 1, 1, 1, 2, 3, 1]);
+      expect(OfferCounts.fromJson(null), isNull);
+      expect(OfferCounts.fromJson(<String, dynamic>{'open': 4})?.of(OfferFilter.closed), isNull, reason: 'a chip it did not say is not 0');
     });
   });
 
   group('OffersSummary', () {
+
+    test('A WAITING OFFER ON A CLOSED PROJECT is not work in play: «قيد المراجعة» sums the open ones alone (16 Nov 2026)', () {
+      MyOffer at(OfferFilter chip, int price) => MyOffer(
+          application: _application(status: ServiceApplicationStatus.pending, price: price),
+          customerPhone: '', serviceDate: '', projectApiId: 'p', chip: chip);
+      final OffersSummary summary = OffersSummary.of(<MyOffer>[at(OfferFilter.open, 1000), at(OfferFilter.closed, 50000)]);
+      expect(<num>[summary.total, summary.pending, summary.pendingValue], <num>[2, 1, 1000]);
+    });
     test('an empty pipeline is all zeros, not a division by zero', () {
       const OffersSummary summary = OffersSummary.empty;
       expect(summary.total, 0);

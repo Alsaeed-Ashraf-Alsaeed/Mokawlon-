@@ -147,12 +147,12 @@ void main() {
       expect(summary.pendingValue, 0);
     });
 
-    test('الكل shows it; قيد المراجعة and مقبولة do not', () {
-      final ServiceApplication withdrawn =
-          _offer(status: ServiceApplicationStatus.withdrawn);
-      expect(OfferFilter.all.matches(withdrawn), isTrue);
-      expect(OfferFilter.pending.matches(withdrawn), isFalse);
-      expect(OfferFilter.approved.matches(withdrawn), isFalse);
+    test('«الكل» and «مسحوبة» show it; no other chip does', () {
+      final MyOffer withdrawn = MyOffer(application: _offer(status: ServiceApplicationStatus.withdrawn),
+          customerPhone: '', serviceDate: '', projectApiId: 'p', chip: OfferFilter.withdrawn);
+      for (final OfferFilter chip in OfferFilter.values) {
+        expect(chip.matches(withdrawn), chip == OfferFilter.all || chip == OfferFilter.withdrawn, reason: chip.label);
+      }
     });
   });
 }

@@ -30,9 +30,10 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 
   static const int pageSize = 15;
 
-  /// Where each question's list of offers continues from — keyed by the status asked for, so a
-  /// walk of «المقبولة» never continues one begun for «الكل». No entry is "from the top"; an entry
-  /// mapped to null is spent (as `RequestsApi` keys its board).
+  /// Where each question's list of offers continues from — keyed by the chip and the order asked
+  /// for, so a walk of «مقبولة» never continues one begun for «الكل», nor «الأقدم» one begun for
+  /// «الأحدث». No entry is "from the top"; an entry mapped to null is spent (as `RequestsApi` keys
+  /// its board).
   final Map<String, String?> _next = <String, String?>{};
 
   String _path(AskedService project) => '/requests/${Uri.encodeComponent(project.apiId)}/applications/me';
@@ -60,22 +61,23 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   }
 
   @override
-  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) async {
-    // The filter is the server's question (D19 `status`): «قيد المراجعة» is `pending`,
-    // «مقبولة» is `approved`, and «الكل» asks nothing.
-    final String? status = switch (filter) {
-      OfferFilter.all => null,
-      OfferFilter.pending => 'pending',
-      OfferFilter.approved => 'approved',
-    };
-    final String key = status ?? 'all';
+  Future<QueryPage> fetchMyOffers({
+    required String contractorPhone,
+    bool reset = false,
+    OfferFilter filter = OfferFilter.all,
+    OfferSort sort = OfferSort.latest,
+  }) async {
+    // The chip and the order are the server's questions (D19 `filter` and `sort`, by the same
+    // names); «الكل» and «الأحدث», its defaults, are asked by asking nothing.
+    final String key = '${filter.wire}|${sort.wire}';
     // From the top asks as if the place were new, and the place moves only once the server answers
     // (`ContractorsApi.paginateAllWorkers`).
     if (!reset && _next.containsKey(key) && _next[key] == null) return QueryPage.end;
     final String? cursor = reset ? null : _next[key];
     final PlaceNames names = await _places.catalogue();
     final Map<String, dynamic> json = await _client.getJson('/me/offers', auth: true, query: <String, Object?>{
-      'status': status,
+      'filter': filter == OfferFilter.all ? null : filter.wire,
+      'sort': sort == OfferSort.latest ? null : sort.wire,
       'cursor': cursor,
       'limit': '$pageSize',
     });
@@ -86,7 +88,7 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
     final dynamic next = json['nextCursor'];
     final String? more = next is String && next.isNotEmpty ? next : null;
     _next[key] = more;
-    return QueryPage(rows, exhausted: more == null);
+    return OffersPage(rows, exhausted: more == null, counts: OfferCounts.fromJson(json['counts']));
   }
 
   @override
@@ -230,6 +232,8 @@ Map<String, dynamic> offerJsonFromApi(Map<String, dynamic> o, PlaceNames names, 
   return <String, dynamic>{
     ...quoteRowJsonFromApi(o, contractorPhone: contractorPhone),
     'projectApiId': o['requestId'] ?? '',
+    // Which of «عروضي»'s chips the server put the offer under, from the project's state too.
+    'chip': o['chip'],
     'projectSummary': details is String ? details : '',
     'projectLocation': names.cityName(request?['cityId']),
     'customerName': '',

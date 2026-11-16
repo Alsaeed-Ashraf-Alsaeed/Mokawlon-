@@ -102,7 +102,7 @@ class _Quotes implements ContractorQuotes {
   @override
   Future<bool> fileQuote(AskedService project, ServiceApplication application) async => true;
   @override
-  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all}) async =>
+  Future<QueryPage> fetchMyOffers({required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all, OfferSort sort = OfferSort.latest}) async =>
       QueryPage.end;
 
   @override
