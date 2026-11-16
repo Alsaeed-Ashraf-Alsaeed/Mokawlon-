@@ -152,9 +152,9 @@ UserModel _user() => UserModel(
 final String _future = DateTime.now().add(const Duration(days: 30)).toString();
 
 /// One of the viewer's own adverts, or with [card], a board's card of somebody else's (no owner, not whole).
-Property _property(String title, {bool card = false}) => Property(
+Property _property(String title, {bool card = false, String id = 'p1'}) => Property(
       isCard: card,
-      id: 'p1', title: title, description: 'شقة جديدة بدور أول مع مصعد وموقف خاص.', ownerPhone: card ? '' : _me,
+      id: id, title: title, description: 'شقة جديدة بدور أول مع مصعد وموقف خاص.', ownerPhone: card ? '' : _me,
       ownerName: 'مالك', date: '2026-08-31 10:00:00.000000', propertyType: 'apartment', city: 'الرياض',
       district: 'النرجس', area: 180, price: 850000, adLicenseNumber: '7200012345', adLicenseExpiry: '2999-01-01',
       expiresAt: _future, status: PropertyStatus.approved, dealStatus: PropertyDealStatus.available, isActive: true,
@@ -185,12 +185,12 @@ class _PropertyWrites implements PropertiesWrites {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Listing _listing(String title, {bool card = false}) => Listing.fromJson(<String, dynamic>{
+Listing _listing(String title, {bool card = false, String id = 'M1'}) => Listing.fromJson(<String, dynamic>{
       'ownerPhone': card ? '' : _me, 'ownerName': 'مورد', 'title': title, 'description': 'وصف كافٍ للاختبار',
       'category': 'cement', 'offerType': 'sell', 'city': 'الرياض', 'placeTags': <String>['الرياض'],
       'images': <String>[], 'date': '2026-11-01 10:00:00.000000', 'expiresAt': _future,
       'status': 'approved', 'dealStatus': 'available', 'isActive': true,
-    }, id: 'M1', isCard: card);
+    }, id: id, isCard: card);
 
 /// The viewer's goods: each first page is one listing named by the read that answered it.
 class _ListingOwner implements ListingsOwnerReads {
@@ -281,6 +281,32 @@ class _CardListings extends ListingsCubit {
   Future<bool> ownsOnServer(String id) async => false;
   @override
   Future<void> registerListingView(Listing listing) async {}
+}
+
+/// An advert handed in WHOLE (a notice's, the viewer's own; e2e D4, 16 Nov): the reader's own read is counted apart from
+/// the public one, and answers while [stillMine] holds, else nothing (gone from the reader's own, so the public read).
+const String _apiAdvert = '01a0c1d2-0000-7000-8000-0000000000a1';
+
+class _WholeProperties extends _CardProperties {
+  int mineReads = 0;
+  bool stillMine = true;
+
+  @override
+  Future<Property?> mineDetail(String id) async {
+    mineReads++;
+    return stillMine ? _property('عقاري كما قرئ $mineReads', id: id) : null;
+  }
+}
+
+class _WholeListings extends _CardListings {
+  int mineReads = 0;
+  bool stillMine = true;
+
+  @override
+  Future<Listing?> mineDetail(String id) async {
+    mineReads++;
+    return stillMine ? _listing('سلعتي كما قرئت $mineReads', id: id) : null;
+  }
 }
 
 /// A board project as the API's board row carries it: no customer, the API's address.
@@ -594,6 +620,75 @@ void main() {
         ),
       );
       await _coverAndUncover(tester, () => listings.wholeReads, (int n) => 'السلعة كاملة $n');
+    });
+
+    // e2e D4 (16 Nov): a notice opens the advert WHOLE (the reader's own read first), and it never read again — a second
+    // decision or a deal answer landing while it was open stayed unseen.
+    testWidgets('a property a notice opened (handed in whole) reads again when a page above pops: the reader\'s own first',
+        (WidgetTester tester) async {
+      final _WholeProperties properties = _WholeProperties()..bind(_me);
+      final UsersCubit users = UsersCubit();
+      final ChatCubit chat = ChatCubit(store: _Store());
+      addTearDown(properties.close);
+      addTearDown(users.close);
+      addTearDown(chat.close);
+      await _app(
+        tester,
+        MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<PropertiesCubit>.value(value: properties),
+            BlocProvider<UsersCubit>.value(value: users),
+            BlocProvider<ChatCubit>.value(value: chat),
+          ],
+          child: PropertyPage(property: _property('عقاري كما فتحه الإشعار', id: _apiAdvert)),
+        ),
+      );
+      expect(properties.mineReads + properties.wholeReads, 0, reason: 'CONTROL: handed in whole, no opening read');
+      expect(find.text('عقاري كما فتحه الإشعار'), findsWidgets);
+      await _cover(tester);
+      await _uncover(tester);
+      expect(properties.mineReads, 1, reason: 'the page above popped: the reader\'s own read, once');
+      expect(properties.wholeReads, 0, reason: 'the reader\'s own answered: no public read');
+      expect(find.text('عقاري كما قرئ 1'), findsWidgets, reason: 'and the page drew what it answered');
+      expect(find.text('عقاري كما فتحه الإشعار'), findsNothing);
+      properties.stillMine = false;
+      await _cover(tester);
+      await _uncover(tester);
+      expect(properties.mineReads, 2);
+      expect(properties.wholeReads, 1, reason: 'not the reader\'s own any more: the public read');
+      expect(find.text('العقار كاملا 1'), findsWidgets);
+    });
+
+    testWidgets('a listing a notice opened (handed in whole) reads again when a page above pops: the reader\'s own first',
+        (WidgetTester tester) async {
+      final _WholeListings listings = _WholeListings()..bind(_me);
+      final UsersCubit users = UsersCubit();
+      final ChatCubit chat = ChatCubit(store: _Store());
+      addTearDown(listings.close);
+      addTearDown(users.close);
+      addTearDown(chat.close);
+      await _app(
+        tester,
+        MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<ListingsCubit>.value(value: listings),
+            BlocProvider<UsersCubit>.value(value: users),
+            BlocProvider<ChatCubit>.value(value: chat),
+          ],
+          child: ListingPage(listing: _listing('سلعتي كما فتحها الإشعار', id: _apiAdvert)),
+        ),
+      );
+      expect(listings.mineReads + listings.wholeReads, 0, reason: 'CONTROL: handed in whole, no opening read');
+      await _cover(tester);
+      await _uncover(tester);
+      expect(listings.mineReads, 1);
+      expect(listings.wholeReads, 0);
+      expect(find.text('سلعتي كما قرئت 1'), findsWidgets);
+      listings.stillMine = false;
+      await _cover(tester);
+      await _uncover(tester);
+      expect(listings.wholeReads, 1);
+      expect(find.text('السلعة كاملة 1'), findsWidgets);
     });
 
     testWidgets('a project opened from the board is read whole again when a page above pops (a guest\'s view)',

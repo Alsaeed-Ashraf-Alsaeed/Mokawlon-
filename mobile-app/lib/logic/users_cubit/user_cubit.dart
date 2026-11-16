@@ -540,7 +540,37 @@ class UsersCubit extends Cubit<UserStates> {
   VerificationApi get _verificationStore =>
       verificationApi ?? (_verificationChosen ??= VerificationApi.fromEnvironment());
 
-  Future<UserModel?> getCurrentUserData(phone) async {
+  /// The profile read (B1) while it is out, for a notification's place to wait for ([profileRead]).
+  Future<UserModel?>? _meRead;
+
+  /// Done once the profile read that is out answers, or fails, or after [within] — at once when none is out, or the
+  /// profile is already in. A notification's place reads through the profile (the reader's own project, an own list,
+  /// ratings, a moderator's queue), and a tap can come before the launch's read answers: a launch tap is routed 340 ms
+  /// after the home shell starts it, and such a place said «لم يعد هذا العنصر متاحا» when it was there (e2e D1, 16 Nov
+  /// 2026). Never throws.
+  Future<void> profileRead({Duration within = const Duration(seconds: 8)}) async {
+    final Future<UserModel?>? out = _meRead;
+    if (out == null || currentUserModel != null) return;
+    try {
+      await out.timeout(within);
+    } catch (_) {
+      // Failed or not in time: the place is read without it, and says what it cannot open.
+    }
+  }
+
+  /// A profile read out, as [getCurrentUserData] leaves one, for the tests of [profileRead]'s waiters.
+  @visibleForTesting
+  set profileReadOutForTesting(Future<UserModel?>? read) => _meRead = read;
+
+  Future<UserModel?> getCurrentUserData(phone) {
+    final Future<UserModel?> read = _readCurrentUserData(phone);
+    _meRead = read;
+    return read.whenComplete(() {
+      if (identical(_meRead, read)) _meRead = null;
+    });
+  }
+
+  Future<UserModel?> _readCurrentUserData(phone) async {
     if (!isGuestUser) {
       this.phone = phone;
       final ({UserModel user, bool listed, bool elevated}) me = await _meApi.meAndStanding();

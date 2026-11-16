@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
 import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -84,13 +85,18 @@ class ListingPage extends StatefulWidget {
 }
 
 class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<ListingPage> {
-  /// Shown again (a page above it popped): the opening read, again. A board's card is read whole
-  /// again; a listing handed in whole (the viewer's own, a notice's) had no opening read, and is left
-  /// as it is.
+  /// Shown again (a page above it popped), or a push heard while it is on screen: the listing read again. A board's card
+  /// is read whole again; a listing handed in whole (the viewer's own, a notice's) is read again the way a notice reads
+  /// it — the reader's own first, then the public read — so a decision, a deal answer or an edit that lands while it is
+  /// open shows (the owner, 12 Nov 2026: «every push FCM notification should refresh its relevant page»; until 16 Nov
+  /// such a listing was left as it was). A read that answers nothing keeps what is drawn.
   @override
   Future<void> readAgain() async {
-    if (!widget.listing.isCard) return;
-    final Listing? whole = await context.read<ListingsCubit>().loadById(widget.listing.id);
+    final ListingsCubit cubit = context.read<ListingsCubit>();
+    final String id = widget.listing.id;
+    final Listing? whole = widget.listing.isCard
+        ? await cubit.loadById(id)
+        : (isApiId(id) ? await cubit.mineDetail(id) : null) ?? await cubit.loadById(id);
     if (whole != null && mounted) setState(() => _whole = whole);
   }
 

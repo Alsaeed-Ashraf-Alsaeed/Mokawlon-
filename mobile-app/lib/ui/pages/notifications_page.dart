@@ -187,17 +187,28 @@ class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWh
     // behind a `mounted` check, and this widget may be gone by then.
     final NavigatorState navigator = Navigator.of(context);
 
+    // The row is marked read while its place is read, side by side: the place used to wait for the mark's round trip
+    // first, two round trips before anything opened (e2e D11, 16 Nov 2026). A mark that fails still stops the tap.
+    final Future<void> marked = notificationsCubit.markAsRead(notification);
+    // The place may read through the account's profile, which a quick tap after the launch can beat (e2e D1).
+    final UsersCubit? users = _usersOf(context);
     try {
-      await notificationsCubit.markAsRead(notification);
-      if (!mounted) return;
       // G9: an old notice whose item never reached the new backend is said, not silent.
       if (notification.isGone) {
+        await marked;
+        if (!mounted) return;
         showAlertToast(notificationGoneMessage, context);
         return;
       }
-      if (!notification.hasTarget) return;
+      if (!notification.hasTarget) {
+        await marked;
+        return;
+      }
+      if (users != null) await users.profileRead();
+      if (!mounted) return;
 
       final Widget? destination = await resolveTarget(notification);
+      await marked;
       if (!mounted) return;
       if (destination == null) {
         showAlertToast(notificationGoneMessage, context);
@@ -206,6 +217,15 @@ class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWh
       navigator.push(MaterialPageRoute<void>(builder: (ctx) => destination));
     } finally {
       if (mounted) setState(() => openingId = null);
+    }
+  }
+
+  /// The account's cubit, when this tree holds one.
+  static UsersCubit? _usersOf(BuildContext context) {
+    try {
+      return context.read<UsersCubit>();
+    } catch (_) {
+      return null;
     }
   }
 

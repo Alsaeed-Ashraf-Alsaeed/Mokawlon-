@@ -15,6 +15,7 @@ import 'package:real_state/data/api/deal_tasks.dart';
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/chat_thread_model.dart';
@@ -125,6 +126,12 @@ class PushService {
   /// spent by [routeLaunchTap]; see both for the rest of the story.
   RemoteMessage? _launchMessage;
 
+  /// False from [initialize] until the launch has put its first real screen up ([routeLaunchTap], which [SplashPage]
+  /// calls once it has). A tap before that — the Android card drawn over the splash, a second tray or banner tap — is
+  /// parked as the launch tap (the newest wins) and opened then: routed at once, it opened over the splash, which then
+  /// never left, and Back led to a splash that never moved (e2e D2, 16 Nov 2026). True where [initialize] never ran.
+  bool _shellUp = true;
+
   bool _initialized = false;
 
   StreamSubscription<String>? _refreshSub;
@@ -153,6 +160,7 @@ class PushService {
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
+    _shellUp = false;
 
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
@@ -201,6 +209,7 @@ class PushService {
   /// Spends the message either way: a launch tap is a one-shot event, and a
   /// second call must not reopen the same screen.
   void routeLaunchTap({String? phone}) {
+    _shellUp = true;
     final RemoteMessage? message = _launchMessage;
     _launchMessage = null;
     if (message == null || phone == null || phone.isEmpty) return;
@@ -483,6 +492,12 @@ class PushService {
       return;
     }
 
+    // Still on the splash: parked, and opened with the launch ([_shellUp]).
+    if (!_shellUp) {
+      _launchMessage = message;
+      return;
+    }
+
     final Map<String, dynamic> data = message.data;
     final String targetType = (data['targetType'] ?? '').toString();
     final String targetId = (data['targetId'] ?? '').toString();
@@ -531,6 +546,15 @@ class PushService {
   /// Taps counted, so a read that lands after a newer tap opens nothing ([_handleTap]).
   int _taps = 0;
 
+  /// The account's cubit, when this tree holds one (a test's may not).
+  static UsersCubit? _usersIn(BuildContext context) {
+    try {
+      return context.read<UsersCubit>();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// [_handleTap]'s second half: [targetType]/[targetId] read as a row of the list reads them, and opened over [inbox], the
   /// list it just opened. Only while that list is still the page on top and no newer tap came: a list closed meanwhile
   /// (Back), or covered by a page the person opened from it, keeps what they did. A target that names nothing opens and
@@ -542,8 +566,16 @@ class PushService {
     if (!gone && !NotificationTarget.opens(targetType, targetId)) return;
     Widget? place;
     if (!gone) {
+      // The place may read through the account's profile, and this tap may have come before the launch's profile read
+      // answered (a launch tap is routed 340 ms after the home shell starts it): that read is waited for first, or a
+      // project, an own list, ratings or a queue said «لم يعد هذا العنصر متاحا» when it was there (e2e D1, 16 Nov 2026).
+      final BuildContext? before = navigatorKey.currentContext;
+      if (before == null) return;
+      final UsersCubit? users = _usersIn(before);
+      if (users != null) await users.profileRead();
+      if (tap != _taps) return;
       final BuildContext? context = navigatorKey.currentContext;
-      if (context == null) return;
+      if (context == null || !context.mounted) return;
       try {
         place = await resolveNotificationTarget(context, targetType, targetId, type: type);
       } catch (e, s) {
@@ -712,6 +744,10 @@ class PushService {
   /// for the tests that tap a push without Firebase Messaging.
   @visibleForTesting
   set phoneForTesting(String phone) => _phone = phone;
+
+  /// The app still on its splash, as [initialize] leaves it until [routeLaunchTap], for the tests of a tap in that window.
+  @visibleForTesting
+  set shellUpForTesting(bool up) => _shellUp = up;
 
   /// A tap that launched the app, parked as [initialize] parks it, for the tests that route one ([routeLaunchTap]).
   @visibleForTesting
