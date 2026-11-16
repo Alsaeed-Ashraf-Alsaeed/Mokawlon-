@@ -3210,3 +3210,9 @@ A read-only script converted the shared server's times with `AT TIME ZONE '+01'`
 - and the literal `'2026-11-16 12:00:00+01'`, read in UTC, is 11:00, as an ISO offset should be.
 
 So convert with an INTERVAL or a zone name, never a bare signed text. Before reasoning from a printed time, check one row whose time you already know.
+
+## 2026-11-16 — The test font draws every glyph as a full square, so Arabic measures far wider in a widget test than on a phone: hold a row whose fit depends on a label by capping that part's share of the row, never by widening the test's screen (phone, «عقاراتي» design C)
+
+«عقاراتي»'s compact card (696f76e2) ends in one row: the ad's numbers, which take what is left, and its own actions («تعديل» and the menu) at their whole width. Under `flutter test` the text is drawn in the test font, where every glyph is a square one em wide; Arabic in the app's font is much narrower. So the actions, which fit on every phone, pushed that row past the card's edge in the test at 320 wide and 1.6x text.
+
+A wider test screen would only hide that, and a taller one makes it worse: ScreenUtil's `.r` grows with the smaller of the two scales, so the text grows with the view. What holds in the test and on a phone at a large text size is a cap. The actions take at most 72% of the row (`LayoutBuilder`, then `ConstrainedBox(maxWidth: row.maxWidth * .72)`), and past that their label gives way with an ellipsis, never the row. So when a row overflows only in a test, the test font is usually showing a fit that a long label or a large text size would break on a phone too. Fix the row; leave the test's screen as it is.
