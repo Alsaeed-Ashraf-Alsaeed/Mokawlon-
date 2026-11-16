@@ -95,7 +95,12 @@ const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: poo
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
   'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب',
   'تنسيق حديقة منزلية وزراعة نجيل طبيعي', 'صيانة مكيفات مركزية وتنظيف المجاري', 'هدم جدار داخلي وتوسعة صالة المجلس', 'تركيب مصعد منزلي لثلاثة أدوار',
-  'سباكة كاملة لدورتي مياه وتغيير المواسير', 'واجهة حجر طبيعي للمنزل مع إضاءة خارجية'];
+  'سباكة كاملة لدورتي مياه وتغيير المواسير', 'واجهة حجر طبيعي للمنزل مع إضاءة خارجية',
+  // «عروضي»'s chips and orders (16 Nov 2026), sixteen more.
+  'بناء سور خارجي بارتفاع ثلاثة أمتار', 'تركيب أرضيات باركيه لغرفتي نوم', 'صبغ واجهة عمارة من أربعة أدوار', 'تركيب كاميرات مراقبة للفيلا',
+  'إنشاء مسبح خارجي صغير مع مضخة', 'تبليط ممرات الحديقة بالحجر', 'تركيب نوافذ ألمنيوم عازلة للصوت', 'تجديد دورة مياه الضيوف بالكامل',
+  'تركيب ألواح شمسية لسطح المنزل', 'عمل جبس بورد وإضاءة مخفية للصالة', 'تركيب باب حديد رئيسي للمدخل', 'ترميم شقوق جدار خارجي وعزله',
+  'تمديد شبكة إنترنت داخلية للمكتب', 'تركيب مطبخ ألمنيوم جديد', 'تغليف درج رخام داخلي', 'بناء غرفة سائق مع دورة مياه'];
 let n = 0;
 async function openProject(app: Server): Promise<string> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
@@ -343,7 +348,8 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
     assert.ok(withdrawn.some((i) => i.id === ids[2]), 'the withdrawn filter left out the one just withdrawn');
     assert.ok(withdrawn.every((i) => i.status === 'withdrawn'), 'the withdrawn filter returned another status');
     // And the customer, who has no offers, sees an empty page rather than somebody's.
-    assert.deepEqual((await get(app, customer, '/api/v1/me/offers')).json(), { items: [], nextCursor: null });
+    assert.deepEqual((await get(app, customer, '/api/v1/me/offers')).json(), { items: [], nextCursor: null,
+      counts: { all: 0, active: 0, open: 0, accepted: 0, done: 0, notAccepted: 0, closed: 0, withdrawn: 0 } });
     } finally { await app.close(); }
   });
   test('core answers the same, called as the website calls it, and the shapes agree by type', async (t) => {
@@ -361,6 +367,169 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
     const offers = await withActor(pool!, await session(contractor), (tx) => myOffers(tx, { limit: 5 }));
     assert.ok(offers.items.some((o) => o.id === a));
     assert.equal(shape(offers.items[0].request as Record<string, unknown>).slug, 'string');
+    } finally { await app.close(); }
+  });
+});
+
+// «عروضي»'s chips, their counts and its orders (the owner, 16 Nov 2026, first-hand: «add a lof of filters like all, open,
+// closed , acccepted , done … with each filter add the number of the offers there and the add sorting too and the default
+// should be the latest»). Every expectation is written out here, from the states the fixture puts each offer in: never
+// read back from the route's own SQL.
+describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", () => {
+  const CHIPS = ['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'closed', 'withdrawn'] as const;
+  type Chip = typeof CHIPS[number];
+  type Offer = { id: string; filedAt: string; price: number };
+  const counts = async (app: Server): Promise<Record<Chip, number>> => {
+    const res = await get(app, contractor, '/api/v1/me/offers?limit=1');
+    assert.equal(res.statusCode, 200, JSON.stringify(res.json()));
+    return res.json().counts;
+  };
+  /** Every offer under [query], walking every page [limit] at a time: the first page with the counts, later ones none,
+   *  and no offer on two pages. */
+  const walk = async (app: Server, query: string, limit: number): Promise<Offer[]> => {
+    const out: Offer[] = []; let cursor: string | null = null; let first = true; let pages = 0;
+    do {
+      assert.ok(++pages <= 400, `${query}: the pages never ended`);
+      const res = await get(app, contractor, `/api/v1/me/offers?limit=${limit}${query ? `&${query}` : ''}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      assert.equal(res.statusCode, 200, `${query}: ${JSON.stringify(res.json())}`);
+      const page = res.json();
+      if (first) assert.ok(page.counts, `${query}: the first page carries the counts`);
+      else assert.equal(page.counts, null, `${query}: a later page carries none`);
+      first = false; out.push(...page.items); cursor = page.nextCursor;
+    } while (cursor);
+    const ids = out.map((o) => o.id);
+    assert.equal(new Set(ids).size, ids.length, `${query}: an offer appeared on two pages`);
+    return out;
+  };
+  const decide = async (app: Server, req: string, q: string, decision: 'approved' | 'rejected') => {
+    const r = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${q}/decision`, headers: customer.headers, payload: { decision } });
+    assert.equal(r.statusCode, 200, JSON.stringify(r.json()));
+  };
+
+  test('EACH OFFER IS UNDER ITS OWN CHIPS, each chip counts every offer in it, and the six that partition add up to «الكل»', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const before = await counts(app);
+      // «مفتوحة»: waiting for the customer, on a project still open.
+      const open = await openProject(app); const qOpen = await quote(app, contractor, open);
+      // «مقبولة»: the customer accepted it; the work is under way.
+      const acc = await openProject(app); const qAcc = await quote(app, contractor, acc); await decide(app, acc, qAcc, 'approved');
+      // «مكتملة»: accepted, and the project finished.
+      const fin = await openProject(app); const qDone = await quote(app, contractor, fin); await decide(app, fin, qDone, 'approved');
+      await owner!.query("UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [fin]);
+      // «غير مقبولة» twice: the customer hired the rival (which rejects this one in the same breath), and one turned down alone.
+      const lost = await openProject(app); const qLost = await quote(app, contractor, lost);
+      const qRival = await quote(app, rival, lost); await decide(app, lost, qRival, 'approved');
+      const no = await openProject(app); const qNo = await quote(app, contractor, no); await decide(app, no, qNo, 'rejected');
+      // «مغلقة» three times: still waiting, on a project the customer closed, one deleted, and one a moderator took down.
+      const shut = await openProject(app); const qShut = await quote(app, contractor, shut);
+      await owner!.query("UPDATE requests SET status = 'closed' WHERE id = $1", [shut]);
+      const gone = await openProject(app); const qGone = await quote(app, contractor, gone);
+      await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [gone]);
+      const down = await openProject(app); const qDown = await quote(app, contractor, down);
+      await owner!.query("UPDATE requests SET status = 'rejected' WHERE id = $1", [down]);
+      // «مسحوبة»: the contractor took it back.
+      const wd = await openProject(app); const qWd = await quote(app, contractor, wd);
+      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${wd}/applications/me`, headers: contractor.headers })).statusCode, 204);
+
+      const after = await counts(app);
+      assert.deepEqual(Object.fromEntries(CHIPS.map((c) => [c, after[c] - before[c]])),
+        { all: 9, active: 2, open: 1, accepted: 1, done: 1, notAccepted: 2, closed: 3, withdrawn: 1 },
+        'what the nine offers added to each chip');
+      assert.equal(after.open + after.accepted + after.done + after.notAccepted + after.closed + after.withdrawn, after.all,
+        'the six chips partition every offer of the caller\'s, these nine and the earlier tests\'');
+      assert.equal(after.active, after.open + after.accepted, '«نشطة» is «مفتوحة» and «مقبولة»');
+
+      const where: Record<string, readonly Chip[]> = {
+        [qOpen]: ['all', 'active', 'open'], [qAcc]: ['all', 'active', 'accepted'], [qDone]: ['all', 'done'],
+        [qLost]: ['all', 'notAccepted'], [qNo]: ['all', 'notAccepted'],
+        [qShut]: ['all', 'closed'], [qGone]: ['all', 'closed'], [qDown]: ['all', 'closed'], [qWd]: ['all', 'withdrawn'],
+      };
+      for (const chip of CHIPS) {
+        // Whichever chip is shown, the counts are every chip's over every offer: never narrowed to the chip.
+        assert.deepEqual((await get(app, contractor, `/api/v1/me/offers?limit=1&filter=${chip}`)).json().counts, after,
+          `the counts read under «${chip}»`);
+        const listed = await walk(app, `filter=${chip}`, 50);
+        assert.equal(listed.length, after[chip], `«${chip}»: its list and its count disagree`);
+        const ids = new Set(listed.map((o) => o.id));
+        for (const [q, chips] of Object.entries(where)) assert.equal(ids.has(q), chips.includes(chip), `${q} under «${chip}»`);
+        assert.ok(!ids.has(qRival), `the rival's offer under the caller's «${chip}»`);
+      }
+      // No filter at all is «الكل», as D19 was before the chips. And each offer carries its own chip of the six, the one
+      // its card says: written out, the chip of `where` that is neither «الكل» nor «نشطة».
+      const everything = await walk(app, '', 50);
+      assert.equal(everything.length, after.all);
+      const chipOf = new Map(everything.map((o) => [o.id, (o as unknown as { chip: string | null }).chip]));
+      for (const [q, chips] of Object.entries(where)) {
+        assert.equal(chipOf.get(q), chips.find((c) => c !== 'all' && c !== 'active'), `${q}'s own chip`);
+      }
+      assert.ok([...chipOf.values()].every((c) => c !== null), 'an offer under no chip');
+      // `status`, D19's one filter until the chips, still narrows as it did, and with a chip both hold.
+      const pending = new Set((await walk(app, 'status=pending', 50)).map((o) => o.id));
+      for (const q of [qOpen, qShut, qGone, qDown]) assert.ok(pending.has(q), `${q} is pending`);
+      assert.ok(!pending.has(qAcc) && !pending.has(qWd), 'status=pending holds only pending offers');
+      assert.deepEqual((await walk(app, 'status=pending&filter=open', 50)).map((o) => o.id).filter((id) => id in where), [qOpen]);
+      // A chip the route does not know is the caller's 400, never a silent «الكل».
+      assert.equal((await get(app, contractor, '/api/v1/me/offers?filter=everything')).statusCode, 400);
+    } finally { await app.close(); }
+  });
+
+  test('THE ORDERS: the newest filed first by default, the oldest first, the dearest and the cheapest first with the unpriced last under both; every order pages each offer once', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      // Seven offers with known moments (far in the future, so they lead "newest first" past every other quote of the
+      // caller's, and end "oldest first") and known prices: two unpriced, two sharing a price.
+      const mk = async (price: number, hours: number): Promise<string> => {
+        const r = await openProject(app); const id = await quote(app, contractor, r, price);
+        await owner!.query('UPDATE applications SET filed_at = now() + make_interval(hours => $2) WHERE id = $1', [id, 1000 + hours]);
+        return id;
+      };
+      const top = await mk(90000000, 1), cheap = await mk(1, 2), none1 = await mk(0, 3), tieA = await mk(45000000, 4);
+      const tieB = await mk(45000000, 5), none2 = await mk(0, 6), mid = await mk(30000000, 7);
+      const mine = [top, cheap, none1, tieA, tieB, none2, mid];
+      const all = (await counts(app)).all;
+      const [hiTie, loTie] = [tieA, tieB].sort().reverse();   // a shared price breaks on the id, highest first
+      const [hiNone, loNone] = [none1, none2].sort().reverse();
+
+      for (const limit of [1, 3, 50]) {
+        const latest = await walk(app, '', limit);
+        assert.equal(latest.length, all, `newest first, ${limit} a page: every offer once`);
+        assert.deepEqual(latest.slice(0, 7).map((o) => o.id), [mid, none2, tieB, tieA, none1, cheap, top], `the default is the newest filed first (${limit} a page)`);
+        assert.deepEqual((await walk(app, 'sort=latest', limit)).map((o) => o.id), latest.map((o) => o.id), '«latest» is the default');
+
+        const oldest = await walk(app, 'sort=oldest', limit);
+        assert.deepEqual(oldest.map((o) => o.id), [...latest.map((o) => o.id)].reverse(), `oldest first is newest first reversed (${limit} a page)`);
+
+        const high = await walk(app, 'sort=priceHigh', limit);
+        assert.equal(high.length, all, `dearest first, ${limit} a page: every offer once`);
+        assert.deepEqual(high.slice(0, 4).map((o) => o.id), [top, hiTie, loTie, mid], `dearest first, a shared price on the id (${limit} a page)`);
+        const highTail = high.filter((o) => o.price === 0);
+        assert.deepEqual(high.slice(high.length - highTail.length).map((o) => o.price).filter((p) => p !== 0), [], 'the unpriced are last');
+        assert.ok(highTail.length >= 2 && [hiNone, loNone].every((id) => highTail.some((o) => o.id === id)));
+        assert.ok(highTail.findIndex((o) => o.id === hiNone) < highTail.findIndex((o) => o.id === loNone), 'the unpriced tail pages on the id');
+        const priced = high.filter((o) => o.price > 0).map((o) => o.price);
+        assert.deepEqual(priced, [...priced].sort((a, b) => b - a), 'dearest first all the way down');
+        assert.equal(high.filter((o) => o.price > 0).at(-1)?.id, cheap, 'the cheapest priced offer is the last priced one');
+
+        const low = await walk(app, 'sort=priceLow', limit);
+        assert.equal(low.length, all, `cheapest first, ${limit} a page: every offer once`);
+        assert.equal(low[0].id, cheap, 'cheapest first');
+        const lowPriced = low.filter((o) => o.price > 0);
+        assert.deepEqual(lowPriced.map((o) => o.price), [...lowPriced.map((o) => o.price)].sort((a, b) => a - b), 'cheapest first all the way up');
+        assert.deepEqual(lowPriced.slice(-4).map((o) => o.id), [mid, hiTie, loTie, top], `the dearest last of the priced, a shared price on the id (${limit} a page)`);
+        assert.deepEqual(low.slice(lowPriced.length).map((o) => o.price).filter((p) => p !== 0), [], 'the unpriced are last here too');
+      }
+      // A chip and an order together: «مفتوحة», dearest first, holds the seven open ones in that order.
+      assert.deepEqual((await walk(app, 'filter=open&sort=priceHigh', 2)).map((o) => o.id).filter((id) => mine.includes(id)),
+        [top, hiTie, loTie, mid, cheap, hiNone, loNone]);
+      // A cursor is its order's: replayed under another order it is the caller's 400, never a silent first page.
+      const cursorOf = async (q: string) => (await get(app, contractor, `/api/v1/me/offers?limit=1&${q}`)).json().nextCursor as string;
+      for (const [from, to] of [['sort=latest', 'sort=oldest'], ['sort=oldest', 'sort=latest'], ['sort=latest', 'sort=priceHigh'],
+                                ['sort=priceHigh', 'sort=priceLow'], ['sort=priceLow', 'sort=latest']]) {
+        const c = await cursorOf(from); assert.ok(c, `${from} minted no cursor`);
+        assert.equal((await get(app, contractor, `/api/v1/me/offers?limit=1&${to}&cursor=${encodeURIComponent(c)}`)).statusCode, 400, `${from}'s cursor under ${to}`);
+      }
+      assert.equal((await get(app, contractor, '/api/v1/me/offers?sort=cheapest')).statusCode, 400, 'an order the route does not know');
     } finally { await app.close(); }
   });
 });

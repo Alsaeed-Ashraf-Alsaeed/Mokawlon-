@@ -13,7 +13,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { approvedQuote, listQuotes, quoteWithRounds, myOffers } from '../../core/src/application-read.ts';
+import { approvedQuote, listQuotes, quoteWithRounds, myOffers, MY_OFFER_FILTERS, MY_OFFER_SORTS, MY_OFFER_CHIPS } from '../../core/src/application-read.ts';
 import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../../core/src/application-write.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -83,11 +83,17 @@ export const MY_OFFERS_PAGE = {
       request: { type: ['object', 'null'],
         properties: { id: { type: 'string' }, slug: { type: 'string' }, details: { type: 'string' },
                       status: { type: 'string' }, cityId: { type: ['integer', 'null'] } },
-        required: ['id', 'slug', 'details', 'status', 'cityId'] } },
-      required: [...QUOTE_ROW.required, 'request'] } },
+        required: ['id', 'slug', 'details', 'status', 'cityId'] },
+      // Which of «عروضي»'s six partitioning chips the offer is under, from its project's state too (16 Nov 2026).
+      chip: { type: ['string', 'null'], enum: [...MY_OFFER_CHIPS, null] } },
+      required: [...QUOTE_ROW.required, 'request', 'chip'] } },
     nextCursor: { type: ['string', 'null'] },
+    // How many of the caller's offers each of «عروضي»'s chips holds, on the first page; `null` on every later one.
+    counts: { type: ['object', 'null'],
+      properties: Object.fromEntries(MY_OFFER_FILTERS.map((f) => [f, { type: 'integer' }])),
+      required: [...MY_OFFER_FILTERS] },
   },
-  required: ['items', 'nextCursor'],
+  required: ['items', 'nextCursor', 'counts'],
 } as const;
 
 export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
@@ -154,13 +160,17 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
     return reply.code(200).send(out);
   });
 
-  // D19 — «عروضي»: the contractor's quotes across every project, paged.
+  // D19 — «عروضي»: the contractor's quotes across every project, paged, under a chip and in an order, the first page
+  // with each chip's count.
   app.get('/api/v1/me/offers', {
     schema: {
       querystring: { type: 'object', additionalProperties: false,
         properties: {
           // Written FROM core's union, not copied: one place per side for a new label.
           status: { type: 'string', enum: [...APPLICATION_STATUSES] },
+          // «عروضي»'s chips and orders (the owner, 16 Nov 2026), FROM core's sets as `status` is.
+          filter: { type: 'string', enum: [...MY_OFFER_FILTERS] },
+          sort: { type: 'string', enum: [...MY_OFFER_SORTS] },
           cursor: { type: 'string', maxLength: 200 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         } },
@@ -171,9 +181,10 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { status, cursor, limit } = req.query as { status?: string; cursor?: string; limit?: number };
+    const { status, filter, sort, cursor, limit } = req.query as {
+      status?: string; filter?: string; sort?: string; cursor?: string; limit?: number };
     try {
-      const out = await withActor(r.tx, r.actor, (tx) => myOffers(tx, { status, cursor, limit }));
+      const out = await withActor(r.tx, r.actor, (tx) => myOffers(tx, { status, filter, sort, cursor, limit }));
       return reply.code(200).send(out);
     } catch (err) {
       // A MANGLED CURSOR IS 400 AND NAMES ITSELF, never a silent first page — the same

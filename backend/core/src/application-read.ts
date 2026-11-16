@@ -14,7 +14,7 @@
 // nothing of it. D19 is paged because a contractor's offers across the platform grow forever.
 
 import type { Queryer } from './properties.ts';
-import { decodeCursor, cursorFor, BadCursorError } from './cursor.ts';
+import { decodeCursor, decodeOrder, cursorFor, BadCursorError, type OrderKey } from './cursor.ts';
 import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage } from './application-write.ts';
 import { PROPOSED_STAGES_SQL, stagesOf } from './application-write.ts';
 import { threadsOf, type QuoteRound } from './quote-rounds.ts';
@@ -193,41 +193,153 @@ export async function quoteWithRounds(
 export interface MyOffer extends QuoteRow {
   /** `details` is the project's description, public (0316), cut to 200 characters for the tile. */
   request: { id: string; slug: string; details: string; status: string; cityId: number | null } | null;
+  /** Which of «عروضي»'s six partitioning chips the offer is under ([MY_OFFER_CHIPS]), from its project's state too. */
+  chip: MyOfferChip | null;
 }
 
 /**
- * D19. The caller's own quotes across every project, newest first, keyset-paged on
- * `(filed_at, id)`. Firebase needed a collection-group index for this; here it is one WHERE
- * on the column the policy already restricts to the caller. The project is LEFT JOINed as
- * the caller: `requests_board` hides a project whose customer is no longer live, and a
- * withdrawn one is hidden here, and in both cases the offer still lists with `request: null`.
+ * «عروضي»'s chips (the owner, 16 Nov 2026, first-hand: «add a lof of filters like all, open, closed , acccepted , done ,
+ * there should be all the filters , open the ones that the still under reive and the project is still open , not
+ * accepted the ones that are rejected or they are not accpeted and the peorject user pick another  contractor , active
+ * the ones that under review , accepted and they are the most important ones …»). Each is a predicate on the offer and
+ * on its project AS THE CALLER SEES IT: `r` is LEFT JOINed under `requests_board`, so it is NULL for a project deleted,
+ * held for review or taken down, or whose customer is gone. The six after `active` PARTITION the offers, each offer in
+ * exactly one, so their counts add up to `all`'s:
  *
- * A cursor this route did not mint is `BadCursorError`, which the server answers 400
+ *  - `open`        «مفتوحة»: waiting for the customer, on a project still open: the customer can still accept it;
+ *  - `accepted`    «مقبولة»: the customer accepted it, and the work is not finished;
+ *  - `done`        «مكتملة»: accepted, on a project finished (`completed`);
+ *  - `notAccepted` «غير مقبولة»: turned down, on its own or because the customer hired another contractor, which
+ *                  rejects every rival in the same breath (`trg_application_approval`);
+ *  - `closed`      «مغلقة»: still waiting, on a project no longer open (closed by the customer, taken down, gone), so
+ *                  nobody will decide it;
+ *  - `withdrawn`   «مسحوبة»: the contractor took it back.
+ *
+ * `active` «نشطة» is what is still in play, `open` and `accepted` together; `all` is every offer.
+ */
+export const MY_OFFER_FILTERS = ['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'closed', 'withdrawn'] as const;
+export type MyOfferFilter = typeof MY_OFFER_FILTERS[number];
+
+const OPEN_SQL = `(a.status = 'pending' AND r.status = 'open')`;
+const ACCEPTED_SQL = `(a.status = 'approved' AND r.status IS DISTINCT FROM 'completed')`;
+/** Each chip's predicate. SQL from this constant only, never from the query string. */
+const FILTER_SQL: Readonly<Record<MyOfferFilter, string>> = {
+  all: 'true',
+  active: `(${OPEN_SQL} OR ${ACCEPTED_SQL})`,
+  open: OPEN_SQL,
+  accepted: ACCEPTED_SQL,
+  done: `(a.status = 'approved' AND r.status = 'completed')`,
+  notAccepted: `(a.status = 'rejected')`,
+  closed: `(a.status = 'pending' AND r.status IS DISTINCT FROM 'open')`,
+  withdrawn: `(a.status = 'withdrawn')`,
+};
+
+/** How many of the caller's offers each chip holds: every offer of theirs, never a page's. */
+export type MyOfferCounts = Record<MyOfferFilter, number>;
+
+/** The six chips that partition the offers, in the order the CASE below asks them: each offer's own chip. */
+export const MY_OFFER_CHIPS = ['open', 'accepted', 'done', 'notAccepted', 'closed', 'withdrawn'] as const;
+export type MyOfferChip = typeof MY_OFFER_CHIPS[number];
+/** Each offer's chip, by the same predicates as the chips' lists and counts, so its card's word agrees with both. NULL
+ *  only for a state no chip holds, which the partition leaves none of today. */
+const CHIP_SQL = `CASE ${MY_OFFER_CHIPS.map((f) => `WHEN ${FILTER_SQL[f]} THEN '${f}'`).join(' ')} END`;
+
+/**
+ * «عروضي»'s orders (the owner, 16 Nov 2026: «add sorting too and the default should be the latest»): the newest filed
+ * first (the default, and D19's one order until then), the oldest first, and by price, the dearest or the cheapest
+ * first. A quote with no price (0, «بدون سعر» on the tile) sorts after every priced one under both price orders, as the
+ * boards' price orders place an advert with none: the key is `nullif(a.price, 0)`, its NULLS LAST tail paged like
+ * theirs (properties.ts, G1). Every order ends in the id, so two quotes sharing a key never straddle a page wrongly.
+ */
+export const MY_OFFER_SORTS = ['latest', 'oldest', 'priceHigh', 'priceLow'] as const;
+export type MyOfferSort = typeof MY_OFFER_SORTS[number];
+
+/** Each order's name in its cursor's sort slot. `latest` keeps `filed`, the name D19's one order always minted, so a
+ *  cursor an older app holds still pages. */
+const OFFER_CURSOR: Readonly<Record<MyOfferSort, string>> = {
+  latest: 'filed', oldest: 'filedAsc', priceHigh: 'priceHigh', priceLow: 'priceLow',
+};
+const OFFER_ORDERS: Readonly<Record<string, OrderKey>> = {
+  filed: ['instant', 'refused'], filedAsc: ['instant', 'refused'],
+  priceHigh: ['number', 'tail'], priceLow: ['number', 'tail'],
+};
+const PRICE_KEY = 'nullif(a.price, 0)';
+
+/**
+ * D19. The caller's own quotes across every project, under one of «عروضي»'s chips ([MY_OFFER_FILTERS]) and in one of
+ * its orders ([MY_OFFER_SORTS], newest first unless asked), keyset-paged. Firebase needed a collection-group index for
+ * this; here it is one WHERE on the column the policy already restricts to the caller, served by `applications_mine`
+ * `(contractor_id, filed_at DESC, id DESC)`: the date orders walk it, forwards or backwards; the price orders take the
+ * caller's own rows from its prefix and sort them, so no index is added for them (a contractor's own offers are a
+ * short list, and an index would be paid on every quote filed). The project is LEFT JOINed as the caller:
+ * `requests_board` hides a project whose customer is no longer live, and a withdrawn one is hidden here, and in both
+ * cases the offer still lists with `request: null`. `status`, the one filter D19 had, still narrows as it did.
+ *
+ * THE FIRST PAGE CARRIES THE CHIPS' COUNTS (`counts`; `null` on every later page): one pass over the caller's own
+ * offers, a FILTER per chip, as the chats page's tab counts are one pass over the caller's own threads. Never counted
+ * from a page the client holds, so a chip's number covers every offer in it.
+ *
+ * A cursor this route did not mint, or minted under another order, is `BadCursorError`, which the server answers 400
  * `bad_cursor` — never a first page, never a 500 (cursor.ts says why the uuid check matters).
  */
 export async function myOffers(
-  tx: Queryer, opts: { status?: string; cursor?: string | null; limit?: number } = {},
-): Promise<{ items: MyOffer[]; nextCursor: string | null }> {
+  tx: Queryer,
+  opts: { status?: string; filter?: string; sort?: string; cursor?: string | null; limit?: number } = {},
+): Promise<{ items: MyOffer[]; nextCursor: string | null; counts: MyOfferCounts | null }> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
+  // From the closed sets whatever the caller sent: the route's schema is the caller's gate, and this the last before
+  // the strings reach SQL.
+  const filter: MyOfferFilter = (MY_OFFER_FILTERS as readonly string[]).includes(opts.filter ?? '')
+    ? opts.filter as MyOfferFilter : 'all';
+  const sort: MyOfferSort = (MY_OFFER_SORTS as readonly string[]).includes(opts.sort ?? '')
+    ? opts.sort as MyOfferSort : 'latest';
+  const byPrice = sort === 'priceHigh' || sort === 'priceLow';
   let after: { key: string | null; id: string } | null = null;
   if (opts.cursor) {
-    after = decodeCursor(opts.cursor, 'filed', 'instant');
-    if (!after || after.key === null) throw new BadCursorError();
+    after = decodeOrder(opts.cursor, OFFER_CURSOR[sort], OFFER_ORDERS);
+    if (!after) throw new BadCursorError();
   }
   const params: unknown[] = [opts.status ?? null, limit + 1];
+  const push = (v: unknown): string => { params.push(v); return `$${params.length}`; };
   let keyset = '';
-  if (after) { params.push(after.key, after.id); keyset = 'AND (a.filed_at, a.id) < ($3::timestamptz, $4::uuid)'; }
+  if (after && !byPrice) {
+    // `filed_at` is NOT NULL, so two terms: below the cursor newest first, above it oldest first.
+    keyset = `AND (a.filed_at, a.id) ${sort === 'oldest' ? '>' : '<'} (${push(after.key)}::timestamptz, ${push(after.id)}::uuid)`;
+  } else if (after && after.key === null) {
+    // Already in the no-price tail: only the id moves, in the ORDER BY's direction.
+    keyset = `AND ${PRICE_KEY} IS NULL AND a.id < ${push(after.id)}::uuid`;
+  } else if (after) {
+    const k = push(after.key);
+    const i = push(after.id);
+    keyset = `AND (${PRICE_KEY} ${sort === 'priceLow' ? '>' : '<'} ${k}::numeric
+                   OR (${PRICE_KEY} = ${k}::numeric AND a.id < ${i}::uuid)
+                   OR ${PRICE_KEY} IS NULL)`;
+  }
+  const order = byPrice
+    ? `${PRICE_KEY} ${sort === 'priceLow' ? 'ASC' : 'DESC'} NULLS LAST, a.id DESC`
+    : sort === 'oldest' ? 'a.filed_at ASC, a.id ASC' : 'a.filed_at DESC, a.id DESC';
   const { rows } = await tx.query(
-    `SELECT ${QUOTE_COLUMNS}, a.filed_at::text AS sort_key,
+    `SELECT ${QUOTE_COLUMNS}, ${byPrice ? PRICE_KEY : 'a.filed_at'}::text AS sort_key,
             r.id AS request_id_seen, r.slug AS request_slug,
             r.details AS request_details,
-            r.status::text AS request_status, r.city_id AS request_city
+            r.status::text AS request_status, r.city_id AS request_city,
+            ${CHIP_SQL} AS chip
        ${QUOTE_FROM}
        LEFT JOIN requests r ON r.id = a.request_id AND r.deleted_at IS NULL
       WHERE a.contractor_id = app_account_id()
         AND ($1::application_status IS NULL OR a.status = $1::application_status)
+        AND ${FILTER_SQL[filter]}
         ${keyset}
-      ORDER BY a.filed_at DESC, a.id DESC LIMIT $2`, params);
+      ORDER BY ${order} LIMIT $2`, params);
+  let counts: MyOfferCounts | null = null;
+  if (!opts.cursor) {
+    const { rows: [c] } = await tx.query(
+      `SELECT ${MY_OFFER_FILTERS.map((f) => `count(*) FILTER (WHERE ${FILTER_SQL[f]})::int AS "${f}"`).join(',\n              ')}
+         FROM applications a
+         LEFT JOIN requests r ON r.id = a.request_id AND r.deleted_at IS NULL
+        WHERE a.contractor_id = app_account_id()`);
+    counts = Object.fromEntries(MY_OFFER_FILTERS.map((f) => [f, Number(c?.[f] ?? 0)])) as MyOfferCounts;
+  }
   const page = rows.slice(0, limit);
   const items: MyOffer[] = page.map((r) => ({
     ...quoteRow(r),
@@ -237,7 +349,8 @@ export async function myOffers(
       status: String(r.request_status),
       cityId: r.request_city === null || r.request_city === undefined ? null : Number(r.request_city),
     },
+    chip: (MY_OFFER_CHIPS as readonly unknown[]).includes(r.chip) ? r.chip as MyOfferChip : null,
   }));
   const last = page[page.length - 1];
-  return { items, nextCursor: rows.length > limit && last ? cursorFor(last, 'filed') : null };
+  return { items, nextCursor: rows.length > limit && last ? cursorFor(last, OFFER_CURSOR[sort]) : null, counts };
 }
