@@ -298,14 +298,23 @@ void main() {
       ..requestsReads = _Board();
     addTearDown(users.close);
     final _Pushes pushes = await _pump(tester, BlocProvider<UsersCubit>.value(value: users, child: const MyRequestsPage(onlyMine: true)));
-    expect(find.text('مشروع مخفي بعد البلاغ للاختبار'), findsOneWidget);
-    expect(find.text('مشروع ظاهر للاختبار في القائمة'), findsOneWidget);
-    expect(find.text(_hidden), findsOneWidget);
+    // The owner's own card (design D, 16 Nov 2026): every action inside it, and no «حفظ» on either.
+    final Finder hidden = find.byKey(const ValueKey<String>('myProjectCard-q1'));
+    final Finder shown = find.byKey(const ValueKey<String>('myProjectCard-q2'));
+    expect(hidden, findsOneWidget);
+    expect(shown, findsOneWidget);
+    expect(find.descendant(of: hidden, matching: find.text(_hidden)), findsOneWidget);
     expect(find.text('مفتوح'), findsOneWidget, reason: 'the ordinary project\'s pill alone');
-    expect(find.text('تعديل'), findsOneWidget);
-    expect(find.text('حذف'), findsOneWidget);
-    expect(find.byType(SaveRequestButton), findsOneWidget, reason: 'no save on the read-only card');
-    await _tapNothing(tester, 'مشروع مخفي بعد البلاغ للاختبار');
+    expect(find.descendant(of: shown, matching: find.text('مفتوح')), findsOneWidget);
+    for (final String key in <String>['myProjectEdit', 'myProjectMenu']) {
+      expect(find.byKey(ValueKey<String>(key)), findsOneWidget, reason: '$key: the ordinary project\'s alone');
+      expect(find.descendant(of: shown, matching: find.byKey(ValueKey<String>(key))), findsOneWidget, reason: key);
+    }
+    expect(find.byType(SaveRequestButton), findsNothing, reason: 'nobody saves their own project');
+    await tester.tap(hidden, warnIfMissed: false);
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(pushes.count, 0);
   });
 }

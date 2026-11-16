@@ -110,6 +110,89 @@ class AskedServiceStatusBadge extends StatelessWidget {
 /// [UsersCubit.setAskedServiceOpenFromCubit] confirms the write
 /// landed; a failed write leaves the badge exactly where it was and shows the
 /// red toast.
+/// Whether the owner may open or close [s] by hand. Once the lifecycle has taken over (an offer accepted, the work
+/// confirmed done) closing is meaningless and «reopening» would quietly un-hire or un-finish it; a cancelled project
+/// stays closed (0390: D5 refuses the reopen as `request_cancelled`); and nothing opens or closes while an admin still
+/// has it. Shared by the switch ([AskedServiceStatusToggle]) and «مشاريعي»'s «إجراءات» menu, so both offer the same set.
+bool ownerMayToggleOpen(AskedService s) =>
+    !(s.isInProgress || s.isCompleted || s.isCancelled || s.status.awaitingReview);
+
+/// Closes [s] (after «هل تم العثور على مقاول ؟») or reopens it, and says how it went in a toast. True when the write
+/// landed; false when the owner said «لا» or the write failed. [onWriting] runs once the owner has said «نعم», just
+/// before the write: a spinner belongs to the write, not to the question.
+Future<bool> toggleProjectOpen(BuildContext context, AskedService s, {VoidCallback? onWriting}) async {
+  final bool closing = s.isOpen;
+  if (closing) {
+    final bool confirmed = await _askToClose(context) ?? false;
+    if (!confirmed || !context.mounted) return false;
+  }
+  final UsersCubit usersCubit = context.read<UsersCubit>();
+  onWriting?.call();
+  final bool succeeded = await usersCubit.setAskedServiceOpenFromCubit(askedService: s, isOpen: !closing);
+  // The sheet or the whole page can be gone by the time the write returns.
+  if (!context.mounted) return succeeded;
+  if (succeeded) {
+    showDoneToast(closing ? 'تم إغلاق الطلب' : 'تم إعادة فتح الطلب', context);
+  } else {
+    showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر تحديث حالة الطلب، حاول مرة أخرى'), context);
+  }
+  return succeeded;
+}
+
+Future<bool?> _askToClose(BuildContext context) {
+  return showModalBottomSheet<bool>(
+    backgroundColor: Colors.transparent,
+    context: context,
+    builder: (ctx) => Container(
+      clipBehavior: Clip.antiAliasWithSaveLayer,
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.only(
+          topRight: Radius.circular(20.r),
+          topLeft: Radius.circular(20.r),
+        ),
+      ),
+      height: 200.h + MediaQuery.paddingOf(ctx).bottom,
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(ctx).bottom),
+      child: Column(
+        children: [
+          SizedBox(height: 30.h),
+          Text(
+            'هل تم العثور على مقاول ؟',
+            style: MyStyles.textsmall.copyWith(color: Colors.white),
+          ),
+          SizedBox(height: 10.h),
+          Padding(
+            padding: EdgeInsetsDirectional.symmetric(horizontal: 20.w),
+            child: Text(
+              'سيتم إغلاق الطلب وإخفاؤه عن المقاولين، ويمكنك إعادة فتحه في أي وقت',
+              textAlign: TextAlign.center,
+              style: MyStyles.textsmall.copyWith(fontSize: 12.r, color: Colors.white70),
+            ),
+          ),
+          SizedBox(height: 20.h),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text('نعم', style: MyStyles.textsmall.copyWith(color: Colors.white)),
+              ),
+              SizedBox(width: 50.w),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text('لا', style: MyStyles.textsmall),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class AskedServiceStatusToggle extends StatefulWidget {
   const AskedServiceStatusToggle({
     super.key,
@@ -132,118 +215,14 @@ class _AskedServiceStatusToggleState extends State<AskedServiceStatusToggle> {
 
   Future<void> _confirmAndToggle() async {
     if (_busy) return;
-
-    final bool closing = widget.askedService.isOpen;
-    if (closing) {
-      final bool confirmed = await _askForConfirmation() ?? false;
-      if (!confirmed || !mounted) return;
-    }
-
-    setState(() => _busy = true);
-
-    final UsersCubit usersCubit = context.read<UsersCubit>();
-    final bool succeeded = await usersCubit.setAskedServiceOpenFromCubit(
-      askedService: widget.askedService,
-      isOpen: !closing,
-    );
-
-    // The sheet or the whole page can be gone by the time the write returns.
-    if (!mounted) return;
-    setState(() => _busy = false);
-
-    if (succeeded) {
-      showDoneToast(
-        closing ? 'تم إغلاق الطلب' : 'تم إعادة فتح الطلب',
-        context,
-      );
-    } else {
-      showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر تحديث حالة الطلب، حاول مرة أخرى'), context);
-    }
-  }
-
-  Future<bool?> _askForConfirmation() {
-    return showModalBottomSheet<bool>(
-      backgroundColor: Colors.transparent,
-      context: context,
-      builder: (ctx) => Container(
-        clipBehavior: Clip.antiAliasWithSaveLayer,
-        decoration: BoxDecoration(
-          color: Colors.black54,
-          borderRadius: BorderRadius.only(
-            topRight: Radius.circular(20.r),
-            topLeft: Radius.circular(20.r),
-          ),
-        ),
-        height: 200.h + MediaQuery.paddingOf(ctx).bottom,
-        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(ctx).bottom),
-        child: Column(
-          children: [
-            SizedBox(height: 30.h),
-            Text(
-              'هل تم العثور على مقاول ؟',
-              style: MyStyles.textsmall.copyWith(color: Colors.white),
-            ),
-            SizedBox(height: 10.h),
-            Padding(
-              padding: EdgeInsetsDirectional.symmetric(horizontal: 20.w),
-              child: Text(
-                'سيتم إغلاق الطلب وإخفاؤه عن المقاولين، ويمكنك إعادة فتحه في أي وقت',
-                textAlign: TextAlign.center,
-                style: MyStyles.textsmall
-                    .copyWith(fontSize: 12.r, color: Colors.white70),
-              ),
-            ),
-            SizedBox(height: 20.h),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: MyStyles.c2,
-                  ),
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  child: Text(
-                    'نعم',
-                    style: MyStyles.textsmall.copyWith(color: Colors.white),
-                  ),
-                ),
-                SizedBox(width: 50.w),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: MyStyles.c2,
-                  ),
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: Text('لا', style: MyStyles.textsmall),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
+    await toggleProjectOpen(context, widget.askedService, onWriting: () => setState(() => _busy = true));
+    if (mounted) setState(() => _busy = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    // The manual toggle only speaks open/closed. Once the lifecycle has taken
-    // over — an offer accepted, or the work confirmed done — closing is
-    // meaningless (the request already left the market) and "reopening" would
-    // quietly un-hire or un-finish a project with one tap. Those transitions
-    // belong to the accept and completion flows in `ApplicationsSection`.
-    if (widget.askedService.isInProgress || widget.askedService.isCompleted) {
-      return const SizedBox.shrink();
-    }
-    // A cancelled project stays closed (0390; owner, 9 Nov, item 14): its hire is over, and D5
-    // refuses the reopen as `request_cancelled`. The customer posts a new project instead.
-    if (widget.askedService.isCancelled) {
-      return const SizedBox.shrink();
-    }
-    // Nothing to open or close while an admin still has the project. The
-    // rules refuse the write either way; drawing the button would be offering
-    // an action that cannot succeed.
-    if (widget.askedService.status.awaitingReview) {
-      return const SizedBox.shrink();
-    }
+    // [ownerMayToggleOpen] says when: the switch only speaks open/closed.
+    if (!ownerMayToggleOpen(widget.askedService)) return const SizedBox.shrink();
 
     final bool isOpen = widget.askedService.isOpen;
     final String label = isOpen ? 'تم العثور على مقاول' : 'إعادة فتح الطلب';

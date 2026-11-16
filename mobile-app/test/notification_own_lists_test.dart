@@ -149,7 +149,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(MyRequestsPage), findsOneWidget);
-    expect(find.text('طلباتي'), findsOneWidget);
+    expect(find.text('مشاريعي'), findsOneWidget, reason: 'the page is titled as «حسابي»\'s row (design D, 16 Nov 2026)');
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(tester.widget<MyRequestsPage>(find.byType(MyRequestsPage)).onlyMine, isTrue);
   });

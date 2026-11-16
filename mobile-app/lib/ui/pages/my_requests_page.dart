@@ -22,6 +22,7 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
+import 'package:real_state/ui/widgets/my_project_card.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/taken_down.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
@@ -315,7 +316,9 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
             return Column(
               children: [
                 SectionHeader(
-                  title: widget.onlyMine ? 'طلباتي' : 'المشاريع المعروضة',
+                  // «مشاريعي», as the «حسابي» row that opens it says (design D, 16 Nov 2026; the customer's «طلباتي» tab
+                  // left the bottom bar the same day, «there is a listile in the profile page for the user projects»).
+                  title: widget.onlyMine ? 'مشاريعي' : 'المشاريع المعروضة',
                 ),
                 _filterChips(),
                 _searchField(),
@@ -396,10 +399,15 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
 
     const Color urgentRed = Color(0xFFC62828);
 
+    // Centred while they fit; past a narrow phone's width at a large text size they scroll sideways rather than run
+    // past its edge (found by «مشاريعي»'s 320-wide check, 16 Nov 2026).
     return SizedBox(
       height: 34.h,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: Center(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           ...labels.entries.map((entry) {
             final bool selected = entry.key == _filter;
@@ -472,6 +480,8 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
               ),
             ),
         ],
+      ),
+        ),
       ),
     );
   }
@@ -630,7 +640,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
   }
 }
 
-class _RequestCard extends StatelessWidget {
+class _RequestCard extends StatefulWidget {
   const _RequestCard({
     required this.askedService,
     required this.usersCubit,
@@ -642,139 +652,145 @@ class _RequestCard extends StatelessWidget {
   final bool isMine;
 
   @override
-  Widget build(BuildContext context) {
-    // TAKEDOWN READ-ONLY: the card as drawn, its pill saying why ([ProjectCard]); no review
-    // notice, no switch, no edit or delete, and no tap.
-    if (askedService.takenDown) {
-      return ReadOnlyRow(child: ProjectCard(askedService: askedService, onTap: () {}));
-    }
-    final bool underReview = askedService.status.awaitingReview;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ProjectCard(
-          askedService: askedService,
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (ctx) => BlocProvider.value(
-                  value: usersCubit,
-                  child: FullAskedServcePoge(askedService: askedService),
-                ),
-              ),
-            );
-          },
+  State<_RequestCard> createState() => _RequestCardState();
+}
+
+class _RequestCardState extends State<_RequestCard> {
+  /// An action is running (the whole project read before the form, or the open/close write): «تعديل» waits and the
+  /// spinner stands where the menu was.
+  bool _busy = false;
+
+  AskedService get askedService => widget.askedService;
+  UsersCubit get usersCubit => widget.usersCubit;
+
+  void _open() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => BlocProvider.value(
+          value: usersCubit,
+          child: FullAskedServcePoge(askedService: askedService),
         ),
-        // The review verdict, and only on the owner's own list — a project
-        // waiting on an admin or turned down by one is on no board, so there is
-        // nobody else to tell.
-        if (isMine && underReview) _reviewNotice(context),
-        // The owner can close the project straight from the list — closing it
-        // is what stops the applications once they have chosen someone. Not
-        // drawn once the lifecycle has taken over (hired / finished): those
-        // states move from the project page, and the toggle renders nothing
-        // for them anyway — this only spares the empty padding row.
-        if (isMine && !askedService.isInProgress && !askedService.isCompleted)
-          Padding(
-            padding: EdgeInsets.only(top: 8.h),
-            child: AskedServiceStatusToggle(
-              askedService: askedService,
-              compact: true,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // TAKEDOWN READ-ONLY: the card as drawn, its pill saying why; no review notice, no actions, and no tap.
+    if (askedService.takenDown) {
+      return ReadOnlyRow(
+        child: widget.isMine
+            ? MyProjectCard(askedService: askedService, onTap: () {}, takenDown: true)
+            : ProjectCard(askedService: askedService, onTap: () {}),
+      );
+    }
+    if (!widget.isMine) return ProjectCard(askedService: askedService, onTap: _open);
+    // The owner's own project: design D (the owner, 16 Nov 2026), «عقاراتي»'s card for projects. What the owner must
+    // read and every action on the project are INSIDE its card; before, the switch, «تعديل» and «حذف» were drawn under
+    // it, where they read as the next project's.
+    return MyProjectCard(
+      askedService: askedService,
+      onTap: _open,
+      notices: _notices(),
+      actions: _actions(),
+    );
+  }
+
+  /// The offers waiting on the owner, and the review's verdict. The verdict only here, on the owner's own list: a
+  /// project waiting on an admin or turned down by one is on no board, so there is nobody else to tell.
+  List<Widget> _notices() {
+    final AskedService s = askedService;
+    if (s.status.awaitingReview) {
+      final bool rejected = s.status == AskedServiceStatus.rejected;
+      final String note = s.reviewNote.trim();
+      return <Widget>[
+        MyProjectNotice(
+          key: const ValueKey<String>('myProjectReview'),
+          icon: rejected ? Icons.error_outline : Icons.hourglass_top_outlined,
+          text: rejected
+              ? (note.isEmpty ? 'تم رفض المشروع. عدّله وأعد إرساله.' : 'سبب الرفض: $note — عدّل مشروعك وأعد إرساله.')
+              : 'مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة.',
+          colour: rejected ? const Color(0xFF7A1F1A) : const Color(0xFF7A4A00),
+          background: rejected ? const Color(0xFFFDEDED) : const Color(0xFFFFF4E5),
+        ),
+      ];
+    }
+    if (s.isOpen && s.applicationsCount > 0) {
+      return <Widget>[
+        MyProjectNotice(
+          key: const ValueKey<String>('myProjectOffersWaiting'),
+          icon: Icons.mark_email_unread_outlined,
+          text: '${offersCountLabel(s.applicationsCount)} بانتظار قرارك',
+          colour: AppTheme.accent,
+        ),
+      ];
+    }
+    return const <Widget>[];
+  }
+
+  /// The end of the card's bottom row, as «عقاراتي»'s: «تعديل» in sight, the rest under «إجراءات» — closing or
+  /// reopening ([ownerMayToggleOpen] says when) and «حذف».
+  Widget _actions() {
+    final bool toggles = ownerMayToggleOpen(askedService);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Flexible(
+          child: TextButton.icon(
+            key: const ValueKey<String>('myProjectEdit'),
+            onPressed: _busy ? null : _edit,
+            style: TextButton.styleFrom(
+              foregroundColor: AppTheme.accent,
+              padding: EdgeInsets.symmetric(horizontal: 10.w),
+            ),
+            icon: Icon(Icons.edit_outlined, size: 15.r),
+            label: Text(
+              askedService.status.awaitingReview ? 'تعديل وإعادة الإرسال' : 'تعديل',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
             ),
           ),
-        // Edit and delete, on the screen the owner actually manages their
-        // projects from. The board's own cards have carried both since
-        // `asked_services_page.dart` shipped them; «طلباتي» had neither, so the
-        // one list built for managing projects was the one list that could not.
-        if (isMine) _ownerActions(context),
+        ),
+        if (_busy)
+          Padding(
+            key: const ValueKey<String>('myProjectBusy'),
+            padding: EdgeInsets.symmetric(horizontal: 14.w),
+            child: SizedBox(width: 16.r, height: 16.r, child: const CircularProgressIndicator(strokeWidth: 2)),
+          )
+        else
+          PopupMenuButton<String>(
+            key: const ValueKey<String>('myProjectMenu'),
+            tooltip: 'إجراءات',
+            icon: Icon(Icons.more_horiz, size: 20.r, color: AppTheme.textSecondary),
+            onSelected: _handle,
+            itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+              if (toggles)
+                PopupMenuItem<String>(
+                  value: 'toggle',
+                  child: Text(askedService.isOpen ? 'إغلاق المشروع' : 'إعادة فتح المشروع',
+                      style: TextStyle(fontSize: 12.5.r)),
+                ),
+              PopupMenuItem<String>(
+                value: 'delete',
+                child: Text('حذف', style: TextStyle(fontSize: 12.5.r, color: const Color(0xFFB3261E))),
+              ),
+            ],
+          ),
       ],
     );
   }
 
-  Widget _reviewNotice(BuildContext context) {
-    final bool rejected = askedService.status == AskedServiceStatus.rejected;
-    final String note = askedService.reviewNote.trim();
-    return Container(
-      margin: EdgeInsets.only(top: 8.h),
-      padding: EdgeInsets.all(10.r),
-      decoration: BoxDecoration(
-        color: rejected ? const Color(0xFFFDEDED) : const Color(0xFFFFF4E5),
-        borderRadius: BorderRadius.circular(12.r),
-      ),
-      child: Text(
-        rejected
-            ? (note.isEmpty
-                ? 'تم رفض المشروع. عدّله وأعد إرساله.'
-                : 'سبب الرفض: $note — عدّل مشروعك وأعد إرساله.')
-            : 'مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة.',
-        textAlign: TextAlign.right,
-        textDirection: TextDirection.rtl,
-        style: TextStyle(
-          fontSize: 12.r,
-          height: 1.6,
-          color: rejected ? const Color(0xFF7A1F1A) : const Color(0xFF7A4A00),
-        ),
-      ),
-    );
-  }
-
-  Widget _ownerActions(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(top: 8.h),
-      child: Row(
-        children: <Widget>[
-          _action(
-            context,
-            label: askedService.status.awaitingReview
-                ? 'تعديل وإعادة الإرسال'
-                : 'تعديل',
-            icon: Icons.edit_outlined,
-            colour: AppTheme.accent,
-            onTap: () => _edit(context),
-          ),
-          SizedBox(width: 8.w),
-          _action(
-            context,
-            label: 'حذف',
-            icon: Icons.delete_outline,
-            colour: Colors.red.shade700,
-            onTap: () => _delete(context),
-          ),
-          const Spacer(),
-        ],
-      ),
-    );
-  }
-
-  Widget _action(
-    BuildContext context, {
-    required String label,
-    required IconData icon,
-    required Color colour,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8.r),
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 15.r, color: colour),
-            SizedBox(width: 5.w),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.r,
-                color: colour,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  Future<void> _handle(String action) async {
+    switch (action) {
+      case 'toggle':
+        await toggleProjectOpen(context, askedService, onWriting: () => setState(() => _busy = true));
+        if (mounted) setState(() => _busy = false);
+        return;
+      case 'delete':
+        await _delete();
+        return;
+    }
   }
 
   /// The whole composer, not a one-field dialog.
@@ -784,7 +800,7 @@ class _RequestCard extends StatelessWidget {
   /// photos and brief are all things somebody might have got wrong. Editing a
   /// project the queue has not passed also has to put it back in the queue, and
   /// only the composer's own write path does that.
-  Future<void> _edit(BuildContext context) async {
+  Future<void> _edit() async {
     final UserModel? me = usersCubit.currentUserModel;
     if (me == null) {
       showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
@@ -794,8 +810,10 @@ class _RequestCard extends StatelessWidget {
     // row carries the addresses of its photographs but not the uploads behind
     // them, nor the fields the form does not show — and D4 replaces the row
     // wholesale, so a form built from the row would save a wipe.
+    setState(() => _busy = true);
     final AskedService? whole = await usersCubit.mineDetail(askedService);
-    if (!context.mounted) return;
+    if (!mounted) return;
+    setState(() => _busy = false);
     if (whole == null) {
       showAlertToast('تعذّر فتح المشروع، حاول مرة أخرى', context);
       return;
@@ -814,7 +832,7 @@ class _RequestCard extends StatelessWidget {
     );
   }
 
-  Future<void> _delete(BuildContext context) async {
+  Future<void> _delete() async {
     final int offers = askedService.applicationsCount;
     final bool confirmed = await showConfirmDialog(
       context,
@@ -827,9 +845,9 @@ class _RequestCard extends StatelessWidget {
       confirmText: 'حذف نهائي',
       confirmColor: Colors.red.shade700,
     );
-    if (!confirmed || !context.mounted) return;
+    if (!confirmed || !mounted) return;
     final bool ok = await usersCubit.deleteAskedService(askedService);
-    if (!context.mounted) return;
+    if (!mounted) return;
     if (ok) {
       showDoneToast('تم حذف المشروع', context);
     } else {
