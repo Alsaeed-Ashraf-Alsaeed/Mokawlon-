@@ -6,7 +6,9 @@
 // for a project then ads then the properties then the goods for the normal user there are two goods listtile make them
 // one that let them add a good only, for the contractor, the ads then the properties then the goods, add a descriptive
 // hint below each»; and of the one goods row, later the same day: «the only listtile should be my goods with a button
-// add more». ProfilePage is pumped with the account that a customer's and a contractor's `GET /me` give, sized as the
+// add more». And of «عروضي», 16 Nov 2026, first-hand: «my offers in the contractor shoud be on the top of all the listiles ,
+// and add a discrition like here you moniter all the porjects offers and can messgae the user if they accept your offer».
+// ProfilePage is pumped with the account that a customer's and a contractor's `GET /me` give, sized as the
 // walk's phone sizes it, in a view tall enough for the lazy list to build every row. Each test finds «الإعدادات», the
 // last row of the page (the CONTROL), so a row missing above it is missing, not unbuilt.
 import 'dart:convert';
@@ -31,6 +33,7 @@ import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
+import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Who is signed in: not a phone number, because nothing here dials or checks one.
@@ -56,7 +59,7 @@ const Map<String, String> _hint = <String, String>{
   _saved: 'المقاولون والعقارات وإعلانات السوق التي حفظتها',
   _savedJobs: 'مشاريع العملاء التي حفظتها لتقدّم عروضك عليها لاحقًا',
   _ideas: 'صور أعمال المقاولين التي حفظتها لتعود إليها',
-  _offers: 'عروض الأسعار التي قدمتها على مشاريع العملاء ونتيجة كل عرض',
+  _offers: 'هنا تتابع كل عروضك على المشاريع، ويمكنك مراسلة العميل إذا قبل عرضك',
 };
 
 /// The goods row that went: its form is opened from the list's own button now.
@@ -179,13 +182,28 @@ void main() {
     expect(find.text(_offers), findsNothing, reason: 'a contractor\'s row');
   });
 
-  testWidgets('A CONTRACTOR: ads, then properties, then the ONE goods row, then the rest; a hint under each',
-      (WidgetTester tester) async {
+  testWidgets('A CONTRACTOR: «عروضي» first (16 Nov), then ads, then properties, then the ONE goods row, then the rest; '
+      'a hint under each', (WidgetTester tester) async {
     await _open(tester, 'contractor');
-    _expectRows(tester, <String>[_ads, _properties, _goods, _saved, _savedJobs, _ideas, _offers]);
+    _expectRows(tester, <String>[_offers, _ads, _properties, _goods, _saved, _savedJobs, _ideas]);
     expect(find.text(_addGoods), findsNothing, reason: 'the two goods rows are one');
     expect(find.text(_ask), findsNothing, reason: 'a customer\'s row');
     expect(find.text(_projects), findsNothing, reason: 'a customer\'s row (16 Nov: «for the normal user»)');
+  });
+
+  testWidgets('«عروضي» IS THE FIRST ROW OF «حسابي» for a contractor: above every other row on the page, whatever its group',
+      (WidgetTester tester) async {
+    await _open(tester, 'contractor');
+    final Finder offers = find.widgetWithText(ProfileTile, _offers);
+    expect(offers, findsOneWidget);
+    final double top = tester.getRect(offers).top;
+    final List<Element> rows = find.byType(ProfileTile).evaluate().toList();
+    expect(rows.length, greaterThan(8), reason: 'CONTROL: the other groups\' rows are built too («أعلن», «الحساب»)');
+    for (final Element row in rows) {
+      final ProfileTile tile = row.widget as ProfileTile;
+      if (tile.title == _offers) continue;
+      expect(tester.getRect(find.byWidget(tile)).top, greaterThan(top), reason: '«${tile.title}» is below «$_offers»');
+    }
   });
 
   testWidgets('A ROW THAT COUNTS keeps its hint: the count comes after it, never instead of it', (WidgetTester tester) async {
@@ -198,7 +216,7 @@ void main() {
     expect(SavedRequests.instance.count, 1, reason: 'CONTROL: one project saved');
     expect(Ideabooks.instance.bookCount, 1, reason: 'CONTROL: one book');
     await _open(tester, 'contractor');
-    _expectRows(tester, <String>[_saved, _savedJobs, _ideas, _offers], hints: <String, String>{
+    _expectRows(tester, <String>[_offers, _saved, _savedJobs, _ideas], hints: <String, String>{
       _savedJobs: '${_hint[_savedJobs]} · مشروع واحد محفوظ',
       _ideas: '${_hint[_ideas]} · 1 دفتر · 0 صورة',
     });

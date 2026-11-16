@@ -76,6 +76,10 @@ const String kMyProfileTitle = 'ملفي الشخصي';
 /// The row on «حسابي» that opens the settings, help, legal, signing out and deletion, and that page's title.
 const String kSettingsTitle = 'الإعدادات';
 
+/// The hint under a contractor's «عروضي», the first row of «حسابي» (the owner, 16 Nov 2026: «here you moniter all the
+/// porjects offers and can messgae the user if they accept your offer»).
+const String kMyOffersRowHint = 'هنا تتابع كل عروضك على المشاريع، ويمكنك مراسلة العميل إذا قبل عرضك';
+
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,
@@ -516,11 +520,24 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
   /// were. The two goods rows, «عروضي في السوق» and «أضف عرضاً للسوق», are one: «the only listtile should be my goods
   /// with a button add more», so the row opens the list of one's goods, whose «إضافة عرض» adds another. And «add a
   /// descriptive hint below each»: every row says under its name what it is for; a row that counts something says the
-  /// count after the hint, never instead of it.
+  /// count after the hint, never instead of it. A contractor's «عروضي» is above all of them (16 Nov, below).
   Widget _buildActivityGroup() {
     return ProfileGroup(
       title: 'نشاطي',
       children: [
+        // The contractor's half of "طلباتي": every offer they have filed, what they quoted on each, and what the
+        // accepted ones add up to; each opens «عرضي على هذا المشروع», where an accepted offer's «فتح المحادثة» is.
+        // Lives here rather than as a sixth bottom-nav tab: five is already the limit of what fits. FIRST of every
+        // row on «حسابي», with its hint in the owner's words (16 Nov 2026, first-hand: «my offers in the contractor
+        // shoud be on the top of all the listiles , and add a discrition like here you moniter all the porjects
+        // offers and can messgae the user if they accept your offer»).
+        if (!_isCustomer && !isGuestUser)
+          ProfileTile(
+            title: 'عروضي',
+            value: kMyOffersRowHint,
+            icon: Icons.local_offer_outlined,
+            onTap: _openMyOffers,
+          ),
         if (_isCustomer)
           ProfileTile(
             title: 'أطلب تنفيذ خدمة أو مشروع',
@@ -556,7 +573,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
             onTap: _openMyProperties,
           ),
         // The one goods row, for both roles: the list of one's goods, with its «إضافة عرض». «عروضي في السوق», not
-        // «عروضي»: that is the contractor's row of the quotes put on other people's projects, further down.
+        // «عروضي»: that is the contractor's row of the quotes put on other people's projects, at the top.
         ProfileTile(
           title: 'عروضي في السوق',
           value: 'عروضك من مواد البناء والمعدات: تابع مراجعتها وعدّلها، وأضف عرضًا جديدًا',
@@ -614,17 +631,6 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
             onTap: _openIdeabooks,
           ),
         ),
-        // The contractor's half of "طلباتي": every offer they have filed, what
-        // they quoted on each, and what the accepted ones add up to. Lives here
-        // rather than as a sixth bottom-nav tab — five is already the limit of
-        // what fits.
-        if (!_isCustomer && !isGuestUser)
-          ProfileTile(
-            title: 'عروضي',
-            value: 'عروض الأسعار التي قدمتها على مشاريع العملاء ونتيجة كل عرض',
-            icon: Icons.local_offer_outlined,
-            onTap: _openMyOffers,
-          ),
       ],
     );
   }
