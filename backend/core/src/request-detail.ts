@@ -305,6 +305,11 @@ export interface RequestDetail {
    * not cancelled. The page's `status` says «مغلق» to everyone, as before: who cancelled what is the parties' to know (0390).
    */
   cancelledAt: string | null;
+  /**
+   * The site's pin and maps link (the owner, 16 Nov 2026: «only after the offer accepted»): to the contractor with a live hire
+   * on this project alone, `null` to everyone else and where the customer gave neither. The SQL decides who.
+   */
+  siteLocation: { lat: number | null; lng: number | null; url: string } | null;
 }
 
 /** One of a customer's ratings as a customer, as a project's page lists it (0391). Never the reviewer, nor the review's id. */
@@ -451,6 +456,18 @@ export async function requestById(
                                    WHERE e.request_id = q.id AND e.contractor_id = app_account_id()
                                      AND e.cancelled_at = q.cancelled_at)))
             END AS cancelled_at,
+            -- The site's location (the owner, 16 Nov 2026, first-hand: «the location should be available only after the offer
+            -- accepted … displayed by a mapbox card»): told to the contractor with a LIVE hire on this project (accepted, not
+            -- cancelled; finished included) and to NOBODY else here — not a guest, a stranger, a contractor who only quoted,
+            -- one un-hired, nor the customer, who reads it on their own row (D10). The hire is read as the caller under the
+            -- hire table's row policy (a caller's own hires alone), and the pin from the table as the caller, as cancelled_at
+            -- is. A point is (lng, lat): location[0] is the longitude.
+            CASE WHEN EXISTS (SELECT 1 FROM engagements e
+                               WHERE e.request_id = r.id AND e.contractor_id = app_account_id() AND e.cancelled_at IS NULL)
+              THEN (SELECT jsonb_build_object('lat', q.location[1], 'lng', q.location[0], 'url', q.location_url)
+                      FROM requests q
+                     WHERE q.id = r.id AND (q.location IS NOT NULL OR q.location_url <> ''))
+            END AS site_location,
             ${CHILDREN},
             pr.average AS rating_average, pr.ratings AS rating_count,
             -- G2's list (0391): the newest three and one more to say whether there are others, in the same statement.
@@ -463,6 +480,14 @@ export async function requestById(
        LEFT JOIN LATERAL public_profile('request', r.id::text) pub ON true
       WHERE r.id = $1::uuid`, [id]);
   return rows.length === 0 ? null : detailFrom(db, rows[0]);
+}
+
+/** The live hire's location, as the page's shape; null where the query told this caller nothing. */
+function siteLocationFrom(v: unknown): RequestDetail['siteLocation'] {
+  if (v === null || v === undefined || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const n = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  return { lat: n(o.lat), lng: n(o.lng), url: typeof o.url === 'string' ? o.url : '' };
 }
 
 /** The row, as the page's shape — the specs narrowed to the project's catalogue. */
@@ -501,6 +526,7 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
       Array.isArray(r.poster_reviews) ? r.poster_reviews as Record<string, unknown>[] : [], POSTER_REVIEWS_ON_PAGE),
     // Null unless the query told THIS caller (the SQL decides who; nothing here widens it).
     cancelledAt: r.cancelled_at === null || r.cancelled_at === undefined ? null : iso(r.cancelled_at),
+    siteLocation: siteLocationFrom(r.site_location),
     specs: (status === 'open' || r.is_party === true ? filterRequestSpecs : publicOffBoardSpecs)(
       cat, groups, str(r.project_type_key), str(r.contract_scope), r.specs),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
@@ -581,6 +607,13 @@ export const REQUEST_DETAIL_SCHEMA = {
     // «ملغي» (0390): when the customer cancelled this project, to its parties alone; null to everyone else and on every
     // project not cancelled. Declared, because a response schema strips what it does not name.
     cancelledAt: { type: ['string', 'null'] },
+    // The site's location, to the contractor with a live hire alone (16 Nov 2026); null to everyone else.
+    siteLocation: {
+      type: ['object', 'null'],
+      properties: { lat: { type: ['number', 'null'] }, lng: { type: ['number', 'null'] }, url: { type: 'string' } },
+      required: ['lat', 'lng', 'url'],
+      additionalProperties: false,
+    },
     specs: { type: 'object', additionalProperties: true },
     trades: { type: 'array', items: { type: 'integer' } },
     sitePhotos: { type: 'array', items: { type: 'string' } },

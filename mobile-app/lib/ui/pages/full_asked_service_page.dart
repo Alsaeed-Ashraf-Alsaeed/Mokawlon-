@@ -16,7 +16,7 @@ import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
-import 'package:real_state/ui/widgets/properties/location_picker.dart' show propertyMapsUrl;
+import 'package:real_state/ui/widgets/request/project_site_map_card.dart';
 
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -264,7 +264,9 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                   // readiness («2-yes»).
                   if (!(_isOwner || _mineOnServer)) ...<Widget>[
                     _readinessCard(),
-                    _mapCard(),
+                    // «موقع المشروع»: to the contractor whose offer was accepted alone (16 Nov 2026), as the server
+                    // decides; nothing for anyone else.
+                    ProjectSiteMapCard(askedService: s),
                   ],
                   // On a public row the section is a contractor's own quote, through the seam (H5-1b-3: D12 read, D13
                   // filed); its button is drawn in the bottom bar ([_quoteBar]). The customer's side never draws on a
@@ -668,43 +670,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
           child: MyQuotePage(askedService: widget.askedService, fromProject: true),
-        ),
-      ),
-    );
-  }
-
-  /// The site on the map, when the customer pinned it (or an older request carries a maps link). Half of pricing is
-  /// distance, and until this button contractors asked for the location in chat on every single job. A link has
-  /// already passed the maps-host gate in `AskedService.fromJson`; a pin is two numbers, built into the URL by
-  /// [propertyMapsUrl].
-  Widget _mapCard() {
-    if (!widget.askedService.hasSiteLocation) return const SizedBox.shrink();
-    return Container(
-      key: const ValueKey<String>('projectMapCard'),
-      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      padding: EdgeInsets.all(14.r),
-      decoration: AppTheme.cardDecoration,
-      child: SizedBox(
-        height: 42.h,
-        child: OutlinedButton.icon(
-          onPressed: () => openExternalUri(
-            context,
-            Uri.parse(propertyMapsUrl(
-              locationUrl: widget.askedService.locationUrl,
-              lat: widget.askedService.lat,
-              lng: widget.askedService.lng,
-            )),
-            failureMessage: 'تعذر فتح الخرائط',
-          ),
-          icon: Icon(Icons.location_on_outlined, size: 18.r, color: AppTheme.accent),
-          label: Text(
-            'افتح موقع المشروع في الخرائط',
-            style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
-          ),
-          style: OutlinedButton.styleFrom(
-            side: BorderSide(color: AppTheme.accent.withValues(alpha: 0.5)),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
-          ),
         ),
       ),
     );

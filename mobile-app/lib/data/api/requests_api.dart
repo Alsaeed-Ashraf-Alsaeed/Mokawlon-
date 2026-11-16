@@ -167,6 +167,14 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     // page says only «مغلق»). A string or nothing: `isCancelled` reads any non-empty text as a time, so a number
     // here would make a project cancelled that nobody cancelled.
     'cancelledAt': a['cancelledAt'] is String ? a['cancelledAt'] : '',
+    // The site's pin and maps link (16 Nov 2026: «only after the offer accepted»): D2 tells the contractor with a LIVE
+    // hire on the project and nobody else; null — everyone else, a board card, an older server — leaves the page without
+    // a location, as before.
+    if (a['siteLocation'] is Map) ...<String, dynamic>{
+      'lat': (a['siteLocation'] as Map)['lat'],
+      'lng': (a['siteLocation'] as Map)['lng'],
+      'locationUrl': (a['siteLocation'] as Map)['url'] is String ? (a['siteLocation'] as Map)['url'] : '',
+    },
     // D2 to a signed caller (W-8g): true only when the caller blocked the customer; absent — a
     // guest, a board card, an older server — is false.
     'customerBlockedByCaller': a['customerBlockedByCaller'] == true,

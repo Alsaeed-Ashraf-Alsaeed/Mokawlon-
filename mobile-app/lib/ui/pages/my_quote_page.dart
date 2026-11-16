@@ -12,6 +12,7 @@ import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/project_card.dart' show projectCardPlace, projectCardTitle, projectPriceSentence;
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'package:real_state/ui/widgets/request/project_site_map_card.dart';
 
 /// «عرضي على هذا المشروع»: the contractor's own quote on one project, on a page of its own.
 ///
@@ -83,6 +84,8 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
         padding: EdgeInsets.only(bottom: 16.h),
         children: <Widget>[
           _projectStrip(),
+          // «موقع المشروع», once the customer accepted this quote (16 Nov 2026): the server tells the hired contractor alone.
+          ProjectSiteMapCard(askedService: widget.askedService),
           ApplicationsSection(
             askedService: widget.askedService,
             quoteBar: _bar,

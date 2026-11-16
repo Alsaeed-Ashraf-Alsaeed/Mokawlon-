@@ -67,7 +67,9 @@ void main() {
       expect(code(form), isNot(contains(_linkLabel)), reason: form);
       expect(code(form), isNot(contains('showLinkField')), reason: form);
     }
-    // The detail page opens the pin as well as a link, through the one helper the property page uses.
-    expect(code('lib/ui/pages/full_asked_service_page.dart'), contains('propertyMapsUrl('));
+    // The project's location (to the accepted contractor alone, 16 Nov 2026) opens the pin as well as a link, through the
+    // one helper the property page uses, and the project page draws that card.
+    expect(code('lib/ui/widgets/request/project_site_map_card.dart'), contains('propertyMapsUrl('));
+    expect(code('lib/ui/pages/full_asked_service_page.dart'), contains('ProjectSiteMapCard('));
   });
 }

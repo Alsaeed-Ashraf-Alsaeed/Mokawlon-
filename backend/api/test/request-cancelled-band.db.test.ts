@@ -97,7 +97,9 @@ type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['ترميم حمامات شقة مع تغيير التمديدات كاملة', 'تركيب مظلات حديد مجلفن لموقف سيارتين', 'دهان واجهة فيلا من دورين مع المعالجة',
   'عزل مائي لخزان علوي وسطح الملحق الخارجي', 'تبليط حوش خارجي بحجر طبيعي مع التصريف', 'تمديد كهرباء كاملة لملحق جديد من غرفتين',
-  'تركيب مطبخ ألمنيوم جديد مع سطح رخام', 'صيانة شبكة سباكة قديمة وتغيير السخانات', 'بناء سور خارجي بارتفاع ثلاثة أمتار'];
+  'تركيب مطبخ ألمنيوم جديد مع سطح رخام', 'صيانة شبكة سباكة قديمة وتغيير السخانات', 'بناء سور خارجي بارتفاع ثلاثة أمتار',
+  'تجديد دورتي مياه مع عزل الأرضيات بالكامل', 'تشطيب شقة جديدة من الصفر مع الجبس والدهان', 'بناء ملحق خارجي غرفة ودورة مياه',
+  'تركيب واجهة كلادينج لمبنى تجاري صغير', 'تنسيق حديقة منزلية مع شبكة ري بالتنقيط'];
 for (const j of JOBS) assert.ok(j.length >= 20, `D3 takes twenty characters at least: ${j}`);
 let n = 0;
 
@@ -265,3 +267,63 @@ describe('«ملغي» on D2: when the customer cancelled the project, told to i
     } finally { await app.close(); }
   });
 });
+
+describe('the site\'s location on D2: to the contractor with a LIVE hire alone (the owner, 16 Nov 2026: «only after the offer accepted»)', () => {
+  /** A pin and a maps link on the project, set as the owner (the form writes both). */
+  const pin = (id: string) => owner!.query(
+    "UPDATE requests SET location = point(46.6753, 24.7136), location_url = 'https://maps.test/riyadh-pin' WHERE id = $1", [id]);
+
+  test('a hired project: the hired contractor reads the pin (lat, lng in their order) and the link; the other five read null, and neither number nor the link is anywhere in their bytes', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = await hiredProject(app);
+      await pin(id);
+      // The un-hired-earlier hire: FORMER has an engagement on this project too, cancelled — it must not count.
+      await owner!.query(
+        `INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, cancelled_at, cancelled_by, cancel_reason)
+         VALUES ($1, $2, $3, now() - interval '2 days', now() - interval '1 day', $2, 'un-hired earlier')`, [id, customer.id, former.id]);
+      for (const [who, headers] of readers()) {
+        const res = await read(app, id, headers);
+        assert.equal(res.statusCode, 200, who);
+        const body = JSON.parse(res.body) as Record<string, unknown>;
+        if (headers === hired.headers) {
+          assert.deepEqual(body.siteLocation, { lat: 24.7136, lng: 46.6753, url: 'https://maps.test/riyadh-pin' }, who);
+        } else {
+          assert.equal(body.siteLocation, null, `${who} is told where the site is`);
+          for (const needle of ['24.7136', '46.6753', 'maps.test']) {
+            assert.ok(!res.body.includes(needle), `${who}: «${needle}» is in the bytes under some key`);
+          }
+        }
+      }
+    } finally { await app.close(); }
+  });
+
+  test('CONTROL: an OPEN project with a pin tells nobody, the contractors who quoted included; a CANCELLED hire ends it for the contractor it ended', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const openId = await open(app);
+      await quote(app, hired, openId, 1000);
+      await pin(openId);
+      const cancelled = await cancelledProject(app);
+      await pin(cancelled);
+      for (const id of [openId, cancelled]) {
+        for (const [who, headers] of readers()) {
+          const res = await read(app, id, headers);
+          assert.equal(res.statusCode, 200, who);
+          assert.equal((JSON.parse(res.body) as Record<string, unknown>).siteLocation, null, `${who} on ${id === openId ? 'the open' : 'the cancelled'} project`);
+          assert.ok(!res.body.includes('maps.test'), `${who}: the link is in the bytes`);
+        }
+      }
+    } finally { await app.close(); }
+  });
+
+  test('a hired project with NO pin and no link says null to the hired contractor too (nothing to show)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = await hiredProject(app);
+      const res = await read(app, id, hired.headers);
+      assert.equal((JSON.parse(res.body) as Record<string, unknown>).siteLocation, null);
+    } finally { await app.close(); }
+  });
+});
+

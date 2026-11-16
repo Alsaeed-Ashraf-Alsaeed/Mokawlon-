@@ -153,8 +153,12 @@ void main() {
     await _pump(tester, mine: true, rows: three);
     expect(find.byKey(const ValueKey<String>('projectMapCard')), findsNothing);
     expect(find.byKey(const ValueKey<String>('projectReadinessCard')), findsNothing);
+    // The publisher's own row carries the pin, and their page draws no location card.
+    expect(find.byKey(const ValueKey<String>('projectSiteMapCard')), findsNothing);
     await _pump(tester, mine: false);
     expect(find.byKey(const ValueKey<String>('projectReadinessCard')), findsOneWidget);
+    // A contractor whose read carries the pin (the server tells the hired one alone) gets «موقع المشروع».
+    expect(find.byKey(const ValueKey<String>('projectSiteMapCard')), findsOneWidget);
   });
 
   test('THE PAINTER: a line down the gutter\'s middle on the start side (the right, in Arabic); a branch adds the elbow; '
