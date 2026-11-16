@@ -21,6 +21,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/deal_hint.dart';
+import '../widgets/properties/my_property_card.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/taken_down.dart';
@@ -173,13 +174,14 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                           // TAKEDOWN READ-ONLY: drawn as usual; opens nothing, offers nothing.
                           if (property.takenDown) {
                             return ReadOnlyRow(
-                              child: PropertyListTile(property: property, onTap: () {}, trailing: const TakenDownFooter()),
+                              child: MyPropertyCard(property: property, onTap: () {}, takenDown: true),
                             );
                           }
-                          return PropertyListTile(
+                          return MyPropertyCard(
                             property: property,
                             onTap: () => openPropertyPage(context, property),
-                            trailing: _tileFooter(property),
+                            notices: _notices(property),
+                            actions: _actions(property),
                           );
                         },
                       ),
@@ -251,21 +253,11 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
     }
   }
 
-  Widget _tileFooter(Property property) {
-    final bool busy = _busyIds.contains(property.id);
+  /// What the owner must read about this ad, drawn inside its card, under the photo row.
+  List<Widget> _notices(Property property) {
     final bool needsFreshLicence = property.isLicenceExpired &&
         property.offerGroup != PropertyOfferGroup.wanted;
-    // Approved, and its licence lapsed or its run over, closed or not: no
-    // switch is offered (rev22's F1). A lapsed licence: the sweep switches it
-    // off again within the interval and never reads the deal, and the server
-    // refuses the switch outright (422 licence_expired). An ended run: no
-    // sweep touches it, but the board leaves an ended run out, so switching
-    // it on would show it to nobody.
-    final bool runOver = property.status == PropertyStatus.approved &&
-        (property.isLicenceExpired || property.isExpired);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
+    return <Widget>[
         // The refusal, in red, above the actions — the reason is the only
         // thing that tells the author what to change before trying again.
         if (property.status == PropertyStatus.rejected &&
@@ -308,69 +300,87 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
           ),
         // Where a deal is closed (A-1): in the chat of the person who took it, which is what earns a rating.
         if (showsDealHint(property)) const DealHint(),
-        Row(
-          children: <Widget>[
-            // Flexible: «تم البيع / التأجير» is the longest pill, and at a large text size on a small phone it pushed the row past
-            // the screen's edge (found by property_deal_outcome_test at 320 wide and 1.6 text).
-            Flexible(child: PropertyStatusPill(property: property)),
-            SizedBox(width: 6.w),
-            Icon(Icons.visibility_outlined,
-                size: 13.r, color: AppTheme.textFaint),
-            SizedBox(width: 2.w),
-            Text(
-              '${property.views}',
-              style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+    ];
+  }
+
+  /// The end of the card's bottom row (the owner, 16 Nov 2026: the edit button in the card it edits): «تعديل» in sight,
+  /// the rest under «إجراءات». While one of them runs, the spinner stands where the menu was and «تعديل» waits.
+  Widget _actions(Property property) {
+    final bool busy = _busyIds.contains(property.id);
+    final bool needsFreshLicence = property.isLicenceExpired &&
+        property.offerGroup != PropertyOfferGroup.wanted;
+    // Approved, and its licence lapsed or its run over, closed or not: no
+    // switch is offered (rev22's F1). A lapsed licence: the sweep switches it
+    // off again within the interval and never reads the deal, and the server
+    // refuses the switch outright (422 licence_expired). An ended run: no
+    // sweep touches it, but the board leaves an ended run out, so switching
+    // it on would show it to nobody.
+    final bool runOver = property.status == PropertyStatus.approved &&
+        (property.isLicenceExpired || property.isExpired);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        // The form says the rest: its button reads «إعادة الإرسال للمراجعة» on an edit. Flexible: past the share the
+        // card gives the actions, the label takes an ellipsis.
+        Flexible(
+          child: TextButton.icon(
+            key: ValueKey<String>('myPropertyEdit-${property.id}'),
+            onPressed: busy ? null : () => _handle(property, 'edit'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppTheme.accent,
+              padding: EdgeInsets.symmetric(horizontal: 10.w),
             ),
-            const Spacer(),
-            if (busy)
-              SizedBox(
-                width: 16.r,
-                height: 16.r,
-                child: const CircularProgressIndicator(strokeWidth: 2),
-              )
-            else
-              PopupMenuButton<String>(
-                tooltip: 'إجراءات',
-                icon: Icon(Icons.more_horiz,
-                    size: 20.r, color: AppTheme.textSecondary),
-                onSelected: (String action) => _handle(property, action),
-                itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
-                  PopupMenuItem<String>(
-                    value: 'edit',
-                    child: Text(
-                      property.status == PropertyStatus.rejected ||
-                              needsFreshLicence
-                          ? 'تعديل وإعادة الإرسال'
-                          : 'تعديل (يعيد المراجعة)',
-                      style: TextStyle(fontSize: 12.5.r),
-                    ),
-                  ),
-                  if (property.status == PropertyStatus.approved && !runOver)
-                    PopupMenuItem<String>(
-                      value: 'toggleActive',
-                      child: Text(
-                        property.isActive ? 'إيقاف مؤقت' : 'إعادة التشغيل',
-                        style: TextStyle(fontSize: 12.5.r),
-                      ),
-                    ),
-                  if (property.status == PropertyStatus.approved)
-                    PopupMenuItem<String>(
-                      value: 'deal',
-                      child: Text('تحديث حالة الصفقة',
-                          style: TextStyle(fontSize: 12.5.r)),
-                    ),
-                  PopupMenuItem<String>(
-                    value: 'delete',
-                    child: Text(
-                      'حذف',
-                      style: TextStyle(
-                          fontSize: 12.5.r, color: const Color(0xFFB3261E)),
-                    ),
-                  ),
-                ],
-              ),
-          ],
+            icon: Icon(Icons.edit_outlined, size: 15.r),
+            label: Text(
+              property.status == PropertyStatus.rejected || needsFreshLicence
+                  ? 'تعديل وإعادة الإرسال'
+                  : 'تعديل',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
+            ),
+          ),
         ),
+        if (busy)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14.w),
+            child: SizedBox(
+              width: 16.r,
+              height: 16.r,
+              child: const CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        else
+          PopupMenuButton<String>(
+            tooltip: 'إجراءات',
+            icon: Icon(Icons.more_horiz,
+                size: 20.r, color: AppTheme.textSecondary),
+            onSelected: (String action) => _handle(property, action),
+            itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+              if (property.status == PropertyStatus.approved && !runOver)
+                PopupMenuItem<String>(
+                  value: 'toggleActive',
+                  child: Text(
+                    property.isActive ? 'إيقاف مؤقت' : 'إعادة التشغيل',
+                    style: TextStyle(fontSize: 12.5.r),
+                  ),
+                ),
+              if (property.status == PropertyStatus.approved)
+                PopupMenuItem<String>(
+                  value: 'deal',
+                  child: Text('تحديث حالة الصفقة',
+                      style: TextStyle(fontSize: 12.5.r)),
+                ),
+              PopupMenuItem<String>(
+                value: 'delete',
+                child: Text(
+                  'حذف',
+                  style: TextStyle(
+                      fontSize: 12.5.r, color: const Color(0xFFB3261E)),
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }

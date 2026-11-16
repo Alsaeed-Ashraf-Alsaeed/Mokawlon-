@@ -1,0 +1,272 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// «عقاراتي» DRAWS EACH AD AS ONE CARD (the owner, first-hand, 16 Nov 2026: the edit button, the status and the views go
+// «in the card related to it»; design C picked the same day). Before, the three were drawn UNDER the card, outside its
+// edge, where they read as the next ad's. Each test below finds a thing INSIDE a named card, by the card's own key.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/properties_owner.dart';
+import 'package:real_state/data/api/properties_reads.dart';
+import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/property_schema.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show userPhone, isGuestUser;
+import 'package:real_state/ui/pages/my_properties_page.dart';
+import 'package:real_state/ui/pages/property_form_page.dart';
+import 'package:real_state/ui/widgets/properties/deal_hint.dart';
+import 'package:real_state/ui/widgets/taken_down.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _seller = '+966552170078';
+
+const String _lapsed = '2000-01-01';
+final String _future = DateTime.now().add(const Duration(days: 30)).toString();
+
+UserModel _user() => UserModel(
+      name: 'مورد', location: 'الرياض', date: '', serial: '', services: <dynamic>[], comments: <dynamic>[],
+      phone: _seller, stars: '', wasCustomer: true, jobsDone: <dynamic>[], assessments: <dynamic>[], imageUrl: '',
+      hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[], aboutMe: '',
+    );
+
+Property _p(
+  String id, {
+  PropertyStatus status = PropertyStatus.approved,
+  PropertyDealStatus deal = PropertyDealStatus.available,
+  String licence = '2999-01-01',
+  String note = '',
+  int views = 0,
+  bool takenDown = false,
+}) =>
+    Property(
+      id: id, title: 'عقار $id', description: 'شقة جديدة بدور أول مع مصعد.', ownerPhone: _seller, ownerName: 'السعيد',
+      date: '2026-11-01 10:00:00.000000', propertyType: 'apartment', city: 'الرياض', district: 'النرجس', area: 180,
+      price: 850000, adLicenseNumber: '7200012345', adLicenseExpiry: licence, expiresAt: _future, status: status,
+      dealStatus: deal, isActive: true, offerType: PropertyOfferType.sale, reviewNote: note, views: views, takenDown: takenDown,
+    );
+
+class _Writes implements PropertiesWrites {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Owner implements PropertiesOwnerReads {
+  _Owner(this.mine);
+  final List<Property> mine;
+
+  /// The ids «تعديل» asked for whole; [hold], when set, keeps every such read waiting.
+  final List<String> details = <String>[];
+  Completer<Property?>? hold;
+
+  @override
+  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async =>
+      PropertiesPage(properties: <Property>[...mine], cursor: null, exhausted: true);
+
+  @override
+  Future<Property?> fetchMineDetail(String id, {required String phone}) {
+    details.add(id);
+    return hold?.future ?? Future<Property?>.value(null);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// [height] past the 800 a phone shows: a list builds only what is near the screen, so four cards need a taller one.
+Future<_Owner> _open(WidgetTester tester, List<Property> mine,
+    {double width = 400, double height = 800, double textScale = 1}) async {
+  userPhone = _seller;
+  isGuestUser = false;
+  final _Owner owner = _Owner(mine);
+  final PropertiesCubit properties = PropertiesCubit(propertiesWrites: _Writes(), propertiesOwner: owner);
+  final UsersCubit users = UsersCubit();
+  properties.bind(_seller);
+  addTearDown(properties.close);
+  addTearDown(users.close);
+  tester.view.physicalSize = Size(width * 3, height * 3);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      locale: const Locale('ar'),
+      builder: (BuildContext context, Widget? child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<PropertiesCubit>.value(value: properties),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: MyPropertiesPage(user: _user()),
+        ),
+      ),
+    ),
+  ));
+  // The fakes answer at once; the page's spinners never stop, so no pumpAndSettle.
+  for (int i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  return owner;
+}
+
+Finder _card(String id) => find.byKey(ValueKey<String>('myPropertyCard-$id'));
+Finder _in(String id, Finder what) => find.descendant(of: _card(id), matching: what);
+Finder _edit(String id) => find.byKey(ValueKey<String>('myPropertyEdit-$id'));
+final Finder _menu = find.byTooltip('إجراءات');
+
+void main() {
+  // The first-deal tip is seen: it sits above the list and is not what these tests are about.
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{kDealTipSeenKey: true}));
+
+  testWidgets('THE OWNER\'S ASK: the status, the views and «تعديل» are drawn inside the card they belong to', (WidgetTester tester) async {
+    await _open(tester, <Property>[_p('a', views: 128), _p('b', status: PropertyStatus.pending, views: 7)]);
+    expect(_card('a'), findsOneWidget, reason: 'CONTROL: the card is drawn');
+    expect(<int>[
+      _in('a', find.text('منشور')).evaluate().length,
+      _in('a', find.text('128')).evaluate().length,
+      _in('a', _edit('a')).evaluate().length,
+      _in('a', _menu).evaluate().length,
+      _in('b', find.text('قيد المراجعة')).evaluate().length,
+      _in('b', find.text('7')).evaluate().length,
+      _in('b', _edit('b')).evaluate().length,
+      _in('b', _menu).evaluate().length,
+    ], <int>[1, 1, 1, 1, 1, 1, 1, 1]);
+    // And where the eye sees it: within the card's edge, clear of the next card.
+    final Rect a = tester.getRect(_card('a')), b = tester.getRect(_card('b'));
+    bool within(Rect r, Rect box) =>
+        r.left >= box.left - .5 && r.top >= box.top - .5 && r.right <= box.right + .5 && r.bottom <= box.bottom + .5;
+    for (final Finder f in <Finder>[_edit('a'), _in('a', _menu), _in('a', find.text('128')), _in('a', find.text('منشور'))]) {
+      final Rect r = tester.getRect(f);
+      expect(within(r, a), isTrue, reason: '$f inside its card');
+      expect(b.overlaps(r), isFalse, reason: '$f clear of the next card');
+    }
+  });
+
+  testWidgets('«تعديل» on a live or waiting ad, «تعديل وإعادة الإرسال» on a refused one or a lapsed licence', (WidgetTester tester) async {
+    await _open(tester, height: 1600, <Property>[
+      _p('live'),
+      _p('waiting', status: PropertyStatus.pending),
+      _p('refused', status: PropertyStatus.rejected, note: 'الصور لا تطابق العقار'),
+      _p('lapsed', licence: _lapsed),
+    ]);
+    expect(_edit('lapsed'), findsOneWidget, reason: 'CONTROL: the fourth card is built');
+    String label(String id) =>
+        tester.widget<Text>(find.descendant(of: _edit(id), matching: find.byType(Text))).data!;
+    expect(<String>[label('live'), label('waiting'), label('refused'), label('lapsed')],
+        <String>['تعديل', 'تعديل', 'تعديل وإعادة الإرسال', 'تعديل وإعادة الإرسال']);
+  });
+
+  testWidgets('«تعديل» asks for the whole ad and opens the form, as the menu\'s item did', (WidgetTester tester) async {
+    final _Owner owner = await _open(tester, <Property>[_p('a')]);
+    await tester.tap(_edit('a'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(owner.details, <String>['a']);
+    expect(find.byType(PropertyFormPage), findsOneWidget);
+    expect(tester.widget<PropertyFormPage>(find.byType(PropertyFormPage)).existing?.id, 'a', reason: 'the ad it was opened for');
+  });
+
+  testWidgets('«إجراءات» keeps the rest, without «تعديل»', (WidgetTester tester) async {
+    await _open(tester, <Property>[_p('a')]);
+    final int before = find.text('تعديل').evaluate().length;
+    await tester.tap(_in('a', _menu));
+    await tester.pumpAndSettle();
+    expect(<int>[
+      before,
+      find.text('تعديل').evaluate().length,
+      find.textContaining('يعيد المراجعة').evaluate().length,
+      find.text('إيقاف مؤقت').evaluate().length,
+      find.text('تحديث حالة الصفقة').evaluate().length,
+      find.text('حذف').evaluate().length,
+    ], <int>[1, 1, 0, 1, 1, 1], reason: 'the button\'s own label alone, before and after the menu opened');
+  });
+
+  testWidgets('a waiting ad\'s «إجراءات» holds «حذف» alone', (WidgetTester tester) async {
+    await _open(tester, <Property>[_p('w', status: PropertyStatus.pending)]);
+    await tester.tap(_in('w', _menu));
+    await tester.pumpAndSettle();
+    expect(<int>[
+      find.text('حذف').evaluate().length,
+      find.text('إيقاف مؤقت').evaluate().length,
+      find.text('تحديث حالة الصفقة').evaluate().length,
+    ], <int>[1, 0, 0]);
+  });
+
+  testWidgets('the refusal\'s reason, a lapsed licence and the deal line are inside their own card', (WidgetTester tester) async {
+    await _open(tester, height: 1600, <Property>[
+      _p('live'),
+      _p('refused', status: PropertyStatus.rejected, note: 'الصور لا تطابق العقار'),
+      _p('lapsed', licence: _lapsed),
+    ]);
+    expect(<int>[
+      _in('refused', find.text('سبب الرفض: الصور لا تطابق العقار')).evaluate().length,
+      _in('lapsed', find.textContaining('انتهت صلاحية ترخيص الإعلان')).evaluate().length,
+      _in('live', find.byKey(const ValueKey<String>('dealHint'))).evaluate().length,
+      find.byKey(const ValueKey<String>('dealHint')).evaluate().length,
+    ], <int>[1, 1, 1, 1]);
+  });
+
+  testWidgets('a hidden ad says so where its status goes, and offers nothing', (WidgetTester tester) async {
+    await _open(tester, <Property>[_p('hidden', takenDown: true, views: 9), _p('shown')]);
+    expect(<int>[
+      _in('hidden', find.text(kTakenDownLabel)).evaluate().length,
+      _in('hidden', find.text('منشور')).evaluate().length,
+      _edit('hidden').evaluate().length,
+      _in('hidden', _menu).evaluate().length,
+      _menu.evaluate().length,
+    ], <int>[1, 0, 0, 0, 1], reason: 'the shown ad\'s menu alone');
+    expect(find.ancestor(of: _card('hidden'), matching: find.byType(ReadOnlyRow)), findsOneWidget);
+  });
+
+  testWidgets('a reserved ad says «محجوز» in its card, beside its status', (WidgetTester tester) async {
+    await _open(tester, <Property>[_p('held', deal: PropertyDealStatus.reserved), _p('open')]);
+    expect(<int>[
+      _in('held', find.byKey(const ValueKey<String>('myPropertyReserved'))).evaluate().length,
+      _in('held', find.text('محجوز')).evaluate().length,
+      _in('open', find.text('محجوز')).evaluate().length,
+    ], <int>[1, 1, 0]);
+  });
+
+  testWidgets('while «تعديل» reads the ad, it waits, and the spinner stands where the menu was', (WidgetTester tester) async {
+    final _Owner owner = await _open(tester, <Property>[_p('a')]);
+    owner.hold = Completer<Property?>();
+    await tester.tap(_edit('a'));
+    await tester.pump();
+    expect(<Object?>[
+      tester.widget<TextButton>(_edit('a')).onPressed,
+      _in('a', find.byType(CircularProgressIndicator)).evaluate().length,
+      _in('a', _menu).evaluate().length,
+    ], <Object?>[null, 1, 0]);
+    owner.hold!.complete(null);
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  });
+
+  testWidgets('A PHONE\'S WIDTH at a large text size: the longest label fits and nothing overflows', (WidgetTester tester) async {
+    await _open(
+        tester,
+        <Property>[
+          _p('refused', status: PropertyStatus.rejected, note: 'الصور لا تطابق العقار', views: 12345),
+          _p('held', deal: PropertyDealStatus.reserved, views: 99999),
+        ],
+        width: 320,
+        textScale: 1.6);
+    expect(tester.takeException(), isNull);
+    expect(_in('refused', find.text('تعديل وإعادة الإرسال')), findsOneWidget);
+  });
+}
