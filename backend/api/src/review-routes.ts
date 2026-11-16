@@ -65,7 +65,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'already_reviewed': return fail(reply, 409, 'already_reviewed');
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
       case 'bad_rate': return fail(reply, 400, 'validation_failed', { issues: ['rate is one to five, in halves'] });
-      case 'bad_criteria': return fail(reply, 400, 'validation_failed', { issues: ['criteria: an unknown name, or a score outside one to five'] });
+      case 'bad_criteria': return fail(reply, 400, 'validation_failed', { issues: ['criteria: an unknown name, or a score that is not one to five in halves'] });
     }
   };
 
