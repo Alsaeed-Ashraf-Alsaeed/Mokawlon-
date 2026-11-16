@@ -35,9 +35,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _me = '+966500000001';
 const String _project = '01a0c1d2-0000-7000-8000-00000000d001';
 
-AskedService _row() => AskedService.fromJson(<String, dynamic>{
+AskedService _row({String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _project, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
-      'date': '2026-11-16T07:00:00.000Z', 'isOpen': true, 'status': 'open', 'location': 'الرياض',
+      'date': '2026-11-16T07:00:00.000Z', 'isOpen': status == 'open', 'status': status, 'location': 'الرياض',
       'projectType': 'bathroom', 'serviceDetails': 'ترميم حمامين', 'services': <String>['سباك'], 'images': <String>[],
     });
 
@@ -54,7 +54,7 @@ UserModel _user({bool customer = false}) => UserModel(
 
 /// The reads a door makes, answered here; nothing goes to a server.
 class _Users extends UsersCubit {
-  _Users({this.own = false, this.quoted = true, bool customer = false}) {
+  _Users({this.own = false, this.quoted = true, bool customer = false, this.status = 'open'}) {
     currentUserModel = _user(customer: customer);
   }
 
@@ -63,6 +63,9 @@ class _Users extends UsersCubit {
 
   /// The reader has a quote on it.
   final bool quoted;
+
+  /// The project's status, as the board's read answers it.
+  final String status;
   int quoteReads = 0;
 
   @override
@@ -70,7 +73,7 @@ class _Users extends UsersCubit {
   @override
   Future<AskedService?> mineDetailById(String id) async => own && id == _project ? _row() : null;
   @override
-  Future<AskedService?> loadBoardProject(String apiId) async => apiId == _project ? _row() : null;
+  Future<AskedService?> loadBoardProject(String apiId) async => apiId == _project ? _row(status: status) : null;
   @override
   Future<AskedService?> loadOfferProject(MyOffer offer) async => _row();
   @override
@@ -161,22 +164,29 @@ void main() {
 
   testWidgets('A NOTICE ON A PROJECT, by kind: the quote\'s news opens the quote; work under way opens it where there is a '
       'quote; the project\'s own news, a new project, or no kind, opens the project', (WidgetTester tester) async {
-    for (final ({String? wire, bool quoted, Type page}) c in <({String? wire, bool quoted, Type page})>[
-      (wire: 'applicationUpdate', quoted: true, page: MyQuotePage),
-      (wire: 'serviceRequested', quoted: true, page: MyQuotePage),
-      (wire: 'serviceRequested', quoted: false, page: FullAskedServcePoge),
-      (wire: 'requestUpdate', quoted: true, page: FullAskedServcePoge),
-      (wire: 'matchingProject', quoted: true, page: FullAskedServcePoge),
-      (wire: null, quoted: true, page: FullAskedServcePoge),
+    for (final ({String? wire, bool quoted, String status, Type page, int reads}) c
+        in <({String? wire, bool quoted, String status, Type page, int reads})>[
+      (wire: 'applicationUpdate', quoted: true, status: 'open', page: MyQuotePage, reads: 0),
+      (wire: 'serviceRequested', quoted: true, status: 'open', page: MyQuotePage, reads: 1),
+      (wire: 'serviceRequested', quoted: false, status: 'open', page: FullAskedServcePoge, reads: 1),
+      (wire: 'requestUpdate', quoted: true, status: 'open', page: FullAskedServcePoge, reads: 0),
+      (wire: 'matchingProject', quoted: true, status: 'open', page: FullAskedServcePoge, reads: 0),
+      (wire: null, quoted: true, status: 'open', page: FullAskedServcePoge, reads: 0),
+      // e2e D3 (16 Nov): a finished project's news to a contractor with a quote there opens the quote, where the rating is.
+      (wire: 'requestUpdate', quoted: true, status: 'completed', page: MyQuotePage, reads: 1),
+      (wire: 'requestUpdate', quoted: true, status: 'closed', page: MyQuotePage, reads: 1),
+      (wire: 'system', quoted: true, status: 'completed', page: MyQuotePage, reads: 1),
+      (wire: 'requestUpdate', quoted: false, status: 'completed', page: FullAskedServcePoge, reads: 1),
+      (wire: 'requestUpdate', quoted: true, status: 'inProgress', page: FullAskedServcePoge, reads: 0),
+      (wire: 'matchingProject', quoted: true, status: 'completed', page: FullAskedServcePoge, reads: 0),
     ]) {
-      final _Users users = _Users(quoted: c.quoted);
+      final _Users users = _Users(quoted: c.quoted, status: c.status);
       await _pump(tester, users);
       final Widget? page = await resolveNotificationTarget(tester.element(find.text('الرئيسية')), 'request', _project,
           type: c.wire == null ? null : notificationTypeFromWire(c.wire));
-      expect(page.runtimeType, c.page, reason: '${c.wire}, quoted: ${c.quoted}');
+      expect(page.runtimeType, c.page, reason: '${c.wire}, quoted: ${c.quoted}, ${c.status}');
       if (c.page == MyQuotePage) expect((page! as MyQuotePage).askedService.apiId, _project);
-      expect(users.quoteReads, c.wire == 'serviceRequested' ? 1 : 0,
-          reason: '${c.wire}: one read on tap only where the kind alone cannot say');
+      expect(users.quoteReads, c.reads, reason: '${c.wire} on ${c.status}: one read on tap only where the kind alone cannot say');
     }
   });
 

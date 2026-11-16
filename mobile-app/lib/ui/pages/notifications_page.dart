@@ -899,11 +899,16 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
 /// Whether a notice of [type] on a board [project] is about the contractor's own quote, and so opens «عرضي على هذا
 /// المشروع» rather than the project (the owner, 16 Nov 2026). `applicationUpdate` is the quote's own news: accepted, not
 /// accepted, a counter-price, a site visit. `serviceRequested` is work under way (a plan, a stage) and also an
-/// invitation to quote: the quote's page only when the contractor has a quote there, one read on tap. Every other kind
-/// (the project edited, closed or withdrawn; a new project) opens the project.
+/// invitation to quote: the quote's page only when the contractor has a quote there, one read on tap. A FINISHED
+/// project's news (`requestUpdate` or `system` on a project completed or closed: «تم إنجاز المشروع», «اكتمل المشروع … قيّم
+/// تعاملك مع العميل», «تم إلغاء المشروع … ويمكنك الآن تقييمه», a rating reminder) opens the quote's page too when there is
+/// a quote: the rating card lives there, and the project page draws no quote since 16 Nov (e2e D3). Every other kind (the
+/// project edited or reopened; a new project) opens the project.
 Future<bool> opensMyQuote(UsersCubit users, NotificationType? type, AskedService project) async {
   if (type == NotificationType.applicationUpdate) return true;
-  if (type != NotificationType.serviceRequested) return false;
+  final bool finishedNews = (type == NotificationType.requestUpdate || type == NotificationType.system) &&
+      (project.status == AskedServiceStatus.completed || project.status == AskedServiceStatus.closed);
+  if (type != NotificationType.serviceRequested && !finishedNews) return false;
   return await _quietly(() => users.loadMyApplication(project)) != null;
 }
 
