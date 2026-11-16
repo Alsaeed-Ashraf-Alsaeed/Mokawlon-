@@ -3164,6 +3164,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_blocks_own', 'conversation_recount',
       'outbox_emit', 'outbox_claim', 'outbox_ack', 'outbox_fail', 'trg_outbox_wake',
       'trg_notifications_emit', 'notification_mark_read', 'notifications_mark_all_read',
+      'trg_notifications_skip_deleted',                  // 0464: a deleted account is written no notice, by any writer
       'notification_delete', 'notifications_unread_count', 'push_allowed',
       'push_token_register', 'push_token_forget', 'push_token_bury',
       'trg_content_views_count', 'trg_content_views_frozen', 'content_view',
