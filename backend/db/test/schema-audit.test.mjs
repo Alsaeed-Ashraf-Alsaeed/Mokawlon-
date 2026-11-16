@@ -3163,6 +3163,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_ideabooks_cap', 'trg_ideabook_items_touch',
       'trg_blocks_own', 'conversation_recount',
       'trg_blocks_tell',                                 // 0467: a block and its lifting tell the person blocked
+      'trg_advert_reserved_tells',                       // 0468: «محجوز» on or off tells the advert's contacts and savers
       'outbox_emit', 'outbox_claim', 'outbox_ack', 'outbox_fail', 'trg_outbox_wake',
       'trg_notifications_emit', 'notification_mark_read', 'notifications_mark_all_read',
       'trg_notifications_skip_deleted',                  // 0464: a deleted account is written no notice, by any writer
