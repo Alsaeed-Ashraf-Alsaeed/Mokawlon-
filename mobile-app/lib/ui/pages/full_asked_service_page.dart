@@ -259,8 +259,13 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                     hint: 'أعمال منفذة اختارها العميل كمرجع لما يريده',
                   ),
                   _addPhotosPrompt(),
-                  _readinessCard(),
-                  _mapCard(),
+                  // Not to the publisher (the owner, 16 Nov 2026, first-hand: «remove the card with open in maps … and
+                  // remove the ready for deciding»): their offers hang off the card above. A contractor keeps the
+                  // readiness («2-yes»).
+                  if (!(_isOwner || _mineOnServer)) ...<Widget>[
+                    _readinessCard(),
+                    _mapCard(),
+                  ],
                   // On a public row the section is a contractor's own quote, through the seam (H5-1b-3: D12 read, D13
                   // filed); its button is drawn in the bottom bar ([_quoteBar]). The customer's side never draws on a
                   // public row, and a guest or a browsing customer gets nothing from the section at all.
@@ -675,6 +680,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   Widget _mapCard() {
     if (!widget.askedService.hasSiteLocation) return const SizedBox.shrink();
     return Container(
+      key: const ValueKey<String>('projectMapCard'),
       margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
       padding: EdgeInsets.all(14.r),
       decoration: AppTheme.cardDecoration,
@@ -917,6 +923,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     final bool quotable = c.readiness == RequestReadiness.quotable;
 
     return Container(
+      key: const ValueKey<String>('projectReadinessCard'),
       margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
       padding: EdgeInsets.all(14.r),
       decoration: AppTheme.cardDecoration,

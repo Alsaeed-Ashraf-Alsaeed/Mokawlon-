@@ -98,13 +98,27 @@ class QuoteLine extends StatelessWidget {
                   ),
                 ],
               ),
-            const Spacer(),
-            if (_isCheapest)
-              _badge('الأقل سعرًا', Icons.trending_down, AppTheme.accent),
-            if (_isFastest) ...<Widget>[
-              SizedBox(width: 6.w),
-              _badge('الأسرع', Icons.bolt, const Color(0xFF2E6FA8)),
-            ],
+            // The badges take what the price leaves, scaled down rather than past the card's edge: the customer's
+            // offers sit beside the thread's line (16 Nov 2026), narrower than before.
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (_isCheapest)
+                        _badge('الأقل سعرًا', Icons.trending_down, AppTheme.accent),
+                      if (_isFastest) ...<Widget>[
+                        SizedBox(width: 6.w),
+                        _badge('الأسرع', Icons.bolt, const Color(0xFF2E6FA8)),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
         SizedBox(height: 8.h),

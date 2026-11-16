@@ -45,6 +45,7 @@ import 'quotes/quote_summary_bar.dart';
 import 'reviews/review_widgets.dart';
 import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
+import 'quotes/offer_thread.dart';
 import 'quotes/quote_journey.dart';
 import 'quotes/quote_widgets.dart';
 import 'quotes/site_visit_card.dart';
@@ -1927,21 +1928,22 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         ? _applications.length
         : math.max(widget.askedService.applicationsCount, _applications.length);
 
+    final Widget heading = Row(
+      children: [
+        Container(width: 3.w, height: 16.h, color: MyStyles.c2),
+        SizedBox(width: 8.w),
+        Text('العروض المقدمة ($count)',
+            style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+      ],
+    );
+
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+      // No top padding under a thread: its line starts at the card above.
+      padding: EdgeInsets.fromLTRB(16.w, _applications.isEmpty ? 12.h : 0, 16.w, 12.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(width: 3.w, height: 16.h, color: MyStyles.c2),
-              SizedBox(width: 8.w),
-              Text('العروض المقدمة ($count)',
-                  style: MyStyles.textsmall.copyWith(
-                      color: MyStyles.c2, fontWeight: FontWeight.bold)),
-            ],
-          ),
-          SizedBox(height: 10.h),
+          if (_applications.isEmpty) ...<Widget>[heading, SizedBox(height: 10.h)],
           if (_applications.isEmpty)
             Padding(
               padding: EdgeInsets.symmetric(vertical: 18.h),
@@ -1968,29 +1970,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ],
               ),
             )
-          else ...[
-            // Both hide themselves when there is nothing to compare — one offer
-            // is a price, not a comparison, and a sort control over a
-            // single-row list is furniture.
-            QuoteSummaryBar(summary: summary),
-            QuoteSortBar(
-              summary: summary,
-              sort: _sort,
-              onChanged: (QuoteSort value) => setState(() => _sort = value),
-            ),
-            for (final ServiceApplication application in ordered)
-              _applicationTile(application, summary),
-            // The site's «عروض أقدم»: D11's next page, appended (D11-PAGE).
-            if (!whole)
-              ListEndFooter(
-                loading: _olderLoading || _rereads > 0,
-                completed: false,
-                error: _olderFailed ? 'تعذر تحميل المزيد من العروض' : null,
-                onRetry: _loadOlder,
-                onLoadMore: _loadOlder,
-                loadMoreLabel: 'عروض أقدم',
-              ),
-          ],
+          else
+            // The thread (the owner, 16 Nov 2026, first-hand: «draw a line from the card before … to each offer like
+            // the facebook comments»): one line down the start side from the card above, through the heading, a
+            // branch into the cheapest/average bar («3-ok»: on the line) and into each offer; it ends at the last offer.
+            ..._offerThread(heading, summary, ordered, whole),
           // Appears the moment somebody is hired — the point at which there are
           // two parties with something to agree on.
           if (_approvedApplication != null) ...[
@@ -2016,6 +2000,52 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         ],
       ),
     );
+  }
+
+  /// The rows of the customer's thread of offers ([OfferThreadRow]): the heading on the line, the bar summing the
+  /// offers up and each offer as branches, the sort and «عروض أقدم» on it, the line ending at the last offer.
+  List<Widget> _offerThread(Widget heading, QuoteSummary summary, List<ServiceApplication> ordered, bool whole) {
+    return <Widget>[
+      OfferThreadRow(
+        key: const ValueKey<String>('offerThreadHeading'),
+        child: Padding(padding: EdgeInsets.only(top: 14.h, bottom: 10.h), child: heading),
+      ),
+      // Both hide themselves when there is nothing to compare — one offer is a price, not a comparison, and a sort
+      // control over a single-row list is furniture — and so does their branch.
+      if (summary.isComparable)
+        OfferThreadRow(
+          key: const ValueKey<String>('offerThreadSummary'),
+          branch: true,
+          child: Padding(padding: EdgeInsets.only(bottom: 4.h), child: QuoteSummaryBar(summary: summary)),
+        ),
+      OfferThreadRow(
+        child: QuoteSortBar(
+          summary: summary,
+          sort: _sort,
+          onChanged: (QuoteSort value) => setState(() => _sort = value),
+        ),
+      ),
+      for (int i = 0; i < ordered.length; i++)
+        OfferThreadRow(
+          key: ValueKey<String>('offerThreadOffer-${ordered[i].quoteKey}'),
+          branch: true,
+          last: i == ordered.length - 1,
+          child: _applicationTile(ordered[i], summary),
+        ),
+      // The site's «عروض أقدم»: D11's next page, appended (D11-PAGE). Past the last offer: off the line.
+      if (!whole)
+        OfferThreadRow(
+          line: false,
+          child: ListEndFooter(
+            loading: _olderLoading || _rereads > 0,
+            completed: false,
+            error: _olderFailed ? 'تعذر تحميل المزيد من العروض' : null,
+            onRetry: _loadOlder,
+            onLoadMore: _loadOlder,
+            loadMoreLabel: 'عروض أقدم',
+          ),
+        ),
+    ];
   }
 
   Widget _applicationTile(
