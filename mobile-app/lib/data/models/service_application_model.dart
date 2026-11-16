@@ -660,33 +660,14 @@ class ServiceApplication {
       status == ServiceApplicationStatus.pending ||
       status == ServiceApplicationStatus.approved;
 
-  /// When the quoted price stops being held, or `null` for an open-ended offer
-  /// (and for one whose [date] will not parse).
-  DateTime? get validUntil {
-    if (validDays <= 0) return null;
-    final DateTime? filed = DateTime.tryParse(date);
-    if (filed == null) return null;
-    return filed.add(Duration(days: validDays));
-  }
-
-  /// Whether the held price has lapsed as of [now].
+  /// Whether the customer can still act on this offer as of [now]: while it is live (pending or
+  /// accepted). An offer never expires (the owner, 16 Nov 2026, first-hand: «the offer should never
+  /// expire»): the «السعر ساري لمدة» it once carried is no longer asked, and one an older version sent
+  /// is not read as a deadline, so an offer on the table today can be accepted today however old it is.
   ///
-  /// Takes [now] rather than reading the clock itself, so the whole screen can
-  /// be judged against one instant and so this is testable without waiting.
-  bool isExpiredAt(DateTime now) {
-    final DateTime? until = validUntil;
-    if (until == null) return false;
-    return now.isAfter(until);
-  }
-
-  /// Whether the customer can still act on this offer as of [now].
-  ///
-  /// The predicate that governs the price comparison, the "الأقل سعرًا" badge
-  /// and the accept button. An expired offer is treated exactly like a
-  /// withdrawn one: still visible, because the customer should see that a bid
-  /// was made, but never setting the floor of a range they are about to
-  /// negotiate against.
-  bool isActionableAt(DateTime now) => isLive && !isExpiredAt(now);
+  /// The predicate that governs the price comparison, the "الأقل سعرًا" badge and the accept button.
+  /// [now] stays so the whole screen is still judged against one instant if a rule of time comes back.
+  bool isActionableAt(DateTime now) => isLive;
 
   /// Whether the contractor may still take this offer back.
   ///

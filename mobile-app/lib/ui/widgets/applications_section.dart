@@ -163,7 +163,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   final TextEditingController _messageController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
   final TextEditingController _durationController = TextEditingController();
-  final TextEditingController _validityController = TextEditingController();
 
   /// The materials answer currently selected in the apply sheet. Lives on the
   /// State for the same reason the controllers do: the sheet is rebuilt by a
@@ -531,7 +530,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     _messageController.dispose();
     _priceController.dispose();
     _durationController.dispose();
-    _validityController.dispose();
     _labourController.dispose();
     _materialsCostController.dispose();
     _equipmentController.dispose();
@@ -611,9 +609,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         (_mine != null && _mine!.hasPrice) ? _mine!.price.round().toString() : '';
     _durationController.text =
         (_mine != null && _mine!.hasDuration) ? _mine!.durationDays.toString() : '';
-    _validityController.text = _mine != null
-        ? (_mine!.validDays > 0 ? _mine!.validDays.toString() : '')
-        : (defaults.validDays > 0 ? defaults.validDays.toString() : '');
     _materials = _mine?.materials ?? defaults.materials;
     String money(num v) => v > 0 ? v.round().toString() : '';
     _labourController.text = money(_mine?.costLabour ?? 0);
@@ -650,7 +645,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             messageController: _messageController,
             priceController: _priceController,
             durationController: _durationController,
-            validityController: _validityController,
             materials: _materials,
             onMaterialsChanged: (QuoteMaterials value) =>
                 setSheetState(() => _materials = value),
@@ -716,14 +710,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 return;
               }
 
-              final String rawValidity = _validityController.text.trim();
-              final int validDays =
-                  rawValidity.isEmpty ? 0 : (int.tryParse(rawValidity) ?? -1);
-              if (validDays < 0 || validDays > kMaxQuoteDurationDays) {
-                setSheetState(() => formError = 'اكتب مدة سريان صحيحة بالأيام');
-                return;
-              }
-
               // Each line parsed the same way the price is: blank is a
               // legitimate answer, nonsense is not and must not round to zero.
               num? line(TextEditingController c) {
@@ -775,7 +761,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   price: price,
                   durationDays: duration,
                   materials: _materials,
-                  validDays: validDays,
                   costLabour: labour,
                   costMaterials: materialsCost,
                   costEquipment: equipment,

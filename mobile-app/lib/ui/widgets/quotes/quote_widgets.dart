@@ -4,11 +4,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../../data/arabic_count.dart';
 import '../../../data/models/quote_comparison.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
-import '../notifications/arabic_relative_time.dart';
 import '../project_plan/plan_widgets.dart';
 
 /// The offer itself: price, duration, materials, and — when there is a field of
@@ -36,8 +34,6 @@ class QuoteLine extends StatelessWidget {
   final DateTime? now;
 
   DateTime get _at => now ?? DateTime.now();
-
-  bool get _isExpired => application.isExpiredAt(_at);
 
   /// Only meaningful once at least two offers carry a price. Judged as the summary judges: on
   /// what the customer PAYS (`payablePrice`, the floor's own figure) and only on an offer still
@@ -74,12 +70,7 @@ class QuoteLine extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 18.r,
                   fontWeight: FontWeight.bold,
-                  // A lapsed price is struck through rather than hidden: the
-                  // customer should still see what was offered, and should be
-                  // in no doubt that it is not on the table today.
-                  color: _isExpired ? AppTheme.textFaint : AppTheme.accent,
-                  decoration:
-                      _isExpired ? TextDecoration.lineThrough : null,
+                  color: AppTheme.accent,
                 ),
               )
             else
@@ -136,7 +127,6 @@ class QuoteLine extends StatelessWidget {
                   application.materials.shortLabel),
             if (application.vat != QuoteVat.unspecified)
               _chip(Icons.receipt_long_outlined, application.vat.label),
-            if (application.validUntil != null) _validityChip(),
           ],
         ),
         // The number the customer actually pays, said out loud, but only when
@@ -298,56 +288,6 @@ class QuoteLine extends StatelessWidget {
                   fontSize: 11.r, color: const Color(0xFFB3261E)),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  /// How long the price is held, or that it has lapsed.
-  ///
-  /// Phrased as a remaining window rather than a date, because "صالح 12 يومًا
-  /// أخرى" is the thing the customer is deciding against.
-  Widget _validityChip() {
-    final DateTime until = application.validUntil!;
-    if (_isExpired) {
-      return _chipColored(
-        Icons.event_busy_outlined,
-        'انتهى سريان السعر ${arabicRelativeTime(until, now: _at)}',
-        const Color(0xFFB07A05),
-      );
-    }
-
-    // The days begun, not the days whole: `inDays` floors, so a fourteen-day
-    // quote read «13 يوم» a minute after it was sent (rev22, API-ONLY NIT).
-    final Duration left = until.difference(_at);
-    final int daysLeft = (left.inMinutes / Duration.minutesPerDay).ceil();
-    return _chipColored(
-      Icons.event_available_outlined,
-      left < const Duration(days: 1)
-          ? 'ينتهي سريان السعر اليوم'
-          : 'السعر ساري ${arabicCount(daysLeft, one: 'يوماً واحداً', two: 'يومين', few: 'أيام', many: 'يوماً', single: 'يوم')}',
-      AppTheme.accent,
-    );
-  }
-
-  Widget _chipColored(IconData icon, String label, Color color) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(20.r),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(icon, size: 12.r, color: color),
-          SizedBox(width: 4.w),
-          Text(
-            label,
-            textDirection: TextDirection.rtl,
-            style: TextStyle(
-                fontSize: 10.r, color: color, fontWeight: FontWeight.bold),
-          ),
         ],
       ),
     );

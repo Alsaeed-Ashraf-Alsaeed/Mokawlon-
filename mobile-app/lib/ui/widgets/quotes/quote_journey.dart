@@ -121,22 +121,15 @@ List<QuoteStep> quoteJourneySteps(
     ));
   }
 
-  final DateTime? until = q.validUntil;
   switch (q.status) {
+    // An offer never expires (the owner, 16 Nov 2026: «the offer should never expire»): a pending one
+    // waits on the customer's decision however long ago it was sent.
     case ServiceApplicationStatus.pending:
-      final bool lapsed = until != null && !until.isAfter(now);
-      // Rounded up, as the offer's own «السعر ساري» counts it (QuoteLine).
-      final int left = until == null ? 0 : (until.difference(now).inMinutes / Duration.minutesPerDay).ceil();
       steps.add((
-        title: lapsed ? 'انتهت صلاحية العرض' : 'قرار العميل',
-        sub: lapsed
-            ? 'عدّل عرضك ليعود صالحًا'
-            : <String>[
-                'يقبل العرض أو يختار غيره',
-                if (until != null) 'صالح حتى ${quoteDateWord(until)} (باقٍ ${quoteDaysLabel(left)})',
-              ].join(' · '),
+        title: 'قرار العميل',
+        sub: 'يقبل العرض أو يختار غيره',
         icon: Icons.flag_outlined,
-        colour: lapsed ? _red : Colors.grey.shade600,
+        colour: Colors.grey.shade600,
         now: false,
         child: null,
       ));
@@ -211,7 +204,6 @@ class QuoteJourney extends StatelessWidget {
           if (q.vat != QuoteVat.unspecified)
             _kv('الضريبة', q.vat == QuoteVat.excluded ? '${q.vat.label} (${_rate(q.effectiveVatRate)}%)' : q.vat.label,
                 icon: Icons.receipt_long_outlined),
-          if (q.validUntil != null) _kv('العرض صالح حتى', quoteDateWord(q.validUntil!), icon: Icons.event_outlined),
           _kv('أُرسل', _ago(q.date), icon: Icons.send_outlined),
           if (q.hasBreakdown) ...<Widget>[
             Divider(height: 20.h),

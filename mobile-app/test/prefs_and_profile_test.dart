@@ -276,39 +276,28 @@ void main() {
     test('defaults round-trip across a restart', () async {
       await BidDefaults.instance.save(
         message: 'خبرة 12 سنة في التشطيبات',
-        validDays: 30,
         materials: QuoteMaterials.included,
       );
       await BidDefaults.instance.load();
 
       expect(BidDefaults.instance.message, 'خبرة 12 سنة في التشطيبات');
-      expect(BidDefaults.instance.validDays, 30);
       expect(BidDefaults.instance.materials, QuoteMaterials.included);
       expect(BidDefaults.instance.hasAny, isTrue);
     });
 
-    test('an absurd validity window is clamped', () async {
-      await BidDefaults.instance.save(
-        message: '',
-        validDays: 999999,
-        materials: QuoteMaterials.unspecified,
-      );
-      expect(BidDefaults.instance.validDays, kMaxQuoteDurationDays);
-    });
-
-    test('a negative window reads as open-ended', () async {
-      await BidDefaults.instance.save(
-        message: '',
-        validDays: -5,
-        materials: QuoteMaterials.unspecified,
-      );
-      expect(BidDefaults.instance.validDays, 0);
+    test('no validity window is kept: an older version\'s saved one is removed on the next save', () async {
+      // An offer never expires (the owner, 16 Nov 2026: «the offer should never expire»).
+      SharedPreferences.setMockInitialValues(<String, Object>{'bidDefaultValidDays': 30});
+      await BidDefaults.instance.load();
+      expect(BidDefaults.instance.hasAny, isFalse, reason: 'an old window alone pre-fills nothing');
+      await BidDefaults.instance.save(message: 'شيء', materials: QuoteMaterials.unspecified);
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey('bidDefaultValidDays'), isFalse);
     });
 
     test('the message is capped at the offer field\'s own limit', () async {
       await BidDefaults.instance.save(
         message: 'ا' * 5000,
-        validDays: 0,
         materials: QuoteMaterials.unspecified,
       );
       expect(BidDefaults.instance.message.length, BidDefaults.maxMessageLength);
@@ -317,7 +306,6 @@ void main() {
     test('clearing resets everything', () async {
       await BidDefaults.instance.save(
         message: 'شيء',
-        validDays: 10,
         materials: QuoteMaterials.excluded,
       );
       await BidDefaults.instance.clear();

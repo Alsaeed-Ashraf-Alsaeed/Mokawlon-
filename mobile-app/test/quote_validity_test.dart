@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/quote_comparison.dart';
@@ -25,118 +27,62 @@ ServiceApplication _offer({
 }
 
 void main() {
-  group('validity window', () {
-    test('an open-ended offer never lapses', () {
-      final ServiceApplication offer = _offer(price: 100);
-      expect(offer.validUntil, isNull);
-      expect(offer.isExpiredAt(DateTime(2099)), isFalse);
-      expect(offer.isActionableAt(DateTime(2099)), isTrue);
+  // An offer never expires (the owner, 16 Nov 2026, first-hand: «the offer should never expire», after
+  // «مقاول 1»'s offer on a sports project could not be accepted: filed with seven days, edited five times
+  // since, and still read as lapsed from its first filing). A window an older version sent is kept on the
+  // row and read back, and decides nothing.
+  group('an offer never expires', () {
+    test('a pending offer with a window long past can still be accepted', () {
+      for (final int days in <int>[0, 1, 7, 14, 365]) {
+        final ServiceApplication offer = _offer(price: 100, validDays: days);
+        expect(offer.isActionableAt(_now), isTrue, reason: '$days days');
+        expect(offer.isActionableAt(DateTime(2099)), isTrue, reason: '$days days');
+      }
     });
 
-    test('the window runs from when the offer was filed', () {
-      final ServiceApplication offer = _offer(price: 100, validDays: 30);
-      expect(offer.validUntil, DateTime(2026, 8, 31, 9));
+    test('accepted stays actionable; withdrawn and rejected do not, whatever the window', () {
+      expect(_offer(price: 100, validDays: 1, status: ServiceApplicationStatus.approved).isActionableAt(_now), isTrue);
+      for (final ServiceApplicationStatus s in <ServiceApplicationStatus>[
+        ServiceApplicationStatus.withdrawn,
+        ServiceApplicationStatus.rejected,
+      ]) {
+        expect(_offer(price: 100, validDays: 365, status: s).isActionableAt(_now), isFalse, reason: s.name);
+      }
     });
 
-    test('a price held for 14 days has lapsed 28 days later', () {
-      final ServiceApplication offer = _offer(price: 100, validDays: 14);
-      expect(offer.isExpiredAt(_now), isTrue);
-      expect(offer.isActionableAt(_now), isFalse);
+    test('nobody is asked for a window: neither the offer form nor the saved defaults draw one', () {
+      String code(String path) =>
+          File(path).readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
+      for (final String path in <String>['lib/ui/widgets/quotes/quote_form.dart', 'lib/ui/pages/bid_defaults_page.dart']) {
+        for (final String words in <String>['السعر ساري لمدة', 'مدة سريان السعر', 'سريان']) {
+          expect(code(path), isNot(contains(words)), reason: '$path: $words');
+        }
+      }
     });
 
-    test('a price held for 60 days still stands', () {
-      final ServiceApplication offer = _offer(price: 100, validDays: 60);
-      expect(offer.isExpiredAt(_now), isFalse);
-      expect(offer.isActionableAt(_now), isTrue);
-    });
-
-    test('an unparseable filing date leaves the offer open-ended', () {
-      // Better to treat a broken date as "no deadline" than to expire an
-      // offer the contractor never put a deadline on.
-      final ServiceApplication offer = ServiceApplication(
-        contractorPhone: '+966500000001',
-        contractorName: 'مقاول',
-        contractorImageUrl: '',
-        message: 'عرض',
-        date: 'not a date',
-        price: 100,
-        validDays: 7,
-      );
-      expect(offer.validUntil, isNull);
-      expect(offer.isExpiredAt(_now), isFalse);
-    });
-
-    test('validity round-trips, and legacy offers are open-ended', () {
+    test('a window from an older version still round-trips on the row', () {
       final Map<String, dynamic> json = _offer(validDays: 21).toJson();
       expect(json['validDays'], 21);
       expect(ServiceApplication.fromJson(json).validDays, 21);
-
-      expect(
-        ServiceApplication.fromJson(<String, dynamic>{'price': 5}).validDays,
-        0,
-      );
+      expect(ServiceApplication.fromJson(<String, dynamic>{'price': 5}).validDays, 0);
     });
 
-    test('a negative or absurd window is refused', () {
-      expect(
-        ServiceApplication.fromJson(<String, dynamic>{'validDays': -5})
-            .validDays,
-        0,
-      );
-      expect(
-        ServiceApplication.fromJson(<String, dynamic>{'validDays': 999999})
-            .validDays,
-        kMaxQuoteDurationDays,
-      );
-    });
-
-    test('a withdrawn offer is not actionable regardless of its window', () {
-      final ServiceApplication offer = _offer(
-        price: 100,
-        validDays: 365,
-        status: ServiceApplicationStatus.withdrawn,
-      );
-      expect(offer.isExpiredAt(_now), isFalse);
-      expect(offer.isActionableAt(_now), isFalse);
-    });
-  });
-
-  group('a lapsed price leaves the comparison', () {
-    test('it cannot set the floor of the range', () {
-      // The reason the window exists: the Saudi Contractors Authority put rebar up
-      // 25-28% inside five months, so a stale quote is not a live price.
+    test('an old window does not take an offer out of the comparison', () {
       final QuoteSummary summary = QuoteSummary.of(
         <ServiceApplication>[
-          _offer(price: 100000, validDays: 7), // lapsed
+          _offer(price: 100000, validDays: 7),
           _offer(price: 400000),
           _offer(price: 500000),
         ],
         now: _now,
       );
-
-      expect(summary.total, 2);
-      expect(summary.lowestPrice, 400000);
-      expect(summary.averagePrice, 450000);
+      expect(summary.total, 3);
+      expect(summary.lowestPrice, 100000);
     });
 
-    test('it sinks below every standing offer, even as the cheapest', () {
-      final ServiceApplication lapsed = _offer(price: 1000, validDays: 1);
-      final ServiceApplication standing = _offer(price: 900000);
-
-      final List<ServiceApplication> ordered = sortApplications(
-        <ServiceApplication>[lapsed, standing],
-        QuoteSort.cheapest,
-        now: _now,
-      );
-      expect(ordered.first, same(standing));
-      // Still shown: the customer should see that a bid was made.
-      expect(ordered.last, same(lapsed));
-    });
-
-    test('before it lapses it competes normally', () {
-      final ServiceApplication cheap = _offer(price: 1000, validDays: 90);
+    test('nor sinks it under the dearer ones', () {
+      final ServiceApplication cheap = _offer(price: 1000, validDays: 1);
       final ServiceApplication dear = _offer(price: 900000);
-
       final List<ServiceApplication> ordered = sortApplications(
         <ServiceApplication>[dear, cheap],
         QuoteSort.cheapest,

@@ -2,7 +2,6 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/service_application_model.dart';
@@ -23,7 +22,6 @@ class BidDefaultsPage extends StatefulWidget {
 
 class _BidDefaultsPageState extends State<BidDefaultsPage> {
   late final TextEditingController _message;
-  late final TextEditingController _validDays;
   late QuoteMaterials _materials;
 
   bool _saving = false;
@@ -33,15 +31,12 @@ class _BidDefaultsPageState extends State<BidDefaultsPage> {
     super.initState();
     final BidDefaults defaults = BidDefaults.instance;
     _message = TextEditingController(text: defaults.message);
-    _validDays = TextEditingController(
-        text: defaults.validDays > 0 ? defaults.validDays.toString() : '');
     _materials = defaults.materials;
   }
 
   @override
   void dispose() {
     _message.dispose();
-    _validDays.dispose();
     super.dispose();
   }
 
@@ -49,7 +44,6 @@ class _BidDefaultsPageState extends State<BidDefaultsPage> {
     setState(() => _saving = true);
     await BidDefaults.instance.save(
       message: _message.text,
-      validDays: int.tryParse(_validDays.text.trim()) ?? 0,
       materials: _materials,
     );
     if (!mounted) return;
@@ -88,30 +82,6 @@ class _BidDefaultsPageState extends State<BidDefaultsPage> {
                 decoration: InputDecoration(
                   hintText: 'خبرتك، وطريقة تنفيذك، وما يشمله السعر عادة',
                   hintStyle: AppTheme.caption,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10.r),
-                  ),
-                ),
-              ),
-              SizedBox(height: 14.h),
-              _label('مدة سريان السعر الافتراضية'),
-              SizedBox(height: 8.h),
-              TextField(
-                controller: _validDays,
-                keyboardType: TextInputType.number,
-                inputFormatters: <TextInputFormatter>[
-                  FilteringTextInputFormatter.digitsOnly,
-                ],
-                textDirection: TextDirection.ltr,
-                textAlign: TextAlign.right,
-                maxLength: 4,
-                style: AppTheme.body,
-                decoration: InputDecoration(
-                  counterText: '',
-                  hintText: 'اختياري',
-                  hintStyle: AppTheme.caption,
-                  suffixText: 'يوم',
-                  suffixStyle: AppTheme.caption,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10.r),
                   ),
@@ -186,7 +156,6 @@ class _BidDefaultsPageState extends State<BidDefaultsPage> {
                         await BidDefaults.instance.clear();
                         if (!mounted) return;
                         _message.clear();
-                        _validDays.clear();
                         setState(() => _materials = QuoteMaterials.unspecified);
                         // `mounted` covers the State and its setState above; the
                         // toast goes through this element, whose lifetime is

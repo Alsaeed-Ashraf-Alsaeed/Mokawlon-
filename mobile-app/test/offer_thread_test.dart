@@ -161,6 +161,18 @@ void main() {
     expect(find.byKey(const ValueKey<String>('projectSiteMapCard')), findsOneWidget);
   });
 
+  testWidgets('NO OFFER EXPIRES: a seven-day offer sent on 3 Nov still carries «قبول» (the owner, 16 Nov 2026: «the offer '
+      'should never expire»)', (WidgetTester tester) async {
+    final ServiceApplication old = ServiceApplication.fromJson(<String, dynamic>{
+      ..._offer('old', 160000).toJson(), 'apiId': 'old', 'validDays': 7, 'date': '2026-11-03T12:07:33.373Z',
+    });
+    await _pump(tester, mine: true, rows: <ServiceApplication>[old]);
+    final Finder offer = find.byKey(const ValueKey<String>('offerThreadOffer-api:old'));
+    expect(offer, findsOneWidget);
+    expect(find.descendant(of: offer, matching: find.text('قبول')), findsOneWidget);
+    expect(find.textContaining('انتهى سريان السعر'), findsNothing);
+  });
+
   test('THE PAINTER: a line down the gutter\'s middle on the start side (the right, in Arabic); a branch adds the elbow; '
       'the last branch stops the line at it; a plain row is a straight line through', () {
     OfferThreadPainter p({bool branch = false, bool last = false, bool rtl = true}) => OfferThreadPainter(

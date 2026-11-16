@@ -99,7 +99,6 @@ class QuoteFormSheet extends StatelessWidget {
     required this.messageController,
     required this.priceController,
     required this.durationController,
-    required this.validityController,
     required this.materials,
     required this.onMaterialsChanged,
     required this.labourController,
@@ -121,10 +120,6 @@ class QuoteFormSheet extends StatelessWidget {
   final TextEditingController messageController;
   final TextEditingController priceController;
   final TextEditingController durationController;
-
-  /// Days the quoted price is held for. Optional — see
-  /// [ServiceApplication.validDays] for why the trade needs it at all.
-  final TextEditingController validityController;
 
   final QuoteMaterials materials;
   final ValueChanged<QuoteMaterials> onMaterialsChanged;
@@ -270,16 +265,6 @@ class QuoteFormSheet extends StatelessWidget {
                             maxLength: 4,
                             enabled: !_busy,
                           ),
-                        SizedBox(height: 12.h),
-                        _label('السعر ساري لمدة'),
-                        SizedBox(height: 6.h),
-                        _field(
-                          controller: validityController,
-                          hint: 'اختياري — اتركه فارغًا لسعر غير محدد المدة',
-                          suffix: 'يوم',
-                          icon: Icons.event_available_outlined,
-                          maxLength: 4,
-                        ),
                       ],
                     ),
                     _section(

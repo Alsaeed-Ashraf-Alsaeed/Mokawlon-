@@ -63,14 +63,15 @@ Future<void> _pump(WidgetTester tester, ServiceApplication q, {Widget? answers, 
 }
 
 void main() {
-  test('THE PATH, in order: sent (price, days, among how many), each exchange, then the customer\'s decision with the '
-      'validity; one offer alone says no «بين»', () {
+  test('THE PATH, in order: sent (price, days, among how many), each exchange, then the customer\'s decision; one offer '
+      'alone says no «بين»', () {
     final List<QuoteStep> steps =
         quoteJourneySteps(_q(rounds: <Map<String, dynamic>>[_ask(32000)]), _project(), now: _now, myPhone: _me);
     expect(steps.map((QuoteStep s) => s.title).toList(), <String>['أرسلت عرضك', 'العميل يقترح 32,000 ريال', 'قرار العميل']);
     expect(steps.first.sub, startsWith('36,000 ريال · 21 يومًا · '));
     expect(steps.first.sub, endsWith('بين 5 عروض'));
-    expect(steps.last.sub, 'يقبل العرض أو يختار غيره · صالح حتى 28 نوفمبر (باقٍ 12 يومًا)');
+    // No «صالح حتى»: an offer never expires (the owner, 16 Nov 2026: «the offer should never expire»).
+    expect(steps.last.sub, 'يقبل العرض أو يختار غيره');
     expect(quoteJourneySteps(_q(), _project(offers: 1), now: _now, myPhone: _me).first.sub, isNot(contains('بين')));
   });
 
@@ -95,7 +96,7 @@ void main() {
         reason: 'a rejected quote answers nothing');
   });
 
-  test('THE OUTCOME replaces the decision: accepted (with its commission), another chosen, withdrawn; a lapsed offer says so',
+  test('THE OUTCOME replaces the decision: accepted (with its commission), another chosen, withdrawn; an old offer still waits on the decision',
       () {
     const Widget outcome = SizedBox(key: ValueKey<String>('outcome'));
     expect(_titles(_q(status: 'approved'), outcome: outcome).last, 'العميل قبل عرضك');
@@ -103,7 +104,8 @@ void main() {
         same(outcome));
     expect(_titles(_q(status: 'rejected')).last, 'اختار العميل عرضًا آخر');
     expect(_titles(_q(status: 'withdrawn')).last, 'سحبت العرض');
-    expect(_titles(_q(extra: <String, dynamic>{'date': _at(const Duration(days: 20))})).last, 'انتهت صلاحية العرض');
+    // Sent twenty days ago with a fourteen-day window: still «قرار العميل», never «انتهت صلاحية العرض».
+    expect(_titles(_q(extra: <String, dynamic>{'date': _at(const Duration(days: 20))})).last, 'قرار العميل');
   });
 
   test('THE VISIT has a step only where its card is drawn; whose proposal it is says who waits', () {

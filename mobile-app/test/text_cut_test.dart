@@ -88,7 +88,7 @@ void main() {
 
     test("a contractor's default offer message (500)", () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      await BidDefaults.instance.save(message: '${'م' * 499}😀', validDays: 0, materials: QuoteMaterials.unspecified);
+      await BidDefaults.instance.save(message: '${'م' * 499}😀', materials: QuoteMaterials.unspecified);
       expect(BidDefaults.instance.message, 'م' * 499);
       expect(_whole(BidDefaults.instance.message), isTrue);
     });
