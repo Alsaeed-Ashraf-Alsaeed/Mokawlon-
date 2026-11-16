@@ -7,9 +7,10 @@
 // Then, later the same day: "add advert in the bottom [bar] move to the profile as a section and make a new
 // bottom [tab] for notifications", and "pay the commission section in the profile remove it".
 // Held here, in the source the bar is built from, because the shell needs a whole app around it to draw:
-// a guest's centre is «دخول», a customer's «أضف مشروع» with a plus (the door the home feed's «اطلب خدمة»
-// opens), a contractor's bar has no centre; «أعلن» is a section of حسابي; «الإشعارات» is a tab. The site's
-// headerCta.test.ts reads the same lines, so a reworded one is a decision for both.
+// a guest's centre is «دخول»; a customer's «أضف مشروع» left the bar (the owner, 16 Nov 2026, first-hand: «in the user
+// app there is a bottom nav bar called add project remove it») for «مشاريعي»'s floating button; a contractor's bar has
+// no centre; «أعلن» is a section of حسابي; «الإشعارات» is a tab. The site's headerCta.test.ts read the old lines: it
+// is off until phase 2 (nobody touches webapp/ now), which owes it the new ones.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -33,45 +34,39 @@ void main() {
   final String code = _code('lib/ui/pages/home_page.dart');
   final String profile = _code('lib/ui/pages/profile_page.dart');
 
-  test('THE LABEL: a guest «دخول», everyone else who has a centre «أضف مشروع»; no «أعلن» in the bar', () {
-    final String body = _member(code, 'String get publishLabel {');
-    final int guest = body.indexOf("if (isGuestUser) return 'دخول';");
-    final int customer = body.indexOf("return 'أضف مشروع';");
-    expect(guest, greaterThanOrEqualTo(0));
-    expect(customer, greaterThan(guest), reason: 'a guest is a guest first');
+  test('THE LABEL: a guest\'s «دخول», and no «أضف مشروع» in the bar (the owner, 16 Nov 2026: «remove it»); no «أعلن»', () {
+    expect(code, contains("String get publishLabel => 'دخول';"));
+    expect(code, isNot(contains("'أضف مشروع'")), reason: 'a customer\'s centre left the bar');
     expect(code, isNot(contains("'أعلن'")), reason: '«أعلن» left the bar');
   });
 
-  test('THE GLYPH: a plus for the customer, the guest\'s unchanged, no megaphone', () {
-    final String body = _member(code, 'IconData get publishIcon {');
-    final int guest = body.indexOf('if (isGuestUser) return Icons.login_outlined;');
-    final int customer = body.indexOf('return Icons.add;');
-    expect(guest, greaterThanOrEqualTo(0));
-    expect(customer, greaterThan(guest));
+  test('THE GLYPH: the guest\'s, no plus and no megaphone', () {
+    expect(code, contains('IconData get publishIcon => Icons.login_outlined;'));
     expect(code, isNot(contains('Icons.campaign_outlined')));
   });
 
-  test('THE TAP: the guest signs in, the customer opens «طلب خدمة»; the paid-ad form is not the bar\'s', () {
-    final String body = _member(code, 'void openPrimaryAction() {');
-    expect(
-      RegExp(r'if \(isGuestUser\) \{\s*openSignIn\(\);\s*return;\s*\}\s*openRequestService\(\);\s*\}')
-          .hasMatch(body),
-      isTrue,
-      reason: body,
-    );
+  test('THE TAP: the guest signs in; the paid-ad form is not the bar\'s', () {
+    expect(code, contains('void openPrimaryAction() => openSignIn();'));
     expect(code, isNot(contains('SponsoredAdFormPage')));
     expect(code, isNot(contains('openPublishAd')));
   });
 
-  test('A CONTRACTOR HAS NO CENTRE: the button is drawn for a guest or a known customer only', () {
-    expect(code, contains('bool get hasCentre => isGuestUser || isCustomer;'));
-    expect(code, contains('bool get isCustomer => usersCubit.currentUserModel?.wasCustomer ?? false;'));
+  test('ONLY A GUEST HAS A CENTRE: a customer\'s and a contractor\'s bars have none', () {
+    expect(code, contains('bool get hasCentre => isGuestUser;'));
     final String tabs = _member(code, 'List<_HomeTab> get tabs {');
     final int early = tabs.indexOf('if (!hasCentre) return content;');
     final int centre = tabs.indexOf('id: _TabId.publish,');
     expect(early, greaterThanOrEqualTo(0));
     expect(centre, greaterThan(early), reason: 'no centre is built before the check');
-    expect(RegExp(r"'أضف مشروع'").allMatches(code).length, 1);
+  });
+
+  test('«أضف مشروع» IS «مشاريعي»\'s FLOATING BUTTON now (the owner, 16 Nov 2026: «add a button to add a project instead of '
+      'the one that we will delete»), opening the same form as «أطلب تنفيذ خدمة أو مشروع»', () {
+    final String open = _member(profile, 'Future<void> _openMyProjects() async {');
+    expect(open, contains("key: const ValueKey<String>('myProjectsAdd'),"));
+    expect(open, contains('onPressed: _openAskService,'));
+    expect(open, contains("'أضف مشروع',"));
+    expect(open, contains('body: const MyRequestsPage(onlyMine: true),'), reason: 'one way to a new project: none in the empty list');
   });
 
   test('«الإشعارات» IS A TAB: signed in only, after the chats, the inbox in its tab form, with a count', () {

@@ -62,7 +62,7 @@ class _HomePageState extends State<HomePage>
   );
 
   /// The tab drawn, by NAME, not by position. The bar's length changes after the shell opens (a
-  /// customer's centre «أضف مشروع» is inserted once the profile says it is a customer, the admin tab
+  /// contractor's «المشاريع» is inserted once the profile says it is a contractor, the admin tab
   /// once the moderators' list says so), and a position held across that change would point at
   /// another tab.
   _TabId currentTab = _TabId.home;
@@ -195,8 +195,6 @@ class _HomePageState extends State<HomePage>
       verified: usersCubit.currentUserModel?.nafathVerified ?? false,
     );
   }
-
-  bool get isCustomer => usersCubit.currentUserModel?.wasCustomer ?? false;
 
   /// Whether this reader is shown the projects board: a guest or a contractor, never a customer, and not a
   /// signed-in account whose profile has not arrived yet. See [seesProjectsBoard].
@@ -398,32 +396,22 @@ class _HomePageState extends State<HomePage>
   // make a new bottom [tab] for notifications". «أعلن» left the bar: the paid-ad form opens from
   // حسابي's «أعلن» section, for every signed-in account (ProfilePage._buildAdvertiseGroup), and a
   // contractor's bar has no centre button. A guest keeps «دخول» and a customer «أضف مشروع».
-  /// Whether the bar has a centre button: a guest's «دخول», a customer's «أضف مشروع». A signed-in
-  /// account whose profile has not arrived has none until it does: its role is not known yet.
-  bool get hasCentre => isGuestUser || isCustomer;
+  //
+  // THE OWNER, 16 Nov 2026, first-hand: «in the user app there is a bottom nav bar called add project remove it», then
+  // «in my projects … add a button to add a project instead of the one that we will delete it». A customer's bar has
+  // no centre button any more: «أضف مشروع» is the floating button of «مشاريعي» (ProfilePage._openMyProjects), and the
+  // home feed's «اطلب خدمة» and حسابي's «أطلب تنفيذ خدمة أو مشروع» open the same form. Only a guest's «دخول» is left.
+  /// Whether the bar has a centre button: a guest's «دخول», and nobody else's.
+  bool get hasCentre => isGuestUser;
 
   /// The label under the centre destination.
-  String get publishLabel {
-    if (isGuestUser) return 'دخول';
-    return 'أضف مشروع';
-  }
+  String get publishLabel => 'دخول';
 
-  /// The centre destination's glyph. Filled by [_ActionIcon] either way.
-  IconData get publishIcon {
-    if (isGuestUser) return Icons.login_outlined;
-    return Icons.add;
-  }
+  /// The centre destination's glyph. Filled by [_ActionIcon].
+  IconData get publishIcon => Icons.login_outlined;
 
-  /// Runs the centre destination.
-  void openPrimaryAction() {
-    if (isGuestUser) {
-      openSignIn();
-      return;
-    }
-    // The same door as the home feed's «اطلب خدمة»: the profile tab, with the request form opened by
-    // the signal, so a customer's project is one tap from any tab.
-    openRequestService();
-  }
+  /// Runs the centre destination: a guest signs in or creates an account.
+  void openPrimaryAction() => openSignIn();
 
   /// A guest's centre button: the same door as the header's «تسجيل الدخول» chip — the guest flag and the phone
   /// are dropped and the app restarts into the welcome screen, which offers both «تسجيل الدخول» and «إنشاء حساب».
@@ -457,7 +445,7 @@ class _HomePageState extends State<HomePage>
   }
 
   /// The one size of the bar's labels: 11 while they all fit their slot on one line, smaller when the bar has
-  /// so many destinations that the widest (a customer's «أضف مشروع») would wrap and lift its button above the
+  /// so many destinations that the widest label would wrap and lift its button above the
   /// rest. Measured with the bar's own style and the text scale its labels are clamped to (1.3).
   double _labelSize(BuildContext context, List<_HomeTab> destinations) {
     final TextScaler scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);

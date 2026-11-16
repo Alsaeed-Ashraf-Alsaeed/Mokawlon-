@@ -1026,9 +1026,24 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           child: Builder(
             builder: (BuildContext context) => Scaffold(
               backgroundColor: AppTheme.surface,
-              // Untitled: the page's own «طلباتي» header says it.
+              // Untitled: the page's own «مشاريعي» header says it.
               appBar: AppTheme.appBar(context, ''),
-              body: MyRequestsPage(onlyMine: true, onCreateRequest: _openAskService),
+              // «أضف مشروع», where the bar's centre button was (the owner, 16 Nov 2026, first-hand: «in my projects … add a
+              // button to add a project instead of the one that we will delete it»): floating, as «عقاراتي»'s «إضافة عقار»
+              // is, and the page's one way to a new project, so its empty list offers no second one. The same form as
+              // «أطلب تنفيذ خدمة أو مشروع»; a project sent from it joins this list at once (UsersCubit.uploadAskedService).
+              floatingActionButton: FloatingActionButton.extended(
+                key: const ValueKey<String>('myProjectsAdd'),
+                heroTag: 'addMyProject',
+                backgroundColor: AppTheme.accent,
+                onPressed: _openAskService,
+                icon: Icon(Icons.add, size: 20.r, color: Colors.white),
+                label: Text(
+                  'أضف مشروع',
+                  style: TextStyle(fontSize: 13.r, color: Colors.white, fontWeight: FontWeight.bold),
+                ),
+              ),
+              body: const MyRequestsPage(onlyMine: true),
             ),
           ),
         ),

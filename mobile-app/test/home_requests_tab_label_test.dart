@@ -140,6 +140,8 @@ void main() {
     expect(bar.board, isNull, reason: 'no clipboard tab in a customer\'s bar');
     expect(bar.labels, isNot(contains('طلباتي')));
     expect(bar.labels, isNot(contains('المشاريع')), reason: 'nor the contractor\'s board, which a customer never sees');
+    expect(bar.labels, isNot(contains('أضف مشروع')), reason: 'nor the centre «أضف مشروع»: «مشاريعي»\'s button now (the owner, 16 Nov 2026)');
+    expect(bar.labels, isNot(contains('دخول')), reason: 'no centre button of any kind: «دخول» is a guest\'s');
     expect(bar.labels, contains('حسابي'), reason: 'the control: the bar was read, and the tab holding «مشاريعي» is in it');
   });
 }

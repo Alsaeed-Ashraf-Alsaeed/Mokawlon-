@@ -339,11 +339,13 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
                   Expanded(
                     child: ListView.separated(
                       controller: _scrollController,
+                      // Room under the last card for a page's floating button («مشاريعي»'s «أضف مشروع»), as «عقاراتي»
+                      // leaves for its own: the card's actions are never under the button.
                       padding: EdgeInsets.fromLTRB(
                         HomeStyle.pagePaddingH,
                         0,
                         HomeStyle.pagePaddingH,
-                        24.h,
+                        (Scaffold.maybeOf(context)?.hasFloatingActionButton ?? false) ? 90.h : 24.h,
                       ),
                       // One extra row for the footer.
                       itemCount: requests.length + 1,

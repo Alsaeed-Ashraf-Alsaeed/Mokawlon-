@@ -30,6 +30,7 @@ import 'package:real_state/ui/pages/listing_form_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
+import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Who is signed in: not a phone number, because nothing here dials or checks one.
@@ -223,12 +224,26 @@ void main() {
     await _frames(tester);
     final MyRequestsPage page = tester.widget<MyRequestsPage>(find.byType(MyRequestsPage));
     expect(page.onlyMine, isTrue, reason: 'their own projects, never the board');
-    expect(page.onCreateRequest, isNotNull, reason: 'an empty list offers «أنشر طلبك»');
+    expect(page.onCreateRequest, isNull, reason: 'one way to a new project on the page: its floating button, none in the empty list');
+    final Finder add = find.byKey(const ValueKey<String>('myProjectsAdd'));
+    expect(find.descendant(of: add, matching: find.text('أضف مشروع')), findsOneWidget,
+        reason: 'the bar\'s «أضف مشروع» is here now (the owner, 16 Nov 2026)');
+    expect(find.descendant(of: add, matching: find.byIcon(Icons.add)), findsOneWidget);
     final Finder back = find.widgetWithIcon(IconButton, Icons.arrow_back);
     expect(back, findsOneWidget, reason: 'pushed, it has a way back');
     await tester.tap(back);
     await _frames(tester);
     expect(find.byType(MyRequestsPage), findsNothing);
     expect(find.text(_projects), findsOneWidget);
+  });
+
+  testWidgets('«أضف مشروع» ON «مشاريعي» OPENS THE PROJECT FORM, the one «أطلب تنفيذ خدمة أو مشروع» opens', (WidgetTester tester) async {
+    await _open(tester, 'customer');
+    await tester.tap(find.text(_projects));
+    await _frames(tester);
+    expect(find.byType(RequestFormPage), findsNothing, reason: 'CONTROL: no form before the tap');
+    await tester.tap(find.byKey(const ValueKey<String>('myProjectsAdd')));
+    await _frames(tester);
+    expect(find.byType(RequestFormPage), findsOneWidget);
   });
 }
