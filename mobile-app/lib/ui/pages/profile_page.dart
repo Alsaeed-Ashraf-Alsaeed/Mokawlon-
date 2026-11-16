@@ -30,6 +30,7 @@ import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
+import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/notification_settings_page.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
@@ -527,6 +528,15 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
             icon: Icons.home_repair_service,
             onTap: _openAskService,
           ),
+        // The owner, 16 Nov 2026, first-hand: «for the normal user … add a listile with the projects the user
+        // published». The same list as the «طلباتي» tab, a tap away from the row that publishes one.
+        if (_isCustomer)
+          ProfileTile(
+            title: 'مشاريعي',
+            value: 'المشاريع التي نشرتها: تابع عروض المقاولين عليها وعدّلها أو أغلقها',
+            icon: Icons.assignment_outlined,
+            onTap: _openMyProjects,
+          ),
         // Signed-in only, because a guest has no account to publish under —
         // and unlike the shortlist below, an ad is a server document rather
         // than something a device can hold until somebody signs up.
@@ -996,6 +1006,29 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
           child: const SavedRequestsPage(),
+        ),
+      ),
+    );
+  }
+
+  /// «مشاريعي»: the customer's own published projects, the «طلباتي» tab's page with a way back.
+  Future<void> _openMyProjects() async {
+    if (isGuestUser) {
+      _requireSignIn();
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: Builder(
+            builder: (BuildContext context) => Scaffold(
+              backgroundColor: AppTheme.surface,
+              // Untitled: the page's own «طلباتي» header says it.
+              appBar: AppTheme.appBar(context, ''),
+              body: MyRequestsPage(onlyMine: true, onCreateRequest: _openAskService),
+            ),
+          ),
         ),
       ),
     );

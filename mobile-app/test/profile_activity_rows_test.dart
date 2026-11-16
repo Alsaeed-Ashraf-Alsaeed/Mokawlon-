@@ -28,6 +28,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/listing_form_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
+import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,6 +37,7 @@ const String _myPhone = 'p-me';
 
 // The rows and the hints under them, in the owner's words' order, written out here rather than read from the page.
 const String _ask = 'أطلب تنفيذ خدمة أو مشروع';
+const String _projects = 'مشاريعي';
 const String _ads = 'إعلاناتي';
 const String _properties = 'عقاراتي';
 const String _goods = 'عروضي في السوق';
@@ -46,6 +48,7 @@ const String _offers = 'عروضي';
 
 const Map<String, String> _hint = <String, String>{
   _ask: 'اكتب ما تحتاجه، ويرسل لك المقاولون عروض أسعارهم',
+  _projects: 'المشاريع التي نشرتها: تابع عروض المقاولين عليها وعدّلها أو أغلقها',
   _ads: 'إعلاناتك الممولة: تابع مراجعتها وعدّلها أو أعد نشرها',
   _properties: 'إعلاناتك العقارية: تابع مراجعتها وعدّلها وحدّث حالة الصفقة',
   _goods: 'عروضك من مواد البناء والمعدات: تابع مراجعتها وعدّلها، وأضف عرضًا جديدًا',
@@ -169,7 +172,7 @@ void main() {
   testWidgets('A CUSTOMER: the ask for a project, then ads, then properties, then the ONE goods row, then the rest; '
       'a hint under each', (WidgetTester tester) async {
     await _open(tester, 'customer');
-    _expectRows(tester, <String>[_ask, _ads, _properties, _goods, _saved, _ideas]);
+    _expectRows(tester, <String>[_ask, _projects, _ads, _properties, _goods, _saved, _ideas]);
     expect(find.text(_addGoods), findsNothing, reason: 'the two goods rows are one');
     expect(find.text(_savedJobs), findsNothing, reason: 'a contractor\'s row');
     expect(find.text(_offers), findsNothing, reason: 'a contractor\'s row');
@@ -181,6 +184,7 @@ void main() {
     _expectRows(tester, <String>[_ads, _properties, _goods, _saved, _savedJobs, _ideas, _offers]);
     expect(find.text(_addGoods), findsNothing, reason: 'the two goods rows are one');
     expect(find.text(_ask), findsNothing, reason: 'a customer\'s row');
+    expect(find.text(_projects), findsNothing, reason: 'a customer\'s row (16 Nov: «for the normal user»)');
   });
 
   testWidgets('A ROW THAT COUNTS keeps its hint: the count comes after it, never instead of it', (WidgetTester tester) async {
@@ -209,5 +213,22 @@ void main() {
     await tester.tap(find.text('إضافة عرض'));
     await _frames(tester);
     expect(find.byType(ListingFormPage), findsOneWidget);
+  });
+
+  testWidgets('«مشاريعي» OPENS THE CUSTOMER\'S OWN PUBLISHED PROJECTS (the owner, 16 Nov 2026), with a way back',
+      (WidgetTester tester) async {
+    await _open(tester, 'customer');
+    expect(find.byType(MyRequestsPage), findsNothing, reason: 'CONTROL: no list before the tap');
+    await tester.tap(find.text(_projects));
+    await _frames(tester);
+    final MyRequestsPage page = tester.widget<MyRequestsPage>(find.byType(MyRequestsPage));
+    expect(page.onlyMine, isTrue, reason: 'their own projects, never the board');
+    expect(page.onCreateRequest, isNotNull, reason: 'an empty list offers «أنشر طلبك»');
+    final Finder back = find.widgetWithIcon(IconButton, Icons.arrow_back);
+    expect(back, findsOneWidget, reason: 'pushed, it has a way back');
+    await tester.tap(back);
+    await _frames(tester);
+    expect(find.byType(MyRequestsPage), findsNothing);
+    expect(find.text(_projects), findsOneWidget);
   });
 }
