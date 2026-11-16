@@ -81,6 +81,7 @@ Future<void> answerRating(BuildContext context, RatingItem item) async {
   await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true, // a tall box at the largest text stops below the status bar (the rating walk, 16 Nov)
     backgroundColor: Colors.transparent,
     builder: (_) => ReviewReplySheet(
       review: item.toRateModel(),

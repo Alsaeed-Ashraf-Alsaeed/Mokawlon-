@@ -32,6 +32,7 @@ Future<DealReviewDraft?> showDealReviewSheet(BuildContext context, {required Str
     showModalBottomSheet<DealReviewDraft>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true, // a tall box at the largest text stops below the status bar (the rating walk, 16 Nov)
       backgroundColor: Colors.transparent,
       builder: (_) => DealReviewSheet(name: name, onSend: onSend),
     );

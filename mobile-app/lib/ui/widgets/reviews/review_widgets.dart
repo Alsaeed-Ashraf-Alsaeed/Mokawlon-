@@ -947,20 +947,21 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
     super.dispose();
   }
 
+  /// Why the last tap on «أرسل التقييم» sent nothing, drawn INSIDE the box above the button (key 'rating-box-hint'). It was a
+  /// snack on the page's messenger, which paints under this sheet: the tap did nothing anyone could see (the rating walk, 16 Nov).
+  String? _hint;
+
   void _submit() {
-    if (_overall < 1) {
-      showAlertToastLocal('اختر عدد النجوم أولًا');
-      return;
-    }
-    if (!_sworn) {
-      showAlertToastLocal('برجاء الموافقة على الإقرار');
-      return;
-    }
     final String body = _body.text.trim();
-    if (codePointCount(body) > kMaxReviewBodyChars) {
-      showAlertToastLocal('التقييم أطول من $kMaxReviewBodyChars حرف');
-      return;
-    }
+    final String? why = _overall < 1
+        ? 'اختر عدد النجوم أولًا'
+        : !_sworn
+            ? 'برجاء الموافقة على الإقرار'
+            : codePointCount(body) > kMaxReviewBodyChars
+                ? 'التقييم أطول من $kMaxReviewBodyChars حرف'
+                : null;
+    setState(() => _hint = why);
+    if (why != null) return;
 
     sendFromBox(
       RateModel(
@@ -977,13 +978,16 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
     );
   }
 
-  /// A local snack rather than the app's global toast: this sheet is pushed
-  /// above everything, and the toast renders behind it.
-  void showAlertToastLocal(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 2),
-        content: Text(message, textAlign: TextAlign.right),
+  Widget _hintLine() {
+    final String? say = _hint;
+    if (say == null) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(bottom: 8.h),
+      child: Text(
+        say,
+        key: const ValueKey<String>('rating-box-hint'),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: const Color(0xFFC62828)),
       ),
     );
   }
@@ -1071,8 +1075,10 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                   Center(
                     child: StarInput(
                       value: _overall,
-                      onChanged: (double value) =>
-                          setState(() => _overall = value),
+                      onChanged: (double value) => setState(() {
+                        _overall = value;
+                        _hint = null;
+                      }),
                     ),
                   ),
                   SizedBox(height: 6.h),
@@ -1125,8 +1131,10 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                     type: MaterialType.transparency,
                     child: CheckboxListTile(
                       value: _sworn,
-                      onChanged: (bool? value) =>
-                          setState(() => _sworn = value ?? false),
+                      onChanged: (bool? value) => setState(() {
+                        _sworn = value ?? false;
+                        _hint = null;
+                      }),
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
                       activeColor: AppTheme.accent,
@@ -1143,6 +1151,7 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                     ),
                   ),
                   SizedBox(height: 6.h),
+                  _hintLine(),
                   sendFailureLine(),
                   SizedBox(
                     height: 46.h,

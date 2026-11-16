@@ -120,12 +120,22 @@ class _KindRow extends StatelessWidget {
       padding: EdgeInsets.symmetric(vertical: 3.h),
       child: Row(
         children: <Widget>[
-          SizedBox(
-            width: 70.w,
-            child: Text(kind.plural, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+          // At least 70 wide so the three rows line up, and as wide as the word needs: a fixed 70 split «المشاري/ع» in two at
+          // the phone's largest text (the rating walk, 16 Nov). The one flexible child of the row: it takes the room the stars leave,
+          // and only on a phone too narrow for both is the word cut, at its end with «…», never in two.
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: 70.w),
+              child: Text(kind.plural,
+                  key: ValueKey<String>('profile-rating-kind-label-${kind.wire}'),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+            ),
           ),
           if (rating.count == 0 || avg == null)
-            Expanded(child: Text(kRatingCardKindNone, style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)))
+            Text(kRatingCardKindNone, maxLines: 1, style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint))
           else ...<Widget>[
             ReviewStars(rating: avg, size: 12.r),
             SizedBox(width: 6.w),
@@ -133,10 +143,7 @@ class _KindRow extends StatelessWidget {
                 textDirection: TextDirection.ltr,
                 style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
             SizedBox(width: 4.w),
-            Expanded(
-              child: Text('(${rating.count})',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary)),
-            ),
+            Text('(${rating.count})', maxLines: 1, style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary)),
           ],
         ],
       ),

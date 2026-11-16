@@ -726,6 +726,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     await showModalBottomSheet<RateModel>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true, // a tall box at the largest text stops below the status bar (the rating walk, 16 Nov)
       backgroundColor: Colors.transparent,
       builder: (_) => ReviewComposerSheet(
         contractorName: eachWorker!.name,

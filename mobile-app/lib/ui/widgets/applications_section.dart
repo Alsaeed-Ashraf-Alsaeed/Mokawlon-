@@ -1288,6 +1288,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     await showModalBottomSheet<RateModel>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true, // a tall box at the largest text stops below the status bar (the rating walk, 16 Nov)
       backgroundColor: Colors.transparent,
       builder: (_) => CustomerReviewSheet(
         raterName: me.name,
@@ -1588,6 +1589,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     await showModalBottomSheet<RateModel>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true, // a tall box at the largest text stops below the status bar (the rating walk, 16 Nov)
       backgroundColor: Colors.transparent,
       builder: (_) => ReviewComposerSheet(
         contractorName: approved.contractorName,
