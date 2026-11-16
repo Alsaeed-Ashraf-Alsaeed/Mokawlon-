@@ -1,0 +1,439 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/asked_service_model.dart';
+import '../../../data/models/service_application_model.dart';
+import '../../../styles/app_theme.dart';
+import '../notifications/arabic_relative_time.dart' show arabicCounted, arabicRelativeTime;
+import '../applications_section.dart' show myQuoteStatus;
+import '../project_card.dart' show offersCountLabel;
+import '../project_plan/plan_widgets.dart' show formatRiyals;
+
+const Color _amber = Color(0xFFB26A00);
+const Color _blue = Color(0xFF1565C0);
+const Color _green = Color(0xFF2E7D32);
+const Color _red = Color(0xFFC62828);
+
+/// «يوم واحد», «يومان», «5 أيام», «21 يومًا».
+String quoteDaysLabel(int n) => arabicCounted(n, const <String>['يوم واحد', 'يومان', 'أيام', 'يومًا']);
+
+/// «28 نوفمبر».
+String quoteDateWord(DateTime d) {
+  const List<String> months = <String>[
+    'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+  ];
+  return '${d.day} ${months[d.month - 1]}';
+}
+
+String _ago(String iso) {
+  final DateTime? d = DateTime.tryParse(iso);
+  return d == null ? '' : arabicRelativeTime(d);
+}
+
+/// One step of [QuoteJourney]'s path.
+typedef QuoteStep = ({String title, String sub, IconData icon, Color colour, bool now, Widget? child});
+
+/// The steps of the contractor's own offer, in the order they happened, then what waits: the offer sent; each
+/// exchange on the price; the site visit; and the customer's decision (or its outcome). [answers] sits in the step
+/// that waits on the contractor's answer, [visit] in the visit's step, [outcome] in an accepted offer's last step.
+List<QuoteStep> quoteJourneySteps(
+  ServiceApplication q,
+  AskedService project, {
+  required DateTime now,
+  required String myPhone,
+  Widget? answers,
+  Widget? visit,
+  Widget? outcome,
+}) {
+  final List<QuoteStep> steps = <QuoteStep>[];
+  final int others = project.applicationsCount;
+  steps.add((
+    title: 'أرسلت عرضك',
+    sub: <String>[
+      if (q.hasPrice) formatRiyals(q.price),
+      if (q.hasDuration) quoteDaysLabel(q.durationDays),
+      _ago(q.date),
+      if (others > 1) 'بين ${offersCountLabel(others)}',
+    ].where((String s) => s.isNotEmpty).join(' · '),
+    icon: Icons.send,
+    colour: AppTheme.accent,
+    now: false,
+    child: null,
+  ));
+
+  final bool answerWaits = q.awaitingRoundFrom == RoundBy.contractor && q.canCounter && answers != null;
+  for (int i = 0; i < q.rounds.length; i++) {
+    final QuoteRound r = q.rounds[i];
+    final bool customer = r.by == RoundBy.customer;
+    final bool last = i == q.rounds.length - 1;
+    final String price = r.hasPrice ? formatRiyals(r.price) : '';
+    final String title;
+    final IconData icon;
+    Color colour;
+    switch (r.kind) {
+      case RoundKind.counter:
+        title = customer ? 'العميل يقترح $price' : 'اقترحت $price';
+        icon = Icons.forum;
+        colour = customer ? _amber : AppTheme.accent;
+      case RoundKind.accepted:
+        title = customer ? 'العميل وافق على السعر' : 'وافقت على $price';
+        icon = Icons.handshake_outlined;
+        colour = _green;
+      case RoundKind.declined:
+        title = customer ? 'العميل اعتذر عن السعر' : 'اعتذرت عن السعر';
+        icon = Icons.do_not_disturb_on_outlined;
+        colour = Colors.blueGrey.shade600;
+    }
+    final bool now = last && answerWaits && customer;
+    steps.add((
+      title: title,
+      sub: <String>[if (r.note.trim().isNotEmpty) '«${r.note.trim()}»', _ago(r.at)].where((String s) => s.isNotEmpty).join(' · '),
+      icon: icon,
+      colour: colour,
+      now: now,
+      child: now ? answers : null,
+    ));
+  }
+
+  if (visit != null) {
+    final DateTime? at = q.visitDateTime;
+    final bool mine = q.visitIsMine(myPhone);
+    final bool waitsOnMe = q.visitStatus == SiteVisitStatus.proposed && !mine;
+    steps.add((
+      title: switch (q.visitStatus) {
+        SiteVisitStatus.confirmed => 'زيارة الموقع مؤكدة',
+        SiteVisitStatus.proposed => mine ? 'اقترحت زيارة الموقع' : 'العميل اقترح زيارة الموقع',
+        _ => 'زيارة الموقع',
+      },
+      sub: switch (q.visitStatus) {
+        SiteVisitStatus.proposed when at != null =>
+          '${quoteDateWord(at)} — ${mine ? 'بانتظار رد العميل' : 'بانتظار تأكيدك'}',
+        SiteVisitStatus.confirmed when at != null => quoteDateWord(at),
+        _ => 'اقترح موعدًا لترى الموقع قبل التنفيذ',
+      },
+      icon: Icons.event,
+      colour: _blue,
+      now: waitsOnMe,
+      child: visit,
+    ));
+  }
+
+  final DateTime? until = q.validUntil;
+  switch (q.status) {
+    case ServiceApplicationStatus.pending:
+      final bool lapsed = until != null && !until.isAfter(now);
+      // Rounded up, as the offer's own «السعر ساري» counts it (QuoteLine).
+      final int left = until == null ? 0 : (until.difference(now).inMinutes / Duration.minutesPerDay).ceil();
+      steps.add((
+        title: lapsed ? 'انتهت صلاحية العرض' : 'قرار العميل',
+        sub: lapsed
+            ? 'عدّل عرضك ليعود صالحًا'
+            : <String>[
+                'يقبل العرض أو يختار غيره',
+                if (until != null) 'صالح حتى ${quoteDateWord(until)} (باقٍ ${quoteDaysLabel(left)})',
+              ].join(' · '),
+        icon: Icons.flag_outlined,
+        colour: lapsed ? _red : Colors.grey.shade600,
+        now: false,
+        child: null,
+      ));
+    case ServiceApplicationStatus.approved:
+      steps.add((
+        title: 'العميل قبل عرضك',
+        sub: 'تواصل مع العميل في المحادثة لبدء التنفيذ',
+        icon: Icons.check_circle,
+        colour: _green,
+        now: true,
+        child: outcome,
+      ));
+    case ServiceApplicationStatus.rejected:
+      steps.add((title: 'اختار العميل عرضًا آخر', sub: 'يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا', icon: Icons.cancel_outlined, colour: _red, now: true, child: null));
+    case ServiceApplicationStatus.withdrawn:
+      steps.add((title: 'سحبت العرض', sub: 'لم يعد العميل يراه بين العروض', icon: Icons.undo, colour: Colors.blueGrey.shade600, now: true, child: null));
+  }
+  return steps;
+}
+
+/// «عرضي على هذا المشروع», design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path first («مسار
+/// عرضك»: what happened, and what waits now, with its buttons in its step), then the offer as sent («العرض كما أرسلته»:
+/// the price, its terms and its breakdown), the payment stages, and the contractor's message.
+class QuoteJourney extends StatelessWidget {
+  const QuoteJourney({
+    super.key,
+    required this.application,
+    required this.project,
+    required this.myPhone,
+    this.answers,
+    this.visit,
+    this.outcome,
+    this.now,
+  });
+
+  final ServiceApplication application;
+  final AskedService project;
+
+  /// The reader's phone: whose proposal a visit is, where the server did not say ([ServiceApplication.visitIsMine]).
+  final String myPhone;
+
+  /// The answers to the customer's price (accept, decline, another price): drawn in the step that waits on them.
+  final Widget? answers;
+
+  /// The site visit's own card ([SiteVisitCard]): drawn in the visit's step. Null: no visit step.
+  final Widget? visit;
+
+  /// An accepted offer's commission: drawn in its last step.
+  final Widget? outcome;
+
+  /// The clock the validity is read on; tests pass one.
+  final DateTime? now;
+
+  @override
+  Widget build(BuildContext context) {
+    final ServiceApplication q = application;
+    final List<QuoteStep> steps =
+        quoteJourneySteps(q, project,
+            now: now ?? DateTime.now(), myPhone: myPhone, answers: answers, visit: visit, outcome: outcome);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _section('مسار عرضك', Icons.route_outlined, <Widget>[
+          for (int i = 0; i < steps.length; i++) _step(steps[i], last: i == steps.length - 1, index: i),
+        ], key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
+        _section('العرض كما أرسلته', Icons.description_outlined, <Widget>[
+          if (q.hasPrice) _kv('السعر', formatRiyals(q.price), bold: true, key: 'quoteSentPrice'),
+          if (q.vat == QuoteVat.excluded && q.hasPrice)
+            _kv('يدفع العميل مع الضريبة', formatRiyals(q.payablePrice), key: 'quoteSentPayable'),
+          if (q.hasDuration) _kv('مدة التنفيذ', quoteDaysLabel(q.durationDays), icon: Icons.timer_outlined),
+          if (q.materials != QuoteMaterials.unspecified) _kv('المواد', q.materials.label, icon: Icons.inventory_2_outlined),
+          if (q.vat != QuoteVat.unspecified)
+            _kv('الضريبة', q.vat == QuoteVat.excluded ? '${q.vat.label} (${_rate(q.effectiveVatRate)}%)' : q.vat.label,
+                icon: Icons.receipt_long_outlined),
+          if (q.validUntil != null) _kv('العرض صالح حتى', quoteDateWord(q.validUntil!), icon: Icons.event_outlined),
+          _kv('أُرسل', _ago(q.date), icon: Icons.send_outlined),
+          if (q.hasBreakdown) ...<Widget>[
+            Divider(height: 20.h),
+            _breakdown(q),
+          ],
+        ], key: const ValueKey<String>('quoteJourneySent')),
+        if (q.isStaged)
+          _section('المراحل', Icons.view_timeline_outlined, <Widget>[_stages(q)],
+              key: const ValueKey<String>('quoteJourneyStages')),
+        if (q.message.trim().isNotEmpty)
+          _section('رسالتك', Icons.chat_outlined, <Widget>[
+            Container(
+              padding: EdgeInsetsDirectional.only(start: 10.w),
+              decoration: BoxDecoration(
+                border: BorderDirectional(start: BorderSide(color: AppTheme.accent.withValues(alpha: 0.35), width: 2.5)),
+              ),
+              child: Text(q.message, style: TextStyle(fontSize: 12.5.r, height: 1.6, color: AppTheme.textSecondary)),
+            ),
+          ], key: const ValueKey<String>('quoteJourneyMessage')),
+      ],
+    );
+  }
+
+  static String _rate(num r) => r == r.roundToDouble() ? '${r.round()}' : '$r';
+
+  /// How the offer stands ([myQuoteStatus]), at the path's head.
+  Widget _status(ServiceApplication q) {
+    final ({IconData icon, String label, Color colour}) st = myQuoteStatus(q);
+    return Container(
+      key: const ValueKey<String>('quoteJourneyStatus'),
+      padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
+      decoration: BoxDecoration(color: st.colour.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(999)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: <Widget>[
+        Icon(st.icon, size: 13.r, color: st.colour),
+        SizedBox(width: 4.w),
+        Text(st.label, style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w800, color: st.colour)),
+      ]),
+    );
+  }
+
+  Widget _section(String title, IconData icon, List<Widget> children, {Key? key, Widget? trailing}) => Container(
+        key: key,
+        margin: EdgeInsets.only(top: 12.h),
+        padding: EdgeInsets.all(14.r),
+        decoration: AppTheme.cardDecoration,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+          Row(children: <Widget>[
+            Icon(icon, size: 18.r, color: AppTheme.accent),
+            SizedBox(width: 6.w),
+            Expanded(
+              child: Text(title,
+                  style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+            ),
+            if (trailing != null) Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: trailing)),
+          ]),
+          SizedBox(height: 10.h),
+          ...children,
+        ]),
+      );
+
+  /// One step: its dot on the start side, the line down to the next step drawn as the content's start border (not
+  /// an intrinsic-height row, which a step's buttons and the visit card cannot be measured inside).
+  Widget _step(QuoteStep s, {required bool last, required int index}) {
+    final double dot = 30.r;
+    return Stack(
+      key: ValueKey<String>('quoteStep$index'),
+      children: <Widget>[
+        Container(
+          margin: EdgeInsetsDirectional.only(start: dot / 2 - 1),
+          padding: EdgeInsetsDirectional.only(start: dot / 2 + 10.w, top: 4.h, bottom: last ? 0 : 14.h),
+          decoration: last
+              ? null
+              : const BoxDecoration(border: BorderDirectional(start: BorderSide(color: Colors.black12, width: 2))),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(s.title,
+                  style: TextStyle(
+                      fontSize: 13.5.r, fontWeight: FontWeight.w800, color: s.now ? s.colour : AppTheme.textPrimary)),
+              if (s.sub.isNotEmpty)
+                Text(s.sub, style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary)),
+              if (s.now && s.child != null && s.colour == _amber)
+                Padding(
+                  padding: EdgeInsets.only(top: 4.h),
+                  child: Text('بانتظار ردك',
+                      key: const ValueKey<String>('quoteStepWaitsOnYou'),
+                      style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w800, color: _amber)),
+                ),
+              if (s.child != null) ...<Widget>[SizedBox(height: 8.h), s.child!],
+            ],
+          ),
+        ),
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          child: Container(
+            width: dot,
+            height: dot,
+            decoration: BoxDecoration(color: s.now ? s.colour : Color.alphaBlend(s.colour.withValues(alpha: 0.12), Colors.white), shape: BoxShape.circle),
+            child: Icon(s.icon, size: 16.r, color: s.now ? Colors.white : s.colour),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kv(String k, String v, {bool bold = false, IconData? icon, String? key}) => Padding(
+        key: key == null ? null : ValueKey<String>(key),
+        padding: EdgeInsets.symmetric(vertical: 4.h),
+        child: Row(children: <Widget>[
+          if (icon != null) ...<Widget>[Icon(icon, size: 15.r, color: AppTheme.textFaint), SizedBox(width: 6.w)],
+          Expanded(child: Text(k, style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary))),
+          SizedBox(width: 8.w),
+          Flexible(
+            child: Text(v,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                    fontSize: (bold ? 14 : 12.5).r,
+                    fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+                    color: bold ? AppTheme.accent : AppTheme.textPrimary)),
+          ),
+        ]),
+      );
+
+  /// The price split as one bar, then each line with its share.
+  Widget _breakdown(ServiceApplication q) {
+    final List<({String label, num amount, Color colour})> lines = <({String label, num amount, Color colour})>[
+      if (q.costLabour > 0) (label: 'المصنعية', amount: q.costLabour, colour: AppTheme.accent),
+      if (q.costMaterials > 0) (label: 'المواد', amount: q.costMaterials, colour: const Color(0xFF6D8B74)),
+      if (q.costEquipment > 0) (label: 'المعدات', amount: q.costEquipment, colour: const Color(0xFFB08D57)),
+      if (q.costOther > 0) (label: 'أخرى', amount: q.costOther, colour: const Color(0xFF9AA5A0)),
+    ];
+    final num total = q.breakdownTotal;
+    return Column(
+      key: const ValueKey<String>('quoteBreakdown'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6.r),
+          child: SizedBox(
+            height: 10.h,
+            child: Row(children: <Widget>[
+              for (final ({String label, num amount, Color colour}) l in lines)
+                Expanded(flex: (l.amount * 1000 / total).round().clamp(1, 1000), child: Container(color: l.colour)),
+            ]),
+          ),
+        ),
+        SizedBox(height: 8.h),
+        for (final ({String label, num amount, Color colour}) l in lines)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: 3.h),
+            child: Row(children: <Widget>[
+              Container(
+                width: 10.r,
+                height: 10.r,
+                decoration: BoxDecoration(color: l.colour, borderRadius: BorderRadius.circular(3.r)),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(child: Text(l.label, style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary))),
+              Text('${(l.amount * 100 / total).round()}%', style: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint)),
+              SizedBox(width: 10.w),
+              Text(formatRiyals(l.amount),
+                  style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+            ]),
+          ),
+        if (!q.breakdownMatchesPrice)
+          Padding(
+            padding: EdgeInsets.only(top: 4.h),
+            child: Text('مجموع البنود ${formatRiyals(total)} لا يساوي السعر',
+                style: TextStyle(fontSize: 11.5.r, color: _amber)),
+          ),
+      ],
+    );
+  }
+
+  /// The payment stages as a numbered line: the title, the amount, the days and the share of the price.
+  Widget _stages(ServiceApplication q) {
+    final List<ProposedStage> st = q.proposedStages;
+    final num base = q.hasPrice ? q.price : q.stagedTotal;
+    final double dot = 24.r;
+    return Column(children: <Widget>[
+      for (int i = 0; i < st.length; i++)
+        Stack(children: <Widget>[
+          Container(
+            margin: EdgeInsetsDirectional.only(start: dot / 2 - 1),
+            padding: EdgeInsetsDirectional.only(start: dot / 2 + 10.w, top: 2.h, bottom: i < st.length - 1 ? 12.h : 0),
+            decoration: i < st.length - 1
+                ? BoxDecoration(
+                    border: BorderDirectional(start: BorderSide(color: AppTheme.accent.withValues(alpha: 0.25), width: 2)))
+                : null,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+              Row(children: <Widget>[
+                Expanded(
+                  child: Text(st[i].title,
+                      style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+                ),
+                Text(formatRiyals(st[i].amount),
+                    style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w800, color: AppTheme.accent)),
+              ]),
+              Text(
+                <String>[
+                  if (st[i].durationDays > 0) quoteDaysLabel(st[i].durationDays),
+                  if (base > 0) '${(st[i].amount * 100 / base).round()}% من السعر',
+                ].join(' · '),
+                style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary),
+              ),
+              if (st[i].note.trim().isNotEmpty)
+                Text(st[i].note, style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textFaint)),
+            ]),
+          ),
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            child: Container(
+              width: dot,
+              height: dot,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: AppTheme.accent, shape: BoxShape.circle),
+              child: Text('${i + 1}', style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w800, color: Colors.white)),
+            ),
+          ),
+        ]),
+    ]);
+  }
+}

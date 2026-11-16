@@ -10,7 +10,7 @@ import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
-import 'package:real_state/ui/widgets/project_card.dart' show projectCardPlace, projectCardTitle;
+import 'package:real_state/ui/widgets/project_card.dart' show projectCardPlace, projectCardTitle, projectPriceSentence;
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// «عرضي على هذا المشروع»: the contractor's own quote on one project, on a page of its own.
@@ -75,9 +75,8 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
       bottomNavigationBar: ValueListenableBuilder<QuoteBarDoor?>(
         valueListenable: _bar,
         builder: (BuildContext context, QuoteBarDoor? door, Widget? _) {
-          final VoidCallback? apply = door?.apply;
-          if (apply == null) return const SizedBox.shrink();
-          return _editBar(door!.mine != null, apply);
+          if (door == null || (door.apply == null && door.withdraw == null)) return const SizedBox.shrink();
+          return _editBar(door.mine != null, door.apply, door.withdraw);
         },
       ),
       body: ListView(
@@ -143,6 +142,12 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                      // The customer's budget beside the project, to read the quote against (design C).
+                      Text('ميزانية العميل: ${projectPriceSentence(s) ?? 'بدون ميزانية'}',
+                          key: const ValueKey<String>('myQuoteBudget'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: AppTheme.accent)),
                       Text('عرض المشروع',
                           style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
                     ],
@@ -157,8 +162,9 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
     );
   }
 
-  /// «تعديل عرضك» (or «تقديم عرض سعر», for a quote not filed yet), fixed at the screen's bottom.
-  Widget _editBar(bool applied, VoidCallback apply) {
+  /// «تعديل عرضك» (or «تقديم عرض سعر», for a quote not filed yet), fixed at the screen's bottom, and «سحب العرض»
+  /// beside it while the quote can still be withdrawn (design C, 16 Nov 2026).
+  Widget _editBar(bool applied, VoidCallback? apply, VoidCallback? withdraw) {
     return Container(
       key: const ValueKey<String>('myQuoteBar'),
       decoration: BoxDecoration(
@@ -173,17 +179,46 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
           padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 10.h),
           child: SizedBox(
             height: 48.h,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.accent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
-              ),
-              onPressed: apply,
-              icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
-              label: Text(applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
-                  style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white)),
+            child: Row(
+              children: <Widget>[
+                if (apply != null)
+                  Expanded(
+                    flex: 3,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.accent,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
+                      ),
+                      onPressed: apply,
+                      icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
+                      label: Text(applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white)),
+                    ),
+                  ),
+                if (apply != null && withdraw != null) SizedBox(width: 8.w),
+                if (withdraw != null)
+                  Expanded(
+                    flex: 2,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey<String>('myQuoteWithdraw'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red.shade700,
+                        side: BorderSide(color: Colors.red.shade200),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
+                      ),
+                      onPressed: withdraw,
+                      icon: Icon(Icons.undo, size: 16.r),
+                      label: Text('سحب العرض',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

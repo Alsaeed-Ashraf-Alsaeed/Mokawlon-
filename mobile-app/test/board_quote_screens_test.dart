@@ -23,7 +23,6 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
-import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
 
@@ -141,7 +140,8 @@ void main() {
     isGuestUser = false;
     await _pump(tester, _apiRow(), _Contractor(_Quotes(mine: _pending())));
     expect(find.byType(SiteVisitCard), findsOneWidget);
-    expect(find.byType(NegotiationThread), findsOneWidget);
+    // The exchange is design C's path now («مسار عرضك», 16 Nov 2026): the customer's round is a step of it.
+    expect(find.textContaining('العميل يقترح'), findsOneWidget);
     expect(find.text('اقترح سعراً آخر'), findsOneWidget);
   });
 

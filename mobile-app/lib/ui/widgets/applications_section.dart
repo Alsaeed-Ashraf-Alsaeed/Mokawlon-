@@ -45,6 +45,7 @@ import 'quotes/quote_summary_bar.dart';
 import 'reviews/review_widgets.dart';
 import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
+import 'quotes/quote_journey.dart';
 import 'quotes/quote_widgets.dart';
 import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
@@ -99,7 +100,7 @@ String projectLabelOf(String serviceDetails) {
 /// quote ([mine], null before one is filed), so the project page's bar says how it stands and opens «عرضي على هذا
 /// المشروع»; and [apply], the quote form, null where none may be filed or edited (the project off the market, or the
 /// quote hired and so locked).
-typedef QuoteBarDoor = ({ServiceApplication? mine, VoidCallback? apply});
+typedef QuoteBarDoor = ({ServiceApplication? mine, VoidCallback? apply, VoidCallback? withdraw});
 
 /// How a contractor's own quote stands, as a colour as well as a sentence: the quote's card and the project page's bar.
 ///
@@ -1649,7 +1650,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (isGuestUser || _loading || _error != null || _isOwner || !_isContractor) return null;
     final ServiceApplication? mine = _mine;
     final bool open = widget.askedService.isOpen;
-    return (mine: mine, apply: open && !(mine?.isApproved ?? false) ? _openApplySheet : null);
+    return (
+      mine: mine,
+      apply: open && !(mine?.isApproved ?? false) ? _openApplySheet : null,
+      // «سحب العرض», where the page offers it ([withdrawHere]): a quote still waiting, on a project still open; none
+      // while one is under way.
+      withdraw: widget.withdrawHere && !_withdrawing && (mine?.canWithdraw ?? false) && open ? _withdrawMine : null,
+    );
   }
 
   /// Told after the frame, since a page's bar is not this build's to change during it; only a change is told.
@@ -1735,11 +1742,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return const SizedBox.shrink();
   }
 
-  /// How this offer is doing ([myQuoteStatus]).
-  _OfferStatus get _offerStatus {
-    final ({IconData icon, String label, Color colour}) st = myQuoteStatus(_mine!);
-    return _OfferStatus(st.icon, st.label, st.colour);
-  }
 
   Widget _contractorView() {
     if (!widget.drawsMyQuote) return const SizedBox.shrink();
@@ -1749,146 +1751,53 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path, then the offer as sent, its
+          // stages and the message ([QuoteJourney]). Every action is the one this card had, drawn in the step it
+          // answers: the customer's price, the site visit, and an accepted offer's commission. «سحب العرض» is in the
+          // page's bottom bar, beside «تعديل عرضك» ([QuoteBarDoor.withdraw]).
           if (applied)
             FadeSlideIn(
-              child: Container(
-                // Was a white box with no border and no shadow on a white
-                // page, which drew no card at all — the status, the price and
-                // the message read as three loose lines floating under the
-                // project.
-                padding: EdgeInsets.all(14.r),
-                decoration: AppTheme.cardDecoration,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: 10.w, vertical: 5.h),
-                          decoration: BoxDecoration(
-                            color:
-                                _offerStatus.colour.withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(20.r),
-                            border: Border.all(
-                              color:
-                                  _offerStatus.colour.withValues(alpha: 0.28),
+              child: QuoteJourney(
+                application: _mine!,
+                project: widget.askedService,
+                myPhone: userPhone ?? '',
+                answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canCounter
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          // Accepting is re-filing their own offer at the customer's number: it does NOT approve
+                          // anything, because approval is the customer's alone and the rules say so.
+                          CounterAnswers(
+                            acceptLabel: 'أوافق على ${_mine!.standingPrice.round()} ريال',
+                            busy: _roundBusyFor == _mine!.quoteKey,
+                            onDecline: () => _settleRound(RoundKind.declined),
+                            onAccept: () => _settleRound(RoundKind.accepted),
+                          ),
+                          // The customer can propose a number, so the contractor can propose one back.
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton.icon(
+                              onPressed: _roundBusyFor == _mine!.quoteKey ? null : () => _openCounterSheet(_mine!),
+                              icon: Icon(Icons.swap_horiz, size: 16.r),
+                              label: Text('اقترح سعراً آخر', style: TextStyle(fontSize: 12.r)),
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(_offerStatus.icon,
-                                  size: 14.r, color: _offerStatus.colour),
-                              SizedBox(width: 5.w),
-                              Text(
-                                _offerStatus.label,
-                                style: TextStyle(
-                                  fontSize: 12.r,
-                                  fontWeight: FontWeight.bold,
-                                  color: _offerStatus.colour,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Spacer(),
-                      ],
-                    ),
-                    SizedBox(height: 12.h),
-                    QuoteLine(application: _mine!),
-                    if (_mine!.message.trim().isNotEmpty) ...[
-                      SizedBox(height: 12.h),
-                      // Indented behind a rule, so the contractor's own words
-                      // are visibly a quotation rather than more page text.
-                      Container(
-                        padding: EdgeInsetsDirectional.only(start: 10.w),
-                        decoration: BoxDecoration(
-                          border: BorderDirectional(
-                            start: BorderSide(
-                              color: AppTheme.accent.withValues(alpha: 0.35),
-                              width: 2.5,
-                            ),
-                          ),
-                        ),
-                        child: Text(
-                          _mine!.message,
-                          textDirection: TextDirection.rtl,
-                          style: TextStyle(
-                            fontSize: 12.r,
-                            height: 1.5,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                    // The contractor owes this the moment the offer is accepted
-                    // (المادة الثانية: within ten days), so it is stated on the
-                    // screen that tells them they won rather than left for them
-                    // to work out on the calculator in another tab.
-                    if (_mine!.isApproved && _mine!.hasPrice) ...[
-                      SizedBox(height: 10.h),
-                      CommissionNote(application: _mine!),
-                    ],
-                    // The other half of the same arrangement the customer sees
-                    // on their copy of this offer.
-                    if (_mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!))
-                      SiteVisitCard(
+                        ],
+                      )
+                    : null,
+                // The other half of the same arrangement the customer sees on their copy of this offer.
+                visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)
+                    ? SiteVisitCard(
                         application: _mine!,
                         myPhone: userPhone ?? '',
                         busy: _visitBusyFor == _mine!.quoteKey,
                         onPropose: (DateTime at) => _proposeVisit(_mine!, at),
-                        onRespond: (bool accepted) =>
-                            _respondToVisit(_mine!, accepted),
-                      ),
-                    NegotiationThread(
-                      application: _mine!,
-                      viewerIsCustomer: false,
-                    ),
-                    // The contractor's half of the exchange. Accepting is them
-                    // re-filing their own offer at the customer's number — it
-                    // does NOT approve anything, because approval is the
-                    // customer's alone and the rules say so.
-                    if (_mine!.awaitingRoundFrom == RoundBy.contractor &&
-                        _mine!.canCounter) ...<Widget>[
-                      SizedBox(height: 8.h),
-                      CounterAnswers(
-                        acceptLabel: 'أوافق على '
-                            '${_mine!.standingPrice.round()} ريال',
-                        busy: _roundBusyFor == _mine!.quoteKey,
-                        onDecline: () => _settleRound(RoundKind.declined),
-                        onAccept: () => _settleRound(RoundKind.accepted),
-                      ),
-                      // A negotiation with only two answers is not a
-                      // negotiation. The customer can propose a number, so the
-                      // contractor must be able to propose one back — otherwise
-                      // «لا أستطيع» is the only way to say "not at that price",
-                      // which ends an exchange that had somewhere left to go.
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: _roundBusyFor == _mine!.quoteKey
-                              ? null
-                              : () => _openCounterSheet(_mine!),
-                          icon: Icon(Icons.swap_horiz, size: 16.r),
-                          label: Text('اقترح سعراً آخر',
-                              style: TextStyle(fontSize: 12.r)),
-                        ),
-                      ),
-                    ],
-                    if (widget.withdrawHere && _mine!.canWithdraw && widget.askedService.isOpen)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton.icon(
-                          key: const ValueKey<String>('myQuoteWithdraw'),
-                          onPressed: _withdrawing ? null : _withdrawMine,
-                          style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
-                          icon: Icon(Icons.undo, size: 16.r),
-                          label: Text('سحب العرض', style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                  ],
-                ),
+                        onRespond: (bool accepted) => _respondToVisit(_mine!, accepted),
+                      )
+                    : null,
+                // Owed the moment the offer is accepted (المادة الثانية: within ten days), so stated where they
+                // learn they won.
+                outcome: _mine!.isApproved && _mine!.hasPrice ? CommissionNote(application: _mine!) : null,
               ),
             ),
           SizedBox(height: 12.h),
@@ -2326,19 +2235,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 /// Hidden entirely when there are fewer than two priced offers: re-ordering a
 /// list that cannot change order is a control that does nothing, and the
 /// customer has to tap it to find that out.
-/// One offer state, as the three things the card draws for it.
-///
-/// A plain class rather than a record: this project's SDK constraint predates
-/// records, and bumping it to gain three fields would be a project-wide change
-/// for one widget.
-class _OfferStatus {
-  const _OfferStatus(this.icon, this.label, this.colour);
-
-  final IconData icon;
-  final String label;
-  final Color colour;
-}
-
 class QuoteSortBar extends StatelessWidget {
   const QuoteSortBar({
     Key? key,

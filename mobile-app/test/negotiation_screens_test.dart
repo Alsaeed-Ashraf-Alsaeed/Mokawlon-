@@ -312,7 +312,7 @@ void main() {
     ], <int>[1, 1, 1, 1], reason: 'CONTROL: pending, the customer\'s counter is the contractor\'s to answer');
     final _Store rejected = _Store(mine: mine('rejected'));
     await _pump(tester, _publicApiRow(), _Cubit(rejected, _contractor));
-    expect(find.byType(NegotiationThread), findsOneWidget, reason: 'CONTROL: the rejected quote and its thread are drawn');
+    expect(find.textContaining('العميل يقترح'), findsOneWidget, reason: 'CONTROL: the rejected quote and its exchange are drawn (design C\'s path)');
     expect(<int>[
       find.textContaining('أوافق على').evaluate().length,
       find.text('لا أستطيع').evaluate().length,
