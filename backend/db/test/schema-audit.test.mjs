@@ -2438,7 +2438,7 @@ describe('every table can be addressed and secured', () => {
       'session_expire_due(integer)',
       'ended_runs_tell_owners(integer)',                 // NOTIFY-ALL B1: an ended run tells its owner (0394)
       'rating_reminders_sweep(integer)',                 // 0453: a rating not given is asked for once (owner, 14 Nov)
-      'view_digest_sweep(integer,timestamp with time zone)', // 0473: yesterday's views, told once a person (owner, 16 Nov)
+      'view_digest_sweep(integer,timestampwithtimezone)',    // 0473: yesterday's views, told once a person (owner, 16 Nov)
       // F (0431): the worker runs the stuck-complaint alert at last, and turns the three owner alerts into notices.
       'complaints_undecided_alert()', 'owner_alerts_sweep(integer)',
       // Uploads: what nobody finished, what nobody references, and forgetting one.
