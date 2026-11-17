@@ -19,8 +19,8 @@ let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 let unpublish: (() => Promise<void>) | null = null;
 // Declared in backend/etl/fixtures/known-numbers.txt, and used by no other test: a customer, a contractor, and one
 // whose welcome the door cannot write.
-const C = '+966552160372', K = '+966552160373', X = '+966552160374';
-const PHONES = [C, K, X];
+const C = '+966552160372', K = '+966552160373', X = '+966552160374', L = '+966552160052';
+const PHONES = [C, K, X, L];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
@@ -79,6 +79,18 @@ describe('W-8i: a new account is welcomed', () => {
       const k = await register(app, K, 'مؤسسة البناء', 'contractor');
       assert.deepEqual((await inbox(app, k)).map((n) => [n.title, n.body]),
         [['أهلًا بك في مقاولون، مؤسسة البناء', 'أكمل ملفك وأضف خدماتك، وسيصلك إشعار بكل طلب جديد يناسبك']]);
+    } finally { await app.close(); }
+  });
+
+  test('a name of 120 characters, the route\'s most, is welcomed with the name cut at a word, with «…» (0474): its title is under the 120 a title may hold, where before the CHECK refused it and the account began with an empty inbox', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const name = 'مؤسسة عبدالرحمن بن سليمان للمقاولات العامة والترميم والتشطيبات والديكور الداخلي والخارجي وأعمال الكهرباء والسباكة والتكييف والعزل'.slice(0, 120);
+      assert.equal([...name].length, 120, 'CONTROL: the name is the route\'s most');
+      const l = await register(app, L, name, 'contractor');
+      assert.deepEqual((await inbox(app, l)).map((n) => [n.title, n.body]),
+        [['أهلًا بك في مقاولون، مؤسسة عبدالرحمن بن سليمان للمقاولات…', 'أكمل ملفك وأضف خدماتك، وسيصلك إشعار بكل طلب جديد يناسبك']]);
+      assert.deepEqual(await badge(app, l), { count: 1, capped: false });
     } finally { await app.close(); }
   });
 
