@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Fifty-six triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0472 (fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Fifty-seven triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0476 (fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and fifty have nothing to present on load, each declared in
+// and fifty-one have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -156,6 +156,11 @@ const TELLS_PROJECT_SAVERS = 'it tells the contractors who saved a project when 
   + 'inserted at its final state has no crossing of the board to tell. It does fire in the load when a presented plan '
   + 'completes a project (`plan_recount`, `plans.mjs`), and returns there before a word. A change after cutover is an UPDATE, '
   + 'and fires it.';
+// 0476: a contractor someone saved leaving the directory, or coming back, tells the savers; the same shape as the three above.
+const TELLS_CONTRACTOR_SAVERS = 'it tells the people who saved a contractor when the contractor leaves the directory or comes back '
+  + '(0476). It writes only notices, and returns at once in ETL mode (`app_is_etl()`), so the load writes nothing through it; '
+  + 'an account inserted at its final state has no crossing of the directory to tell, and the savers it would tell are loaded '
+  + 'after it. A change after cutover (a suspension, its end, a deletion) is an UPDATE, and fires it.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -175,6 +180,7 @@ export const NO_TRANSITION = {
       + 'copy to, and each project\'s own insert trigger, `requests_set_poster_first_name`, reads the name '
       + 'already loaded. A later rename — a delta load, a repair — is an UPDATE, and fires it.'),
     accounts_rename_unverifies: by('trg_accounts_rename_unverifies', RENAME_UNVERIFIES),
+    accounts_saved_tells: by('trg_saved_contractor_tells_savers', TELLS_CONTRACTOR_SAVERS),
     accounts_touch: by('touch_updated_at', STAMPS),
   },
   app_config: { app_config_touch: by('touch_updated_at', STAMPS) },
