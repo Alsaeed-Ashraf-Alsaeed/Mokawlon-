@@ -1235,12 +1235,13 @@ List<PropertyTypeSpec> typesInGroup(PropertyGroup group) {
       .toList();
 }
 
-/// How the board is ordered: `newest` by date, or by price either way — the
-/// API's `sort`.
-enum PropertySort { newest, priceAsc, priceDesc }
+/// How the board is ordered: by date either way (`oldest` added 17 Nov 2026, the owner's «الأقدم أولًا»), or by price
+/// either way — the API's `sort`, by name.
+enum PropertySort { newest, oldest, priceAsc, priceDesc }
 
 const Map<PropertySort, String> kPropertySortLabel = <PropertySort, String>{
   PropertySort.newest: 'الأحدث',
+  PropertySort.oldest: 'الأقدم',
   PropertySort.priceAsc: 'السعر: من الأقل',
   PropertySort.priceDesc: 'السعر: من الأعلى',
 };

@@ -114,6 +114,8 @@ void main() {
     await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, sort: PropertySort.priceAsc);
     expect(sent.last.url.queryParameters.containsKey('priceMin'), isFalse,
         reason: 'an advert with no price is the order\'s tail, as on the site, not left out');
+    await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, sort: PropertySort.oldest);
+    expect(sent.last.url.queryParameters['sort'], 'oldest', reason: '«الأقدم أولًا» goes to G1 by its name');
     await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, ranges: const BoardRanges(baths: 2));
     expect(sent.last.url.queryParameters.keys.toSet(), <String>{'offerGroup', 'sort', 'baths', 'limit'});
   });

@@ -6,6 +6,8 @@
 // the type, the time — then «الترتيب» — by time, by price, and the price from–to — applied whole on
 // «عرض النتائج», a pill on the board for each filter applied, each lifted alone by its «×».
 // Fixtures: backend/etl/fixtures/known-numbers.txt (none phone-shaped here).
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -219,6 +221,16 @@ void main() {
     });
   });
 
+  test('every order the app offers is one G1 takes: the server\'s SORTS names each PropertySort, and nothing else', () {
+    // ONE PUSH WITH THE SERVER: a Dart order the server does not know is a 400 on the board, and the board an error.
+    final String core = File('../backend/core/src/properties.ts').readAsStringSync();
+    final RegExpMatch? m = RegExp(r"export const SORTS = \[([^\]]*)\] as const;").firstMatch(core);
+    expect(m, isNotNull, reason: 'properties.ts no longer declares SORTS where this reads it');
+    final Set<String> server = RegExp(r"'([A-Za-z]+)'").allMatches(m!.group(1)!).map((RegExpMatch x) => x.group(1)!).toSet();
+    expect(PropertySort.values.map((PropertySort s) => s.name).toSet(), server);
+    expect(kPropertySortLabel.keys.toSet(), PropertySort.values.toSet(), reason: 'every order has a pill label');
+  });
+
   group('GroupedDigitsFormatter', () {
     TextEditingValue type(String text, {int? caret, int max = 11}) => GroupedDigitsFormatter(max).formatEditUpdate(
           TextEditingValue.empty,
@@ -260,7 +272,7 @@ void main() {
         expect(_top(tester, order[i]), greaterThan(_top(tester, order[i - 1])), reason: order[i]);
       }
       await _reveal(tester, 'sort-priceDesc');
-      final List<String> sorts = <String>['الترتيب', 'حسب الوقت', 'الأحدث أولًا', 'حسب السعر',
+      final List<String> sorts = <String>['الترتيب', 'حسب الوقت', 'الأحدث أولًا', 'الأقدم أولًا', 'حسب السعر',
         'من الأقل سعرًا إلى الأعلى', 'من الأعلى سعرًا إلى الأقل'];
       for (int i = 1; i < sorts.length; i++) {
         expect(_top(tester, sorts[i]), greaterThan(_top(tester, sorts[i - 1])), reason: sorts[i]);
@@ -326,6 +338,23 @@ void main() {
       expect(reads.asked.last.sort, PropertySort.newest);
       expect(reads.asked.last.ranges, BoardRanges.none);
       expect(_key('boardAppliedTags'), findsNothing);
+    });
+
+    testWidgets('«الأقدم أولًا» (owner, 17 Nov 2026) is sent as oldest, says nothing about prices, and is a pill',
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'sort-oldest');
+      expect(tester.widget<Semantics>(_key('sort-oldest')).properties.selected, isTrue);
+      expect(tester.widget<Semantics>(_key('sort-newest')).properties.selected, isFalse, reason: 'one order at a time');
+      expect(find.text('الإعلانات التي بلا سعر تظهر في آخر القائمة'), findsNothing,
+          reason: 'a date order has no unpriced tail');
+      await _apply(tester);
+      expect(reads.asked.last.sort, PropertySort.oldest);
+      expect(find.descendant(of: _key('applied-sort'), matching: find.text('الأقدم')), findsOneWidget);
+      await tester.tap(_key('remove-sort'));
+      await tester.pumpAndSettle();
+      expect(reads.asked.last.sort, PropertySort.newest, reason: 'its «×» goes back to the default order');
     });
 
     testWidgets('closed without «عرض النتائج», nothing changes and nothing is read', (WidgetTester tester) async {

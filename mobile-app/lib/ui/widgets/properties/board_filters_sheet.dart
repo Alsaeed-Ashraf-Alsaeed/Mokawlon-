@@ -150,7 +150,18 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                   _block('تاريخ النشر', Icons.schedule_rounded, _sinceChoice()),
                   SizedBox(height: 6.h),
                   _sectionTitle('الترتيب', Icons.swap_vert_rounded),
-                  _block('حسب الوقت', Icons.access_time_rounded, _sortOption(PropertySort.newest)),
+                  _block(
+                    'حسب الوقت',
+                    Icons.access_time_rounded,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _sortOption(PropertySort.newest),
+                        SizedBox(height: 8.h),
+                        _sortOption(PropertySort.oldest),
+                      ],
+                    ),
+                  ),
                   _block(
                     'حسب السعر',
                     Icons.payments_outlined,
@@ -160,7 +171,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                         _sortOption(PropertySort.priceAsc),
                         SizedBox(height: 8.h),
                         _sortOption(PropertySort.priceDesc),
-                        if (_draft.sort != PropertySort.newest) ...<Widget>[
+                        if (_draft.sort == PropertySort.priceAsc || _draft.sort == PropertySort.priceDesc) ...<Widget>[
                           SizedBox(height: 6.h),
                           Text(
                             'الإعلانات التي بلا سعر تظهر في آخر القائمة',
@@ -472,12 +483,14 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
 
   static const Map<PropertySort, String> _sortTitle = <PropertySort, String>{
     PropertySort.newest: 'الأحدث أولًا',
+    PropertySort.oldest: 'الأقدم أولًا',
     PropertySort.priceAsc: 'من الأقل سعرًا إلى الأعلى',
     PropertySort.priceDesc: 'من الأعلى سعرًا إلى الأقل',
   };
 
   static const Map<PropertySort, IconData> _sortIcon = <PropertySort, IconData>{
     PropertySort.newest: Icons.update_rounded,
+    PropertySort.oldest: Icons.history_rounded,
     PropertySort.priceAsc: Icons.trending_up_rounded,
     PropertySort.priceDesc: Icons.trending_down_rounded,
   };
@@ -486,10 +499,10 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   Widget _sortOption(PropertySort sort) {
     final bool selected = _draft.sort == sort;
     return Semantics(
+      key: ValueKey<String>('sort-${sort.name}'),
       selected: selected,
       button: true,
       child: InkWell(
-        key: ValueKey<String>('sort-${sort.name}'),
         onTap: () => setState(() => _draft = _draft.copyWith(sort: sort)),
         borderRadius: BorderRadius.circular(14.r),
         child: AnimatedContainer(
