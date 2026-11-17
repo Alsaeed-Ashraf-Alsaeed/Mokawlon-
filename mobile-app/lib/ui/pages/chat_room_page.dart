@@ -16,6 +16,9 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../data/api/chat_store.dart' show ChatApi;
 import '../../data/api/deals_api.dart';
+import '../../data/api/saved_remote.dart' show isApiId;
+import '../../data/models/asked_service_model.dart';
+import '../../data/models/chat_about_model.dart';
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/models/content_report_model.dart';
@@ -34,7 +37,10 @@ import '../widgets/list_footer.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/request/site_photos.dart';
+import 'accepted_offer_page.dart';
+import 'my_quote_page.dart';
 import 'notifications_page.dart' show resolveNotificationTarget;
+import 'project_offers_page.dart';
 
 /// The longest message the server takes (chat-routes.ts, 4000); the site's box stops there too.
 const int kMaxChatMessageChars = 4000;
@@ -51,6 +57,7 @@ class ChatRoomPage extends StatefulWidget {
     this.deals,
     this.thread,
     this.openAdvert,
+    this.openOffer,
   }) : super(key: key);
 
   /// The conversation as the list holds it, when the room is opened from the list: what it is about (0436) is drawn at once.
@@ -61,6 +68,11 @@ class ChatRoomPage extends StatefulWidget {
   /// advert is gone or cannot be read), the same way a notice opens it. A test hands its own.
   @visibleForTesting
   final Future<Widget?> Function(BuildContext context, String kind, String id)? openAdvert;
+
+  /// Opens the offer the top card's second row names ([chatOfferLabel]): [resolveChatOffer] by default (one read, on tap; null
+  /// when the project cannot be read now), with the account the room is with. A test hands its own.
+  @visibleForTesting
+  final Future<Widget?> Function(BuildContext context, ChatThreadModel thread, String otherKey)? openOffer;
 
   /// The gallery, by default; a test hands its own picture.
   @visibleForTesting
@@ -237,6 +249,31 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     }
   }
 
+  bool _openingOffer = false;
+
+  /// The top card's offer row ([chatOfferLabel]): the page [resolveChatOffer] builds for this conversation, the same way the
+  /// project's row opens the project; said and nothing opened where it cannot be read now.
+  Future<void> _openOffer() async {
+    final ChatThreadModel? about = _about;
+    if (about == null || _openingOffer) return;
+    _openingOffer = true;
+    final NavigatorState navigator = Navigator.of(context);
+    const String gone = 'لم يعد هذا العنصر متاحا';
+    try {
+      final Widget? page = await (widget.openOffer ?? resolveChatOffer)(context, about, widget.otherPhone);
+      if (!mounted) return;
+      if (page == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(gone)));
+        return;
+      }
+      await navigator.push(MaterialPageRoute<void>(builder: (_) => page));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(gone)));
+    } finally {
+      _openingOffer = false;
+    }
+  }
+
   /// The signed-in account's cubit, or null when none is above the room (a test builds the room without one).
   UsersCubit? _users() {
     try {
@@ -257,9 +294,13 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       final String picture = thread.otherImageUrl(widget.myPhone);
       if (picture != _otherImageUrl) setState(() => _otherImageUrl = picture);
       if (thread.otherGone != _otherGone) setState(() => _otherGone = thread.otherGone);
-      // The hire on it too: a project accepted, finished or un-hired since the row the room was opened with.
+      // The hire on it too: a project accepted, finished or un-hired since the row the room was opened with; and the offer
+      // row's words (an offer made, taken back, or accepted since).
       if (thread.isAboutAdvert &&
-          (_about == null || _about!.advertId != thread.advertId || chatHireLine(_about!) != chatHireLine(thread))) {
+          (_about == null ||
+              _about!.advertId != thread.advertId ||
+              chatHireLine(_about!) != chatHireLine(thread) ||
+              chatOfferLabel(_about!) != chatOfferLabel(thread))) {
         setState(() => _about = thread);
       }
       // Closed, agreed, or open again (a property back on the market, a project opened again): as the server says now, unless a
@@ -530,7 +571,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
               cubit: _deals,
               otherName: _otherName,
               hidden: _keyboardUp || _otherGone,
-              header: _about == null ? null : ChatAboutBand(thread: _about!, onTap: _openAdvert),
+              header: _about == null ? null : ChatAboutBand(thread: _about!, onTap: _openAdvert, onOfferTap: _openOffer),
               aboutAdvertId: _about?.advertId,
               closedLine: _closedLine,
               agreed: _closedAs == ChatThreadModel.agreed,
@@ -1038,4 +1079,24 @@ class _PersonAvatar extends StatelessWidget {
             ),
     );
   }
+}
+
+/// What the room's offer row opens ([chatOfferLabel]; the owner, 17 Nov 2026, first-hand: «… the new one below it should navigate
+/// to the contractor offer card»), read on tap, the way a notice opens a project: to the contractor, «عرضي على هذا المشروع» over
+/// the board's row (D2); to the project's customer, their own project (D10) on «العرض المقبول» once this contractor is the hire,
+/// and before that on «العروض على هذا المشروع» with this contractor's offer in view ([otherKey], the account the room is with).
+/// Null where the row draws nothing, and where the project cannot be read now (gone, taken down, or no longer theirs).
+Future<Widget?> resolveChatOffer(BuildContext context, ChatThreadModel thread, String otherKey) async {
+  final ChatAbout? about = thread.about;
+  if (chatOfferLabel(thread).isEmpty || about is! ChatAboutRequest || !isApiId(thread.advertId)) return null;
+  final UsersCubit users = context.read<UsersCubit>();
+  if (about.mine) {
+    final AskedService? mine = await users.mineDetailById(thread.advertId);
+    if (mine == null) return null;
+    return about.hire.isEmpty
+        ? ProjectOffersPage(askedService: mine, focusContractorId: otherKey)
+        : AcceptedOfferPage(askedService: mine);
+  }
+  final AskedService? project = await users.loadBoardProject(thread.advertId);
+  return project == null ? null : MyQuotePage(askedService: project);
 }

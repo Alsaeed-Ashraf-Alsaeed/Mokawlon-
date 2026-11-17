@@ -151,7 +151,13 @@ class ApplicationsSection extends StatefulWidget {
     this.drawsOffers = true,
     this.drawsHire = true,
     this.hiredOnly = false,
+    this.focusContractorId = '',
   }) : super(key: key);
+
+  /// «العروض على هذا المشروع» opened from a conversation's «عرض المقاول» (the chat's offer row; the owner, 17 Nov 2026,
+  /// first-hand: «… should navigate to the contractor offer card»): the offer of this contractor (by account) is scrolled into
+  /// view once the offers land, and drawn with the accent's edge. '' for none.
+  final String focusContractorId;
 
   /// «العرض المقبول» (`AcceptedOfferPage`; the owner, 17 Nov 2026, first-hand: «show all the offers buttons should move to show
   /// the accepted offer, that when pressed the button opens the accepted offer card with the status accepted and going with a
@@ -266,6 +272,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   String? _visitBusyFor;
   bool _loading = true;
   String? _error;
+
+  /// The card of [ApplicationsSection.focusContractorId]'s offer, and whether it was brought into view already: once, when the
+  /// offers first draw it, not again on a read that follows.
+  final GlobalKey _focusedOffer = GlobalKey(debugLabel: 'focusedOffer');
+  bool _focusShown = false;
+
+  bool _focuses(ServiceApplication application) =>
+      widget.focusContractorId.isNotEmpty && application.contractorId == widget.focusContractorId;
 
   /// Whether the completion write is in flight, so the button cannot be
   /// double-tapped into two notifications.
@@ -2010,6 +2024,16 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         : math.max(widget.askedService.applicationsCount, _applications.length);
 
     final bool offers = widget.drawsOffers;
+    // Opened from a conversation's «عرض المقاول»: that contractor's offer comes into view once, when the offers first draw it.
+    if (!_focusShown && offers && ordered.any(_focuses)) {
+      _focusShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final BuildContext? card = _focusedOffer.currentContext;
+        if (card != null && card.mounted) {
+          Scrollable.ensureVisible(card, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic, alignment: 0.05);
+        }
+      });
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -2061,7 +2085,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 for (final ServiceApplication application in ordered)
                   KeyedSubtree(
                     key: ValueKey<String>('offerCard-${application.quoteKey}'),
-                    child: _applicationTile(application, summary),
+                    child: _focuses(application)
+                        ? KeyedSubtree(key: _focusedOffer, child: _applicationTile(application, summary, focused: true))
+                        : _applicationTile(application, summary),
                   ),
                 // The site's «عروض أقدم»: D11's next page, appended (D11-PAGE).
                 if (!whole)
@@ -2117,10 +2143,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// can be done.
   ///
   /// [messageInBand]: «العرض المقبول» draws the offer's «مراسلة» above the card, as «مراسلة المقاول», so its row has none.
+  /// [focused]: the offer a conversation's «عرض المقاول» opened the page on ([ApplicationsSection.focusContractorId]), drawn
+  /// with the accent's edge.
   Widget _applicationTile(
     ServiceApplication application,
     QuoteSummary summary, {
     bool messageInBand = false,
+    bool focused = false,
   }) {
     final bool actionable = application.isActionableAt(DateTime.now());
     // A withdrawn or lapsed offer keeps its profile — the customer may still want the contractor — but loses «قبول»:
@@ -2188,8 +2217,16 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16.r),
         border: Border.all(
-          color: application.isApproved ? MyStyles.c2 : const Color(0xFFE3E6E3),
-          width: application.isApproved ? 1.4 : 1,
+          color: focused
+              ? AppTheme.accent
+              : application.isApproved
+                  ? MyStyles.c2
+                  : const Color(0xFFE3E6E3),
+          width: focused
+              ? 2
+              : application.isApproved
+                  ? 1.4
+                  : 1,
         ),
       ),
       child: Column(
