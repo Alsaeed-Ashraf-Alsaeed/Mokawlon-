@@ -2318,6 +2318,20 @@ export interface VerificationRequests {
   updatedAt: Generated<Timestamp>;
 }
 
+export interface ViewDigestItems {
+  contentId: string;
+  day: Timestamp;
+  ownerId: string | null;
+  target: NotificationTarget;
+  views: number;
+}
+
+export interface ViewDigests {
+  accountId: string;
+  at: Generated<Timestamp>;
+  day: Timestamp;
+}
+
 export interface ViewTargets {
   target: NotificationTarget;
   targetTable: string;
@@ -2463,5 +2477,7 @@ export interface DB {
   verificationDocumentViews: VerificationDocumentViews;
   verificationQueue: VerificationQueue;
   verificationRequests: VerificationRequests;
+  viewDigestItems: ViewDigestItems;
+  viewDigests: ViewDigests;
   viewTargets: ViewTargets;
 }
