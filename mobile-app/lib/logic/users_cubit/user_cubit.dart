@@ -1832,7 +1832,7 @@ class UsersCubit extends Cubit<UserStates> {
         customerPhone: '',
         serviceDate: filed is String ? filed : '',
         projectApiId: apiId,
-        chip: OfferFilter.fromWire(row.data['chip']),
+        chip: OfferFilter.chipFromWire(row.data['chip']),
       );
     }
 

@@ -86,22 +86,56 @@ void main() {
     });
   });
 
-  group('OfferFilter: «عروضي»\'s chips (the owner, 16 Nov 2026)', () {
+  group('OfferFilter: «عروضي»\'s chips (the owner, 16 Nov 2026; their names, 17 Nov)', () {
     MyOffer offer({OfferFilter? chip, ServiceApplicationStatus status = ServiceApplicationStatus.pending}) =>
         MyOffer(application: _application(status: status), customerPhone: '', serviceDate: '', projectApiId: 'p', chip: chip);
     const List<OfferFilter> partition = <OfferFilter>[
-      OfferFilter.open, OfferFilter.accepted, OfferFilter.done, OfferFilter.notAccepted, OfferFilter.closed, OfferFilter.withdrawn,
+      OfferFilter.open, OfferFilter.accepted, OfferFilter.done, OfferFilter.notAccepted, OfferFilter.withdrawn,
+      OfferFilter.cancelled, OfferFilter.closed,
     ];
 
     test('the eight chips, in the owner\'s words and in this order, each its server name', () {
       expect(OfferFilter.values.map((OfferFilter f) => f.label),
-          <String>['الكل', 'نشطة', 'مفتوحة', 'مقبولة', 'مكتملة', 'غير مقبولة', 'مغلقة', 'مسحوبة']);
+          <String>['الكل', 'نشط', 'مقبول - جارٍ', 'مقبول - مكتمل', 'مرفوض', 'مسحوب', 'ملغي', 'مغلق']);
       expect(OfferFilter.values.map((OfferFilter f) => f.wire),
-          <String>['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'closed', 'withdrawn']);
+          <String>['all', 'open', 'accepted', 'done', 'notAccepted', 'withdrawn', 'cancelled', 'closed']);
       for (final OfferFilter f in OfferFilter.values) {
         expect(OfferFilter.fromWire(f.wire), f);
       }
       expect(<OfferFilter?>[OfferFilter.fromWire('pending'), OfferFilter.fromWire(null), OfferFilter.fromWire(3)], <OfferFilter?>[null, null, null]);
+    });
+
+    test('what each chip holds, in a line, and what it says when it holds nothing', () {
+      expect(OfferFilter.values.map((OfferFilter f) => f.hint), <String>[
+        'كل عروضك على المشاريع',
+        'أرسلت عرضك ولم يختر العميل أحدًا بعد',
+        'قبل العميل عرضك والعمل جارٍ',
+        'قبل العميل عرضك واكتمل المشروع',
+        'رفض العميل عرضك أو اختار عرضًا آخر',
+        'سحبت عرضك',
+        'قُبل عرضك ثم ألغى العميل المشروع',
+        'أُغلق المشروع قبل أن يختار العميل أحدًا، أو لم يعد متاحًا',
+      ]);
+      expect(OfferFilter.values.map((OfferFilter f) => f.emptyLine), <String>[
+        'لم تقدم أي عرض حتى الآن',
+        'لا توجد عروض نشطة',
+        'لا توجد عروض مقبولة قيد التنفيذ',
+        'لا توجد عروض مكتملة بعد',
+        'لا توجد عروض مرفوضة',
+        'لا توجد عروض مسحوبة',
+        'لا توجد عروض ملغاة',
+        'لا توجد عروض مغلقة',
+      ]);
+    });
+
+    test('AN OFFER\'S OWN CHIP is one of the seven: «الكل», an older build\'s «نشطة» (`active`) and an unknown name are none', () {
+      for (final OfferFilter f in partition) {
+        expect(OfferFilter.chipFromWire(f.wire), f);
+      }
+      expect(<OfferFilter?>[
+        OfferFilter.chipFromWire('all'), OfferFilter.chipFromWire('active'), OfferFilter.chipFromWire('pending'),
+        OfferFilter.chipFromWire(''), OfferFilter.chipFromWire(null), OfferFilter.chipFromWire(7),
+      ], <OfferFilter?>[null, null, null, null, null, null]);
     });
 
     test('الكل keeps every offer, of every status, under every chip', () {
@@ -112,22 +146,25 @@ void main() {
       }
     });
 
-    test('A CHIP OF THE PARTITION holds exactly the offers the server put under it, and «نشطة» the open and the accepted', () {
+    test('A CHIP OF THE PARTITION holds exactly the offers the server put under it', () {
       for (final OfferFilter at in partition) {
         for (final OfferFilter chip in partition) {
           expect(chip.matches(offer(chip: at)), chip == at, reason: '«${chip.label}» and an offer under «${at.label}»');
         }
-        expect(OfferFilter.active.matches(offer(chip: at)), at == OfferFilter.open || at == OfferFilter.accepted, reason: at.label);
       }
     });
 
-    test('THE SERVER\'S CHIP DECIDES, not the offer\'s status: a waiting offer on a closed project is «مغلقة», never «مفتوحة»', () {
+    test('THE SERVER\'S CHIP DECIDES, not the offer\'s status: a waiting offer on a closed project is «مغلق», never «نشط»; '
+        'an accepted one on a cancelled project «ملغي», never «مقبول - جارٍ»', () {
       final MyOffer shut = offer(chip: OfferFilter.closed);
-      expect(<bool>[OfferFilter.closed.matches(shut), OfferFilter.open.matches(shut), OfferFilter.active.matches(shut)], <bool>[true, false, false]);
+      expect(<bool>[OfferFilter.closed.matches(shut), OfferFilter.open.matches(shut)], <bool>[true, false]);
       expect(shut.standing.cardLabel, 'مغلق');
       final MyOffer finished = offer(chip: OfferFilter.done, status: ServiceApplicationStatus.approved);
       expect(<bool>[OfferFilter.done.matches(finished), OfferFilter.accepted.matches(finished)], <bool>[true, false]);
-      expect(finished.standing.cardLabel, 'مكتمل');
+      expect(finished.standing.cardLabel, 'مقبول - مكتمل');
+      final MyOffer called = offer(chip: OfferFilter.cancelled, status: ServiceApplicationStatus.approved);
+      expect(<bool>[OfferFilter.cancelled.matches(called), OfferFilter.accepted.matches(called)], <bool>[true, false]);
+      expect(called.standing.cardLabel, 'ملغي');
     });
 
     test('FROM A STORE THAT SENDS NO CHIP, the offer\'s own status says the nearest', () {
@@ -139,9 +176,9 @@ void main() {
       ], <OfferFilter>[OfferFilter.open, OfferFilter.accepted, OfferFilter.notAccepted, OfferFilter.withdrawn]);
     });
 
-    test('each offer\'s word on its card', () {
+    test('each offer\'s word on its card is its chip\'s', () {
       expect(partition.map((OfferFilter f) => offer(chip: f).standing.cardLabel),
-          <String>['قيد المراجعة', 'مقبول', 'مكتمل', 'غير مقبول', 'مغلق', 'مسحوب']);
+          <String>['نشط', 'مقبول - جارٍ', 'مقبول - مكتمل', 'مرفوض', 'مسحوب', 'ملغي', 'مغلق']);
     });
   });
 
@@ -154,9 +191,10 @@ void main() {
 
     test('the counts as the server sends them, every chip by its name; none from a page that sends none', () {
       final OfferCounts? c = OfferCounts.fromJson(<String, dynamic>{
-        'all': 9, 'active': 2, 'open': 1, 'accepted': 1, 'done': 1, 'notAccepted': 2, 'closed': 3, 'withdrawn': 1,
+        'all': 11, 'active': 2, 'open': 1, 'accepted': 1, 'done': 1, 'notAccepted': 2, 'withdrawn': 1, 'cancelled': 1, 'closed': 4,
       });
-      expect(OfferFilter.values.map((OfferFilter f) => c?.of(f)), <int?>[9, 2, 1, 1, 1, 2, 3, 1]);
+      // `active`, an older build's «نشطة», is no chip of this build's: its count is read by nobody here.
+      expect(OfferFilter.values.map((OfferFilter f) => c?.of(f)), <int?>[11, 1, 1, 1, 2, 1, 1, 4]);
       expect(OfferCounts.fromJson(null), isNull);
       expect(OfferCounts.fromJson(<String, dynamic>{'open': 4})?.of(OfferFilter.closed), isNull, reason: 'a chip it did not say is not 0');
     });

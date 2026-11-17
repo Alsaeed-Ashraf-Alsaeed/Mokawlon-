@@ -31,7 +31,7 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   static const int pageSize = 15;
 
   /// Where each question's list of offers continues from — keyed by the chip and the order asked
-  /// for, so a walk of «مقبولة» never continues one begun for «الكل», nor «الأقدم» one begun for
+  /// for, so a walk of «مقبول - جارٍ» never continues one begun for «الكل», nor «الأقدم» one begun for
   /// «الأحدث». No entry is "from the top"; an entry mapped to null is spent (as `RequestsApi` keys
   /// its board).
   final Map<String, String?> _next = <String, String?>{};

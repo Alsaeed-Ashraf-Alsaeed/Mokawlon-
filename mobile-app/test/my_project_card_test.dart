@@ -74,10 +74,10 @@ class _Cubit extends UsersCubit {
   }
 }
 
-Future<_Cubit> _pump(WidgetTester tester, List<String> ids, {double width = 400, double textScale = 1}) async {
+Future<_Cubit> _pump(WidgetTester tester, List<String> ids, {double width = 400, double height = 2600, double textScale = 1}) async {
   final _Cubit cubit = _Cubit(_rows(ids));
   tester.view.devicePixelRatio = 3;
-  tester.view.physicalSize = Size(width * 3, 2600 * 3);
+  tester.view.physicalSize = Size(width * 3, height * 3);
   addTearDown(tester.view.reset);
   await tester.pumpWidget(BlocProvider<UsersCubit>.value(
     value: cubit,
@@ -195,13 +195,15 @@ void main() {
     }
   });
 
-  testWidgets('CLOSING from the menu asks «هل تم العثور على مقاول ؟» first: «لا» writes nothing, «نعم» closes that '
-      'project; reopening asks nothing', (WidgetTester tester) async {
+  testWidgets('CLOSING from the menu asks «إغلاق المشروع؟» first (the owner, 17 Nov 2026), saying what a close does: «لا» '
+      'writes nothing, «نعم» closes that project; reopening asks nothing', (WidgetTester tester) async {
     final _Cubit cubit = await _pump(tester, <String>['offers', 'closed']);
     await _menu(tester, 'offers');
     await tester.tap(find.text('إغلاق المشروع'));
     await tester.pumpAndSettle();
-    expect(find.text('هل تم العثور على مقاول ؟'), findsOneWidget);
+    expect(find.text('إغلاق المشروع؟'), findsOneWidget);
+    expect(find.text('سيتم إخفاؤه عن المقاولين وإيقاف العروض الجديدة، ويمكنك إعادة فتحه في أي وقت'), findsOneWidget);
+    expect(find.text('هل تم العثور على مقاول ؟'), findsNothing, reason: 'the old question, which accepting an offer answers');
     await tester.tap(find.text('لا'));
     await tester.pumpAndSettle();
     expect(cubit.toggles, isEmpty, reason: '«لا»: nothing written');
@@ -218,8 +220,31 @@ void main() {
     await tester.tap(find.text('إعادة فتح المشروع'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 5));
-    expect(find.text('هل تم العثور على مقاول ؟'), findsNothing);
+    expect(find.text('إغلاق المشروع؟'), findsNothing);
     expect(cubit.toggles.map((({String id, bool open}) t) => '${t.id}:${t.open}').toList(), <String>['offers:false', 'closed:true']);
+  });
+
+  testWidgets('THE CLOSE QUESTION ON A SMALL PHONE WITH LARGE TEXT: nothing overflows, both lines and both answers are on '
+      'the screen, and «لا» still answers', (WidgetTester tester) async {
+    for (final double scale in <double>[1, 1.3, 2]) {
+      // A fresh tree each time: a page kept from the last pump would keep the cubit it first read.
+      await tester.pumpWidget(const SizedBox());
+      final _Cubit cubit = await _pump(tester, <String>['offers'], width: 320, height: 568, textScale: scale);
+      await _menu(tester, 'offers');
+      await tester.tap(find.text('إغلاق المشروع'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'text at $scale');
+      final Rect screen = Offset.zero & const Size(320, 568);
+      for (final String word in <String>['إغلاق المشروع؟', 'سيتم إخفاؤه عن المقاولين وإيقاف العروض الجديدة، ويمكنك إعادة فتحه في أي وقت', 'نعم', 'لا']) {
+        final Rect r = tester.getRect(find.text(word));
+        expect(screen.contains(r.topLeft) && screen.contains(r.bottomRight - const Offset(0.01, 0.01)), isTrue,
+            reason: '«$word» inside the screen at $scale');
+      }
+      await tester.tap(find.text('لا'));
+      await tester.pumpAndSettle();
+      expect(find.text('إغلاق المشروع؟'), findsNothing, reason: '«لا» closed the question at $scale');
+      expect(cubit.toggles, isEmpty, reason: '«لا»: nothing written, at $scale');
+    }
   });
 
   testWidgets('A TAP on the card opens that project\'s page, not another\'s', (WidgetTester tester) async {

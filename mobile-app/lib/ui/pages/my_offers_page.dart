@@ -299,8 +299,9 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     );
   }
 
-  /// «عروضي»'s chips (the owner, 16 Nov 2026), each with how many offers it holds, in a row that scrolls sideways: eight
-  /// do not fit across a phone. «مقبولة», «the most important ones» in the owner's words, carries a star.
+  /// «عروضي»'s chips (the owner, 16 Nov 2026; their names, 17 Nov), each with how many offers it holds, in a row that
+  /// scrolls sideways: eight do not fit across a phone. «مقبول - جارٍ», «the most important ones» in the owner's words,
+  /// carries a star.
   Widget _filterChips() {
     // Eight small chips, all built: a lazy list would leave the far ones unbuilt for a screen reader too.
     return SingleChildScrollView(
@@ -438,11 +439,7 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
               // Names the filter that emptied the list. "لم تقدم أي عرض" under
               // an active filter would be a false statement about a contractor
               // who has bid plenty and simply won none yet.
-              switch (_filter) {
-                OfferFilter.all => 'لم تقدم أي عرض حتى الآن',
-                OfferFilter.accepted => 'لا توجد عروض مقبولة بعد',
-                _ => 'لا توجد عروض ${_filter.label}',
-              },
+              _filter.emptyLine,
               textAlign: TextAlign.center,
               style: AppTheme.title,
             ),
@@ -511,7 +508,8 @@ class _OffersSummaryBar extends StatelessWidget {
               Container(width: 1, height: 32.h, color: Colors.white),
               Expanded(
                 child: _figure(
-                  'قيد المراجعة',
+                  // The «نشط» chip's offers, by its word (17 Nov 2026).
+                  'عروض نشطة',
                   formatRiyals(summary.pendingValue),
                   offersCountLabel(summary.pending),
                 ),
@@ -593,6 +591,9 @@ class _OfferCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final application = offer.application;
+    // Work won and standing: «مقبول - جارٍ» and «مقبول - مكتمل». An accepted offer whose project was cancelled, or is
+    // out of sight now, is not drawn as won (17 Nov 2026).
+    final bool won = offer.standing == OfferFilter.accepted || offer.standing == OfferFilter.done;
 
     return InkWell(
       onTap: busy ? null : onTap,
@@ -603,8 +604,8 @@ class _OfferCard extends StatelessWidget {
           color: AppTheme.card,
           borderRadius: AppTheme.radius,
           border: Border.all(
-            color: application.isApproved ? AppTheme.accent : AppTheme.border,
-            width: application.isApproved ? 1.4 : 1,
+            color: won ? AppTheme.accent : AppTheme.border,
+            width: won ? 1.4 : 1,
           ),
         ),
         child: Column(
@@ -739,14 +740,15 @@ class _OfferCard extends StatelessWidget {
   }
 
   /// The offer's word under its chip (the server's, from the project's state too): a waiting offer on a project that
-  /// closed is «مغلق», never «قيد المراجعة».
+  /// closed is «مغلق», never «نشط»; an accepted one on a project its customer cancelled is «ملغي».
   Widget _statusPill() {
     final OfferFilter at = offer.standing;
     final String label = at.cardLabel;
     final Color color = switch (at) {
       OfferFilter.accepted || OfferFilter.done => AppTheme.accent,
-      OfferFilter.open || OfferFilter.active || OfferFilter.all => const Color(0xFFB07A05),
-      OfferFilter.notAccepted || OfferFilter.closed || OfferFilter.withdrawn => AppTheme.textSecondary,
+      OfferFilter.open || OfferFilter.all => const Color(0xFFB07A05),
+      OfferFilter.notAccepted || OfferFilter.withdrawn || OfferFilter.cancelled || OfferFilter.closed =>
+        AppTheme.textSecondary,
     };
 
     return Container(

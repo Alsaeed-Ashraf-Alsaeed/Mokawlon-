@@ -30,7 +30,7 @@ class MyOffer {
   /// The project's address on the API (H5-1b-3): what D2 opens it by and D14 withdraws by.
   final String projectApiId;
 
-  /// Which of «عروضي»'s six partitioning chips the server put this offer under (D19 `chip`, from the
+  /// Which of «عروضي»'s seven partitioning chips the server put this offer under (D19 `chip`, from the
   /// project's state as well as the offer's), or null from a store that sends none.
   final OfferFilter? chip;
 
@@ -61,52 +61,64 @@ class MyOffer {
 }
 
 /// «عروضي»'s chips (the owner, 16 Nov 2026, first-hand: «add a lof of filters like all, open, closed , acccepted , done ,
-/// there should be all the filters …»), each the server's own question (D19 `filter`, the same names). The six after
-/// [active] partition the offers, so an offer is under exactly one of them ([MyOffer.standing]); [active] is two of
-/// them together, and [all] every offer.
+/// there should be all the filters …»), each the server's own question (D19 `filter`, the same names), with the names
+/// and the seventh state the owner chose on 17 Nov 2026 (first-hand: «1-the user applies and the contractor did not pick
+/// any so the offer should be active only 2-… accepted and going 3-… accepted and completed 4-… refused check more
+/// cases …», then, of the nine cases and seven names put to them, «go on and do your picks»). The seven after [all]
+/// partition the offers, so an offer is under exactly one of them ([MyOffer.standing]), and [all] is every offer.
+///
+/// The server's names are the ones older builds send: [open] is «نشط», waiting only (an older build's «نشطة», D19
+/// `active`, held the accepted too, and is no chip of this build).
 enum OfferFilter {
   all,
-  active,
   open,
   accepted,
   done,
   notAccepted,
-  closed,
-  withdrawn;
+  withdrawn,
+  cancelled,
+  closed;
 
-  /// The chip's word, and with [plural] the words its empty list says: «لا توجد عروض <plural>».
+  /// The chip's word, and the word on each offer's card under it ([cardLabel]).
   String get label => switch (this) {
         OfferFilter.all => 'الكل',
-        OfferFilter.active => 'نشطة',
-        OfferFilter.open => 'مفتوحة',
-        OfferFilter.accepted => 'مقبولة',
-        OfferFilter.done => 'مكتملة',
-        OfferFilter.notAccepted => 'غير مقبولة',
-        OfferFilter.closed => 'مغلقة',
-        OfferFilter.withdrawn => 'مسحوبة',
+        OfferFilter.open => 'نشط',
+        OfferFilter.accepted => 'مقبول - جارٍ',
+        OfferFilter.done => 'مقبول - مكتمل',
+        OfferFilter.notAccepted => 'مرفوض',
+        OfferFilter.withdrawn => 'مسحوب',
+        OfferFilter.cancelled => 'ملغي',
+        OfferFilter.closed => 'مغلق',
       };
 
-  /// What the chip holds, in a line: the owner's own definitions, said under the chips.
+  /// What the chip holds, in a line, said under the chips: the owner's cases, in their words where they gave them.
   String get hint => switch (this) {
         OfferFilter.all => 'كل عروضك على المشاريع',
-        OfferFilter.active => 'المفتوحة والمقبولة: ما زالت قائمة',
-        OfferFilter.open => 'بانتظار قرار العميل، والمشروع ما زال مفتوحًا',
-        OfferFilter.accepted => 'قبلها العميل، والعمل لم يكتمل بعد',
-        OfferFilter.done => 'قبلها العميل، واكتمل المشروع',
-        OfferFilter.notAccepted => 'رفضها العميل، أو اختار مقاولًا آخر',
-        OfferFilter.closed => 'أُغلق المشروع قبل أن يقرر العميل',
-        OfferFilter.withdrawn => 'سحبتها أنت',
+        OfferFilter.open => 'أرسلت عرضك ولم يختر العميل أحدًا بعد',
+        OfferFilter.accepted => 'قبل العميل عرضك والعمل جارٍ',
+        OfferFilter.done => 'قبل العميل عرضك واكتمل المشروع',
+        OfferFilter.notAccepted => 'رفض العميل عرضك أو اختار عرضًا آخر',
+        OfferFilter.withdrawn => 'سحبت عرضك',
+        OfferFilter.cancelled => 'قُبل عرضك ثم ألغى العميل المشروع',
+        OfferFilter.closed => 'أُغلق المشروع قبل أن يختار العميل أحدًا، أو لم يعد متاحًا',
       };
 
-  /// The word on one offer's card under this chip (a chip of the partition; [all] and [active] are never one's).
-  String get cardLabel => switch (this) {
-        OfferFilter.open || OfferFilter.active || OfferFilter.all => 'قيد المراجعة',
-        OfferFilter.accepted => 'مقبول',
-        OfferFilter.done => 'مكتمل',
-        OfferFilter.notAccepted => 'غير مقبول',
-        OfferFilter.closed => 'مغلق',
-        OfferFilter.withdrawn => 'مسحوب',
+  /// What the list says when the chip holds nothing. Its own sentence for each: the singular words on the chips do
+  /// not follow «عروض» («لا توجد عروض نشط» is not Arabic). Under [all], that no offer was ever filed.
+  String get emptyLine => switch (this) {
+        OfferFilter.all => 'لم تقدم أي عرض حتى الآن',
+        OfferFilter.open => 'لا توجد عروض نشطة',
+        OfferFilter.accepted => 'لا توجد عروض مقبولة قيد التنفيذ',
+        OfferFilter.done => 'لا توجد عروض مكتملة بعد',
+        OfferFilter.notAccepted => 'لا توجد عروض مرفوضة',
+        OfferFilter.withdrawn => 'لا توجد عروض مسحوبة',
+        OfferFilter.cancelled => 'لا توجد عروض ملغاة',
+        OfferFilter.closed => 'لا توجد عروض مغلقة',
       };
+
+  /// The word on one offer's card: its chip's own word (the owner's names are the offer's states). [all] is never
+  /// an offer's chip ([chipFromWire]).
+  String get cardLabel => label;
 
   /// The server's name for it (D19 `filter`, `chip` and `counts`).
   String get wire => name;
@@ -119,8 +131,15 @@ enum OfferFilter {
     return null;
   }
 
+  /// The chip an offer is under, as the server named it (D19 `chip`): one of the seven, or null for anything else,
+  /// `all` included, which holds every offer and is nobody's own, and `active`, an older build's two-in-one.
+  static OfferFilter? chipFromWire(Object? value) {
+    final OfferFilter? f = fromWire(value);
+    return f == OfferFilter.all ? null : f;
+  }
+
   /// The nearest chip the offer's own status says, for a row with no `chip`: its project's state is unknown, so a
-  /// waiting offer reads as open.
+  /// waiting offer reads as «نشط» and an accepted one as «مقبول - جارٍ».
   static OfferFilter fromStatus(ServiceApplication application) {
     if (application.isApproved) return OfferFilter.accepted;
     if (application.isRejected) return OfferFilter.notAccepted;
@@ -129,14 +148,7 @@ enum OfferFilter {
   }
 
   /// Whether [offer] is under this chip.
-  bool matches(MyOffer offer) {
-    final OfferFilter at = offer.standing;
-    return switch (this) {
-      OfferFilter.all => true,
-      OfferFilter.active => at == OfferFilter.open || at == OfferFilter.accepted,
-      _ => at == this,
-    };
-  }
+  bool matches(MyOffer offer) => this == OfferFilter.all || offer.standing == this;
 }
 
 /// «عروضي»'s orders (the owner, 16 Nov 2026: «add sorting too and the default should be the latest»), each the server's
@@ -241,7 +253,7 @@ class OffersSummary {
         approved++;
         if (application.hasPrice) approvedValue += application.price;
       } else if (offer.standing == OfferFilter.open) {
-        // Waiting on a project still open: a waiting offer on a project that closed is «مغلقة» (16 Nov
+        // Waiting on a project still open («نشط»): a waiting offer on a project that closed is «مغلق» (16 Nov
         // 2026), and nobody will decide it, so it is not work in play.
         pending++;
         if (application.hasPrice) pendingValue += application.price;

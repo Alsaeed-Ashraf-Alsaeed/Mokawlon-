@@ -114,7 +114,7 @@ class AskedServiceStatusBadge extends StatelessWidget {
 bool ownerMayToggleOpen(AskedService s) =>
     !(s.isInProgress || s.isCompleted || s.isCancelled || s.status.awaitingReview);
 
-/// Closes [s] (after «هل تم العثور على مقاول ؟») or reopens it, and says how it went in a toast. True when the write
+/// Closes [s] (after «إغلاق المشروع؟») or reopens it, and says how it went in a toast. True when the write
 /// landed; false when the owner said «لا» or the write failed. [onWriting] runs once the owner has said «نعم», just
 /// before the write: a spinner belongs to the write, not to the question. Closing asks first because it takes the
 /// request out of every contractor's feed; nothing is reported as done until [UsersCubit.setAskedServiceOpenFromCubit]
@@ -138,6 +138,13 @@ Future<bool> toggleProjectOpen(BuildContext context, AskedService s, {VoidCallba
   return succeeded;
 }
 
+/// The question before a close (the owner, 17 Nov 2026, of the options put to them: «إغلاق المشروع» stays in «مشاريعي»'s
+/// menu, asked as «إغلاق المشروع؟»; it was «هل تم العثور على مقاول ؟», which accepting an offer now answers).
+const String kCloseProjectQuestion = 'إغلاق المشروع؟';
+
+/// What a close does, said under [kCloseProjectQuestion].
+const String kCloseProjectExplained = 'سيتم إخفاؤه عن المقاولين وإيقاف العروض الجديدة، ويمكنك إعادة فتحه في أي وقت';
+
 Future<bool?> _askToClose(BuildContext context) {
   return showModalBottomSheet<bool>(
     backgroundColor: Colors.transparent,
@@ -151,42 +158,51 @@ Future<bool?> _askToClose(BuildContext context) {
           topLeft: Radius.circular(20.r),
         ),
       ),
-      height: 200.h + MediaQuery.paddingOf(ctx).bottom,
-      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(ctx).bottom),
-      child: Column(
-        children: [
-          SizedBox(height: 30.h),
-          Text(
-            'هل تم العثور على مقاول ؟',
-            style: MyStyles.textsmall.copyWith(color: Colors.white),
-          ),
-          SizedBox(height: 10.h),
-          Padding(
-            padding: EdgeInsetsDirectional.symmetric(horizontal: 20.w),
-            child: Text(
-              'سيتم إغلاق الطلب وإخفاؤه عن المقاولين، ويمكنك إعادة فتحه في أي وقت',
-              textAlign: TextAlign.center,
-              style: MyStyles.textsmall.copyWith(fontSize: 12.r, color: Colors.white70),
+      // At least as tall as it always was, and taller, scrolling at the last, for larger text: a fixed 200.h is about
+      // 140 points on a small phone, which the two lines and the buttons outgrow there.
+      constraints: BoxConstraints(minHeight: 200.h + MediaQuery.paddingOf(ctx).bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(ctx).bottom + 20.h),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(height: 30.h),
+            Padding(
+              padding: EdgeInsetsDirectional.symmetric(horizontal: 20.w),
+              child: Text(
+                kCloseProjectQuestion,
+                textAlign: TextAlign.center,
+                style: MyStyles.textsmall.copyWith(color: Colors.white),
+              ),
             ),
-          ),
-          SizedBox(height: 20.h),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: Text('نعم', style: MyStyles.textsmall.copyWith(color: Colors.white)),
+            SizedBox(height: 10.h),
+            Padding(
+              padding: EdgeInsetsDirectional.symmetric(horizontal: 20.w),
+              child: Text(
+                kCloseProjectExplained,
+                textAlign: TextAlign.center,
+                style: MyStyles.textsmall.copyWith(fontSize: 12.r, color: Colors.white70),
               ),
-              SizedBox(width: 50.w),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: Text('لا', style: MyStyles.textsmall),
-              ),
-            ],
-          ),
-        ],
+            ),
+            SizedBox(height: 20.h),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: Text('نعم', style: MyStyles.textsmall.copyWith(color: Colors.white)),
+                ),
+                SizedBox(width: 50.w),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: Text('لا', style: MyStyles.textsmall),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     ),
   );
