@@ -23,6 +23,10 @@ import 'package:real_state/ui/widgets/request/project_site_map_card.dart';
 /// visit, the commission, the chat, the plan and the rating once hired, «سحب العرض» while it waits, and «تعديل عرضك»
 /// in the bar fixed at the bottom.
 ///
+/// Top to bottom (the owner, 17 Nov 2026, first-hand: «the map card put it in the bottom of that page», «open the
+/// conversation card in that page should be in the top», «second card»): the project's card, «فتح المحادثة» once the
+/// customer accepted the quote, the quote, its plan and its rating, and «موقع المشروع» last.
+///
 /// The quote is [ApplicationsSection]'s contractor side, unchanged: the same read (the contractor's own quote, once),
 /// the same writes, the same refusals. Read again when the page is shown again and when a push is heard.
 class MyQuotePage extends StatefulWidget {
@@ -89,8 +93,7 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
             tapKey: const ValueKey<String>('myQuoteProject'),
             budgetKey: const ValueKey<String>('myQuoteBudget'),
           ),
-          // «موقع المشروع», once the customer accepted this quote (16 Nov 2026): the server tells the hired contractor alone.
-          ProjectSiteMapCard(askedService: widget.askedService),
+          // The quote, with «فتح المحادثة» first once it was accepted: the page's second card (17 Nov 2026).
           ApplicationsSection(
             askedService: widget.askedService,
             quoteBar: _bar,
@@ -100,6 +103,9 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
               if (mounted) setState(() {});
             },
           ),
+          // «موقع المشروع», once the customer accepted this quote (16 Nov 2026): the server tells the hired contractor alone.
+          // The page's last card (the owner, 17 Nov 2026, first-hand: «the map card put it in the bottom of that page»).
+          ProjectSiteMapCard(askedService: widget.askedService),
         ],
       ),
     );

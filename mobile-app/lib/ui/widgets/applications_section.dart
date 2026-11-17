@@ -1783,11 +1783,42 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   Widget _contractorView() {
     if (!widget.drawsMyQuote) return const SizedBox.shrink();
     final applied = _mine != null;
+    // An approved offer is LOCKED. The edit button used to stay under it after acceptance, and re-filing serialised the
+    // offer back to pending — which the hire trigger read as a withdrawal and answered by deleting the customer's hire
+    // record and any confirmed site visit. Changing an accepted deal is a conversation in the chat the acceptance opened,
+    // not a form — so its door is that chat (J2 by hire), where the chat can address the customer at all.
+    final bool hired = applied && _mine!.isApproved;
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // «فتح المحادثة» first: the second card of «عرضي على هذا المشروع», right under the project's (the owner, 17 Nov
+          // 2026, first-hand: «open the conversation card in that page should be in the top», then «second card»).
+          if (hired && BlocProvider.of<ChatCubit>(context).canOpen(_customerParty)) ...<Widget>[
+            SizedBox(
+              height: 48.h,
+              child: ElevatedButton.icon(
+                key: const ValueKey<String>('hiredChatDoor'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: MyStyles.c2,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14.r),
+                  ),
+                ),
+                onPressed: _openCustomerChat,
+                icon: Icon(Icons.chat_bubble_outline, size: 17.r),
+                label: Text(
+                  'فتح المحادثة',
+                  style: MyStyles.textsmall.copyWith(
+                      fontSize: 14.r, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            SizedBox(height: 12.h),
+          ],
           // Design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path, then the offer as sent, its
           // stages and the message ([QuoteJourney]). Every action is the one this card had, drawn in the step it
           // answers: the customer's price, the site visit, and an accepted offer's commission. «سحب العرض» is in the
@@ -1837,101 +1868,70 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 outcome: _mine!.isApproved && _mine!.hasPrice ? CommissionNote(application: _mine!) : null,
               ),
             ),
-          SizedBox(height: 12.h),
-          // Three states, in order of precedence:
+          // Under the offer, unless it was accepted (its door is above it, and the plan and the review under it keep
+          // their own margins), in order of precedence:
           //
-          //  * An approved offer is LOCKED. The edit button used to stay here
-          //    after acceptance, and re-filing serialised the offer back to
-          //    pending — which the hire trigger read as a withdrawal and
-          //    answered by deleting the customer's hire record and any
-          //    confirmed site visit. Changing an accepted deal is a
-          //    conversation in the chat the acceptance opened, not a form —
-          //    so the slot is the door to that chat (J2 by hire), where the
-          //    chat can address the customer at all.
           //  * A request off the market (closed, being built, or finished)
           //    takes no new offers and no edits, and says so instead of
           //    drawing a button whose write the cubit now refuses.
           //  * Otherwise: apply, or edit what was sent.
-          if (applied && _mine!.isApproved)
-            BlocProvider.of<ChatCubit>(context).canOpen(_customerParty)
-                ? SizedBox(
-                    height: 48.h,
-                    child: ElevatedButton.icon(
-                      key: const ValueKey<String>('hiredChatDoor'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: MyStyles.c2,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14.r),
-                        ),
-                      ),
-                      onPressed: _openCustomerChat,
-                      icon: Icon(Icons.chat_bubble_outline, size: 17.r),
-                      label: Text(
-                        'فتح المحادثة',
-                        style: MyStyles.textsmall.copyWith(
-                            fontSize: 14.r, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  )
-                : const SizedBox.shrink()
-          else if (!widget.askedService.isOpen)
-            Container(
-              padding: EdgeInsets.all(12.r),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(14.r),
-                border: Border.all(color: Colors.black12),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.lock_outline,
-                      size: 16.r, color: Colors.grey.shade600),
-                  SizedBox(width: 8.w),
-                  Expanded(
-                    child: Text(
-                      widget.askedService.isCompleted
-                          ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا'
-                          : 'لم يعد هذا الطلب يستقبل عروضًا',
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                          fontSize: 12.r, color: Colors.grey.shade700),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          // The page draws this button in its bottom bar (design F), so it is not drawn twice.
-          else if (widget.quoteBar != null)
-            const SizedBox.shrink()
-          else
-            SizedBox(
-              height: 48.h,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.accent,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14.r),
-                  ),
+          if (!hired) ...<Widget>[
+            SizedBox(height: 12.h),
+            if (!widget.askedService.isOpen)
+              Container(
+                padding: EdgeInsets.all(12.r),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(14.r),
+                  border: Border.all(color: Colors.black12),
                 ),
-                onPressed: _openApplySheet,
-                icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
-                label: Text(
-                  applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
-                  style: TextStyle(
-                    fontSize: 14.r,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                child: Row(
+                  children: <Widget>[
+                    Icon(Icons.lock_outline,
+                        size: 16.r, color: Colors.grey.shade600),
+                    SizedBox(width: 8.w),
+                    Expanded(
+                      child: Text(
+                        widget.askedService.isCompleted
+                            ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا'
+                            : 'لم يعد هذا الطلب يستقبل عروضًا',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            fontSize: 12.r, color: Colors.grey.shade700),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            // The page draws this button in its bottom bar (design F), so it is not drawn twice.
+            else if (widget.quoteBar == null)
+              SizedBox(
+                height: 48.h,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accent,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14.r),
+                    ),
+                  ),
+                  onPressed: _openApplySheet,
+                  icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
+                  label: Text(
+                    applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                    style: TextStyle(
+                      fontSize: 14.r,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
-            ),
+          ],
           // Only once hired: before approval there is no agreement to track.
           // On a project the API answered it is the API's schedule (E-2).
-          if (_mine != null && _mine!.isApproved && _planDoorOpen)
+          if (hired && _planDoorOpen)
             PlanEntryCard(
               askedService: widget.askedService,
               viewerSide: 'contractor',
