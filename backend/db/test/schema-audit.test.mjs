@@ -248,6 +248,11 @@ const APP_DEFINERS = [
     open: 'answers only about the caller\'s own goods deal as the person named; a caller with no session is nobody, and gets false' },
   { sig: 'property_firestore_id(uuid)', call: 'property_firestore_id($1)',
     open: 'a live advert\'s Firestore auto-id, already in its public URL; NULL for anything not live' },
+  // 0480: G3, the public map's pins, read as the owner so the planner has the statistics RLS withholds.
+  { sig: 'property_map_pins(text,text,text[],integer,integer,integer,numeric,numeric,numeric,numeric,timestampwithtimezone,integer,integer,doubleprecision,doubleprecision,doubleprecision,doubleprecision,integer)',
+    call: 'property_map_pins()',
+    open: 'the public map: exactly the adverts an anonymous reader sees through properties_live, with a pin\'s fields only; '
+          + 'the caller passes values, never SQL (property-pins.db.test.ts holds the set and the clauses)' },
   { sig: 'contractor_is_visible(uuid)', call: 'contractor_is_visible($1)',
     open: 'a policy predicate every role must be able to run; it answers whether an id is a contractor '
           + 'the public directory shows, and false for anything else' },
@@ -3189,6 +3194,7 @@ describe('nothing is declared and then forgotten', () => {
       'account_is_suspended', 'account_is_live',
       'contractor_is_visible',                            // accounts_read's directory arm (0214)
       'property_advertiser_name', 'property_firestore_id', // a live property page's extras (0215)
+      'property_map_pins',                                // G3, the public map's pins, as the owner (0480)
       'accounts_related', 'accounts_conflict_arms',
       'account_suspend', 'account_unsuspend', 'moderation_bars',
       'account_delete',                                   // decision AA, self-service
@@ -3838,6 +3844,8 @@ describe('a grant cannot be talked into anything', () => {
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id',
+        // 0480: G3's pins — core reads them into the map's GeoJSON, and nothing stores them.
+        'property_map_pins',
         // W-12 F0: which of two refusals the site's /admin gate draws — core's moderatorStanding returns it (0346).
         'app_is_listed_moderator',
         // 0399: which reports on a page the caller may not decide — reports-admin.ts folds it into each card's `routed`
@@ -4452,6 +4460,7 @@ describe('a grant cannot be talked into anything', () => {
       otp_account: 'the credential IS the proof it takes — minted by otp_verify for that number, live and unspent — and it answers one account id for that one number; without the code there is no proof, so it cannot tell whether a number is registered (0219)',
       property_advertiser_name: 'a public read, not a door: it returns the advertiser name REGA requires beside an advert, only for a row properties_live shows, and NULL for anything else — the page it serves prints the same name to everyone (0215)',
       property_firestore_id: 'a public read, not a door: a live advert\'s Firestore auto-id, which is already its public URL, and NULL for anything not live; for the writes that stay on Firestore until the write flip (0215)',
+      property_map_pins: 'a public read, not a door: G3, the map\'s pins — exactly the adverts an anonymous reader sees through properties_live, a pin\'s fields only, each filter a bound value; it runs as the owner so the planner reads the statistics row security withholds (0480)',
       contractor_is_visible: 'a policy predicate rather than a door: accounts_read calls it as the app AND analytics (as the worker too until batch 31 revoked it, the worker reading no table the policy guards), so it cannot authorise a caller. It answers whether an id is a contractor the public directory shows — which the directory itself publishes — and false for anything else',
       account_is_live: 'a board predicate rather than a door: every `*_board` policy calls it, as the app AND analytics, so it cannot authorise a caller (the worker held it until batch 31 and reads none of those tables, which is why revoking it broke nothing) — a policy whose own predicate is unexecutable fails with "permission denied" instead of with zero rows. It answers one boolean about an account id and returns false for one that is nobody, so it separates neither a suspended account from a deleted one nor either from an id that never existed',
       nafath_transaction_claim: 'the credential IS the state it takes — 32 random bytes minted by the start, single use, held by the browser that began the handshake — and it answers no row for a state nobody minted; T2 is anonymous by design, so there is no actor to authorise (0293)',

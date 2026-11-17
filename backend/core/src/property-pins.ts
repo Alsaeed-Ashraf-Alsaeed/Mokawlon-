@@ -102,6 +102,12 @@
 // two days 4k buffers) — and it was the plan before them. NOT FIXED HERE: the cause is a planner estimate under RLS
 // and wants its own measurement and its own batch; at today's tens of adverts it costs nothing measurable.
 //
+// FIXED 17 Nov 2026 (pfilter, 0480), for both of the above: G3 reads through `property_map_pins`, a SECURITY DEFINER
+// function holding the public gate and G1's clauses, so its statement is planned as the table's owner, with the
+// statistics and with `<@` free to reach the GiST. Same 40,000, sale, the cover photo included: 73,010 → 3,030
+// buffers with no other filter, 70,186 → 1,503 for a small viewport (`properties_geo`), 52,526 → 2,640 for a
+// district. The paragraphs above stay as the record of why; the leakproof pin below still holds for the app role.
+//
 // (My first attempt at this measurement was worthless twice over, and both are
 // worth recording. The fixture drove longitude and latitude from one counter, so
 // every point lay on a diagonal lattice and a realistic rectangle contained
@@ -109,7 +115,7 @@
 // CHOSEN and says nothing about what it costs. And the run after that measured
 // 40,623 buffers over dead tuples left by an INSERT the deferred photo-floor
 // trigger had rejected, on a table I had not checked was populated.)
-import { type BoardFilterQuery, boardFilterWhere, type Queryer } from './properties.ts';
+import { type BoardFilterQuery, type Queryer } from './properties.ts';
 
 /** The same 500 the site serves today. A map that truncates lies about density. */
 export const PIN_LIMIT = 500;
@@ -187,8 +193,9 @@ export interface FeatureCollection {
 
 /**
  * The viewport, the cap, and the property board's own filters (owner, 17 Nov 2026: the map's «الفلاتر» «does the
- * exact same as the listings properties»). The filters are G1's, built by G1's own `boardFilterWhere`, so the map
- * and the list cannot disagree on what a filter means. Every one can only remove pins, so the cap and the field
+ * exact same as the listings properties»). The filters are G1's: `boardFilterWhere`'s clauses, text for text, inside
+ * 0480's function, and `api/test/property-pins.db.test.ts` renders `boardFilterWhere` and finds each one there, so the map and the list
+ * cannot disagree on what a filter means. Every one can only remove pins, so the cap and the field
  * list above are unchanged by them.
  */
 export interface PinQuery extends BoardFilterQuery { bbox?: Bbox; limit?: number }
@@ -208,36 +215,26 @@ export async function propertyPins(
   const limit = Number.isInteger(q.limit) && (q.limit as number) > 0
     ? Math.min(q.limit as number, PIN_LIMIT) : PIN_LIMIT;
 
-  const where = ['p.location IS NOT NULL'];
-  const params: unknown[] = [];
-  const push = (v: unknown) => { params.push(v); return `$${params.length}`; };
-
-  if (q.bbox) {
-    // `<@` against a box built from parameters — never an interpolated literal.
-    // `box(point,point)` takes any two opposite corners, and `parseBbox` has
-    // already refused an inverted pair, so the corners here are ordered.
-    const w = push(q.bbox.west), s = push(q.bbox.south);
-    const e = push(q.bbox.east), nn = push(q.bbox.north);
-    where.push(`p.location <@ box(point(${w}::float8, ${s}::float8), `
-             + `point(${e}::float8, ${nn}::float8))`);
-  }
-  // The board's filters, exactly as G1 applies them. NOT the caller's blocks (G1's W-8a clause): this route has no
-  // viewer, as it never had; the map shows a blocked advertiser's pin as it did before the drawer came to it.
-  where.push(...boardFilterWhere(q, push));
-
+  // THROUGH `property_map_pins` (0480), a SECURITY DEFINER function, and the reason is the plan: read here as
+  // `mokawlon_app`, under row security, the planner had no statistics for the enum conjuncts and walked the
+  // moderators' history index over the whole offer group (73,010 buffers at 40,000 adverts, against 3,030). The
+  // function holds the gate (`properties_live` AND the policy's public arm AND a coordinate) and G1's clauses as text;
+  // this side passes VALUES only, every one bound. A field left out is NULL there, which is "no such filter".
+  const b = q.bbox;
+  const t = q.types === undefined ? null : [...q.types];
   const { rows } = await db.query(
-    `SELECT p.id, p.slug, p.location[0] AS lng, p.location[1] AS lat,
-            p.title, p.price, p.price_negotiable, p.property_type, p.offer_type,
-            p.offer_group, p.city_id, p.district_id, p.district_raw,
-            (SELECT i.url FROM property_images i
-              WHERE i.property_id = p.id ORDER BY i.ordinal LIMIT 1) AS cover_image
-       FROM properties_live p
-      WHERE ${where.join(' AND ')}
-      -- Newest first, matching the board and matching what the site truncates to
-      -- today. When the cap bites, WHICH pins are dropped is a visible product
-      -- choice rather than whatever order the index happened to yield.
-      ORDER BY p.posted_at DESC, p.id DESC
-      LIMIT ${push(limit + 1)}`, params);
+    `SELECT id, slug, lng, lat, title, price, price_negotiable, property_type, offer_type, offer_group,
+            city_id, district_id, district_raw, cover_image
+       FROM property_map_pins($1::text, $2::text, $3::text[], $4::integer, $5::integer, $6::integer,
+                              $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11::timestamptz,
+                              $12::integer, $13::integer,
+                              $14::float8, $15::float8, $16::float8, $17::float8, $18::integer)`,
+    [q.offerGroup ?? null, q.type ?? null, t, q.city ?? null, q.region ?? null, q.district ?? null,
+     q.priceMin ?? null, q.priceMax ?? null, q.areaMin ?? null, q.areaMax ?? null, q.postedAfter ?? null,
+     q.rooms ?? null, q.baths ?? null,
+     b?.west ?? null, b?.south ?? null, b?.east ?? null, b?.north ?? null,
+     // Newest first, matching the board and matching what the site truncates to today (the function's ORDER BY).
+     limit + 1]);
 
   // The +1 is read and discarded: it is how `truncated` is known without a
   // second COUNT over the same predicate.

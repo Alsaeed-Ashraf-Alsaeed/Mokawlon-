@@ -3,6 +3,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { propertyPins, KINGDOM } from '../../core/src/property-pins.ts';
+import { boardFilterWhere } from '../../core/src/properties.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -303,5 +304,190 @@ describe("G3 takes the board's filters, over real rows", () => {
     assert.equal(two.features.length, 2);
     assert.equal(two.truncated, true, 'three city-1 sale pins under a cap of two did not say so');
     assert.equal(three.truncated, false, 'exactly three under a cap of three said truncated');
+  });
+});
+
+// 0480: G3 reads through `property_map_pins`, a SECURITY DEFINER function, so the planner has the statistics (the
+// migration's header has the measurement). A definer reads as the owner, past every policy, so what makes it safe is
+// held here: the rows are EXACTLY what an anonymous reader sees through `properties_live` (one fixture per hidden
+// state, COMMITTED so the app role reads them over its own connection), its filters are G1's clauses text for text,
+// only the app role may call it, and the caller passes values, never SQL.
+describe('0480: the definer read is the public read, no wider', () => {
+  let own: pg.Client | null = null;
+  const TAG = `g3d-${process.pid}-`;
+  // A spot nothing else in the suite uses, so the newest-501 window holds only these.
+  const SPOT: [number, number] = [50.123, 20.123];
+  const BOX = { west: 50.1, south: 20.1, east: 50.15, north: 20.15 };
+  const ids: Record<string, string> = {};
+  const accounts: Record<string, string> = {};
+  const etl = async (sql: string, params: unknown[] = []) => {
+    await own!.query('BEGIN');
+    try {
+      await own!.query("SELECT set_config('app.role','etl',true)");
+      const r = await own!.query(sql, params);
+      await own!.query('COMMIT');
+      return r;
+    } catch (e) { await own!.query('ROLLBACK'); throw e; }
+  };
+  // By the prefix, not this run's pid: a run that died before its `after` leaves rows at SPOT for the next one.
+  const cleanup = async () => {
+    const mine = `SELECT id FROM accounts WHERE legacy_phone LIKE 'g3d-%'`;
+    await own!.query('BEGIN');
+    try {
+      await own!.query("SELECT set_config('app.role','etl',true)");
+      await own!.query(`DELETE FROM property_images WHERE property_id IN (SELECT id FROM properties WHERE owner_id IN (${mine}))`);
+      await own!.query(`DELETE FROM properties WHERE owner_id IN (${mine})`);
+      await own!.query(`DELETE FROM accounts WHERE legacy_phone LIKE 'g3d-%'`);
+      await own!.query('COMMIT');
+    } catch (e) { await own!.query('ROLLBACK'); throw e; }
+  };
+
+  before(async () => {
+    if (!CONN) return;
+    own = new pg.Client({ connectionString: CONN });
+    await own.connect();
+    await cleanup();
+    for (const who of ['live', 'gone', 'barred']) {
+      accounts[who] = (await etl('INSERT INTO accounts (legacy_phone, name, is_canary) VALUES ($1, $2, true) RETURNING id',
+        [`${TAG}${who}`, 'معلن'])).rows[0].id as string;
+    }
+    let n = 0;
+    // Each advert is made live, then moved into ONE hidden state: the state is the only difference from the control.
+    const make = async (name: string, change: string | null, o: { owner?: string; offer?: [string, string];
+      licence?: boolean; at?: [number, number] | null } = {}) => {
+      n += 1;
+      const at = o.at === undefined ? SPOT : o.at;
+      // One transaction: the photo floor is a deferred check, so the photos must land before its commit.
+      await own!.query('BEGIN');
+      try {
+      await own!.query("SELECT set_config('app.role','etl',true)");
+      const { rows: [p] } = await own!.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs,
+                                 ad_license_number, ad_license_expiry, contact_phone, expires_at, location, posted_at)
+         VALUES ($1, $2, 'عقار على الخريطة للاختبار', 'apartment', $3, $4, 1, 900000, '{}'::jsonb,
+                 '7200012345', (now() AT TIME ZONE 'Asia/Riyadh')::date + CASE WHEN $5 THEN 400 ELSE -1 END,
+                 '+966500000000', now() + interval '60 days',
+                 CASE WHEN $6::float8 IS NULL THEN NULL ELSE point($6::float8, $7::float8) END,
+                 now() - make_interval(mins => $8::int))
+         RETURNING id`,
+        [accounts[o.owner ?? 'live'], `${TAG}${n}`, (o.offer ?? ['sale', 'sale'])[0], (o.offer ?? ['sale', 'sale'])[1],
+         o.licence ?? true, at?.[0] ?? null, at?.[1] ?? null, n]);
+      await own!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES
+                   ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [p.id]);
+      if (name !== 'pending') await own!.query(`UPDATE properties SET status = 'approved', reviewed_at = now() WHERE id = $1`, [p.id]);
+      if (change) await own!.query(`UPDATE properties SET ${change} WHERE id = $1`, [p.id]);
+      await own!.query('COMMIT');
+      ids[name] = p.id as string;
+      } catch (e) { await own!.query('ROLLBACK'); throw e; }
+    };
+    await make('live', null);
+    await make('reserved', `deal_status = 'reserved'`);
+    await make('wanted, its licence lapsed', null, { offer: ['wantedBuy', 'wanted'], licence: false });
+    await make('pending', null);
+    await make('rejected', `status = 'rejected'`);
+    await make('deleted', 'deleted_at = now()');
+    await make('paused', 'is_active = false');
+    await make('hidden by its owner', 'owner_visible = false');
+    await make('expired', `expires_at = now() - interval '1 day'`);
+    await make('licence lapsed', `ad_license_expiry = (now() AT TIME ZONE 'Asia/Riyadh')::date - 1`);
+    await make('closed', `deal_status = 'closed'`);
+    await make('no coordinate', null, { at: null });
+    await make('owner deleted', null, { owner: 'gone' });
+    await make('owner suspended', null, { owner: 'barred' });
+    await etl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [accounts.gone]);
+    await etl(`UPDATE accounts SET suspended_at = now(), suspended_until = now() + interval '7 days' WHERE id = $1`,
+      [accounts.barred]);
+    // Deleting or suspending an account also hides its adverts (`owner_visible`, 0205's sweep), and properties_live
+    // reads that flag. Put it back, so these two differ from the control in the ACCOUNT alone and only the policy's
+    // `account_is_live` arm stands between them and the map — the arm the function must carry.
+    await etl('UPDATE properties SET owner_visible = true WHERE owner_id = ANY($1::uuid[])', [[accounts.gone, accounts.barred]]);
+  });
+  after(async () => { if (own) { try { await cleanup(); } finally { await own.end(); } } });
+
+  const named = (got: string[]) => {
+    const names = Object.fromEntries(Object.entries(ids).map(([k, v]) => [v, k]));
+    return got.map((id) => names[id] ?? `foreign ${id}`).sort();
+  };
+  const viaFunction = async (c: pg.Pool | pg.Client) =>
+    named((await propertyPins(via(c), { bbox: BOX })).features.map((f) => f.id));
+  // The public read as it is today, written out: the app role, anonymous, through properties_live.
+  const publicRead = async () => named((await pool!.query(
+    `SELECT id FROM properties_live WHERE location IS NOT NULL AND owner_id = ANY($1::uuid[])`,
+    [Object.values(accounts)])).rows.map((r) => r.id as string));
+
+  test('THE SAME ADVERTS AS THE ANONYMOUS PUBLIC READ, one fixture per hidden state', async (t) => {
+    if (needDb(t)) return;
+    const want = ['live', 'reserved', 'wanted, its licence lapsed'].sort();
+    // Positive first: an empty answer satisfies every exclusion.
+    assert.deepEqual(await publicRead(), want, 'CONTROL: the fixtures do not stand where this test thinks');
+    assert.deepEqual(await viaFunction(pool!), want);
+  });
+
+  test('a signed-in owner is shown the public map, never their own non-public advert', async (t) => {
+    if (needDb(t)) return;
+    const c = await pool!.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [accounts.barred]);
+      // CONTROL: through the policy's own-rows arm the suspended owner reads their advert…
+      const theirs = (await c.query(`SELECT id FROM properties_live WHERE id = $1`, [ids['owner suspended']])).rows;
+      assert.equal(theirs.length, 1, 'CONTROL: the own-rows arm did not show the owner their advert');
+      // …and the map, which is public, does not.
+      assert.deepEqual(await viaFunction(c), ['live', 'reserved', 'wanted, its licence lapsed'].sort());
+      await c.query('ROLLBACK');
+    } finally { c.release(); }
+  });
+
+  test("ITS FILTERS ARE G1'S CLAUSES, text for text, in the function's body", async (t) => {
+    if (needDb(t)) return;
+    // `boardFilterWhere` rendered with every field set, each value standing in for the argument 0480 binds it to.
+    const slot = new Map<unknown, string>([['og', '$1'], ['ty', '$2'], ['ts', '$3'], [9001, '$4'], [9002, '$5'],
+      [9003, '$6'], [9004, '$7'], [9005, '$8'], [9006, '$9'], [9007, '$10'], ['pa', '$11'], [9008, '$12'], [9009, '$13']]);
+    const push = (v: unknown) => {
+      const s = slot.get(Array.isArray(v) ? v[0] : v);
+      if (!s) throw new Error(`boardFilterWhere bound a value this test does not know: ${String(v)}`);
+      return s;
+    };
+    const clauses = boardFilterWhere({ offerGroup: 'og', type: 'ty', types: ['ts'], city: 9001, region: 9002,
+      district: 9003, priceMin: 9004, priceMax: 9005, areaMin: 9006, areaMax: 9007, postedAfter: 'pa', rooms: 9008,
+      baths: 9009 }, push);
+    assert.equal(clauses.length, 13, 'boardFilterWhere wrote another number of clauses: 0480 must follow it');
+    const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+    const { rows: [fn] } = await pool!.query(
+      `SELECT prosrc FROM pg_proc WHERE proname = 'property_map_pins' AND pronamespace = 'public'::regnamespace`);
+    const body = flat(String(fn.prosrc));
+    const missing = clauses.map(flat).filter((c) => !body.includes(c));
+    assert.deepEqual(missing, [], 'a board filter means something else on the map: replace property_map_pins');
+  });
+
+  test('only the app role may call it; it runs as its owner with a fixed path; nobody may write through it', async (t) => {
+    if (needDb(t)) return;
+    const { rows } = await pool!.query(
+      `SELECT p.prosecdef, p.provolatile, p.proconfig, p.proacl::text[] AS acl, pg_get_userbyid(p.proowner) AS owner,
+              (SELECT array_agg(r ORDER BY r) FROM unnest(ARRAY['mokawlon_app','mokawlon_worker','mokawlon_ro']) r
+                WHERE has_function_privilege(r, p.oid, 'EXECUTE')) AS callers
+         FROM pg_proc p WHERE p.proname = 'property_map_pins' AND p.pronamespace = 'public'::regnamespace`);
+    assert.equal(rows.length, 1, 'one property_map_pins, not an overload beside it');
+    const f = rows[0];
+    assert.equal(f.prosecdef, true);
+    assert.equal(f.provolatile, 's', 'STABLE: it reads, and the planner may not call it per row as VOLATILE');
+    assert.deepEqual([...f.proconfig].sort(), ['jit=off', 'search_path=public']);
+    assert.deepEqual(f.callers, ['mokawlon_app']);
+    assert.deepEqual([...f.acl].sort(), [`${f.owner}=X/${f.owner}`, `mokawlon_app=X/${f.owner}`].sort(),
+      'PUBLIC or another role holds EXECUTE');
+  });
+
+  test('the caller cannot widen the cap or pass a partial viewport', async (t) => {
+    if (needDb(t)) return;
+    for (const [label, sql] of [
+      ['limit 502', `SELECT count(*) FROM property_map_pins(p_limit => 502)`],
+      ['limit 0', `SELECT count(*) FROM property_map_pins(p_limit => 0)`],
+      ['limit NULL', `SELECT count(*) FROM property_map_pins(p_limit => NULL)`],
+      ['three corners', `SELECT count(*) FROM property_map_pins(p_west => 46, p_south => 24, p_east => 47)`],
+    ] as const) {
+      await assert.rejects(pool!.query(sql), (e: { code?: string }) => e.code === '22023', `${label} was served`);
+    }
+    // CONTROL: the edge of the cap is served.
+    assert.ok((await pool!.query(`SELECT count(*) FROM property_map_pins(p_limit => 501)`)).rows.length === 1);
   });
 });

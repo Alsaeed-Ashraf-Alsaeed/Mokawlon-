@@ -22,6 +22,11 @@ function spy(rows: Record<string, unknown>[] = []) {
   return { db, seen };
 }
 
+// `property_map_pins`' arguments, in its order (0480). A test names the slot, so a value landing in the wrong one reds.
+const SLOTS = ['offerGroup', 'type', 'types', 'city', 'region', 'district', 'priceMin', 'priceMax', 'areaMin',
+  'areaMax', 'postedAfter', 'rooms', 'baths', 'west', 'south', 'east', 'north', 'limit'] as const;
+const arg = (call: { params: readonly unknown[] }, name: (typeof SLOTS)[number]) => call.params[SLOTS.indexOf(name)];
+
 const pinRow = (over: Record<string, unknown> = {}) => ({
   id: ID, slug: 'villa-sale-riyadh-malqa-7h3k9q', lng: 46.7, lat: 24.7,
   title: 'فيلا للبيع', price: '2500000.00', price_negotiable: true,
@@ -72,9 +77,9 @@ describe('the pin query', () => {
   test('THE BBOX REACHES SQL AS FOUR PARAMETERS, never interpolated', async () => {
     const { db, seen } = spy([pinRow()]);
     await propertyPins(db, { bbox: { west: 46.4, south: 24.5, east: 47, north: 25 } });
-    assert.ok(seen[0].sql.includes('p.location <@ box(point($'),
-      `the box is not built from parameters: ${seen[0].sql}`);
-    assert.deepEqual(seen[0].params.slice(0, 4), [46.4, 24.5, 47, 25]);
+    assert.ok(seen[0].sql.includes('FROM property_map_pins($1::text'), `not the 0480 read: ${seen[0].sql}`);
+    assert.equal(seen[0].params.length, SLOTS.length, 'the call does not bind every argument of the function');
+    assert.deepEqual(['west', 'south', 'east', 'north'].map((k) => arg(seen[0], k as 'west')), [46.4, 24.5, 47, 25]);
     for (const literal of ['46.4', '24.5']) {
       assert.ok(!seen[0].sql.includes(literal),
         `a coordinate was interpolated into the statement: ${literal}`);
@@ -84,10 +89,8 @@ describe('the pin query', () => {
   test('no bbox means no containment clause at all', async () => {
     const { db, seen } = spy([pinRow()]);
     await propertyPins(db);
-    assert.ok(!seen[0].sql.includes('<@'), 'a filter appeared with no bbox given');
-    // But the pin filter always applies: an advert with no coordinate is live
-    // and simply has nothing to draw.
-    assert.ok(seen[0].sql.includes('p.location IS NOT NULL'));
+    // A NULL corner is no viewport in the function (0480); the coordinate test is the gate's, there, always.
+    assert.deepEqual(['west', 'south', 'east', 'north'].map((k) => arg(seen[0], k as 'west')), [null, null, null, null]);
   });
 
   test('THE CAP IS ASKED FOR AS LIMIT n+1, and truncated is read from it', async () => {
@@ -96,7 +99,7 @@ describe('the pin query', () => {
     const many = Array.from({ length: 4 }, (_, i) => pinRow({ id: `${ID}${i}` }));
     const { db, seen } = spy(many);
     const out = await propertyPins(db, { limit: 3 });
-    assert.equal(seen[0].params[seen[0].params.length - 1], 4, 'the cap was not asked as n+1');
+    assert.equal(arg(seen[0], 'limit'), 4, 'the cap was not asked as n+1');
     assert.equal(out.features.length, 3, 'the probe row was served');
     assert.equal(out.truncated, true);
 
@@ -111,8 +114,8 @@ describe('the pin query', () => {
                                  [-1, PIN_LIMIT], [2.5, PIN_LIMIT]] as const) {
       const { db, seen } = spy();
       await propertyPins(db, { limit: given as number });
-      assert.equal(seen[0].params[seen[0].params.length - 1], (want as number) + 1,
-        `limit ${String(given)} became ${String(seen[0].params[seen[0].params.length - 1])}`);
+      assert.equal(arg(seen[0], 'limit'), (want as number) + 1,
+        `limit ${String(given)} became ${String(arg(seen[0], 'limit'))}`);
     }
   });
 
@@ -162,38 +165,28 @@ describe("the map's pins take the board's filters (owner, 17 Nov 2026: «does th
     postedAfter: '2026-10-01T00:00:00+03:00', rooms: 3, baths: 2,
   };
 
-  test('EVERY FILTER REACHES SQL as G1 writes it, its value a parameter', async () => {
+  test('EVERY FILTER REACHES ITS OWN ARGUMENT, a bound value, never SQL', async () => {
     const { db, seen } = spy([pinRow()]);
     await propertyPins(db, ALL);
-    const sql = seen[0].sql;
-    // Written out, not derived from the builder: these are G1's clauses as its own tests pin them.
-    for (const clause of [
-      'p.offer_group = $', 'p.property_type = $', 'p.property_type = ANY($', 'p.city_id = $', 'p.region_id = $',
-      'p.district_id = $', 'p.price >= $', 'p.price <= $', 'nullif(p.area, 0) >= $', 'nullif(p.area, 0) <= $',
-      'p.posted_at > $', 'greatest(p.rooms, p.bedrooms) >= $', 'p.bathrooms >= $',
-    ]) assert.ok(sql.includes(clause), `the pins lost «${clause}»: ${sql}`);
-    // Published counts, not the raw columns alone: a land's stray rooms meet no threshold on the map either.
-    assert.ok(sql.includes('FROM spec_fields f'), 'rooms/baths read the raw column only');
-    for (const v of [7, 2, 42, 1000, 900000, 120, 900, '2026-10-01T00:00:00+03:00', 3, 'villa', 'sale']) {
-      assert.ok(seen[0].params.includes(v), `${v} is not a parameter`);
+    // The clauses themselves are 0480's text, held to G1's by `api/test/property-pins.db.test.ts`; this side owes the slot.
+    for (const k of ['offerGroup', 'type', 'types', 'city', 'region', 'district', 'priceMin', 'priceMax', 'areaMin',
+      'areaMax', 'postedAfter', 'rooms', 'baths'] as const) {
+      assert.deepEqual(arg(seen[0], k), ALL[k], `${k} reached ${JSON.stringify(arg(seen[0], k))}`);
     }
-    assert.ok(!sql.includes('900000') && !sql.includes('2026-10-01'), 'a value was interpolated');
-    // Still the pins: a coordinate, the cap, newest first.
-    assert.ok(sql.includes('p.location IS NOT NULL'));
-    assert.ok(sql.includes('ORDER BY p.posted_at DESC, p.id DESC'));
+    assert.ok(!seen[0].sql.includes('900000') && !seen[0].sql.includes('2026-10-01'), 'a value was interpolated');
+    assert.equal(seen[0].sql.replace(/\$\d+::\w+(\[\])?/g, '').includes('$'), false, 'a bare placeholder: its type is guessed');
   });
 
-  test('an empty types set matches nothing, as on the board — never every type', async () => {
+  test('an empty types set is passed as empty — matching nothing there — never as no filter', async () => {
     const { db, seen } = spy([]);
     await propertyPins(db, { types: [] });
-    assert.ok(/AND false\b/.test(seen[0].sql), seen[0].sql);
+    assert.deepEqual(arg(seen[0], 'types'), []);
   });
 
-  test('no filter adds no clause: the map with nothing set is the map as it was', async () => {
+  test('no filter passes nothing: the map with nothing set is the map as it was', async () => {
     const { db, seen } = spy([]);
     await propertyPins(db, {});
-    const where = seen[0].sql.split('FROM properties_live p')[1].split('ORDER BY')[0].replace(/^\s*WHERE/, '');
-    assert.equal(where.replace(/--[^\n]*/g, '').trim(), 'p.location IS NOT NULL');
+    assert.deepEqual(seen[0].params, [...Array(SLOTS.length - 1).fill(null), PIN_LIMIT + 1]);
   });
 
   const serve = async (deps: Record<string, unknown> = {}) =>
@@ -207,18 +200,18 @@ describe("the map's pins take the board's filters (owner, 17 Nov 2026: «does th
       + `&postedAfter=${encodeURIComponent('2026-10-01T00:00:00+03:00')}&rooms=3&baths=2&bbox=46.4,24.5,47.0,25.0` });
     await app.close();
     assert.equal(res.statusCode, 200, res.body);
-    const { sql, params } = seen[0];
-    assert.ok(params.some((p) => Array.isArray(p) && (p as string[]).join() === 'apartment,villa'), JSON.stringify(params));
-    for (const v of ['rent', 7, 42, 1000, 900000, 120, 900, '2026-10-01T00:00:00+03:00', 3, 2, 46.4]) {
-      assert.ok(params.includes(v), `${v} did not reach the query`);
+    assert.deepEqual(arg(seen[0], 'types'), ['apartment', 'villa'], 'a repeated types is not a list');
+    for (const [k, v] of [['offerGroup', 'rent'], ['city', 7], ['district', 42], ['priceMin', 1000], ['priceMax', 900000],
+      ['areaMin', 120], ['areaMax', 900], ['postedAfter', '2026-10-01T00:00:00+03:00'], ['rooms', 3], ['baths', 2],
+      ['west', 46.4], ['north', 25]] as const) {
+      assert.equal(arg(seen[0], k), v, `${k} did not reach its argument`);
     }
-    assert.ok(sql.includes('p.location <@ box('), 'the bbox was lost beside the filters');
     // `region` is G1's too: on its own, since the app sends a region OR a city.
     const r = spy([]);
     const app2 = await serve({ db: r.db });
     assert.equal((await app2.inject({ method: 'GET', url: '/api/v1/properties/pins?region=2' })).statusCode, 200);
     await app2.close();
-    assert.ok(r.seen[0].sql.includes('p.region_id = $') && r.seen[0].params.includes(2));
+    assert.equal(arg(r.seen[0], 'region'), 2);
   });
 
   test("G1's bounds hold here too, and the pins take no order and no cursor", async () => {
