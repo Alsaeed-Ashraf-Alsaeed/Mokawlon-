@@ -615,11 +615,13 @@ class Listing {
   }
 }
 
-/// How the board is ordered.
-enum ListingSort { newest, cheapest, dearest }
+/// How the board is ordered. `oldest` (owner, 17 Nov 2026: «الأقدم أولًا» in the goods drawer) is
+/// H1's `oldest`, `newest` reversed whole.
+enum ListingSort { newest, oldest, cheapest, dearest }
 
 const Map<ListingSort, String> kListingSortLabel = <ListingSort, String>{
   ListingSort.newest: 'الأحدث',
+  ListingSort.oldest: 'الأقدم',
   ListingSort.cheapest: 'الأقل سعراً',
   ListingSort.dearest: 'الأعلى سعراً',
 };

@@ -73,9 +73,23 @@ void main() {
     expect(MarketRanges.none.query, isEmpty, reason: 'delivery off is no filter, never deliveryOnly=false');
     for (final MarketRanges one in const <MarketRanges>[
       MarketRanges(priceMin: 1), MarketRanges(priceMax: 1), MarketRanges(qtyMin: 1), MarketRanges(deliveryOnly: true),
+      MarketRanges(brand: 'ك'),
     ]) {
       expect(one, isNot(MarketRanges.none), reason: 'a change of $one alone must be a new walk');
     }
+  });
+
+  test('the brand as typed: tidied as ar_fold reads blanks, capped at H1\'s 60 code points, blanks no brand', () {
+    expect(MarketRanges.typedBrand('  كاتر \t  بيلر  '), 'كاتر بيلر');
+    expect(MarketRanges.typedBrand(' \n '), '');
+    expect(MarketRanges.typed(brand: '   ').any, isFalse, reason: 'a field left with a space is no filter');
+    expect(const MarketRanges(brand: 'سامس').query, <String, String>{'brand': 'سامس'});
+    // 61 code points, one of them outside the BMP (two UTF-16 units): H1 counts code points, and a 61st is a 400.
+    final String long = '${'ب' * 59}😀ج';
+    final String capped = MarketRanges.typedBrand(long);
+    expect(capped.runes.length, MarketRanges.maxBrand);
+    expect(capped.endsWith('😀'), isTrue, reason: 'cut by code point, never through the middle of a pair');
+    expect(MarketRanges.maxBrand, 60, reason: 'H1\'s brand schema says maxLength 60');
   });
 
   Future<_Reads> pumpBoard(WidgetTester tester) async {
@@ -101,54 +115,80 @@ void main() {
     return reads;
   }
 
-  testWidgets('the sheet sends what was typed to the server and draws what it answered, unnarrowed',
+  Finder key(String k) => find.byKey(ValueKey<String>(k));
+
+  Future<void> reveal(WidgetTester tester, String k) async {
+    final Finder body = find.descendant(of: key('marketFiltersBody'), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(key(k), 150, scrollable: body);
+    await tester.ensureVisible(key(k));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the drawer sends what was typed to the server and draws what it answered, unnarrowed',
       (WidgetTester tester) async {
+    WidgetController.hitTestWarningShouldBeFatal = true;
+    addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
     final _Reads reads = await pumpBoard(tester);
     expect(reads.asked.single.$2, MarketRanges.none);
     expect(find.text(_title, skipOffstage: false), findsOneWidget);
 
-    await tester.tap(find.text('الفلاتر'));
+    await tester.tap(key('marketFiltersButton'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('المزيد'));
+    await reveal(tester, 'price-min');
+    await tester.enterText(key('price-min'), '0');
+    await tester.enterText(key('price-max'), '900');
+    await reveal(tester, 'marketFiltersMore');
+    await tester.tap(key('marketFiltersMore'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'من'), '0');
-    await tester.enterText(find.widgetWithText(TextField, 'إلى'), '900');
-    await tester.enterText(find.widgetWithText(TextField, 'مثال: 50'), '5');
+    await reveal(tester, 'qty-min');
+    await tester.enterText(key('qty-min'), '5');
+    await reveal(tester, 'delivery-switch');
     await tester.tap(find.text('التوصيل متوفر فقط'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('تطبيق'));
+    await tester.tap(key('marketFiltersApply'));
     await tester.pumpAndSettle();
 
     expect(reads.asked.last, (ListingSort.newest, const MarketRanges(priceMax: 900, qtyMin: 5, deliveryOnly: true)),
         reason: 'all of it under the date order; a zero is no filter, as on the site');
     expect(find.text(_title, skipOffstage: false), findsOneWidget,
         reason: 'the server answered it; the phone does not second-guess it');
-    expect(find.text('المزيد ✓'), findsOneWidget);
+    expect(key('applied-price'), findsOneWidget);
+    expect(key('applied-qty'), findsOneWidget);
+    expect(key('applied-delivery'), findsOneWidget);
 
-    await tester.tap(find.text('المزيد ✓'));
+    await tester.tap(key('marketFiltersButton'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, '900'), findsOneWidget, reason: 'the sheet opens on what is applied');
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
-    await tester.tap(find.text('مسح الكل'));
+    await reveal(tester, 'price-max');
+    expect(find.widgetWithText(TextField, '900'), findsOneWidget, reason: 'the drawer opens on what is applied');
+    await reveal(tester, 'delivery-switch');
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue,
+        reason: '«المزيد من الفلاتر» opens itself on what is applied in it');
+    await tester.tap(key('marketFiltersClear'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('marketFiltersApply'));
     await tester.pumpAndSettle();
     expect(reads.asked.last.$2, MarketRanges.none);
-    expect(find.text('المزيد'), findsOneWidget);
+    expect(key('marketAppliedTags'), findsNothing);
   });
 
   testWidgets('the date window can be chosen under a price order, and goes to the server with it',
       (WidgetTester tester) async {
     // The walk on 9 Nov found the chips greyed out under «الأقل سعراً» — the Firestore-era stand-down
     // — while the site's SinceSelect is live under every order.
+    WidgetController.hitTestWarningShouldBeFatal = true;
+    addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
     final _Reads reads = await pumpBoard(tester);
-    await tester.tap(find.text('الفلاتر'));
+    await tester.tap(key('marketFiltersButton'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('الأقل سعراً'));
+    await reveal(tester, 'sort-cheapest');
+    await tester.tap(key('sort-cheapest'));
     await tester.pumpAndSettle();
-    expect(reads.asked.last.$1, ListingSort.cheapest);
-    expect(reads.postedAfters.last, isNull);
-    await tester.ensureVisible(find.text('آخر ٣٠ يوماً', skipOffstage: false));
+    await tester.drag(find.descendant(of: key('marketFiltersBody'), matching: find.byType(Scrollable)).first,
+        const Offset(0, 2000));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('آخر ٣٠ يوماً'));
+    await tester.tap(key('since-30'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('marketFiltersApply'));
     await tester.pumpAndSettle();
     expect(reads.asked.last.$1, ListingSort.cheapest, reason: 'the order stays');
     final DateTime cutoff = DateTime.parse(reads.postedAfters.last!);

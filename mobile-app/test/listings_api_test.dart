@@ -106,6 +106,40 @@ void main() {
       }, reason: 'all of it under the date order, as the site\'s board sends it; the condition by its name, as core lists it');
     });
 
+    test('every order the app offers is one H1 takes: each ListingSort sends a word core SORTS holds, and every word is offered (17 Nov 2026)', () async {
+      // ONE PUSH WITH THE SERVER: a Dart order the server does not know is a 400 on the board, and the board an error.
+      final String core = File('../backend/core/src/listings.ts').readAsStringSync();
+      final RegExpMatch? m = RegExp(r"export const SORTS = \[([^\]]*)\] as const;").firstMatch(core);
+      expect(m, isNotNull, reason: 'listings.ts no longer declares SORTS where this reads it');
+      final Set<String> server = RegExp(r"'([A-Za-z]+)'").allMatches(m!.group(1)!).map((RegExpMatch x) => x.group(1)!).toSet();
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final ListingsApi api = s.api();
+      final Map<ListingSort, String> sent = <ListingSort, String>{};
+      for (final ListingSort sort in ListingSort.values) {
+        await api.fetchBoard(offerGroup: ListingOfferGroup.sale, sort: sort);
+        sent[sort] = s.requests.last.url.queryParameters['sort']!;
+      }
+      // LITERALS for the words the Dart names differ from (cheapest/dearest), so a swapped pair is red.
+      expect(sent, <ListingSort, String>{
+        ListingSort.newest: 'newest', ListingSort.oldest: 'oldest',
+        ListingSort.cheapest: 'priceAsc', ListingSort.dearest: 'priceDesc',
+      });
+      expect(sent.values.toSet(), server, reason: 'an order the server has and the app does not offer, or the reverse');
+      expect(kListingSortLabel.keys.toSet(), ListingSort.values.toSet(), reason: 'every order has a pill label');
+    });
+
+    test('the brand is H1\'s to match (17 Nov 2026): sent as typed, tidied, under every order; none sends nothing', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final ListingsApi api = s.api();
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, sort: ListingSort.dearest,
+          ranges: MarketRanges.typed(brand: '  كاتر   بيلر '));
+      expect(s.requests.last.url.queryParameters, <String, String>{
+        'offerGroup': 'sale', 'sort': 'priceDesc', 'brand': 'كاتر بيلر', 'limit': '15',
+      });
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, ranges: MarketRanges.typed(brand: '   '));
+      expect(s.requests.last.url.queryParameters.containsKey('brand'), isFalse, reason: 'blanks are no brand');
+    });
+
     test('a whole group is sent as repeated categories=, and the page is taken as the server narrowed it', () async {
       final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{
             'items': <dynamic>[_card('a', category: 'cement'), _card('c', category: 'sand')],

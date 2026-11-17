@@ -142,6 +142,8 @@ class ListingsApi implements ListingsReads {
     switch (sort) {
       case ListingSort.newest:
         return 'newest';
+      case ListingSort.oldest:
+        return 'oldest';
       case ListingSort.cheapest:
         return 'priceAsc';
       case ListingSort.dearest:
