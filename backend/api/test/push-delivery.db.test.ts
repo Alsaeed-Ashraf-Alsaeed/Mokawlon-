@@ -219,10 +219,21 @@ describe('the worker delivering pushes, as the worker role', () => {
     // Blocked: the recipient blocked the actor.
     // A block is written by the person who sets it: the trigger reads app.account_id.
     await asAccount(reader, () => owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [reader, actor]));
-    await notify();
+    // The block tells the one blocked (0467), naming nobody: the actor, who has no device, so its own round sends nothing.
+    // Drained first, so the arm below is the blocked actor's notice alone.
+    const toldOf = async (title: string) => Number((await owner!.query(
+      'SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND title = $2 AND actor_id IS NULL', [actor, title])).rows[0].n);
+    assert.equal(await toldOf('تم حظرك'), 1, 'CONTROL: the block told the one blocked');
     let out = await deliverPushes(worker!, sender(), () => {});
+    assert.deepEqual([out.sent, out.nothing], [0, 1], 'the block\'s own notice, to an actor with no device');
+    await notify();
+    out = await deliverPushes(worker!, sender(), () => {});
     assert.deepEqual([out.sent, out.nothing], [0, 1], 'a blocked actor got through');
     await asAccount(reader, () => owner!.query('DELETE FROM blocks WHERE blocker_id = $1', [reader]));
+    // And the lifting tells them too (0467), again to no device.
+    assert.equal(await toldOf('أُلغي حظرك'), 1, 'CONTROL: the lifting told the one blocked');
+    out = await deliverPushes(worker!, sender(), () => {});
+    assert.deepEqual([out.sent, out.nothing], [0, 1], 'the lifting\'s own notice, to an actor with no device');
     // Read before the queue reached it.
     const read = await notify();
     await owner!.query('UPDATE notifications SET read = true WHERE id = $1', [read]);
@@ -379,7 +390,9 @@ describe('the worker delivering pushes, as the worker role', () => {
     try {
       const s2 = sender();
       const out2 = await deliverPushes(worker!, s2, () => {});
-      assert.deepEqual([out2.sent, out2.nothing, s2.sent.length], [0, 1, 0]);
+      // Two events answer nothing: the queued message of the pair now blocked, and the block's own notice to the actor (0467),
+      // who has no device.
+      assert.deepEqual([out2.sent, out2.nothing, s2.sent.length], [0, 2, 0]);
       assert.equal((await owner!.query("SELECT status::text AS s FROM outbox WHERE aggregate = 'message' AND aggregate_id = $1", [later])).rows[0].s, 'done');
     } finally {
       await asAccount(reader, () => owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [reader, actor]));
