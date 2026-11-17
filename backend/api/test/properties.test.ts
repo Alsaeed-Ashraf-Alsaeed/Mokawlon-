@@ -303,10 +303,14 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
   for (const sort of SORTS) {
     test(`${sort} orders by its own key and nothing else`, async () => {
       const { sql } = await asked({ sort });
-      const expected = sort === 'newest'
-        ? 'ORDER BY p.posted_at DESC'
-        : `ORDER BY p.price ${sort === 'priceAsc' ? 'ASC' : 'DESC'} NULLS LAST`;
-      assert.ok(sql.includes(expected), `${sort} ordered by something else: ${sql}`);
+      // Literals, the tiebreak included: «الأقدم» is «الأحدث» reversed whole, so its id runs ASC too.
+      const expected = {
+        newest: /ORDER BY p\.posted_at DESC\s*, p\.id DESC/,
+        oldest: /ORDER BY p\.posted_at ASC\s*, p\.id ASC/,
+        priceAsc: /ORDER BY p\.price ASC NULLS LAST, p\.id DESC/,
+        priceDesc: /ORDER BY p\.price DESC NULLS LAST, p\.id DESC/,
+      }[sort];
+      assert.match(sql, expected, `${sort} ordered by something else: ${sql}`);
     });
   }
 

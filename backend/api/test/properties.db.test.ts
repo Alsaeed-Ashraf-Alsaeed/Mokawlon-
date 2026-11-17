@@ -110,8 +110,8 @@ describe("G1's statement is valid against the schema it describes", () => {
       // invented. Minting through the same function the route uses means the
       // shape cannot drift, and the encoder needs no rows — so this does not
       // skip on a thin board, which is the condition this suite exists to refuse.
-      for (const sort of ['newest', 'priceAsc', 'priceDesc'] as Sort[]) {
-        const key = sort === 'newest' ? '2026-01-01 00:00:00.123456+00' : '2500000.00';
+      for (const sort of ['newest', 'oldest', 'priceAsc', 'priceDesc'] as Sort[]) {
+        const key = sort === 'newest' || sort === 'oldest' ? '2026-01-01 00:00:00.123456+00' : '2500000.00';
         const page = await listProperties(via(pool!), {
           sort, cursor: encodeCursor(sort, key, '01890a5d-ac96-774b-bcce-fffffffff001') });
         assert.ok(Array.isArray(page.items), `${sort} paged cursor`);
@@ -436,6 +436,25 @@ describe('the board pages over real rows without dropping or repeating one', () 
         `UPDATE properties SET status='approved', reviewed_at=now(),
            expires_at = now() + interval '60 days' WHERE id=$1`, [id]);
     }
+    // «الأقدم أولًا» (owner, 17 Nov 2026): four sale villas slugged `g1old-`, three on ONE instant and one a day
+    // older, inserted tied-older-tied-tied so the id order is not the date order. The `g1-` rows above have distinct
+    // dates, so only a tie shows whether `oldest` breaks it the way it reads (id ASC) — the half of the reversal a
+    // walk over distinct dates cannot see.
+    const tied = new Date(Date.now() - 20 * 86_400_000);
+    const older = new Date(tied.getTime() - 86_400_000);
+    for (const [slug, at] of [['g1old-t1', tied], ['g1old-o', older], ['g1old-t2', tied], ['g1old-t3', tied]] as const) {
+      const id = (await client.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, price, posted_at,
+                                 ad_license_number, ad_license_expiry)
+         VALUES ($1, $2, 'فيلا للبيع', 'villa', 'sale', 'sale', 1500000, $3, '7200012345', $4::date) RETURNING id`,
+        [a, slug, at, liveLicence])).rows[0].id;
+      await client.query(
+        `INSERT INTO property_images (property_id, ordinal, url) VALUES
+           ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+      await client.query(
+        `UPDATE properties SET status='approved', reviewed_at=now(),
+           expires_at = now() + interval '60 days' WHERE id=$1`, [id]);
+    }
   });
   after(async () => {
     if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } }
@@ -445,7 +464,7 @@ describe('the board pages over real rows without dropping or repeating one', () 
   const q0 = (q: ReturnType<typeof via>, filters: Parameters<typeof listProperties>[1]) =>
     listProperties(q, { ...filters, limit: 50 });
 
-  for (const sort of ['newest', 'priceAsc', 'priceDesc'] as Sort[]) {
+  for (const sort of ['newest', 'oldest', 'priceAsc', 'priceDesc'] as Sort[]) {
     test(`${sort}: paging in twos reproduces the single page exactly, tail included`,
       async (t) => {
         if (needDb(t)) return;
@@ -485,12 +504,77 @@ describe('the board pages over real rows without dropping or repeating one', () 
         // never mints a null-key cursor walks correctly through a branch that
         // was never run, which is how the mutant above stayed invisible. This
         // reads the cursors the route actually minted.
-        if (sort !== 'newest') {
+        if (sort === 'priceAsc' || sort === 'priceDesc') {
           assert.ok(minted.some((c) => decodeCursor(c, sort)?.key === null),
             `no null-key cursor was minted, so the unpriced tail arm never ran: ${minted.length} pages`);
         }
       });
   }
+
+  test('oldest is newest reversed WHOLE: the date ascending, a tie broken by id ascending, a walk in ones the same',
+    async (t) => {
+      if (needDb(t)) return;
+      const q = via(client!);
+      const mine = (p: { items: { slug: string | null }[] }) =>
+        p.items.map((i) => i.slug).filter((x): x is string => !!x?.startsWith('g1old-'));
+      // LITERALS, not derived: the day-older one first, then the tied three in insertion (uuidv7, so id) order.
+      const OLDEST = ['g1old-o', 'g1old-t1', 'g1old-t2', 'g1old-t3'];
+      const whole = mine(await listProperties(q, { offerGroup: 'sale', sort: 'oldest', limit: 50 }));
+      assert.deepEqual(whole, OLDEST, 'oldest did not read the date ascending with the id tiebreak ascending');
+      // THE CONTROL: newest is the exact reverse, so the fixture separates the two orders and the ties are real.
+      assert.deepEqual(mine(await listProperties(q, { offerGroup: 'sale', sort: 'newest', limit: 50 })),
+        [...OLDEST].reverse(), 'newest is not the reverse of oldest over these rows');
+
+      const walked: string[] = [];
+      let cursor: string | undefined;
+      for (let guard = 0; guard < 400; guard++) {
+        const page: { items: { slug: string | null }[]; nextCursor: string | null } =
+          await listProperties(q, { offerGroup: 'sale', sort: 'oldest', limit: 1, cursor });
+        walked.push(...mine(page));
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      assert.deepEqual(walked, OLDEST, 'walking oldest one row at a time dropped, repeated or reordered a tied row');
+    });
+
+  test('AND oldest is served by a date index read backwards, with no sort, as newest is read forwards',
+    async (t) => {
+      if (needDb(t)) return;
+      // THE PLAN, NOT THE TEXT. With sorting disabled, a query no index orders comes back with a Sort node (a disabled
+      // node is still chosen when nothing else can answer), so the absence of one is the proof an index gave the order.
+      const c = await pool!.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query('SET LOCAL enable_sort = off');
+        const plan = async (sort: Sort) => {
+          let sql = ''; let params: unknown[] = [];
+          await listProperties({ query: async (text, values) => { sql = text; params = values ?? []; return { rows: [] }; } },
+            { offerGroup: 'sale', sort });
+          const out = (await c.query(`EXPLAIN (FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'];
+          const nodes: Record<string, unknown>[] = [];
+          const walk = (n: Record<string, unknown>) => {
+            nodes.push(n);
+            for (const k of (n.Plans as Record<string, unknown>[] | undefined) ?? []) walk(k);
+          };
+          walk(out[0].Plan);
+          return nodes;
+        };
+        for (const [sort, direction] of [['oldest', 'Backward'], ['newest', 'Forward']] as const) {
+          const nodes = await plan(sort);
+          const sorts = nodes.filter((n) => String(n['Node Type']).includes('Sort'));
+          assert.deepEqual(sorts.map((n) => n['Node Type']), [], `${sort} sorts the offer group instead of reading an index`);
+          // EITHER DATE INDEX, as 0321's plan test accepts: `properties_board` (offer_group, posted_at DESC, id DESC) or
+          // `properties_strip` (posted_at DESC, id DESC) filtered by the group — which one is the planner's cost call on
+          // the rows it sees (an empty database picks the strip). Both end in the id, so both give the tiebreak too.
+          const board = nodes.find((n) => n['Index Name'] === 'properties_board' || n['Index Name'] === 'properties_strip');
+          assert.ok(board, `${sort} reads neither date index: ${nodes.map((n) => `${n['Node Type']} ${n['Index Name'] ?? ''}`).join(' / ')}`);
+          assert.equal(board!['Scan Direction'], direction, `${sort} reads ${board!['Index Name']} ${board!['Scan Direction']}`);
+        }
+      } finally {
+        await c.query('ROLLBACK');
+        c.release();
+      }
+    });
 
   test('AND IS IN NO PRICE RANGE AT ALL, which the ordering alone did not settle',
     async (t) => {
@@ -559,6 +643,9 @@ describe('the board pages over real rows without dropping or repeating one', () 
       //     0 = ASC NULLS LAST   1 = DESC NULLS LAST   3 = DESC NULLS FIRST
       const EXPECTED = {
         newest:    { orderBy: 'p.posted_at DESC', key: 'posted_at', opt: 3 },
+        // The same index, read backwards: DESC NULLS FIRST walked the other way is ASC NULLS LAST, and posted_at is
+        // NOT NULL. The plan test above shows the backward scan; this keeps the index's own direction pinned.
+        oldest:    { orderBy: 'p.posted_at ASC', key: 'posted_at', opt: 3 },
         priceAsc:  { orderBy: 'p.price ASC NULLS LAST',  key: 'price', opt: 0 },
         priceDesc: { orderBy: 'p.price DESC NULLS LAST', key: 'price', opt: 1 },
       } as const;
@@ -576,7 +663,7 @@ describe('the board pages over real rows without dropping or repeating one', () 
       for (const sort of SORTS) {
         const want = EXPECTED[sort as keyof typeof EXPECTED];
         const emitted = await captureSql({ sort });
-        const orderKey = /ORDER BY (.+?), p\.id DESC/.exec(emitted)?.[1]?.trim();
+        const orderKey = /ORDER BY (.+?), p\.id (?:ASC|DESC)/.exec(emitted)?.[1]?.trim();
         assert.equal(orderKey, want.orderBy,
           `${sort} orders by \`${orderKey}\`; an index covers \`${want.orderBy}\` and `
           + 'Postgres matches an index expression structurally, so any other shape is a '

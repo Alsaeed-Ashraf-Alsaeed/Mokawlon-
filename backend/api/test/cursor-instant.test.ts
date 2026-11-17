@@ -51,6 +51,7 @@ const TIME_CALLERS: Caller[] = [
   ['listRequests, open', null, (cursor) => listRequests(noDb, { cursor })],
   ['listRequests, closed', 'closed', (cursor) => listRequests(noDb, { cursor, status: 'closed' })],
   ['listProperties (G1), newest', 'newest', (cursor) => listProperties(noDb, { cursor, sort: 'newest' })],
+  ['listProperties (G1), oldest', 'oldest', (cursor) => listProperties(noDb, { cursor, sort: 'oldest' })],
   ['listListings, newest', 'newest', (cursor) => listListings(noDb, { cursor, sort: 'newest' })],
 ];
 const NUMBER_CALLERS: Caller[] = [

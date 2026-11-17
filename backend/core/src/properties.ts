@@ -216,7 +216,7 @@ export interface PropertyCard {
  * timestamp, and `decodeCursor` refuses the mismatch rather than paging through
  * nothing.
  */
-export const SORTS = ['newest', 'priceAsc', 'priceDesc'] as const;
+export const SORTS = ['newest', 'oldest', 'priceAsc', 'priceDesc'] as const;
 export type Sort = (typeof SORTS)[number];
 
 export interface PropertyQuery {
@@ -300,7 +300,8 @@ export const encodeCursor = (sort: Sort, key: string | null, id: string): string
  *  `posted_at` is NOT NULL: there it compared a row to NULL and answered an empty page (rev11's F-a). Each sort is
  *  written out, so a new one is a type error until it says (rev11's NIT-1: a ternary gave it the else-branch's kind). */
 const ORDER_KEYS: Record<Sort, OrderKey> = {
-  newest: ['instant', 'refused'], priceAsc: ['number', 'tail'], priceDesc: ['number', 'tail'],
+  newest: ['instant', 'refused'], oldest: ['instant', 'refused'],
+  priceAsc: ['number', 'tail'], priceDesc: ['number', 'tail'],
 };
 
 export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
@@ -441,7 +442,7 @@ export function card(r: Record<string, unknown>): PropertyCard {
 }
 
 /**
- * G1. Keyset paged, three orderings.
+ * G1. Keyset paged, four orderings: newest, oldest (newest reversed), and by price either way.
  *
  * THE PRICE SORTS NEED NULLS LAST AND THE DATE SORT DOES NOT, and the asymmetry
  * is the database's, not this file's. `posted_at` is `NOT NULL DEFAULT now()`, so
@@ -468,7 +469,7 @@ export async function listProperties(
   // schema is the caller's gate and this is the last one before the string is
   // concatenated.
   const sort: Sort = SORTS.includes(q.sort as Sort) ? (q.sort as Sort) : 'newest';
-  const byPrice = sort !== 'newest';
+  const byPrice = sort === 'priceAsc' || sort === 'priceDesc';
   // `nullif(p.price, 0)`, NOT `p.price`, AND THE DATABASE IS WHY. `price` is
   // `NOT NULL DEFAULT 0`, so an advert with no price stated carries ZERO — the
   // ETL's own notes list «السعر بعد المعاينة», «على السوم» and «عند الطلب» among
@@ -483,8 +484,13 @@ export async function listProperties(
   // is what said so, with a 23502. Same mechanism, now for a condition the data
   // actually produces.
   const keyCol = byPrice ? 'p.price' : 'p.posted_at';
-  const dir = sort === 'priceAsc' ? 'ASC' : 'DESC';
+  const dir = sort === 'priceAsc' || sort === 'oldest' ? 'ASC' : 'DESC';
   const cmp = sort === 'priceAsc' ? '>' : '<';
+  // «الأقدم أولًا» (owner, 17 Nov 2026) is `newest` reversed WHOLE — the date AND the id tiebreak ascending — so it is
+  // `properties_board` (offer_group, posted_at DESC, id DESC) read backwards, with no index of its own. Reversing only
+  // the date would ask (posted_at ASC, id DESC), which no scan direction of that index gives: a sort of the whole
+  // offer group on every page. Every other order keeps the id descending, as it was.
+  const idDir = sort === 'oldest' ? 'ASC' : 'DESC';
 
   const where: string[] = [];
   const params: unknown[] = [];
@@ -549,7 +555,8 @@ export async function listProperties(
       // Two terms suffice: `posted_at` is NOT NULL DEFAULT now(), so the newest
       // ordering cannot meet a null key. Row comparison is lexicographic and
       // matches `(posted_at DESC, id DESC)` exactly.
-      where.push(`(p.posted_at, p.id) < (${push(cursor.key)}::timestamptz, ${push(cursor.id)}::uuid)`);
+      // `oldest` walks the other way, both terms with it.
+      where.push(`(p.posted_at, p.id) ${sort === 'oldest' ? '>' : '<'} (${push(cursor.key)}::timestamptz, ${push(cursor.id)}::uuid)`);
     } else if (cursor.key === null) {
       // ALREADY IN THE UNPRICED TAIL. Only the id breaks ties, and it must move
       // in the SAME direction as the ORDER BY or the tail re-serves itself for
@@ -580,7 +587,7 @@ export async function listProperties(
        , ${keyCol}::text AS sort_key
        FROM properties_live p
        ${where.length > 0 ? 'WHERE ' + where.join(' AND ') : ''}
-      ORDER BY ${keyCol} ${dir} ${byPrice ? 'NULLS LAST' : ''}, p.id DESC
+      ORDER BY ${keyCol} ${dir} ${byPrice ? 'NULLS LAST' : ''}, p.id ${idDir}
       LIMIT ${over}`,
     params);
 
