@@ -3156,6 +3156,7 @@ describe('nothing is declared and then forgotten', () => {
       'conversation_has', 'conversation_open', 'conversation_mark_read',
       'conversation_advert_label', 'trg_conversation_names_its_advert',   // a chat filed under an advert names it (0439)
       'trg_conversation_opened_by',                      // 0477: a chat names who opened it, so the sweep can tell the other
+      'trg_applications_lost_to_hire_follows',           // 0479: a quote's hire mark goes with its state
       'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)

@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Fifty-seven triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0476 (fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Fifty-eight triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0479 (fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and fifty-one have nothing to present on load, each declared in
+// and fifty-two have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -74,6 +74,11 @@ const STAMPS = 'it sets `updated_at` to now() when a row changes. A loaded row c
   + 'nothing it needs.';
 const REFUSES = 'it writes nothing, and only refuses an update or a delete it judges wrong. An insert is '
   + 'neither, so a row inserted at its final state skips nothing it does.';
+// 0479: a quote's hire mark goes with its state.
+const LOST_MARK_FOLLOWS = 'it clears a quote\'s mark of a hire that turned it out (`lost_to_hire_at`, 0479) when its status '
+  + 'is written to anything but rejected. The load writes no mark: only a hire through the customer\'s door does, and never '
+  + 'in ETL mode (`trg_application_approval`\'s rivals), so a quote loaded at its final state has none to clear, and its '
+  + 'status UPDATE after the insert does not fire it (its WHEN asks for a mark).';
 const EMAIL_UNVERIFIES = 'it clears the email\'s verification when the email changes after it was '
   + 'given. The load writes neither an account\'s email nor its verification (`accounts.mjs` carries '
   + 'neither), so it has no change of either to present.';
@@ -187,6 +192,7 @@ export const NO_TRANSITION = {
   app_version: { app_version_touch: by('touch_updated_at', STAMPS) },
   applications: {
     applications_hired_terms: by('trg_applications_hired_terms', REFUSES),
+    applications_lost_to_hire_follows: by('trg_applications_lost_to_hire_follows', LOST_MARK_FOLLOWS),
     applications_touch: by('touch_updated_at', STAMPS),
   },
   complaint_counters: { complaint_counters_forward_only: by('complaint_counter_guard', REFUSES) },

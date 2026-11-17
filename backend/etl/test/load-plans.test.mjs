@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 57, planned: 6, excused: 51 },
-    'the fifty-seven, six planned and fifty-one excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 58, planned: 6, excused: 52 },
+    'the fifty-eight, six planned and fifty-two excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 57, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 58, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -311,7 +311,10 @@ const BODIES = {
   // 0468, 0471, 0472: each writes only notices and returns at once in ETL mode (the excuses say so).
   trg_advert_reserved_tells: '15bb676094c0675501bf865d79a384da',
   trg_saved_advert_tells_savers: 'f2cbc038e3bcd9496c643fb78592fd46',
-  trg_saved_project_tells_savers: '582d1854d7ffa697788a2cd8eacb6a5e',
+  // 0479: passes over a quote the hire turned out (the hire tells it); still notices only, still returns at once in ETL mode.
+  trg_saved_project_tells_savers: '184e5918944773cda9cf79af1e98355a',
+  // 0479: clears the hire mark when a status other than rejected is written; the load writes no mark.
+  trg_applications_lost_to_hire_follows: '75173c9249b2ac52d2b116574f669a25',
   trg_saved_contractor_tells_savers: '556df3601d663083a00e758e47383e41', // 0476: the same shape
   // What they rest on: the load's bypass, which most of them open with; the project's own insert, which
   // copies the poster's name; the request's insert, which the rename excuse says sets the badge; and the

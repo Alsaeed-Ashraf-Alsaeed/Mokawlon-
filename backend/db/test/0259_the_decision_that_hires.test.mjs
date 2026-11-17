@@ -145,15 +145,19 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
     assert.deepEqual(rejectedNow, [ids.rival]);
     // SET 2 — TOLD they were rejected, from `notifications`.
     const toldRejected = (await db.query(
-      `SELECT account_id FROM notifications WHERE title = 'لم يتم قبول عرضك' AND target_id = $1 ORDER BY account_id`, [req])).rows.map((r) => r.account_id);
+      `SELECT account_id FROM notifications WHERE title = 'لم يتم اختيار عرضك' AND target_id = $1 ORDER BY account_id`, [req])).rows.map((r) => r.account_id);
     assert.deepEqual(toldRejected, rejectedNow, 'the told set and the rejected set differ');
-    // SET 3 — the winner: told ONCE, a DIFFERENT notice, Firebase's words with the customer's name.
+    // SET 3 — the winner: told ONCE, a DIFFERENT notice, with the customer's name, opening the
+    // chat the hire opened (0479; Firebase's words until then).
     const w = await notices(ids.winner);
     assert.equal(w.length, 1, 'the winner was told more than once, or not at all');
+    const thread = (await db.query(
+      'SELECT id FROM conversations WHERE party_low = least($1::uuid,$2::uuid) AND party_high = greatest($1::uuid,$2::uuid) AND request_id = $3',
+      [ids.customer, ids.winner, req])).rows[0]?.id;
     assert.deepEqual([w[0].title, w[0].body, w[0].target_type, w[0].target_id, w[0].actor_id],
-      ['تم قبول عرضك', `${NAME} قبل عرضك، يمكنك الآن التواصل معه مباشرة`, 'request', req, ids.customer]);
+      ['تم قبول عرضك', `${NAME} قبل عرضك على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، ابدأ المراسلة الآن`, 'chat', thread, ids.customer]);
     const r0 = await notices(ids.rival);
-    assert.equal(r0[0].body, `اعتذر ${NAME} عن عرضك على هذا الطلب`);
+    assert.equal(r0[0].body, `اختار ${NAME} عرضًا آخر لمشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، شكرًا لك على عرضك`);
     // NOBODY ELSE is told anything.
     for (const who of ['withdrawn', 'rejectedBefore', 'customer']) {
       assert.equal((await notices(ids[who])).length, 0, `${who} was told something`);
@@ -204,7 +208,7 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
         "SELECT count(*) FROM applications WHERE contractor_id = $1 AND request_id = $2 AND status = 'rejected' AND decided_at > now() - interval '1 minute'", [id, req])).rows[0].count) > 0;
       const hired = Number((await db.query(
         'SELECT count(*) FROM engagements WHERE contractor_id = $1 AND request_id = $2 AND cancelled_at IS NULL', [id, req])).rows[0].count) > 0;
-      assert.equal(told.includes('لم يتم قبول عرضك'), rejected, `${who}: told-rejected ≠ rejected`);
+      assert.equal(told.includes('لم يتم اختيار عرضك'), rejected, `${who}: told-rejected ≠ rejected`);
       assert.equal(told.includes('تم قبول عرضك'), hired, `${who}: told-hired ≠ hired`);
     }
   });
@@ -214,7 +218,7 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
     try {
       const { q } = await fixture();
       await decide(ids.customer, q.winner, 'approved');
-      assert.equal((await notices(ids.winner))[0].body, 'أحد المستخدمين قبل عرضك، يمكنك الآن التواصل معه مباشرة');
+      assert.equal((await notices(ids.winner))[0].body, 'أحد المستخدمين قبل عرضك على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، ابدأ المراسلة الآن');
     } finally { await db.query('UPDATE accounts SET name = $2 WHERE id = $1', [ids.customer, NAME]); }
   });
 
@@ -269,7 +273,8 @@ describe('0259 the ETL path tells nobody — and that is TESTED, not asserted', 
     const ctl = await fixture();
     await decide(ids.customer, ctl.q.winner, 'approved');
     assert.equal((await statusOf(ctl.q.rival)).s, 'rejected', 'the customer\'s hire no longer rejects the rivals');
-    assert.equal(Number((await db.query('SELECT count(*) FROM notifications WHERE target_id = $1', [ctl.req])).rows[0].count), 2);
+    // Two notices: the rival's opens the project, the winner's the chat (0479).
+    assert.equal(Number((await db.query('SELECT count(*) FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)])).rows[0].count), 2);
     assert.equal(Number((await db.query('SELECT count(*) FROM conversations WHERE request_id = $1', [ctl.req])).rows[0].count), 1);
   });
 
@@ -368,7 +373,7 @@ describe('0259 atomicity has a CAUSE, and concurrency has one winner', () => {
       `expected one winner and one NAMED refusal, got ${JSON.stringify([a, b])} — 40P01 is the deadlock 0040's lock order produces`);
     assert.equal(Number((await db.query('SELECT count(*) FROM engagements WHERE request_id = $1 AND cancelled_at IS NULL', [req])).rows[0].count), 1);
     assert.equal((await db.query(
-      "SELECT count(*)::int AS n FROM notifications WHERE target_id = $1 AND title = 'تم قبول عرضك'", [req])).rows[0].n, 1,
+      "SELECT count(*)::int AS n FROM notifications WHERE account_id = ANY($1) AND title = 'تم قبول عرضك'", [[ids.winner, ids.rival]])).rows[0].n, 1,
       'more than one contractor holds «تم قبول عرضك» for the same job');
   });
 

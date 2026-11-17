@@ -476,6 +476,10 @@ export interface Applications {
   filedAt: Generated<Timestamp>;
   id: Generated<string>;
   legacyDateText: string | null;
+  /**
+   * 0479: when a hire of another quote on the same project turned this one out (trg_application_approval). NULL for a quote refused on its own, a loaded one, and any quote not rejected: a status that leaves rejected clears it (applications_lost_to_hire_follows).
+   */
+  lostToHireAt: Timestamp | null;
   materials: Generated<QuoteMaterials>;
   message: Generated<string>;
   negotiation: Generated<NegotiationStatus>;
