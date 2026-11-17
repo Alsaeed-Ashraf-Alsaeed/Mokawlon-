@@ -7,7 +7,7 @@
 //  - `about` PER KIND, FIELD BY FIELD, for the advertiser and for the other party: a property, a good, a project and a sponsored ad
 //    in every state the card names (live, reserved, closed or sold, paused, expired, under review, withdrawn, removed; a project open,
 //    in progress, completed, closed, cancelled, withdrawn), with the pair's deal (its state as the strip reads it, voided by time
-//    included) and a project's quote and hire;
+//    included) and a project's quote, hire and the hire's figure (the price the customer accepted, the pair's own: owner, 17 Nov 2026);
 //  - THE DISCLOSURE ARMS: a withdrawn or removed advert sends no fact and no price, a closed, sold, expired or paused one sends them
 //    (the owner, Q1: «1-yes»); an advert under review, or rejected, or whose owner is suspended, read by anyone but its owner, is
 //    {kind, status: 'removed'} and nothing else; a deleted advert read by anyone but its owner is 'removed', its owner reads
@@ -190,15 +190,16 @@ before(async () => {
       AD.rClosed = await request(V, 'r-closed', 'تركيب مطبخ', 'closed');
       AD.rWithdrawn = await request(V, 'r-withdrawn', 'صيانة مكيفات', 'open', { deleted: true });
       await owner!.query('INSERT INTO applications (request_id, contractor_id) VALUES ($1, $2)', [AD.rOpen, Q]);
-      await owner!.query(`INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, completed_at, cancelled_at)
+      // Each hire at its own figure: in progress at 52,000, done «بعد المعاينة» (0, no figure), cancelled at 40,000.
+      await owner!.query(`INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, completed_at, cancelled_at, agreed_price)
                           SELECT q.id, q.customer_id, $2, now() - interval '1 day', CASE WHEN q.status = 'completed' THEN q.completed_at END,
-                                 q.cancelled_at
-                            FROM requests q WHERE q.id = ANY($1)`, [[AD.rProgress, AD.rDone, AD.rCancelled], Q]);
+                                 q.cancelled_at, CASE q.id WHEN $3::uuid THEN 52000 WHEN $4::uuid THEN 0 ELSE 40000 END
+                            FROM requests q WHERE q.id = ANY($1)`, [[AD.rProgress, AD.rDone, AD.rCancelled], Q, AD.rProgress, AD.rDone]);
       // THE PAIR'S OWN QUOTE AND HIRE, beside another contractor's: C's quote on the open project was turned down (Q's still waits),
       // and C was hired on the project in progress and un-hired by V before Q was hired (one hire in force, engagements_one_live).
       await owner!.query(`INSERT INTO applications (request_id, contractor_id, status, decided_at) VALUES ($1, $2, 'rejected', now())`, [AD.rOpen, C]);
-      await owner!.query(`INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, cancelled_at, cancelled_by)
-                          VALUES ($1, $2, $3, now() - interval '3 days', now() - interval '2 days', $2)`, [AD.rProgress, V, C]);
+      await owner!.query(`INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, cancelled_at, cancelled_by, agreed_price)
+                          VALUES ($1, $2, $3, now() - interval '3 days', now() - interval '2 days', $2, 31000)`, [AD.rProgress, V, C]);
 
       AD.sLive = await sponsored(S, 's-live', 'إعلان ممول متاح');
       AD.sPaused = await sponsored(S, 's-paused', 'إعلان موقوف', { active: false });
@@ -323,14 +324,14 @@ describe('`about`: the advert a chat is about, as its card shows it', () => {
     if (needDb(t)) return;
     const v = await listed('V'), q = await listed('Q');
     const base = { kind: 'request', mine: true, ...REQUEST };
-    assert.deepEqual(v.get(T.rOpen)?.about, { ...base, title: 'ترميم حمام كامل مع تبديل السباكة', status: 'open', applicationsCount: 2, quote: 'pending', hire: null });
-    assert.deepEqual(v.get(T.rProgress)?.about, { ...base, title: 'تشطيب شقة', status: 'inProgress', applicationsCount: 0, quote: null, hire: 'hired' });
-    assert.deepEqual(v.get(T.rDone)?.about, { ...base, title: 'دهان فيلا', status: 'completed', applicationsCount: 0, quote: null, hire: 'done' });
-    assert.deepEqual(v.get(T.rCancelled)?.about, { ...base, title: 'بناء سور', status: 'cancelled', applicationsCount: 0, quote: null, hire: 'cancelled' });
-    assert.deepEqual(v.get(T.rClosed)?.about, { ...base, title: 'تركيب مطبخ', status: 'closed', applicationsCount: 0, quote: null, hire: null });
+    assert.deepEqual(v.get(T.rOpen)?.about, { ...base, title: 'ترميم حمام كامل مع تبديل السباكة', status: 'open', applicationsCount: 2, quote: 'pending', hire: null, agreedPrice: null });
+    assert.deepEqual(v.get(T.rProgress)?.about, { ...base, title: 'تشطيب شقة', status: 'inProgress', applicationsCount: 0, quote: null, hire: 'hired', agreedPrice: 52000 });
+    assert.deepEqual(v.get(T.rDone)?.about, { ...base, title: 'دهان فيلا', status: 'completed', applicationsCount: 0, quote: null, hire: 'done', agreedPrice: null });
+    assert.deepEqual(v.get(T.rCancelled)?.about, { ...base, title: 'بناء سور', status: 'cancelled', applicationsCount: 0, quote: null, hire: 'cancelled', agreedPrice: 40000 });
+    assert.deepEqual(v.get(T.rClosed)?.about, { ...base, title: 'تركيب مطبخ', status: 'closed', applicationsCount: 0, quote: null, hire: null, agreedPrice: null });
     assert.deepEqual(v.get(T.rWithdrawn)?.about, { kind: 'request', title: 'صيانة مكيفات', status: 'withdrawn', mine: true });
     // The contractor reads the same project, not theirs; its withdrawal «removed».
-    assert.deepEqual(q.get(T.rOpen)?.about, { ...base, mine: false, title: 'ترميم حمام كامل مع تبديل السباكة', status: 'open', applicationsCount: 2, quote: 'pending', hire: null });
+    assert.deepEqual(q.get(T.rOpen)?.about, { ...base, mine: false, title: 'ترميم حمام كامل مع تبديل السباكة', status: 'open', applicationsCount: 2, quote: 'pending', hire: null, agreedPrice: null });
     assert.deepEqual(q.get(T.rWithdrawn)?.about, { kind: 'request', title: 'صيانة مكيفات', status: 'removed', mine: false });
   });
 
@@ -346,6 +347,8 @@ describe('`about`: the advert a chat is about, as its card shows it', () => {
     assert.deepEqual(await rows('SELECT contractor_id AS who, status::text AS s FROM applications WHERE request_id = $1', AD.rOpen), ['C:rejected', 'Q:pending']);
     assert.deepEqual(await rows(`SELECT contractor_id AS who, CASE WHEN cancelled_at IS NULL THEN 'live' ELSE 'cancelled' END AS s
                                    FROM engagements WHERE request_id = $1`, AD.rProgress), ['C:cancelled', 'Q:live']);
+    assert.deepEqual(await rows('SELECT contractor_id AS who, agreed_price::int AS s FROM engagements WHERE request_id = $1', AD.rProgress),
+      ['C:31000', 'Q:52000']);
     const v = await listed('V'), o = await listed('O'), q = await listed('Q'), c = await listed('C');
     const about = (m: Map<string, Thread>, n: string) => m.get(T[n])?.about as Record<string, unknown> | undefined;
     // The property: the pair's own declined deal, read by V and by O; C's own question, read by C and by O.
@@ -365,8 +368,11 @@ describe('`about`: the advert a chat is about, as its card shows it', () => {
       assert.deepEqual([about(m, n)?.quote, about(m, n)?.hire], [quote, hire], `${n}`);
     }
     // The project in progress: Q is hired, on both sides of their chat; C, un-hired, reads «cancelled» on both sides of theirs.
-    for (const [m, n, hire] of [[v, 'rProgress', 'hired'], [q, 'rProgress', 'hired'], [c, 'rProgressC', 'cancelled'], [v, 'rProgressC', 'cancelled']] as const) {
-      assert.deepEqual([about(m, n)?.status, about(m, n)?.hire, about(m, n)?.quote], ['inProgress', hire, null], `${n}`);
+    // Each pair's figure: Q's 52,000 on both sides of their chat, C's own 31,000 on both sides of theirs.
+    for (const [m, n, hire, agreed] of [[v, 'rProgress', 'hired', 52000], [q, 'rProgress', 'hired', 52000],
+      [c, 'rProgressC', 'cancelled', 31000], [v, 'rProgressC', 'cancelled', 31000]] as const) {
+      assert.deepEqual([about(m, n)?.status, about(m, n)?.hire, about(m, n)?.quote, about(m, n)?.agreedPrice],
+        ['inProgress', hire, null, agreed], `${n}`);
     }
   });
 

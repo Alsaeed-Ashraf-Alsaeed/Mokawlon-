@@ -132,6 +132,10 @@ export interface RequestAbout {
   quote: string | null;
   /** Their hire: 'hired', 'done' (the work completed) or 'cancelled'; null when they were never hired. */
   hire: 'hired' | 'done' | 'cancelled' | null;
+  /** Their hire's figure: the price the customer accepted, as the hire wrote it onto the engagement (0479); null with no hire, and
+   *  for one hired at 0 («بعد المعاينة»), which is no figure. The pair's own, as `quote` and `hire` are: a project's chat always
+   *  holds its customer (0436's door), so the other party is the contractor. Drawn on the room's top card (owner, 17 Nov 2026). */
+  agreedPrice: number | null;
 }
 export interface SponsoredAbout {
   kind: 'sponsoredAd'; title: string; mine: boolean;
@@ -325,7 +329,9 @@ function cardSql(): string {
           'applications_count', rq.applications_count, 'city_id', rq.city_id, 'district_id', rq.district_id,
           'quote', (SELECT a.status::text FROM applications a WHERE a.request_id = rq.id AND a.contractor_id = ${other('rq.customer_id')}),
           'hire', (SELECT CASE WHEN e.cancelled_at IS NOT NULL THEN 'cancelled' WHEN e.completed_at IS NOT NULL THEN 'done' ELSE 'hired' END
-                     FROM engagements e WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}))
+                     FROM engagements e WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}),
+          'agreed_price', (SELECT e.agreed_price FROM engagements e
+                            WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}))
         FROM requests rq WHERE rq.id = th.advert_id)`;
   const sponsored = `(SELECT jsonb_build_object(
           'title', s.title, 'mine', s.publisher_id = app_account_id(),
@@ -406,6 +412,7 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
       budgetMin: num(r.budget_min), budgetMax: num(r.budget_max), isUrgent: r.is_urgent === true,
       applicationsCount: Number(r.applications_count ?? 0), cityId: num(r.city_id), districtId: num(r.district_id),
       quote: str(r.quote), hire: r.hire === 'hired' || r.hire === 'done' || r.hire === 'cancelled' ? r.hire : null,
+      agreedPrice: (num(r.agreed_price) ?? 0) > 0 ? num(r.agreed_price) : null,
     };
     case 'sponsoredAd': return {
       kind, title, mine, status: status as SponsoredAbout['status'],

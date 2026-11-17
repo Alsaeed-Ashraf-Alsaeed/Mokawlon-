@@ -56,8 +56,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       // publisher who asked «تم الاتفاق»), a boolean as every `mine` here.
       deal: { anyOf: [{ type: 'object', additionalProperties: false, required: ['state', 'mine'],
         properties: { state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'boolean' } } }, { type: 'null' }] },
-      // A project's: the contractor party's quote (its application's status) and hire.
+      // A project's: the contractor party's quote (its application's status) and hire, and the hire's figure (null with none).
       quote: { type: ['string', 'null'] }, hire: { type: ['string', 'null'], enum: ['hired', 'done', 'cancelled', null] },
+      agreedPrice: { type: ['number', 'null'] },
     },
   } as const;
   // The other person on a people chat (core's personOf; §19.4): what their own public profile shows this caller. Six keys, and no
