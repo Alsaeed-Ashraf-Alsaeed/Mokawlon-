@@ -101,8 +101,9 @@ export interface ListingCard {
 /**
  * The orderings, and each has an index in its own direction — which `0090` had
  * before this route existed. `properties` needed a twin added; this did not.
+ * `oldest` (owner, 17 Nov 2026: «الأقدم أولًا» in the goods board's drawer) is `newest` read backwards, as G1's.
  */
-export const SORTS = ['newest', 'priceAsc', 'priceDesc'] as const;
+export const SORTS = ['newest', 'oldest', 'priceAsc', 'priceDesc'] as const;
 
 /**
  * The words a listing's three vocabularies take — the column enums (0015), spelled here
@@ -162,7 +163,8 @@ export const encodeCursor = (sort: Sort, key: string | null, id: string): string
  *  `posted_at` is NOT NULL: there it compared a row to NULL and answered an empty page (rev11's F-a). Each sort is
  *  written out, so a new one is a type error until it says (rev11's NIT-1: a ternary gave it the else-branch's kind). */
 const ORDER_KEYS: Record<Sort, OrderKey> = {
-  newest: ['instant', 'refused'], priceAsc: ['number', 'tail'], priceDesc: ['number', 'tail'],
+  newest: ['instant', 'refused'], oldest: ['instant', 'refused'],
+  priceAsc: ['number', 'tail'], priceDesc: ['number', 'tail'],
 };
 
 export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
@@ -252,7 +254,7 @@ export function card(r: Record<string, unknown>): ListingCard {
 }
 
 /**
- * H1. Keyset paged, three orderings.
+ * H1. Keyset paged, four orderings: newest, oldest (newest reversed), and by price either way.
  *
  * `price` is nullable, so the price sorts carry the three-term NULLS LAST
  * predicate — term 1 walks the keyed rows, term 2 breaks ties on id, term 3 is
@@ -266,10 +268,15 @@ export async function listListings(
   // From a constant in this file, never interpolated from the query: `sort`
   // reaches SQL as a column name and a direction.
   const sort: Sort = SORTS.includes(q.sort as Sort) ? (q.sort as Sort) : 'newest';
-  const byPrice = sort !== 'newest';
+  const byPrice = sort === 'priceAsc' || sort === 'priceDesc';
   const keyCol = byPrice ? 'l.price' : 'l.posted_at';
-  const dir = sort === 'priceAsc' ? 'ASC' : 'DESC';
+  const dir = sort === 'priceAsc' || sort === 'oldest' ? 'ASC' : 'DESC';
   const cmp = sort === 'priceAsc' ? '>' : '<';
+  // «الأقدم أولًا» is `newest` reversed WHOLE — the date AND the id tiebreak ascending — so it is `listings_board`
+  // (offer_group, posted_at DESC, id DESC) or `listings_strip` read backwards, with no index of its own, as G1's.
+  // Reversing only the date would ask (posted_at ASC, id DESC), which no scan direction of either gives: a sort of
+  // the whole offer group on every page. Every other order keeps the id descending, as it was.
+  const idDir = sort === 'oldest' ? 'ASC' : 'DESC';
 
   const where: string[] = [];
   const params: unknown[] = [];
@@ -326,7 +333,7 @@ export async function listListings(
   // table grows. Not chased, and named so it is not mistaken for index cost.
   //
   // `l.brand <> ''` IS STILL NOT REDUNDANT, and it is still the whole reason
-  // this filter has an index: `listings_brand_folded` is PARTIAL on it. The
+  // this filter has an index: `listings_brand_prefix` (0478; `listings_brand_folded` before it) is PARTIAL on it. The
   // equality implies a non-empty brand — an empty one cannot equal a non-empty
   // search term — but that is an inference Postgres will not make, so without
   // the clause it cannot prove the index covers the rows.
@@ -342,8 +349,16 @@ export async function listListings(
   // (`mokawlon-2f` found it after I flagged this as unchecked and guessed the
   // wrong way — I assumed no index, they assumed `gin_trgm_ops` could not serve
   // `=`. Both wrong, and only the plan settled it.)
-  if (q.brand !== undefined) {
-    where.push(`l.brand <> '' AND l.brand_folded = ar_fold(${push(q.brand)})`);
+  //
+  // FROM ITS FIRST LETTERS SINCE 0478 (owner, 17 Nov 2026: the goods drawer's brand field searches the server): «سامس»
+  // finds «سامسونج» and «سامسونغ», the whole name still finds itself. A prefix and not «anywhere in the name», and RLS
+  // is again the reason: `~~` (LIKE) is not leakproof, so no LIKE is ever an index condition for `mokawlon_app` and an
+  // infix search walks every branded row with the policy on each (1,227 buffers against 3 at 100,000 rows); `^@`
+  // (starts_with) IS leakproof, and `listings_brand_prefix`, SP-GiST on the stored fold, serves it. No escaping:
+  // `^@` reads its right side as text, so a typed % or _ is a letter. A brand that folds to nothing is no filter —
+  // `^@ ''` would be «has any brand», which nobody typed (trimmed here; ar_fold trims the same blanks).
+  if (q.brand !== undefined && q.brand.trim() !== '') {
+    where.push(`l.brand <> '' AND l.brand_folded ^@ ar_fold(${push(q.brand)})`);
   }
   // `=== true`, so `false` adds NOTHING. An unticked box is "do not filter", not
   // a request for the complement — and here the schema settles what the
@@ -381,7 +396,8 @@ export async function listListings(
     if (!byPrice) {
       // Two terms: `posted_at` is NOT NULL DEFAULT now(), so this key cannot be
       // null. Row comparison is lexicographic and matches the index order.
-      where.push(`(l.posted_at, l.id) < (${push(cursor.key)}::timestamptz, ${push(cursor.id)}::uuid)`);
+      // `oldest` walks the other way, both terms with it.
+      where.push(`(l.posted_at, l.id) ${sort === 'oldest' ? '>' : '<'} (${push(cursor.key)}::timestamptz, ${push(cursor.id)}::uuid)`);
     } else if (cursor.key === null) {
       // ALREADY IN THE UNPRICED TAIL. The id must move in the SAME direction as
       // the ORDER BY or the tail re-serves itself for ever.
@@ -406,7 +422,7 @@ export async function listListings(
        , ${keyCol}::text AS sort_key
        FROM listings_live l
        ${where.length > 0 ? 'WHERE ' + where.join(' AND ') : ''}
-      ORDER BY ${keyCol} ${dir} ${byPrice ? 'NULLS LAST' : ''}, l.id DESC
+      ORDER BY ${keyCol} ${dir} ${byPrice ? 'NULLS LAST' : ''}, l.id ${idDir}
       LIMIT ${over}`,
     params);
 

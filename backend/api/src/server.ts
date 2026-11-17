@@ -1130,7 +1130,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   //
   // `condition` and `sort` are enum-constrained; `offerGroup`, `category` and
   // `brand` are catalogue strings bound as parameters. `brand` is folded on both
-  // sides with `ar_fold` inside the query, so the schema's job here is only to
+  // sides with `ar_fold` inside the query and matched from its first letters (0478), so the schema's job here is only to
   // bound its length.
   app.get('/api/v1/listings', {
     schema: {

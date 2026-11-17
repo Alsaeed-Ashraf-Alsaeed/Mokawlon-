@@ -84,7 +84,7 @@ describe("H1's statement is valid against the schema it describes", () => {
       // shape the code does not mint, which has made a test stay green while
       // page two was a 500 and go red while the route was fine.
       for (const sort of SORTS) {
-        const key = sort === 'newest' ? '2026-01-01 00:00:00.123456+00' : '2500.00';
+        const key = sort === 'newest' || sort === 'oldest' ? '2026-01-01 00:00:00.123456+00' : '2500.00';
         const page = await listListings(via(pool!), {
           sort, cursor: encodeCursor(sort, key, '01890a5d-ac96-774b-bcce-fffffffff101') });
         assert.ok(Array.isArray(page.items), `${sort} paged cursor`);
@@ -150,6 +150,9 @@ describe("H1's statement is valid against the schema it describes", () => {
     //   indoption, measured: 0 = ASC NULLS LAST, 1 = DESC NULLS LAST
     const EXPECTED = {
       newest:    { orderBy: 'l.posted_at DESC', key: 'posted_at', opt: 3 },
+      // The same index read backwards: DESC NULLS FIRST walked the other way is ASC NULLS LAST, and posted_at is NOT
+      // NULL. The plan test below shows the backward scan; this keeps the index's own direction pinned.
+      oldest:    { orderBy: 'l.posted_at ASC', key: 'posted_at', opt: 3 },
       priceAsc:  { orderBy: 'l.price ASC NULLS LAST', key: 'price', opt: 0 },
       priceDesc: { orderBy: 'l.price DESC NULLS LAST', key: 'price', opt: 1 },
     } as const;
@@ -166,7 +169,7 @@ describe("H1's statement is valid against the schema it describes", () => {
     for (const sort of SORTS) {
       const want = EXPECTED[sort as keyof typeof EXPECTED];
       const emitted = await captureSql({ sort });
-      const orderKey = /ORDER BY (.+?), l\.id DESC/.exec(emitted)?.[1]?.trim();
+      const orderKey = /ORDER BY (.+?), l\.id (?:ASC|DESC)/.exec(emitted)?.[1]?.trim();
       assert.equal(orderKey, want.orderBy,
         `${sort} orders by \`${orderKey}\`; an index covers \`${want.orderBy}\``);
       assert.ok(keys.some((r) => String(r.keydef) === want.key && Number(r.opt) === want.opt),
@@ -182,29 +185,39 @@ describe("H1's statement is valid against the schema it describes", () => {
       'the ascending index satisfies the descending requirement');
   });
 
-  test("AND THE BRAND FILTER CARRIES ITS INDEX'S PARTIAL PREDICATE", async (t) => {
+  test("AND THE BRAND FILTER CARRIES ITS INDEX'S PARTIAL PREDICATE, AND ITS OPERATOR IS ONE THE APP ROLE CAN INDEX", async (t) => {
     if (needDb(t)) return;
     // A PARTIAL index is only usable by a query the planner can prove stays
-    // inside the predicate. `listings_brand_trgm` is `WHERE (brand <> '')`, and
-    // the equality alone does not prove it — measured at 30,000 live listings,
-    // same 150 rows: Seq Scan 45.2 ms without the clause, Bitmap Index Scan
-    // 3.5 ms with it.
+    // inside the predicate. `listings_brand_prefix` (0478) is `WHERE (brand <> '')`,
+    // and `^@` alone does not prove it — the same clause the old equality needed,
+    // measured then at 30,000 live listings: Seq Scan 45.2 ms without it, Bitmap
+    // Index Scan 3.5 ms with it.
     //
     // Pinned against the CATALOGUE rather than a plan, for the reason the
     // properties pin records: a plan at fixture scale measures the fixture. Both
     // sides are literals so neither derives from what it guards.
     const emitted = await captureSql({ brand: 'براند' });
     const { rows } = await pool!.query(
-      `SELECT indexname, pg_get_expr(i.indpred, i.indrelid) AS pred
-         FROM pg_indexes x
-         JOIN pg_class c ON c.relname = x.indexname
-         JOIN pg_index i ON i.indexrelid = c.oid
-        WHERE x.tablename = 'listings' AND x.indexname = 'listings_brand_folded'`);
-    assert.equal(rows.length, 1, 'listings_brand_folded is gone; the filter has no index');
-    assert.equal(String(rows[0].pred), "(brand <> ''::text)",
-      'the index predicate moved and the route still writes the old one');
-    assert.ok(emitted.includes("l.brand <> '' AND l.brand_folded = ar_fold("),
-      `the brand filter does not carry the index's predicate, so it is a full scan:\n${emitted}`);
+      `SELECT pg_get_indexdef(c.oid) AS def
+         FROM pg_class c WHERE c.relname = 'listings_brand_prefix' AND c.relkind = 'i'`);
+    assert.equal(rows.length, 1, 'listings_brand_prefix is gone; the brand filter has no index');
+    // SP-GiST, on the stored fold, partial on a brand: text_ops serves `^@`, a btree under en_US does not.
+    assert.equal(String(rows[0].def),
+      "CREATE INDEX listings_brand_prefix ON public.listings USING spgist (brand_folded) WHERE (brand <> ''::text)");
+    assert.ok(emitted.includes("l.brand <> '' AND l.brand_folded ^@ ar_fold("),
+      `the brand filter does not carry the index's predicate or its operator:\n${emitted}`);
+    // THE OPERATOR IS LEAKPROOF, AND LIKE'S IS NOT — the half that decides whether `mokawlon_app`
+    // reaches the index at all (0478: under RLS a user qual becomes an index condition only when
+    // leakproof). Measured at 100,000 rows as the app role: `^@` 3 buffers, any LIKE 1,227. The
+    // control keeps a future «contains» from looking free: textlike is the trap, read from the catalogue.
+    const { rows: ops } = await pool!.query(
+      `SELECT o.oprname, p.proleakproof FROM pg_operator o JOIN pg_proc p ON p.oid = o.oprcode
+        WHERE o.oprname IN ('^@', '~~') AND o.oprleft = 'text'::regtype AND o.oprright = 'text'::regtype
+        ORDER BY o.oprname`);
+    assert.deepEqual(ops.map((r) => `${r.oprname} ${r.proleakproof}`), ['^@ true', '~~ false']);
+    // The btree 0198 added for the old equality is gone: nothing writes `brand_folded =` any more.
+    const { rows: old } = await pool!.query(`SELECT 1 FROM pg_class WHERE relname = 'listings_brand_folded'`);
+    assert.equal(old.length, 0, 'listings_brand_folded is back: an index no query reads');
     // AND THE COLUMN SIDE IS NOT A FUNCTION CALL. This is the half that decides
     // whether `mokawlon_app` can reach the index at all: under RLS a user qual
     // sinks below the security qual only when leakproof, and `ar_fold` is not.
@@ -334,7 +347,7 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
           `paging ${sort} served a row twice: ${walked}`);
         // AND THE TAIL ARM RAN. A fixture that never mints a null-key cursor
         // walks correctly through a branch that was never entered.
-        if (sort !== 'newest') {
+        if (sort === 'priceAsc' || sort === 'priceDesc') {
           assert.ok(minted.some((c) => decodeCursor(c, sort)?.key === null),
             `no null-key cursor was minted, so the unpriced tail arm never ran`);
         }
@@ -472,6 +485,133 @@ describe('the board pages over real rows, and an unpriced listing is not free', 
     assert.equal(page.items.find((i) => i.slug === 'h1-e')?.price, null);
     assert.equal(page.items.find((i) => i.slug === 'h1-e')?.priceText, 'السعر بعد المعاينة');
   });
+});
+
+describe('«الأقدم أولًا» and the brand from its first letters (owner, 17 Nov 2026: the goods drawer)', () => {
+  let client: pg.Client | null = null;
+  // Slugs `h1old-` and `h1br-`, NOT `h1-`: the suite above counts its seven `h1-` rows exactly, and this one runs in
+  // its own transaction on its own seller (590005004, declared), so neither sees the other's rows.
+  before(async () => {
+    if (!CONN) return;
+    client = new pg.Client({ connectionString: CONN });
+    await client.connect();
+    await client.query('BEGIN');
+    const seller = (await client.query(
+      `INSERT INTO accounts (phone, name, slug) VALUES ('+966590005004','بائع','own-h1-5004') RETURNING id`)).rows[0].id;
+    const live = async (slug: string, brand: string, at: Date) => {
+      const id = (await client!.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, quantity, brand, posted_at)
+         VALUES ($1,$2,'مكيف سبليت','cement','sale','sale',1500,1,$3,$4) RETURNING id`,
+        [seller, slug, brand, at])).rows[0].id;
+      await client!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`, [id]);
+      await client!.query(
+        `UPDATE listings SET status='approved', reviewed_at=now(), expires_at = now() + interval '90 days' WHERE id=$1`, [id]);
+    };
+    // Three on ONE instant and one a day older, inserted tied-older-tied-tied so the id order (uuidv7) is not the date
+    // order: only a tie shows whether `oldest` breaks it the way it reads (id ASC), the half of the reversal a walk over
+    // distinct dates cannot see.
+    const tied = new Date(Date.now() - 20 * 86_400_000);
+    const older = new Date(tied.getTime() - 86_400_000);
+    for (const [slug, at] of [['h1old-t1', tied], ['h1old-o', older], ['h1old-t2', tied], ['h1old-t3', tied]] as const) {
+      await live(slug, '', at);
+    }
+    // Brands, as sellers type them: two that share their first letters, a Latin one in capitals, one with an
+    // alef-hamza the fold reads as a bare alef, one spelt with % and _, its LIKE-twin, and one with no brand at all.
+    const now = new Date();
+    for (const [slug, brand] of [
+      ['h1br-sj', 'سامسونج'], ['h1br-sg', 'سامسونغ برو'], ['h1br-cat', 'Caterpillar'], ['h1br-otis', 'أوتيس'],
+      ['h1br-pct', '50%_off'], ['h1br-like', '50xxoff'], ['h1br-none', ''],
+    ] as const) {
+      await live(slug, brand, now);
+    }
+  });
+  after(async () => {
+    if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } }
+  });
+
+  test('oldest is newest reversed WHOLE: the date ascending, a tie broken by id ascending, a walk in ones the same',
+    async (t) => {
+      if (needDb(t)) return;
+      const q = via(client!);
+      const mine = (p: { items: { slug: string | null }[] }) =>
+        p.items.map((i) => i.slug).filter((x): x is string => !!x?.startsWith('h1old-'));
+      // LITERALS, not derived: the day-older one first, then the tied three in insertion (uuidv7, so id) order.
+      const OLDEST = ['h1old-o', 'h1old-t1', 'h1old-t2', 'h1old-t3'];
+      assert.deepEqual(mine(await listListings(q, { offerGroup: 'sale', sort: 'oldest', limit: 50 })), OLDEST,
+        'oldest did not read the date ascending with the id tiebreak ascending');
+      // THE CONTROL: newest is the exact reverse, so the fixture separates the two orders and the ties are real.
+      assert.deepEqual(mine(await listListings(q, { offerGroup: 'sale', sort: 'newest', limit: 50 })),
+        [...OLDEST].reverse(), 'newest is not the reverse of oldest over these rows');
+      const walked: string[] = [];
+      let cursor: string | undefined;
+      for (let guard = 0; guard < 400; guard++) {
+        const page = await listListings(q, { offerGroup: 'sale', sort: 'oldest', limit: 1, cursor });
+        walked.push(...mine(page));
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      assert.deepEqual(walked, OLDEST, 'walking oldest one row at a time dropped, repeated or reordered a tied row');
+    });
+
+  test('AND oldest is served by a date index read backwards, with no sort, as newest is read forwards',
+    async (t) => {
+      if (needDb(t)) return;
+      // THE PLAN, NOT THE TEXT, as the app role. With sorting disabled, a query no index orders still comes back with a
+      // Sort node (a disabled node is chosen when nothing else can answer), so the absence of one is the proof.
+      const c = await pool!.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query('SET LOCAL enable_sort = off');
+        for (const [sort, direction] of [['oldest', 'Backward'], ['newest', 'Forward']] as const) {
+          let sql = ''; let params: unknown[] = [];
+          await listListings({ query: async (text, values) => { sql = text; params = [...(values ?? [])]; return { rows: [] }; } },
+            { offerGroup: 'sale', sort });
+          const out = (await c.query(`EXPLAIN (FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'];
+          const nodes: Record<string, unknown>[] = [];
+          const walk = (n: Record<string, unknown>) => {
+            nodes.push(n);
+            for (const k of (n.Plans as Record<string, unknown>[] | undefined) ?? []) walk(k);
+          };
+          walk(out[0].Plan);
+          // The cover-image subquery sorts nothing either (listing_images' primary key is (listing_id, ordinal)).
+          assert.deepEqual(nodes.filter((n) => String(n['Node Type']).includes('Sort')).map((n) => n['Node Type']), [],
+            `${sort} sorts the offer group instead of reading an index`);
+          // EITHER DATE INDEX, as G1's test accepts: `listings_board` (offer_group, posted_at DESC, id DESC) or
+          // `listings_strip` (posted_at DESC, id DESC) filtered by the group — the planner's cost call on the rows it
+          // sees. Both end in the id, so both give the tiebreak too.
+          const board = nodes.find((n) => n['Index Name'] === 'listings_board' || n['Index Name'] === 'listings_strip');
+          assert.ok(board, `${sort} reads neither date index: ${nodes.map((n) => `${n['Node Type']} ${n['Index Name'] ?? ''}`).join(' / ')}`);
+          assert.equal(board!['Scan Direction'], direction, `${sort} reads ${board!['Index Name']} ${board!['Scan Direction']}`);
+        }
+      } finally {
+        await c.query('ROLLBACK');
+        c.release();
+      }
+    });
+
+  test('the brand is found from its first letters, folded, % and _ as letters, the middle of a name not at all',
+    async (t) => {
+      if (needDb(t)) return;
+      const q = via(client!);
+      const found = async (brand: string) =>
+        (await listListings(q, { brand, limit: 50 })).items.map((i) => i.slug ?? '')
+          .filter((x) => x.startsWith('h1br-')).sort();
+      // LITERALS, each against a fixture where the wrong answer exists.
+      assert.deepEqual(await found('سامس'), ['h1br-sg', 'h1br-sj'], 'the first letters did not find both brands');
+      assert.deepEqual(await found('سامسونج'), ['h1br-sj'], 'the whole name no longer finds itself, or finds its neighbour');
+      assert.deepEqual(await found('  سامسونغ   برو '), ['h1br-sg'], 'the blanks a phone keyboard leaves broke the match');
+      assert.deepEqual(await found('cat'), ['h1br-cat'], 'a Latin brand is matched by its case');
+      assert.deepEqual(await found('اوت'), ['h1br-otis'], 'the fold no longer reads أ as ا');
+      assert.deepEqual(await found('50%'), ['h1br-pct'], '% was read as a wildcard');
+      assert.deepEqual(await found('50%_'), ['h1br-pct'], '_ was read as a wildcard');
+      assert.deepEqual(await found('50_'), [], '_ was read as a wildcard (50xxoff is its LIKE-twin)');
+      // A PREFIX, AND THE TEST SAYS SO: the middle of a name is not searched (0478, the index the app role can reach).
+      assert.deepEqual(await found('سونج'), [], 'the middle of a name matched: a LIKE, off the index for the app role');
+      // AND BLANKS ARE NO FILTER: every fixture, the unbranded one included.
+      assert.deepEqual(await found('   '),
+        ['h1br-cat', 'h1br-like', 'h1br-none', 'h1br-otis', 'h1br-pct', 'h1br-sg', 'h1br-sj'],
+        'a blank brand filtered the board');
+    });
 });
 
 describe('a whole group at once (53b fix, c8): H1 takes `categories`', () => {

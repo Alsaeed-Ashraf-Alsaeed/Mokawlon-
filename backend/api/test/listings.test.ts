@@ -173,8 +173,8 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
       assert.equal(topLevelWhere((await asked({ priceMax: 1 })).sql), 'WHERE l.price <= $1');
     });
 
-  test('brand is folded on both sides AND carries the index\'s own predicate', async () => {
-    const { sql, params } = await asked({ brand: 'سامسونج' });
+  test('brand is folded on both sides, matched from its first letters, AND carries the index\'s own predicate', async () => {
+    const { sql, params } = await asked({ brand: 'سامس' });
     // THE FOLD IS ON THE STORED COLUMN, NOT ON `brand`, and that asymmetry is
     // the whole point. `ar_fold` is not leakproof, so applied to the COLUMN the
     // qual can never sink below the RLS policy and no index is reachable by
@@ -183,17 +183,28 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     // why it stays there: the alternative is a second definition of the fold in
     // TypeScript, and a silent mismatch as the failure mode.
     //
-    // `l.brand <> ''` looks redundant beside an equality with a non-empty term
-    // and is not: `listings_brand_folded` is PARTIAL on `brand <> ''`, and the
-    // planner will not infer that from the equality — it would have to reason
-    // about `ar_fold('')`.
+    // `^@`, NOT LIKE (0478): textlike is not leakproof either, so a LIKE is never an
+    // index condition for the app's role; starts_with is, and SP-GiST serves it.
+    //
+    // `l.brand <> ''` looks redundant and is not: `listings_brand_prefix` is
+    // PARTIAL on `brand <> ''`, and the planner will not infer it from `^@`.
     assert.equal(topLevelWhere(sql),
-      "WHERE l.brand <> '' AND l.brand_folded = ar_fold($1)");
+      "WHERE l.brand <> '' AND l.brand_folded ^@ ar_fold($1)");
     // The column side must NOT be a function call. Asserted separately from the
     // string above so the reason survives a reformatting of the statement.
     assert.ok(!sql.includes('ar_fold(l.brand)'),
       'the fold is back on the column, which puts the index out of RLS reach');
-    assert.equal(params[0], 'سامسونج', 'the value must still be bound, not concatenated');
+    assert.ok(!/brand\S*\s+(I?LIKE|~~)/i.test(sql), `the brand filter is a LIKE again, off the index for the app role: ${sql}`);
+    assert.equal(params[0], 'سامس', 'the value must still be bound, not concatenated');
+    // % and _ reach the database as typed: `^@` reads them as letters, so nothing escapes them, nothing strips them.
+    assert.equal((await asked({ brand: '50%_off' })).params[0], '50%_off');
+  });
+
+  test('a brand of blanks is no filter, not «has any brand»', async () => {
+    // `^@ ''` is true of every branded row: a field left with a space in it would hide every unbranded advert.
+    for (const blank of ['', ' ', '   ', '\t']) {
+      assert.equal(topLevelWhere((await asked({ brand: blank })).sql), '', `brand ${JSON.stringify(blank)} filtered`);
+    }
   });
 
   test('deliveryOnly adds a predicate only when true', async () => {
@@ -226,10 +237,14 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
   for (const sort of SORTS) {
     test(`${sort} orders by its own key and nothing else`, async () => {
       const { sql } = await asked({ sort });
-      const expected = sort === 'newest'
-        ? 'ORDER BY l.posted_at DESC'
-        : `ORDER BY l.price ${sort === 'priceAsc' ? 'ASC' : 'DESC'} NULLS LAST`;
-      assert.ok(sql.includes(expected), `${sort} ordered by something else: ${sql}`);
+      // Literals, the tiebreak included: «الأقدم» is «الأحدث» reversed whole, so its id runs ASC too.
+      const expected = {
+        newest: /ORDER BY l\.posted_at DESC\s*, l\.id DESC/,
+        oldest: /ORDER BY l\.posted_at ASC\s*, l\.id ASC/,
+        priceAsc: /ORDER BY l\.price ASC NULLS LAST, l\.id DESC/,
+        priceDesc: /ORDER BY l\.price DESC NULLS LAST, l\.id DESC/,
+      }[sort];
+      assert.match(sql, expected, `${sort} ordered by something else: ${sql}`);
     });
   }
 

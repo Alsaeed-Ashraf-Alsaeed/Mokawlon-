@@ -4949,9 +4949,11 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     // RLS such a qual cannot sink below the security qual to reach an index.
     // H1 now compares the stored fold instead and still writes the clause.
     // `listings_brand_trgm` stays on this list only until it is dropped in a
-    // contract migration; nothing reaches it any more.
-    ['listings_brand_folded',
-      "H1 writes `l.brand <> ''` beside `brand_folded = ar_fold($n)`; pinned in listings.db.test.ts"],
+    // contract migration; nothing reaches it any more. 0478 replaced the btree
+    // `listings_brand_folded` with SP-GiST, for H1's starts-with (`^@` is
+    // leakproof, LIKE is not, so only a prefix reaches an index under RLS).
+    ['listings_brand_prefix',
+      "H1 writes `l.brand <> ''` beside `brand_folded ^@ ar_fold($n)`; pinned in listings.db.test.ts"],
     ['listings_board_cond', 'H1 filters `l.condition = $1`, and `=` is strict'],
     ['listings_board_deliv', 'H1 emits `l.delivery_available`, the same generated column'],
     ['properties_board_dist', 'G1 filters `p.district_id = $1`, and `=` is strict'],

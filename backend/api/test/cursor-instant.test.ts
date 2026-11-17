@@ -53,6 +53,7 @@ const TIME_CALLERS: Caller[] = [
   ['listProperties (G1), newest', 'newest', (cursor) => listProperties(noDb, { cursor, sort: 'newest' })],
   ['listProperties (G1), oldest', 'oldest', (cursor) => listProperties(noDb, { cursor, sort: 'oldest' })],
   ['listListings, newest', 'newest', (cursor) => listListings(noDb, { cursor, sort: 'newest' })],
+  ['listListings, oldest', 'oldest', (cursor) => listListings(noDb, { cursor, sort: 'oldest' })],
 ];
 const NUMBER_CALLERS: Caller[] = [
   ['listProperties (G1), priceAsc', 'priceAsc', (cursor) => listProperties(noDb, { cursor, sort: 'priceAsc' })],
