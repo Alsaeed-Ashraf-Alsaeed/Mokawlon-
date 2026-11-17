@@ -9,8 +9,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/home/remote_image.dart';
-import 'package:real_state/ui/widgets/project_card.dart' show projectCardPlace, projectCardTitle, projectPriceSentence;
+import 'package:real_state/ui/widgets/project_strip.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/request/project_site_map_card.dart';
 
@@ -83,7 +82,13 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
       body: ListView(
         padding: EdgeInsets.only(bottom: 16.h),
         children: <Widget>[
-          _projectStrip(),
+          ProjectStrip(
+            askedService: widget.askedService,
+            budgetLabel: 'ميزانية العميل',
+            onTap: _openProject,
+            tapKey: const ValueKey<String>('myQuoteProject'),
+            budgetKey: const ValueKey<String>('myQuoteBudget'),
+          ),
           // «موقع المشروع», once the customer accepted this quote (16 Nov 2026): the server tells the hired contractor alone.
           ProjectSiteMapCard(askedService: widget.askedService),
           ApplicationsSection(
@@ -96,71 +101,6 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
             },
           ),
         ],
-      ),
-    );
-  }
-
-  /// The project the quote is on: its first photo, its title and its place. A tap goes to the project.
-  Widget _projectStrip() {
-    final AskedService s = widget.askedService;
-    final String photo = s.images.isNotEmpty ? s.images.first : s.coverPhoto;
-    final String place = projectCardPlace(s);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16.r),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey<String>('myQuoteProject'),
-          onTap: _openProject,
-          child: Padding(
-            padding: EdgeInsets.all(10.r),
-            child: Row(
-              children: <Widget>[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12.r),
-                  child: photo.isEmpty
-                      ? Container(
-                          width: 56.r,
-                          height: 56.r,
-                          color: AppTheme.accent,
-                          child: Icon(Icons.home_repair_service, color: Colors.white, size: 24.r),
-                        )
-                      : RemoteImage(url: photo, width: 56.r, height: 56.r),
-                ),
-                SizedBox(width: 12.w),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        projectCardTitle(s),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
-                      ),
-                      if (place.isNotEmpty)
-                        Text(place,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-                      // The customer's budget beside the project, to read the quote against (design C).
-                      Text('ميزانية العميل: ${projectPriceSentence(s) ?? 'بدون ميزانية'}',
-                          key: const ValueKey<String>('myQuoteBudget'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: AppTheme.accent)),
-                      Text('عرض المشروع',
-                          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right, size: 22.r, color: AppTheme.textFaint),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

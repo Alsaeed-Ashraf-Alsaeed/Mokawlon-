@@ -41,7 +41,6 @@ import 'list_footer.dart';
 import 'project_plan/plan_entry_card.dart';
 import 'project_plan/plan_widgets.dart';
 import 'quotes/quote_form.dart';
-import 'quotes/quote_summary_bar.dart';
 import 'reviews/review_widgets.dart';
 import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
@@ -124,7 +123,19 @@ class ApplicationsSection extends StatefulWidget {
     this.drawsMyQuote = true,
     this.readsAgain,
     this.withdrawHere = false,
+    this.drawsOffers = true,
+    this.drawsHire = true,
   }) : super(key: key);
+
+  /// Whether the project's customer is shown the offers here: the heading, the list, its order and «عروض أقدم». The
+  /// project page passes false (the owner, 17 Nov 2026, first-hand: «make a new page for the offers and when the user
+  /// press show all the offers … show the user all the offers instead of them being in the bottom of the project details
+  /// page»): its «عرض كل العروض على هذا المشروع» opens «العروض على هذا المشروع» (`ProjectOffersPage`), where they are.
+  final bool drawsOffers;
+
+  /// Whether the project's customer is shown the hire here, once somebody is hired: its completion, its cancel, the
+  /// review and the payment plan. «العروض على هذا المشروع» passes false: they stay on the project's own page.
+  final bool drawsHire;
 
   /// Whether a contractor's own quote is drawn here. The project page passes false (16 Nov 2026): its bar carries the
   /// quote ([quoteBar]) and «عرضي على هذا المشروع» draws it; the section there draws nothing for a contractor but a
@@ -1663,6 +1674,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   Widget build(BuildContext context) {
     _publishBar();
     if (_loading && !widget.drawsMyQuote && !_isOwner) return const SizedBox.shrink();
+    // The hire alone (the project page): most projects have none, so no card-shaped skeleton comes and goes.
+    if (_loading && _isOwner && !widget.drawsOffers) return const SizedBox.shrink();
     if (_loading) {
       // Shaped like the card that replaces it, rather than a spinner in the
       // middle of nowhere: the page stops changing height when the offers
@@ -1901,10 +1914,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   Widget _ownerView() {
-    // One page of more is not the project: its cheapest is the page's. The summary, the sort and
-    // the marks are drawn only on the whole list (D11-PAGE, rev11's FR16); `empty` is not
-    // comparable, so the bar, the sort chips and the marks hide themselves, and the order is the
-    // server's, newest first.
+    // The hire, where this host draws it ([ApplicationsSection.drawsHire]); the hire alone with nobody hired is nothing.
+    final ServiceApplication? hired = widget.drawsHire ? _approvedApplication : null;
+    if (!widget.drawsOffers && hired == null) return const SizedBox.shrink();
+    // One page of more is not the project: its cheapest is the page's. The sort and the marks
+    // are drawn only on the whole list (D11-PAGE, rev11's FR16); `empty` is not comparable, so
+    // the sort chips and the marks hide themselves, and the order is the server's, newest first.
     final bool whole = _wholeList;
     final QuoteSummary summary = whole ? QuoteSummary.of(_applications) : QuoteSummary.empty;
     final List<ServiceApplication> ordered =
@@ -1919,19 +1934,26 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       children: [
         Container(width: 3.w, height: 16.h, color: MyStyles.c2),
         SizedBox(width: 8.w),
-        Text('العروض المقدمة ($count)',
-            style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+        // Breaks onto a second line rather than run past the page, at a large text size on a small phone.
+        Flexible(
+          child: Text('العروض المقدمة ($count)',
+              style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+        ),
       ],
     );
 
+    final bool offers = widget.drawsOffers;
     return Padding(
-      // No top padding under a thread: its line starts at the card above.
-      padding: EdgeInsets.fromLTRB(16.w, _applications.isEmpty ? 12.h : 0, 16.w, 12.h),
+      // No top padding under a thread: its line starts at the card above. None over the hire alone either: its card
+      // keeps its own gap.
+      padding: EdgeInsets.fromLTRB(16.w, offers && _applications.isEmpty ? 12.h : 0, 16.w, 12.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_applications.isEmpty) ...<Widget>[heading, SizedBox(height: 10.h)],
-          if (_applications.isEmpty)
+          if (offers && _applications.isEmpty) ...<Widget>[heading, SizedBox(height: 10.h)],
+          if (!offers)
+            const SizedBox.shrink()
+          else if (_applications.isEmpty)
             Padding(
               padding: EdgeInsets.symmetric(vertical: 18.h),
               child: Column(
@@ -1959,13 +1981,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             )
           else
             // The thread (the owner, 16 Nov 2026, first-hand: «draw a line from the card before … to each offer like
-            // the facebook comments»): one line down the start side from the card above, through the heading, a
-            // branch into the cheapest/average bar («3-ok»: on the line) and into each offer; it ends at the last offer.
+            // the facebook comments»): one line down the start side from the card above, through the heading, and a
+            // branch into each offer; it ends at the last offer.
             ..._offerThread(heading, summary, ordered, whole),
           // Appears the moment somebody is hired — the point at which there are
           // two parties with something to agree on.
-          if (_approvedApplication != null) ...[
-            _completionCard(_approvedApplication!),
+          if (hired != null) ...[
+            _completionCard(hired),
             // On a project the API answered it is the API's schedule (E-2).
             if (_planDoorOpen)
             PlanEntryCard(
@@ -1973,12 +1995,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               viewerSide: 'customer',
               // The last stage's payment, made there, completes the project (O-5).
               onReturn: _refreshProject,
-              contractorPhone: _approvedApplication!.contractorPhone,
-              contractorName: _approvedApplication!.contractorName,
+              contractorPhone: hired.contractorPhone,
+              contractorName: hired.contractorName,
               // Seeds the payment schedule with the price the customer just
               // accepted, instead of five empty fields.
-              quotedTotal: _approvedApplication!.price,
-              proposedStages: _approvedApplication!.proposedStages,
+              quotedTotal: hired.price,
+              proposedStages: hired.proposedStages,
               trade: widget.askedService.services.isEmpty
                   ? ''
                   : widget.askedService.services.first,
@@ -1989,22 +2011,16 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
   }
 
-  /// The rows of the customer's thread of offers ([OfferThreadRow]): the heading on the line, the bar summing the
-  /// offers up and each offer as branches, the sort and «عروض أقدم» on it, the line ending at the last offer.
+  /// The rows of the customer's thread of offers ([OfferThreadRow]): the heading on the line, each offer as a branch,
+  /// the sort and «عروض أقدم» on it, the line ending at the last offer. No «مقارنة العروض» (the owner, 17 Nov 2026,
+  /// first-hand: «remove the offers comparison card»).
   List<Widget> _offerThread(Widget heading, QuoteSummary summary, List<ServiceApplication> ordered, bool whole) {
     return <Widget>[
       OfferThreadRow(
         key: const ValueKey<String>('offerThreadHeading'),
         child: Padding(padding: EdgeInsets.only(top: 14.h, bottom: 10.h), child: heading),
       ),
-      // Both hide themselves when there is nothing to compare — one offer is a price, not a comparison, and a sort
-      // control over a single-row list is furniture — and so does their branch.
-      if (summary.isComparable)
-        OfferThreadRow(
-          key: const ValueKey<String>('offerThreadSummary'),
-          branch: true,
-          child: Padding(padding: EdgeInsets.only(bottom: 4.h), child: QuoteSummaryBar(summary: summary)),
-        ),
+      // Hides itself when there is nothing to order: a sort control over a single-row list is furniture.
       OfferThreadRow(
         child: QuoteSortBar(
           summary: summary,

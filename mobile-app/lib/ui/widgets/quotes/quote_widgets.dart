@@ -60,57 +60,62 @@ class QuoteLine extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            if (application.hasPrice)
-              Text(
-                formatRiyals(application.price),
-                textDirection: TextDirection.rtl,
-                style: TextStyle(
-                  fontSize: 18.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.accent,
-                ),
-              )
-            else
-              // Never rendered as "0 ريال". An offer without a price is a
-              // contractor asking to see the site, not a free one.
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(Icons.location_searching,
-                      size: 15.r, color: AppTheme.textSecondary),
-                  SizedBox(width: 5.w),
-                  Text(
-                    'السعر بعد المعاينة',
-                    style: TextStyle(
-                        fontSize: 13.r, color: AppTheme.textSecondary),
+        // The price at the line's start and the badges at its end. Where both do not fit (a large text size on a narrow
+        // card: the customer's offers sit beside the thread's line, 16 Nov 2026) the badges go under the price, and a
+        // price wider than the card breaks onto two lines, rather than either running past the card's edge. The line is
+        // the card's whole width, so the badges sit at its end (a Wrap alone is only as wide as what it holds).
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8.w,
+            runSpacing: 4.h,
+            children: <Widget>[
+              if (application.hasPrice)
+                Text(
+                  formatRiyals(application.price),
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(
+                    fontSize: 18.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.accent,
                   ),
-                ],
-              ),
-            // The badges take what the price leaves, scaled down rather than past the card's edge: the customer's
-            // offers sit beside the thread's line (16 Nov 2026), narrower than before.
-            Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: FittedBox(
+                )
+              else
+                // Never rendered as "0 ريال". An offer without a price is a
+                // contractor asking to see the site, not a free one.
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(Icons.location_searching,
+                        size: 15.r, color: AppTheme.textSecondary),
+                    SizedBox(width: 5.w),
+                    Flexible(
+                      child: Text(
+                        'السعر بعد المعاينة',
+                        style: TextStyle(
+                            fontSize: 13.r, color: AppTheme.textSecondary),
+                      ),
+                    ),
+                  ],
+                ),
+              if (_isCheapest || _isFastest)
+                FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       if (_isCheapest)
                         _badge('الأقل سعرًا', Icons.trending_down, AppTheme.accent),
-                      if (_isFastest) ...<Widget>[
-                        SizedBox(width: 6.w),
+                      if (_isCheapest && _isFastest) SizedBox(width: 6.w),
+                      if (_isFastest)
                         _badge('الأسرع', Icons.bolt, const Color(0xFF2E6FA8)),
-                      ],
                     ],
                   ),
                 ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
         SizedBox(height: 8.h),
         Wrap(

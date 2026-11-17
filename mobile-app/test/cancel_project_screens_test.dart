@@ -289,8 +289,9 @@ void main() {
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'the contractor was offered a visit on a cancelled project');
   });
 
-  testWidgets('«ملغي» on the badge and on the card of «طلباتي», and no «إعادة فتح الطلب» for a cancelled project; one merely '
-      'closed still says «مغلق» and reopens',
+  testWidgets('«ملغي» on the badge and on the card of «طلباتي», and no reopening a cancelled project (the «إجراءات» menu of '
+      '«مشاريعي» asks [ownerMayToggleOpen]; the project page has no such button since 17 Nov 2026); one merely closed '
+      'still says «مغلق» and reopens',
       (WidgetTester tester) async {
     final UsersCubit cubit = _Cubit(_Quotes(const <ServiceApplication>[]), _Reviews(), _Writes(), _Mine(null), customer: true);
     Future<void> show(AskedService project) => tester.pumpWidget(ScreenUtilInit(
@@ -302,7 +303,6 @@ void main() {
                 body: SingleChildScrollView(
                   child: Column(children: <Widget>[
                     AskedServiceStatusBadge(status: project.status, label: project.statusLabel),
-                    AskedServiceStatusToggle(askedService: project),
                     ProjectCard(askedService: project, onTap: () {}),
                   ]),
                 ),
@@ -313,11 +313,11 @@ void main() {
     await show(_project('closed', cancelledAt: _stamp));
     expect(find.text('ملغي'), findsNWidgets(2), reason: 'the badge and the card');
     expect(find.text('مغلق'), findsNothing);
-    expect(find.text('إعادة فتح الطلب'), findsNothing);
+    expect(ownerMayToggleOpen(_project('closed', cancelledAt: _stamp)), isFalse, reason: 'a cancelled project reopened');
     await show(_project('closed'));
     expect(find.text('مغلق'), findsNWidgets(2));
     expect(find.text('ملغي'), findsNothing);
-    expect(find.text('إعادة فتح الطلب'), findsOneWidget, reason: 'CONTROL: a closed project still reopens');
+    expect(ownerMayToggleOpen(_project('closed')), isTrue, reason: 'CONTROL: a closed project still reopens');
   });
 
   testWidgets('THE PROJECT PAGE heads the customer\'s own cancelled project «ملغي» from the row it holds, with no D2 read; one merely '

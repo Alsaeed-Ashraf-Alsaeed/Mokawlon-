@@ -3,8 +3,10 @@
 // المؤلف: السيد بدير
 //
 // The publisher's project page (the owner, 16 Nov 2026, first-hand; plan approved «1-yes 2-yes 3-ok»): no map card and no
-// «جاهز للتسعير» for the publisher (a contractor keeps the readiness), and the offers hang off one line from the card
-// above, a branch into the cheapest/average bar and into each offer, ending at the last offer (Facebook-replies style).
+// «جاهز للتسعير» for the publisher (a contractor keeps the readiness). The offers hang off one line from the card above, a
+// branch into each offer, ending at the last offer (Facebook-replies style) — on their own page since 17 Nov 2026
+// («العروض على هذا المشروع», under the project's strip), and with no cheapest/average bar to branch into (the owner, the
+// same day: «remove the offers comparison card»).
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -22,6 +24,7 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/quotes/offer_thread.dart';
 
@@ -81,7 +84,8 @@ class _Cubit extends UsersCubit {
   Future<bool> ownsRequestOnServer(String apiId) async => false;
 }
 
-Future<void> _pump(WidgetTester tester, {required bool mine, List<ServiceApplication>? rows}) async {
+/// The project page; with [offers], the publisher's «العروض على هذا المشروع» instead, where the offers are.
+Future<void> _pump(WidgetTester tester, {required bool mine, List<ServiceApplication>? rows, bool offers = false}) async {
   isGuestUser = false;
   userPhone = _me;
   tester.view.devicePixelRatio = 3;
@@ -96,7 +100,12 @@ Future<void> _pump(WidgetTester tester, {required bool mine, List<ServiceApplica
     child: ScreenUtilInit(
       designSize: const Size(400, 800),
       builder: (BuildContext context, Widget? _) => MaterialApp(
-        home: Directionality(textDirection: TextDirection.rtl, child: FullAskedServcePoge(askedService: _project(mine: mine))),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: offers
+              ? ProjectOffersPage(askedService: _project(mine: mine))
+              : FullAskedServcePoge(askedService: _project(mine: mine)),
+        ),
       ),
     ),
   ));
@@ -120,31 +129,32 @@ class _Canvas implements Canvas {
 void main() {
   final List<ServiceApplication> three = <ServiceApplication>[_offer('a', 36000), _offer('b', 32500), _offer('c', 41000)];
 
-  testWidgets('THE THREAD: the heading on the line, a branch into the cheapest/average bar and into each offer, the line '
-      'ending at the last offer only', (WidgetTester tester) async {
-    await _pump(tester, mine: true, rows: three);
+  testWidgets('THE THREAD: the heading on the line, a branch into each offer and into nothing else, the line ending at the '
+      'last offer only', (WidgetTester tester) async {
+    await _pump(tester, mine: true, rows: three, offers: true);
     final List<OfferThreadRow> rows = tester.widgetList<OfferThreadRow>(find.byType(OfferThreadRow)).toList();
-    expect(rows.where((OfferThreadRow r) => r.branch).length, 4, reason: 'the bar and three offers');
+    expect(rows.where((OfferThreadRow r) => r.branch).length, 3, reason: 'three offers, and no comparison bar');
     expect(rows.where((OfferThreadRow r) => r.last).length, 1);
     expect(rows.lastWhere((OfferThreadRow r) => r.branch).last, isTrue, reason: 'the line ends at the last offer');
     for (final String id in <String>['a', 'b', 'c']) {
       expect(find.byKey(ValueKey<String>('offerThreadOffer-api:$id')), findsOneWidget, reason: id);
     }
-    expect(find.byKey(const ValueKey<String>('offerThreadSummary')), findsOneWidget);
-    // The line starts where the section starts: right under the card above, no gap.
+    expect(find.byKey(const ValueKey<String>('offerThreadSummary')), findsNothing, reason: 'no «مقارنة العروض»');
+    expect(find.text('مقارنة العروض'), findsNothing);
+    // The line starts where the section starts: right under the card above (the project's strip), no gap.
     expect(tester.getRect(find.byKey(const ValueKey<String>('offerThreadHeading'))).top,
         tester.getRect(find.byType(ApplicationsSection)).top);
   });
 
   testWidgets('NO OFFERS, NO LINE: the heading and «لا توجد عروض بعد» as before', (WidgetTester tester) async {
-    await _pump(tester, mine: true);
+    await _pump(tester, mine: true, offers: true);
     expect(find.text('لا توجد عروض بعد'), findsOneWidget);
     expect(find.byType(OfferThreadRow), findsNothing);
     expect(find.text('العروض المقدمة (0)'), findsOneWidget);
   });
 
-  testWidgets('ONE OFFER: one branch, no cheapest/average bar to branch into', (WidgetTester tester) async {
-    await _pump(tester, mine: true, rows: <ServiceApplication>[_offer('a', 36000)]);
+  testWidgets('ONE OFFER: one branch', (WidgetTester tester) async {
+    await _pump(tester, mine: true, rows: <ServiceApplication>[_offer('a', 36000)], offers: true);
     expect(tester.widgetList<OfferThreadRow>(find.byType(OfferThreadRow)).where((OfferThreadRow r) => r.branch).length, 1);
     expect(find.byKey(const ValueKey<String>('offerThreadSummary')), findsNothing);
   });
@@ -166,7 +176,7 @@ void main() {
     final ServiceApplication old = ServiceApplication.fromJson(<String, dynamic>{
       ..._offer('old', 160000).toJson(), 'apiId': 'old', 'validDays': 7, 'date': '2026-11-03T12:07:33.373Z',
     });
-    await _pump(tester, mine: true, rows: <ServiceApplication>[old]);
+    await _pump(tester, mine: true, rows: <ServiceApplication>[old], offers: true);
     final Finder offer = find.byKey(const ValueKey<String>('offerThreadOffer-api:old'));
     expect(offer, findsOneWidget);
     expect(find.descendant(of: offer, matching: find.text('قبول')), findsOneWidget);

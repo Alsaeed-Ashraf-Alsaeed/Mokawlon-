@@ -3,15 +3,14 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/quote_comparison.dart';
 import 'package:real_state/data/models/service_application_model.dart';
-import 'package:real_state/ui/widgets/quotes/quote_summary_bar.dart';
 import 'package:real_state/ui/widgets/quotes/quote_widgets.dart';
 
 // What the customer and the contractor actually read off the screen.
 //
 // The sorting and the arithmetic are covered in `service_quote_test.dart`;
 // these check the part that no pure test can, which is that an offer without a
-// price never renders as a free one, and that a comparison bar only appears
-// when there is something to compare.
+// price never renders as a free one. The comparison bar («مقارنة العروض») is gone:
+// the owner, 17 Nov 2026, first-hand: «remove the offers comparison card».
 
 /// Mirrors `main.dart`'s design size, so `.r` / `.h` resolve the same way they
 /// do in the app.
@@ -131,47 +130,56 @@ void main() {
     });
   });
 
-  group('QuoteSummaryBar', () {
-    testWidgets('hides itself below two priced offers',
-        (WidgetTester tester) async {
-      final QuoteSummary summary = QuoteSummary.of(<ServiceApplication>[
-        _offer(price: 500000),
-        _offer(),
-      ]);
+  testWidgets('THE PRICE LINE: the badge on the price\'s line, at its end; where both do not fit (a narrow card, large text) the '
+      'badge goes under the price, and nothing runs past the card — an unpriced offer\'s «السعر بعد المعاينة» neither',
+      (WidgetTester tester) async {
+    final ServiceApplication cheap = _offer(price: 380000);
+    final QuoteSummary summary = QuoteSummary.of(<ServiceApplication>[cheap, _offer(price: 500000)]);
+    Future<void> line(ServiceApplication a, double width, double scale, {QuoteSummary? of}) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          child: MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: Align(
+                  alignment: Alignment.topRight,
+                  child: SizedBox(width: width, child: QuoteLine(application: a, summary: of ?? summary)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+    }
 
-      await _pump(tester, QuoteSummaryBar(summary: summary));
-      expect(find.text('مقارنة العروض'), findsNothing);
-    });
+    await line(cheap, 400, 1);
+    Rect price = tester.getRect(find.text('380,000 ريال'));
+    Rect badge = tester.getRect(find.text('الأقل سعرًا'));
+    final Rect card = tester.getRect(find.byType(QuoteLine));
+    expect((badge.center.dy - price.center.dy).abs(), lessThan(4), reason: 'one line');
+    expect(badge.left, lessThan(card.left + 24), reason: 'the badge at the line\'s end: the left, in Arabic');
+    expect(price.right, closeTo(card.right, 1), reason: 'the price at its start');
 
-    testWidgets('reports the range, the spread and the unpriced offers',
-        (WidgetTester tester) async {
-      final QuoteSummary summary = QuoteSummary.of(<ServiceApplication>[
-        _offer(price: 380000),
-        _offer(price: 500000),
-        _offer(),
-      ]);
+    // The fastest that is not the cheapest carries «الأسرع» alone.
+    final ServiceApplication slow = _offer(price: 380000, durationDays: 30);
+    final ServiceApplication quick = _offer(price: 500000, durationDays: 10);
+    await line(quick, 400, 1, of: QuoteSummary.of(<ServiceApplication>[slow, quick]));
+    expect(find.text('الأسرع'), findsOneWidget, reason: 'the fastest offer, not the cheapest');
+    expect(find.text('الأقل سعرًا'), findsNothing);
 
-      await _pump(tester, QuoteSummaryBar(summary: summary));
+    await line(cheap, 200, 2);
+    expect(tester.takeException(), isNull, reason: 'a narrow card at twice the text');
+    price = tester.getRect(find.text('380,000 ريال'));
+    badge = tester.getRect(find.text('الأقل سعرًا'));
+    expect(badge.top, greaterThanOrEqualTo(price.bottom - 1), reason: 'the badge under the price');
 
-      expect(find.text('مقارنة العروض'), findsOneWidget);
-      expect(find.text('380,000 ريال'), findsOneWidget);
-      expect(find.text('500,000 ريال'), findsOneWidget);
-      expect(find.text('440,000 ريال'), findsOneWidget); // the average
-      expect(find.text('الفرق بين أقل وأعلى عرض 120,000 ريال'), findsOneWidget);
-      expect(find.text('عرض واحد بسعر بعد المعاينة'), findsOneWidget);
-      expect(find.text('عرضان بسعر'), findsOneWidget);
-    });
-
-    testWidgets('says nothing about unpriced offers when there are none',
-        (WidgetTester tester) async {
-      final QuoteSummary summary = QuoteSummary.of(<ServiceApplication>[
-        _offer(price: 380000),
-        _offer(price: 500000),
-      ]);
-
-      await _pump(tester, QuoteSummaryBar(summary: summary));
-      expect(find.textContaining('بعد المعاينة'), findsNothing);
-    });
+    await line(_offer(), 160, 2);
+    expect(tester.takeException(), isNull, reason: 'an unpriced offer on a narrow card at twice the text');
+    expect(find.text('السعر بعد المعاينة'), findsOneWidget);
   });
 
   group('CommissionNote', () {

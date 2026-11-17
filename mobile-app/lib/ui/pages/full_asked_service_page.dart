@@ -26,6 +26,7 @@ import '../widgets/applications_section.dart';
 import '../../data/models/service_application_model.dart';
 import '../widgets/project_plan/plan_widgets.dart' show formatRiyals;
 import 'my_quote_page.dart';
+import 'project_offers_page.dart';
 import '../../data/models/request_completeness.dart';
 import '../../data/projects/project_schema.dart';
 import '../widgets/profile/profile_sheets.dart';
@@ -55,6 +56,10 @@ const Color kProjectPageGround = Color(0xFFF6F7F6);
 /// under round buttons, with the title, the place and the price written on them; the publisher right under the photos
 /// («put the publisher avatar to the top below the image», the same day); «مواصفات المشروع»; and the quote button in
 /// a bar fixed at the screen's bottom. No new read: the page reads what it read before.
+///
+/// To the project's own customer the page draws no offers (the owner, 17 Nov 2026, first-hand: «make a new page for the
+/// offers … instead of them being in the bottom of the project details page»): «عرض كل العروض على هذا المشروع», under
+/// the publisher, opens them on [ProjectOffersPage]; the hire's cards stay at the page's end.
 ///
 /// The customer's phone number is no longer surfaced here. Contact happens
 /// through the chat that approval opens, so publishing a request no longer
@@ -238,11 +243,15 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                   // «مشروعك», to the publisher only: by the row or by the server's word, as the report menu is.
                   if (_isOwner || _mineOnServer) const OwnContentBanner.project(),
                   FadeSlideIn(child: _posterBlock()),
-                  // Marking a request closed is how the customer stops new applications once they have chosen someone.
-                  if (_isOwner)
+                  // «عرض كل العروض على هذا المشروع», where «تم العثور على مقاول» was (the owner, 17 Nov 2026, first-hand:
+                  // «remove done found a contractor , because if the user accepted an offer now they found a contractor
+                  // and close the project», «make a button call it see all the offers to this project», then «make a new
+                  // page for the offers»): the offers are on their own page. None while an admin still has the project,
+                  // where nobody can offer yet.
+                  if (_isOwner && !s.status.awaitingReview)
                     Padding(
                       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-                      child: AskedServiceStatusToggle(askedService: s),
+                      child: _allOffersButton(),
                     ),
                   // «وصف المشروع», then «مواصفات المشروع» right under it: the owner, 16 Nov 2026, first-hand («in the
                   // project page you make the project details below the project description and that's it»), after
@@ -270,10 +279,12 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                   ],
                   // On a public row the section is a contractor's own quote, through the seam (H5-1b-3: D12 read, D13
                   // filed); its button is drawn in the bottom bar ([_quoteBar]). The customer's side never draws on a
-                  // public row, and a guest or a browsing customer gets nothing from the section at all.
+                  // public row, and a guest or a browsing customer gets nothing from the section at all. To the customer
+                  // it draws the hire alone: the offers are on «العروض على هذا المشروع» (17 Nov 2026).
                   ApplicationsSection(
                     askedService: s,
                     quoteBar: _quoteBar,
+                    drawsOffers: false,
                     // The contractor's own quote is not drawn on the project (the owner, 16 Nov 2026): the bar says how
                     // it stands and opens «عرضي على هذا المشروع».
                     drawsMyQuote: false,
@@ -662,6 +673,42 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
           label: Text(label, style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white)),
         ),
       );
+
+  /// [kAllOffersButton]: the project's offers on their own page ([ProjectOffersPage]). Back here, the page is drawn
+  /// again (an offer accepted there moved the project on: its pill), and the hire below reads again with it
+  /// ([readAgain]).
+  Widget _allOffersButton() {
+    return ElevatedButton.icon(
+      key: const ValueKey<String>('projectAllOffers'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppTheme.accent,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        minimumSize: Size.fromHeight(46.h),
+        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
+      ),
+      onPressed: _openAllOffers,
+      icon: Icon(Icons.local_offer_outlined, size: 18.r),
+      label: Text(
+        kAllOffersButton,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white),
+      ),
+    );
+  }
+
+  Future<void> _openAllOffers() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: ProjectOffersPage(askedService: widget.askedService, fromProject: true),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
 
   /// «تفاصيل عرضك»: the contractor's quote on its own page; back here, the bar reads the quote again.
   Future<void> _openMyQuote() async {

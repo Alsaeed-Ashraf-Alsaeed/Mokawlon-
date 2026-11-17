@@ -28,6 +28,7 @@ import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_quote_page.dart';
+import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -190,13 +191,16 @@ void main() {
     }
   });
 
-  testWidgets('THE READER\'S OWN PROJECT opens the project, whatever the kind: a customer\'s «تم سحب أحد العروض» is '
-      '`applicationUpdate` too', (WidgetTester tester) async {
+  testWidgets('THE READER\'S OWN PROJECT: a notice about one of its offers (a customer\'s «تم سحب أحد العروض» is '
+      '`applicationUpdate`) opens «العروض على هذا المشروع», where the offers are since 17 Nov 2026; any other kind opens the '
+      'project; neither asks for a quote of the reader\'s', (WidgetTester tester) async {
     final _Users users = _Users(own: true, customer: true);
     await _pump(tester, users);
-    final Widget? page = await resolveNotificationTarget(tester.element(find.text('الرئيسية')), 'request', _project,
-        type: NotificationType.applicationUpdate);
-    expect(page, isA<FullAskedServcePoge>());
+    final BuildContext at = tester.element(find.text('الرئيسية'));
+    expect(await resolveNotificationTarget(at, 'request', _project, type: NotificationType.applicationUpdate),
+        isA<ProjectOffersPage>());
+    expect(await resolveNotificationTarget(at, 'request', _project, type: NotificationType.requestUpdate),
+        isA<FullAskedServcePoge>());
     expect(users.quoteReads, 0);
   });
 
@@ -245,6 +249,9 @@ void main() {
     expect(find.byType(MyQuotePage), findsOneWidget);
     expect(find.byType(FullAskedServcePoge), findsNothing, reason: 'the quote first, not the project');
     expect(find.text('أنفذ العمل خلال أسبوعين'), findsOneWidget, reason: 'the quote drawn on its page');
+    // The strip names whose budget it is: the customer's, to read the quote against (the customer's own offers page
+    // says «ميزانيتك»).
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('myQuoteBudget'))).data, startsWith('ميزانية العميل: '));
     await tester.tap(find.byKey(const ValueKey<String>('myQuoteProject')));
     await _frames(tester);
     expect(find.byType(FullAskedServcePoge), findsOneWidget, reason: 'opened from «عروضي», the strip opens the project');

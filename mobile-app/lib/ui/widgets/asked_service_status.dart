@@ -103,23 +103,22 @@ class AskedServiceStatusBadge extends StatelessWidget {
   }
 }
 
-/// The owner's close / reopen control.
+/// Whether the owner may open or close [s] by hand, from «مشاريعي»'s «إجراءات» menu. Once the lifecycle has taken over
+/// (an offer accepted, the work confirmed done) closing is meaningless and «reopening» would quietly un-hire or
+/// un-finish it; a cancelled project stays closed (0390: D5 refuses the reopen as `request_cancelled`); and nothing
+/// opens or closes while an admin still has it.
 ///
-/// Closing asks for confirmation first — it is the action that takes the
-/// request out of every contractor's feed. Nothing is reported as done until
-/// [UsersCubit.setAskedServiceOpenFromCubit] confirms the write
-/// landed; a failed write leaves the badge exactly where it was and shows the
-/// red toast.
-/// Whether the owner may open or close [s] by hand. Once the lifecycle has taken over (an offer accepted, the work
-/// confirmed done) closing is meaningless and «reopening» would quietly un-hire or un-finish it; a cancelled project
-/// stays closed (0390: D5 refuses the reopen as `request_cancelled`); and nothing opens or closes while an admin still
-/// has it. Shared by the switch ([AskedServiceStatusToggle]) and «مشاريعي»'s «إجراءات» menu, so both offer the same set.
+/// The project page has no such button any more (the owner, 17 Nov 2026, first-hand: «remove done found a contractor,
+/// because if the user accepted an offer now they found a contractor and close the project»): accepting an offer is
+/// what closes a project, and the page's place for it opens the offers («عرض كل العروض على هذا المشروع»).
 bool ownerMayToggleOpen(AskedService s) =>
     !(s.isInProgress || s.isCompleted || s.isCancelled || s.status.awaitingReview);
 
 /// Closes [s] (after «هل تم العثور على مقاول ؟») or reopens it, and says how it went in a toast. True when the write
 /// landed; false when the owner said «لا» or the write failed. [onWriting] runs once the owner has said «نعم», just
-/// before the write: a spinner belongs to the write, not to the question.
+/// before the write: a spinner belongs to the write, not to the question. Closing asks first because it takes the
+/// request out of every contractor's feed; nothing is reported as done until [UsersCubit.setAskedServiceOpenFromCubit]
+/// confirms the write landed, and a failed write leaves everything where it was and shows the red toast.
 Future<bool> toggleProjectOpen(BuildContext context, AskedService s, {VoidCallback? onWriting}) async {
   final bool closing = s.isOpen;
   if (closing) {
@@ -191,84 +190,4 @@ Future<bool?> _askToClose(BuildContext context) {
       ),
     ),
   );
-}
-
-class AskedServiceStatusToggle extends StatefulWidget {
-  const AskedServiceStatusToggle({
-    super.key,
-    required this.askedService,
-    this.compact = false,
-  });
-
-  final AskedService askedService;
-
-  /// Tighter styling for use inside a list card.
-  final bool compact;
-
-  @override
-  State<AskedServiceStatusToggle> createState() =>
-      _AskedServiceStatusToggleState();
-}
-
-class _AskedServiceStatusToggleState extends State<AskedServiceStatusToggle> {
-  bool _busy = false;
-
-  Future<void> _confirmAndToggle() async {
-    if (_busy) return;
-    await toggleProjectOpen(context, widget.askedService, onWriting: () => setState(() => _busy = true));
-    if (mounted) setState(() => _busy = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // [ownerMayToggleOpen] says when: the switch only speaks open/closed.
-    if (!ownerMayToggleOpen(widget.askedService)) return const SizedBox.shrink();
-
-    final bool isOpen = widget.askedService.isOpen;
-    final String label = isOpen ? 'تم العثور على مقاول' : 'إعادة فتح الطلب';
-
-    return SizedBox(
-      height: widget.compact ? 30.h : 36.h,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          padding: EdgeInsetsDirectional.symmetric(horizontal: 12.w),
-          backgroundColor: isOpen ? Colors.black38 : MyStyles.c2,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8.r),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
-          ),
-        ),
-        onPressed: _busy ? null : _confirmAndToggle,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_busy)
-              SizedBox(
-                width: 14.r,
-                height: 14.r,
-                child: const CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            else
-              Icon(
-                isOpen ? Icons.check_circle_outline : Icons.refresh,
-                size: 16.r,
-                color: Colors.white,
-              ),
-            SizedBox(width: 8.w),
-            Text(
-              label,
-              style: MyStyles.textsmall.copyWith(
-                fontSize: widget.compact ? 12.r : 13.r,
-                color: Colors.white,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

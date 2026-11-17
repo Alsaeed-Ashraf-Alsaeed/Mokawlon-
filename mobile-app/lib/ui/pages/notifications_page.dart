@@ -31,6 +31,7 @@ import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/my_quote_page.dart';
+import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/data.dart' show Moderators;
 import 'package:real_state/styles/app_theme.dart';
@@ -705,6 +706,8 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       if (request == null) return null;
       // Not the reader's own project, so read from the board: a notice about the contractor's quote opens the quote.
       if (mine == null && await opensMyQuote(users, type, request)) return MyQuotePage(askedService: request);
+      // The reader's own: a notice about one of its offers opens the offers, on their own page since 17 Nov 2026.
+      if (mine != null && opensProjectOffers(type, mine)) return ProjectOffersPage(askedService: mine);
       return FullAskedServcePoge(askedService: request);
     case NotificationTarget.sponsoredAd:
       // Both cubits are read *before* the await, not after: this widget can
@@ -904,6 +907,16 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
 /// تعاملك مع العميل», «تم إلغاء المشروع … ويمكنك الآن تقييمه», a rating reminder) opens the quote's page too when there is
 /// a quote: the rating card lives there, and the project page draws no quote since 16 Nov (e2e D3). Every other kind (the
 /// project edited or reopened; a new project) opens the project.
+/// Whether a notice of [type] on the reader's own [project] is about its offers, and so opens «العروض على هذا المشروع»
+/// rather than the project (the owner, 17 Nov 2026, first-hand: «make a new page for the offers … instead of them being
+/// in the bottom of the project details page»; a tap opens the exact place, 14 Nov). `applicationUpdate` is an offer's
+/// own news to its customer: one updated or withdrawn, a counter-price or its answer, a site visit asked or confirmed.
+/// `serviceRequested` is «عرض جديد على طلبك» while the project is open; once somebody is hired it is the work (a plan, a
+/// stage, its photos), which the project page holds. Every other kind (published, closed, completed, edited, a rating)
+/// opens the project.
+bool opensProjectOffers(NotificationType? type, AskedService project) =>
+    type == NotificationType.applicationUpdate || (type == NotificationType.serviceRequested && project.isOpen);
+
 Future<bool> opensMyQuote(UsersCubit users, NotificationType? type, AskedService project) async {
   if (type == NotificationType.applicationUpdate) return true;
   final bool finishedNews = (type == NotificationType.requestUpdate || type == NotificationType.system) &&

@@ -15,10 +15,12 @@ import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
+import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _me = '+966552160052';
@@ -49,11 +51,14 @@ class _Board implements RequestsReads {
 
 class _Own implements RequestsOwnerReads {
   final List<String> asked = <String>[];
+
+  /// Where the owner's project stands, as D10 answers it.
+  AskedServiceStatus status = AskedServiceStatus.open;
   @override
   Future<AskedService?> fetchMineDetail({required String phone, required String id}) async {
     asked.add(id);
     // D10 answers the owner and 404s anyone else, which the API turns into null.
-    return id == _mine ? _project(id, customerPhone: phone) : null;
+    return id == _mine ? (_project(id, customerPhone: phone)..status = status) : null;
   }
 
   @override
@@ -128,5 +133,46 @@ void main() {
     expect((theirs! as FullAskedServcePoge).askedService.customerPhone, isEmpty);
     expect(own.asked, <String>[_mine, _theirs, _theirs]);
     expect(board.asked, <String>[_theirs], reason: 'a contractor\'s notice still opens the project');
+  });
+
+  testWidgets('A NOTICE ABOUT AN OFFER on my project opens «العروض على هذا المشروع», where the offers are since 17 Nov 2026; '
+      'one about the work or the project itself opens the project', (WidgetTester tester) async {
+    final _Own own = _Own();
+    final UsersCubit users = UsersCubit()
+      ..currentUserModel = _user()
+      ..requestsReads = _Board()
+      ..requestsOwner = own;
+    addTearDown(users.close);
+    late BuildContext ctx;
+    await tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+        providers: [
+          BlocProvider<NotificationsCubit>.value(value: _Inbox()..phone = _me),
+          BlocProvider<UsersCubit>.value(value: users),
+        ],
+        child: MaterialApp(home: Builder(builder: (BuildContext c) {
+          ctx = c;
+          return const Scaffold(body: SizedBox());
+        })),
+      ),
+    ));
+    Future<Widget?> tap(NotificationType? type) => resolveNotificationTarget(ctx, 'request', _mine, type: type);
+
+    // «عرض جديد على طلبك» on the open project, and an offer's own news (withdrawn, a counter-price, a site visit).
+    for (final NotificationType type in <NotificationType>[NotificationType.serviceRequested, NotificationType.applicationUpdate]) {
+      final Widget? page = await tap(type);
+      expect(page, isA<ProjectOffersPage>(), reason: '$type');
+      final ProjectOffersPage offers = page! as ProjectOffersPage;
+      expect(offers.askedService.customerPhone, _me, reason: 'the owner\'s own row, D10\'s');
+      expect(offers.fromProject, isFalse, reason: 'its strip opens the project rather than going back');
+    }
+    for (final NotificationType? type in <NotificationType?>[NotificationType.requestUpdate, NotificationType.system, null]) {
+      expect(await tap(type), isA<FullAskedServcePoge>(), reason: '$type');
+    }
+    // Under way, the same `serviceRequested` is the work (a plan, a stage): the project, where the hire is.
+    own.status = AskedServiceStatus.inProgress;
+    expect(await tap(NotificationType.serviceRequested), isA<FullAskedServcePoge>());
+    expect(await tap(NotificationType.applicationUpdate), isA<ProjectOffersPage>());
   });
 }

@@ -552,13 +552,13 @@ void main() {
             approved: approved),
       };
 
-  testWidgets('D11-PAGE: ONE PAGE OF MORE says the project\'s count and NO REDUCTION — no summary, no sort, no «الأقل سعرًا» — and «عروض أقدم» appends the next; once every page is drawn the summary, the sort and the badge are the whole project\'s', (WidgetTester tester) async {
+  testWidgets('D11-PAGE: ONE PAGE OF MORE says the project\'s count and NO REDUCTION — no sort, no «الأقل سعرًا» — and «عروض أقدم» appends the next; once every page is drawn the sort and the badge are the whole project\'s, and no comparison card ever (the owner, 17 Nov 2026: «remove the offers comparison card»)', (WidgetTester tester) async {
     final _Quotes quotes = _Quotes(pages: twoPages());
     await _pump(tester, _countedRow(5), _Owner(quotes));
     expect(quotes.from, <String>['']);
     expect(find.text('العروض المقدمة (5)'), findsOneWidget, reason: 'the project\'s count, not the three drawn');
     expect(find.text('قبول'), findsNWidgets(3));
-    expect(find.text('أقل عرض'), findsNothing, reason: 'the summary bar judges the page');
+    expect(find.text('أقل عرض'), findsNothing, reason: 'no «مقارنة العروض»');
     expect(find.text('الأسرع تنفيذًا'), findsNothing, reason: 'the sort chips judge the page');
     expect(find.text('الأقل سعرًا'), findsNothing, reason: 'page one\'s cheapest (a, at 48,000) is not the project\'s (d, 30,000)');
     expect(find.text('عروض أقدم'), findsOneWidget);
@@ -570,21 +570,23 @@ void main() {
     expect(find.text('قبول'), findsNWidgets(5));
     expect(find.text('العروض المقدمة (5)'), findsOneWidget);
     expect(find.text('عروض أقدم'), findsNothing, reason: 'no page left');
-    expect(find.text('أقل عرض'), findsOneWidget, reason: 'the whole list is in hand');
+    expect(find.text('أقل عرض'), findsNothing, reason: 'no «مقارنة العروض» over the whole list either');
+    expect(find.text('مقارنة العروض'), findsNothing);
     expect(find.text('الأسرع تنفيذًا'), findsOneWidget);
     // The chip and the one badge: d's, the project's cheapest.
     expect(find.text('الأقل سعرًا'), findsNWidgets(2));
     expect(_cheapestMarked(), <String>['d']);
   });
 
-  testWidgets('D11-PAGE CONTROL: the same five quotes as the project\'s only page draw the summary, the sort and the badge at once, and no «عروض أقدم»', (WidgetTester tester) async {
+  testWidgets('D11-PAGE CONTROL: the same five quotes as the project\'s only page draw the sort and the badge at once, no comparison card, and no «عروض أقدم»', (WidgetTester tester) async {
     final List<ServiceApplication> all = <ServiceApplication>[
       ...twoPages()['']!.items, ...twoPages()['c2']!.items,
     ];
     final _Quotes quotes = _Quotes(pages: <String, QuotesOnPage>{'': QuotesOnPage(all)});
     await _pump(tester, _countedRow(5), _Owner(quotes));
     expect(<Object>[quotes.from, find.text('عروض أقدم').evaluate().length, find.text('أقل عرض').evaluate().length, _cheapestMarked()],
-        <Object>[<String>[''], 0, 1, <String>['d']]);
+        <Object>[<String>[''], 0, 0, <String>['d']]);
+    expect(find.text('الأسرع تنفيذًا'), findsOneWidget, reason: 'CONTROL: the sort, over the whole list');
   });
 
   testWidgets('D11-PAGE: THE HIRE PAST THE PAGES DRAWN is the one D11 names on every page — its plan and completion are offered, and no quote on page one offers «قبول»', (WidgetTester tester) async {
