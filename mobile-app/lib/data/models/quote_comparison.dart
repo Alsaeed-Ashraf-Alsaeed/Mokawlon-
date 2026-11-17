@@ -18,7 +18,12 @@ enum QuoteSort {
   cheapest,
 
   /// Shortest stated duration first.
-  fastest;
+  fastest,
+
+  /// «الأفضل تقييماً» (the owner, 17 Nov 2026: «add the best rated»): the contractor's stars as the board ranks them, by
+  /// the fair score ([ServiceApplication.contractorFair]), so twenty ratings at 4.9 come before five at 5.0; a contractor
+  /// with no rating after every rated one.
+  bestRated;
 
   String get label {
     switch (this) {
@@ -28,6 +33,8 @@ enum QuoteSort {
         return 'الأقل سعرًا';
       case QuoteSort.fastest:
         return 'الأسرع تنفيذًا';
+      case QuoteSort.bestRated:
+        return 'الأفضل تقييماً';
     }
   }
 }
@@ -48,6 +55,9 @@ class QuoteSummary {
     required this.shortestDurationDays,
     this.vatMixed = false,
     this.breakdownCount = 0,
+    this.ratedCount = 0,
+    this.bestFair,
+    this.timedCount = 0,
   });
 
   /// Every **live** offer on the project, priced or not. Withdrawn and
@@ -77,6 +87,20 @@ class QuoteSummary {
   /// appears at two, matching [isComparable]: one breakdown is not a
   /// comparison.
   final int breakdownCount;
+
+  /// How many live offers come from a contractor with a rating ([ServiceApplication.contractorRated]). The
+  /// «الأفضل تقييماً» mark appears at two, as the others do: one rated contractor is not the best of anything.
+  final int ratedCount;
+
+  /// The highest fair score among the live rated offers, or null with none: the «الأفضل تقييماً» mark's bar.
+  final double? bestFair;
+
+  /// How many live offers state a duration: what the «الأسرع تنفيذًا» order has to order.
+  final int timedCount;
+
+  /// Whether the offers can be put in another order than the newest: two live offers to rank by at least one of the
+  /// orders — priced, timed or rated. Short of that the sort is a control that changes nothing, and is not drawn.
+  bool get canSort => quotedCount >= 2 || timedCount >= 2 || ratedCount >= 2;
 
   /// Whether there is enough here to be worth showing a comparison bar.
   ///
@@ -115,6 +139,9 @@ class QuoteSummary {
     int shortest = 0;
     int live = 0;
     int breakdowns = 0;
+    int rated = 0;
+    int timed = 0;
+    double? best;
     final Set<QuoteVat> vats = <QuoteVat>{};
 
     for (final ServiceApplication application in applications) {
@@ -137,8 +164,14 @@ class QuoteSummary {
       }
       if (application.hasBreakdown) breakdowns++;
       if (application.hasDuration) {
+        timed++;
         final int days = application.durationDays;
         if (shortest == 0 || days < shortest) shortest = days;
+      }
+      final double? fair = application.contractorFair;
+      if (application.contractorRated && fair != null) {
+        rated++;
+        if (best == null || fair > best) best = fair;
       }
     }
 
@@ -157,6 +190,9 @@ class QuoteSummary {
       vatMixed:
           vats.where((QuoteVat v) => v != QuoteVat.unspecified).length > 1,
       breakdownCount: breakdowns,
+      ratedCount: rated,
+      bestFair: best,
+      timedCount: timed,
     );
   }
 }
@@ -213,6 +249,14 @@ List<ServiceApplication> sortApplications(
         if (a.hasDuration && a.durationDays != b.durationDays) {
           return a.durationDays.compareTo(b.durationDays);
         }
+        break;
+      case QuoteSort.bestRated:
+        // The board's own order (0456): the fair score, highest first, and a contractor with no rating after every
+        // rated one. Ties fall to the newest, as in every order here.
+        final double? fa = a.contractorRated ? a.contractorFair : null;
+        final double? fb = b.contractorRated ? b.contractorFair : null;
+        if ((fa != null) != (fb != null)) return fa != null ? -1 : 1;
+        if (fa != null && fb != null && fa != fb) return fb.compareTo(fa);
         break;
       case QuoteSort.newest:
         break;

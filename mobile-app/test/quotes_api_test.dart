@@ -279,6 +279,24 @@ void main() {
         reason: 'an account id would land in a field the app reads as a phone');
   });
 
+  test('THE CONTRACTOR\'S STARS AND «الأفضل تقييماً»\'s ORDER arrive with each quote (the offers page, design C, 17 Nov 2026): the overall, its count and the fair score; a contractor with no rating, and a server that sends neither, read as unrated — never as the project-only `ratingScore` the row also carries', () async {
+    Map<String, dynamic> starred(String id, Map<String, dynamic> overall, Object? fair) {
+      final Map<String, dynamic> r = row(id);
+      r['contractor'] = <String, dynamic>{...r['contractor'] as Map<String, dynamic>, 'overall': overall, 'fair': fair};
+      return r;
+    }
+    const String q3 = '01a0c1d2-0000-7000-8000-00000000ef13';
+    final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[
+          starred(q1, <String, dynamic>{'count': 20, 'avg': 4.9}, 4.72),
+          starred(q2, <String, dynamic>{'count': 0, 'avg': null}, null),
+          // An older server: neither key, only the row's `ratingScore` 4.5 of 3.
+          row(q3),
+        ]}), 200, headers: _json));
+    final List<ServiceApplication> quotes = (await s.api().fetchQuotesOn(_project())).items;
+    expect(quotes.map((ServiceApplication q) => '${q.contractorRating}|${q.contractorRatingCount}|${q.contractorFair}|${q.contractorRated}'),
+        <String>['4.9|20|4.72|true', 'null|0|null|false', 'null|0|null|false']);
+  });
+
   test('NOT THE CALLER\'S PROJECT, or none — D11\'s one answer, 404 — is no quotes; a row with no address asks nothing; any other failure is raised', () async {
     final _Server none = _Server();
     for (final QuotesOnPage page in <QuotesOnPage>[await none.api().fetchQuotesOn(_project()), await none.api().fetchQuotesOn(_project(apiId: ''))]) {

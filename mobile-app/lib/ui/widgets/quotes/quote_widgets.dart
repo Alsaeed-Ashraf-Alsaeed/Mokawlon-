@@ -9,6 +9,14 @@ import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart';
 
+/// The «الأفضل تقييماً» mark's colours, as design C draws it: the amber family of the stars' pill (its ground is the
+/// pill's own), so the mark reads as being about the stars.
+const Color kOfferStarsText = Color(0xFF8A4B00);
+const Color kOfferStarsGround = Color(0xFFFFF3E0);
+
+/// The tint of the offer card's price strip (design C, 17 Nov 2026).
+const Color kOfferStripGround = Color(0xFFF3F8F4);
+
 /// The offer itself: price, duration, materials, and — when there is a field of
 /// offers to stand out from — which one this is best on.
 ///
@@ -24,10 +32,19 @@ class QuoteLine extends StatelessWidget {
     required this.application,
     this.summary,
     this.now,
+    this.priceEnd,
   }) : super(key: key);
 
   final ServiceApplication application;
   final QuoteSummary? summary;
+
+  /// The customer's offer card (the owner, 17 Nov 2026: design C): set, the price sits in a tinted strip with this at
+  /// its end («قبول», while the offer can be accepted), and the marks and the chips go under it in one row that wraps.
+  /// A card that passes nothing — a contractor's own quote — draws the line as it was.
+  final Widget? priceEnd;
+
+  /// Whether this is the customer's offer card, which passes [priceEnd] (an empty box where nothing is to be accepted).
+  bool get _strip => priceEnd != null;
 
   /// The instant validity is judged against. Injectable so a whole list reads
   /// against one clock, and so this is testable.
@@ -55,85 +72,146 @@ class QuoteLine extends StatelessWidget {
       application.hasDuration &&
       application.durationDays == summary!.shortestDurationDays;
 
+  /// «الأفضل تقييماً»: the live offer whose contractor ranks first by the fair score, once two live offers come from
+  /// rated contractors — the same bar as the other marks, and judged as the order judges ([QuoteSort.bestRated]).
+  bool get _isBestRated =>
+      summary != null &&
+      summary!.ratedCount >= 2 &&
+      application.isActionableAt(_at) &&
+      application.contractorRated &&
+      application.contractorFair != null &&
+      application.contractorFair == summary!.bestFair;
+
+  /// The price, or «السعر بعد المعاينة» where none was named.
+  Widget _price({required double size}) {
+    if (application.hasPrice) {
+      return Text(
+        formatRiyals(application.price),
+        textDirection: TextDirection.rtl,
+        style: TextStyle(
+          fontSize: size,
+          fontWeight: FontWeight.bold,
+          color: AppTheme.accent,
+        ),
+      );
+    }
+    // Never rendered as "0 ريال". An offer without a price is a
+    // contractor asking to see the site, not a free one.
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(Icons.location_searching,
+            size: 15.r, color: AppTheme.textSecondary),
+        SizedBox(width: 5.w),
+        Flexible(
+          child: Text(
+            'السعر بعد المعاينة',
+            style: TextStyle(
+                fontSize: 13.r, color: AppTheme.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The marks this offer has earned, in the order the sort names them.
+  List<Widget> _marks() => <Widget>[
+        if (_isCheapest)
+          _badge('الأقل سعرًا', Icons.trending_down, AppTheme.accent),
+        if (_isFastest)
+          _badge('الأسرع', Icons.bolt, const Color(0xFF2E6FA8)),
+        if (_isBestRated)
+          _badge('الأفضل تقييماً', Icons.star, kOfferStarsText, background: kOfferStarsGround),
+      ];
+
+  /// The terms in short: the duration, the materials, the VAT.
+  List<Widget> _terms() => <Widget>[
+        if (application.hasDuration)
+          _chip(
+            Icons.schedule,
+            'مدة التنفيذ ${application.durationDays} يوم',
+          ),
+        if (application.materials != QuoteMaterials.unspecified)
+          _chip(Icons.inventory_2_outlined,
+              application.materials.shortLabel),
+        if (application.vat != QuoteVat.unspecified)
+          _chip(Icons.receipt_long_outlined, application.vat.label),
+      ];
+
+  /// Design C's head of the card: the price in a tinted strip with [priceEnd] at its end, and the marks and the terms
+  /// under it, one row that wraps. Where the two do not fit side by side (a long price at a large text size on a small
+  /// phone) [priceEnd] goes under the price rather than run past the strip.
+  List<Widget> _stripHead() {
+    final List<Widget> under = <Widget>[..._marks(), ..._terms()];
+    return <Widget>[
+      Container(
+        key: const ValueKey<String>('offerPriceStrip'),
+        width: double.infinity,
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+        decoration: BoxDecoration(
+          color: kOfferStripGround,
+          borderRadius: BorderRadius.circular(12.r),
+        ),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10.w,
+          runSpacing: 8.h,
+          children: <Widget>[_price(size: 21.r), priceEnd!],
+        ),
+      ),
+      if (under.isNotEmpty) ...<Widget>[
+        SizedBox(height: 8.h),
+        Wrap(spacing: 6.w, runSpacing: 6.h, children: under),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    final List<Widget> marks = _marks();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        // The price at the line's start and the badges at its end. Where both do not fit (a large text size on a narrow
-        // card: the customer's offers sit beside the thread's line, 16 Nov 2026) the badges go under the price, and a
-        // price wider than the card breaks onto two lines, rather than either running past the card's edge. The line is
-        // the card's whole width, so the badges sit at its end (a Wrap alone is only as wide as what it holds).
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8.w,
-            runSpacing: 4.h,
-            children: <Widget>[
-              if (application.hasPrice)
-                Text(
-                  formatRiyals(application.price),
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(
-                    fontSize: 18.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.accent,
-                  ),
-                )
-              else
-                // Never rendered as "0 ريال". An offer without a price is a
-                // contractor asking to see the site, not a free one.
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(Icons.location_searching,
-                        size: 15.r, color: AppTheme.textSecondary),
-                    SizedBox(width: 5.w),
-                    Flexible(
-                      child: Text(
-                        'السعر بعد المعاينة',
-                        style: TextStyle(
-                            fontSize: 13.r, color: AppTheme.textSecondary),
-                      ),
+        if (_strip)
+          ..._stripHead()
+        else ...<Widget>[
+          // The price at the line's start and the badges at its end. Where both do not fit (a large text size on a
+          // narrow card) the badges go under the price, and a price wider than the card breaks onto two lines, rather
+          // than either running past the card's edge. The line is the card's whole width, so the badges sit at its end
+          // (a Wrap alone is only as wide as what it holds).
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8.w,
+              runSpacing: 4.h,
+              children: <Widget>[
+                _price(size: 18.r),
+                if (marks.isNotEmpty)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        for (int i = 0; i < marks.length; i++) ...<Widget>[
+                          if (i > 0) SizedBox(width: 6.w),
+                          marks[i],
+                        ],
+                      ],
                     ),
-                  ],
-                ),
-              if (_isCheapest || _isFastest)
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      if (_isCheapest)
-                        _badge('الأقل سعرًا', Icons.trending_down, AppTheme.accent),
-                      if (_isCheapest && _isFastest) SizedBox(width: 6.w),
-                      if (_isFastest)
-                        _badge('الأسرع', Icons.bolt, const Color(0xFF2E6FA8)),
-                    ],
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-        SizedBox(height: 8.h),
-        Wrap(
-          spacing: 6.w,
-          runSpacing: 6.h,
-          children: <Widget>[
-            if (application.hasDuration)
-              _chip(
-                Icons.schedule,
-                'مدة التنفيذ ${application.durationDays} يوم',
-              ),
-            if (application.materials != QuoteMaterials.unspecified)
-              _chip(Icons.inventory_2_outlined,
-                  application.materials.shortLabel),
-            if (application.vat != QuoteVat.unspecified)
-              _chip(Icons.receipt_long_outlined, application.vat.label),
-          ],
-        ),
+          SizedBox(height: 8.h),
+          Wrap(
+            spacing: 6.w,
+            runSpacing: 6.h,
+            children: _terms(),
+          ),
+        ],
         // The number the customer actually pays, said out loud, but only when
         // it differs from the headline. Repeating an identical figure under
         // every inclusive offer would just make the reader check whether the
@@ -298,11 +376,11 @@ class QuoteLine extends StatelessWidget {
     );
   }
 
-  Widget _badge(String label, IconData icon, Color color) {
+  Widget _badge(String label, IconData icon, Color color, {Color? background}) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
+        color: background ?? color.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(10.r),
       ),
       child: Row(

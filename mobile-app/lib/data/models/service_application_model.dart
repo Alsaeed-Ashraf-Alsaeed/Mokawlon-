@@ -450,6 +450,9 @@ class ServiceApplication {
     this.apiId = '',
     this.contractorId = '',
     this.visitProposedByMe,
+    this.contractorRating,
+    this.contractorRatingCount = 0,
+    this.contractorFair,
   })  : proposedStages = <ProposedStage>[
           ...(proposedStages ?? const <ProposedStage>[])
               .take(kMaxProposedStages),
@@ -469,6 +472,22 @@ class ServiceApplication {
   /// The contractor's account on the API, where a quote carries no phone. Read by `fromJson`,
   /// never written by [toJson].
   final String contractorId;
+
+  /// The contractor's stars as their card draws them (the server's `overall`, 0456): one to five, one decimal, or null
+  /// with no rating yet, which the offer card calls «جديد», never 0.0. The offers page draws them on each offer (the
+  /// owner, 17 Nov 2026: design C). Read by `fromJson`, never written by [toJson].
+  final double? contractorRating;
+
+  /// How many ratings [contractorRating] is made of; 0 with none.
+  final int contractorRatingCount;
+
+  /// The order «الأفضل تقييماً» sorts by: the board's own fair score (`rating_fair`, the Bayesian average of the
+  /// overall), so twenty ratings at 4.9 come before five at 5.0. Null with no rating: such an offer sorts after every
+  /// rated one. Never drawn. Read by `fromJson`, never written by [toJson].
+  final double? contractorFair;
+
+  /// Whether the contractor has a rating to draw and to rank by.
+  bool get contractorRated => contractorRating != null && contractorRatingCount > 0;
 
   /// This quote's key in a list — the API's address when it has one, else the contractor's phone,
   /// as Firestore addressed a quote. What a page marks "busy" by (H5-1d): every quote from the API carries
@@ -891,9 +910,28 @@ class ServiceApplication {
       apiId: asString(json['apiId']),
       contractorId: asString(json['contractorId']),
       visitProposedByMe: json['visitProposedByMe'] is bool ? json['visitProposedByMe'] as bool : null,
+      // The stars only with the count they are made of, as the server's own CHECK holds them (0456): a rating with no
+      // count, or out of one to five, is none, so the card says «جديد» rather than draw a number nobody gave.
+      contractorRating: _stars(json['contractorRating'], json['contractorRatingCount']),
+      contractorRatingCount: _stars(json['contractorRating'], json['contractorRatingCount']) == null
+          ? 0
+          : asNum(json['contractorRatingCount']).toInt(),
+      contractorFair: _stars(json['contractorRating'], json['contractorRatingCount']) == null
+          ? null
+          : _finite(json['contractorFair']),
     );
   }
 }
+
+/// A rating of one to five carried with a count above zero, else null (no rating).
+double? _stars(Object? rating, Object? count) {
+  if (rating is! num || count is! num || count < 1) return null;
+  final double r = rating.toDouble();
+  return r.isFinite && r >= 1 && r <= 5 ? r : null;
+}
+
+/// A finite number, else null.
+double? _finite(Object? v) => v is num && v.toDouble().isFinite ? v.toDouble() : null;
 
 /// Bounds a validity window. Negative or absurd values read as open-ended.
 int _validDays(num raw) {

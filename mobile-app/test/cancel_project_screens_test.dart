@@ -194,7 +194,9 @@ void main() {
     expect(find.text(kCancelProjectButton), findsOneWidget);
     expect(find.text('قيّم المقاول'), findsNothing, reason: 'CONTROL: the store opens no review while the hire is live');
     expect(find.text(_planDoor), findsOneWidget, reason: 'CONTROL: the schedule\'s door, while the project is under way');
-    expect(find.byType(SiteVisitCard), findsOneWidget, reason: 'CONTROL: a visit may be arranged while the project is under way');
+    // The offer's «معاينة» icon (design C, 17 Nov 2026): with no visit yet it proposes the first; the visit's card is drawn once
+    // one is in play.
+    expect(find.text('معاينة'), findsOneWidget, reason: 'CONTROL: a visit may be arranged while the project is under way');
 
     await _tap(tester, kCancelProjectButton);
     for (final String words in <String>[kCancelProjectTitle, kCancelProjectBody, kCancelProjectConfirm, kCancelProjectBack]) {
@@ -217,6 +219,7 @@ void main() {
     expect(find.text('قيّم المقاول'), findsOneWidget, reason: 'both sides rate a cancelled project (owner, 9 Nov)');
     expect(find.text(_planDoor), findsNothing, reason: 'the schedule\'s door outlived the cancel');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit offered on a cancelled project');
+    expect(find.text('معاينة'), findsNothing, reason: 'a visit offered on a cancelled project');
   });
 
   testWidgets('A REFUSED CANCEL is said by its reason, else in the cancel\'s own words; nothing moves, and the project is read '
@@ -256,6 +259,7 @@ void main() {
     expect(find.text('أُلغي المشروع مع مقاول.'), findsOneWidget);
     expect(find.text(_planDoor), findsNothing, reason: 'no schedule is drafted on a cancelled project (the site\'s rule)');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit offered on a cancelled project');
+    expect(find.text('معاينة'), findsNothing, reason: 'a visit offered on a cancelled project');
 
     final _Reviews open = _Reviews()..mayWrite = true;
     await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_hired()]), open, _Writes(), _Mine(null), customer: true),
@@ -272,6 +276,7 @@ void main() {
     expect(find.text(kCancelProjectButton), findsNothing);
     expect(find.text(_planDoor), findsOneWidget, reason: 'a finished project keeps its schedule\'s door');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit offered on a finished project');
+    expect(find.text('معاينة'), findsNothing, reason: 'a visit offered on a finished project');
 
     userPhone = _contractor;
     await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), _Writes(), _Mine(null), customer: false),

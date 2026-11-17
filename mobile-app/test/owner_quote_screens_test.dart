@@ -30,6 +30,7 @@ import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/models/quote_comparison.dart' show QuoteSort;
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -307,6 +308,17 @@ List<String> _cheapestMarked() => <String>[
     ];
 
 Finder _menuButton() => find.descendant(of: find.byType(ModerationMenu), matching: find.byIcon(Icons.more_vert));
+
+/// The offers' one «ترتيب» button (design C, the owner, 17 Nov 2026).
+final Finder _sortButton = find.byKey(const ValueKey<String>('offersPageSort'));
+
+/// Picks the order named [label] from the «ترتيب» button's four.
+Future<void> _sortBy(WidgetTester tester, String label) async {
+  await tester.tap(_sortButton);
+  await _settle(tester);
+  await tester.tap(find.descendant(of: find.byType(PopupMenuItem<QuoteSort>, skipOffstage: false), matching: find.text(label)).last);
+  await _settle(tester);
+}
 Finder _inDialog(String text) => find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
 
 void main() {
@@ -327,8 +339,8 @@ void main() {
     final _Quotes quotes = _Quotes(rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)]);
     await _pump(tester, _ownApiRow(), _Owner(quotes));
     expect(quotes.asked, 1);
-    expect(find.text('العروض المقدمة (2)'), findsOneWidget);
-    expect(find.text('عرض الملف'), findsNWidgets(2));
+    expect(find.text('عرضان'), findsOneWidget, reason: 'the count at the top, in words');
+    expect(find.text('الملف'), findsNWidgets(2));
     expect(find.text('قبول'), findsNWidgets(2));
     expect(_menuButton(), findsNothing, reason: 'a report filed against an empty phone');
     expect(find.byType(ModerationMenu), findsNothing,
@@ -503,7 +515,7 @@ void main() {
     final _Owner api = _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('b')]));
     final _PushSpy spy = await _pump(tester, _ownApiRow(), api);
     final int before = spy.pushed.length;
-    await tester.tap(find.text('عرض الملف'));
+    await tester.tap(find.text('الملف'));
     await _settle(tester);
     expect(spy.pushed.length, before + 1, reason: 'the profile opened');
     expect(api.byAddress, <String>['c-b'], reason: 'the profile page fetched by the contractor\'s account');
@@ -556,10 +568,10 @@ void main() {
     final _Quotes quotes = _Quotes(pages: twoPages());
     await _pump(tester, _countedRow(5), _Owner(quotes));
     expect(quotes.from, <String>['']);
-    expect(find.text('العروض المقدمة (5)'), findsOneWidget, reason: 'the project\'s count, not the three drawn');
+    expect(find.text('5 عروض'), findsOneWidget, reason: 'the project\'s count, not the three drawn');
     expect(find.text('قبول'), findsNWidgets(3));
     expect(find.text('أقل عرض'), findsNothing, reason: 'no «مقارنة العروض»');
-    expect(find.text('الأسرع تنفيذًا'), findsNothing, reason: 'the sort chips judge the page');
+    expect(_sortButton, findsNothing, reason: 'the order would judge the page');
     expect(find.text('الأقل سعرًا'), findsNothing, reason: 'page one\'s cheapest (a, at 48,000) is not the project\'s (d, 30,000)');
     expect(find.text('عروض أقدم'), findsOneWidget);
 
@@ -568,13 +580,14 @@ void main() {
     await _settle(tester);
     expect(quotes.from, <String>['', 'c2'], reason: 'from the place page one named, verbatim');
     expect(find.text('قبول'), findsNWidgets(5));
-    expect(find.text('العروض المقدمة (5)'), findsOneWidget);
+    expect(find.text('5 عروض'), findsOneWidget);
     expect(find.text('عروض أقدم'), findsNothing, reason: 'no page left');
     expect(find.text('أقل عرض'), findsNothing, reason: 'no «مقارنة العروض» over the whole list either');
     expect(find.text('مقارنة العروض'), findsNothing);
-    expect(find.text('الأسرع تنفيذًا'), findsOneWidget);
-    // The chip and the one badge: d's, the project's cheapest.
-    expect(find.text('الأقل سعرًا'), findsNWidgets(2));
+    expect(_sortButton, findsOneWidget);
+    expect(find.text('ترتيب: الأحدث'), findsOneWidget, reason: 'the newest first until asked');
+    // The one badge: d's, the project's cheapest.
+    expect(find.text('الأقل سعرًا'), findsOneWidget);
     expect(_cheapestMarked(), <String>['d']);
   });
 
@@ -586,7 +599,7 @@ void main() {
     await _pump(tester, _countedRow(5), _Owner(quotes));
     expect(<Object>[quotes.from, find.text('عروض أقدم').evaluate().length, find.text('أقل عرض').evaluate().length, _cheapestMarked()],
         <Object>[<String>[''], 0, 0, <String>['d']]);
-    expect(find.text('الأسرع تنفيذًا'), findsOneWidget, reason: 'CONTROL: the sort, over the whole list');
+    expect(_sortButton, findsOneWidget, reason: 'CONTROL: the order, over the whole list');
   });
 
   testWidgets('D11-PAGE: THE HIRE PAST THE PAGES DRAWN is the one D11 names on every page — its plan and completion are offered, and no quote on page one offers «قبول»', (WidgetTester tester) async {
@@ -713,8 +726,8 @@ void main() {
     };
     final _Quotes quotes = _Quotes(pages: pages, refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_hired'}));
     await _pump(tester, _countedRow(2), _Owner(quotes));
-    await tester.tap(find.widgetWithText(ChoiceChip, 'الأقل سعرًا'));
-    await _settle(tester);
+    await _sortBy(tester, 'الأقل سعرًا');
+    expect(find.text('ترتيب: الأقل سعرًا'), findsOneWidget, reason: 'the button names the order it is in');
     double top(String id) => tester.getTopLeft(find.text('مقاول $id')).dy;
     expect(top('d') < top('a'), isTrue, reason: 'sorted by price on the whole list (control)');
     // A quote arrived and the project now runs past a page: the next read has one left.

@@ -11,8 +11,8 @@ import 'package:real_state/ui/widgets/project_card.dart' show projectCardPlace, 
 /// The project a page is about, at the page's top: its first photo, its title, its place, its budget and «عرض المشروع».
 /// A tap goes to the project ([onTap]).
 ///
-/// «عرضي على هذا المشروع» (a contractor's own quote) and «العروض على هذا المشروع» (the customer's offers, the owner,
-/// 17 Nov 2026) both open on it, so the two read alike.
+/// «عرضي على هذا المشروع» (a contractor's own quote) opens on it. «العروض على هذا المشروع» (the customer's offers) did too
+/// until the owner, 17 Nov 2026: «remove the card on top that shows the project details becuase the user already knows».
 class ProjectStrip extends StatelessWidget {
   const ProjectStrip({
     super.key,
@@ -25,8 +25,7 @@ class ProjectStrip extends StatelessWidget {
 
   final AskedService askedService;
 
-  /// Whose budget the line names: «ميزانية العميل» to a contractor reading a quote against it, «ميزانيتك» to the
-  /// customer reading the offers.
+  /// Whose budget the line names: «ميزانية العميل» to a contractor reading a quote against it.
   final String budgetLabel;
 
   final VoidCallback onTap;

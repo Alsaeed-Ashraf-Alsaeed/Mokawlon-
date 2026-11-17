@@ -237,25 +237,28 @@ void main() {
     expect(find.text('عرضك قيد المراجعة'), findsNothing);
   });
 
-  testWidgets('THE CUSTOMER\'S COUNTER (rev22, API-ONLY O-2 and A-4): «قدّم سعراً مقابلاً» opens the sheet, the round goes '
+  testWidgets('THE CUSTOMER\'S COUNTER (rev22, API-ONLY O-2 and A-4): «سعر مقابل» at the offer\'s end opens the sheet, the round goes '
       'through the seam, and the sheet closes with nothing thrown — its fields were disposed while its route was still '
       'animating out, and every send ended on a red screen', (WidgetTester tester) async {
     userPhone = _customer;
     final _Store store = _Store(rows: <ServiceApplication>[_listed('q1', visitMine: true)]);
     await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
-    final Finder open = find.text('قدّم سعراً مقابلاً');
-    expect(open, findsOneWidget);
+    // The icon at the offer's end (design C, the owner, 17 Nov 2026), named as the sheet it opens is.
+    final Finder open = find.byKey(const ValueKey<String>('offerCounter-api:q1'));
+    expect(find.descendant(of: open, matching: find.text('سعر مقابل')), findsOneWidget);
+    final Finder field = find.widgetWithText(TextField, 'السعر الذي تقترحه');
+    expect(field, findsNothing, reason: 'CONTROL: the sheet is not open yet');
     await tester.ensureVisible(open);
     await tester.tap(open);
     await tester.pumpAndSettle();
-    expect(find.text('سعر مقابل'), findsOneWidget, reason: 'CONTROL: the sheet is open');
-    await tester.enterText(find.widgetWithText(TextField, 'السعر الذي تقترحه'), '38000');
+    expect(field, findsOneWidget, reason: 'CONTROL: the sheet is open');
+    await tester.enterText(field, '38000');
     await tester.tap(find.text('إرسال السعر المقابل'));
     for (int i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(store.rounds, <String>['api:q1|customer|counter']);
-    expect(find.text('سعر مقابل'), findsNothing, reason: 'the sheet closed');
+    expect(field, findsNothing, reason: 'the sheet closed');
     expect(tester.takeException(), isNull);
   });
 
@@ -277,7 +280,7 @@ void main() {
   });
 
   testWidgets('A REJECTED QUOTE IS CLOSED on the customer\'s side (rev11\'s FR17 T-a): the round door takes a round on a pending '
-      'quote only, so a rejected one offers neither «ردّ على السعر» nor «قدّم سعراً مقابلاً», and waits on nobody', (WidgetTester tester) async {
+      'quote only, so a rejected one offers neither «ردّ على السعر» nor «سعر مقابل», and waits on nobody', (WidgetTester tester) async {
     userPhone = _customer;
     final _Store store = _Store(rows: <ServiceApplication>[
       _listed('qa', visitMine: true, rounds: <Map<String, dynamic>>[
@@ -292,7 +295,7 @@ void main() {
     expect(find.byType(NegotiationThread), findsNWidgets(3), reason: 'CONTROL: all three quotes are drawn');
     expect(find.text('ردّ على السعر'), findsOneWidget, reason: 'CONTROL: the pending qa\'s alone; the rejected qb has the same counter');
     expect(find.text('بانتظار ردك'), findsOneWidget, reason: 'qa waits on the customer; the rejected qb waits on nobody');
-    expect(find.text('قدّم سعراً مقابلاً'), findsNothing, reason: 'the rejected qc has no rounds and is still closed');
+    expect(find.text('سعر مقابل'), findsNothing, reason: 'the rejected qc has no rounds and is still closed');
   });
 
   testWidgets('A REJECTED QUOTE IS CLOSED on the contractor\'s side (rev11\'s FR17 T-a): the customer\'s counter on it draws no '

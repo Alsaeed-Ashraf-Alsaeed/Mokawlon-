@@ -44,7 +44,7 @@ import 'quotes/quote_form.dart';
 import 'reviews/review_widgets.dart';
 import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
-import 'quotes/offer_thread.dart';
+import 'quotes/offer_card_parts.dart';
 import 'quotes/quote_journey.dart';
 import 'quotes/quote_widgets.dart';
 import 'quotes/site_visit_card.dart';
@@ -1917,343 +1917,343 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // The hire, where this host draws it ([ApplicationsSection.drawsHire]); the hire alone with nobody hired is nothing.
     final ServiceApplication? hired = widget.drawsHire ? _approvedApplication : null;
     if (!widget.drawsOffers && hired == null) return const SizedBox.shrink();
-    // One page of more is not the project: its cheapest is the page's. The sort and the marks
-    // are drawn only on the whole list (D11-PAGE, rev11's FR16); `empty` is not comparable, so
-    // the sort chips and the marks hide themselves, and the order is the server's, newest first.
+    // One page of more is not the project: its cheapest is the page's. The order and the marks are drawn only on the
+    // whole list (D11-PAGE, rev11's FR16); `empty` ranks nothing, so the order button and the marks hide themselves, and
+    // the order is the server's, newest first. So is it where nothing could be ranked ([QuoteSummary.canSort]).
     final bool whole = _wholeList;
     final QuoteSummary summary = whole ? QuoteSummary.of(_applications) : QuoteSummary.empty;
-    final List<ServiceApplication> ordered =
-        sortApplications(_applications, whole ? _sort : QuoteSort.newest);
+    final bool sorts = summary.canSort;
+    final List<ServiceApplication> ordered = sortApplications(_applications, sorts ? _sort : QuoteSort.newest);
     // The project's own count while pages are left (applicationsCount: every quote row, as D11
     // lists them; the site's count), the list's once it is whole.
     final int count = whole
         ? _applications.length
         : math.max(widget.askedService.applicationsCount, _applications.length);
 
-    final Widget heading = Row(
-      children: [
-        Container(width: 3.w, height: 16.h, color: MyStyles.c2),
-        SizedBox(width: 8.w),
-        // Breaks onto a second line rather than run past the page, at a large text size on a small phone.
-        Flexible(
-          child: Text('العروض المقدمة ($count)',
-              style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+    final bool offers = widget.drawsOffers;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // Design C's top (the owner, 17 Nov 2026: «on the top the sorkting and add the best rated»): the count and the
+        // one «ترتيب» button, across the page under its bar. No project card above it («remove the card on top that
+        // shows the project details becuase the user already knows»). With no offer yet there is nothing to count or
+        // order, and «لا توجد عروض بعد» says so.
+        if (offers && _applications.isNotEmpty)
+          OffersTopBand(
+            count: count,
+            sort: sorts ? OffersSortButton(sort: _sort, onChanged: (QuoteSort value) => setState(() => _sort = value)) : null,
+          ),
+        Padding(
+          // None over the hire alone: its card keeps its own gap.
+          padding: EdgeInsets.fromLTRB(16.w, offers ? 12.h : 0, 16.w, 12.h),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!offers)
+                const SizedBox.shrink()
+              else if (_applications.isEmpty)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: 18.h),
+                  child: Column(
+                    children: [
+                      Text('لا توجد عروض بعد',
+                          textAlign: TextAlign.center,
+                          style:
+                              MyStyles.textsmall.copyWith(color: Colors.black54)),
+                      SizedBox(height: 6.h),
+                      // The one place a customer is actually stuck: their project
+                      // is live and silent. Waiting is not the only option — they
+                      // can go and ask somebody. Points at the directory rather
+                      // than leaving them to work that out.
+                      Text(
+                        widget.askedService.services.isEmpty
+                            ? 'أضف تخصصات لطلبك ليصل للمقاولين المناسبين، أو تصفح '
+                                'المقاولين وادعُ من يناسبك للتقديم.'
+                            : 'تصفح المقاولين في تخصصك وادعُ من يناسبك لتقديم عرض.',
+                        textAlign: TextAlign.center,
+                        style: MyStyles.textsmall
+                            .copyWith(color: Colors.black45, fontSize: 11.r),
+                      ),
+                    ],
+                  ),
+                )
+              else ...<Widget>[
+                // One card after another, no line down their side («remove the lines to the right», the same ask).
+                for (final ServiceApplication application in ordered)
+                  KeyedSubtree(
+                    key: ValueKey<String>('offerCard-${application.quoteKey}'),
+                    child: _applicationTile(application, summary),
+                  ),
+                // The site's «عروض أقدم»: D11's next page, appended (D11-PAGE).
+                if (!whole)
+                  ListEndFooter(
+                    loading: _olderLoading || _rereads > 0,
+                    completed: false,
+                    error: _olderFailed ? 'تعذر تحميل المزيد من العروض' : null,
+                    onRetry: _loadOlder,
+                    onLoadMore: _loadOlder,
+                    loadMoreLabel: 'عروض أقدم',
+                  ),
+              ],
+              // Appears the moment somebody is hired — the point at which there are
+              // two parties with something to agree on.
+              if (hired != null) ...[
+                _completionCard(hired),
+                // On a project the API answered it is the API's schedule (E-2).
+                if (_planDoorOpen)
+                PlanEntryCard(
+                  askedService: widget.askedService,
+                  viewerSide: 'customer',
+                  // The last stage's payment, made there, completes the project (O-5).
+                  onReturn: _refreshProject,
+                  contractorPhone: hired.contractorPhone,
+                  contractorName: hired.contractorName,
+                  // Seeds the payment schedule with the price the customer just
+                  // accepted, instead of five empty fields.
+                  quotedTotal: hired.price,
+                  proposedStages: hired.proposedStages,
+                  trade: widget.askedService.services.isEmpty
+                      ? ''
+                      : widget.askedService.services.first,
+                ),
+              ],
+            ],
+          ),
         ),
       ],
     );
-
-    final bool offers = widget.drawsOffers;
-    return Padding(
-      // No top padding under a thread: its line starts at the card above. None over the hire alone either: its card
-      // keeps its own gap.
-      padding: EdgeInsets.fromLTRB(16.w, offers && _applications.isEmpty ? 12.h : 0, 16.w, 12.h),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (offers && _applications.isEmpty) ...<Widget>[heading, SizedBox(height: 10.h)],
-          if (!offers)
-            const SizedBox.shrink()
-          else if (_applications.isEmpty)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: 18.h),
-              child: Column(
-                children: [
-                  Text('لا توجد عروض بعد',
-                      textAlign: TextAlign.center,
-                      style:
-                          MyStyles.textsmall.copyWith(color: Colors.black54)),
-                  SizedBox(height: 6.h),
-                  // The one place a customer is actually stuck: their project
-                  // is live and silent. Waiting is not the only option — they
-                  // can go and ask somebody. Points at the directory rather
-                  // than leaving them to work that out.
-                  Text(
-                    widget.askedService.services.isEmpty
-                        ? 'أضف تخصصات لطلبك ليصل للمقاولين المناسبين، أو تصفح '
-                            'المقاولين وادعُ من يناسبك للتقديم.'
-                        : 'تصفح المقاولين في تخصصك وادعُ من يناسبك لتقديم عرض.',
-                    textAlign: TextAlign.center,
-                    style: MyStyles.textsmall
-                        .copyWith(color: Colors.black45, fontSize: 11.r),
-                  ),
-                ],
-              ),
-            )
-          else
-            // The thread (the owner, 16 Nov 2026, first-hand: «draw a line from the card before … to each offer like
-            // the facebook comments»): one line down the start side from the card above, through the heading, and a
-            // branch into each offer; it ends at the last offer.
-            ..._offerThread(heading, summary, ordered, whole),
-          // Appears the moment somebody is hired — the point at which there are
-          // two parties with something to agree on.
-          if (hired != null) ...[
-            _completionCard(hired),
-            // On a project the API answered it is the API's schedule (E-2).
-            if (_planDoorOpen)
-            PlanEntryCard(
-              askedService: widget.askedService,
-              viewerSide: 'customer',
-              // The last stage's payment, made there, completes the project (O-5).
-              onReturn: _refreshProject,
-              contractorPhone: hired.contractorPhone,
-              contractorName: hired.contractorName,
-              // Seeds the payment schedule with the price the customer just
-              // accepted, instead of five empty fields.
-              quotedTotal: hired.price,
-              proposedStages: hired.proposedStages,
-              trade: widget.askedService.services.isEmpty
-                  ? ''
-                  : widget.askedService.services.first,
-            ),
-          ],
-        ],
-      ),
-    );
   }
 
-  /// The rows of the customer's thread of offers ([OfferThreadRow]): the heading on the line, each offer as a branch,
-  /// the sort and «عروض أقدم» on it, the line ending at the last offer. No «مقارنة العروض» (the owner, 17 Nov 2026,
-  /// first-hand: «remove the offers comparison card»).
-  List<Widget> _offerThread(Widget heading, QuoteSummary summary, List<ServiceApplication> ordered, bool whole) {
-    return <Widget>[
-      OfferThreadRow(
-        key: const ValueKey<String>('offerThreadHeading'),
-        child: Padding(padding: EdgeInsets.only(top: 14.h, bottom: 10.h), child: heading),
-      ),
-      // Hides itself when there is nothing to order: a sort control over a single-row list is furniture.
-      OfferThreadRow(
-        child: QuoteSortBar(
-          summary: summary,
-          sort: _sort,
-          onChanged: (QuoteSort value) => setState(() => _sort = value),
-        ),
-      ),
-      for (int i = 0; i < ordered.length; i++)
-        OfferThreadRow(
-          key: ValueKey<String>('offerThreadOffer-${ordered[i].quoteKey}'),
-          branch: true,
-          last: i == ordered.length - 1,
-          child: _applicationTile(ordered[i], summary),
-        ),
-      // The site's «عروض أقدم»: D11's next page, appended (D11-PAGE). Past the last offer: off the line.
-      if (!whole)
-        OfferThreadRow(
-          line: false,
-          child: ListEndFooter(
-            loading: _olderLoading || _rereads > 0,
-            completed: false,
-            error: _olderFailed ? 'تعذر تحميل المزيد من العروض' : null,
-            onRetry: _loadOlder,
-            onLoadMore: _loadOlder,
-            loadMoreLabel: 'عروض أقدم',
-          ),
-        ),
-    ];
+  /// «معاينة» at an offer's end: the day and the time, then the proposal, as the visit card's own button asks them.
+  Future<void> _pickVisit(ServiceApplication application) async {
+    final DateTime? at = await pickSiteVisit(context, initial: application.visitDateTime);
+    if (at == null || !mounted) return;
+    await _proposeVisit(application, at);
   }
 
+  /// One offer as design C draws it (the owner, 17 Nov 2026, first-hand: «do C»): who — the avatar, the name, their
+  /// stars, how the offer stands and the report menu; the price in a tinted strip with «قبول» beside it while it can be
+  /// accepted; its marks and terms; the budget's verdict; the contractor's words; a site visit while one is in play; the
+  /// haggling; and a row of icons that ends it — «الملف», «مراسلة», «سعر مقابل», «معاينة», «رفض» — each only where it
+  /// can be done.
   Widget _applicationTile(
     ServiceApplication application,
     QuoteSummary summary,
   ) {
+    final bool actionable = application.isActionableAt(DateTime.now());
+    // A withdrawn or lapsed offer keeps its profile — the customer may still want the contractor — but loses «قبول»:
+    // there is nothing left to accept at that price. Once somebody is hired «قبول» goes from every offer: one hire per
+    // project.
+    final bool canAccept = _approvedApplication == null && actionable;
+    // Only on offers still worth arranging a visit for. A withdrawn or rejected offer is a record, and asking somebody
+    // to a site over one is a wasted morning for both of them. A visit in play — proposed, confirmed, or declined and
+    // waiting for another time — is said on the card with its own answers; with none yet, «معاينة» proposes the first.
+    final bool visits = actionable && !_visitsOver(application);
+    final bool visitInPlay = visits && application.visitStatus != SiteVisitStatus.none;
+    final bool visitBusy = _visitBusyFor == application.quoteKey;
+    final bool rejecting = _rejectingFor != null && _rejectingFor!.isSameQuoteAs(application);
+    final String key = application.quoteKey;
+
+    final List<Widget> cells = <Widget>[
+      OfferFooterCell(
+        key: ValueKey<String>('offerProfile-$key'),
+        icon: Icons.person_outline,
+        label: 'الملف',
+        onTap: () => _openContractorProfile(application),
+      ),
+      // Asking a question must not require hiring first; on the hired offer this is its chat. Only where the chat can
+      // address the contractor ([_opensChat]).
+      if (_opensChat(application))
+        OfferFooterCell(
+          key: ValueKey<String>('offerMessage-$key'),
+          icon: Icons.chat_bubble_outline,
+          label: 'مراسلة',
+          onTap: () => _message(application),
+        ),
+      if (_isOwner && application.canCounterAs(RoundBy.customer))
+        OfferFooterCell(
+          key: ValueKey<String>('offerCounter-$key'),
+          icon: Icons.swap_horiz,
+          label: application.hasNegotiation ? 'ردّ على السعر' : 'سعر مقابل',
+          onTap: _roundBusyFor == key ? null : () => _openCounterSheet(application),
+        ),
+      if (visits && !visitInPlay)
+        OfferFooterCell(
+          key: ValueKey<String>('offerVisit-$key'),
+          icon: Icons.calendar_month_outlined,
+          label: 'معاينة',
+          busy: visitBusy,
+          onTap: visitBusy ? null : () => _pickVisit(application),
+        ),
+      // «رفض» while there is something to decide, as the site draws it: the project open, nobody hired, this offer
+      // still undecided — a lapsed one too, which can no longer be accepted but can be answered (main2's parity sweep,
+      // rule 7).
+      if (_canReject(application))
+        OfferFooterCell(
+          key: ValueKey<String>('offerReject-$key'),
+          icon: Icons.highlight_off,
+          label: 'رفض',
+          danger: true,
+          busy: rejecting,
+          onTap: _rejectingFor == null ? () => _reject(application) : null,
+        ),
+    ];
+
     return Container(
-      margin: EdgeInsets.only(bottom: 10.h),
-      padding: EdgeInsets.all(12.r),
+      margin: EdgeInsets.only(bottom: 12.h),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12.r),
+        borderRadius: BorderRadius.circular(16.r),
         border: Border.all(
-          color: application.isApproved ? MyStyles.c2 : Colors.black12,
+          color: application.isApproved ? MyStyles.c2 : const Color(0xFFE3E6E3),
           width: application.isApproved ? 1.4 : 1,
         ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              RemoteAvatar(
-                url: application.contractorImageUrl,
-                radius: 20.r,
-                backgroundColor: MyStyles.c1,
-                fallbackAsset: 'assets/images/owner1.png',
-              ),
-              SizedBox(width: 10.w),
-              Expanded(
-                child: Text(application.contractorName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: MyStyles.textsmall.copyWith(
-                        color: Colors.black87, fontWeight: FontWeight.bold)),
-              ),
-              // Hides itself on your own content, so a contractor viewing
-              // their own offer elsewhere never sees it. Not drawn at all for a
-              // quote with nobody to file against (H5-1b-3): the report goes
-              // against the contractor's account (O1, M2), and this gate — not
-              // only the widget's own guard — is what keeps that door shut
-              // (rev, H5-1c).
-              if (_reportable(application))
-                ModerationMenu(
-                  authorPhone: application.contractorPhone,
-                  authorId: application.contractorId,
-                  authorName: application.contractorName,
-                  kind: ReportedContentKind.offer,
-                  // The quote itself where the API names it, else the phone,
-                  // which `ReportsApi` never sends to O1.
-                  contentId: application.apiId.isNotEmpty ? application.apiId : application.contractorPhone,
-                  contentSummary: application.message,
-                  onBlocked: _load,
+          Padding(
+            padding: EdgeInsets.fromLTRB(14.w, 14.h, 14.w, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    RemoteAvatar(
+                      url: application.contractorImageUrl,
+                      radius: 22.r,
+                      backgroundColor: MyStyles.c1,
+                      fallbackAsset: 'assets/images/owner1.png',
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(application.contractorName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: MyStyles.textsmall.copyWith(
+                                  color: Colors.black87, fontWeight: FontWeight.bold)),
+                          SizedBox(height: 3.h),
+                          // Their stars as their card draws them (0456's overall, «جديد» with none).
+                          OfferStars(
+                            key: ValueKey<String>('offerStars-$key'),
+                            rating: application.contractorRating,
+                            count: application.contractorRatingCount,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (application.isApproved ||
+                        application.isWithdrawn ||
+                        application.isRejected)
+                      Container(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                        decoration: BoxDecoration(
+                          color: MyStyles.c1,
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                        child: Text(
+                            application.isApproved
+                                ? 'مقبول'
+                                : application.isRejected
+                                    ? 'لم يُقبل'
+                                    : 'سحب المقاول عرضه',
+                            style: TextStyle(fontSize: 10.r, color: MyStyles.c2)),
+                      ),
+                    // Hides itself on your own content, so a contractor viewing
+                    // their own offer elsewhere never sees it. Not drawn at all for a
+                    // quote with nobody to file against (H5-1b-3): the report goes
+                    // against the contractor's account (O1, M2), and this gate — not
+                    // only the widget's own guard — is what keeps that door shut
+                    // (rev, H5-1c).
+                    if (_reportable(application))
+                      ModerationMenu(
+                        authorPhone: application.contractorPhone,
+                        authorId: application.contractorId,
+                        authorName: application.contractorName,
+                        kind: ReportedContentKind.offer,
+                        // The quote itself where the API names it, else the phone,
+                        // which `ReportsApi` never sends to O1.
+                        contentId: application.apiId.isNotEmpty ? application.apiId : application.contractorPhone,
+                        contentSummary: application.message,
+                        onBlocked: _load,
+                      ),
+                  ],
                 ),
-              if (application.isApproved ||
-                  application.isWithdrawn ||
-                  application.isRejected)
-                Container(
-                  padding:
-                      EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                  decoration: BoxDecoration(
-                    color: MyStyles.c1,
-                    borderRadius: BorderRadius.circular(10.r),
+                SizedBox(height: 12.h),
+                QuoteLine(
+                  application: application,
+                  summary: summary,
+                  // «قبول» beside the price, the one decision the card is for. A button that commits someone to a
+                  // number they have withdrawn is worse than one that is not there.
+                  priceEnd: canAccept
+                      ? ElevatedButton.icon(
+                          key: ValueKey<String>('offerAccept-$key'),
+                          onPressed: () => _approve(application),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: MyStyles.c2,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            minimumSize: Size(0, 44.h),
+                            padding: EdgeInsets.symmetric(horizontal: 18.w),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22.r)),
+                          ),
+                          icon: Icon(Icons.check, size: 17.r, color: Colors.white),
+                          label: Text('قبول',
+                              style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.w800, color: Colors.white)),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                // Owner-only: a contractor seeing this on a rival's offer would be
+                // reading the customer's negotiating position.
+                if (askedServiceHasBudget) ...[
+                  SizedBox(height: 8.h),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: BudgetVerdict(
+                      askedService: widget.askedService,
+                      application: application,
+                    ),
                   ),
-                  child: Text(
-                      application.isApproved
-                          ? 'مقبول'
-                          : application.isRejected
-                              ? 'لم يُقبل'
-                              : 'سحب المقاول عرضه',
-                      style: TextStyle(fontSize: 10.r, color: MyStyles.c2)),
-                ),
-            ],
-          ),
-          SizedBox(height: 10.h),
-          QuoteLine(application: application, summary: summary),
-          // Owner-only: a contractor seeing this on a rival's offer would be
-          // reading the customer's negotiating position.
-          if (askedServiceHasBudget) ...[
-            SizedBox(height: 8.h),
-            Align(
-              alignment: Alignment.centerRight,
-              child: BudgetVerdict(
-                askedService: widget.askedService,
-                application: application,
-              ),
-            ),
-          ],
-          SizedBox(height: 10.h),
-          Text(application.message,
-              style: MyStyles.textsmall
-                  .copyWith(color: Colors.black87, fontSize: 12.r)),
-          // Only on offers still worth arranging a visit for. A withdrawn or
-          // rejected offer is a record, and asking somebody to a site over one
-          // is a wasted morning for both of them.
-          if (application.isActionableAt(DateTime.now()) && !_visitsOver(application))
-            SiteVisitCard(
-              application: application,
-              myPhone: userPhone ?? '',
-              busy: _visitBusyFor == application.quoteKey,
-              onPropose: (DateTime at) => _proposeVisit(application, at),
-              onRespond: (bool accepted) =>
-                  _respondToVisit(application, accepted),
-            ),
-          NegotiationThread(
-            application: application,
-            viewerIsCustomer: _isOwner,
-          ),
-          if (_isOwner && application.canCounterAs(RoundBy.customer)) ...<Widget>[
-            SizedBox(height: 8.h),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: _roundBusyFor == application.quoteKey
-                    ? null
-                    : () => _openCounterSheet(application),
-                icon: Icon(Icons.swap_horiz, size: 16.r),
-                label: Text(
-                  application.hasNegotiation ? 'ردّ على السعر' : 'قدّم سعراً مقابلاً',
-                  style: TextStyle(fontSize: 12.r),
-                ),
-              ),
-            ),
-          ],
-          if (application.isApproved && application.hasPrice) ...[
-            SizedBox(height: 8.h),
-            CommissionNote(application: application),
-          ],
-          SizedBox(height: 8.h),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => _openContractorProfile(application),
-                  child: Text('عرض الملف',
-                      style: MyStyles.textsmall
-                          .copyWith(color: MyStyles.c2, fontSize: 12.r)),
-                ),
-              ),
-              SizedBox(width: 8.w),
-              // Asking a question must not require hiring first. Hidden once
-              // the offer is accepted — from then on the accept button itself
-              // says "فتح المحادثة" and two doors to one thread is clutter —
-              // and where the chat cannot address the contractor
-              // ([_opensChat]).
-              if (!application.isApproved && _opensChat(application)) ...<Widget>[
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _message(application),
-                    child: Text('مراسلة',
-                        style: MyStyles.textsmall
-                            .copyWith(color: MyStyles.c2, fontSize: 12.r)),
+                ],
+                SizedBox(height: 8.h),
+                Text(application.message,
+                    style: MyStyles.textsmall
+                        .copyWith(color: Colors.black87, fontSize: 12.r)),
+                if (visitInPlay)
+                  SiteVisitCard(
+                    application: application,
+                    myPhone: userPhone ?? '',
+                    busy: visitBusy,
+                    onPropose: (DateTime at) => _proposeVisit(application, at),
+                    onRespond: (bool accepted) =>
+                        _respondToVisit(application, accepted),
                   ),
+                NegotiationThread(
+                  application: application,
+                  viewerIsCustomer: _isOwner,
                 ),
-                SizedBox(width: 8.w),
+                if (application.isApproved && application.hasPrice) ...[
+                  SizedBox(height: 8.h),
+                  CommissionNote(application: application),
+                ],
               ],
-              // A withdrawn or lapsed offer keeps its profile link — the
-              // customer may still want the contractor — but loses the accept
-              // button. There is nothing left to accept at that price, and a
-              // button that commits someone to a number they have withdrawn is
-              // worse than one that is not there. Once somebody is hired the
-              // accept button disappears from every other tile too: one hire
-              // per project.
-              //
-              // On the approved offer the same slot opens the chat — and ONLY
-              // opens the chat. Tapping it used to route back through the
-              // whole approval (a fresh hire write and a duplicate "تم قبول
-              // عرضك" push, every tap).
-              if (application.isApproved && _opensChat(application))
-                Expanded(
-                  child: ElevatedButton(
-                    style:
-                        ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
-                    onPressed: () => _message(application),
-                    child: Text('فتح المحادثة',
-                        style: MyStyles.textsmall.copyWith(fontSize: 12.r)),
-                  ),
-                )
-              else if (_approvedApplication == null &&
-                  application.isActionableAt(DateTime.now()))
-                Expanded(
-                  child: ElevatedButton(
-                    style:
-                        ElevatedButton.styleFrom(backgroundColor: MyStyles.c2),
-                    onPressed: () => _approve(application),
-                    child: Text('قبول',
-                        style: MyStyles.textsmall.copyWith(fontSize: 12.r)),
-                  ),
-                ),
-            ],
-          ),
-          // «رفض» while there is something to decide, as the site draws it: the project open, nobody
-          // hired, this offer still undecided — a lapsed one too, which can no longer be accepted but
-          // can be answered (main2's parity sweep, rule 7).
-          if (_canReject(application))
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton(
-                onPressed: _rejectingFor == null ? () => _reject(application) : null,
-                style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
-                child: _rejectingFor != null && _rejectingFor!.isSameQuoteAs(application)
-                    ? SizedBox(width: 16.r, height: 16.r, child: const CircularProgressIndicator(strokeWidth: 2))
-                    : Text('رفض', style: MyStyles.textsmall.copyWith(fontSize: 12.r, color: Colors.red.shade700)),
-              ),
             ),
+          ),
+          SizedBox(height: 12.h),
+          Container(
+            key: ValueKey<String>('offerFooter-$key'),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: Color(0xFFECEFEC))),
+            ),
+            child: Row(
+              children: <Widget>[for (final Widget cell in cells) Expanded(child: cell)],
+            ),
+          ),
         ],
       ),
     );
@@ -2261,61 +2261,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   bool _canReject(ServiceApplication application) =>
       widget.askedService.isOpen && _approvedApplication == null && application.isPending && application.apiId.isNotEmpty;
-}
-
-/// The الأحدث / الأقل سعرًا / الأسرع تنفيذًا selector.
-///
-/// Hidden entirely when there are fewer than two priced offers: re-ordering a
-/// list that cannot change order is a control that does nothing, and the
-/// customer has to tap it to find that out.
-class QuoteSortBar extends StatelessWidget {
-  const QuoteSortBar({
-    Key? key,
-    required this.summary,
-    required this.sort,
-    required this.onChanged,
-  }) : super(key: key);
-
-  final QuoteSummary summary;
-  final QuoteSort sort;
-  final ValueChanged<QuoteSort> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!summary.isComparable) return const SizedBox.shrink();
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: 10.h),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
-        child: Row(
-          children: <Widget>[
-            for (final QuoteSort option in QuoteSort.values)
-              Padding(
-                padding: EdgeInsets.only(left: 8.w),
-                child: ChoiceChip(
-                  label: Text(
-                    option.label,
-                    style: TextStyle(
-                      fontSize: 11.r,
-                      color: option == sort ? Colors.white : AppTheme.accent,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  selected: option == sort,
-                  showCheckmark: false,
-                  backgroundColor: AppTheme.tint,
-                  selectedColor: AppTheme.accent,
-                  side: BorderSide.none,
-                  onSelected: (_) => onChanged(option),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// «سعر مقابل»: one counter round on an offer. A widget of its own so its three

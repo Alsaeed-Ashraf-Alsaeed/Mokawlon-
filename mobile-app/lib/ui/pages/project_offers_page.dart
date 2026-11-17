@@ -2,14 +2,11 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
-import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/project_strip.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// The project page's door to this page, where «تم العثور على مقاول» was (the owner, 17 Nov 2026, first-hand: «make a
@@ -26,17 +23,20 @@ const String kProjectOffersTitle = 'العروض على هذا المشروع';
 /// page». So the project page draws no offers: its [kAllOffersButton] opens this page, and so does a notice about an
 /// offer (`opensProjectOffers`). No «مقارنة العروض» here either («remove the offers comparison card», the same ask).
 ///
-/// The offers are [ApplicationsSection]'s customer side, unchanged: the same read (D11, fifty a page, «عروض أقدم» for
-/// the rest), the same order and marks, the same writes (accept, reject, a counter-price, a site visit, a message) and
-/// the same refusals. The hire's own cards (its completion, its cancel, the review and the payment plan) stay on the
-/// project page ([ApplicationsSection.drawsHire]). Read again when the page is shown again and when a push is heard.
+/// Drawn as design C (the owner, 17 Nov 2026, first-hand: «do C», after «for the orffers page 1-remove the card on top
+/// that shows the project details becuase the user already knows , and on the top the sorkting and add the best rated ,
+/// and remove the lines to the right and the buttons belwo should be way better than that»): no project card on top; the
+/// count and one «ترتيب» button (with «الأفضل تقييماً») at the very top; the offers one after another, with no line
+/// down their side; each with its contractor's stars, «قبول» beside the price and a row of icons at its end.
+///
+/// The offers are [ApplicationsSection]'s customer side: the same read (D11, fifty a page, «عروض أقدم» for the rest),
+/// the same marks, the same writes (accept, reject, a counter-price, a site visit, a message) and the same refusals. The
+/// hire's own cards (its completion, its cancel, the review and the payment plan) stay on the project page
+/// ([ApplicationsSection.drawsHire]). Read again when the page is shown again and when a push is heard.
 class ProjectOffersPage extends StatefulWidget {
-  const ProjectOffersPage({super.key, required this.askedService, this.fromProject = false});
+  const ProjectOffersPage({super.key, required this.askedService});
 
   final AskedService askedService;
-
-  /// Opened from the project's own page: its strip goes back to it rather than opening it a second time.
-  final bool fromProject;
 
   @override
   State<ProjectOffersPage> createState() => _ProjectOffersPageState();
@@ -54,22 +54,6 @@ class _ProjectOffersPageState extends State<ProjectOffersPage> with ReadsAgainWh
     super.dispose();
   }
 
-  void _openProject() {
-    if (widget.fromProject) {
-      Navigator.of(context).maybePop();
-      return;
-    }
-    final UsersCubit users = context.read<UsersCubit>();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => BlocProvider<UsersCubit>.value(
-          value: users,
-          child: FullAskedServcePoge(askedService: widget.askedService),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -79,12 +63,6 @@ class _ProjectOffersPageState extends State<ProjectOffersPage> with ReadsAgainWh
         key: const ValueKey<String>('projectOffersList'),
         padding: EdgeInsets.only(bottom: 16.h),
         children: <Widget>[
-          ProjectStrip(
-            askedService: widget.askedService,
-            budgetLabel: 'ميزانيتك',
-            onTap: _openProject,
-            tapKey: const ValueKey<String>('projectOffersProject'),
-          ),
           // An acceptance here moves the project on (open → قيد التنفيذ); the project page draws that when shown again.
           ApplicationsSection(
             askedService: widget.askedService,

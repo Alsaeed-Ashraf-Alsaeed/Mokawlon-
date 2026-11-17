@@ -49,12 +49,16 @@ class NegotiationThread extends StatelessWidget {
               Icon(Icons.swap_horiz,
                   size: 15.r, color: AppTheme.textSecondary),
               SizedBox(width: 6.w),
-              Text(
-                'التفاوض — ${application.rounds.length} من $kMaxQuoteRounds',
-                style: TextStyle(
-                    fontSize: 11.5.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textSecondary),
+              // Wraps at a large text size on a small phone rather than run past the box (the offers page's test at
+              // 320 wide and twice the text, 17 Nov 2026).
+              Flexible(
+                child: Text(
+                  'التفاوض — ${application.rounds.length} من $kMaxQuoteRounds',
+                  style: TextStyle(
+                      fontSize: 11.5.r,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textSecondary),
+                ),
               ),
             ],
           ),

@@ -9,7 +9,8 @@
 // then «make a new page for the offers and when the user press show all th eoffers make a new  page for the offers and
 // show the user all the offers instrad of them being in the bottom of the project details page». The project page is
 // pumped whole, as its publisher, over a store that answers three priced offers (enough for the old comparison card to
-// have drawn). Every word expected is written out here, never read from the pages' code.
+// have drawn). The offers page is design C (the owner, 17 Nov 2026, «do C»): no project card on top, the count and one
+// «ترتيب» button at the very top. Every word expected is written out here, never read from the pages' code.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -30,7 +31,6 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart' show opensProjectOffers;
-import 'package:real_state/ui/widgets/applications_section.dart' show QuoteSortBar;
 import 'package:real_state/ui/widgets/home/animations.dart' show SkeletonBox;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -180,6 +180,8 @@ void main() {
     ]) {
       expect(find.text(gone), findsNothing, reason: '«$gone» on the project page');
     }
+    expect(find.byKey(const ValueKey<String>('offersTopBand'), skipOffstage: false), findsNothing,
+        reason: 'the offers\' count and order are the offers page\'s');
     expect(find.descendant(of: _door, matching: find.text('عرض كل العروض على هذا المشروع')), findsOneWidget);
     final Rect publisher = tester.getRect(find.byKey(const ValueKey<String>('requestPublisherProfile')));
     final Rect door = tester.getRect(_door);
@@ -188,26 +190,31 @@ void main() {
     expect(door.bottom, lessThan(description.top), reason: 'above «وصف المشروع»');
   });
 
-  testWidgets('A TAP opens «العروض على هذا المشروع»: all three offers, read there, with their order and «قبول» each, no '
-      '«مقارنة العروض» over three priced offers, and «ميزانيتك» beside the project; its strip goes back to the project',
-      (WidgetTester tester) async {
+  testWidgets('A TAP opens «العروض على هذا المشروع»: all three offers, read there, with the count and the order at the top '
+      'and «قبول» each, no «مقارنة العروض» over three priced offers and no project card on top; its arrow goes back to the '
+      'project', (WidgetTester tester) async {
     final _Quotes quotes = _Quotes(_offers());
     await _open(tester, _Cubit(quotes, me: _customer), _project('open'));
     final int before = quotes.reads;
     await _tapDoor(tester);
     expect(find.text('العروض على هذا المشروع'), findsOneWidget, reason: 'the page\'s title');
     expect(quotes.reads, before + 1, reason: 'the offers page reads the offers itself');
-    expect(find.text('العروض المقدمة (3)'), findsOneWidget);
+    expect(find.text('3 عروض'), findsOneWidget);
     for (final String name in <String>['مؤسسة البناء الحديث', 'شركة الإتقان', 'مقاول الرياض']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
     expect(find.text('قبول'), findsNWidgets(3));
-    expect(find.byType(QuoteSortBar), findsOneWidget, reason: 'CONTROL: the order stays');
-    for (final String gone in <String>['مقارنة العروض', 'أقل عرض', 'المتوسط', 'أعلى عرض', 'تم العثور على مقاول']) {
+    expect(find.byKey(const ValueKey<String>('offersPageSort')), findsOneWidget, reason: 'CONTROL: the order stays');
+    expect(find.text('ترتيب: الأحدث'), findsOneWidget);
+    for (final String gone in <String>['مقارنة العروض', 'أقل عرض', 'المتوسط', 'أعلى عرض', 'تم العثور على مقاول',
+        'العروض المقدمة (3)', 'ميزانيتك: بدون ميزانية', 'عرض المشروع']) {
       expect(find.text(gone), findsNothing, reason: '«$gone» on the offers page');
     }
-    expect(find.text('ميزانيتك: بدون ميزانية'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey<String>('projectOffersProject')));
+    expect(find.byKey(const ValueKey<String>('projectOffersProject')), findsNothing, reason: 'no project card on top');
+    // The count and the order are the page's first row, right under its bar.
+    expect(tester.getRect(find.byKey(const ValueKey<String>('offersTopBand'))).top,
+        tester.getRect(find.byType(AppBar)).bottom, reason: 'the top band is not under the page\'s top');
+    await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.arrow_back)));
     await _frames(tester);
     expect(find.text('العروض على هذا المشروع', skipOffstage: false), findsNothing, reason: 'back on the project');
     expect(find.byType(FullAskedServcePoge, skipOffstage: false), findsOneWidget, reason: 'not a second project pushed');
@@ -239,18 +246,20 @@ void main() {
     expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire on the project page');
     expect(find.textContaining('عندما ينتهي مؤسسة البناء الحديث من العمل'), findsOneWidget,
         reason: 'the hire names its contractor');
-    expect(find.text('العروض المقدمة (3)'), findsNothing, reason: 'still no offers on the project page');
+    expect(find.byKey(const ValueKey<String>('offersTopBand'), skipOffstage: false), findsNothing,
+        reason: 'still no offers on the project page');
+    expect(find.byKey(const ValueKey<String>('offerCard-api:q-1'), skipOffstage: false), findsNothing);
   });
 
-  testWidgets('NO OFFERS YET: the door is there, and nothing of the offers on the project page — no «العروض المقدمة (0)», no '
+  testWidgets('NO OFFERS YET: the door is there, and nothing of the offers on the project page — no count, no '
       '«لا توجد عروض بعد»: they are the offers page\'s', (WidgetTester tester) async {
     await _open(tester, _Cubit(_Quotes(<ServiceApplication>[]), me: _customer), _project('open'));
     expect(_door, findsOneWidget);
-    expect(find.text('العروض المقدمة (0)'), findsNothing);
+    expect(find.byKey(const ValueKey<String>('offersTopBand')), findsNothing);
     expect(find.text('لا توجد عروض بعد'), findsNothing);
     await _tapDoor(tester);
-    expect(find.text('العروض المقدمة (0)'), findsOneWidget, reason: 'CONTROL: the offers page says so');
-    expect(find.text('لا توجد عروض بعد'), findsOneWidget);
+    expect(find.text('لا توجد عروض بعد'), findsOneWidget, reason: 'CONTROL: the offers page says so');
+    expect(find.byKey(const ValueKey<String>('offersTopBand')), findsNothing, reason: 'nothing to count or order');
   });
 
   testWidgets('WHILE THE OFFERS ARE READ the project page draws no card-shaped skeleton for them (most projects have no hire '
@@ -263,7 +272,7 @@ void main() {
     expect(find.byType(SkeletonBox), findsWidgets, reason: 'CONTROL: the offers page while its read is out');
     quotes.hold!.complete();
     await _frames(tester);
-    expect(find.text('العروض المقدمة (3)'), findsOneWidget);
+    expect(find.text('3 عروض'), findsOneWidget);
   });
 
   testWidgets('NO DOOR where nobody can offer yet (an admin still has the project), and none for a contractor on someone '
@@ -275,7 +284,8 @@ void main() {
     await _open(tester, _Cubit(_Quotes(_offers()), me: _contractor), _project('open'));
     expect(find.text('ترميم مطبخ كامل'), findsWidgets, reason: 'CONTROL: the page drew the project');
     expect(_door, findsNothing, reason: 'a contractor');
-    expect(find.text('العروض المقدمة (3)'), findsNothing, reason: 'nor anyone\'s offers');
+    expect(find.byKey(const ValueKey<String>('offersTopBand'), skipOffstage: false), findsNothing, reason: 'nor anyone\'s offers');
+    expect(find.text('مؤسسة البناء الحديث'), findsNothing);
   });
 
   testWidgets('ON A SMALL PHONE WITH LARGE TEXT the door\'s words wrap rather than overflow, and the offers page draws',
@@ -286,7 +296,7 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'the project page at $scale');
       await _tapDoor(tester);
       expect(tester.takeException(), isNull, reason: 'the offers page at $scale');
-      expect(find.text('العروض المقدمة (3)'), findsOneWidget, reason: 'at $scale');
+      expect(find.text('3 عروض'), findsOneWidget, reason: 'at $scale');
     }
   });
 

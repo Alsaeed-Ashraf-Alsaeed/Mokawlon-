@@ -703,7 +703,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
-          child: ProjectOffersPage(askedService: widget.askedService, fromProject: true),
+          child: ProjectOffersPage(askedService: widget.askedService),
         ),
       ),
     );

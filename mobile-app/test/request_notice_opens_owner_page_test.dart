@@ -165,7 +165,6 @@ void main() {
       expect(page, isA<ProjectOffersPage>(), reason: '$type');
       final ProjectOffersPage offers = page! as ProjectOffersPage;
       expect(offers.askedService.customerPhone, _me, reason: 'the owner\'s own row, D10\'s');
-      expect(offers.fromProject, isFalse, reason: 'its strip opens the project rather than going back');
     }
     for (final NotificationType? type in <NotificationType?>[NotificationType.requestUpdate, NotificationType.system, null]) {
       expect(await tap(type), isA<FullAskedServcePoge>(), reason: '$type');

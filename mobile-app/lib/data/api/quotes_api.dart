@@ -171,10 +171,13 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 /// them, the contractor's cost lines among them (the quote's parties read them) ·
 /// id → apiId · contractor.id → contractorId · contractor.name / .imageUrl as the contractor ·
 /// visit.at / visit.status → visitAt / visitStatus, and NOT visit.proposedBy (an account id where
-/// the app's field holds a phone) · contractorPhone: [contractorPhone], '' unless the caller is the
-/// contractor — the API sends no phone (`CustomerQuotes`).
+/// the app's field holds a phone) · contractor.overall.avg / .count → contractorRating /
+/// contractorRatingCount, contractor.fair → contractorFair (the offers page's stars and its «الأفضل تقييماً»
+/// order, 17 Nov 2026; a server that sends none leaves the contractor unrated) · contractorPhone:
+/// [contractorPhone], '' unless the caller is the contractor — the API sends no phone (`CustomerQuotes`).
 Map<String, dynamic> quoteRowJsonFromApi(Map<String, dynamic> q, {String contractorPhone = ''}) {
   final Map<dynamic, dynamic>? contractor = q['contractor'] is Map ? q['contractor'] as Map : null;
+  final Map<dynamic, dynamic>? overall = contractor?['overall'] is Map ? contractor!['overall'] as Map : null;
   final Map<dynamic, dynamic>? visit = q['visit'] is Map ? q['visit'] as Map : null;
   return <String, dynamic>{
     ...quoteJsonFromApi(q, contractorPhone: contractorPhone),
@@ -182,6 +185,9 @@ Map<String, dynamic> quoteRowJsonFromApi(Map<String, dynamic> q, {String contrac
     'contractorId': contractor?['id'] ?? '',
     'contractorName': contractor?['name'] ?? '',
     'contractorImageUrl': contractor?['imageUrl'] ?? '',
+    'contractorRating': overall?['avg'],
+    'contractorRatingCount': overall?['count'] ?? 0,
+    'contractorFair': contractor?['fair'],
     'visitAt': visit?['at'] ?? '',
     'visitStatus': visit?['status'] ?? 'none',
     if (visit?['proposedByMe'] is bool) 'visitProposedByMe': visit!['proposedByMe'],
