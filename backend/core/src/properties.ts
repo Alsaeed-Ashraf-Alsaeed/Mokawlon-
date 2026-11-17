@@ -442,6 +442,58 @@ export function card(r: Record<string, unknown>): PropertyCard {
 }
 
 /**
+ * What narrows the property board, as SQL over `properties_live p`: every filter the board's drawer sets, and
+ * nothing that orders or pages. ONE builder for both readers of the drawer — G1's list and G3's map pins (owner,
+ * 17 Nov 2026: the map's «الفلاتر» «does the exact same as the listings properties») — so a filter cannot mean
+ * one thing on the list and another on the map. Values reach SQL only through [push].
+ */
+export type BoardFilterQuery = Pick<PropertyQuery,
+  'offerGroup' | 'type' | 'types' | 'city' | 'region' | 'district' | 'priceMin' | 'priceMax'
+  | 'areaMin' | 'areaMax' | 'postedAfter' | 'rooms' | 'baths'>;
+
+export function boardFilterWhere(q: BoardFilterQuery, push: (v: unknown) => string): string[] {
+  const out: string[] = [];
+  if (q.offerGroup !== undefined) out.push(`p.offer_group = ${push(q.offerGroup)}`);
+  if (q.type !== undefined) out.push(`p.property_type = ${push(q.type)}`);
+  if (q.types !== undefined) {
+    out.push(q.types.length === 0 ? 'false' : `p.property_type = ANY(${push([...q.types])}::text[])`);
+  }
+  if (q.city !== undefined) out.push(`p.city_id = ${push(q.city)}`);
+  if (q.region !== undefined) out.push(`p.region_id = ${push(q.region)}`);
+  if (q.district !== undefined) out.push(`p.district_id = ${push(q.district)}`);
+  // THROUGH `stated`, so an advert with no price is not in ANY price range —
+  // a NULL comparison is NULL, which is not true, so it is excluded by a floor
+  // and by a ceiling alike. That is the answer a caller who named a price range
+  // is asking for, and it is consistent in both directions: as shipped, a
+  // ceiling admitted the unpriced and a floor of 1 excluded them.
+  if (q.priceMin !== undefined) out.push(`p.price >= ${push(q.priceMin)}`);
+  if (q.priceMax !== undefined) out.push(`p.price <= ${push(q.priceMax)}`);
+  if (q.areaMin !== undefined) out.push(`${stated('area')} >= ${push(q.areaMin)}`);
+  if (q.areaMax !== undefined) out.push(`${stated('area')} <= ${push(q.areaMax)}`);
+  if (q.postedAfter !== undefined) out.push(`p.posted_at > ${push(q.postedAfter)}`);
+  // See the header: the website's rule, held to the shared cases.
+  // THE RAW COLUMN FIRST, THEN THE PUBLISHED COUNT. The published count is the raw
+  // column or NULL, and `greatest` ignores a NULL, so the published condition implies
+  // the raw one: adding it changes no result. What it changes is the cost of a
+  // threshold nothing meets — the scan then walks the whole offer group, and without
+  // the raw half it pays three spec_fields lookups on every row it rejects.
+  // `mokawlon-3e` measured rooms ≥ 8 on 20,177 rent adverts: 163,684 buffers as the
+  // published condition alone, ~2,700 with the raw half and the statistics 0208 adds
+  // on `greatest(rooms, bedrooms)`, so the planner can see that nothing matches. Still
+  // proportional to the offer group for an empty page, and ~60x cheaper.
+  if (q.rooms !== undefined) {
+    const n = push(q.rooms);
+    out.push(`greatest(p.rooms, p.bedrooms) >= ${n}`
+      + ` AND greatest(${publishedCount('rooms')}, ${publishedCount('bedrooms')}) >= ${n}`);
+  }
+  if (q.baths !== undefined) {
+    const n = push(q.baths);
+    out.push(`p.bathrooms >= ${n} AND ${publishedCount('bathrooms')} >= ${n}`);
+  }
+  return out;
+}
+
+/**
  * G1. Keyset paged, four orderings: newest, oldest (newest reversed), and by price either way.
  *
  * THE PRICE SORTS NEED NULLS LAST AND THE DATE SORT DOES NOT, and the asymmetry
@@ -496,43 +548,7 @@ export async function listProperties(
   const params: unknown[] = [];
   const push = (v: unknown) => { params.push(v); return `$${params.length}`; };
 
-  if (q.offerGroup !== undefined) where.push(`p.offer_group = ${push(q.offerGroup)}`);
-  if (q.type !== undefined) where.push(`p.property_type = ${push(q.type)}`);
-  if (q.types !== undefined) {
-    where.push(q.types.length === 0 ? 'false' : `p.property_type = ANY(${push([...q.types])}::text[])`);
-  }
-  if (q.city !== undefined) where.push(`p.city_id = ${push(q.city)}`);
-  if (q.region !== undefined) where.push(`p.region_id = ${push(q.region)}`);
-  if (q.district !== undefined) where.push(`p.district_id = ${push(q.district)}`);
-  // THROUGH `stated`, so an advert with no price is not in ANY price range —
-  // a NULL comparison is NULL, which is not true, so it is excluded by a floor
-  // and by a ceiling alike. That is the answer a caller who named a price range
-  // is asking for, and it is consistent in both directions: as shipped, a
-  // ceiling admitted the unpriced and a floor of 1 excluded them.
-  if (q.priceMin !== undefined) where.push(`p.price >= ${push(q.priceMin)}`);
-  if (q.priceMax !== undefined) where.push(`p.price <= ${push(q.priceMax)}`);
-  if (q.areaMin !== undefined) where.push(`${stated('area')} >= ${push(q.areaMin)}`);
-  if (q.areaMax !== undefined) where.push(`${stated('area')} <= ${push(q.areaMax)}`);
-  if (q.postedAfter !== undefined) where.push(`p.posted_at > ${push(q.postedAfter)}`);
-  // See the header: the website's rule, held to the shared cases.
-  // THE RAW COLUMN FIRST, THEN THE PUBLISHED COUNT. The published count is the raw
-  // column or NULL, and `greatest` ignores a NULL, so the published condition implies
-  // the raw one: adding it changes no result. What it changes is the cost of a
-  // threshold nothing meets — the scan then walks the whole offer group, and without
-  // the raw half it pays three spec_fields lookups on every row it rejects.
-  // `mokawlon-3e` measured rooms ≥ 8 on 20,177 rent adverts: 163,684 buffers as the
-  // published condition alone, ~2,700 with the raw half and the statistics 0208 adds
-  // on `greatest(rooms, bedrooms)`, so the planner can see that nothing matches. Still
-  // proportional to the offer group for an empty page, and ~60x cheaper.
-  if (q.rooms !== undefined) {
-    const n = push(q.rooms);
-    where.push(`greatest(p.rooms, p.bedrooms) >= ${n}`
-      + ` AND greatest(${publishedCount('rooms')}, ${publishedCount('bedrooms')}) >= ${n}`);
-  }
-  if (q.baths !== undefined) {
-    const n = push(q.baths);
-    where.push(`p.bathrooms >= ${n} AND ${publishedCount('bathrooms')} >= ${n}`);
-  }
+  where.push(...boardFilterWhere(q, push));
 
   // THE VIEWER'S OWN BLOCKS (W-8a): an advertiser the caller blocked is off their board, as the app's board left
   // them out on Firebase (PropertiesCubit.visibleBoard, by the owner's number). The API sends no owner, so the phone

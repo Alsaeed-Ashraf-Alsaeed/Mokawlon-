@@ -155,6 +155,85 @@ describe('the pin query', () => {
   });
 });
 
+describe("the map's pins take the board's filters (owner, 17 Nov 2026: «does the exact same as the listings properties»)", () => {
+  const ALL = {
+    offerGroup: 'sale', type: 'villa', types: ['apartment', 'villa'], city: 7, region: 2, district: 42,
+    priceMin: 1000, priceMax: 900000, areaMin: 120, areaMax: 900,
+    postedAfter: '2026-10-01T00:00:00+03:00', rooms: 3, baths: 2,
+  };
+
+  test('EVERY FILTER REACHES SQL as G1 writes it, its value a parameter', async () => {
+    const { db, seen } = spy([pinRow()]);
+    await propertyPins(db, ALL);
+    const sql = seen[0].sql;
+    // Written out, not derived from the builder: these are G1's clauses as its own tests pin them.
+    for (const clause of [
+      'p.offer_group = $', 'p.property_type = $', 'p.property_type = ANY($', 'p.city_id = $', 'p.region_id = $',
+      'p.district_id = $', 'p.price >= $', 'p.price <= $', 'nullif(p.area, 0) >= $', 'nullif(p.area, 0) <= $',
+      'p.posted_at > $', 'greatest(p.rooms, p.bedrooms) >= $', 'p.bathrooms >= $',
+    ]) assert.ok(sql.includes(clause), `the pins lost «${clause}»: ${sql}`);
+    // Published counts, not the raw columns alone: a land's stray rooms meet no threshold on the map either.
+    assert.ok(sql.includes('FROM spec_fields f'), 'rooms/baths read the raw column only');
+    for (const v of [7, 2, 42, 1000, 900000, 120, 900, '2026-10-01T00:00:00+03:00', 3, 'villa', 'sale']) {
+      assert.ok(seen[0].params.includes(v), `${v} is not a parameter`);
+    }
+    assert.ok(!sql.includes('900000') && !sql.includes('2026-10-01'), 'a value was interpolated');
+    // Still the pins: a coordinate, the cap, newest first.
+    assert.ok(sql.includes('p.location IS NOT NULL'));
+    assert.ok(sql.includes('ORDER BY p.posted_at DESC, p.id DESC'));
+  });
+
+  test('an empty types set matches nothing, as on the board — never every type', async () => {
+    const { db, seen } = spy([]);
+    await propertyPins(db, { types: [] });
+    assert.ok(/AND false\b/.test(seen[0].sql), seen[0].sql);
+  });
+
+  test('no filter adds no clause: the map with nothing set is the map as it was', async () => {
+    const { db, seen } = spy([]);
+    await propertyPins(db, {});
+    const where = seen[0].sql.split('FROM properties_live p')[1].split('ORDER BY')[0].replace(/^\s*WHERE/, '');
+    assert.equal(where.replace(/--[^\n]*/g, '').trim(), 'p.location IS NOT NULL');
+  });
+
+  const serve = async (deps: Record<string, unknown> = {}) =>
+    buildServer({ probes: [], keys: [], ...deps } as Parameters<typeof buildServer>[0]);
+
+  test('the route hands every filter on, and a repeated types is a list', async () => {
+    const { db, seen } = spy([pinRow()]);
+    const app = await serve({ db });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/properties/pins?offerGroup=rent&types=apartment&types=villa'
+      + '&city=7&district=42&priceMin=1000&priceMax=900000&areaMin=120&areaMax=900'
+      + `&postedAfter=${encodeURIComponent('2026-10-01T00:00:00+03:00')}&rooms=3&baths=2&bbox=46.4,24.5,47.0,25.0` });
+    await app.close();
+    assert.equal(res.statusCode, 200, res.body);
+    const { sql, params } = seen[0];
+    assert.ok(params.some((p) => Array.isArray(p) && (p as string[]).join() === 'apartment,villa'), JSON.stringify(params));
+    for (const v of ['rent', 7, 42, 1000, 900000, 120, 900, '2026-10-01T00:00:00+03:00', 3, 2, 46.4]) {
+      assert.ok(params.includes(v), `${v} did not reach the query`);
+    }
+    assert.ok(sql.includes('p.location <@ box('), 'the bbox was lost beside the filters');
+    // `region` is G1's too: on its own, since the app sends a region OR a city.
+    const r = spy([]);
+    const app2 = await serve({ db: r.db });
+    assert.equal((await app2.inject({ method: 'GET', url: '/api/v1/properties/pins?region=2' })).statusCode, 200);
+    await app2.close();
+    assert.ok(r.seen[0].sql.includes('p.region_id = $') && r.seen[0].params.includes(2));
+  });
+
+  test("G1's bounds hold here too, and the pins take no order and no cursor", async () => {
+    const { db, seen } = spy([pinRow()]);
+    const app = await serve({ db });
+    for (const bad of ['types=apartment,villa', 'type=a,b', 'types=', 'rooms=0', 'baths=51', 'city=0', 'priceMin=-1',
+      'areaMax=x', 'postedAfter=yesterday', 'district=1.5', 'sort=newest', 'cursor=abc']) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/properties/pins?${bad}` });
+      assert.equal(res.statusCode, 400, `${bad} answered ${res.statusCode}`);
+    }
+    await app.close();
+    assert.equal(seen.length, 0, 'a refused query still reached the database');
+  });
+});
+
 describe('the G3 route answers', () => {
   const serve = async (deps: Record<string, unknown> = {}) =>
     buildServer({ probes: [], keys: [], ...deps } as Parameters<typeof buildServer>[0]);

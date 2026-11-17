@@ -57,7 +57,7 @@ import {
   resolveListing, listingById, LISTING_DETAIL_SCHEMA,
 } from '../../core/src/listing-detail.ts';
 import {
-  propertyPins, parseBbox, PIN_LIMIT, PIN_COLLECTION_SCHEMA,
+  propertyPins, parseBbox, PIN_LIMIT, PIN_COLLECTION_SCHEMA, type PinQuery,
 } from '../../core/src/property-pins.ts';
 import {
   listIdeas, ideaByAddress, IDEA_PAGE_SCHEMA, IDEA_ITEM_SCHEMA,
@@ -1401,6 +1401,21 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           bbox: { type: 'string', maxLength: 64 },
           offerGroup: { type: 'string', enum: ['sale', 'rent', 'wanted', 'other'] },
           limit: { type: 'integer', minimum: 1, maximum: PIN_LIMIT },
+          // The property board's filters, as G1 takes them (owner, 17 Nov 2026: the map's «الفلاتر» does «the exact
+          // same as the listings properties»). The same bounds as G1's schema, field for field; no sort and no cursor:
+          // the pins come newest first under the cap, and the phone orders its own list of them.
+          type: { type: 'string', maxLength: 60, pattern: '^[^,]+$' },
+          types: { type: 'array', items: { type: 'string', maxLength: 60, pattern: '^[^,]+$' }, minItems: 1, maxItems: 15 },
+          city: { type: 'integer', minimum: 1 },
+          region: { type: 'integer', minimum: 1 },
+          district: { type: 'integer', minimum: 1 },
+          priceMin: { type: 'number', minimum: 0 },
+          priceMax: { type: 'number', minimum: 0 },
+          areaMin: { type: 'number', minimum: 0 },
+          areaMax: { type: 'number', minimum: 0 },
+          postedAfter: { type: 'string', format: 'date-time' },
+          rooms: { type: 'integer', minimum: 1, maximum: 50 },
+          baths: { type: 'integer', minimum: 1, maximum: 50 },
         },
         additionalProperties: false,
       },
@@ -1412,20 +1427,21 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
-    const q = req.query as { bbox?: string; offerGroup?: string; limit?: number };
+    // Every key but `bbox` is a board filter the schema above has already bounded, handed on as it came.
+    const { bbox: rawBbox, ...rest } = req.query as { bbox?: string } & Omit<PinQuery, 'bbox'>;
 
     // A BAD BBOX IS 400, NOT AN IGNORED FILTER. Dropping it would answer a
     // question about one rectangle with pins from the whole Kingdom, and a map
     // draws whatever it is sent — the caller could not tell.
     let bbox;
-    if (q.bbox !== undefined) {
-      const parsed = parseBbox(q.bbox);
+    if (rawBbox !== undefined) {
+      const parsed = parseBbox(rawBbox);
       if (parsed === null) {
         return reply.code(400).send({ error: { code: 'invalid_bbox' } });
       }
       bbox = parsed;
     }
-    return propertyPins(deps.db, { bbox, offerGroup: q.offerGroup, limit: q.limit });
+    return propertyPins(deps.db, { ...rest, bbox });
   });
 
   // G4. Static, so it sits with the other two above the parameter route.

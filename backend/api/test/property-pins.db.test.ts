@@ -209,3 +209,99 @@ describe('G3 over real coordinates', () => {
     assert.ok(String(props.title).length > 0, 'the pin is empty; this proves nothing');
   });
 });
+
+// The map's «الفلاتر» is the board's drawer (owner, 17 Nov 2026: «does the exact same as the listings properties»),
+// so each filter is checked here over REAL rows, as G1's are: a pin the filter leaves out is gone, one it keeps
+// stays, and each case has a row on the wrong side of it. Places: city 1 (region 1) with its district 1; city 2
+// (region 2).
+describe("G3 takes the board's filters, over real rows", () => {
+  let client: pg.Client | null = null;
+  const at: [number, number] = [46.7, 24.7];
+  const ids: Record<string, string> = {};
+
+  before(async () => {
+    if (!CONN) return;
+    client = new pg.Client({ connectionString: CONN });
+    await client.connect();
+    await client.query('BEGIN');
+    const { rows: [own] } = await client.query(
+      `INSERT INTO accounts (phone, name, slug) VALUES ($1,'مالك','own-g3f') RETURNING id`, [OWNER]);
+    const make = async (name: string, o: {
+      type: string; offer?: [string, string]; city: number; region: number; district?: number;
+      price: number | null; area: number; specs: Record<string, unknown>; daysAgo: number;
+    }) => {
+      const { rows: [p] } = await client!.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, region_id,
+                                 district_id, price, area, specs, ad_license_number, ad_license_expiry,
+                                 contact_phone, expires_at, location, posted_at)
+         VALUES ($1,$2,'عقار على الخريطة',$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,'7200012345','2027-01-01',
+                 '+966500000000', now() + interval '60 days', point($12::float8,$13::float8),
+                 now() - make_interval(days => $14::int))
+         RETURNING id`,
+        [own.id, `g3f-${name}`, o.type, (o.offer ?? ['sale', 'sale'])[0], (o.offer ?? ['sale', 'sale'])[1],
+         o.city, o.region, o.district ?? null, o.price, o.area, JSON.stringify(o.specs), at[0], at[1], o.daysAgo]);
+      await client!.query(
+        `INSERT INTO property_images (property_id, ordinal, url) VALUES
+           ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [p.id]);
+      await client!.query(`UPDATE properties SET status='approved', reviewed_at=now() WHERE id=$1`, [p.id]);
+      ids[name] = p.id as string;
+    };
+    await make('flat', { type: 'apartment', city: 1, region: 1, district: 1, price: 900000, area: 150,
+      specs: { rooms: 3, bathrooms: 2 }, daysAgo: 2 });
+    // Area 0 is the «not stated» sentinel: in no area window, floor or ceiling.
+    await make('far', { type: 'apartment', city: 2, region: 2, price: 2000000, area: 0,
+      specs: { rooms: 2, bathrooms: 1 }, daysAgo: 40 });
+    // No price: in no price window, floor or ceiling.
+    await make('villa', { type: 'villa', city: 1, region: 1, price: null, area: 400, specs: {}, daysAgo: 10 });
+    // Land declares no rooms, so its stated 3 is not published and meets no threshold.
+    await make('land', { type: 'residentialLand', city: 1, region: 1, district: 1, price: 500000, area: 600,
+      specs: { rooms: 3 }, daysAgo: 1 });
+    await make('rent', { type: 'apartment', offer: ['yearlyRent', 'rent'], city: 1, region: 1, price: 40000,
+      area: 120, specs: { rooms: 4, bathrooms: 3 }, daysAgo: 3 });
+  });
+  after(async () => { if (client) { try { await client.query('ROLLBACK'); } finally { await client.end(); } } });
+
+  const mine = async (q: Parameters<typeof propertyPins>[1]) => {
+    const names = Object.fromEntries(Object.entries(ids).map(([k, v]) => [v, k]));
+    const out = await propertyPins(via(client!), q);
+    return out.features.map((f) => names[f.id]).filter(Boolean);
+  };
+  const sale = { offerGroup: 'sale' };
+
+  test('each filter keeps what it should and drops the rest', async (t) => {
+    if (needDb(t)) return;
+    const cases: [string, Parameters<typeof propertyPins>[1], string[]][] = [
+      ['nothing but the offer', sale, ['land', 'flat', 'villa', 'far']],
+      ['the other offer', { offerGroup: 'rent' }, ['rent']],
+      ['a price floor leaves out the unpriced', { ...sale, priceMin: 800000 }, ['flat', 'far']],
+      ['a price ceiling leaves out the unpriced too', { ...sale, priceMax: 1000000 }, ['land', 'flat']],
+      ['an area floor leaves out area 0', { ...sale, areaMin: 1 }, ['land', 'flat', 'villa']],
+      ['an area ceiling leaves out area 0 too', { ...sale, areaMax: 200 }, ['flat']],
+      ['rooms: a land\'s stray rooms are not published', { ...sale, rooms: 3 }, ['flat']],
+      ['baths', { ...sale, baths: 2 }, ['flat']],
+      ['posted after', { ...sale, postedAfter: new Date(Date.now() - 5 * 86_400_000).toISOString() }, ['land', 'flat']],
+      ['a city', { ...sale, city: 1 }, ['land', 'flat', 'villa']],
+      ['a region', { ...sale, region: 2 }, ['far']],
+      ['a district', { ...sale, city: 1, district: 1 }, ['land', 'flat']],
+      ['one type', { ...sale, type: 'villa' }, ['villa']],
+      ['a group of types', { ...sale, types: ['residentialLand', 'villa'] }, ['land', 'villa']],
+      ['an empty set of types', { ...sale, types: [] }, []],
+      ['all at once', { ...sale, city: 1, priceMax: 1000000, types: ['apartment'], rooms: 3 }, ['flat']],
+    ];
+    const wrong: string[] = [];
+    for (const [name, q, want] of cases) {
+      const got = await mine(q);
+      if (got.join() !== want.join()) wrong.push(`${name}: ${got.join() || '∅'} (want ${want.join() || '∅'})`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+
+  test('truncated is still exact under a filter, and the cap counts filtered pins', async (t) => {
+    if (needDb(t)) return;
+    const two = await propertyPins(via(client!), { ...sale, city: 1, limit: 2 });
+    const three = await propertyPins(via(client!), { ...sale, city: 1, limit: 3 });
+    assert.equal(two.features.length, 2);
+    assert.equal(two.truncated, true, 'three city-1 sale pins under a cap of two did not say so');
+    assert.equal(three.truncated, false, 'exactly three under a cap of three said truncated');
+  });
+});

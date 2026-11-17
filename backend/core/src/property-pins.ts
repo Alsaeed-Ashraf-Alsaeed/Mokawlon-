@@ -91,6 +91,17 @@
 // ascending; `0321` turned it to `(posted_at DESC, id DESC)`, the order this reads —
 // and that is exactly today's production shape.
 //
+// MEASURED AGAIN 17 Nov 2026 (pfilter), WHEN THE BOARD'S FILTERS CAME HERE, AND THAT SENTENCE NO LONGER HOLDS AT
+// SCALE. 40,000 live properties (vacuumed, analysed, `updated_at` spread), as `mokawlon_app`, `offerGroup=sale`, no
+// bbox, LIMIT 501: the planner walks `properties_history_published` (updated_at DESC — the moderators' history
+// index, no use to this order) over all 28,000 sale rows and top-N sorts them, 30,000–68,000 buffers; with
+// `enable_sort = off` it reads `properties_strip`, 544 buffers. The same statement as the owner takes
+// `properties_strip`, 42 buffers, and plain SQL over `properties` costs that index at 4,880 as it should: only under
+// the row-security qual does its estimate fall to 6.76 for 15,000 rows. G1 is untouched (its LIMIT ≤ 50 keeps the
+// board index cheaper). The filters do not cause it — each only shrinks the rows walked (district 10k, region 6k,
+// two days 4k buffers) — and it was the plan before them. NOT FIXED HERE: the cause is a planner estimate under RLS
+// and wants its own measurement and its own batch; at today's tens of adverts it costs nothing measurable.
+//
 // (My first attempt at this measurement was worthless twice over, and both are
 // worth recording. The fixture drove longitude and latitude from one counter, so
 // every point lay on a diagonal lattice and a realistic rectangle contained
@@ -98,7 +109,7 @@
 // CHOSEN and says nothing about what it costs. And the run after that measured
 // 40,623 buffers over dead tuples left by an INSERT the deferred photo-floor
 // trigger had rejected, on a table I had not checked was populated.)
-import { type Queryer } from './properties.ts';
+import { type BoardFilterQuery, boardFilterWhere, type Queryer } from './properties.ts';
 
 /** The same 500 the site serves today. A map that truncates lies about density. */
 export const PIN_LIMIT = 500;
@@ -174,7 +185,13 @@ export interface FeatureCollection {
   truncated: boolean;
 }
 
-export interface PinQuery { bbox?: Bbox; offerGroup?: string; limit?: number }
+/**
+ * The viewport, the cap, and the property board's own filters (owner, 17 Nov 2026: the map's «الفلاتر» «does the
+ * exact same as the listings properties»). The filters are G1's, built by G1's own `boardFilterWhere`, so the map
+ * and the list cannot disagree on what a filter means. Every one can only remove pins, so the cap and the field
+ * list above are unchanged by them.
+ */
+export interface PinQuery extends BoardFilterQuery { bbox?: Bbox; limit?: number }
 
 /**
  * G3. Live pins as GeoJSON.
@@ -204,7 +221,9 @@ export async function propertyPins(
     where.push(`p.location <@ box(point(${w}::float8, ${s}::float8), `
              + `point(${e}::float8, ${nn}::float8))`);
   }
-  if (q.offerGroup) where.push(`p.offer_group = ${push(q.offerGroup)}`);
+  // The board's filters, exactly as G1 applies them. NOT the caller's blocks (G1's W-8a clause): this route has no
+  // viewer, as it never had; the map shows a blocked advertiser's pin as it did before the drawer came to it.
+  where.push(...boardFilterWhere(q, push));
 
   const { rows } = await db.query(
     `SELECT p.id, p.slug, p.location[0] AS lng, p.location[1] AS lat,
