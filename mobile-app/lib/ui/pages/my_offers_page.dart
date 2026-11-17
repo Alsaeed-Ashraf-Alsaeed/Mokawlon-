@@ -13,13 +13,11 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/list_footer.dart';
-import '../widgets/project_plan/plan_widgets.dart';
 import '../widgets/quotes/quote_widgets.dart';
 import '../../data/models/service_application_model.dart';
 import '../widgets/quotes/site_visit_card.dart';
 import 'my_quote_page.dart';
 import '../widgets/reads_again_when_shown.dart';
-import '../widgets/project_card.dart' show offersCountLabel;
 
 /// "عروضي" — every offer the signed-in contractor has filed, in one place.
 ///
@@ -246,7 +244,6 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
 
               return Column(
                 children: <Widget>[
-                  _OffersSummaryBar(summary: OffersSummary.of(offers)),
                   _filterChips(),
                   _hintAndSort(),
                   if (offers.isEmpty &&
@@ -307,7 +304,8 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     return SingleChildScrollView(
       key: const ValueKey<String>('offerChips'),
       scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
+      // The first thing under the title since «ملخص عروضك» went (the owner, 17 Nov 2026), so a little more room above.
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 4.h),
       child: Row(
         children: <Widget>[
           for (final OfferFilter option in OfferFilter.values) ...<Widget>[
@@ -452,122 +450,6 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
           ],
         ),
       ),
-    );
-  }
-}
-
-/// The pipeline in three numbers: won, waiting, and what each is worth.
-class _OffersSummaryBar extends StatelessWidget {
-  const _OffersSummaryBar({required this.summary});
-
-  final OffersSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    if (summary.total == 0) return const SizedBox.shrink();
-
-    return Container(
-      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 10.h),
-      padding: EdgeInsets.all(12.r),
-      decoration: BoxDecoration(
-        color: AppTheme.tint,
-        borderRadius: BorderRadius.circular(12.r),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(Icons.insights_outlined, size: 15.r, color: AppTheme.accent),
-              SizedBox(width: 6.w),
-              Text(
-                'ملخص عروضك',
-                style: TextStyle(
-                  fontSize: 12.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.accent,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                offersCountLabel(summary.total),
-                style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
-              ),
-            ],
-          ),
-          SizedBox(height: 10.h),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _figure(
-                  'أعمال مقبولة',
-                  formatRiyals(summary.approvedValue),
-                  offersCountLabel(summary.approved),
-                ),
-              ),
-              Container(width: 1, height: 32.h, color: Colors.white),
-              Expanded(
-                child: _figure(
-                  // The «نشط» chip's offers, by its word (17 Nov 2026).
-                  'عروض نشطة',
-                  formatRiyals(summary.pendingValue),
-                  offersCountLabel(summary.pending),
-                ),
-              ),
-            ],
-          ),
-          if (summary.approvedValue > 0) ...<Widget>[
-            SizedBox(height: 10.h),
-            Text(
-              // The obligation the contractor has actually incurred, on the one
-              // screen that knows the total. المادة الثانية puts it at 1% of
-              // the project value, payable within ten days.
-              'عمولة مقاولون ١٪ على الأعمال المقبولة: '
-              '${formatRiyals(summary.commissionOnWon)}',
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
-            ),
-          ],
-          if (summary.unpricedCount > 0) ...<Widget>[
-            SizedBox(height: 4.h),
-            Text(
-              // Says why the totals may look low, instead of letting the
-              // contractor conclude the arithmetic is wrong.
-              summary.unpricedCount == 1
-                  ? 'عرض واحد بدون سعر غير محتسب في المبالغ'
-                  // The verb first, so it agrees with any count (the ratings audit, 16 Nov 2026: «2 عروض», «11 عروض»).
-                  : 'لم يُحتسب في المبالغ ${offersCountLabel(summary.unpricedCount)} بدون سعر',
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _figure(String label, String value, String count) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text(label,
-            style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary)),
-        SizedBox(height: 3.h),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            value,
-            textDirection: TextDirection.rtl,
-            style: TextStyle(
-              fontSize: 14.r,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.textPrimary,
-            ),
-          ),
-        ),
-        SizedBox(height: 2.h),
-        Text(count, style: TextStyle(fontSize: 9.r, color: AppTheme.textFaint)),
-      ],
     );
   }
 }

@@ -181,9 +181,13 @@ void main() {
     expect(tester.getSemantics(_chip('open')), isSemantics(isSelected: false, isButton: true));
     expect(find.descendant(of: find.byKey(const ValueKey<String>('offersSort')), matching: find.text('الأحدث')), findsOneWidget);
     expect(find.text('كل عروضك على المشاريع'), findsOneWidget, reason: 'the line under «الكل»');
-    // The summary's figure for the waiting offers says the chip's word.
-    expect(find.text('عروض نشطة'), findsOneWidget);
-    expect(find.text('قيد المراجعة'), findsNothing);
+    // No «ملخص عروضك» above the chips, and no commission (the owner, 17 Nov 2026, first-hand: «remove the commission and
+    // the box ontop of my offers no need for it now»). The page is drawn: the chips and their counts were found above.
+    for (final String gone in <String>['ملخص عروضك', 'أعمال مقبولة', 'عروض نشطة', 'قيد المراجعة']) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    expect(find.textContaining('عمولة'), findsNothing, reason: 'no commission on «عروضي»');
+    expect(find.textContaining('ملخص'), findsNothing);
   });
 
   testWidgets('A TAP ON A CHIP asks the server for that chip from the top, keeps the order, says what the chip holds, and '

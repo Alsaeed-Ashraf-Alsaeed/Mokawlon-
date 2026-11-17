@@ -127,27 +127,8 @@ void main() {
     });
   });
 
-  group('a withdrawn offer in the contractor pipeline', () {
-    MyOffer wrap(ServiceApplication application) => MyOffer(
-          application: application,
-          customerPhone: '+966500000000',
-          serviceDate: '2026-08-20 10:00:00.000',
-        );
-
-    test('counts in the total but in neither money figure', () {
-      final OffersSummary summary = OffersSummary.of(<MyOffer>[
-        wrap(_offer(price: 700000, status: ServiceApplicationStatus.withdrawn)),
-        wrap(_offer(price: 300000, status: ServiceApplicationStatus.approved)),
-      ]);
-
-      expect(summary.total, 2);
-      expect(summary.approved, 1);
-      expect(summary.pending, 0);
-      expect(summary.approvedValue, 300000);
-      expect(summary.pendingValue, 0);
-    });
-
-    test('«الكل» and «مسحوبة» show it; no other chip does', () {
+  group('a withdrawn offer under «عروضي»\'s chips', () {
+    test('«الكل» and «مسحوب» show it; no other chip does', () {
       final MyOffer withdrawn = MyOffer(application: _offer(status: ServiceApplicationStatus.withdrawn),
           customerPhone: '', serviceDate: '', projectApiId: 'p', chip: OfferFilter.withdrawn);
       for (final OfferFilter chip in OfferFilter.values) {

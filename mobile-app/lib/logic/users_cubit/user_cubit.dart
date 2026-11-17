@@ -1795,9 +1795,6 @@ class UsersCubit extends Cubit<UserStates> {
 
   static const String _myOffersKey = 'myOffers';
 
-  /// The pipeline figures for whatever is currently loaded.
-  OffersSummary get myOffersSummary => OffersSummary.of(myOffers);
-
   /// A project under review, owned by the row's PARENT id rather than by its
   /// payload: the payload's own `customerPhone` predates the rule that checks
   /// it, and the review write has to address the right subcollection. A row
