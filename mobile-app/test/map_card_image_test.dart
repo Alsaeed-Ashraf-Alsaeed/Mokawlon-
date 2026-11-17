@@ -53,6 +53,7 @@ class _Sink {
   final List<String> removed = <String>[];
   final List<String> photosAsked = <String>[];
   int frames = 0;
+  int layouts = 0;
   Completer<void>? photoHold;
   bool photoFails = false;
 
@@ -72,6 +73,7 @@ class _Sink {
         perFrame: perFrame,
         keep: keep,
         nextFrame: () async => frames++,
+        layoutAgain: () async => layouts++,
       );
 }
 
@@ -316,6 +318,28 @@ void main() {
         final int y = ((MapCardSize.pad + MapCardSize.height / 2) * 2).round();
         final int i = 4 * (y * withPhoto.width + x);
         expect(s.bitmaps.single.rgba.sublist(i, i + 4), <int>[255, 0, 0, 255], reason: 'redrawn without its photo');
+      });
+    });
+
+    testWidgets('NEW cards make the map lay its pins out again, once a run; a photo or a border swaps in place', (WidgetTester tester) async {
+      await tester.runAsync(() async {
+        // Mapbox takes a missing image only inside its own callback; the plugin answers later, over the channel, so
+        // the layout that asked has already placed the symbol without it (owner, 17 Nov: «can't see the cards»).
+        final _Sink s = _Sink();
+        final List<Property> six = <Property>[for (int i = 0; i < 6; i++) _pin('p$i')];
+        final MapCardImages m = s.images(perFrame: 4)..pins(six);
+        for (final Property p in six) {
+          m.missing('card-${p.id}');
+        }
+        await _settle(tester);
+        expect(s.added.where((String id) => id == 'card-p0').length, 2, reason: 'CONTROL: words, then the photo');
+        expect(s.layouts, 1, reason: 'six new cards over two batches: one layout, after the run');
+        m.select('p0'); // a border: the same image, replaced
+        await _settle(tester);
+        expect(s.layouts, 1, reason: 'a replaced image laid the pins out again');
+        m.missing('card-p0'); // still on the style: nothing to do
+        await _settle(tester);
+        expect(s.layouts, 1);
       });
     });
 

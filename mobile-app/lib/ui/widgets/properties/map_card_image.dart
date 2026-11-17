@@ -224,6 +224,13 @@ void _icon(Canvas c, IconData icon, Offset centre, double size, Color color) {
 /// not have ([missing]) and each it no longer draws ([unused]). So exactly the cards on screen are drawn — none for a
 /// pin inside a cluster, none off screen — and the queue is the renderer's, not a guess made in Dart.
 ///
+/// BUT THE ANSWER ARRIVES AFTER THE LAYOUT THAT ASKED (owner, 17 Nov 2026, the first build: «can't see the cards on
+/// the map now»). Mapbox uses a missing image only if it is added inside the event's own callback, synchronously; the
+/// plugin forwards the event to Dart over the platform channel, so every image lands after the layout already placed
+/// its symbol without one — and nothing laid out again. So when a run of the queue has put NEW images on the style,
+/// [layoutAgain] is called once, and the page hands the map its pins again: the next layout finds every card. An image
+/// only REPLACED (the photo arriving, the opened card's border) needs none — the atlas swaps it in place.
+///
 /// SMOOTH BY CONSTRUCTION, as far as Dart can make it: at most [perFrame] cards are drawn between two frames, so a
 /// fly-in that uncovers thirty pins spreads its work instead of dropping frames; a card is drawn first without its
 /// photo (never an empty box) and again once the photo is decoded at the size it is painted; and an unused card's image
@@ -237,12 +244,16 @@ class MapCardImages {
     this.fontFamily,
     this.perFrame = 4,
     this.keep = 60,
+    this.layoutAgain,
     Future<void> Function()? nextFrame,
   }) : _nextFrame = nextFrame ?? (() => SchedulerBinding.instance.endOfFrame);
 
   /// Registers (or replaces) the image under its id on the map's style.
   final Future<void> Function(String imageId, MapCardBitmap bitmap) add;
   final Future<void> Function(String imageId) remove;
+
+  /// Asked once after a run of the queue that added images the style did not have (see the class note).
+  final Future<void> Function()? layoutAgain;
 
   /// The cover, decoded to [size] device pixels on its short edge; null when there is none to be had.
   final Future<ui.Image?> Function(String url, int size) loadPhoto;
@@ -272,6 +283,9 @@ class MapCardImages {
   /// Being drawn now: asked for again meanwhile, it is not drawn twice.
   final Set<String> _drawing = <String>{};
   bool _pumping = false;
+
+  /// Images this run of the queue put on the style that were not on it.
+  int _fresh = 0;
   int _epoch = 0;
   String? _selected;
 
@@ -315,8 +329,8 @@ class MapCardImages {
     for (final String? id in <String?>[before, propertyId]) {
       if (id == null) continue;
       final String imageId = imageIdOf(id);
-      if (_added.remove(imageId)) {
-        _queue.add(imageId); // redrawn in place: same id, so the layer swaps it without a gap
+      if (_added.contains(imageId)) {
+        _queue.add(imageId); // redrawn in place: same id, so the layer swaps it without a gap or a new layout
       }
     }
     unawaited(_pump());
@@ -338,6 +352,7 @@ class MapCardImages {
   Future<void> _pump() async {
     if (_pumping) return;
     _pumping = true;
+    _fresh = 0;
     try {
       // One turn first, so the burst of requests a single frame of the renderer sends is drawn as one batch.
       await Future<void>.value();
@@ -353,6 +368,7 @@ class MapCardImages {
         }
         if (_queue.isNotEmpty) await _nextFrame();
       }
+      if (_fresh > 0 && layoutAgain != null) await layoutAgain!();
     } finally {
       _pumping = false;
     }
@@ -366,8 +382,9 @@ class MapCardImages {
     final ui.Image? held = _photos[imageId];
     final MapCardBitmap first = await renderMapCard(face, pixelRatio: pixelRatio, photo: held, selected: selected, fontFamily: fontFamily);
     if (epoch != _epoch) return;
-    _added.add(imageId);
+    final bool isNew = _added.add(imageId);
     await add(imageId, first);
+    if (isNew) _fresh++;
     if (held != null) return;
     // The photo is fetched on its own, never inside the batch: a slow download must not hold the next cards back.
     final String cover = p.coverImage ?? '';

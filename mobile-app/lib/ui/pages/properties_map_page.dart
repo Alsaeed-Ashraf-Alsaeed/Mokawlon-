@@ -120,6 +120,13 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
       if (map == null) return;
       await map.style.removeStyleImage(id);
     },
+    // New card images landed after the layout that asked for them: the same pins again, so the next layout places
+    // them (see [MapCardImages]).
+    layoutAgain: () async {
+      final MapboxMap? map = _map;
+      if (map == null || !_styleReady || !mounted) return;
+      await map.style.setStyleSourceProperty(_sourceId, 'data', _geojson);
+    },
   );
 
   /// The camera the map opens on, built once — see the note at its use.
