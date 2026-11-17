@@ -87,7 +87,8 @@ export const MY_OFFERS_PAGE = {
         properties: { id: { type: 'string' }, slug: { type: 'string' }, details: { type: 'string' },
                       status: { type: 'string' }, cityId: { type: ['integer', 'null'] } },
         required: ['id', 'slug', 'details', 'status', 'cityId'] },
-      // Which of «عروضي»'s six partitioning chips the offer is under, from its project's state too (16 Nov 2026).
+      // Which of «عروضي»'s seven partitioning chips the offer is under, from its project's state too (16 Nov 2026;
+      // «ملغي», `cancelled`, the seventh, 17 Nov).
       chip: { type: ['string', 'null'], enum: [...MY_OFFER_CHIPS, null] } },
       required: [...QUOTE_ROW.required, 'request', 'chip'] } },
     nextCursor: { type: ['string', 'null'] },

@@ -207,7 +207,7 @@ export async function quoteWithRounds(
 export interface MyOffer extends QuoteRow {
   /** `details` is the project's description, public (0316), cut to 200 characters for the tile. */
   request: { id: string; slug: string; details: string; status: string; cityId: number | null } | null;
-  /** Which of «عروضي»'s six partitioning chips the offer is under ([MY_OFFER_CHIPS]), from its project's state too. */
+  /** Which of «عروضي»'s seven partitioning chips the offer is under ([MY_OFFER_CHIPS]), from its project's state too. */
   chip: MyOfferChip | null;
 }
 
@@ -215,27 +215,41 @@ export interface MyOffer extends QuoteRow {
  * «عروضي»'s chips (the owner, 16 Nov 2026, first-hand: «add a lof of filters like all, open, closed , acccepted , done ,
  * there should be all the filters , open the ones that the still under reive and the project is still open , not
  * accepted the ones that are rejected or they are not accpeted and the peorject user pick another  contractor , active
- * the ones that under review , accepted and they are the most important ones …»). Each is a predicate on the offer and
- * on its project AS THE CALLER SEES IT: `r` is LEFT JOINed under `requests_board`, so it is NULL for a project deleted,
- * held for review or taken down, or whose customer is gone. The six after `active` PARTITION the offers, each offer in
- * exactly one, so their counts add up to `all`'s:
+ * the ones that under review , accepted and they are the most important ones …»), and their names and their seventh
+ * (the owner, 17 Nov 2026, first-hand: «1-the user applies and the contractor did not pick any so the offer should be
+ * active only 2-… accepted and going 3-… accepted and completed 4-… refused check more cases …», then, of the nine cases
+ * and seven names put to them, «go on and do your picks»). Each is a predicate on the offer and on its project AS THE
+ * CALLER SEES IT: `r` is LEFT JOINed under `requests_board`, so it is NULL for a project deleted, held for review or
+ * taken down, or whose customer is gone. The seven below ([MY_OFFER_CHIPS]) PARTITION the offers, each offer in exactly
+ * one, so their counts add up to `all`'s:
  *
- *  - `open`        «مفتوحة»: waiting for the customer, on a project still open: the customer can still accept it;
- *  - `accepted`    «مقبولة»: the customer accepted it, and the work is not finished;
- *  - `done`        «مكتملة»: accepted, on a project finished (`completed`);
- *  - `notAccepted` «غير مقبولة»: turned down, on its own or because the customer hired another contractor, which
- *                  rejects every rival in the same breath (`trg_application_approval`);
- *  - `closed`      «مغلقة»: still waiting, on a project no longer open (closed by the customer, taken down, gone), so
- *                  nobody will decide it;
- *  - `withdrawn`   «مسحوبة»: the contractor took it back.
+ *  - `open`        «نشط»: waiting for the customer, on a project still open: the customer can still accept it, and
+ *                  price talks and a visit leave it here;
+ *  - `accepted`    «مقبول - جارٍ»: the customer accepted it, and the work is going: the project in sight, neither
+ *                  finished nor cancelled;
+ *  - `done`        «مقبول - مكتمل»: accepted, on a project finished (`completed`);
+ *  - `notAccepted` «مرفوض»: turned down, on its own or because the customer hired another contractor, which rejects
+ *                  every rival in the same breath (`trg_application_approval`);
+ *  - `withdrawn`   «مسحوب»: the contractor took it back (a re-sent one is `pending` again, so «نشط»);
+ *  - `cancelled`   «ملغي»: accepted, then the customer cancelled the project. A hired project is `closed` by its
+ *                  cancel alone (`request_cancel`, 0390): the customer's own close refuses one in progress
+ *                  (`request_set_open`), and a leaving customer's closes only their open ones (0428);
+ *  - `closed`      «مغلق»: still waiting, on a project no longer open (closed by the customer, taken down, gone), so
+ *                  nobody will decide it; or accepted, on a project out of the caller's sight now (deleted, taken
+ *                  down, its customer gone), whose end nobody can read from here (case 9 as put to the owner: «the
+ *                  project is gone … → «مغلق»»).
  *
- * `active` «نشطة» is what is still in play, `open` and `accepted` together; `all` is every offer.
+ * The wire names are the ones older builds already send and read: `open` is this build's «نشط»; `active` is an older
+ * build's «نشطة», `open` and `accepted` together, still a filter and a count so its chip lists what it listed, and
+ * never an offer's own chip. An older build reads `cancelled`, a name it does not know, by the offer's status: accepted.
+ * `all` is every offer.
  */
-export const MY_OFFER_FILTERS = ['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'closed', 'withdrawn'] as const;
+export const MY_OFFER_FILTERS = ['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
 export type MyOfferFilter = typeof MY_OFFER_FILTERS[number];
 
 const OPEN_SQL = `(a.status = 'pending' AND r.status = 'open')`;
-const ACCEPTED_SQL = `(a.status = 'approved' AND r.status IS DISTINCT FROM 'completed')`;
+/** In sight (`r.id IS NOT NULL`), neither finished nor cancelled. One out of sight is `closed`'s second half. */
+const ACCEPTED_SQL = `(a.status = 'approved' AND r.id IS NOT NULL AND r.status NOT IN ('completed', 'closed'))`;
 /** Each chip's predicate. SQL from this constant only, never from the query string. */
 const FILTER_SQL: Readonly<Record<MyOfferFilter, string>> = {
   all: 'true',
@@ -244,15 +258,16 @@ const FILTER_SQL: Readonly<Record<MyOfferFilter, string>> = {
   accepted: ACCEPTED_SQL,
   done: `(a.status = 'approved' AND r.status = 'completed')`,
   notAccepted: `(a.status = 'rejected')`,
-  closed: `(a.status = 'pending' AND r.status IS DISTINCT FROM 'open')`,
   withdrawn: `(a.status = 'withdrawn')`,
+  cancelled: `(a.status = 'approved' AND r.status = 'closed')`,
+  closed: `((a.status = 'pending' AND r.status IS DISTINCT FROM 'open') OR (a.status = 'approved' AND r.id IS NULL))`,
 };
 
 /** How many of the caller's offers each chip holds: every offer of theirs, never a page's. */
 export type MyOfferCounts = Record<MyOfferFilter, number>;
 
-/** The six chips that partition the offers, in the order the CASE below asks them: each offer's own chip. */
-export const MY_OFFER_CHIPS = ['open', 'accepted', 'done', 'notAccepted', 'closed', 'withdrawn'] as const;
+/** The seven chips that partition the offers, in the order the CASE below asks them: each offer's own chip. */
+export const MY_OFFER_CHIPS = ['open', 'accepted', 'done', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
 export type MyOfferChip = typeof MY_OFFER_CHIPS[number];
 /** Each offer's chip, by the same predicates as the chips' lists and counts, so its card's word agrees with both. NULL
  *  only for a state no chip holds, which the partition leaves none of today. */

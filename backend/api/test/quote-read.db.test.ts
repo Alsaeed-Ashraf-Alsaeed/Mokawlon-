@@ -102,7 +102,9 @@ const JOBS = ['بناء ملحق خارجي من غرفتين ودورة ميا�
   'تركيب ألواح شمسية لسطح المنزل', 'عمل جبس بورد وإضاءة مخفية للصالة', 'تركيب باب حديد رئيسي للمدخل', 'ترميم شقوق جدار خارجي وعزله',
   'تمديد شبكة إنترنت داخلية للمكتب', 'تركيب مطبخ ألمنيوم جديد', 'تغليف درج رخام داخلي', 'بناء غرفة سائق مع دورة مياه',
   // The offers page's stars (17 Nov 2026).
-  'تركيب جلسة خشبية مع مظلة في الحديقة'];
+  'تركيب جلسة خشبية مع مظلة في الحديقة',
+  // «عروضي»'s offer states (17 Nov 2026): the hire cancelled and the hire taken down.
+  'تركيب خزان مياه علوي مع مضخة ضغط', 'كسوة جدران المجلس بألواح خشبية'];
 let n = 0;
 async function openProject(app: Server): Promise<string> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
@@ -391,7 +393,7 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
     assert.ok(withdrawn.every((i) => i.status === 'withdrawn'), 'the withdrawn filter returned another status');
     // And the customer, who has no offers, sees an empty page rather than somebody's.
     assert.deepEqual((await get(app, customer, '/api/v1/me/offers')).json(), { items: [], nextCursor: null,
-      counts: { all: 0, active: 0, open: 0, accepted: 0, done: 0, notAccepted: 0, closed: 0, withdrawn: 0 } });
+      counts: { all: 0, active: 0, open: 0, accepted: 0, done: 0, notAccepted: 0, withdrawn: 0, cancelled: 0, closed: 0 } });
     } finally { await app.close(); }
   });
   test('core answers the same, called as the website calls it, and the shapes agree by type', async (t) => {
@@ -415,10 +417,12 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
 
 // «عروضي»'s chips, their counts and its orders (the owner, 16 Nov 2026, first-hand: «add a lof of filters like all, open,
 // closed , acccepted , done … with each filter add the number of the offers there and the add sorting too and the default
-// should be the latest»). Every expectation is written out here, from the states the fixture puts each offer in: never
-// read back from the route's own SQL.
+// should be the latest»), and their names and «ملغي» (the owner, 17 Nov 2026, first-hand: «1-the user applies and the
+// contractor did not pick any so the offer should be active only … check more cases», then «go on and do your picks»).
+// Every expectation is written out here, from the states the fixture puts each offer in: never read back from the
+// route's own SQL.
 describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", () => {
-  const CHIPS = ['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'closed', 'withdrawn'] as const;
+  const CHIPS = ['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
   type Chip = typeof CHIPS[number];
   type Offer = { id: string; filedAt: string; price: number };
   const counts = async (app: Server): Promise<Record<Chip, number>> => {
@@ -448,44 +452,57 @@ describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", ()
     assert.equal(r.statusCode, 200, JSON.stringify(r.json()));
   };
 
-  test('EACH OFFER IS UNDER ITS OWN CHIPS, each chip counts every offer in it, and the six that partition add up to «الكل»', async (t) => {
+  test('EACH OFFER IS UNDER ITS OWN CHIPS, each chip counts every offer in it, and the seven that partition add up to «الكل»', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const before = await counts(app);
-      // «مفتوحة»: waiting for the customer, on a project still open.
+      // «نشط»: waiting for the customer, on a project still open.
       const open = await openProject(app); const qOpen = await quote(app, contractor, open);
-      // «مقبولة»: the customer accepted it; the work is under way.
+      // «مقبول - جارٍ»: the customer accepted it; the work is under way.
       const acc = await openProject(app); const qAcc = await quote(app, contractor, acc); await decide(app, acc, qAcc, 'approved');
-      // «مكتملة»: accepted, and the project finished.
+      // «مقبول - مكتمل»: accepted, and the project finished.
       const fin = await openProject(app); const qDone = await quote(app, contractor, fin); await decide(app, fin, qDone, 'approved');
       await owner!.query("UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [fin]);
-      // «غير مقبولة» twice: the customer hired the rival (which rejects this one in the same breath), and one turned down alone.
+      // «مرفوض» twice: the customer hired the rival (which rejects this one in the same breath), and one turned down alone.
       const lost = await openProject(app); const qLost = await quote(app, contractor, lost);
       const qRival = await quote(app, rival, lost); await decide(app, lost, qRival, 'approved');
       const no = await openProject(app); const qNo = await quote(app, contractor, no); await decide(app, no, qNo, 'rejected');
-      // «مغلقة» three times: still waiting, on a project the customer closed, one deleted, and one a moderator took down.
+      // «مغلق» three times: still waiting, on a project the customer closed, one deleted, and one a moderator took down.
       const shut = await openProject(app); const qShut = await quote(app, contractor, shut);
       await owner!.query("UPDATE requests SET status = 'closed' WHERE id = $1", [shut]);
       const gone = await openProject(app); const qGone = await quote(app, contractor, gone);
       await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [gone]);
       const down = await openProject(app); const qDown = await quote(app, contractor, down);
       await owner!.query("UPDATE requests SET status = 'rejected' WHERE id = $1", [down]);
-      // «مسحوبة»: the contractor took it back.
+      // «مسحوب»: the contractor took it back.
       const wd = await openProject(app); const qWd = await quote(app, contractor, wd);
       assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${wd}/applications/me`, headers: contractor.headers })).statusCode, 204);
+      // «ملغي»: accepted, then the customer cancelled the project through the app's own door («إلغاء المشروع», 0390),
+      // which leaves it `closed` and in the hired contractor's sight. Before 17 Nov it read «مقبولة».
+      const off = await openProject(app); const qOff = await quote(app, contractor, off); await decide(app, off, qOff, 'approved');
+      const cancel = await app.inject({ method: 'POST', url: `/api/v1/requests/${off}/cancel`, headers: customer.headers });
+      assert.equal(cancel.statusCode, 200, cancel.body);
+      const offRow = (await owner!.query('SELECT status::text, cancelled_at FROM requests WHERE id = $1', [off])).rows[0];
+      assert.ok(offRow.status === 'closed' && offRow.cancelled_at instanceof Date, 'the fixture is not a real cancel');
+      // «مغلق» once more: accepted, then the project taken from everyone's sight (a report's takedown sets `deleted_at`),
+      // so its end cannot be read from here: not «مقبول - جارٍ», whose work nobody can see going on.
+      const lostHire = await openProject(app); const qLostHire = await quote(app, contractor, lostHire);
+      await decide(app, lostHire, qLostHire, 'approved');
+      await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [lostHire]);
 
       const after = await counts(app);
       assert.deepEqual(Object.fromEntries(CHIPS.map((c) => [c, after[c] - before[c]])),
-        { all: 9, active: 2, open: 1, accepted: 1, done: 1, notAccepted: 2, closed: 3, withdrawn: 1 },
-        'what the nine offers added to each chip');
-      assert.equal(after.open + after.accepted + after.done + after.notAccepted + after.closed + after.withdrawn, after.all,
-        'the six chips partition every offer of the caller\'s, these nine and the earlier tests\'');
-      assert.equal(after.active, after.open + after.accepted, '«نشطة» is «مفتوحة» and «مقبولة»');
+        { all: 11, active: 2, open: 1, accepted: 1, done: 1, notAccepted: 2, withdrawn: 1, cancelled: 1, closed: 4 },
+        'what the eleven offers added to each chip');
+      assert.equal(after.open + after.accepted + after.done + after.notAccepted + after.withdrawn + after.cancelled + after.closed,
+        after.all, 'the seven chips partition every offer of the caller\'s, these eleven and the earlier tests\'');
+      assert.equal(after.active, after.open + after.accepted, 'an older build\'s «نشطة» is `open` and `accepted`');
 
       const where: Record<string, readonly Chip[]> = {
         [qOpen]: ['all', 'active', 'open'], [qAcc]: ['all', 'active', 'accepted'], [qDone]: ['all', 'done'],
         [qLost]: ['all', 'notAccepted'], [qNo]: ['all', 'notAccepted'],
         [qShut]: ['all', 'closed'], [qGone]: ['all', 'closed'], [qDown]: ['all', 'closed'], [qWd]: ['all', 'withdrawn'],
+        [qOff]: ['all', 'cancelled'], [qLostHire]: ['all', 'closed'],
       };
       for (const chip of CHIPS) {
         // Whichever chip is shown, the counts are every chip's over every offer: never narrowed to the chip.
@@ -506,6 +523,11 @@ describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", ()
         assert.equal(chipOf.get(q), chips.find((c) => c !== 'all' && c !== 'active'), `${q}'s own chip`);
       }
       assert.ok([...chipOf.values()].every((c) => c !== null), 'an offer under no chip');
+      // The cancelled project stays in its hired contractor's sight (`requests_board` shows a `closed` one): that is what
+      // tells «ملغي» from «مغلق». The one taken down does not.
+      const requestOf = new Map(everything.map((o) => [o.id, (o as unknown as { request: { status: string } | null }).request]));
+      assert.equal(requestOf.get(qOff)?.status, 'closed', 'the cancelled project left its hired contractor\'s sight');
+      assert.equal(requestOf.get(qLostHire), null, 'the project taken down is still in sight');
       // `status`, D19's one filter until the chips, still narrows as it did, and with a chip both hold.
       const pending = new Set((await walk(app, 'status=pending', 50)).map((o) => o.id));
       for (const q of [qOpen, qShut, qGone, qDown]) assert.ok(pending.has(q), `${q} is pending`);
