@@ -370,10 +370,12 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // contractor's own quote needs to answer a round or a visit without a second request.
       visitProposedByMe: { type: 'boolean' }, thread: { type: 'array', items: ROUND_OUT },
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
+      // Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not refused on its own.
+      lostToHire: { type: 'boolean' },
       proposedStages: PROPOSED_STAGES_OUT,
     },
     required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
-               'visitStatus', 'visitProposedByMe', 'thread', 'filedAt', 'proposedStages'],
+               'visitStatus', 'visitProposedByMe', 'thread', 'filedAt', 'lostToHire', 'proposedStages'],
   } as const;
 
   const quoteRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {

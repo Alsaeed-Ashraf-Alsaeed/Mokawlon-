@@ -50,6 +50,9 @@ export interface QuoteRow {
   visit: { at: string | null; status: VisitStatus; proposedBy: string | null; proposedByMe: boolean };
   filedAt: string;
   decidedAt: string | null;
+  /** Turned out by the customer's hire of another quote on the project (0479's `lost_to_hire_at`): «لم يُختر», not
+   *  refused on its own («مرفوض»). Only ever true on a rejected quote (the column's CHECK). */
+  lostToHire: boolean;
   /** The staged bid, in order (H5-1a) — what the customer compares besides the price. */
   proposedStages: ProposedStage[];
   /** The contractor's cost breakdown — labour, materials, equipment, other; 0 where nothing was
@@ -79,6 +82,7 @@ const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor
         (SELECT count(*)::int FROM negotiation_rounds nr WHERE nr.application_id = a.id) AS rounds,
         a.visit_at, a.visit_status::text AS visit_status, a.visit_proposed_by,
         coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine, a.filed_at, a.decided_at,
+        a.lost_to_hire_at IS NOT NULL AS lost_to_hire,
         ${PROPOSED_STAGES_SQL} AS proposed_stages,
         a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other`;
 const QUOTE_FROM = `FROM applications a
@@ -116,6 +120,7 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
            proposedByMe: r.visit_mine === true },
   filedAt: new Date(r.filed_at as string).toISOString(),
   decidedAt: iso(r.decided_at),
+  lostToHire: r.lost_to_hire === true,
   proposedStages: stagesOf(r.proposed_stages),
   costLabour: Number(r.cost_labour ?? 0),
   costMaterials: Number(r.cost_materials ?? 0),
@@ -220,16 +225,19 @@ export interface MyOffer extends QuoteRow {
  * active only 2-… accepted and going 3-… accepted and completed 4-… refused check more cases …», then, of the nine cases
  * and seven names put to them, «go on and do your picks»). Each is a predicate on the offer and on its project AS THE
  * CALLER SEES IT: `r` is LEFT JOINed under `requests_board`, so it is NULL for a project deleted, held for review or
- * taken down, or whose customer is gone. The seven below ([MY_OFFER_CHIPS]) PARTITION the offers, each offer in exactly
- * one, so their counts add up to `all`'s:
+ * taken down, or whose customer is gone. The eight below ([MY_OFFER_CHIPS]) PARTITION the offers, each offer in exactly
+ * one, so their counts add up to `all`'s (the eighth, «لم يُختر», the owner's own word for it on 17 Nov 2026: «refused or
+ * better status (not picked)», built on «go on»):
  *
  *  - `open`        «نشط»: waiting for the customer, on a project still open: the customer can still accept it, and
  *                  price talks and a visit leave it here;
  *  - `accepted`    «مقبول - جارٍ»: the customer accepted it, and the work is going: the project in sight, neither
  *                  finished nor cancelled;
  *  - `done`        «مقبول - مكتمل»: accepted, on a project finished (`completed`);
- *  - `notAccepted` «مرفوض»: turned down, on its own or because the customer hired another contractor, which rejects
- *                  every rival in the same breath (`trg_application_approval`);
+ *  - `notPicked`   «لم يُختر»: the customer hired another contractor, which turns out every waiting rival in the same
+ *                  breath (`trg_application_approval`, which marks it so since 0479: `lost_to_hire_at`);
+ *  - `notAccepted` «مرفوض»: turned down on its own, by the customer's «رفض» (or, loaded from Firebase, which never said
+ *                  why);
  *  - `withdrawn`   «مسحوب»: the contractor took it back (a re-sent one is `pending` again, so «نشط»);
  *  - `cancelled`   «ملغي»: accepted, then the customer cancelled the project. A hired project is `closed` by its
  *                  cancel alone (`request_cancel`, 0390): the customer's own close refuses one in progress
@@ -241,10 +249,11 @@ export interface MyOffer extends QuoteRow {
  *
  * The wire names are the ones older builds already send and read: `open` is this build's «نشط»; `active` is an older
  * build's «نشطة», `open` and `accepted` together, still a filter and a count so its chip lists what it listed, and
- * never an offer's own chip. An older build reads `cancelled`, a name it does not know, by the offer's status: accepted.
- * `all` is every offer.
+ * never an offer's own chip. An older build reads `cancelled`, a name it does not know, by the offer's status: accepted;
+ * and `notPicked` (0479) by its status too: rejected, so «مرفوض» on its card and under «الكل», while its «مرفوض» chip,
+ * asking for `notAccepted`, lists the ones refused on their own. `all` is every offer.
  */
-export const MY_OFFER_FILTERS = ['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
+export const MY_OFFER_FILTERS = ['all', 'active', 'open', 'accepted', 'done', 'notPicked', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
 export type MyOfferFilter = typeof MY_OFFER_FILTERS[number];
 
 const OPEN_SQL = `(a.status = 'pending' AND r.status = 'open')`;
@@ -257,7 +266,8 @@ const FILTER_SQL: Readonly<Record<MyOfferFilter, string>> = {
   open: OPEN_SQL,
   accepted: ACCEPTED_SQL,
   done: `(a.status = 'approved' AND r.status = 'completed')`,
-  notAccepted: `(a.status = 'rejected')`,
+  notPicked: `(a.status = 'rejected' AND a.lost_to_hire_at IS NOT NULL)`,
+  notAccepted: `(a.status = 'rejected' AND a.lost_to_hire_at IS NULL)`,
   withdrawn: `(a.status = 'withdrawn')`,
   cancelled: `(a.status = 'approved' AND r.status = 'closed')`,
   closed: `((a.status = 'pending' AND r.status IS DISTINCT FROM 'open') OR (a.status = 'approved' AND r.id IS NULL))`,
@@ -266,8 +276,8 @@ const FILTER_SQL: Readonly<Record<MyOfferFilter, string>> = {
 /** How many of the caller's offers each chip holds: every offer of theirs, never a page's. */
 export type MyOfferCounts = Record<MyOfferFilter, number>;
 
-/** The seven chips that partition the offers, in the order the CASE below asks them: each offer's own chip. */
-export const MY_OFFER_CHIPS = ['open', 'accepted', 'done', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
+/** The eight chips that partition the offers, in the order the CASE below asks them: each offer's own chip. */
+export const MY_OFFER_CHIPS = ['open', 'accepted', 'done', 'notPicked', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
 export type MyOfferChip = typeof MY_OFFER_CHIPS[number];
 /** Each offer's chip, by the same predicates as the chips' lists and counts, so its card's word agrees with both. NULL
  *  only for a state no chip holds, which the partition leaves none of today. */

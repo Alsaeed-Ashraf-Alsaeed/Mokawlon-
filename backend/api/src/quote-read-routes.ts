@@ -62,6 +62,8 @@ const QUOTE_ROW = {
                     proposedByMe: { type: 'boolean' } },
       required: ['at', 'status', 'proposedByMe'] },
     filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
+    // Turned out by the customer's hire of another quote (0479): «لم يُختر», not «مرفوض».
+    lostToHire: { type: 'boolean' },
     // The staged bid (H5-1a): what the customer compares besides the price, on every reader.
     proposedStages: PROPOSED_STAGES_OUT,
     // The cost breakdown: the quote's parties read it (the owner, 29 September 2026; core's
@@ -71,7 +73,7 @@ const QUOTE_ROW = {
   },
   required: ['id', 'requestId', 'contractor', 'message', 'price', 'durationDays', 'validDays',
              'materials', 'vat', 'vatRate', 'status', 'negotiation', 'rounds', 'visit',
-             'filedAt', 'decidedAt', 'proposedStages',
+             'filedAt', 'decidedAt', 'lostToHire', 'proposedStages',
              'costLabour', 'costMaterials', 'costEquipment', 'costOther'],
 } as const;
 
@@ -87,8 +89,8 @@ export const MY_OFFERS_PAGE = {
         properties: { id: { type: 'string' }, slug: { type: 'string' }, details: { type: 'string' },
                       status: { type: 'string' }, cityId: { type: ['integer', 'null'] } },
         required: ['id', 'slug', 'details', 'status', 'cityId'] },
-      // Which of «عروضي»'s seven partitioning chips the offer is under, from its project's state too (16 Nov 2026;
-      // «ملغي», `cancelled`, the seventh, 17 Nov).
+      // Which of «عروضي»'s eight partitioning chips the offer is under, from its project's state too (16 Nov 2026;
+      // «ملغي», `cancelled`, the seventh, and «لم يُختر», `notPicked`, the eighth, 17 Nov).
       chip: { type: ['string', 'null'], enum: [...MY_OFFER_CHIPS, null] } },
       required: [...QUOTE_ROW.required, 'request', 'chip'] } },
     nextCursor: { type: ['string', 'null'] },

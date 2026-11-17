@@ -299,6 +299,8 @@ export interface MyQuote {
   thread: QuoteRound[];
   filedAt: string;
   decidedAt: string | null;
+  /** Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not «لم يتم قبول عرضك». */
+  lostToHire: boolean;
   proposedStages: ProposedStage[];
 }
 
@@ -311,7 +313,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
             a.status::text AS status, a.negotiation::text AS negotiation, a.visit_at,
             a.visit_status::text AS visit_status,
             coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine,
-            a.filed_at, a.decided_at,
+            a.filed_at, a.decided_at, a.lost_to_hire_at IS NOT NULL AS lost_to_hire,
             ${PROPOSED_STAGES_SQL} AS proposed_stages
        FROM applications a
       WHERE a.request_id = $1 AND a.contractor_id = app_account_id()`, [requestId]);
@@ -344,6 +346,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
     filedAt: new Date(a.filed_at as string).toISOString(),
     decidedAt: a.decided_at === null || a.decided_at === undefined
       ? null : new Date(a.decided_at as string).toISOString(),
+    lostToHire: a.lost_to_hire === true,
     proposedStages: stagesOf(a.proposed_stages),
   };
 }

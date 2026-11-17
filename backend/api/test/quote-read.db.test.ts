@@ -393,7 +393,7 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
     assert.ok(withdrawn.every((i) => i.status === 'withdrawn'), 'the withdrawn filter returned another status');
     // And the customer, who has no offers, sees an empty page rather than somebody's.
     assert.deepEqual((await get(app, customer, '/api/v1/me/offers')).json(), { items: [], nextCursor: null,
-      counts: { all: 0, active: 0, open: 0, accepted: 0, done: 0, notAccepted: 0, withdrawn: 0, cancelled: 0, closed: 0 } });
+      counts: { all: 0, active: 0, open: 0, accepted: 0, done: 0, notPicked: 0, notAccepted: 0, withdrawn: 0, cancelled: 0, closed: 0 } });
     } finally { await app.close(); }
   });
   test('core answers the same, called as the website calls it, and the shapes agree by type', async (t) => {
@@ -422,7 +422,7 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
 // Every expectation is written out here, from the states the fixture puts each offer in: never read back from the
 // route's own SQL.
 describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", () => {
-  const CHIPS = ['all', 'active', 'open', 'accepted', 'done', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
+  const CHIPS = ['all', 'active', 'open', 'accepted', 'done', 'notPicked', 'notAccepted', 'withdrawn', 'cancelled', 'closed'] as const;
   type Chip = typeof CHIPS[number];
   type Offer = { id: string; filedAt: string; price: number };
   const counts = async (app: Server): Promise<Record<Chip, number>> => {
@@ -452,7 +452,7 @@ describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", ()
     assert.equal(r.statusCode, 200, JSON.stringify(r.json()));
   };
 
-  test('EACH OFFER IS UNDER ITS OWN CHIPS, each chip counts every offer in it, and the seven that partition add up to «الكل»', async (t) => {
+  test('EACH OFFER IS UNDER ITS OWN CHIPS, each chip counts every offer in it, and the eight that partition add up to «الكل»', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const before = await counts(app);
@@ -463,7 +463,8 @@ describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", ()
       // «مقبول - مكتمل»: accepted, and the project finished.
       const fin = await openProject(app); const qDone = await quote(app, contractor, fin); await decide(app, fin, qDone, 'approved');
       await owner!.query("UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [fin]);
-      // «مرفوض» twice: the customer hired the rival (which rejects this one in the same breath), and one turned down alone.
+      // «لم يُختر»: the customer hired the rival, which turns this one out in the same breath (0479's mark); and «مرفوض»:
+      // one turned down alone.
       const lost = await openProject(app); const qLost = await quote(app, contractor, lost);
       const qRival = await quote(app, rival, lost); await decide(app, lost, qRival, 'approved');
       const no = await openProject(app); const qNo = await quote(app, contractor, no); await decide(app, no, qNo, 'rejected');
@@ -492,15 +493,15 @@ describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", ()
 
       const after = await counts(app);
       assert.deepEqual(Object.fromEntries(CHIPS.map((c) => [c, after[c] - before[c]])),
-        { all: 11, active: 2, open: 1, accepted: 1, done: 1, notAccepted: 2, withdrawn: 1, cancelled: 1, closed: 4 },
+        { all: 11, active: 2, open: 1, accepted: 1, done: 1, notPicked: 1, notAccepted: 1, withdrawn: 1, cancelled: 1, closed: 4 },
         'what the eleven offers added to each chip');
-      assert.equal(after.open + after.accepted + after.done + after.notAccepted + after.withdrawn + after.cancelled + after.closed,
-        after.all, 'the seven chips partition every offer of the caller\'s, these eleven and the earlier tests\'');
+      assert.equal(after.open + after.accepted + after.done + after.notPicked + after.notAccepted + after.withdrawn + after.cancelled
+        + after.closed, after.all, 'the eight chips partition every offer of the caller\'s, these eleven and the earlier tests\'');
       assert.equal(after.active, after.open + after.accepted, 'an older build\'s «نشطة» is `open` and `accepted`');
 
       const where: Record<string, readonly Chip[]> = {
         [qOpen]: ['all', 'active', 'open'], [qAcc]: ['all', 'active', 'accepted'], [qDone]: ['all', 'done'],
-        [qLost]: ['all', 'notAccepted'], [qNo]: ['all', 'notAccepted'],
+        [qLost]: ['all', 'notPicked'], [qNo]: ['all', 'notAccepted'],
         [qShut]: ['all', 'closed'], [qGone]: ['all', 'closed'], [qDown]: ['all', 'closed'], [qWd]: ['all', 'withdrawn'],
         [qOff]: ['all', 'cancelled'], [qLostHire]: ['all', 'closed'],
       };
@@ -523,6 +524,14 @@ describe("«عروضي»'s chips, their counts and its orders (16 Nov 2026)", ()
         assert.equal(chipOf.get(q), chips.find((c) => c !== 'all' && c !== 'active'), `${q}'s own chip`);
       }
       assert.ok([...chipOf.values()].every((c) => c !== null), 'an offer under no chip');
+      // «لم يُختر» on the wire (0479): the offer the hire turned out says so to its contractor (D19, D12) and to the
+      // customer (D11); the one refused alone, the hire itself and the hired rival do not.
+      const lostOf = new Map(everything.map((o) => [o.id, (o as unknown as { lostToHire: boolean }).lostToHire]));
+      assert.deepEqual([lostOf.get(qLost), lostOf.get(qNo), lostOf.get(qAcc)], [true, false, false]);
+      const mineOn = async (req: string) => (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json().lostToHire;
+      assert.deepEqual([await mineOn(lost), await mineOn(no)], [true, false]);
+      const onLost = (await get(app, customer, `/api/v1/requests/${lost}/applications`)).json().items as Array<{ id: string; lostToHire: boolean }>;
+      assert.deepEqual(Object.fromEntries(onLost.map((i) => [i.id, i.lostToHire])), { [qLost]: true, [qRival]: false });
       // The cancelled project stays in its hired contractor's sight (`requests_board` shows a `closed` one): that is what
       // tells «ملغي» from «مغلق». The one taken down does not.
       const requestOf = new Map(everything.map((o) => [o.id, (o as unknown as { request: { status: string } | null }).request]));
