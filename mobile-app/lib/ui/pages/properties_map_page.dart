@@ -113,7 +113,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
       if (map == null) return;
       try {
         await map.style.addStyleImage(
-            id, _cards.pixelRatio, MbxImage(width: b.width, height: b.height, data: b.rgba), false,
+            id, _cards.pixelRatio, MbxImage(width: b.width, height: b.height, data: b.png), false,
             const <ImageStretches?>[], const <ImageStretches?>[], null);
         _trace('add ok');
       } catch (_) {
@@ -1266,7 +1266,10 @@ SymbolLayer propertyCardLayer({required String id, required String sourceId, req
   return SymbolLayer(
     id: id,
     sourceId: sourceId,
-    slot: 'top',
+    // NO SLOT, on purpose: on Standard an unslotted layer sits above every slot, the basemap's own labels included,
+    // and symbol placement runs from the top layer down — so a card is placed before any city or street name and the
+    // name yields to it. In the `top` slot the names were placed first and every card collided with one and was left
+    // out: on Small_Phone, 6 of 6 cards registered and none drawn (owner, 17 Nov 2026: «still no cards»).
     filter: <Object>[
       '!',
       <Object>['has', 'point_count'],

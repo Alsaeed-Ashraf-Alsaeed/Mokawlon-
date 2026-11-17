@@ -8,6 +8,7 @@
 // the words, a let-go card kept until too many are, the opened card redrawn with its border.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -45,6 +46,16 @@ Future<ui.Image> _solid(int w, int h, Color color) async {
   final ui.PictureRecorder rec = ui.PictureRecorder();
   Canvas(rec).drawRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..color = color);
   return rec.endRecording().toImage(w, h);
+}
+
+/// The card's pixels, decoded from the PNG the map is handed (premultiplied RGBA, row by row).
+Future<Uint8List> _pixels(MapCardBitmap b) async {
+  final ui.Codec codec = await ui.instantiateImageCodec(b.png);
+  final ui.Image img = (await codec.getNextFrame()).image;
+  expect(<int>[img.width, img.height], <int>[b.width, b.height], reason: 'the PNG is not the size MbxImage is told');
+  final ByteData? d = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+  img.dispose();
+  return d!.buffer.asUint8List();
 }
 
 class _Sink {
@@ -105,35 +116,32 @@ void main() {
   });
 
   group('the bitmap Mapbox is handed', () {
-    testWidgets('its size is the card at the density, 4 bytes a pixel, premultiplied, the corners clear',
-        (WidgetTester tester) async {
+    testWidgets('a PNG FILE, not raw pixels — the plugin decodes it — at the card\'s size and density, the corners clear', (WidgetTester tester) async {
       await tester.runAsync(() async {
         final MapCardBitmap b = await renderMapCard(MapCardFace.of(_pin('a')), pixelRatio: 3);
         expect(b.width, (MapCardSize.imageWidth * 3).ceil());
         expect(b.height, (MapCardSize.imageHeight * 3).ceil());
-        expect(b.rgba.length, 4 * b.width * b.height);
-        // A corner of the image is outside the rounded body and its shadow: nothing there.
-        expect(b.rgba.sublist(0, 4), <int>[0, 0, 0, 0]);
-        // Premultiplied: no channel exceeds its alpha, anywhere (a straight image has white at alpha < 255 on every
-        // soft edge, and draws dark fringes on the map).
-        int over = 0, soft = 0;
-        for (int i = 0; i < b.rgba.length; i += 4) {
-          final int a = b.rgba[i + 3];
-          if (a > 0 && a < 255) soft++;
-          if (b.rgba[i] > a || b.rgba[i + 1] > a || b.rgba[i + 2] > a) over++;
+        // Android decodes with BitmapFactory and iOS with UIImage(data:): raw RGBA decodes to nothing there, and no
+        // card shows (the first two builds). The PNG signature, then a decode back to the stated size.
+        expect(b.png.sublist(0, 8), <int>[137, 80, 78, 71, 13, 10, 26, 10]);
+        expect(b.png.length, lessThan(4 * b.width * b.height), reason: 'raw pixels again');
+        final Uint8List px = await _pixels(b);
+        expect(px.sublist(0, 4), <int>[0, 0, 0, 0], reason: 'a corner outside the body and its shadow');
+        int soft = 0;
+        for (int i = 0; i < px.length; i += 4) {
+          if (px[i + 3] > 0 && px[i + 3] < 255) soft++;
         }
-        expect(soft, greaterThan(0), reason: 'CONTROL: no soft edge at all, so the check above proves nothing');
-        expect(over, 0);
-        // The body's middle is opaque white-ish card.
+        expect(soft, greaterThan(0), reason: 'the soft shadow and the rounded edges keep their alpha');
         final int mid = 4 * ((b.height ~/ 2) * b.width + b.width ~/ 4);
-        expect(b.rgba[mid + 3], 255);
+        expect(px[mid + 3], 255);
       });
     });
 
     testWidgets('the tail\'s tip is the bottom edge the layer anchors to, centred', (WidgetTester tester) async {
       await tester.runAsync(() async {
         final MapCardBitmap b = await renderMapCard(MapCardFace.of(_pin('a')), pixelRatio: 2);
-        int alphaAt(int x, int y) => b.rgba[4 * (y * b.width + x) + 3];
+        final Uint8List px = await _pixels(b);
+        int alphaAt(int x, int y) => px[4 * (y * b.width + x) + 3];
         // Two pixels above the bottom, the centre column is the tail; well to the side it is clear.
         expect(alphaAt(b.width ~/ 2, b.height - 3), greaterThan(200));
         expect(alphaAt(b.width ~/ 2 - 40, b.height - 3), lessThan(40));
@@ -145,15 +153,15 @@ void main() {
         final MapCardFace f = MapCardFace.of(_pin('a'));
         final MapCardBitmap plain = await renderMapCard(f, pixelRatio: 2);
         final MapCardBitmap sel = await renderMapCard(f, pixelRatio: 2, selected: true);
-        expect(sel.rgba, isNot(equals(plain.rgba)));
+        expect(await _pixels(sel), isNot(equals(await _pixels(plain))));
         final ui.Image red = await _solid(96, 96, const Color(0xFFFF0000));
         final MapCardBitmap withPhoto = await renderMapCard(f, pixelRatio: 2, photo: red);
         // The photo's centre: right side (RTL start), vertically centred in the body.
         final int x = ((MapCardSize.pad + MapCardSize.width - 6 - MapCardSize.photo / 2) * 2).round();
         final int y = ((MapCardSize.pad + MapCardSize.height / 2) * 2).round();
         final int i = 4 * (y * withPhoto.width + x);
-        expect(withPhoto.rgba.sublist(i, i + 4), <int>[255, 0, 0, 255]);
-        expect(plain.rgba.sublist(i, i + 3), isNot(<int>[255, 0, 0]), reason: 'CONTROL: the house mark is not red');
+        expect((await _pixels(withPhoto)).sublist(i, i + 4), <int>[255, 0, 0, 255]);
+        expect((await _pixels(plain)).sublist(i, i + 3), isNot(<int>[255, 0, 0]), reason: 'CONTROL: the house mark is not red');
       });
     });
   });
@@ -290,7 +298,7 @@ void main() {
         m.select('a');
         await _settle(tester);
         expect(s.added, <String>['card-a']);
-        expect(s.bitmaps.single.rgba, isNot(equals(aPlain.rgba)), reason: 'redrawn the same: no border');
+        expect(await _pixels(s.bitmaps.single), isNot(equals(await _pixels(aPlain))), reason: 'redrawn the same: no border');
         s.added.clear();
         m.select('b');
         await _settle(tester);
@@ -317,7 +325,7 @@ void main() {
         final int x = ((MapCardSize.pad + MapCardSize.width - 6 - MapCardSize.photo / 2) * 2).round();
         final int y = ((MapCardSize.pad + MapCardSize.height / 2) * 2).round();
         final int i = 4 * (y * withPhoto.width + x);
-        expect(s.bitmaps.single.rgba.sublist(i, i + 4), <int>[255, 0, 0, 255], reason: 'redrawn without its photo');
+        expect((await _pixels(s.bitmaps.single)).sublist(i, i + 4), <int>[255, 0, 0, 255], reason: 'redrawn without its photo');
       });
     });
 
@@ -394,7 +402,7 @@ void main() {
       expect(l.iconIgnorePlacement, isFalse);
       expect(l.iconPitchAlignment, IconPitchAlignment.VIEWPORT);
       expect(l.iconRotationAlignment, IconRotationAlignment.VIEWPORT);
-      expect(l.slot, 'top');
+      expect(l.slot, isNull, reason: 'in a slot the basemap\'s names are placed first and every card yields to one');
     });
 
     test('the opened card is placed first, then the newest: the source carries the rank the key reads', () {

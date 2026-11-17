@@ -60,12 +60,19 @@ class MapCardFace {
   }
 }
 
-/// A rendered card: premultiplied RGBA, `4 · width · height` bytes, as `MbxImage` takes it.
+/// A rendered card, as a PNG FILE — not raw pixels, whatever `MbxImage`'s own documentation says.
+///
+/// `MbxImage.data` is documented as «32-bit premultiplied RGBA», and the first two builds sent exactly that. But the
+/// Flutter plugin DECODES it: Android's `StyleController.addStyleImage` runs `BitmapFactory.decodeByteArray` on it and
+/// iOS's runs `UIImage(data:)`, both of which want an encoded image. Raw pixels decode to nothing — Android throws a
+/// NullPointerException on the null bitmap, iOS answers «Could not initialize the image from the specified data» —
+/// so no card was ever registered, on either phone (owner, 17 Nov 2026: «still no cards»; found on Small_Phone, 6 of
+/// 6 adds failed). [width] and [height] are the image's own pixels, as MbxImage still asks for them.
 class MapCardBitmap {
-  const MapCardBitmap(this.width, this.height, this.rgba);
+  const MapCardBitmap(this.width, this.height, this.png);
   final int width;
   final int height;
-  final Uint8List rgba;
+  final Uint8List png;
 }
 
 /// The card's measures, in logical pixels. The image is registered at the device pixel ratio, so these are also
@@ -110,9 +117,8 @@ Future<MapCardBitmap> renderMapCard(
   paintMapCard(c, face, photo: photo, selected: selected, fontFamily: fontFamily);
   final ui.Image img = await rec.endRecording().toImage(w, h);
   try {
-    // `rawRgba` IS premultiplied (`rawStraightRgba` is the other one), which is what MbxImage asks for; a straight
-    // image there draws dark fringes along every soft edge.
-    final ByteData? bytes = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+    // PNG: the plugin decodes what it is given (see [MapCardBitmap]).
+    final ByteData? bytes = await img.toByteData(format: ui.ImageByteFormat.png);
     return MapCardBitmap(w, h, bytes!.buffer.asUint8List());
   } finally {
     img.dispose();
