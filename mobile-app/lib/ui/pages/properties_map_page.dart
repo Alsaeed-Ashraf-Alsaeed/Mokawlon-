@@ -3,8 +3,6 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -21,9 +19,9 @@ import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/home/remote_image.dart';
 import '../widgets/properties/board_filter_bar.dart';
 import '../widgets/properties/board_filters_sheet.dart';
+import '../widgets/properties/map_card_image.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/reads_again_when_shown.dart';
@@ -45,13 +43,13 @@ import '../widgets/reads_again_when_shown.dart';
 /// pins in Dart to group them, which is what kept the old version honest only
 /// up to a few hundred markers.
 ///
-/// The **cards** are Flutter widgets floating over the map rather than native
-/// symbols, because a dot says a listing exists and nothing else — every dot
-/// then costs a tap to find out whether it was worth tapping. Photo, title and
-/// price answer that before the tap, which is what makes a property map worth
-/// opening instead of the list. They are positioned from one batched
-/// `pixelsForCoordinates` call per camera idle, not per frame, and only for
-/// the points the SDK actually left unclustered.
+/// The **cards** say what a dot cannot — photo, price, title, how it is offered — before the tap, which is what makes
+/// a property map worth opening instead of the list. They are drawn BY THE MAP (owner, 17 Nov 2026: the card «moves a
+/// little bit when I move the map … it has to be stuck to the point it points at»): each is rendered once in Dart into
+/// a style image ([MapCardImages]) and a native symbol layer places it on its point, in the same frame as the streets,
+/// so it cannot trail the pin at pan, zoom, tilt or rotate. They were Flutter widgets placed from an async
+/// `pixelsForCoordinates` after every camera move, always a frame late, with a whole-page `setState` per frame.
+/// Overlap is the renderer's too: a card that would cover a newer one is not drawn, and its dot still is.
 ///
 /// ## The whole screen, and the board's own filters
 ///
@@ -82,25 +80,12 @@ class PropertiesMapPage extends StatefulWidget {
   State<PropertiesMapPage> createState() => _PropertiesMapPageState();
 }
 
-/// One unclustered listing, with the screen position its card is drawn at.
-class _Placed {
-  const _Placed(this.property, this.dx, this.dy);
-  final Property property;
-  final double dx;
-  final double dy;
-}
-
 class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWhenShown<PropertiesMapPage> {
   static const String _sourceId = 'properties';
   static const String _clusterLayer = 'property-clusters';
   static const String _clusterCountLayer = 'property-cluster-count';
   static const String _pointLayer = 'property-points';
-
-  /// More cards than this on screen is unreadable overlap, not information.
-  /// The SDK's clustering keeps the real number far below it at every zoom
-  /// the reader is likely to sit at; the cap is for the pathological case of
-  /// many listings at one address.
-  static const int _maxCards = 14;
+  static const String _cardLayer = 'property-cards';
 
   /// The zoom below which a tilt shows distortion rather than shape.
   static const double _minTilt = 12;
@@ -121,10 +106,21 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
   /// what exists. Null until the map reports one.
   CoordinateBounds? _viewport;
 
-  /// The cards to draw this frame. *Which* listings are in it is decided when
-  /// the camera settles; *where* each one sits is re-projected on every
-  /// camera change, which is what keeps a card over its own pin mid-pan.
-  List<_Placed> _cards = <_Placed>[];
+  /// The card images the map has asked for (the renderer's missing/unused events drive it).
+  late final MapCardImages _cards = MapCardImages(
+    add: (String id, MapCardBitmap b) async {
+      final MapboxMap? map = _map;
+      if (map == null) return;
+      await map.style.addStyleImage(
+          id, _cards.pixelRatio, MbxImage(width: b.width, height: b.height, data: b.rgba), false,
+          const <ImageStretches?>[], const <ImageStretches?>[], null);
+    },
+    remove: (String id) async {
+      final MapboxMap? map = _map;
+      if (map == null) return;
+      await map.style.removeStyleImage(id);
+    },
+  );
 
   /// The camera the map opens on, built once — see the note at its use.
   static final CameraViewportState _openingViewport = CameraViewportState(
@@ -143,11 +139,6 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
   /// has said what they want more clearly than the heuristic can guess.
   bool _tilted = false;
 
-  /// Holds [_reproject] to one in-flight platform call, so the channel sets
-  /// the update rate instead of the finger.
-  bool _projecting = false;
-  bool _projectAgain = false;
-
   /// The zoom at which the whole Kingdom is in frame — the widest the camera
   /// is allowed to go. Measured once the map can measure it.
   double? _kingdomZoom;
@@ -162,6 +153,14 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The cards are drawn at the screen's own density, so they are as sharp as the streets under them.
+    _cards.pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    _cards.fontFamily = Theme.of(context).textTheme.bodyMedium?.fontFamily;
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     super.dispose();
@@ -172,6 +171,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
   /// before it opens. Gone since the
   /// pins were read → a word, not an empty page.
   Future<void> _open(Property pin) async {
+    _select(pin);
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     final Property? full = await cubit.loadById(pin.id);
     if (!mounted) return;
@@ -221,6 +221,17 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
       });
     }
   }
+
+  /// The card of the listing last opened wears the accent border and is placed first where cards collide, so a
+  /// reader coming back from it finds where they were.
+  void _select(Property pin) {
+    _cards.select(pin.id);
+    final MapboxMap? map = _map;
+    if (map == null || !_styleReady) return;
+    unawaited(map.style.setStyleLayerProperty(_cardLayer, 'symbol-sort-key', _sortKey(pin.id)));
+  }
+
+  static List<Object> _sortKey(String? selected) => mapCardSortKey(selected);
 
   /// What the map draws: the pins the board's filters kept, as the server sent them.
   List<Property> get _shown => _pins;
@@ -275,43 +286,28 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
 
   // ------------------------------------------------------------------ source
 
-  /// The drawn listings as GeoJSON, in the shape the site's `/api/properties/
-  /// pins` returns — id only in the properties bag, because everything else
-  /// the card needs is already in memory and duplicating it into the style
-  /// would just be a second copy to keep in step.
-  String get _geojson => jsonEncode(<String, Object?>{
-        'type': 'FeatureCollection',
-        'features': <Object?>[
-          for (final Property p in _shown)
-            <String, Object?>{
-              'type': 'Feature',
-              'properties': <String, Object?>{'id': p.id},
-              'geometry': <String, Object?>{
-                'type': 'Point',
-                'coordinates': <double>[p.lng!, p.lat!],
-              },
-            },
-        ],
-      });
+  String get _geojson => mapPinsGeoJson(_shown);
 
   Future<void> _pushSource() async {
     final MapboxMap? map = _map;
+    _cards.pins(_shown);
     if (map == null || !_styleReady) return;
     await map.style.setStyleSourceProperty(_sourceId, 'data', _geojson);
-    await _placeCards();
   }
 
   Future<void> _onStyleLoaded(StyleLoadedEventData _) async {
     final MapboxMap? map = _map;
     if (map == null) return;
+    // A style loaded again took every image with it.
+    _cards.clear();
 
     await map.style.addSource(
       GeoJsonSource(
         id: _sourceId,
         data: _geojson,
         cluster: true,
-        // Both numbers match `PropertiesMap.tsx` on the site. Clustering that
-        // disagrees between the two is the same data telling two stories.
+        // NOT the site's numbers, whatever this said before: `PropertiesMap.tsx` clusters at radius 60 to zoom 14.
+        // The app's are its own (the card is wider than the site's marker); the site is phase 2.
         clusterRadius: 56,
         clusterMaxZoom: 15,
       ),
@@ -374,9 +370,8 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
       ),
     );
 
-    // The unclustered dot. The Flutter card is drawn on top of it; the dot is
-    // what anchors the card to the ground when the map is tilted, and what
-    // remains visible past [_maxCards].
+    // The unclustered dot: where the listing is, always drawn — a card that collides with a newer one is not, and its
+    // dot still says something is there.
     await map.style.addLayer(
       CircleLayer(
         id: _pointLayer,
@@ -392,6 +387,11 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
         circleRadius: 6,
       ),
     );
+
+    // The card over each loose dot, drawn by the map from the point: its image is `card-<id>`, asked for by the
+    // renderer when it wants to place one ([MapCardImages.missing]). Anchored at the tail's tip, lifted onto the
+    // dot; upright to the screen whatever the tilt; a card that would overlap a better-ranked one is left out.
+    await map.style.addLayer(propertyCardLayer(id: _cardLayer, sourceId: _sourceId, sortKey: _sortKey(_cards.selected)));
 
     _styleReady = true;
 
@@ -421,14 +421,27 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     );
   }
 
-  /// A tap anywhere: a cluster opens its listings, a bare pin opens its own.
+  /// A tap anywhere: a card opens its listing, a cluster opens its listings, a bare pin opens its own.
   ///
   /// Queried against the rendered layers rather than against `_shown` by
   /// distance, because the SDK is the only thing that knows which points it
-  /// merged into which cluster at this zoom.
+  /// merged into which cluster at this zoom — and which cards it placed.
   Future<void> _onTap(MapContentGestureContext ctx) async {
     final MapboxMap? map = _map;
     if (map == null || !_styleReady) return;
+
+    // The card first, at the exact point: it is large, drawn above the rest, and what the reader can already read.
+    final List<QueriedRenderedFeature?> cards = await map.queryRenderedFeatures(
+      RenderedQueryGeometry.fromScreenCoordinate(ctx.touchPosition),
+      RenderedQueryOptions(layerIds: <String>[_cardLayer], filter: null),
+    );
+    for (final QueriedRenderedFeature? f in cards) {
+      final Property? p = f == null ? null : _propertyOf(f.queriedFeature.feature);
+      if (p != null && mounted) {
+        await _open(p);
+        return;
+      }
+    }
 
     // A generous box, not the exact pixel: a fingertip is about 44dp and the
     // circles are smaller than that.
@@ -674,64 +687,10 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     );
   }
 
-  /// Re-projects the cards already on screen against the current camera.
-  ///
-  /// Runs on every camera change, and is the reason a card stays over its own
-  /// pin through a pan instead of sliding off and snapping back when the
-  /// gesture ends. It is only the projection — one batched
-  /// `pixelsForCoordinates` for at most [_maxCards] points — never the render
-  /// queries in [_placeCards], which are the expensive half and cannot change
-  /// answer until the camera settles.
-  ///
-  /// One call in flight at a time: a second request while one is pending is
-  /// remembered rather than queued, so a fling coalesces into as many updates
-  /// as the channel can actually deliver instead of a backlog behind the
-  /// finger.
-  Future<void> _reproject() async {
-    final MapboxMap? map = _map;
-    if (map == null || !_styleReady || _cards.isEmpty) return;
-    if (_projecting) {
-      _projectAgain = true;
-      return;
-    }
-    _projecting = true;
-    try {
-      final List<Property> shown = <Property>[
-        for (final _Placed c in _cards) c.property,
-      ];
-      final List<ScreenCoordinate?> at =
-          await map.pixelsForCoordinates(<Point>[
-        for (final Property p in shown)
-          Point(coordinates: Position(p.lng!, p.lat!)),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _cards = <_Placed>[
-          for (int i = 0; i < shown.length && i < at.length; i++)
-            if (at[i] != null)
-              _Placed(shown[i], at[i]!.x.toDouble(), at[i]!.y.toDouble()),
-        ];
-      });
-    } finally {
-      _projecting = false;
-      if (_projectAgain) {
-        _projectAgain = false;
-        unawaited(_reproject());
-      }
-    }
-  }
-
-  /// Recomputes *which* listings get a card, and the viewport the sheet
-  /// reports. Called when the camera settles: the render queries behind it are
-  /// the expensive half, and their answer cannot change while it is moving.
-  Future<void> _placeCards() async {
+  /// The camera settled: the viewport the sheet counts. Nothing about the cards — the map places those itself.
+  Future<void> _settled() async {
     final MapboxMap? map = _map;
     if (map == null || !_styleReady) return;
-
-    // Read the screen size before the first await: `context` must not be
-    // touched after one, and this is the only thing here that needs it.
-    final ui.Size screen = MediaQuery.of(context).size;
-
     final CameraState cam = await map.getCameraState();
     final CoordinateBounds bounds = await map.coordinateBoundsForCamera(
       CameraOptions(
@@ -741,45 +700,8 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
         pitch: cam.pitch,
       ),
     );
-
-    // Only the points the SDK left unclustered get a card — asking the render
-    // is the only way to know which those are.
-    final List<QueriedRenderedFeature?> loose = await map.queryRenderedFeatures(
-      RenderedQueryGeometry.fromScreenBox(
-        ScreenBox(
-          min: ScreenCoordinate(x: 0, y: 0),
-          max: ScreenCoordinate(x: screen.width, y: screen.height),
-        ),
-      ),
-      RenderedQueryOptions(layerIds: <String>[_pointLayer], filter: null),
-    );
-
-    final List<Property> visible = <Property>[];
-    final Set<String> seen = <String>{};
-    for (final QueriedRenderedFeature? f in loose) {
-      if (f == null) continue;
-      final Property? p = _propertyOf(f.queriedFeature.feature);
-      if (p == null || !seen.add(p.id)) continue;
-      visible.add(p);
-      if (visible.length >= _maxCards) break;
-    }
-
-    final List<ScreenCoordinate?> at = visible.isEmpty
-        ? const <ScreenCoordinate?>[]
-        : await map.pixelsForCoordinates(<Point>[
-            for (final Property p in visible)
-              Point(coordinates: Position(p.lng!, p.lat!)),
-          ]);
-
     if (!mounted) return;
-    setState(() {
-      _viewport = bounds;
-      _cards = <_Placed>[
-        for (int i = 0; i < visible.length && i < at.length; i++)
-          if (at[i] != null)
-            _Placed(visible[i], at[i]!.x.toDouble(), at[i]!.y.toDouble()),
-      ];
-    });
+    setState(() => _viewport = bounds);
   }
 
   // ------------------------------------------------------------------- sheet
@@ -884,25 +806,22 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                   styleUri: MapsConfig.styleUri,
                   onMapCreated: _onMapCreated,
                   onStyleLoadedListener: _onStyleLoaded,
-                  // Idle, not "camera changed": the cards only matter once the
-                  // camera settles, and recomputing mid-gesture would put a
-                  // platform round trip in the middle of every pan.
-                  // Two schedules, deliberately. Every camera change
-                  // re-projects the cards already on screen, which is what
-                  // holds each one over its own pin through a pan. Only when
-                  // the camera settles is it worth asking the renderer which
-                  // listings are unclustered now.
-                  onCameraChangeListener: (CameraChangedEventData _) =>
-                      _reproject(),
-                  onMapIdleListener: (MapIdleEventData _) => _placeCards(),
+                  // Idle only, never "camera changed": nothing in Dart moves with the camera any more, so a pan is
+                  // the map's own work, with no platform round trip and no rebuild in it. The sheet's viewport is
+                  // read once the camera settles.
+                  onMapIdleListener: (MapIdleEventData _) => _settled(),
+                  // The cards: the renderer asks for the image of each card it wants to place, and says when it
+                  // no longer draws one.
+                  onStyleImageMissingListener: (StyleImageMissingEventData e) => _cards.missing(e.id),
+                  onStyleImageUnusedListener: (StyleImageUnusedEventData e) => _cards.unused(e.id),
                   // [_openingViewport], not a fresh instance.
                   //
                   // `MapWidget` re-applies `viewport` whenever it is not
                   // `==` the previous build's, and `CameraViewportState` does
                   // not override `==` — so a literal constructed here is a new
                   // object every build and the camera is snapped back to it on
-                  // every `setState`. With `_reproject` calling `setState` on
-                  // each camera change, that is every frame of every gesture:
+                  // every `setState`. When the old cards called `setState` on
+                  // each camera change, that was every frame of every gesture:
                   // the 3D button, the fit button and the cluster sheet's
                   // «تكبير» all appeared dead, because the camera was pulled
                   // home before the animation could show. One instance held in
@@ -910,18 +829,6 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                   // once and imperative moves survive.
                   viewport: _openingViewport,
                 ),
-
-                // The cards. `IgnorePointer` is deliberately absent — each is
-                // its own tap target, which is what lets a reader open the
-                // listing they can already see rather than aiming at the dot.
-                for (final _Placed c in _cards)
-                  Positioned(
-                    left: c.dx - 93,
-                    // Above the dot, not on it, so the dot still shows where
-                    // the listing actually is.
-                    top: c.dy - 62,
-                    child: _card(c.property),
-                  ),
 
                 // Top: «القائمة», the search box and the two map controls on one row, the small «الفلاتر» and
                 // the applied pills under them — inside the status bar's safe area, the map running under it.
@@ -1149,91 +1056,6 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     );
   }
 
-  /// One listing as a card over its pin.
-  Widget _card(Property p) {
-    return GestureDetector(
-      onTap: () => _showSheet(<Property>[p]),
-      child: SizedBox(
-        width: 186,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Container(
-              padding: EdgeInsets.fromLTRB(10.w, 5.h, 5.w, 5.h),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppTheme.border),
-                boxShadow: const <BoxShadow>[
-                  BoxShadow(
-                      color: Colors.black26,
-                      blurRadius: 8,
-                      offset: Offset(0, 3)),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          p.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 10.5.r, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          '${p.offerType.label} · ${propertyPriceLabel(p)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 9.5.r, color: AppTheme.accent),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(width: 6.w),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: RemoteImage(
-                      url: p.coverImage ?? '',
-                      width: 30.r,
-                      height: 30.r,
-                      fallbackIcon: Icons.home_rounded,
-                      backgroundColor: AppTheme.tint,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // The tail, so the card reads as belonging to the point under it.
-            Transform.translate(
-              offset: Offset(0, -1.h),
-              child: Transform.rotate(
-                angle: 0.785398,
-                child: Container(
-                  width: 9.r,
-                  height: 9.r,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    border: Border(
-                      right: BorderSide(color: AppTheme.border),
-                      bottom: BorderSide(color: AppTheme.border),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _searchField() {
     return Container(
       height: 42.h,
@@ -1359,6 +1181,59 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
       ),
     );
   }
+}
+
+/// The drawn listings as GeoJSON — the id (which names the card image) and the rank the cards collide by
+/// ([mapCardSortKey]), because everything else the card says is already in memory and drawn into its image.
+String mapPinsGeoJson(List<Property> pins) => jsonEncode(<String, Object?>{
+      'type': 'FeatureCollection',
+      'features': <Object?>[
+        for (final (int i, Property p) in pins.indexed)
+          <String, Object?>{
+            'type': 'Feature',
+            'properties': <String, Object?>{'id': p.id, 'rank': i},
+            'geometry': <String, Object?>{
+              'type': 'Point',
+              'coordinates': <double>[p.lng!, p.lat!],
+            },
+          },
+      ],
+    });
+
+/// Where cards collide, lower is placed first: the card last opened, then the newest (the pins come newest first, and
+/// `rank` is that order in the source).
+List<Object> mapCardSortKey(String? selected) => <Object>[
+      'case',
+      <Object>['==', <Object>['get', 'id'], selected ?? ''],
+      -1,
+      <Object>['get', 'rank'],
+    ];
+
+/// The layer that draws the cards, from the pins' source. Its image name for a pin is the one [MapCardImages]
+/// registers (`card-<id>`, the same [MapCardImages.prefix]); anchored at the tail's tip and lifted onto the dot; upright
+/// to the screen whatever the tilt; a card that would overlap a better-ranked one ([sortKey], lower first) is not drawn.
+SymbolLayer propertyCardLayer({required String id, required String sourceId, required List<Object> sortKey}) {
+  return SymbolLayer(
+    id: id,
+    sourceId: sourceId,
+    slot: 'top',
+    filter: <Object>[
+      '!',
+      <Object>['has', 'point_count'],
+    ],
+    iconImageExpression: <Object>[
+      'concat',
+      MapCardImages.prefix,
+      <Object>['get', 'id'],
+    ],
+    iconAnchor: IconAnchor.BOTTOM,
+    iconOffset: <double>[0, -4],
+    iconAllowOverlap: false,
+    iconIgnorePlacement: false,
+    iconPitchAlignment: IconPitchAlignment.VIEWPORT,
+    iconRotationAlignment: IconRotationAlignment.VIEWPORT,
+    symbolSortKeyExpression: sortKey,
+  );
 }
 
 /// The map's list in the board's order (the drawer's «الترتيب»). The pins come newest first from the server, so
