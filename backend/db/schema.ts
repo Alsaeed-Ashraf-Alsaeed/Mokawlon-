@@ -976,6 +976,14 @@ export interface Conversations {
   lastMessageSender: string | null;
   lastMessageText: Generated<string>;
   legacyKey: string | null;
+  /**
+   * 0477: who opened the thread, one of its two parties: the caller of conversation_open, written at the insert by trg_conversation_opened_by. NULL for a thread written in ETL mode (the loader's, a seed's), which nobody is told of.
+   */
+  openedBy: string | null;
+  /**
+   * 0477: when conversation_opened_sweep reached this thread, opened and not written in, and told its other party or decided not to. NULL until then; never reset.
+   */
+  openedToldAt: Timestamp | null;
   partyHigh: string;
   partyLow: string;
   projectSummary: Generated<string>;

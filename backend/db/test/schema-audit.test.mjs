@@ -2439,6 +2439,7 @@ describe('every table can be addressed and secured', () => {
       'ended_runs_tell_owners(integer)',                 // NOTIFY-ALL B1: an ended run tells its owner (0394)
       'rating_reminders_sweep(integer)',                 // 0453: a rating not given is asked for once (owner, 14 Nov)
       'view_digest_sweep(integer,timestampwithtimezone)',    // 0473: yesterday's views, told once a person (owner, 16 Nov)
+      'conversation_opened_sweep(integer,timestampwithtimezone)',  // 0477: a chat opened and not written in, told once
       // F (0431): the worker runs the stuck-complaint alert at last, and turns the three owner alerts into notices.
       'complaints_undecided_alert()', 'owner_alerts_sweep(integer)',
       // Uploads: what nobody finished, what nobody references, and forgetting one.
@@ -3076,6 +3077,7 @@ describe('nothing is declared and then forgotten', () => {
       'ended_runs_tell_owners',                           // NOTIFY-ALL B1: the worker's, an ended run's notice (0394)
       'rating_reminders_sweep',                           // 0453: the worker's, the reminder to rate (owner, 14 Nov)
       'view_digest_sweep',                                // 0473: the worker's, yesterday's views told once a person (owner, 16 Nov)
+      'conversation_opened_sweep',                        // 0477: the worker's, a chat opened and not written in told once
       'owner_alerts_sweep',                               // F: the worker's, the three owner alerts as notices (0431)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'push_legacy_until', 'push_token_deliverable',      // 56b: a push goes only where a sign-in lives (0294)
@@ -3153,6 +3155,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_evidence_guard',
       'conversation_has', 'conversation_open', 'conversation_mark_read',
       'conversation_advert_label', 'trg_conversation_names_its_advert',   // a chat filed under an advert names it (0439)
+      'trg_conversation_opened_by',                      // 0477: a chat names who opened it, so the sweep can tell the other
       'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
@@ -3886,6 +3889,8 @@ describe('a grant cannot be talked into anything', () => {
         'rating_reminders_sweep',
         // 0473: writes view_digest_items, view_digests and the notices; answers a count the worker logs and never stores.
         'view_digest_sweep',
+        // 0477: marks each thread it reaches and writes the notices; answers a count the worker logs and never stores.
+        'conversation_opened_sweep',
         // F (0431): the stuck-complaint alert writes its outbox rows, and the owner-alert sweep writes the notices and marks each
         // event done; each answers a count the worker logs and never stores.
         'complaints_undecided_alert', 'owner_alerts_sweep',

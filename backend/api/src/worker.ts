@@ -18,6 +18,9 @@
 //                                14 Nov 2026: «Remind people to rate … One push about 3 days later»; 0453).
 //   * suspension_end_sweep     — a fixed-term suspension ends, the adverts come back, and the
 //                                person is told (owner, 17 September; 0211).
+//   * conversation_opened_sweep — a chat somebody opened and nobody has written in for ten
+//                                minutes tells the other person once, «تواصل جديد», opening it
+//                                (owner, 16 Nov 2026: «tell everyone about evevrything»; 0477).
 //   * session_expire_due       — a sign-in past its ninety days is marked expired, so "live"
 //                                keeps meaning live (0020).
 //   * view_digest_sweep        — each person whose property, listing, announcement or project others
@@ -73,6 +76,8 @@ export const SWEEPS: readonly Sweep[] = [
   { name: 'ended_runs_tell_owners', sql: 'SELECT ended_runs_tell_owners(200) AS n' },
   { name: 'rating_reminders_sweep', sql: 'SELECT rating_reminders_sweep(200) AS n' },
   { name: 'suspension_end_sweep', sql: 'SELECT suspension_end_sweep(200) AS n' },
+  // A chat opened and not written in for ten minutes tells the other person, once (0477).
+  { name: 'conversation_opened_sweep', sql: 'SELECT conversation_opened_sweep(200) AS n' },
   { name: 'session_expire_due', sql: 'SELECT session_expire_due(500) AS n' },
   // An upload nothing has held for a day is LET GO here (0296) — only marked; `sweepUploads`
   // removes its object in a later round, behind the guard `uploads_detached` keeps.
