@@ -18,6 +18,7 @@ import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../.
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
+import { TALLY_SCHEMA } from '../../core/src/ratings.ts';
 import { PROPOSED_STAGES_OUT, ROUND_OUT } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
@@ -43,8 +44,10 @@ const QUOTE_ROW = {
     contractor: { type: 'object',
       properties: { id: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' },
                     imageUrl: { type: 'string' }, ratingScore: { type: ['number', 'null'] },
-                    ratingCount: { type: 'integer' } },
-      required: ['id', 'name', 'slug', 'imageUrl', 'ratingScore', 'ratingCount'] },
+                    ratingCount: { type: 'integer' },
+                    // The card's stars and «الأفضل تقييماً»'s order (0456; core's `QuoteRow` says why).
+                    overall: TALLY_SCHEMA, fair: { type: ['number', 'null'] } },
+      required: ['id', 'name', 'slug', 'imageUrl', 'ratingScore', 'ratingCount', 'overall', 'fair'] },
     message: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
     validDays: { type: 'integer' }, materials: { type: 'string' }, vat: { type: 'string' },
     vatRate: { type: 'number' }, status: { type: 'string', enum: [...APPLICATION_STATUSES] },

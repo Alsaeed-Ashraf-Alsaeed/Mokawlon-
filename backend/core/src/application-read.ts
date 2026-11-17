@@ -19,13 +19,22 @@ import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, Vi
 import { PROPOSED_STAGES_SQL, stagesOf } from './application-write.ts';
 import { threadsOf, type QuoteRound } from './quote-rounds.ts';
 import { cutText } from './text.ts';
+import type { RatingTally } from './ratings.ts';
 
 /** What the customer's comparison card and the contractor's «عروضي» tile both need. */
 export interface QuoteRow {
   id: string;
   requestId: string;
   contractor: { id: string; name: string; slug: string; imageUrl: string;
-                ratingScore: number | null; ratingCount: number };
+                ratingScore: number | null; ratingCount: number;
+                /** The contractor's stars as their card shows them (0456): the overall rating of every kind, one
+                 *  decimal, and how many ratings it is made of. `{count: 0, avg: null}` with none. The offers page
+                 *  draws it on each offer (the owner, 17 Nov 2026: design C). */
+                overall: RatingTally;
+                /** The order «الأفضل تقييماً» sorts by, the board's own (0456 `rating_fair`: the Bayesian average of
+                 *  the overall, so twenty ratings at 4.9 come before five at 5.0); `null` with no rating, which sorts
+                 *  after every rated offer. Made of the two public figures above, so it tells nothing they do not. */
+                fair: number | null };
   message: string;
   price: number;
   durationDays: number;
@@ -64,6 +73,7 @@ export type { QuoteRound } from './quote-rounds.ts';
 // wire: the parties read the four figures, and a rival with a quote on the same project reads none.
 const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor_name, c.slug AS contractor_slug,
         c.image_url AS contractor_image, p.rating_score, p.rating_count,
+        p.rating_overall, p.rating_overall_count, p.rating_fair,
         a.message, a.price, a.duration_days, a.valid_days, a.materials::text AS materials,
         a.vat::text AS vat, a.vat_rate, a.status::text AS status, a.negotiation::text AS negotiation,
         (SELECT count(*)::int FROM negotiation_rounds nr WHERE nr.application_id = a.id) AS rounds,
@@ -77,6 +87,8 @@ const QUOTE_FROM = `FROM applications a
 
 const iso = (v: unknown): string | null =>
   v === null || v === undefined ? null : new Date(v as string).toISOString();
+// `pg` returns numeric as a string, and a contractor with no profile (LEFT JOIN) as null.
+const num = (v: unknown): number | null => v === null || v === undefined ? null : Number(v);
 const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
   id: String(r.id),
   requestId: String(r.request_id),
@@ -85,6 +97,8 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
     slug: String(r.contractor_slug ?? ''), imageUrl: String(r.contractor_image ?? ''),
     ratingScore: r.rating_score === null || r.rating_score === undefined ? null : Number(r.rating_score),
     ratingCount: Number(r.rating_count ?? 0),
+    overall: { count: Number(r.rating_overall_count ?? 0), avg: num(r.rating_overall) },
+    fair: num(r.rating_fair),
   },
   message: String(r.message ?? ''),
   // `pg` returns numeric as a string; every number here goes through Number (batch 30).

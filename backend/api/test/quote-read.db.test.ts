@@ -100,7 +100,9 @@ const JOBS = ['بناء ملحق خارجي من غرفتين ودورة ميا�
   'بناء سور خارجي بارتفاع ثلاثة أمتار', 'تركيب أرضيات باركيه لغرفتي نوم', 'صبغ واجهة عمارة من أربعة أدوار', 'تركيب كاميرات مراقبة للفيلا',
   'إنشاء مسبح خارجي صغير مع مضخة', 'تبليط ممرات الحديقة بالحجر', 'تركيب نوافذ ألمنيوم عازلة للصوت', 'تجديد دورة مياه الضيوف بالكامل',
   'تركيب ألواح شمسية لسطح المنزل', 'عمل جبس بورد وإضاءة مخفية للصالة', 'تركيب باب حديد رئيسي للمدخل', 'ترميم شقوق جدار خارجي وعزله',
-  'تمديد شبكة إنترنت داخلية للمكتب', 'تركيب مطبخ ألمنيوم جديد', 'تغليف درج رخام داخلي', 'بناء غرفة سائق مع دورة مياه'];
+  'تمديد شبكة إنترنت داخلية للمكتب', 'تركيب مطبخ ألمنيوم جديد', 'تغليف درج رخام داخلي', 'بناء غرفة سائق مع دورة مياه',
+  // The offers page's stars (17 Nov 2026).
+  'تركيب جلسة خشبية مع مظلة في الحديقة'];
 let n = 0;
 async function openProject(app: Server): Promise<string> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
@@ -230,6 +232,46 @@ describe('the customer compares the quotes on their project (D11)', () => {
     assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers })).statusCode, 204);
     const items = (await get(app, customer, `/api/v1/requests/${req}/applications`)).json().items as Array<Record<string, any>>;
     assert.equal(items.find((i) => i.id === a)?.status, 'withdrawn');
+    } finally { await app.close(); }
+  });
+  // THE OFFERS PAGE'S STARS (the owner, 17 Nov 2026: design C, and «الأفضل تقييماً» among its orders). Each offer draws
+  // its contractor's stars as their card does — the OVERALL of every kind (0456), not D11's older project-only score —
+  // and the page orders by the board's own fair score. Both figures are on the wire or the serialiser dropped them.
+  test('each quote carries its contractor\'s overall stars and the fair score «الأفضل تقييماً» orders by, on D11, D18 and D19; none for a contractor with no rating', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+    const req = await openProject(app);
+    const a = await quote(app, contractor, req); const b = await quote(app, rival, req);
+    const listed = async () => {
+      const res = await get(app, customer, `/api/v1/requests/${req}/applications`);
+      assert.equal(res.statusCode, 200, JSON.stringify(res.json()));
+      const items = res.json().items as Array<Record<string, any>>;
+      return (id: string) => { const c = items.find((i) => i.id === id)?.contractor; assert.ok(c, `quote ${id} is not listed`); return c; };
+    };
+    let of = await listed();
+    for (const id of [a, b]) {
+      assert.deepEqual(of(id).overall, { count: 0, avg: null }, 'a contractor with no rating reads no stars, not zero stars');
+      assert.equal(of(id).fair, null, 'and no fair score, which the page sorts after every rated offer');
+    }
+    // The owner's own example (15 Nov 2026): twenty ratings at 4.9 come before five at 5.0.
+    await owner!.query("SELECT account_rating_add($1, 'property', 20, 98)", [contractor.id]);
+    await owner!.query("SELECT account_rating_add($1, 'property', 5, 25)", [rival.id]);
+    of = await listed();
+    assert.deepEqual(of(a).overall, { count: 20, avg: 4.9 });
+    assert.deepEqual(of(b).overall, { count: 5, avg: 5 });
+    const stored = async (id: string): Promise<number> =>
+      Number((await owner!.query('SELECT rating_fair FROM contractor_profiles WHERE account_id = $1', [id])).rows[0].rating_fair);
+    assert.equal(of(a).fair, await stored(contractor.id), 'D11\'s fair score is not the board\'s stored one');
+    assert.equal(of(b).fair, await stored(rival.id), 'D11\'s fair score is not the board\'s stored one');
+    assert.equal(typeof of(a).fair, 'number', 'the fair score reached the wire as a string');
+    assert.ok(of(a).fair > of(b).fair, `twenty at 4.9 (${of(a).fair}) must order above five at 5.0 (${of(b).fair})`);
+    // One definition, three readers: the one-quote read (either party) and «عروضي» carry the same.
+    for (const who of [customer, contractor]) {
+      const one = (await get(app, who, `/api/v1/requests/${req}/applications/${a}`)).json();
+      assert.deepEqual([one.quote.contractor.overall, one.quote.contractor.fair], [of(a).overall, of(a).fair], 'D18 disagrees with D11');
+    }
+    const mine = ((await get(app, contractor, '/api/v1/me/offers?limit=50')).json().items as any[]).find((i) => i.id === a);
+    assert.deepEqual([mine?.contractor.overall, mine?.contractor.fair], [of(a).overall, of(a).fair], 'D19 disagrees with D11');
     } finally { await app.close(); }
   });
 });
