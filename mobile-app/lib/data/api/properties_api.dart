@@ -46,27 +46,14 @@ class PropertiesApi implements PropertiesReads {
     int? limit,
   }) async {
     final PlaceNames names = await _places.catalogue();
-    // The normalisation done first: the «الكل»
-    // sentinel and whitespace are "no place".
-    final String wanted = AllCities.placeOrNull(place) ?? '';
-    final int? cityId = wanted.isEmpty ? null : names.cityId(wanted);
+    final Map<String, Object?>? filters = _boardQuery(names,
+        offerGroup: offerGroup, place: place, district: district, propertyTypes: propertyTypes,
+        postedAfter: postedAfter, ranges: ranges);
     // A place the catalogue does not know matches NOTHING, never the whole board.
-    if (wanted.isNotEmpty && cityId == null) return PropertiesPage.end;
-    final bool region = cityId != null && names.isRegion(cityId);
-    final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
+    if (filters == null) return PropertiesPage.end;
     final Map<String, dynamic> json = await _client.getJson('/properties', authIfSignedIn: true, query: <String, Object?>{
-      'offerGroup': offerGroup.name,
-      if (cityId != null) region ? 'region' : 'city': '$cityId',
-      if (districtId != null) 'district': '$districtId',
-      // One key is `type`; a whole PropertyGroup is `types`, repeated — the
-      // server narrows, never the page.
-      if (propertyTypes.length == 1) 'type': propertyTypes.first,
-      if (propertyTypes.length > 1) 'types': propertyTypes.toList(),
-      if (postedAfter != null && postedAfter.isNotEmpty) 'postedAfter': '${postedAfter}T00:00:00+03:00',
+      ...filters,
       'sort': sort.name,
-      // All six, under every order, as the site's board sends them (rule 4). No floor under a price
-      // order any more: an advert with no price is the order's tail, as on the site, not left out.
-      ...ranges.query,
       if (startAfter != null) 'cursor': '${startAfter.token}',
       'limit': '${limit ?? pageSize}',
     });
@@ -77,6 +64,39 @@ class PropertiesApi implements PropertiesReads {
       cursor: next is String && next.isNotEmpty ? PageCursor(next) : null,
       exhausted: next is! String || next.isEmpty,
     );
+  }
+
+  /// What narrows the board, as G1 and G3 both take it (owner, 17 Nov 2026: the map's «الفلاتر» «does the exact same
+  /// as the listings properties»), so the list and the map ask the server one question. `null` for a place the
+  /// catalogue does not know: that matches nothing, and the caller answers empty without a request.
+  Map<String, Object?>? _boardQuery(
+    PlaceNames names, {
+    required PropertyOfferGroup offerGroup,
+    required String place,
+    required String district,
+    required List<String> propertyTypes,
+    required String? postedAfter,
+    required BoardRanges ranges,
+  }) {
+    // The normalisation done first: the «الكل» sentinel and whitespace are "no place".
+    final String wanted = AllCities.placeOrNull(place) ?? '';
+    final int? cityId = wanted.isEmpty ? null : names.cityId(wanted);
+    if (wanted.isNotEmpty && cityId == null) return null;
+    final bool region = cityId != null && names.isRegion(cityId);
+    final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
+    return <String, Object?>{
+      'offerGroup': offerGroup.name,
+      if (cityId != null) region ? 'region' : 'city': '$cityId',
+      if (districtId != null) 'district': '$districtId',
+      // One key is `type`; a whole PropertyGroup is `types`, repeated — the
+      // server narrows, never the page.
+      if (propertyTypes.length == 1) 'type': propertyTypes.first,
+      if (propertyTypes.length > 1) 'types': propertyTypes.toList(),
+      if (postedAfter != null && postedAfter.isNotEmpty) 'postedAfter': '${postedAfter}T00:00:00+03:00',
+      // All six, under every order, as the site's board sends them (rule 4). No floor under a price
+      // order any more: an advert with no price is the order's tail, as on the site, not left out.
+      ...ranges.query,
+    };
   }
 
   @override
@@ -128,10 +148,26 @@ class PropertiesApi implements PropertiesReads {
   /// (a `point` has two components); the TypeScript tuple is erased, and the
   /// schema says `minItems/maxItems: 2` since 53d — this guard is real (c8).
   @override
-  Future<PinsResult> fetchPins({PropertyOfferGroup? offerGroup, int limit = 500}) async {
+  Future<PinsResult> fetchPins({
+    PropertyOfferGroup? offerGroup,
+    String place = '',
+    String district = '',
+    List<String> propertyTypes = const <String>[],
+    String? postedAfter,
+    BoardRanges ranges = BoardRanges.none,
+    int limit = 500,
+  }) async {
     final PlaceNames names = await _places.catalogue();
+    // No offer: every pin, as the map read before the board's drawer came to it. With one: the board's whole
+    // question, built as G1's is.
+    final Map<String, Object?>? filters = offerGroup == null
+        ? const <String, Object?>{}
+        : _boardQuery(names,
+            offerGroup: offerGroup, place: place, district: district, propertyTypes: propertyTypes,
+            postedAfter: postedAfter, ranges: ranges);
+    if (filters == null) return const PinsResult(pins: <Property>[], truncated: false);
     final Map<String, dynamic> json = await _client.getJson('/properties/pins', query: <String, Object?>{
-      if (offerGroup != null) 'offerGroup': offerGroup.name,
+      ...filters,
       'limit': '$limit',
     });
     final List<dynamic> features = json['features'] is List ? json['features'] as List : const <dynamic>[];

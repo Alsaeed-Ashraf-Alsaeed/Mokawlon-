@@ -13,8 +13,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/ui/pages/properties_map_page.dart';
@@ -37,7 +39,15 @@ class _Pins implements PropertiesReads {
   bool fail = false;
 
   @override
-  Future<PinsResult> fetchPins({PropertyOfferGroup? offerGroup, int limit = 500}) async {
+  Future<PinsResult> fetchPins({
+    PropertyOfferGroup? offerGroup,
+    String place = '',
+    String district = '',
+    List<String> propertyTypes = const <String>[],
+    String? postedAfter,
+    BoardRanges ranges = BoardRanges.none,
+    int limit = 500,
+  }) async {
     asked.add('pins');
     final List<Property> answer = List<Property>.of(pins);
     final bool failing = fail;
@@ -45,6 +55,21 @@ class _Pins implements PropertiesReads {
     if (failing) throw StateError('the network went away');
     return PinsResult(pins: answer, truncated: false);
   }
+
+  /// The board read again by the map's «الفلاتر» (it is the board's drawer): nothing the map draws.
+  @override
+  Future<PropertiesPage> fetchBoard({
+    required PropertyOfferGroup offerGroup,
+    String place = '',
+    String district = '',
+    List<String> propertyTypes = const <String>[],
+    String? postedAfter,
+    PropertySort sort = PropertySort.newest,
+    BoardRanges ranges = BoardRanges.none,
+    PageCursor? startAfter,
+    int? limit,
+  }) async =>
+      PropertiesPage.end;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -156,7 +181,7 @@ void main() {
     expect(_row('فيلا أ'), findsOneWidget);
   });
 
-  testWidgets('a quiet read overtaken by a refresh is dropped when it lands last: the refresh\'s pins stay', (WidgetTester tester) async {
+  testWidgets('a quiet read overtaken by filters applied on the map is dropped when it lands last: the filtered pins stay', (WidgetTester tester) async {
     final _Pins server = _Pins()..pins = <Property>[_pin('a', 'فيلا أ')];
     await _pump(tester, server);
     final Completer<void> slow = Completer<void>();
@@ -165,7 +190,17 @@ void main() {
     await _frames(tester);
     expect(server.asked, <String>['pins', 'pins'], reason: 'the quiet read is out, holding the old pins');
     server.pins = <Property>[_pin('b', 'فيلا ب')];
-    await tester.tap(find.byTooltip('تحديث'));
+    // The map's own non-quiet read now: filters applied from its «الفلاتر» (owner, 17 Nov 2026; the «تحديث» it had
+    // sat in the title row the map no longer has).
+    await tester.tap(find.byKey(const ValueKey<String>('mapFiltersButton')));
+    await _frames(tester);
+    final Finder body = find
+        .descendant(of: find.byKey(const ValueKey<String>('boardFiltersBody')), matching: find.byType(Scrollable))
+        .first;
+    await tester.scrollUntilVisible(find.byKey(const ValueKey<String>('since-7')), 150, scrollable: body);
+    await tester.tap(find.byKey(const ValueKey<String>('since-7')));
+    await _frames(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('boardFiltersApply')));
     await _frames(tester);
     expect(server.asked, <String>['pins', 'pins', 'pins']);
     expect(_row('فيلا ب'), findsOneWidget);

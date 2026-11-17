@@ -14,12 +14,16 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
     hide Settings, Size;
 
 import '../../data/api/properties_reads.dart';
+import '../../data/properties/board_filters.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
+import '../../logic/properties_cubit/properties_states.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/remote_image.dart';
+import '../widgets/properties/board_filter_bar.dart';
+import '../widgets/properties/board_filters_sheet.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/reads_again_when_shown.dart';
@@ -49,23 +53,30 @@ import '../widgets/reads_again_when_shown.dart';
 /// `pixelsForCoordinates` call per camera idle, not per frame, and only for
 /// the points the SDK actually left unclustered.
 ///
+/// ## The whole screen, and the board's own filters
+///
+/// The owner, 17 Nov 2026: «remove the properties title on top, the map should cover the whole page; the search
+/// bar and the 3D are good, keep them; below them a small filter button that does the exact same as the listings
+/// properties». So the map runs edge to edge under the status bar, its controls float inside the top safe area —
+/// «القائمة», the search, fit-all and 3D on one row; the small «الفلاتر» and the applied pills under them — and the
+/// filters are the board's: the same drawer ([showBoardFiltersSheet]), the same [BoardFilters] on the cubit, the
+/// same pills. Applying on the map re-reads the list too, so the two views never disagree; the offer is the
+/// drawer's «نوع العرض», as on the list (the map's own «الكل / للبيع / للإيجار» is gone, and «الكل» across offers
+/// with it: the list has no «all offers» either). Its old «الفلاتر والقائمة» popped the board's whole route and
+/// landed on home.
+///
 /// ## Cost
 ///
-/// One bounded read through `PropertiesCubit.loadPins()`, held for the cubit's
-/// cache window. Everything after that is on-device: no gesture touches
-/// the server.
+/// One bounded read through `PropertiesCubit.loadPins()`, the board's filters
+/// narrowing it on the server, held for the cubit's cache window under those
+/// filters. Everything after that is on-device: no gesture touches the server.
+/// Applying filters here is one board read and one pins read.
 class PropertiesMapPage extends StatefulWidget {
-  const PropertiesMapPage({super.key, this.offerGroup, this.embedded = false});
+  const PropertiesMapPage({super.key, this.onShowList});
 
-  /// When set, only that offer's listings are drawn; the board passes the tab
-  /// it was on so the map answers the question the reader was already asking.
-  final PropertyOfferGroup? offerGroup;
-
-  /// Rendered inside the properties tab's own Scaffold rather than pushed as
-  /// a page of its own. The map is one of two views of one board, so on that
-  /// route it must not bring a second app bar and a back arrow to a screen the
-  /// reader never navigated away from.
-  final bool embedded;
+  /// «القائمة»: back to the board's list. The properties page hands its own switch here; opened alone (a test), the
+  /// button pops this route instead.
+  final VoidCallback? onShowList;
 
   @override
   State<PropertiesMapPage> createState() => _PropertiesMapPageState();
@@ -105,7 +116,6 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
 
   /// Reads of the pins started: an answer overtaken by a later read is dropped.
   int _reads = 0;
-  PropertyOfferGroup? _offer;
 
   /// The camera's bounds, so the sheet can say what is on screen rather than
   /// what exists. Null until the map reports one.
@@ -148,7 +158,6 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
   @override
   void initState() {
     super.initState();
-    _offer = widget.offerGroup;
     _load();
   }
 
@@ -213,10 +222,8 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     }
   }
 
-  /// Everything the offer tabs allow — what the map draws.
-  List<Property> get _shown => _offer == null
-      ? _pins
-      : _pins.where((Property p) => p.offerGroup == _offer).toList();
+  /// What the map draws: the pins the board's filters kept, as the server sent them.
+  List<Property> get _shown => _pins;
 
   /// What the sheet lists: the drawn listings inside the current camera,
   /// narrowed by the search box. The map answers "what is here"; the sheet
@@ -224,11 +231,12 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
   List<Property> get _inView {
     final CoordinateBounds? b = _viewport;
     final String q = _query.trim();
-    return _shown.where((Property p) {
+    final List<Property> rows = _shown.where((Property p) {
       if (b != null && !_within(b, p.lat!, p.lng!)) return false;
       if (q.isNotEmpty && !p.matchesQuery(q)) return false;
       return true;
     }).toList();
+    return inBoardOrder(rows, context.read<PropertiesCubit>().boardSort);
   }
 
   static bool _within(CoordinateBounds b, double lat, double lng) {
@@ -241,6 +249,28 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     // nowhere near it, but the wrapped case costs one line and a map that
     // silently empties itself is a bad way to find out otherwise.
     return west <= east ? (lng >= west && lng <= east) : (lng >= west || lng <= east);
+  }
+
+  // ----------------------------------------------------------------- filters
+
+  /// «الفلاتر» on the map: the board's own drawer, opened on the board's filters. Dismissed, nothing is read.
+  Future<void> _openFilters() async {
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    final BoardFilters? picked = await showBoardFiltersSheet(context, initial: cubit.boardFilters);
+    if (picked != null && mounted) await _applyFilters(picked);
+  }
+
+  /// The drawer's answer, a pill's «×» or «مسح الكل»: to the cubit whole — the list is read again with them, so it
+  /// says the same when the reader goes back — then the pins for them, and the camera onto what is left. The same
+  /// filters again (only the order moved, say) read no pins: the cache is held under the filters.
+  Future<void> _applyFilters(BoardFilters next) async {
+    final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    final BoardFilters before = cubit.boardFilters;
+    unawaited(cubit.applyBoardFilters(next));
+    setState(() {});
+    if (before.copyWith(sort: PropertySort.newest) == next.copyWith(sort: PropertySort.newest)) return;
+    await _load();
+    if (mounted) await _fitAll();
   }
 
   // ------------------------------------------------------------------ source
@@ -893,39 +923,19 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                     child: _card(c.property),
                   ),
 
-                // Top bar: the offer tabs, the search box, and the two map
-                // controls — the same furniture the website's map carries.
+                // Top: «القائمة», the search box and the two map controls on one row, the small «الفلاتر» and
+                // the applied pills under them — inside the status bar's safe area, the map running under it.
                 Positioned(
-                  top: 10.h,
+                  top: MediaQuery.paddingOf(context).top + 8.h,
                   left: 10.w,
                   right: 10.w,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: <Widget>[
-                            _offerChip(null, 'الكل'),
-                            SizedBox(width: 6.w),
-                            _offerChip(PropertyOfferGroup.sale, 'للبيع'),
-                            SizedBox(width: 6.w),
-                            _offerChip(PropertyOfferGroup.rent, 'للإيجار'),
-                            SizedBox(width: 6.w),
-                            // The board owns the filters; this is the way back
-                            // to them rather than a second copy that could
-                            // disagree.
-                            _pillButton(
-                              icon: Icons.tune_rounded,
-                              label: 'الفلاتر والقائمة',
-                              onTap: () => Navigator.of(context).maybePop(),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(height: 8.h),
                       Row(
                         children: <Widget>[
+                          _listButton(),
+                          SizedBox(width: 6.w),
                           Expanded(child: _searchField()),
                           SizedBox(width: 6.w),
                           _iconButton(
@@ -936,6 +946,37 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                           SizedBox(width: 6.w),
                           _tiltButton(),
                         ],
+                      ),
+                      SizedBox(height: 8.h),
+                      // Rebuilt from the cubit's board state: a filter lifted anywhere shows here at once.
+                      BlocBuilder<PropertiesCubit, PropertiesStates>(
+                        buildWhen: (PropertiesStates _, PropertiesStates next) => next is PropertiesBoardState,
+                        builder: (BuildContext context, PropertiesStates _) {
+                          final BoardFilters filters = context.read<PropertiesCubit>().boardFilters;
+                          return Row(
+                            children: <Widget>[
+                              BoardFiltersButton(
+                                key: const ValueKey<String>('mapFiltersButton'),
+                                active: filters.activeCount,
+                                onTap: () => unawaited(_openFilters()),
+                                onMap: true,
+                                compact: true,
+                              ),
+                              SizedBox(width: 6.w),
+                              Expanded(
+                                child: BoardAppliedTags(
+                                  key: const ValueKey<String>('mapAppliedTags'),
+                                  filters: filters,
+                                  onOpen: () => unawaited(_openFilters()),
+                                  onApply: (BoardFilters next) => unawaited(_applyFilters(next)),
+                                  onMap: true,
+                                  // Room for the pills' shadows inside the scroll's clip.
+                                  padding: EdgeInsets.symmetric(vertical: 2.h),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -1006,25 +1047,10 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
               ],
             );
 
-    // Embedded, the properties tab already supplies the Scaffold, the title
-    // and the view switch that got the reader here.
-    if (widget.embedded) return body;
-
-    return Scaffold(
-      backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(
-        context,
-        'خريطة العقارات',
-        actions: <Widget>[
-          IconButton(
-            tooltip: 'تحديث',
-            onPressed: _loading ? null : () => _load(reset: true),
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: body,
-    );
+    // Inside the properties page, its Scaffold holds the map (and its «أضف عقارك»). Opened alone, a bare one: no
+    // title row on the map, ever.
+    if (widget.onShowList != null) return body;
+    return Scaffold(backgroundColor: AppTheme.surface, body: body);
   }
 
   Widget _sheetHeader(List<Property> inView, List<Property> shown) {
@@ -1075,17 +1101,51 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
             ],
           ),
         ),
-        if (inView.isEmpty)
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: 28.h),
-            child: Text(
-              shown.isEmpty
-                  ? 'لا توجد إعلانات منشورة بعد'
-                  : 'لا توجد إعلانات في هذا النطاق — حرّك الخريطة',
-              style: TextStyle(fontSize: 12.5.r, color: AppTheme.textFaint),
-            ),
-          ),
+        if (inView.isEmpty) _emptySheet(shown),
       ],
+    );
+  }
+
+  /// Why the sheet is empty, and the way out when the filters are why: no pin the filters keep → «مسح الفلاتر» (the
+  /// order kept, as the list's own way out keeps it); none at all → nothing is published yet; pins elsewhere → move
+  /// the map.
+  Widget _emptySheet(List<Property> shown) {
+    final BoardFilters filters = context.read<PropertiesCubit>().boardFilters;
+    final bool filtered = shown.isEmpty && filters.narrows;
+    // At the start (the right), never centred: «أضف عقارك» floats over the sheet's bottom left, and on a 360-wide
+    // phone a centred «مسح الفلاتر» sat under its corner (render, 17 Nov 2026).
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(16.w, filtered ? 18.h : 28.h, 16.w, filtered ? 18.h : 28.h),
+      child: Column(
+        // The row's whole width, or the sheet's centred column shrinks it to the line and centres that.
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: filtered ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        children: <Widget>[
+          Text(
+            filtered
+                ? 'لا توجد نتائج مطابقة — جرّب تعديل الفلاتر'
+                : shown.isEmpty
+                    ? 'لا توجد إعلانات منشورة بعد'
+                    : 'لا توجد إعلانات في هذا النطاق — حرّك الخريطة',
+            style: TextStyle(fontSize: 12.5.r, color: AppTheme.textFaint),
+          ),
+          if (filtered) ...<Widget>[
+            SizedBox(height: 10.h),
+            OutlinedButton.icon(
+              key: const ValueKey<String>('mapEmptyClear'),
+              onPressed: () => unawaited(_applyFilters(filters.cleared().copyWith(sort: filters.sort))),
+              icon: Icon(Icons.filter_alt_off_outlined, size: 18.r),
+              label: Text('مسح الفلاتر', style: TextStyle(fontSize: 13.r)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppTheme.accent,
+                side: BorderSide(color: AppTheme.accent),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1265,57 +1325,67 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     );
   }
 
-  Widget _pillButton({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: AppTheme.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 15.r, color: AppTheme.accent),
-            SizedBox(width: 5.w),
-            Text(label,
-                style: TextStyle(
-                    fontSize: 12.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary)),
-          ],
+  /// «القائمة»: back to the board's list (the properties page's own view), or, opened alone, back.
+  Widget _listButton() {
+    return Tooltip(
+      message: 'عرض القائمة',
+      child: InkWell(
+        key: const ValueKey<String>('mapListButton'),
+        onTap: widget.onShowList ?? () => Navigator.of(context).maybePop(),
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          height: 42.h,
+          padding: EdgeInsets.symmetric(horizontal: 12.w),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: AppTheme.border),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2)),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.view_list_rounded, size: 18.r, color: AppTheme.accent),
+              SizedBox(width: 4.w),
+              Text(
+                'القائمة',
+                style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
 
-  Widget _offerChip(PropertyOfferGroup? group, String label) {
-    final bool selected = _offer == group;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      selectedColor: AppTheme.accent,
-      backgroundColor: Colors.white,
-      labelStyle: TextStyle(
-        fontSize: 12.r,
-        fontWeight: FontWeight.bold,
-        color: selected ? Colors.white : AppTheme.textPrimary,
-      ),
-      side: BorderSide(color: selected ? AppTheme.accent : AppTheme.border),
-      onSelected: (_) {
-        setState(() => _offer = group);
-        // The source carries the filter, so it has to be rewritten before the
-        // camera is refitted — otherwise the fit is computed for listings the
-        // map is about to stop drawing.
-        unawaited(_pushSource().then((_) => _fitAll()));
-      },
-    );
+/// The map's list in the board's order (the drawer's «الترتيب»). The pins come newest first from the server, so
+/// newest is their order and oldest its reverse; by price, an advert with no price (0) is the tail both ways, as
+/// on the list. Ties keep the server's order.
+List<Property> inBoardOrder(List<Property> rows, PropertySort sort) {
+  switch (sort) {
+    case PropertySort.newest:
+      return rows;
+    case PropertySort.oldest:
+      return rows.reversed.toList();
+    case PropertySort.priceAsc:
+    case PropertySort.priceDesc:
+      final List<(int, Property)> indexed = <(int, Property)>[
+        for (int i = 0; i < rows.length; i++) (i, rows[i]),
+      ];
+      indexed.sort(((int, Property) a, (int, Property) b) {
+        final bool aNone = a.$2.price <= 0, bNone = b.$2.price <= 0;
+        if (aNone != bNone) return aNone ? 1 : -1;
+        if (!aNone) {
+          final int by = sort == PropertySort.priceAsc
+              ? a.$2.price.compareTo(b.$2.price)
+              : b.$2.price.compareTo(a.$2.price);
+          if (by != 0) return by;
+        }
+        return a.$1.compareTo(b.$1);
+      });
+      return <Property>[for (final (int, Property) e in indexed) e.$2];
   }
 }

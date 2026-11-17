@@ -53,7 +53,20 @@ abstract class PropertiesReads {
   /// Every live, pinned advert — one bounded read. [truncated] says the cap
   /// was reached, so the map can say «the first 500» instead of implying
   /// completeness.
-  Future<PinsResult> fetchPins({PropertyOfferGroup? offerGroup, int limit = 500});
+  ///
+  /// With an [offerGroup], the board's filters narrow the pins on the server exactly as they narrow [fetchBoard]
+  /// (owner, 17 Nov 2026: the map's «الفلاتر» «does the exact same as the listings properties»); a place the
+  /// catalogue does not know is no pins, without a request. No order and no cursor: the pins come newest first under
+  /// the cap.
+  Future<PinsResult> fetchPins({
+    PropertyOfferGroup? offerGroup,
+    String place = '',
+    String district = '',
+    List<String> propertyTypes = const <String>[],
+    String? postedAfter,
+    BoardRanges ranges = BoardRanges.none,
+    int limit = 500,
+  });
 }
 
 class PinsResult {

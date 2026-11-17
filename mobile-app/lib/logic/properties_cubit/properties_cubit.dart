@@ -14,6 +14,7 @@ import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/board_filters.dart';
 import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
@@ -120,19 +121,60 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// rule 4). See [BoardRanges].
   BoardRanges boardRanges = BoardRanges.none;
 
+  /// The board's filters as one value: what the drawer behind «الفلاتر» opens on, on the list and on the map alike
+  /// (owner, 17 Nov 2026: the map's «الفلاتر» «does the exact same as the listings properties»).
+  BoardFilters get boardFilters => BoardFilters(
+        offerGroup: boardOfferGroup,
+        city: boardCity,
+        district: boardDistrict,
+        typeFilter: boardTypeFilter,
+        since: boardSince,
+        sort: boardSort,
+        ranges: boardRanges,
+      );
+
+  /// The whole set at once — the drawer's «عرض النتائج», a pill's «×», «مسح الكل» — from the list or the map: one
+  /// new walk of the board, and the map's next [loadPins] asks for the same filters.
+  Future<void> applyBoardFilters(BoardFilters next) => loadBoard(
+        offerGroup: next.offerGroup,
+        city: next.city,
+        district: next.district,
+        typeFilter: next.typeFilter,
+        since: next.since,
+        sort: next.sort,
+        ranges: next.ranges,
+      );
+
   /// The map's pins, held for [cacheTtl] so opening the map twice in a minute
-  /// is one read of the collection, not two.
+  /// is one read, not two — and held under the filters they were read for, so a
+  /// filter changed on the list or on the map is a new read, never a stale map.
   PinsResult? _pins;
   DateTime? _pinsLoadedAt;
+  BoardFilters? _pinsFilters;
 
-  /// Every live, pinned listing for the map. One bounded read;
-  /// [PinsResult.truncated] says the cap bit.
+  /// The filters the pins depend on: the order is not one of them (the map's
+  /// list orders what it holds).
+  BoardFilters get _pinsKey => boardFilters.copyWith(sort: PropertySort.newest);
+
+  /// The live, pinned listings the board's filters keep, for the map. One
+  /// bounded read; [PinsResult.truncated] says the cap bit.
   Future<PinsResult> loadPins({bool reset = false}) async {
+    final BoardFilters key = _pinsKey;
     final bool fresh = _pinsLoadedAt != null &&
         DateTime.now().difference(_pinsLoadedAt!) < cacheTtl;
-    if (!reset && fresh && _pins != null) return _pins!;
-    final PinsResult pins = await _reads.fetchPins();
+    if (!reset && fresh && _pins != null && _pinsFilters == key) return _pins!;
+    final PinsResult pins = await _reads.fetchPins(
+      offerGroup: key.offerGroup,
+      place: key.city,
+      district: key.district,
+      propertyTypes: _typeKeysOf(key.typeFilter),
+      postedAfter: key.since.cutoff,
+      ranges: key.ranges,
+    );
+    // Kept under the filters it was ASKED for: an answer that lands after the
+    // filters moved is never served as the new filters' pins.
     _pins = pins;
+    _pinsFilters = key;
     _pinsLoadedAt = DateTime.now();
     return pins;
   }
@@ -306,13 +348,15 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   /// The type keys the current filter asks the query for: one key, a whole
   /// group's keys (≤13, inside the 30-value `whereIn` ceiling), or none.
-  List<String> get _boardTypeKeys {
-    if (boardTypeFilter.isEmpty) return const <String>[];
-    if (kPropertyTypes.containsKey(boardTypeFilter)) {
-      return <String>[boardTypeFilter];
+  List<String> get _boardTypeKeys => _typeKeysOf(boardTypeFilter);
+
+  static List<String> _typeKeysOf(String filter) {
+    if (filter.isEmpty) return const <String>[];
+    if (kPropertyTypes.containsKey(filter)) {
+      return <String>[filter];
     }
     for (final PropertyGroup group in PropertyGroup.values) {
-      if (group.name == boardTypeFilter) {
+      if (group.name == filter) {
         return typesInGroup(group).map((PropertyTypeSpec t) => t.key).toList();
       }
     }

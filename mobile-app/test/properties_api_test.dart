@@ -244,6 +244,52 @@ void main() {
     });
   });
 
+  group("the pins take the board's filters (owner, 17 Nov 2026: the map's «الفلاتر» «does the exact same»)", () {
+    test('the same question as the board, field for field, without the order, the cursor or the page size', () async {
+      final _Server s = _Server((http.Request req) => req.url.path.endsWith('/pins')
+          ? _ok(<String, dynamic>{'type': 'FeatureCollection', 'truncated': false, 'features': <dynamic>[]})
+          : _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final PropertiesApi api = s.api();
+      const BoardRanges ranges = BoardRanges(priceMin: 100000, priceMax: 900000, areaMin: 120, areaMax: 600, rooms: 3, baths: 2);
+      await api.fetchBoard(
+        offerGroup: PropertyOfferGroup.rent, place: 'الخرج', district: 'النهضة',
+        propertyTypes: const <String>['villa', 'duplex'], postedAfter: '2026-09-20', sort: PropertySort.priceAsc, ranges: ranges,
+      );
+      final Map<String, List<String>> board = Map<String, List<String>>.of(s.requests.last.url.queryParametersAll)
+        ..remove('sort')
+        ..remove('limit');
+      await api.fetchPins(
+        offerGroup: PropertyOfferGroup.rent, place: 'الخرج', district: 'النهضة',
+        propertyTypes: const <String>['villa', 'duplex'], postedAfter: '2026-09-20', ranges: ranges,
+      );
+      final http.Request pins = s.requests.last;
+      expect(pins.url.path, '/api/v1/properties/pins');
+      final Map<String, List<String>> asked = Map<String, List<String>>.of(pins.url.queryParametersAll);
+      expect(asked.remove('limit'), <String>['500']);
+      expect(asked, board);
+      // Written out too, so the pair cannot agree on dropping something.
+      expect(asked, <String, List<String>>{
+        'offerGroup': <String>['rent'], 'city': <String>['11'], 'district': <String>['100'], 'types': <String>['villa', 'duplex'],
+        'postedAfter': <String>['2026-09-20T00:00:00+03:00'], 'priceMin': <String>['100000'], 'priceMax': <String>['900000'],
+        'areaMin': <String>['120'], 'areaMax': <String>['600'], 'rooms': <String>['3'], 'baths': <String>['2'],
+      });
+      expect(asked.containsKey('sort') || asked.containsKey('cursor'), isFalse);
+    });
+
+    test('a region is region=, one type is type=, and a place the catalogue does not know is no pins without a request', () async {
+      final _Server s = _Server((http.Request req) =>
+          _ok(<String, dynamic>{'type': 'FeatureCollection', 'truncated': false, 'features': <dynamic>[]}));
+      final PropertiesApi api = s.api();
+      await api.fetchPins(offerGroup: PropertyOfferGroup.sale, place: 'الرياض', propertyTypes: const <String>['villa']);
+      expect(s.requests.last.url.queryParameters['region'], '10');
+      expect(s.requests.last.url.queryParameters['type'], 'villa');
+      final int before = s.requests.length;
+      final PinsResult none = await api.fetchPins(offerGroup: PropertyOfferGroup.sale, place: 'مدينة لا وجود لها');
+      expect(s.requests.length, before, reason: 'an unknown place asked the server for every pin');
+      expect(none.pins, isEmpty);
+    });
+  });
+
   group('when the API says no', () {
     test('bad_cursor is the code; the network is status 0; a wrong-typed query value is refused before any request', () async {
       final _Server s = _Server((http.Request req) => http.Response(

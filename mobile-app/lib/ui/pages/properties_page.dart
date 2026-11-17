@@ -12,6 +12,7 @@ import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/properties/board_filter_bar.dart';
 import '../widgets/properties/board_filters_sheet.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/property_card.dart';
@@ -98,34 +99,50 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
     // screen went to chrome, the filters and a repeated word before a single
     // listing. The view switch sits at the very top instead, under the status
     // bar, which is the one control on this screen that is not a filter.
-    return Scaffold(
-      backgroundColor: AppTheme.surface,
-      appBar: widget.pushed ? AppTheme.appBar(context, 'عقارات') : null,
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'addProperty',
-        backgroundColor: AppTheme.accent,
-        onPressed: _openComposer,
-        icon: Icon(Icons.add_home_work_outlined, size: 20.r, color: Colors.white),
-        label: Text(
-          'أضف عقارك',
-          style: TextStyle(
-            fontSize: 13.r,
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
+    //
+    // THE MAP IS THE WHOLE SCREEN (owner, 17 Nov 2026: «remove the properties title on top, the map should cover
+    // the whole page»): no title row even when pushed, no switch, no safe area — the map runs under the status bar
+    // and its own controls sit inside it. Its «القائمة» is the way back to the list, and so is the phone's back
+    // ([PopScope]): the map is a view of this page, not a page of its own, so back leaves the map, never the
+    // board. Its old «الفلاتر والقائمة» popped this whole route and landed on home.
+    return PopScope(
+      canPop: !_mapView,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (!didPop && _mapView) _showList();
+      },
+      child: Scaffold(
+        backgroundColor: AppTheme.surface,
+        appBar: widget.pushed && !_mapView ? AppTheme.appBar(context, 'عقارات') : null,
+        floatingActionButton: FloatingActionButton.extended(
+          heroTag: 'addProperty',
+          backgroundColor: AppTheme.accent,
+          onPressed: _openComposer,
+          icon: Icon(Icons.add_home_work_outlined, size: 20.r, color: Colors.white),
+          label: Text(
+            'أضف عقارك',
+            style: TextStyle(
+              fontSize: 13.r,
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: <Widget>[
-            _viewSwitch(),
-            Expanded(child: _mapView ? _mapBody() : _listBody()),
-          ],
-        ),
+        body: _mapView
+            ? _mapBody()
+            : SafeArea(
+                bottom: false,
+                child: Column(
+                  children: <Widget>[
+                    _viewSwitch(),
+                    Expanded(child: _listBody()),
+                  ],
+                ),
+              ),
       ),
     );
   }
+
+  void _showList() => setState(() => _mapView = false);
 
   /// The choice between the two views, stated rather than hidden.
   ///
@@ -140,20 +157,7 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
     if (!MapsConfig.canRenderMaps) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 2.h),
-      child: Row(
-        children: <Widget>[
-          Expanded(child: _switchPill()),
-          if (_mapView)
-            IconButton(
-              tooltip: 'تحديث',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.refresh_rounded, size: 20.r),
-              color: AppTheme.accent,
-              onPressed: () =>
-                  context.read<PropertiesCubit>().loadPins(reset: true),
-            ),
-        ],
-      ),
+      child: _switchPill(),
     );
   }
 
@@ -171,7 +175,7 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
                 icon: Icons.view_list_rounded,
                 label: 'قائمة',
                 selected: !_mapView,
-                onTap: () => setState(() => _mapView = false),
+                onTap: _showList,
               ),
             ),
             Expanded(
@@ -238,14 +242,12 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
     );
   }
 
-  /// The map, sharing this route's cubit and opening on the offer tab the
-  /// reader is already on.
+  /// The map, sharing this route's cubit — and so the board's filters, the offer among them: the same drawer, the
+  /// same pills, the same question asked of the server.
   Widget _mapBody() {
-    final PropertiesCubit cubit = context.read<PropertiesCubit>();
     return PropertiesMapPage(
       key: const ValueKey<String>('properties-map-view'),
-      embedded: true,
-      offerGroup: cubit.boardOfferGroup,
+      onShowList: _showList,
     );
   }
 
@@ -331,28 +333,10 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
   // ------------------------------------------------------------------ filters
 
   /// The board's filters as they stand on the cubit, as one value.
-  BoardFilters _filters(PropertiesCubit cubit) => BoardFilters(
-        offerGroup: cubit.boardOfferGroup,
-        city: cubit.boardCity,
-        district: cubit.boardDistrict,
-        typeFilter: cubit.boardTypeFilter,
-        since: cubit.boardSince,
-        sort: cubit.boardSort,
-        ranges: cubit.boardRanges,
-      );
+  BoardFilters _filters(PropertiesCubit cubit) => cubit.boardFilters;
 
   /// The whole set to the cubit in one call: one new walk of the board, not one per field.
-  void _apply(PropertiesCubit cubit, BoardFilters next) {
-    cubit.loadBoard(
-      offerGroup: next.offerGroup,
-      city: next.city,
-      district: next.district,
-      typeFilter: next.typeFilter,
-      since: next.since,
-      sort: next.sort,
-      ranges: next.ranges,
-    );
-  }
+  void _apply(PropertiesCubit cubit, BoardFilters next) => cubit.applyBoardFilters(next);
 
   /// «الفلاتر»: the one drawer (owner, 17 Nov 2026). It edits a draft and pops it whole on
   /// «عرض النتائج»; dismissed, it pops nothing and nothing changes.
@@ -395,136 +379,34 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
   /// The search box and, beside it, «الفلاتر» with the count of what narrows or orders the
   /// board, so nothing applied is ever out of sight.
   Widget _searchAndFilters(PropertiesCubit cubit) {
-    final int active = _filters(cubit).activeCount;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w),
       child: Row(
         children: <Widget>[
           Expanded(child: _searchBox()),
           SizedBox(width: 8.w),
-          Semantics(
-            button: true,
-            label: active > 0 ? 'الفلاتر، $active مفعّلة' : null,
-            child: InkWell(
-              key: const ValueKey<String>('boardFiltersButton'),
-              onTap: () => _openFilters(cubit),
-              borderRadius: BorderRadius.circular(14.r),
-              child: Container(
-                height: 42.h,
-                padding: EdgeInsets.symmetric(horizontal: 12.w),
-                decoration: BoxDecoration(
-                  color: active > 0 ? AppTheme.tint : AppTheme.card,
-                  borderRadius: BorderRadius.circular(14.r),
-                  border: Border.all(color: active > 0 ? AppTheme.accent : AppTheme.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(Icons.tune_rounded, size: 18.r, color: AppTheme.accent),
-                    SizedBox(width: 5.w),
-                    Text(
-                      'الفلاتر',
-                      style: TextStyle(
-                        fontSize: 12.5.r,
-                        fontWeight: FontWeight.bold,
-                        color: active > 0 ? AppTheme.accent : AppTheme.textSecondary,
-                      ),
-                    ),
-                    if (active > 0) ...<Widget>[
-                      SizedBox(width: 5.w),
-                      Container(
-                        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.h),
-                        decoration: BoxDecoration(
-                          color: AppTheme.accent,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '$active',
-                          style: TextStyle(fontSize: 10.r, fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+          BoardFiltersButton(
+            key: const ValueKey<String>('boardFiltersButton'),
+            active: _filters(cubit).activeCount,
+            onTap: () => _openFilters(cubit),
           ),
         ],
       ),
     );
   }
 
-  /// What is applied, one pill each: a tap on the pill opens the drawer, its «×» lifts that one
-  /// filter alone. «مسح الكل» ends the row once two or more are applied.
+  /// What is applied, one pill each ([BoardAppliedTags]: the map draws the same row).
   Widget _appliedTags(PropertiesCubit cubit) {
     final BoardFilters filters = _filters(cubit);
-    final List<BoardFilterTag> tags = filters.tags;
-    if (tags.isEmpty) return const SizedBox.shrink();
+    if (filters.tags.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: 8.h),
-      child: SizedBox(
-        height: 32.h,
-        // At most eight pills and a button: built whole, not lazily, so none is ever missing.
-        child: SingleChildScrollView(
-          key: const ValueKey<String>('boardAppliedTags'),
-          scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.symmetric(horizontal: 16.w),
-          child: Row(children: <Widget>[
-            for (final BoardFilterTag tag in tags)
-              Padding(
-                padding: EdgeInsetsDirectional.only(end: 6.w),
-                child: _appliedTag(cubit, tag),
-              ),
-            if (tags.length > 1)
-              TextButton(
-                onPressed: () => _apply(cubit, filters.cleared()),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.symmetric(horizontal: 8.w),
-                  minimumSize: Size(0, 32.h),
-                ),
-                child: Text(
-                  'مسح الكل',
-                  style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
-                ),
-              ),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  Widget _appliedTag(PropertiesCubit cubit, BoardFilterTag tag) {
-    return Container(
-      key: ValueKey<String>('applied-${tag.id}'),
-      decoration: BoxDecoration(
-        color: AppTheme.tint.withValues(alpha: .55),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppTheme.accent.withValues(alpha: .5)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          InkWell(
-            onTap: () => _openFilters(cubit),
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(12.w, 6.h, 4.w, 6.h),
-              child: Text(
-                tag.label,
-                style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w600, color: AppTheme.accent),
-              ),
-            ),
-          ),
-          InkWell(
-            key: ValueKey<String>('remove-${tag.id}'),
-            onTap: () => _apply(cubit, tag.without),
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(2.w, 4.h, 8.w, 4.h),
-              child: Icon(Icons.close_rounded, size: 15.r, color: AppTheme.accent),
-            ),
-          ),
-        ],
+      child: BoardAppliedTags(
+        key: const ValueKey<String>('boardAppliedTags'),
+        filters: filters,
+        onOpen: () => _openFilters(cubit),
+        onApply: (BoardFilters next) => _apply(cubit, next),
+        padding: EdgeInsets.symmetric(horizontal: 16.w),
       ),
     );
   }
