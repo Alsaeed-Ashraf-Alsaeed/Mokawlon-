@@ -6,24 +6,24 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/property_model.dart';
-import '../../data/properties/board_ranges.dart';
+import '../../data/properties/board_filters.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/place_picker.dart';
+import '../widgets/properties/board_filters_sheet.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/reads_again_when_shown.dart';
 import 'properties_map_page.dart';
-import '../../data/posted_since.dart';
 
 /// The public board: every live listing, offer-first like every Saudi
-/// property surface — للبيع / للإيجار / مطلوب / أخرى as the primary tabs,
-/// then city, type, window, order and the six ranges, all narrowing the server query; only the
-/// search box narrows the pages in hand.
+/// property surface — للبيع / للإيجار / مطلوب / أخرى as the primary tabs, then one drawer behind
+/// «الفلاتر» ([showBoardFiltersSheet]) for the offer, place, type, time, order and ranges, all
+/// narrowing the server query, and a pill for each one applied; only the search box narrows the
+/// pages in hand.
 class PropertiesPage extends StatefulWidget {
   const PropertiesPage({super.key, this.pushed = false});
 
@@ -80,13 +80,6 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
   /// it is the one that works with no pin, no token and no GPU, and the map is
   /// one tap away for the reader who wants to browse by place instead.
   bool _mapView = false;
-
-  /// Whether the filter panel is open. Closed by default: five stacked rows of
-  /// chips — offer, city/type, since, sort, search — were most of a phone's
-  /// first screen, so the board's own listings started below the fold. The
-  /// offer tabs and the search box stay out; everything else lives behind one
-  /// counted button, the same shape the website's board uses.
-  bool _filtersOpen = false;
 
   @override
   void dispose() {
@@ -285,18 +278,9 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         _offerTabs(cubit),
-                        SizedBox(height: 8.h),
-                        _filterBar(cubit),
-                        if (_filtersOpen) ...<Widget>[
-                          SizedBox(height: 8.h),
-                          _filterRow(cubit),
-                          SizedBox(height: 8.h),
-                          _sinceChips(cubit),
-                          SizedBox(height: 8.h),
-                          _sortChips(cubit),
-                        ],
-                        SizedBox(height: 8.h),
-                        _searchBox(),
+                        SizedBox(height: 10.h),
+                        _searchAndFilters(cubit),
+                        _appliedTags(cubit),
                         SizedBox(height: 10.h),
                       ],
                     ),
@@ -311,13 +295,7 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
                   )
                 else if (rows.isEmpty)
                   SliverToBoxAdapter(
-                    child: PropertiesEmptyState(
-                      message: board.hasError
-                          ? 'تعذر تحميل العقارات، تحقق من الاتصال وحاول مرة أخرى'
-                          : (cubit.boardRanges.any || _query.isNotEmpty
-                              ? 'لا توجد نتائج مطابقة — جرّب تعديل الفلاتر'
-                              : 'لا توجد عقارات في هذا القسم بعد — كن أول من يضيف'),
-                    ),
+                    child: _emptyState(cubit, board),
                   )
                 else
                   SliverList.builder(
@@ -352,6 +330,37 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
 
   // ------------------------------------------------------------------ filters
 
+  /// The board's filters as they stand on the cubit, as one value.
+  BoardFilters _filters(PropertiesCubit cubit) => BoardFilters(
+        offerGroup: cubit.boardOfferGroup,
+        city: cubit.boardCity,
+        district: cubit.boardDistrict,
+        typeFilter: cubit.boardTypeFilter,
+        since: cubit.boardSince,
+        sort: cubit.boardSort,
+        ranges: cubit.boardRanges,
+      );
+
+  /// The whole set to the cubit in one call: one new walk of the board, not one per field.
+  void _apply(PropertiesCubit cubit, BoardFilters next) {
+    cubit.loadBoard(
+      offerGroup: next.offerGroup,
+      city: next.city,
+      district: next.district,
+      typeFilter: next.typeFilter,
+      since: next.since,
+      sort: next.sort,
+      ranges: next.ranges,
+    );
+  }
+
+  /// «الفلاتر»: the one drawer (owner, 17 Nov 2026). It edits a draft and pops it whole on
+  /// «عرض النتائج»; dismissed, it pops nothing and nothing changes.
+  Future<void> _openFilters(PropertiesCubit cubit) async {
+    final BoardFilters? picked = await showBoardFiltersSheet(context, initial: _filters(cubit));
+    if (picked != null && mounted) _apply(cubit, picked);
+  }
+
   Widget _offerTabs(PropertiesCubit cubit) {
     return SizedBox(
       height: 36.h,
@@ -383,367 +392,211 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
     );
   }
 
-  /// The order. G1 takes it with the window and the sheet's six ranges together,
-  /// under every order ([BoardRanges]); the shape Firestore forced, one range
-  /// field that the order owned, is gone.
-  Widget _sortChips(PropertiesCubit cubit) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.symmetric(horizontal: 16.w),
-      child: Row(
-        children: <Widget>[
-          Icon(Icons.swap_vert_rounded, size: 16.r, color: AppTheme.textFaint),
-          SizedBox(width: 6.w),
-          for (final PropertySort sort in PropertySort.values)
-            Padding(
-              padding: EdgeInsetsDirectional.only(end: 6.w),
-              child: ChoiceChip(
-                label: Text(kPropertySortLabel[sort]!,
-                    style: TextStyle(fontSize: 12.r)),
-                selected: cubit.boardSort == sort,
-                selectedColor: AppTheme.tint,
-                labelStyle: TextStyle(
-                  fontSize: 12.r,
-                  fontWeight: cubit.boardSort == sort
-                      ? FontWeight.bold
-                      : FontWeight.normal,
-                  color: cubit.boardSort == sort
-                      ? AppTheme.accent
-                      : AppTheme.textSecondary,
-                ),
-                onSelected: (_) => cubit.loadBoard(sort: sort),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// The one always-visible filter control: a toggle carrying the count of
-  /// what is narrowing the board, so a closed panel can never hide a filter
-  /// silently.
-  Widget _filterBar(PropertiesCubit cubit) {
-    int active = 0;
-    if (cubit.boardCity.isNotEmpty) active++;
-    if (cubit.boardTypeFilter.isNotEmpty) active++;
-    if (cubit.boardSince != kAnyTime) active++;
-    if (cubit.boardSort != PropertySort.newest) active++;
-    if (cubit.boardRanges.any) active++;
-
+  /// The search box and, beside it, «الفلاتر» with the count of what narrows or orders the
+  /// board, so nothing applied is ever out of sight.
+  Widget _searchAndFilters(PropertiesCubit cubit) {
+    final int active = _filters(cubit).activeCount;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w),
       child: Row(
         children: <Widget>[
-          InkWell(
-            onTap: () => setState(() => _filtersOpen = !_filtersOpen),
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
-              decoration: BoxDecoration(
-                color: active > 0 ? AppTheme.tint : Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: active > 0 ? AppTheme.accent : AppTheme.border,
+          Expanded(child: _searchBox()),
+          SizedBox(width: 8.w),
+          Semantics(
+            button: true,
+            label: active > 0 ? 'الفلاتر، $active مفعّلة' : null,
+            child: InkWell(
+              key: const ValueKey<String>('boardFiltersButton'),
+              onTap: () => _openFilters(cubit),
+              borderRadius: BorderRadius.circular(14.r),
+              child: Container(
+                height: 42.h,
+                padding: EdgeInsets.symmetric(horizontal: 12.w),
+                decoration: BoxDecoration(
+                  color: active > 0 ? AppTheme.tint : AppTheme.card,
+                  borderRadius: BorderRadius.circular(14.r),
+                  border: Border.all(color: active > 0 ? AppTheme.accent : AppTheme.border),
                 ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(Icons.tune, size: 15.r, color: AppTheme.accent),
-                  SizedBox(width: 5.w),
-                  Text(
-                    'الفلاتر',
-                    style: TextStyle(
-                      fontSize: 12.5.r,
-                      fontWeight: FontWeight.bold,
-                      color: active > 0
-                          ? AppTheme.accent
-                          : AppTheme.textSecondary,
-                    ),
-                  ),
-                  if (active > 0) ...<Widget>[
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(Icons.tune_rounded, size: 18.r, color: AppTheme.accent),
                     SizedBox(width: 5.w),
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: 5.w, vertical: 1.h),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accent,
-                        borderRadius: BorderRadius.circular(999),
+                    Text(
+                      'الفلاتر',
+                      style: TextStyle(
+                        fontSize: 12.5.r,
+                        fontWeight: FontWeight.bold,
+                        color: active > 0 ? AppTheme.accent : AppTheme.textSecondary,
                       ),
-                      child: Text(
-                        '$active',
-                        style: TextStyle(
-                          fontSize: 10.r,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                    ),
+                    if (active > 0) ...<Widget>[
+                      SizedBox(width: 5.w),
+                      Container(
+                        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.h),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accent,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$active',
+                          style: TextStyle(fontSize: 10.r, fontWeight: FontWeight.bold, color: Colors.white),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                  SizedBox(width: 3.w),
-                  AnimatedRotation(
-                    turns: _filtersOpen ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 160),
-                    child: Icon(Icons.keyboard_arrow_down_rounded,
-                        size: 16.r, color: AppTheme.textFaint),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-          const Spacer(),
         ],
       ),
     );
   }
 
-  Widget _filterRow(PropertiesCubit cubit) {
-    // The حي wins the chip when there is one: it is the rung the reader is
-    // checking, and «الرياض» on a board narrowed to النرجس is a chip that
-    // understates the filter it represents.
-    final String cityLabel = cubit.boardCity.isEmpty
-        ? 'كل المناطق'
-        : cubit.boardDistrict.isEmpty
-            ? cubit.boardCity
-            : '${cubit.boardDistrict} — ${cubit.boardCity}';
-    final String typeLabel = _typeFilterLabel(cubit.boardTypeFilter);
+  /// What is applied, one pill each: a tap on the pill opens the drawer, its «×» lifts that one
+  /// filter alone. «مسح الكل» ends the row once two or more are applied.
+  Widget _appliedTags(PropertiesCubit cubit) {
+    final BoardFilters filters = _filters(cubit);
+    final List<BoardFilterTag> tags = filters.tags;
+    if (tags.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w),
-      child: Row(
-        children: <Widget>[
-          Expanded(child: _filterChip(Icons.place_outlined, cityLabel, () async {
-            // المنطقة ← المدينة ← الحي, all picked. `includeAll` is what puts
-            // the rows that widen back out into the sheet; without them
-            // somebody who picked a city is stuck with one.
-            final PlaceSelection? picked = await showPlacePicker(
-              context,
-              selected: PlaceSelection(
-                city: cubit.boardCity,
-                district: cubit.boardDistrict,
+      padding: EdgeInsets.only(top: 8.h),
+      child: SizedBox(
+        height: 32.h,
+        // At most eight pills and a button: built whole, not lazily, so none is ever missing.
+        child: SingleChildScrollView(
+          key: const ValueKey<String>('boardAppliedTags'),
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: 16.w),
+          child: Row(children: <Widget>[
+            for (final BoardFilterTag tag in tags)
+              Padding(
+                padding: EdgeInsetsDirectional.only(end: 6.w),
+                child: _appliedTag(cubit, tag),
               ),
-              includeAll: true,
-            );
-            if (picked != null) {
-              cubit.loadBoard(city: picked.city, district: picked.district);
-            }
-          })),
-          SizedBox(width: 8.w),
-          Expanded(
-              child: _filterChip(Icons.category_outlined, typeLabel,
-                  () => _pickTypeFilter(cubit))),
-          SizedBox(width: 8.w),
-          _filterChip(
-            Icons.tune,
-            cubit.boardRanges.any ? 'المزيد ✓' : 'المزيد',
-            () => _openRanges(cubit),
+            if (tags.length > 1)
+              TextButton(
+                onPressed: () => _apply(cubit, filters.cleared()),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.symmetric(horizontal: 8.w),
+                  minimumSize: Size(0, 32.h),
+                ),
+                child: Text(
+                  'مسح الكل',
+                  style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _appliedTag(PropertiesCubit cubit, BoardFilterTag tag) {
+    return Container(
+      key: ValueKey<String>('applied-${tag.id}'),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: .55),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppTheme.accent.withValues(alpha: .5)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          InkWell(
+            onTap: () => _openFilters(cubit),
+            borderRadius: BorderRadius.circular(999),
+            child: Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(12.w, 6.h, 4.w, 6.h),
+              child: Text(
+                tag.label,
+                style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w600, color: AppTheme.accent),
+              ),
+            ),
+          ),
+          InkWell(
+            key: ValueKey<String>('remove-${tag.id}'),
+            onTap: () => _apply(cubit, tag.without),
+            borderRadius: BorderRadius.circular(999),
+            child: Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(2.w, 4.h, 8.w, 4.h),
+              child: Icon(Icons.close_rounded, size: 15.r, color: AppTheme.accent),
+            ),
           ),
         ],
       ),
     );
-  }
-
-  /// The "posted within" window, as its own strip rather than a fourth chip in
-  /// the row above — three chips already fill a 400px design, and this is the
-  /// one filter whose options are short enough to read at a glance.
-  ///
-  /// It narrows the SERVER query, as the sheet's ranges do: a range on `date`,
-  /// the field the board already orders by. See
-  /// `data/posted_since.dart`, and `webapp/src/lib/since.ts` — the site's half
-  /// of the same filter, whose windows and labels these are.
-  Widget _sinceChips(PropertiesCubit cubit) {
-    return SizedBox(
-      height: 34.h,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: 16.w),
-        children: <Widget>[
-          for (final PostedSince option in kPostedSinceOptions)
-            Padding(
-              padding: EdgeInsets.only(left: 8.w),
-              child: ChoiceChip(
-                label: Text(option.label, style: TextStyle(fontSize: 11.r)),
-                selected: cubit.boardSince == option,
-                selectedColor: AppTheme.tint,
-                labelStyle: TextStyle(
-                  fontSize: 11.r,
-                  fontWeight: cubit.boardSince == option
-                      ? FontWeight.bold
-                      : FontWeight.normal,
-                  color: cubit.boardSince == option
-                      ? AppTheme.accent
-                      : AppTheme.textSecondary,
-                ),
-                onSelected: (_) => cubit.loadBoard(since: option),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  static String _typeFilterLabel(String filter) {
-    if (filter.isEmpty) return 'كل الأنواع';
-    final PropertyTypeSpec? type = kPropertyTypes[filter];
-    if (type != null) return type.label;
-    for (final PropertyGroup group in PropertyGroup.values) {
-      if (group.name == filter) return group.label;
-    }
-    return 'كل الأنواع';
-  }
-
-  Widget _filterChip(IconData icon, String label, VoidCallback onTap) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(20.r),
-      onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
-        decoration: BoxDecoration(
-          color: AppTheme.card,
-          borderRadius: BorderRadius.circular(20.r),
-          border: Border.all(color: AppTheme.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 14.r, color: AppTheme.accent),
-            SizedBox(width: 4.w),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _pickTypeFilter(PropertiesCubit cubit) async {
-    final String? picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: AppTheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-      ),
-      builder: (BuildContext ctx) => SafeArea(
-        child: ListView(
-          padding: EdgeInsets.all(16.r),
-          children: <Widget>[
-            Text(
-              'نوع العقار',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold),
-            ),
-            SizedBox(height: 12.h),
-            Wrap(
-              spacing: 8.w,
-              runSpacing: 8.h,
-              children: <Widget>[
-                ChoiceChip(
-                  label: Text('الكل', style: TextStyle(fontSize: 12.r)),
-                  selected: cubit.boardTypeFilter.isEmpty,
-                  onSelected: (_) => Navigator.of(ctx).pop(''),
-                ),
-                for (final PropertyGroup group in PropertyGroup.values)
-                  ChoiceChip(
-                    label: Text(group.label, style: TextStyle(fontSize: 12.r)),
-                    selected: cubit.boardTypeFilter == group.name,
-                    selectedColor: AppTheme.tint,
-                    onSelected: (_) => Navigator.of(ctx).pop(group.name),
-                  ),
-              ],
-            ),
-            SizedBox(height: 14.h),
-            for (final PropertyGroup group in PropertyGroup.values) ...<Widget>[
-              Text(
-                group.label,
-                textAlign: TextAlign.start,
-                style: TextStyle(
-                  fontSize: 12.5.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textSecondary,
-                ),
-              ),
-              SizedBox(height: 8.h),
-              Wrap(
-                spacing: 8.w,
-                runSpacing: 8.h,
-                children: <Widget>[
-                  for (final PropertyTypeSpec type in typesInGroup(group))
-                    ChoiceChip(
-                      label:
-                          Text(type.label, style: TextStyle(fontSize: 11.5.r)),
-                      selected: cubit.boardTypeFilter == type.key,
-                      selectedColor: AppTheme.tint,
-                      onSelected: (_) => Navigator.of(ctx).pop(type.key),
-                    ),
-                ],
-              ),
-              SizedBox(height: 12.h),
-            ],
-          ],
-        ),
-      ),
-    );
-    if (picked != null) cubit.loadBoard(typeFilter: picked);
   }
 
   Widget _searchBox() {
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w),
-      child: TextField(
-        controller: _search,
-        onChanged: (String text) =>
-            setState(() => _query = text.trim()),
-        style: TextStyle(fontSize: 13.r),
-        decoration: InputDecoration(
-          isDense: true,
-          filled: true,
-          fillColor: AppTheme.card,
-          hintText: 'ابحث بالعنوان أو الحي أو النوع…',
-          prefixIcon: Icon(Icons.search, size: 20.r, color: AppTheme.textFaint),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  icon: Icon(Icons.close, size: 18.r),
-                  onPressed: () {
-                    _search.clear();
-                    setState(() => _query = '');
-                  },
-                ),
-          contentPadding:
-              EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14.r),
-            borderSide: BorderSide(color: AppTheme.border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14.r),
-            borderSide: BorderSide(color: AppTheme.border),
-          ),
+    return TextField(
+      controller: _search,
+      onChanged: (String text) => setState(() => _query = text.trim()),
+      style: TextStyle(fontSize: 13.r),
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        fillColor: AppTheme.card,
+        hintText: 'ابحث بالعنوان أو الحي أو النوع…',
+        hintMaxLines: 1,
+        hintStyle: TextStyle(fontSize: 12.5.r, color: AppTheme.textFaint, overflow: TextOverflow.ellipsis),
+        prefixIcon: Icon(Icons.search, size: 20.r, color: AppTheme.textFaint),
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                icon: Icon(Icons.close, size: 18.r),
+                onPressed: () {
+                  _search.clear();
+                  setState(() => _query = '');
+                },
+              ),
+        contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 11.h),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14.r),
+          borderSide: BorderSide(color: AppTheme.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14.r),
+          borderSide: BorderSide(color: AppTheme.border),
         ),
       ),
     );
   }
 
-  /// «الفلاتر»'s six ranges. The sheet owns its fields ([_RangesSheet]): disposed here, after the
-  /// sheet's future, they were still drawn by its closing slide.
-  Future<void> _openRanges(PropertiesCubit cubit) async {
-    final BoardRanges? picked = await showModalBottomSheet<BoardRanges>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppTheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-      ),
-      builder: (BuildContext ctx) => _RangesSheet(initial: cubit.boardRanges),
+  /// An empty board says why: no network, nothing matching what is applied (with the way out),
+  /// or nothing in this tab yet.
+  Widget _emptyState(PropertiesCubit cubit, PropertiesBoardState board) {
+    if (board.hasError) {
+      return const PropertiesEmptyState(message: 'تعذر تحميل العقارات، تحقق من الاتصال وحاول مرة أخرى');
+    }
+    final BoardFilters filters = _filters(cubit);
+    if (!filters.narrows && _query.isEmpty) {
+      return const PropertiesEmptyState(message: 'لا توجد عقارات في هذا القسم بعد — كن أول من يضيف');
+    }
+    return Column(
+      children: <Widget>[
+        const PropertiesEmptyState(message: 'لا توجد نتائج مطابقة — جرّب تعديل الفلاتر'),
+        Transform.translate(
+          offset: Offset(0, -40.h),
+          child: OutlinedButton.icon(
+            key: const ValueKey<String>('boardEmptyClear'),
+            onPressed: () {
+              _search.clear();
+              setState(() => _query = '');
+              if (filters.narrows) _apply(cubit, filters.cleared().copyWith(sort: filters.sort));
+            },
+            icon: Icon(Icons.filter_alt_off_outlined, size: 18.r),
+            label: Text('مسح الفلاتر والبحث', style: TextStyle(fontSize: 13.r)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.accent,
+              side: BorderSide(color: AppTheme.accent),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+            ),
+          ),
+        ),
+      ],
     );
-    // The whole set to the server, under every order (rule 4); what the site would drop as no
-    // filter is dropped here too ([BoardRanges.typed]).
-    if (picked != null && mounted) cubit.loadBoard(ranges: picked);
   }
 
   // ----------------------------------------------------------------- compose
@@ -751,131 +604,4 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
   /// Shared with the home feed's opening panel — see [openPropertyComposer].
   /// One sign-in check, in one place, for every «أضف عقارك» in the app.
   void _openComposer() => openPropertyComposer(context);
-}
-
-/// The sheet behind «المزيد»: price and area from–to, rooms and bathrooms at least. Pops the
-/// [BoardRanges] typed, [BoardRanges.none] for «مسح الكل», or nothing when dismissed.
-class _RangesSheet extends StatefulWidget {
-  const _RangesSheet({required this.initial});
-
-  final BoardRanges initial;
-
-  @override
-  State<_RangesSheet> createState() => _RangesSheetState();
-}
-
-class _RangesSheetState extends State<_RangesSheet> {
-  late final TextEditingController _priceMin = TextEditingController(text: widget.initial.priceMin?.toString() ?? '');
-  late final TextEditingController _priceMax = TextEditingController(text: widget.initial.priceMax?.toString() ?? '');
-  late final TextEditingController _areaMin = TextEditingController(text: widget.initial.areaMin?.toString() ?? '');
-  late final TextEditingController _areaMax = TextEditingController(text: widget.initial.areaMax?.toString() ?? '');
-  late final TextEditingController _rooms = TextEditingController(text: widget.initial.rooms?.toString() ?? '');
-  late final TextEditingController _baths = TextEditingController(text: widget.initial.baths?.toString() ?? '');
-
-  @override
-  void dispose() {
-    for (final TextEditingController c in <TextEditingController>[_priceMin, _priceMax, _areaMin, _areaMax, _rooms, _baths]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  Widget _numberField(TextEditingController controller, String hint) {
-    return TextField(
-      controller: controller,
-      keyboardType: TextInputType.number,
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.left,
-      style: TextStyle(fontSize: 13.r),
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: hint,
-        contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 16.w,
-        right: 16.w,
-        top: 16.h,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 16.h,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            'الفلاتر',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold),
-          ),
-          SizedBox(height: 14.h),
-          Text('السعر (ريال)',
-              style:
-                  TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-          SizedBox(height: 6.h),
-          Row(children: <Widget>[
-            Expanded(child: _numberField(_priceMin, 'من')),
-            SizedBox(width: 8.w),
-            Expanded(child: _numberField(_priceMax, 'إلى')),
-          ]),
-          SizedBox(height: 12.h),
-          Text('المساحة (م²)',
-              style:
-                  TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-          SizedBox(height: 6.h),
-          Row(children: <Widget>[
-            Expanded(child: _numberField(_areaMin, 'من')),
-            SizedBox(width: 8.w),
-            Expanded(child: _numberField(_areaMax, 'إلى')),
-          ]),
-          SizedBox(height: 12.h),
-          Text('عدد الغرف على الأقل',
-              style:
-                  TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-          SizedBox(height: 6.h),
-          _numberField(_rooms, 'مثال: 3'),
-          SizedBox(height: 12.h),
-          Text('عدد دورات المياه على الأقل',
-              style:
-                  TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-          SizedBox(height: 6.h),
-          _numberField(_baths, 'مثال: 2'),
-          SizedBox(height: 16.h),
-          Row(children: <Widget>[
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(BoardRanges.none),
-                child: Text('مسح الكل', style: TextStyle(fontSize: 13.r)),
-              ),
-            ),
-            SizedBox(width: 10.w),
-            Expanded(
-              flex: 2,
-              child: ElevatedButton(
-                onPressed: () => Navigator.of(context).pop(BoardRanges.typed(
-                  priceMin: _priceMin.text,
-                  priceMax: _priceMax.text,
-                  areaMin: _areaMin.text,
-                  areaMax: _areaMax.text,
-                  rooms: _rooms.text,
-                  baths: _baths.text,
-                )),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.accent,
-                  foregroundColor: Colors.white,
-                ),
-                child: Text('تطبيق', style: TextStyle(fontSize: 13.r)),
-              ),
-            ),
-          ]),
-        ],
-      ),
-    );
-  }
 }

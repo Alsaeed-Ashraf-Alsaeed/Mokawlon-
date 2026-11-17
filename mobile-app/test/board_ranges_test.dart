@@ -136,6 +136,8 @@ void main() {
 
   testWidgets('the sheet sends what was typed to the server and draws what the server answered, unnarrowed',
       (WidgetTester tester) async {
+    WidgetController.hitTestWarningShouldBeFatal = true;
+    addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -160,31 +162,47 @@ void main() {
     // is never built at all.
     expect(find.text(_title, skipOffstage: false), findsOneWidget);
 
+    // «الفلاتر» opens the one drawer (owner, 17 Nov 2026); the price is in «الترتيب», the area,
+    // rooms and bathrooms behind «المزيد من الفلاتر».
     await tester.tap(find.text('الفلاتر'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('المزيد'));
+    final Finder body = find.descendant(
+        of: find.byKey(const ValueKey<String>('boardFiltersBody')), matching: find.byType(Scrollable)).first;
+    Future<void> reveal(String key) async {
+      await tester.scrollUntilVisible(find.byKey(ValueKey<String>(key)), 200, scrollable: body);
+      await tester.ensureVisible(find.byKey(ValueKey<String>(key)));
+      await tester.pumpAndSettle();
+    }
+
+    await reveal('boardFiltersMore');
+    await tester.tap(find.byKey(const ValueKey<String>('boardFiltersMore')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'من').at(0), '500000');
-    await tester.enterText(find.widgetWithText(TextField, 'من').at(1), '0');
-    await tester.enterText(find.widgetWithText(TextField, 'إلى').at(1), '400');
-    await tester.enterText(find.widgetWithText(TextField, 'مثال: 3'), '3');
-    await tester.enterText(find.widgetWithText(TextField, 'مثال: 2'), '60');
-    await tester.tap(find.text('تطبيق'));
+    await reveal('price-min');
+    await tester.enterText(find.byKey(const ValueKey<String>('price-min')), '500000');
+    await reveal('rooms-3');
+    await tester.enterText(find.byKey(const ValueKey<String>('area-min')), '0');
+    await tester.enterText(find.byKey(const ValueKey<String>('area-max')), '400');
+    await tester.tap(find.byKey(const ValueKey<String>('rooms-3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('boardFiltersApply')));
     await tester.pumpAndSettle();
 
     expect(reads.asked.last, (PropertySort.newest, const BoardRanges(priceMin: 500000, areaMax: 400, rooms: 3)),
-        reason: 'all of it under the date order; a zero and a count past 50 are no filter, as on the site');
+        reason: 'all of it under the date order; a zero is no filter, as on the site');
     expect(find.text(_title, skipOffstage: false), findsOneWidget,
         reason: 'the server answered it; the phone does not second-guess it');
-    expect(find.text('المزيد ✓'), findsOneWidget);
+    for (final String id in <String>['price', 'area', 'rooms']) {
+      expect(find.byKey(ValueKey<String>('applied-$id')), findsOneWidget, reason: id);
+    }
 
-    await tester.tap(find.text('المزيد ✓'));
+    await tester.tap(find.text('الفلاتر'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, '500000'), findsOneWidget, reason: 'the sheet opens on what is applied');
-    expect(find.widgetWithText(TextField, '60'), findsNothing, reason: 'what was dropped is not shown as applied');
-    await tester.tap(find.text('مسح الكل'));
+    expect(find.widgetWithText(TextField, '500,000'), findsOneWidget, reason: 'the drawer opens on what is applied');
+    await tester.tap(find.text('مسح الكل').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('boardFiltersApply')));
     await tester.pumpAndSettle();
     expect(reads.asked.last.$2, BoardRanges.none);
-    expect(find.text('المزيد'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('boardAppliedTags')), findsNothing);
   });
 }
