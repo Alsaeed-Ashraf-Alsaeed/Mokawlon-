@@ -235,7 +235,8 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('قبول')));
     await _frames(tester);
     expect(quotes.approved, <String>['q-1'], reason: 'the newest offer, the first drawn, was accepted');
-    expect(find.text('مقبول'), findsOneWidget, reason: 'the accepted offer says so on the offers page');
+    expect(find.text('مقبول - جارٍ'), findsOneWidget, reason: 'the accepted offer says so on the offers page, its work going on');
+    expect(find.text('لم يُختر', skipOffstage: false), findsNWidgets(2), reason: 'the two others, turned out by the hire');
     expect(find.text('تم إنجاز المشروع'), findsNothing, reason: 'the hire\'s card is the project page\'s');
     // Back, by the page's own arrow (the strip has scrolled out of the list).
     await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.arrow_back)));
@@ -249,6 +250,11 @@ void main() {
     expect(find.byKey(const ValueKey<String>('offersTopBand'), skipOffstage: false), findsNothing,
         reason: 'still no offers on the project page');
     expect(find.byKey(const ValueKey<String>('offerCard-api:q-1'), skipOffstage: false), findsNothing);
+    // The door is the accepted offer's now (the owner, 17 Nov 2026: «show all the offers buttons should move to show the
+    // accepted offer»).
+    expect(_door, findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('projectAcceptedOffer')), matching: find.text('العرض المقبول')),
+        findsOneWidget);
   });
 
   testWidgets('NO OFFERS YET: the door is there, and nothing of the offers on the project page — no count, no '

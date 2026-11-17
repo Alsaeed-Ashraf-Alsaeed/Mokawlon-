@@ -248,7 +248,8 @@ Map<String, dynamic> offerJsonFromApi(Map<String, dynamic> o, PlaceNames names, 
 
 /// D12's quote → the document shape `ServiceApplication.fromJson` reads. One table:
 ///   message, price, durationDays, validDays, materials, vat, vatRate, the four cost lines, status,
-///   negotiation, visitStatus by name · filedAt → date · visitAt, `null` → '' · proposedStages,
+///   negotiation, visitStatus by name, lostToHire (0479: a hire of another quote turned it out) · filedAt → date · visitAt,
+///   `null` → '' · proposedStages,
 ///   each `stageKey` → id · contractorPhone: the caller's own, which the API does not send —
 ///   the quote IS the caller's · rounds: none, which D12 does not carry (the negotiation is D18's).
 Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractorPhone = ''}) => <String, dynamic>{
@@ -259,6 +260,8 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       'message': q['message'] ?? '',
       'date': q['filedAt'] ?? '',
       'status': q['status'] ?? 'pending',
+      // «لم يُختر» rather than «مرفوض» (D11, D12, D18 and D19 since 076ed50e); a server before them sends none: refused.
+      'lostToHire': q['lostToHire'] == true,
       'price': q['price'] ?? 0,
       'durationDays': q['durationDays'] ?? 0,
       'validDays': q['validDays'] ?? 0,

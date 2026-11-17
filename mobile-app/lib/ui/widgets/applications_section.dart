@@ -44,6 +44,7 @@ import 'quotes/quote_form.dart';
 import 'reviews/review_widgets.dart';
 import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
+import 'quotes/accepted_offer_band.dart';
 import 'quotes/offer_card_parts.dart';
 import 'quotes/quote_journey.dart';
 import 'quotes/quote_widgets.dart';
@@ -107,11 +108,35 @@ typedef QuoteBarDoor = ({ServiceApplication? mine, VoidCallback? apply, VoidCall
 /// The four states used to differ only by an icon and a line of black text,
 /// so "تم قبول عرضك" and "لم يتم قبول عرضك" looked identical at a glance —
 /// which is the one distinction on this screen a contractor cares about.
+///
+/// A quote a hire of another turned out is «لم يتم اختيار عرضك», in grey, not the red of one refused on its own (the owner,
+/// 17 Nov 2026, first-hand: «refused or better status (not picked)»).
 ({IconData icon, String label, Color colour}) myQuoteStatus(ServiceApplication mine) {
   if (mine.isApproved) return (icon: Icons.check_circle, label: 'تم قبول عرضك', colour: const Color(0xFF2E7D32));
   if (mine.isWithdrawn) return (icon: Icons.undo, label: 'سحبت هذا العرض', colour: Colors.blueGrey.shade600);
+  if (mine.notPicked) {
+    return (icon: Icons.do_not_disturb_on_outlined, label: 'لم يتم اختيار عرضك', colour: Colors.grey.shade700);
+  }
   if (mine.isRejected) return (icon: Icons.cancel_outlined, label: 'لم يتم قبول عرضك', colour: Colors.red.shade700);
   return (icon: Icons.hourglass_top, label: 'عرضك قيد المراجعة', colour: Colors.orange.shade800);
+}
+
+/// The word on an offer's own card, to the customer (the owner, 17 Nov 2026, first-hand: «all the other offer states gets a
+/// notification as refused or better status (not picked)», «the user offer moves to accepted - going»): the hired offer by its
+/// project's state, in «عروضي»'s own words — «مقبول - جارٍ», «مقبول - مكتمل», «ملغي» once the customer cancelled the project
+/// after the hire, «مقبول» otherwise; another «لم يُختر» when the hire turned it out, «مرفوض» when the customer refused it on
+/// its own; «سحب المقاول عرضه» once withdrawn. Null while it waits: no word.
+String? offerStandingWord(ServiceApplication application, AskedService project) {
+  if (application.isApproved) {
+    if (project.isCancelled) return OfferFilter.cancelled.label;
+    if (project.isCompleted) return OfferFilter.done.label;
+    if (project.isInProgress) return OfferFilter.accepted.label;
+    return 'مقبول';
+  }
+  if (application.notPicked) return OfferFilter.notPicked.label;
+  if (application.isRejected) return OfferFilter.notAccepted.label;
+  if (application.isWithdrawn) return 'سحب المقاول عرضه';
+  return null;
 }
 
 class ApplicationsSection extends StatefulWidget {
@@ -125,7 +150,15 @@ class ApplicationsSection extends StatefulWidget {
     this.withdrawHere = false,
     this.drawsOffers = true,
     this.drawsHire = true,
+    this.hiredOnly = false,
   }) : super(key: key);
+
+  /// «العرض المقبول» (`AcceptedOfferPage`; the owner, 17 Nov 2026, first-hand: «show all the offers buttons should move to show
+  /// the accepted offer, that when pressed the button opens the accepted offer card with the status accepted and going with a
+  /// hint start messaging the contractor»): to the project's customer, the hired offer alone, its card as the offers page draws
+  /// it, under a band with how it stands, what to do now and «مراسلة المقاول». Nothing else of the section: no other offer, no
+  /// order, and the hire's own cards stay on the project page.
+  final bool hiredOnly;
 
   /// Whether the project's customer is shown the offers here: the heading, the list, its order and «عروض أقدم». The
   /// project page passes false (the owner, 17 Nov 2026, first-hand: «make a new page for the offers and when the user
@@ -1065,6 +1098,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       );
 
       if (!mounted) return;
+      // Said as the conversation opens (the owner's «a notification … for every single action», 17 Nov 2026): at the top, where
+      // it covers none of the room's message box.
+      showDoneToast('تم قبول العرض', context);
       await navigator.push(
         MaterialPageRoute<void>(
           builder: (_) => BlocProvider<ChatCubit>.value(
@@ -1913,7 +1949,50 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
   }
 
+  /// [ApplicationsSection.hiredOnly]: the band, then the hired offer's card. Its «مراسلة» is the band's button, so the card does
+  /// not draw it twice. Nobody hired (un-hired since the page was opened, or read before the hire landed): said so.
+  Widget _hiredView() {
+    final ServiceApplication? hired = _approvedApplication;
+    if (hired == null) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(16.w, 28.h, 16.w, 12.h),
+        child: Text(
+          kNoAcceptedOffer,
+          key: const ValueKey<String>('noAcceptedOffer'),
+          textAlign: TextAlign.center,
+          style: MyStyles.textsmall.copyWith(color: Colors.black54),
+        ),
+      );
+    }
+    final AskedService project = widget.askedService;
+    final String hint = project.isCancelled
+        ? kAcceptedOfferCancelledHint
+        : project.isCompleted
+            ? kAcceptedOfferDoneHint
+            : kAcceptedOfferHint;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          AcceptedOfferBand(
+            state: offerStandingWord(hired, project) ?? OfferFilter.accepted.label,
+            hint: hint,
+            cancelled: project.isCancelled,
+            onMessage: _opensChat(hired) ? () => _message(hired) : null,
+          ),
+          SizedBox(height: 12.h),
+          KeyedSubtree(
+            key: ValueKey<String>('offerCard-${hired.quoteKey}'),
+            child: _applicationTile(hired, QuoteSummary.empty, messageInBand: true),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _ownerView() {
+    if (widget.hiredOnly) return _hiredView();
     // The hire, where this host draws it ([ApplicationsSection.drawsHire]); the hire alone with nobody hired is nothing.
     final ServiceApplication? hired = widget.drawsHire ? _approvedApplication : null;
     if (!widget.drawsOffers && hired == null) return const SizedBox.shrink();
@@ -2036,10 +2115,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// accepted; its marks and terms; the budget's verdict; the contractor's words; a site visit while one is in play; the
   /// haggling; and a row of icons that ends it — «الملف», «مراسلة», «سعر مقابل», «معاينة», «رفض» — each only where it
   /// can be done.
+  ///
+  /// [messageInBand]: «العرض المقبول» draws the offer's «مراسلة» above the card, as «مراسلة المقاول», so its row has none.
   Widget _applicationTile(
     ServiceApplication application,
-    QuoteSummary summary,
-  ) {
+    QuoteSummary summary, {
+    bool messageInBand = false,
+  }) {
     final bool actionable = application.isActionableAt(DateTime.now());
     // A withdrawn or lapsed offer keeps its profile — the customer may still want the contractor — but loses «قبول»:
     // there is nothing left to accept at that price. Once somebody is hired «قبول» goes from every offer: one hire per
@@ -2063,7 +2145,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       ),
       // Asking a question must not require hiring first; on the hired offer this is its chat. Only where the chat can
       // address the contractor ([_opensChat]).
-      if (_opensChat(application))
+      if (_opensChat(application) && !messageInBand)
         OfferFooterCell(
           key: ValueKey<String>('offerMessage-$key'),
           icon: Icons.chat_bubble_outline,
@@ -2146,23 +2228,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         ],
                       ),
                     ),
-                    if (application.isApproved ||
-                        application.isWithdrawn ||
-                        application.isRejected)
-                      Container(
-                        padding:
-                            EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                        decoration: BoxDecoration(
-                          color: MyStyles.c1,
-                          borderRadius: BorderRadius.circular(10.r),
+                    // At most the row's other half, wrapping past it: «مقبول - جارٍ» and «لم يُختر» are longer than the «مقبول»
+                    // it replaced, and a large text on a small phone must not push the row off the card.
+                    if (offerStandingWord(application, widget.askedService) case final String word)
+                      Flexible(
+                        child: Container(
+                          key: ValueKey<String>('offerStanding-$key'),
+                          padding:
+                              EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                          decoration: BoxDecoration(
+                            color: MyStyles.c1,
+                            borderRadius: BorderRadius.circular(10.r),
+                          ),
+                          child: Text(word,
+                              textAlign: TextAlign.center, style: TextStyle(fontSize: 10.r, color: MyStyles.c2)),
                         ),
-                        child: Text(
-                            application.isApproved
-                                ? 'مقبول'
-                                : application.isRejected
-                                    ? 'لم يُقبل'
-                                    : 'سحب المقاول عرضه',
-                            style: TextStyle(fontSize: 10.r, color: MyStyles.c2)),
                       ),
                     // Hides itself on your own content, so a contractor viewing
                     // their own offer elsewhere never sees it. Not drawn at all for a

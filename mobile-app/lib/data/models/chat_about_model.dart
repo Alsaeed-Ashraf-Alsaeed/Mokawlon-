@@ -173,6 +173,8 @@ sealed class ChatAbout {
           district: names.district(_int(json['districtId'])),
           quote: _oneOf(json['quote'], ChatAboutRequest.quoteWords),
           hire: _oneOf(json['hire'], ChatAboutRequest.hireWords),
+          // A figure above zero, or none: 0 is a hire «بعد المعاينة», and a server before it sends nothing.
+          agreedPrice: (_num(json['agreedPrice']) ?? 0) > 0 ? _num(json['agreedPrice']) : null,
         );
       case ChatAdvertKind.sponsoredAd:
         return ChatAboutSponsoredAd(
@@ -300,6 +302,7 @@ class ChatAboutRequest extends ChatAbout {
     this.district = '',
     this.quote = '',
     this.hire = '',
+    this.agreedPrice,
   });
 
   @override
@@ -324,6 +327,9 @@ class ChatAboutRequest extends ChatAbout {
 
   /// The contractor party's hire on it: 'hired', 'done' or 'cancelled', '' for none.
   final String hire;
+
+  /// The price the customer accepted for that hire (the API's `agreedPrice`, as the hire wrote it), null with none.
+  final num? agreedPrice;
 
   static const Set<String> quoteWords = <String>{'pending', 'approved', 'rejected', 'withdrawn'};
   static const Set<String> hireWords = <String>{'hired', 'done', 'cancelled'};

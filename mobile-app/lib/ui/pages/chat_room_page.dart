@@ -257,7 +257,11 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       final String picture = thread.otherImageUrl(widget.myPhone);
       if (picture != _otherImageUrl) setState(() => _otherImageUrl = picture);
       if (thread.otherGone != _otherGone) setState(() => _otherGone = thread.otherGone);
-      if (thread.isAboutAdvert && (_about == null || _about!.advertId != thread.advertId)) setState(() => _about = thread);
+      // The hire on it too: a project accepted, finished or un-hired since the row the room was opened with.
+      if (thread.isAboutAdvert &&
+          (_about == null || _about!.advertId != thread.advertId || chatHireLine(_about!) != chatHireLine(thread))) {
+        setState(() => _about = thread);
+      }
       // Closed, agreed, or open again (a property back on the market, a project opened again): as the server says now, unless a
       // send was refused for the closing while this read was out.
       if (refusals == _refusalsHeard && thread.closedAs != _closedAs) setState(() => _closedAs = thread.closedAs);

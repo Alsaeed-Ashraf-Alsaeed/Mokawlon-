@@ -431,6 +431,9 @@ void main() {
     expect(store.opened, <String>['$_named||$_p1|ترميم مطبخ']);
     final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
     expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _named]);
+    // Said as the room opens (the owner, 17 Nov 2026), at the top, over none of the room's message box.
+    expect(find.text('تم قبول العرض'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5)); // the toast's timer
   });
 
   testWidgets("A CONVERSATION REFUSED is said in the API's sentence — a blocked pair, the user's own account, an account gone", (WidgetTester tester) async {

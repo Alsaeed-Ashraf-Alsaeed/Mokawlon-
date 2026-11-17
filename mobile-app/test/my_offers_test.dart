@@ -90,15 +90,15 @@ void main() {
     MyOffer offer({OfferFilter? chip, ServiceApplicationStatus status = ServiceApplicationStatus.pending}) =>
         MyOffer(application: _application(status: status), customerPhone: '', serviceDate: '', projectApiId: 'p', chip: chip);
     const List<OfferFilter> partition = <OfferFilter>[
-      OfferFilter.open, OfferFilter.accepted, OfferFilter.done, OfferFilter.notAccepted, OfferFilter.withdrawn,
-      OfferFilter.cancelled, OfferFilter.closed,
+      OfferFilter.open, OfferFilter.accepted, OfferFilter.done, OfferFilter.notPicked, OfferFilter.notAccepted,
+      OfferFilter.withdrawn, OfferFilter.cancelled, OfferFilter.closed,
     ];
 
-    test('the eight chips, in the owner\'s words and in this order, each its server name', () {
+    test('the nine chips, in the owner\'s words and in this order, each its server name', () {
       expect(OfferFilter.values.map((OfferFilter f) => f.label),
-          <String>['الكل', 'نشط', 'مقبول - جارٍ', 'مقبول - مكتمل', 'مرفوض', 'مسحوب', 'ملغي', 'مغلق']);
+          <String>['الكل', 'نشط', 'مقبول - جارٍ', 'مقبول - مكتمل', 'لم يُختر', 'مرفوض', 'مسحوب', 'ملغي', 'مغلق']);
       expect(OfferFilter.values.map((OfferFilter f) => f.wire),
-          <String>['all', 'open', 'accepted', 'done', 'notAccepted', 'withdrawn', 'cancelled', 'closed']);
+          <String>['all', 'open', 'accepted', 'done', 'notPicked', 'notAccepted', 'withdrawn', 'cancelled', 'closed']);
       for (final OfferFilter f in OfferFilter.values) {
         expect(OfferFilter.fromWire(f.wire), f);
       }
@@ -111,7 +111,8 @@ void main() {
         'أرسلت عرضك ولم يختر العميل أحدًا بعد',
         'قبل العميل عرضك والعمل جارٍ',
         'قبل العميل عرضك واكتمل المشروع',
-        'رفض العميل عرضك أو اختار عرضًا آخر',
+        'اختار العميل عرضًا آخر',
+        'رفض العميل عرضك',
         'سحبت عرضك',
         'قُبل عرضك ثم ألغى العميل المشروع',
         'أُغلق المشروع قبل أن يختار العميل أحدًا، أو لم يعد متاحًا',
@@ -121,6 +122,7 @@ void main() {
         'لا توجد عروض نشطة',
         'لا توجد عروض مقبولة قيد التنفيذ',
         'لا توجد عروض مكتملة بعد',
+        'لا توجد عروض لم يخترها العميل',
         'لا توجد عروض مرفوضة',
         'لا توجد عروض مسحوبة',
         'لا توجد عروض ملغاة',
@@ -128,7 +130,7 @@ void main() {
       ]);
     });
 
-    test('AN OFFER\'S OWN CHIP is one of the seven: «الكل», an older build\'s «نشطة» (`active`) and an unknown name are none', () {
+    test('AN OFFER\'S OWN CHIP is one of the eight: «الكل», an older build\'s «نشطة» (`active`) and an unknown name are none', () {
       for (final OfferFilter f in partition) {
         expect(OfferFilter.chipFromWire(f.wire), f);
       }
@@ -178,7 +180,7 @@ void main() {
 
     test('each offer\'s word on its card is its chip\'s', () {
       expect(partition.map((OfferFilter f) => offer(chip: f).standing.cardLabel),
-          <String>['نشط', 'مقبول - جارٍ', 'مقبول - مكتمل', 'مرفوض', 'مسحوب', 'ملغي', 'مغلق']);
+          <String>['نشط', 'مقبول - جارٍ', 'مقبول - مكتمل', 'لم يُختر', 'مرفوض', 'مسحوب', 'ملغي', 'مغلق']);
     });
   });
 
@@ -191,10 +193,11 @@ void main() {
 
     test('the counts as the server sends them, every chip by its name; none from a page that sends none', () {
       final OfferCounts? c = OfferCounts.fromJson(<String, dynamic>{
-        'all': 11, 'active': 2, 'open': 1, 'accepted': 1, 'done': 1, 'notAccepted': 2, 'withdrawn': 1, 'cancelled': 1, 'closed': 4,
+        'all': 14, 'active': 2, 'open': 1, 'accepted': 1, 'done': 1, 'notPicked': 3, 'notAccepted': 2, 'withdrawn': 1,
+        'cancelled': 1, 'closed': 4,
       });
       // `active`, an older build's «نشطة», is no chip of this build's: its count is read by nobody here.
-      expect(OfferFilter.values.map((OfferFilter f) => c?.of(f)), <int?>[11, 1, 1, 1, 2, 1, 1, 4]);
+      expect(OfferFilter.values.map((OfferFilter f) => c?.of(f)), <int?>[14, 1, 1, 1, 3, 2, 1, 1, 4]);
       expect(OfferCounts.fromJson(null), isNull);
       expect(OfferCounts.fromJson(<String, dynamic>{'open': 4})?.of(OfferFilter.closed), isNull, reason: 'a chip it did not say is not 0');
     });

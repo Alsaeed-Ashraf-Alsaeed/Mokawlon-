@@ -2157,10 +2157,12 @@ class UsersCubit extends Cubit<UserStates> {
       throw StateError(apiMessage(e));
     }
 
-    // Mutated only after the decision landed, exactly as it was made.
+    // Mutated only after the decision landed, exactly as it was made: the rivals were turned out by this hire, «لم يُختر»
+    // (0479 marks them so on the server).
     application.status = ServiceApplicationStatus.approved;
     for (final ServiceApplication other in losers) {
       other.status = ServiceApplicationStatus.rejected;
+      other.lostToHire = true;
     }
     askedService.status = AskedServiceStatus.inProgress;
     _mirrorAskedServiceStatus(askedService);
@@ -2182,6 +2184,8 @@ class UsersCubit extends Cubit<UserStates> {
       throw StateError(apiMessage(e));
     }
     application.status = ServiceApplicationStatus.rejected;
+    // Refused on its own: «مرفوض», not «لم يُختر».
+    application.lostToHire = false;
   }
 
   /// The customer's "تم إنجاز المشروع": the request moves to completed, the

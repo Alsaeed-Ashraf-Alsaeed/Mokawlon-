@@ -453,6 +453,7 @@ class ServiceApplication {
     this.contractorRating,
     this.contractorRatingCount = 0,
     this.contractorFair,
+    this.lostToHire = false,
   })  : proposedStages = <ProposedStage>[
           ...(proposedStages ?? const <ProposedStage>[])
               .take(kMaxProposedStages),
@@ -485,6 +486,16 @@ class ServiceApplication {
   /// overall), so twenty ratings at 4.9 come before five at 5.0. Null with no rating: such an offer sorts after every
   /// rated one. Never drawn. Read by `fromJson`, never written by [toJson].
   final double? contractorFair;
+
+  /// Whether a hire of ANOTHER quote turned this one out (0479's `lost_to_hire_at`, the API's `lostToHire`; the owner, 17 Nov
+  /// 2026, first-hand: «all the other offer states gets a notification as refused or better status (not picked)»): such a quote
+  /// is «لم يُختر», where one the customer refused alone is «مرفوض». Asked through [notPicked], which holds it to a rejected
+  /// quote. Mutable with [status]: the cubit marks the rivals of a hire it just made. Read by `fromJson`, never written by
+  /// [toJson].
+  bool lostToHire;
+
+  /// Whether this quote was not picked: rejected by a hire of another one, not refused on its own.
+  bool get notPicked => isRejected && lostToHire;
 
   /// Whether the contractor has a rating to draw and to rank by.
   bool get contractorRated => contractorRating != null && contractorRatingCount > 0;
@@ -919,6 +930,8 @@ class ServiceApplication {
       contractorFair: _stars(json['contractorRating'], json['contractorRatingCount']) == null
           ? null
           : _finite(json['contractorFair']),
+      // A boolean or nothing: anything else, from a server before 0479 too, is a quote nobody's hire turned out.
+      lostToHire: json['lostToHire'] == true,
     );
   }
 }

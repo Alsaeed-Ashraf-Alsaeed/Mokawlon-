@@ -142,8 +142,22 @@ List<QuoteStep> quoteJourneySteps(
         now: true,
         child: outcome,
       ));
+    // Turned out by a hire of another offer, «لم يتم اختيار عرضك», or refused on its own (the owner, 17 Nov 2026, first-hand:
+    // «refused or better status (not picked)»). Sending it again is offered only while the project still takes offers.
     case ServiceApplicationStatus.rejected:
-      steps.add((title: 'اختار العميل عرضًا آخر', sub: 'يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا', icon: Icons.cancel_outlined, colour: _red, now: true, child: null));
+      final bool notPicked = q.notPicked;
+      steps.add((
+        title: notPicked ? 'اختار العميل عرضًا آخر' : 'رفض العميل عرضك',
+        sub: project.isOpen
+            ? 'يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا'
+            : notPicked
+                ? 'شكرًا لك على عرضك، ولم يعد المشروع يستقبل عروضًا'
+                : 'لم يعد المشروع يستقبل عروضًا',
+        icon: notPicked ? Icons.do_not_disturb_on_outlined : Icons.cancel_outlined,
+        colour: notPicked ? Colors.grey.shade700 : _red,
+        now: true,
+        child: null,
+      ));
     case ServiceApplicationStatus.withdrawn:
       steps.add((title: 'سحبت العرض', sub: 'لم يعد العميل يراه بين العروض', icon: Icons.undo, colour: Colors.blueGrey.shade600, now: true, child: null));
   }

@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../data/models/asked_service_model.dart';
+import '../../data/models/chat_thread_model.dart';
 import '../../data/models/my_offer.dart';
+import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
+import '../../main.dart' show userPhone;
 import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -16,6 +20,7 @@ import '../widgets/list_footer.dart';
 import '../widgets/quotes/quote_widgets.dart';
 import '../../data/models/service_application_model.dart';
 import '../widgets/quotes/site_visit_card.dart';
+import 'chat_room_page.dart';
 import 'my_quote_page.dart';
 import '../widgets/reads_again_when_shown.dart';
 
@@ -57,6 +62,9 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
   /// Set while a tapped row is fetching its project, so exactly that row shows
   /// a spinner instead of the whole list going blank.
   String? _openingKey;
+
+  /// Set while «مراسلة العميل» is opening a won offer's conversation, so that one button shows a spinner.
+  String? _messagingKey;
 
   @override
   void initState() {
@@ -220,6 +228,57 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     await _loadMore(reset: true);
   }
 
+  /// «مراسلة العميل» on an offer the customer accepted (the owner, 17 Nov 2026, first-hand: «the user offer moves to accepted -
+  /// going with a button on the card that has message the normal user about the project»): the project's own conversation, the
+  /// one the hire opened, found by the hire (J2 by hire: the server finds the customer, and refuses anyone it does not hold hired
+  /// on the project, in its own sentence); then its room, which names the customer as the thread does (J3, the read a chat notice
+  /// opens a room with) and draws the project on top at once. A thread read that fails still opens the room, as «العميل».
+  Future<void> _messageCustomer(MyOffer offer) async {
+    final ChatCubit? chat = _chat();
+    if (_messagingKey != null || chat == null) return;
+    final NavigatorState navigator = Navigator.of(context);
+    final String phone = userPhone ?? '';
+    setState(() => _messagingKey = offer.key);
+    ChatOpened opened;
+    ChatThreadModel? thread;
+    try {
+      opened = await chat.open(
+        myPhone: phone,
+        myName: _usersCubit.currentUserModel?.name ?? 'مقاول',
+        other: ChatParty(name: '', hiredOnRequestId: offer.projectApiId),
+        projectSummary: offer.application.projectSummary,
+      );
+      try {
+        thread = await chat.thread(opened.chatId, myPhone: phone);
+      } catch (_) {
+        thread = null;
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _messagingKey = null);
+      showAlertToast(ChatCubit.openFailure(error), context);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _messagingKey = null);
+    // The name the thread holds for the customer; `otherName` would fall back to their account's key, never a name to draw.
+    final String name = thread == null ? '' : (thread.participantNames[thread.otherParticipant(phone)] ?? '').trim();
+    await navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<ChatCubit>.value(
+          value: chat,
+          child: ChatRoomPage(
+            chatId: opened.chatId,
+            myPhone: phone,
+            otherPhone: opened.otherKey,
+            otherName: name.isEmpty ? 'العميل' : name,
+            thread: thread,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -282,6 +341,8 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
                               onWithdraw: offer.application.canWithdraw
                                   ? () => _withdraw(offer)
                                   : null,
+                              onMessage: _messagesCustomer(offer) ? () => _messageCustomer(offer) : null,
+                              messaging: _messagingKey == offer.key,
                             ),
                           );
                         },
@@ -296,11 +357,27 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     );
   }
 
+  /// Whether a won offer's card draws «مراسلة العميل»: «مقبول - جارٍ» and «مقبول - مكتمل», on a project the API names (the
+  /// hire's conversation is found by it).
+  bool _messagesCustomer(MyOffer offer) {
+    if (offer.standing != OfferFilter.accepted && offer.standing != OfferFilter.done) return false;
+    return _chat()?.canOpen(ChatParty(name: '', hiredOnRequestId: offer.projectApiId)) ?? false;
+  }
+
+  /// The app's conversations, or null where none is above this page (a test builds one without): no button then.
+  ChatCubit? _chat() {
+    try {
+      return BlocProvider.of<ChatCubit>(context, listen: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// «عروضي»'s chips (the owner, 16 Nov 2026; their names, 17 Nov), each with how many offers it holds, in a row that
-  /// scrolls sideways: eight do not fit across a phone. «مقبول - جارٍ», «the most important ones» in the owner's words,
+  /// scrolls sideways: nine do not fit across a phone. «مقبول - جارٍ», «the most important ones» in the owner's words,
   /// carries a star.
   Widget _filterChips() {
-    // Eight small chips, all built: a lazy list would leave the far ones unbuilt for a screen reader too.
+    // Nine small chips, all built: a lazy list would leave the far ones unbuilt for a screen reader too.
     return SingleChildScrollView(
       key: const ValueKey<String>('offerChips'),
       scrollDirection: Axis.horizontal,
@@ -460,6 +537,8 @@ class _OfferCard extends StatelessWidget {
     required this.onTap,
     required this.busy,
     this.onWithdraw,
+    this.onMessage,
+    this.messaging = false,
   });
 
   final MyOffer offer;
@@ -469,6 +548,12 @@ class _OfferCard extends StatelessWidget {
   /// `null` once the offer can no longer be taken back — see
   /// [ServiceApplication.canWithdraw].
   final VoidCallback? onWithdraw;
+
+  /// «مراسلة العميل»: on a won offer whose conversation can be found, null otherwise ([_MyOffersPageState._messagesCustomer]).
+  final VoidCallback? onMessage;
+
+  /// Whether [onMessage] is opening the conversation now.
+  final bool messaging;
 
   @override
   Widget build(BuildContext context) {
@@ -567,6 +652,40 @@ class _OfferCard extends StatelessWidget {
               SizedBox(height: 9.h),
               _visitLine(application),
             ],
+            // The customer accepted: the work is talked through in the project's chat, so the card that says so opens it.
+            if (onMessage != null) ...<Widget>[
+              SizedBox(height: 11.h),
+              SizedBox(
+                height: 42.h,
+                child: ElevatedButton.icon(
+                  key: ValueKey<String>('offerMessageCustomer:${offer.key}'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accent,
+                    foregroundColor: Colors.white,
+                    // Opening: the same button, with its spinner, rather than a grey one.
+                    disabledBackgroundColor: AppTheme.accent,
+                    disabledForegroundColor: Colors.white,
+                    elevation: 0,
+                    padding: EdgeInsets.symmetric(horizontal: 12.w),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                  ),
+                  onPressed: messaging ? null : onMessage,
+                  icon: messaging
+                      ? SizedBox(
+                          width: 15.r,
+                          height: 15.r,
+                          child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : Icon(Icons.chat_bubble_outline, size: 17.r),
+                  label: Text(
+                    'مراسلة العميل',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
             if (onWithdraw != null) ...<Widget>[
               SizedBox(height: 10.h),
               Align(
@@ -629,7 +748,7 @@ class _OfferCard extends StatelessWidget {
     final Color color = switch (at) {
       OfferFilter.accepted || OfferFilter.done => AppTheme.accent,
       OfferFilter.open || OfferFilter.all => const Color(0xFFB07A05),
-      OfferFilter.notAccepted || OfferFilter.withdrawn || OfferFilter.cancelled || OfferFilter.closed =>
+      OfferFilter.notPicked || OfferFilter.notAccepted || OfferFilter.withdrawn || OfferFilter.cancelled || OfferFilter.closed =>
         AppTheme.textSecondary,
     };
 

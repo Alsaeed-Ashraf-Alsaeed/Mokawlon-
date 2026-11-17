@@ -30,7 +30,7 @@ class MyOffer {
   /// The project's address on the API (H5-1b-3): what D2 opens it by and D14 withdraws by.
   final String projectApiId;
 
-  /// Which of «عروضي»'s seven partitioning chips the server put this offer under (D19 `chip`, from the
+  /// Which of «عروضي»'s eight partitioning chips the server put this offer under (D19 `chip`, from the
   /// project's state as well as the offer's), or null from a store that sends none.
   final OfferFilter? chip;
 
@@ -64,8 +64,10 @@ class MyOffer {
 /// there should be all the filters …»), each the server's own question (D19 `filter`, the same names), with the names
 /// and the seventh state the owner chose on 17 Nov 2026 (first-hand: «1-the user applies and the contractor did not pick
 /// any so the offer should be active only 2-… accepted and going 3-… accepted and completed 4-… refused check more
-/// cases …», then, of the nine cases and seven names put to them, «go on and do your picks»). The seven after [all]
-/// partition the offers, so an offer is under exactly one of them ([MyOffer.standing]), and [all] is every offer.
+/// cases …», then, of the nine cases and seven names put to them, «go on and do your picks»), and the eighth, [notPicked], the
+/// same day (first-hand: «all the other offer states gets a notification as refused or better status (not picked)»): an offer a
+/// hire of another turned out, where [notAccepted] is one the customer refused on its own. The eight after [all] partition the
+/// offers, so an offer is under exactly one of them ([MyOffer.standing]), and [all] is every offer.
 ///
 /// The server's names are the ones older builds send: [open] is «نشط», waiting only (an older build's «نشطة», D19
 /// `active`, held the accepted too, and is no chip of this build).
@@ -74,6 +76,7 @@ enum OfferFilter {
   open,
   accepted,
   done,
+  notPicked,
   notAccepted,
   withdrawn,
   cancelled,
@@ -85,6 +88,7 @@ enum OfferFilter {
         OfferFilter.open => 'نشط',
         OfferFilter.accepted => 'مقبول - جارٍ',
         OfferFilter.done => 'مقبول - مكتمل',
+        OfferFilter.notPicked => 'لم يُختر',
         OfferFilter.notAccepted => 'مرفوض',
         OfferFilter.withdrawn => 'مسحوب',
         OfferFilter.cancelled => 'ملغي',
@@ -97,7 +101,8 @@ enum OfferFilter {
         OfferFilter.open => 'أرسلت عرضك ولم يختر العميل أحدًا بعد',
         OfferFilter.accepted => 'قبل العميل عرضك والعمل جارٍ',
         OfferFilter.done => 'قبل العميل عرضك واكتمل المشروع',
-        OfferFilter.notAccepted => 'رفض العميل عرضك أو اختار عرضًا آخر',
+        OfferFilter.notPicked => 'اختار العميل عرضًا آخر',
+        OfferFilter.notAccepted => 'رفض العميل عرضك',
         OfferFilter.withdrawn => 'سحبت عرضك',
         OfferFilter.cancelled => 'قُبل عرضك ثم ألغى العميل المشروع',
         OfferFilter.closed => 'أُغلق المشروع قبل أن يختار العميل أحدًا، أو لم يعد متاحًا',
@@ -110,6 +115,7 @@ enum OfferFilter {
         OfferFilter.open => 'لا توجد عروض نشطة',
         OfferFilter.accepted => 'لا توجد عروض مقبولة قيد التنفيذ',
         OfferFilter.done => 'لا توجد عروض مكتملة بعد',
+        OfferFilter.notPicked => 'لا توجد عروض لم يخترها العميل',
         OfferFilter.notAccepted => 'لا توجد عروض مرفوضة',
         OfferFilter.withdrawn => 'لا توجد عروض مسحوبة',
         OfferFilter.cancelled => 'لا توجد عروض ملغاة',
@@ -131,7 +137,7 @@ enum OfferFilter {
     return null;
   }
 
-  /// The chip an offer is under, as the server named it (D19 `chip`): one of the seven, or null for anything else,
+  /// The chip an offer is under, as the server named it (D19 `chip`): one of the eight, or null for anything else,
   /// `all` included, which holds every offer and is nobody's own, and `active`, an older build's two-in-one.
   static OfferFilter? chipFromWire(Object? value) {
     final OfferFilter? f = fromWire(value);
@@ -139,9 +145,11 @@ enum OfferFilter {
   }
 
   /// The nearest chip the offer's own status says, for a row with no `chip`: its project's state is unknown, so a
-  /// waiting offer reads as «نشط» and an accepted one as «مقبول - جارٍ».
+  /// waiting offer reads as «نشط» and an accepted one as «مقبول - جارٍ». A rejected one is «لم يُختر» when a hire of another
+  /// turned it out ([ServiceApplication.notPicked]), «مرفوض» when it was refused on its own.
   static OfferFilter fromStatus(ServiceApplication application) {
     if (application.isApproved) return OfferFilter.accepted;
+    if (application.notPicked) return OfferFilter.notPicked;
     if (application.isRejected) return OfferFilter.notAccepted;
     if (application.isWithdrawn) return OfferFilter.withdrawn;
     return OfferFilter.open;

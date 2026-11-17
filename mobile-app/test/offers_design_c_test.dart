@@ -264,7 +264,8 @@ void main() {
     await _pump(tester, mine: true, offers: true, status: 'inProgress', rows: <ServiceApplication>[
       _offer('h', 36000, status: 'approved'), _offer('b', 32500, hoursAgo: 2, status: 'rejected'),
     ]);
-    expect(_in('h', find.text('مقبول')), findsOneWidget, reason: 'CONTROL: the hire is drawn');
+    expect(_in('h', find.text('مقبول - جارٍ')), findsOneWidget, reason: 'CONTROL: the hire is drawn, its work going on');
+    expect(_in('b', find.text('مرفوض')), findsOneWidget, reason: 'refused on its own, not turned out by the hire');
     expect(find.text('قبول'), findsNothing, reason: 'one hire per project');
   });
 

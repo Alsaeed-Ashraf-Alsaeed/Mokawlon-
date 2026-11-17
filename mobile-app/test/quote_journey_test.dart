@@ -102,7 +102,9 @@ void main() {
     expect(_titles(_q(status: 'approved'), outcome: outcome).last, 'العميل قبل عرضك');
     expect(quoteJourneySteps(_q(status: 'approved'), _project(), now: _now, myPhone: _me, outcome: outcome).last.child,
         same(outcome));
-    expect(_titles(_q(status: 'rejected')).last, 'اختار العميل عرضًا آخر');
+    // Refused on its own, and turned out by a hire of another (the owner, 17 Nov 2026: «refused or better status (not picked)»).
+    expect(_titles(_q(status: 'rejected')).last, 'رفض العميل عرضك');
+    expect(_titles(_q(status: 'rejected', extra: <String, dynamic>{'lostToHire': true})).last, 'اختار العميل عرضًا آخر');
     expect(_titles(_q(status: 'withdrawn')).last, 'سحبت العرض');
     // Sent twenty days ago with a fourteen-day window: still «قرار العميل», never «انتهت صلاحية العرض».
     expect(_titles(_q(extra: <String, dynamic>{'date': _at(const Duration(days: 20))})).last, 'قرار العميل');

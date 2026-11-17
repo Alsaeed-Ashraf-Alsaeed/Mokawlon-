@@ -26,6 +26,7 @@ import '../widgets/applications_section.dart';
 import '../../data/models/service_application_model.dart';
 import '../widgets/project_plan/plan_widgets.dart' show formatRiyals;
 import 'my_quote_page.dart';
+import 'accepted_offer_page.dart';
 import 'project_offers_page.dart';
 import '../../data/models/request_completeness.dart';
 import '../../data/projects/project_schema.dart';
@@ -677,9 +678,14 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   /// [kAllOffersButton]: the project's offers on their own page ([ProjectOffersPage]). Back here, the page is drawn
   /// again (an offer accepted there moved the project on: its pill), and the hire below reads again with it
   /// ([readAgain]).
+  ///
+  /// Once somebody is hired ([projectHasHire]) it is [kAcceptedOfferButton] and opens the hired offer alone
+  /// ([AcceptedOfferPage]; the owner, 17 Nov 2026, first-hand: «show all the offers buttons should move to show the accepted
+  /// offer»), which links to every offer.
   Widget _allOffersButton() {
+    final bool hired = projectHasHire(widget.askedService);
     return ElevatedButton.icon(
-      key: const ValueKey<String>('projectAllOffers'),
+      key: ValueKey<String>(hired ? 'projectAcceptedOffer' : 'projectAllOffers'),
       style: ElevatedButton.styleFrom(
         backgroundColor: AppTheme.accent,
         foregroundColor: Colors.white,
@@ -688,10 +694,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
         padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
       ),
-      onPressed: _openAllOffers,
-      icon: Icon(Icons.local_offer_outlined, size: 18.r),
+      onPressed: hired ? _openAcceptedOffer : _openAllOffers,
+      icon: Icon(hired ? Icons.handshake_outlined : Icons.local_offer_outlined, size: 18.r),
       label: Text(
-        kAllOffersButton,
+        hired ? kAcceptedOfferButton : kAllOffersButton,
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white),
       ),
@@ -704,6 +710,19 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
           child: ProjectOffersPage(askedService: widget.askedService),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// [kAcceptedOfferButton]: the hired offer on its own page. Back here, the page is drawn again, as from the offers.
+  Future<void> _openAcceptedOffer() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: AcceptedOfferPage(askedService: widget.askedService),
         ),
       ),
     );

@@ -199,13 +199,13 @@ void main() {
             <String, dynamic>{...offer(p5, status: 'rejected'), 'chip': 'all'},
           ],
           'nextCursor': null,
-          'counts': <String, dynamic>{'all': 11, 'active': 2, 'open': 1, 'accepted': 1, 'done': 1, 'notAccepted': 2,
-                                      'withdrawn': 1, 'cancelled': 1, 'closed': 4}}),
+          'counts': <String, dynamic>{'all': 14, 'active': 2, 'open': 1, 'accepted': 1, 'done': 1, 'notPicked': 3,
+                                      'notAccepted': 2, 'withdrawn': 1, 'cancelled': 1, 'closed': 4}}),
         200, headers: _json));
     final QueryPage page = await s.api().fetchMyOffers(contractorPhone: _me, reset: true);
     expect(page, isA<OffersPage>());
     final OfferCounts? counts = (page as OffersPage).counts;
-    expect(OfferFilter.values.map((OfferFilter f) => counts?.of(f)), <int?>[11, 1, 1, 1, 2, 1, 1, 4]);
+    expect(OfferFilter.values.map((OfferFilter f) => counts?.of(f)), <int?>[14, 1, 1, 1, 3, 2, 1, 1, 4]);
     final List<PageRow> rows = page.wellFormed.toList();
     expect(rows.map((PageRow r) => r.data['chip']).toList(), <Object?>['closed', null, 'cancelled', 'active', 'all']);
     final MyOffer? shut = UsersCubit.offerFrom(rows[0]);
