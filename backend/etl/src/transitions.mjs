@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Fifty-one triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0447 (forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Fifty-six triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0472 (fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and forty-five have nothing to present on load, each declared in
+// and fifty have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -140,6 +140,22 @@ const MARKS_PROJECT_CHATS = 'it marks the chats about a project whose status or 
 const REOPENS_LISTING_DEAL = 'it marks the confirmed deal that sold a good as reopened when the good leaves deal_status sold '
   + '(0447, the twin of 0424). A deal is made only in the app after cutover and no loader writes `listing_deals`, so a listing '
   + 'inserted at its final state, sold or not, has no confirmed deal for it to mark.';
+// 0468, 0471, 0472 (the owner, 16 Nov 2026, first-hand: «tell everyone about everything»): an advert marked «محجوز» or back
+// to available, and a saved advert or project leaving the board or coming back, tell the people it concerns. Each of the
+// three functions writes only `notifications`, and opens with `IF app_is_etl() THEN RETURN NULL`, so in the load it writes
+// nothing at all; a row the load inserts at its final state was reserved, or off the board, in history, which is not news.
+const TELLS_RESERVED = 'it tells an advert\'s chat contacts and savers when it is marked «محجوز», or back to available (0468). '
+  + 'It writes only notices, and returns at once in ETL mode (`app_is_etl()`), so the load writes nothing through it; an '
+  + 'advert inserted at its final deal status has no change of it to tell. A change after cutover is an UPDATE, and fires it.';
+const TELLS_ADVERT_SAVERS = 'it tells the people who saved a property or a listing when it leaves the board or comes back '
+  + '(0471). It writes only notices, and returns at once in ETL mode (`app_is_etl()`), so the load writes nothing through it; '
+  + 'an advert inserted at its final state has no crossing of the board to tell. A change after cutover is an UPDATE, and '
+  + 'fires it.';
+const TELLS_PROJECT_SAVERS = 'it tells the contractors who saved a project when it leaves the board or comes back (0472). It '
+  + 'writes only notices, and returns at once in ETL mode (`app_is_etl()`), so the load writes nothing through it; a project '
+  + 'inserted at its final state has no crossing of the board to tell. It does fire in the load when a presented plan '
+  + 'completes a project (`plan_recount`, `plans.mjs`), and returns there before a word. A change after cutover is an UPDATE, '
+  + 'and fires it.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -185,6 +201,8 @@ export const NO_TRANSITION = {
     listings_void_deals: by('trg_listings_void_deals', VOIDS_LISTING_DEAL),
     listings_chats_follow: by('trg_advert_chats_follow', MARKS_CHATS),
     listings_reopen_deals: by('trg_listings_reopen_deals', REOPENS_LISTING_DEAL),
+    listings_reserved_tells: by('trg_advert_reserved_tells', TELLS_RESERVED),
+    listings_saved_tells: by('trg_saved_advert_tells_savers', TELLS_ADVERT_SAVERS),
   },
   messages: { messages_immutable: by('trg_messages_immutable', REFUSES) },
   negotiation_rounds: { negotiation_rounds_append_only: by('deny_change', REFUSES) },
@@ -196,6 +214,8 @@ export const NO_TRANSITION = {
     properties_reopen_deals: by('trg_properties_reopen_deals', REOPENS_DEAL),
     properties_void_deals: by('trg_properties_void_deals', VOIDS_DEAL),
     properties_chats_follow: by('trg_advert_chats_follow', MARKS_CHATS),
+    properties_reserved_tells: by('trg_advert_reserved_tells', TELLS_RESERVED),
+    properties_saved_tells: by('trg_saved_advert_tells_savers', TELLS_ADVERT_SAVERS),
   },
   property_reviews: { property_reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
   // 0370 (REPORT-HOLD): a report leaving pending lets go the pictures it held. What a report holds is written only by
@@ -212,6 +232,7 @@ export const NO_TRANSITION = {
     requests_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     requests_touch: by('touch_updated_at', STAMPS),
     requests_chats_follow: by('trg_advert_chats_follow', MARKS_PROJECT_CHATS),
+    requests_saved_tells: by('trg_saved_project_tells_savers', TELLS_PROJECT_SAVERS),
   },
   reviews: { reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
   sponsored_ads: {

@@ -562,11 +562,11 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
   const updateOnlyTriggers = () => [...scanMigrations(MIGRATIONS).values()];
   const hasOwn2 = (o, a, b) => Object.hasOwn(o, a) && Object.hasOwn(o[a], b);
 
-  test('the migrations declare exactly the fifty-one this package knows about', () => {
+  test('the migrations declare exactly the fifty-six this package knows about', () => {
     // Pinned so the next one arrives as a failure rather than as a surprise in a
     // loader six weeks from now. The sixth planned one, `uploads`, arrived that
     // way (0304), and `accounts_poster_first_name` (0318) and
-    // `accounts_city_reaches_portfolio` (0335) and `report_closed_lets_held_photos_go` (0370), and the moderators' notices again of a project and a verification (0373), and the void of an open deal proposal (0396), and its goods twin with the goods counter's edit (0413), and the chats that close with their advert with the goods deal's reopening (0447), which have no transition to present. Written out, never read from transitions.mjs, and a
+    // `accounts_city_reaches_portfolio` (0335) and `report_closed_lets_held_photos_go` (0370), and the moderators' notices again of a project and a verification (0373), and the void of an open deal proposal (0396), and its goods twin with the goods counter's edit (0413), and the chats that close with their advert with the goods deal's reopening (0447), and the notices of «محجوز» and of a saved advert or project leaving the board or coming back (0468, 0471, 0472), which have no transition to present. Written out, never read from transitions.mjs, and a
     // trigger at a time with its function: the set was seven tables when it was
     // the triggers written `UPDATE OF`, a second on one table invisible
     // (LB-6f F1), and a transition written with `WHEN` outside it (F2).
@@ -596,6 +596,8 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
       'listing_reviews.listing_reviews_rating_delta_edit trg_rating_delta',
       'listings.listings_chats_follow trg_advert_chats_follow',
       'listings.listings_reopen_deals trg_listings_reopen_deals',
+      'listings.listings_reserved_tells trg_advert_reserved_tells',
+      'listings.listings_saved_tells trg_saved_advert_tells_savers',
       'listings.listings_tell_moderators_again trg_submission_tells_moderators',
       'listings.listings_touch touch_updated_at',
       'listings.listings_void_deals trg_listings_void_deals',
@@ -607,12 +609,15 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
       'project_plans.project_plans_touch touch_updated_at',
       'properties.properties_chats_follow trg_advert_chats_follow',
       'properties.properties_reopen_deals trg_properties_reopen_deals',
+      'properties.properties_reserved_tells trg_advert_reserved_tells',
+      'properties.properties_saved_tells trg_saved_advert_tells_savers',
       'properties.properties_tell_moderators_again trg_submission_tells_moderators',
       'properties.properties_touch touch_updated_at',
       'properties.properties_void_deals trg_properties_void_deals',
       'property_reviews.property_reviews_rating_delta_edit trg_rating_delta',
       'reports.report_closed_lets_held_photos_go trg_report_closed_lets_held_photos_go',
       'requests.requests_chats_follow trg_advert_chats_follow',
+      'requests.requests_saved_tells trg_saved_project_tells_savers',
       'requests.requests_tell_moderators_again trg_submission_tells_moderators',
       'requests.requests_touch touch_updated_at',
       'reviews.reviews_rating_delta_edit trg_rating_delta',
