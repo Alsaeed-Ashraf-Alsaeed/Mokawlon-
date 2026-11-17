@@ -307,6 +307,13 @@ class MapCardImages {
     unawaited(_pump());
   }
 
+  /// The page found these pins' dots on screen (the camera settled): their cards, as if the renderer had asked.
+  void want(Iterable<String> propertyIds) {
+    for (final String id in propertyIds) {
+      missing(imageIdOf(id));
+    }
+  }
+
   /// The renderer no longer draws [imageId]. Kept while few are; past [keep], the oldest let go are removed.
   void unused(String imageId) {
     if (!_added.contains(imageId)) return;

@@ -343,6 +343,21 @@ void main() {
       });
     });
 
+    testWidgets('the dots found on screen get their cards without the renderer asking, and the pins laid out again', (WidgetTester tester) async {
+      await tester.runAsync(() async {
+        final _Sink s = _Sink();
+        final MapCardImages m = s.images()..pins(<Property>[_pin('a', cover: ''), _pin('b', cover: '')]);
+        m.want(<String>['a', 'b', 'gone']);
+        await _settle(tester);
+        expect(s.added.toSet(), <String>{'card-a', 'card-b'});
+        expect(s.layouts, 1);
+        m.want(<String>['a', 'b']); // the camera settles again on the same dots
+        await _settle(tester);
+        expect(s.added.length, 2, reason: 'drawn again');
+        expect(s.layouts, 1, reason: 'laid out again for nothing new');
+      });
+    });
+
     testWidgets('a style loaded again forgets every image, and draws them again when asked',
         (WidgetTester tester) async {
       await tester.runAsync(() async {

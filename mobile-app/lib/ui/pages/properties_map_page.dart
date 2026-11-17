@@ -111,9 +111,14 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     add: (String id, MapCardBitmap b) async {
       final MapboxMap? map = _map;
       if (map == null) return;
-      await map.style.addStyleImage(
-          id, _cards.pixelRatio, MbxImage(width: b.width, height: b.height, data: b.rgba), false,
-          const <ImageStretches?>[], const <ImageStretches?>[], null);
+      try {
+        await map.style.addStyleImage(
+            id, _cards.pixelRatio, MbxImage(width: b.width, height: b.height, data: b.rgba), false,
+            const <ImageStretches?>[], const <ImageStretches?>[], null);
+        _trace('add ok');
+      } catch (_) {
+        _trace('add fail');
+      }
     },
     remove: (String id) async {
       final MapboxMap? map = _map;
@@ -125,9 +130,16 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     layoutAgain: () async {
       final MapboxMap? map = _map;
       if (map == null || !_styleReady || !mounted) return;
+      _trace('layout');
       await map.style.setStyleSourceProperty(_sourceId, 'data', _geojson);
     },
   );
+
+  /// The card path's steps, as FIXED words in the device log (owner, 17 Nov 2026: «still no cards» after two builds).
+  /// The map is a platform view — no test can watch it place a card — and the owner's phones are read only as COUNTS
+  /// of a fixed string, never a raw line; so each step writes one, with no id, price or title in it: «MAPCARD layer
+  /// ok|fail», «MAPCARD missing», «MAPCARD idle», «MAPCARD add ok|fail», «MAPCARD layout».
+  static void _trace(String step) => debugPrint('MAPCARD $step');
 
   /// The camera the map opens on, built once — see the note at its use.
   static final CameraViewportState _openingViewport = CameraViewportState(
@@ -398,7 +410,13 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     // The card over each loose dot, drawn by the map from the point: its image is `card-<id>`, asked for by the
     // renderer when it wants to place one ([MapCardImages.missing]). Anchored at the tail's tip, lifted onto the
     // dot; upright to the screen whatever the tilt; a card that would overlap a better-ranked one is left out.
-    await map.style.addLayer(propertyCardLayer(id: _cardLayer, sourceId: _sourceId, sortKey: _sortKey(_cards.selected)));
+    // Never in the way of the pins: a card layer the style refuses is written down, and the map still opens.
+    try {
+      await map.style.addLayer(propertyCardLayer(id: _cardLayer, sourceId: _sourceId, sortKey: _sortKey(_cards.selected)));
+      _trace('layer ok');
+    } catch (_) {
+      _trace('layer fail');
+    }
 
     _styleReady = true;
 
@@ -694,10 +712,32 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     );
   }
 
-  /// The camera settled: the viewport the sheet counts. Nothing about the cards — the map places those itself.
+  /// The camera settled: the viewport the sheet counts, and the cards of the loose dots on screen.
+  ///
+  /// The cards are ASKED FOR here, not only when the renderer reports a missing image: that report reaches Dart
+  /// after the layout that sent it, and two builds showed no card at all on the owner's phones. The dots the map
+  /// drew without clustering are read off the render (as the old floating cards found theirs, which did show), their
+  /// images registered, and the queue's [MapCardImages.layoutAgain] then hands the map its pins once more.
   Future<void> _settled() async {
     final MapboxMap? map = _map;
     if (map == null || !_styleReady) return;
+    final Size screen = MediaQuery.sizeOf(context);
+    try {
+      final List<QueriedRenderedFeature?> loose = await map.queryRenderedFeatures(
+        RenderedQueryGeometry.fromScreenBox(
+          ScreenBox(min: ScreenCoordinate(x: 0, y: 0), max: ScreenCoordinate(x: screen.width, y: screen.height)),
+        ),
+        RenderedQueryOptions(layerIds: <String>[_pointLayer], filter: null),
+      );
+      _trace('idle');
+      final List<String> ids = <String>[
+        for (final QueriedRenderedFeature? f in loose)
+          if (f != null && _propertyOf(f.queriedFeature.feature) != null) _propertyOf(f.queriedFeature.feature)!.id,
+      ];
+      _cards.want(ids.take(40));
+    } catch (_) {
+      // The sheet's viewport below still matters more than a card.
+    }
     final CameraState cam = await map.getCameraState();
     final CoordinateBounds bounds = await map.coordinateBoundsForCamera(
       CameraOptions(
@@ -819,7 +859,10 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                   onMapIdleListener: (MapIdleEventData _) => _settled(),
                   // The cards: the renderer asks for the image of each card it wants to place, and says when it
                   // no longer draws one.
-                  onStyleImageMissingListener: (StyleImageMissingEventData e) => _cards.missing(e.id),
+                  onStyleImageMissingListener: (StyleImageMissingEventData e) {
+                    _trace('missing');
+                    _cards.missing(e.id);
+                  },
                   onStyleImageUnusedListener: (StyleImageUnusedEventData e) => _cards.unused(e.id),
                   // [_openingViewport], not a fresh instance.
                   //
