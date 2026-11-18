@@ -16,6 +16,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../data/api/chat_store.dart' show ChatApi;
 import '../../data/api/deals_api.dart';
+import '../../data/api/milestones_api.dart' show MilestoneStore;
 import '../../data/api/saved_remote.dart' show isApiId;
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/chat_about_model.dart';
@@ -40,6 +41,7 @@ import '../widgets/request/site_photos.dart';
 import 'accepted_offer_page.dart';
 import 'my_quote_page.dart';
 import 'notifications_page.dart' show resolveNotificationTarget;
+import 'project_milestones_page.dart';
 import 'project_offers_page.dart';
 
 /// The longest message the server takes (chat-routes.ts, 4000); the site's box stops there too.
@@ -58,6 +60,7 @@ class ChatRoomPage extends StatefulWidget {
     this.thread,
     this.openAdvert,
     this.openOffer,
+    this.milestones,
   }) : super(key: key);
 
   /// The conversation as the list holds it, when the room is opened from the list: what it is about (0436) is drawn at once.
@@ -73,6 +76,10 @@ class ChatRoomPage extends StatefulWidget {
   /// when the project cannot be read now), with the account the room is with. A test hands its own.
   @visibleForTesting
   final Future<Widget?> Function(BuildContext context, ChatThreadModel thread, String otherKey)? openOffer;
+
+  /// The milestones page's store (0482): the API's by default; a test hands its own.
+  @visibleForTesting
+  final MilestoneStore? milestones;
 
   /// The gallery, by default; a test hands its own picture.
   @visibleForTesting
@@ -274,6 +281,23 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     }
   }
 
+  /// The top card's milestones row ([chatMilestonesLine]): the page of this conversation's hire. Coming back reads the room
+  /// again ([readAgain]), so the row says what the page left.
+  Future<void> _openMilestones() async {
+    final ChatThreadModel? about = _about;
+    final ChatAbout? project = about?.about;
+    if (about == null || project is! ChatAboutRequest) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ProjectMilestonesPage(
+        chatId: widget.chatId,
+        otherName: _otherName,
+        projectTitle: project.title.isEmpty ? about.projectSummary.trim() : project.title,
+        agreedPrice: project.agreedPrice,
+        store: widget.milestones,
+      ),
+    ));
+  }
+
   /// The signed-in account's cubit, or null when none is above the room (a test builds the room without one).
   UsersCubit? _users() {
     try {
@@ -300,7 +324,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
           (_about == null ||
               _about!.advertId != thread.advertId ||
               chatHireLine(_about!) != chatHireLine(thread) ||
-              chatOfferLabel(_about!) != chatOfferLabel(thread))) {
+              chatOfferLabel(_about!) != chatOfferLabel(thread) ||
+              !_sameMilestones(_about!, thread))) {
         setState(() => _about = thread);
       }
       // Closed, agreed, or open again (a property back on the market, a project opened again): as the server says now, unless a
@@ -314,6 +339,14 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     } catch (_) {
       // No band, and the initials stay.
     }
+  }
+
+  /// Whether [a] and [b] draw the same milestones row: none on both, or the same one.
+  static bool _sameMilestones(ChatThreadModel a, ChatThreadModel b) {
+    final ChatAbout? x = a.about, y = b.about;
+    final ChatAboutMilestones? m = x is ChatAboutRequest ? x.milestones : null;
+    final ChatAboutMilestones? n = y is ChatAboutRequest ? y.milestones : null;
+    return m == null ? n == null : m.sameAs(n);
   }
 
   @override
@@ -571,7 +604,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
               cubit: _deals,
               otherName: _otherName,
               hidden: _keyboardUp || _otherGone,
-              header: _about == null ? null : ChatAboutBand(thread: _about!, onTap: _openAdvert, onOfferTap: _openOffer),
+              header: _about == null ? null : ChatAboutBand(
+                      thread: _about!, onTap: _openAdvert, onOfferTap: _openOffer, onMilestonesTap: _openMilestones),
               aboutAdvertId: _about?.advertId,
               closedLine: _closedLine,
               agreed: _closedAs == ChatThreadModel.agreed,

@@ -175,6 +175,7 @@ sealed class ChatAbout {
           hire: _oneOf(json['hire'], ChatAboutRequest.hireWords),
           // A figure above zero, or none: 0 is a hire «بعد المعاينة», and a server before it sends nothing.
           agreedPrice: (_num(json['agreedPrice']) ?? 0) > 0 ? _num(json['agreedPrice']) : null,
+          milestones: ChatAboutMilestones.fromWire(json['milestones']),
         );
       case ChatAdvertKind.sponsoredAd:
         return ChatAboutSponsoredAd(
@@ -303,6 +304,7 @@ class ChatAboutRequest extends ChatAbout {
     this.quote = '',
     this.hire = '',
     this.agreedPrice,
+    this.milestones,
   });
 
   @override
@@ -331,8 +333,78 @@ class ChatAboutRequest extends ChatAbout {
   /// The price the customer accepted for that hire (the API's `agreedPrice`, as the hire wrote it), null with none.
   final num? agreedPrice;
 
+  /// The milestones of THIS pair's hire (`about.milestones`, 0482), which the room's top card draws in place of the offer row;
+  /// null with no hire, and from a server before milestones.
+  final ChatAboutMilestones? milestones;
+
   static const Set<String> quoteWords = <String>{'pending', 'approved', 'rejected', 'withdrawn'};
   static const Set<String> hireWords = <String>{'hired', 'done', 'cancelled'};
+}
+
+/// The milestone the hire is at (`about.milestones.current`): the earliest agreed one not done, else the earliest proposal.
+class ChatMilestoneNow {
+  const ChatMilestoneNow({required this.id, required this.title, required this.startsOn, required this.endsOn, required this.agreed});
+
+  final String id;
+  final String title;
+  final DateTime startsOn;
+  final DateTime endsOn;
+
+  /// Agreed by both (`active`); false: still a proposal (`proposed`).
+  final bool agreed;
+}
+
+/// A project chat's milestones row (`about.milestones`, 0482; the owner, 18 Nov 2026: design D): the milestone at hand, whether
+/// every one is done, and whether the other side asked something the caller has not answered. Never a count.
+class ChatAboutMilestones {
+  const ChatAboutMilestones({this.current, this.allDone = false, this.waitsForMe = false});
+
+  final ChatMilestoneNow? current;
+
+  /// There are milestones, and every one is done.
+  final bool allDone;
+
+  /// «طلب بانتظارك»: a milestone, a change, a removal, «تم الإنجاز» or the close waits on the caller's answer.
+  final bool waitsForMe;
+
+  /// `{current, allDone, waitsForMe}`, or null: none sent. A current milestone this build cannot read (a state it does not know,
+  /// a day that is no day) is none, and the rest still reads.
+  static ChatAboutMilestones? fromWire(Object? json) {
+    if (json is! Map) return null;
+    final Object? c = json['current'];
+    ChatMilestoneNow? current;
+    if (c is Map) {
+      final Object? id = c['id'], title = c['title'], state = c['state'];
+      final DateTime? starts = _day(c['startsOn']), ends = _day(c['endsOn']);
+      if (id is String && id.isNotEmpty && title is String && title.trim().isNotEmpty && starts != null && ends != null &&
+          (state == 'active' || state == 'proposed')) {
+        current = ChatMilestoneNow(id: id, title: title.trim(), startsOn: starts, endsOn: ends, agreed: state == 'active');
+      }
+    }
+    return ChatAboutMilestones(current: current, allDone: json['allDone'] == true, waitsForMe: json['waitsForMe'] == true);
+  }
+
+  /// `YYYY-MM-DD` as a local date; null for anything else (the milestones model's own reader, kept here so this file reads no
+  /// other model).
+  static DateTime? _day(Object? wire) {
+    if (wire is! String) return null;
+    final RegExpMatch? m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(wire);
+    if (m == null) return null;
+    final int y = int.parse(m[1]!), mo = int.parse(m[2]!), d = int.parse(m[3]!);
+    final DateTime day = DateTime(y, mo, d);
+    return day.year == y && day.month == mo && day.day == d ? day : null;
+  }
+
+  /// The same row, drawn the same: the room draws again only when what it says changed.
+  bool sameAs(ChatAboutMilestones? other) =>
+      other != null &&
+      allDone == other.allDone &&
+      waitsForMe == other.waitsForMe &&
+      current?.id == other.current?.id &&
+      current?.title == other.current?.title &&
+      current?.startsOn == other.current?.startsOn &&
+      current?.endsOn == other.current?.endsOn &&
+      current?.agreed == other.current?.agreed;
 }
 
 /// A sponsored ad (PLAN §6.3, §19.4): a people chat's card names it in one line, with its status.

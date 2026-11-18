@@ -106,16 +106,51 @@ String chatOfferLabel(ChatThreadModel thread) {
   return about.hire.isEmpty ? kChatContractorOffer : kChatAcceptedOffer;
 }
 
+/// The top card's second row once this conversation's pair has a hire (design D; the owner, 17 Nov 2026, first-hand: «milestones in
+/// a compact card in the chat's top card», in place of the offer row; 18 Nov: never a count): «المراحل», the milestone at hand, and
+/// «طلب بانتظارك» when the other side asked something this person has not answered. It opens the milestones page.
+const String kChatMilestonesTitle = 'المراحل';
+const String kChatMilestonesWaiting = 'طلب بانتظارك';
+
+/// The milestones row's line for [thread] ([kChatMilestonesTitle]), '' where the card draws none: a conversation about no project,
+/// or a pair with no hire on it (`about.milestones` is null). [today] is the device's day unless a test gives one.
+String chatMilestonesLine(ChatThreadModel thread, {DateTime? today}) {
+  final ChatAbout? about = thread.about;
+  if (about is! ChatAboutRequest) return '';
+  final ChatAboutMilestones? milestones = about.milestones;
+  if (milestones == null) return '';
+  if (about.hire == 'done') return 'أُغلق المشروع';
+  if (about.hire == 'cancelled') return 'أُلغي المشروع';
+  final ChatMilestoneNow? now = milestones.current;
+  if (now != null) {
+    if (!now.agreed) return 'بانتظار الموافقة: ${now.title}';
+    final DateTime d = today ?? DateTime.now();
+    return now.startsOn.isAfter(DateTime(d.year, d.month, d.day)) ? 'القادمة: ${now.title}' : 'الجارية: ${now.title}';
+  }
+  return milestones.allDone ? 'اكتملت كل المراحل' : 'لا مراحل بعد';
+}
+
+/// Whether [thread]'s top card draws the milestones row rather than the offer row.
+bool chatHasMilestonesRow(ChatThreadModel thread) {
+  final ChatAbout? about = thread.about;
+  return about is ChatAboutRequest && about.milestones != null;
+}
+
 /// What this conversation is about, and a tap that opens it ([onTap]; none, no chevron): the FIRST ROW of the room's top card, with
 /// the deal under it in the same card (DealStrip's header; owner, 13 Nov 2026: «… in the same card as the property about this»).
 /// On a project with an offer between the two ([chatOfferLabel]), a second row under it, like it: the offer, with the hire's
-/// state and price where there is one ([chatHireLine]), and a tap that opens it ([onOfferTap]; none, no chevron).
+/// state and price where there is one ([chatHireLine]), and a tap that opens it ([onOfferTap]; none, no chevron). Once the pair has
+/// a hire, the milestones row stands there instead ([chatMilestonesLine]), opening the milestones page ([onMilestonesTap]).
 class ChatAboutBand extends StatelessWidget {
-  const ChatAboutBand({super.key, required this.thread, this.onTap, this.onOfferTap});
+  const ChatAboutBand({super.key, required this.thread, this.onTap, this.onOfferTap, this.onMilestonesTap});
 
   final ChatThreadModel thread;
   final VoidCallback? onTap;
   final VoidCallback? onOfferTap;
+  final VoidCallback? onMilestonesTap;
+
+  static const Color _waitingInk = Color(0xFF9A5B00);
+  static const Color _waitingGround = Color(0xFFFFF3D6);
 
   static const Color _hiredInk = Color(0xFF2E7D32);
 
@@ -130,6 +165,50 @@ class ChatAboutBand extends StatelessWidget {
       text: line,
       onTap: onTap,
     );
+    final String milestones = chatMilestonesLine(thread);
+    if (milestones.isNotEmpty) {
+      final ChatAbout? a = thread.about;
+      final bool waiting = a is ChatAboutRequest && (a.milestones?.waitsForMe ?? false) && a.hire == 'hired';
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          about,
+          Divider(height: 1, thickness: 1, color: AppTheme.accent.withValues(alpha: 0.14)),
+          _row(
+            key: const ValueKey<String>('chatMilestonesRow'),
+            icon: Icons.flag_outlined,
+            text: kChatMilestonesTitle,
+            onTap: onMilestonesTap,
+            under: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    milestones,
+                    key: const ValueKey<String>('chatMilestonesLine'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+                  ),
+                ),
+                if (waiting) ...<Widget>[
+                  SizedBox(width: 8.w),
+                  Container(
+                    key: const ValueKey<String>('chatMilestonesWaiting'),
+                    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
+                    decoration: BoxDecoration(color: _waitingGround, borderRadius: BorderRadius.circular(20.r)),
+                    child: Text(
+                      kChatMilestonesWaiting,
+                      style: TextStyle(fontSize: 11.r, fontWeight: FontWeight.bold, color: _waitingInk),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     final String offer = chatOfferLabel(thread);
     if (offer.isEmpty) return about;
     final String hire = chatHireLine(thread);

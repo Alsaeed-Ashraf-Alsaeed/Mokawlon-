@@ -21,6 +21,7 @@ import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/deals_api.dart';
+import 'package:real_state/data/api/milestones_api.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/quotes_api.dart' show quoteJsonFromApi;
@@ -31,6 +32,7 @@ import 'package:real_state/data/models/chat_about_model.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/project_milestones.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -42,6 +44,7 @@ import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/accepted_offer_page.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/my_quote_page.dart';
+import 'package:real_state/ui/pages/project_milestones_page.dart';
 import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/widgets/chat/chat_about.dart';
 import 'package:real_state/ui/widgets/chat/chats_contract.dart';
@@ -69,6 +72,7 @@ ChatThreadModel _thread({
   String quote = '',
   String hire = '',
   num? price,
+  Map<String, dynamic>? milestones,
 }) =>
     ChatThreadModel(
       id: _chat,
@@ -86,6 +90,7 @@ ChatThreadModel _thread({
         if (quote.isNotEmpty) 'quote': quote,
         if (hire.isNotEmpty) 'hire': hire,
         if (price != null) 'agreedPrice': price,
+        if (milestones != null) 'milestones': milestones,
       }, advertKind: kind),
     );
 
@@ -209,6 +214,41 @@ class _PhoneBlocks implements BlockedRemote {
   @override
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
+
+/// The milestones page's store: one agreed milestone, every read recorded.
+class _Milestones implements MilestoneStore {
+  final List<String> asked = <String>[];
+  @override
+  Future<ProjectMilestones> page(String chatId) async {
+    asked.add('page $chatId');
+    return ProjectMilestones.tryParse(<String, dynamic>{
+      'requestId': _project, 'role': 'customer', 'hire': 'hired', 'otherGone': false, 'closing': null, 'canReview': false,
+      'milestones': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'm1', 'title': 'التبليط', 'details': '', 'startsOn': '2026-12-01', 'endsOn': '2026-12-20', 'amount': 12000,
+          'state': 'active', 'mine': false, 'fromOffer': true, 'createdAt': '2026-11-18T09:00:00.000Z', 'ask': null,
+        },
+      ],
+    })!;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// `about.milestones` as J1/J3 send it (0482).
+Map<String, dynamic> _rowOf({String? state, String starts = '2026-12-01', bool allDone = false, bool waits = false}) =>
+    <String, dynamic>{
+      'current': state == null
+          ? null
+          : <String, dynamic>{'id': 'm1', 'title': 'التبليط', 'startsOn': starts, 'endsOn': '2026-12-20', 'state': state},
+      'allDone': allDone,
+      'waitsForMe': waits,
+    };
+
+const Key _milestonesRow = ValueKey<String>('chatMilestonesRow');
+const Key _milestonesLine = ValueKey<String>('chatMilestonesLine');
+const Key _milestonesWaiting = ValueKey<String>('chatMilestonesWaiting');
 
 class _Deals implements DealStore {
   @override
@@ -463,5 +503,109 @@ void main() {
       expect(tester.getRect(find.byKey(_offerRow)).top, greaterThanOrEqualTo(tester.getRect(find.byKey(_aboutRow)).bottom),
           reason: 'text at $scale');
     }
+  });
+
+  test('THE MILESTONES ROW\'S WORDS (design D; the owner, 18 Nov 2026: never a count): the milestone at hand, agreed or still '
+      'asked, before or under way; all done; none yet; the project closed or cancelled; nothing without a hire', () {
+    final DateTime today = DateTime(2026, 12, 15);
+    String line(ChatThreadModel t) => chatMilestonesLine(t, today: today);
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active'))), 'الجارية: التبليط');
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', starts: '2026-12-15'))), 'الجارية: التبليط',
+        reason: 'it starts today');
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', starts: '2026-12-16'))), 'القادمة: التبليط');
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'proposed'))), 'بانتظار الموافقة: التبليط');
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(allDone: true))), 'اكتملت كل المراحل');
+    expect(line(_thread(hire: 'hired', milestones: _rowOf())), 'لا مراحل بعد');
+    expect(line(_thread(hire: 'done', milestones: _rowOf(state: 'active'))), 'أُغلق المشروع');
+    expect(line(_thread(hire: 'cancelled', milestones: _rowOf(state: 'active'))), 'أُلغي المشروع');
+    expect(line(_thread(hire: 'hired', quote: 'approved')), '', reason: 'a server before milestones: the offer row stays');
+    expect(line(_thread(kind: 'property', milestones: _rowOf(state: 'active'))), '', reason: 'a property\'s chat');
+    // A current milestone this build cannot read is none; the rest still reads.
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'paused', allDone: true))), 'اكتملت كل المراحل');
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', starts: '2026-02-30'))), 'لا مراحل بعد');
+    expect(ChatAboutMilestones.fromWire('x'), isNull);
+    expect(kChatMilestonesTitle, 'المراحل');
+    for (final String w in <String>[
+      for (final String state in <String>['active', 'proposed']) line(_thread(hire: 'hired', milestones: _rowOf(state: state))),
+    ]) {
+      expect(RegExp(r'[0-9٠-٩]').hasMatch(w), isFalse, reason: 'no count: «$w»');
+    }
+  });
+
+  testWidgets('THE CARD once the pair has a hire: the milestones row stands where the offer\'s stood, «طلب بانتظارك» while '
+      'something waits on this reader and the hire is under way, and its own tap', (WidgetTester tester) async {
+    int opened = 0;
+    await _band(tester, _thread(quote: 'approved', hire: 'hired', price: 52000, milestones: _rowOf(state: 'active', waits: true)));
+    expect(find.byKey(_offerRow), findsNothing, reason: 'in place of the offer row');
+    expect(find.descendant(of: find.byKey(_milestonesRow), matching: find.text('المراحل')), findsOneWidget);
+    expect(find.byKey(_milestonesLine), findsOneWidget);
+    expect(find.descendant(of: find.byKey(_milestonesWaiting), matching: find.text('طلب بانتظارك')), findsOneWidget);
+    await _pump(tester, Scaffold(
+      body: ChatAboutBand(
+        thread: _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'active', waits: true)),
+        onMilestonesTap: () => opened++,
+      ),
+    ));
+    await tester.tap(find.byKey(_milestonesRow));
+    await tester.pump();
+    expect(opened, 1);
+    expect(find.descendant(of: find.byKey(_milestonesRow), matching: find.byIcon(Icons.chevron_left_rounded)), findsOneWidget);
+    // Nothing waits, or the hire ended: no pill.
+    for (final ChatThreadModel t in <ChatThreadModel>[
+      _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'active')),
+      _thread(quote: 'approved', hire: 'done', milestones: _rowOf(waits: true)),
+    ]) {
+      await _band(tester, t);
+      expect(find.byKey(_milestonesRow), findsOneWidget, reason: t.about.toString());
+      expect(find.byKey(_milestonesWaiting), findsNothing, reason: (t.about! as ChatAboutRequest).hire);
+    }
+    // CONTROL: no milestones on the wire (a server before them): the offer row, as before.
+    await _band(tester, _thread(quote: 'approved', hire: 'hired', price: 52000), onOfferTap: () {});
+    expect(find.byKey(_offerRow), findsOneWidget);
+    expect(find.byKey(_milestonesRow), findsNothing);
+    // On a small phone with large text the row stays inside the screen, under the project's.
+    for (final double scale in <double>[1, 2]) {
+      await _pump(tester, Scaffold(
+        body: ChatAboutBand(
+          thread: _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'proposed', waits: true)),
+          onTap: () {},
+          onMilestonesTap: () {},
+        ),
+      ), size: const Size(320, 568), scale: scale);
+      expect(tester.takeException(), isNull, reason: 'text at $scale');
+      final Rect r = tester.getRect(find.byKey(_milestonesRow));
+      expect(r.left >= -0.01 && r.right <= 320.01, isTrue, reason: 'inside at $scale: $r');
+      expect(r.top, greaterThanOrEqualTo(tester.getRect(find.byKey(_aboutRow)).bottom));
+    }
+  });
+
+  testWidgets('THE ROOM: the milestones row opens the page of this conversation\'s hire, over the room\'s store; coming back, the '
+      'room reads its thread again and draws the row it names', (WidgetTester tester) async {
+    final _Store store = _Store()
+      ..one = _thread(quote: 'approved', hire: 'hired', price: 95000, milestones: _rowOf(state: 'active'));
+    final _Milestones milestones = _Milestones();
+    final DealCubit deals = DealCubit(_Deals(), _chat);
+    addTearDown(deals.close);
+    await _pump(tester, ChatRoomPage(
+      chatId: _chat, myPhone: _customer, otherPhone: _account('7'), otherName: 'مؤسسة البناء الحديث', deals: deals,
+      thread: _thread(quote: 'approved', hire: 'hired', price: 95000, milestones: _rowOf(state: 'active', waits: true)),
+      milestones: milestones,
+    ), store: store, users: _Users(_customer));
+    windows.addAll(store.windows);
+    // The room's own read named the row without the pill: drawn so.
+    expect(find.byKey(_milestonesRow), findsOneWidget);
+    expect(find.byKey(_milestonesWaiting), findsNothing, reason: 'the room\'s own read is newer than the list\'s row');
+    store.one = _thread(quote: 'approved', hire: 'hired', price: 95000, milestones: _rowOf(state: 'active', waits: true));
+    await tester.tap(find.byKey(_milestonesRow));
+    await _frames(tester);
+    expect(find.byType(ProjectMilestonesPage), findsOneWidget);
+    expect(milestones.asked, <String>['page $_chat']);
+    expect(find.text('مراحل المشروع'), findsOneWidget);
+    expect(find.text('مجموع المراحل المتفق عليها 12,000 ريال من السعر المتفق عليه 95,000 ريال'), findsOneWidget,
+        reason: 'the agreed price the room holds');
+    await tester.tap(find.descendant(of: find.byType(ProjectMilestonesPage), matching: find.byIcon(Icons.arrow_back)));
+    await _frames(tester);
+    expect(find.byType(ProjectMilestonesPage), findsNothing);
+    expect(find.byKey(_milestonesWaiting), findsOneWidget, reason: 'read again on return: something waits now');
   });
 }
