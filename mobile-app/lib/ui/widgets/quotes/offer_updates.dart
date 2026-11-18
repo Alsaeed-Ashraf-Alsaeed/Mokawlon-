@@ -1,0 +1,223 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/service_application_model.dart';
+import '../../../styles/app_theme.dart';
+import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'site_visit_card.dart' show formatVisitMoment;
+
+/// How an update on a contractor's offer card reads: [owed] is the contractor's move (amber, and the card's border with
+/// it), [good] something agreed, [plain] news that asks nothing of them.
+enum OfferUpdateTone { owed, good, plain }
+
+/// One thing that happened on a contractor's offer, as «عروضي»'s card says it (the owner, 18 Nov 2026, first-hand: «if
+/// the user did anything like modify offer price or the offer set a time for the contractor to come you have to display
+/// this in the outer offer card of the contractor not in the details page only»).
+class OfferUpdate {
+  const OfferUpdate({required this.what, required this.icon, required this.title, this.detail = '', this.tag = '', required this.tone});
+
+  /// `negotiation` or `visit`: which of the two the line is about, and its key's last part.
+  final String what;
+  final IconData icon;
+  final String title;
+
+  /// The number or the moment, or '' where the title says it all.
+  final String detail;
+
+  /// «بانتظار ردك» and the like: whose move it is, or '' when nobody owes one.
+  final String tag;
+  final OfferUpdateTone tone;
+}
+
+/// What the card says happened on [a], the contractor's own offer: the latest move in the price talks while the offer
+/// is still undecided (a decided one says so in its pill, and its price is already the agreed one), and the site visit
+/// in the state it is in. Whose move it is comes first. Nothing when nothing happened.
+List<OfferUpdate> offerUpdatesFor(ServiceApplication a) {
+  final List<OfferUpdate> out = <OfferUpdate>[
+    if (_negotiation(a) case final OfferUpdate n) n,
+    if (_visit(a) case final OfferUpdate v) v,
+  ];
+  out.sort((OfferUpdate x, OfferUpdate y) => (x.tone == OfferUpdateTone.owed ? 0 : 1) - (y.tone == OfferUpdateTone.owed ? 0 : 1));
+  return out;
+}
+
+/// The latest round, from the contractor's side.
+OfferUpdate? _negotiation(ServiceApplication a) {
+  final QuoteRound? last = a.latestRound;
+  if (last == null || !a.isPending) return null;
+  final bool customer = last.by == RoundBy.customer;
+  switch (last.kind) {
+    case RoundKind.counter:
+      final String title = last.hasPrice
+          ? (customer ? 'العميل اقترح سعرًا جديدًا' : 'اقترحت سعرًا جديدًا')
+          : last.durationDays > 0
+              ? (customer ? 'العميل اقترح مدة جديدة' : 'اقترحت مدة جديدة')
+              : (customer ? 'ردّ العميل على عرضك' : 'أرسلت ردك للعميل');
+      final List<String> parts = <String>[
+        if (last.hasPrice)
+          // Against what the contractor asks now: the customer's number beside the one it would replace.
+          customer && a.hasPrice && a.price != last.price
+              ? '${formatRiyals(last.price)} بدل ${formatRiyals(a.price)}'
+              : formatRiyals(last.price),
+        if (last.durationDays > 0) 'مدة التنفيذ ${last.durationDays} يوم',
+      ];
+      final RoundBy? owed = a.awaitingRoundFrom;
+      return OfferUpdate(
+        what: 'negotiation',
+        icon: Icons.price_change_outlined,
+        title: title,
+        detail: parts.join(' · '),
+        tag: owed == RoundBy.contractor ? 'بانتظار ردك' : owed == RoundBy.customer ? 'بانتظار رد العميل' : '',
+        tone: owed == RoundBy.contractor ? OfferUpdateTone.owed : OfferUpdateTone.plain,
+      );
+    case RoundKind.accepted:
+      final num agreed = last.hasPrice ? last.price : a.price;
+      return OfferUpdate(
+        what: 'negotiation',
+        icon: Icons.handshake_outlined,
+        title: customer ? 'وافق العميل على السعر المقترح' : 'وافقت على سعر العميل',
+        detail: agreed > 0 ? formatRiyals(agreed) : '',
+        tone: OfferUpdateTone.good,
+      );
+    case RoundKind.declined:
+      return OfferUpdate(
+        what: 'negotiation',
+        icon: Icons.do_not_disturb_on_outlined,
+        title: customer ? 'لم يوافق العميل على السعر المقترح' : 'اعتذرت عن سعر العميل',
+        tone: OfferUpdateTone.plain,
+      );
+  }
+}
+
+/// The site visit, from the contractor's side: who asked for it, and whose answer it waits on.
+OfferUpdate? _visit(ServiceApplication a) {
+  final DateTime? at = a.visitDateTime;
+  if (!a.hasVisit || at == null) return null;
+  // The server says who proposed it relative to the reader: true, the contractor; false, the customer; null, not said.
+  final bool? mine = a.visitProposedByMe;
+  final String moment = formatVisitMoment(at);
+  // An offer that is out of the running owes nobody an answer about a visit.
+  final bool live = a.isPending || a.isApproved;
+  switch (a.visitStatus) {
+    case SiteVisitStatus.none:
+      return null;
+    case SiteVisitStatus.proposed:
+      final bool owed = live && mine == false;
+      return OfferUpdate(
+        what: 'visit',
+        icon: Icons.event_outlined,
+        title: mine == false ? 'العميل طلب معاينة للموقع' : mine == true ? 'اقترحت موعد معاينة' : 'موعد معاينة مقترح',
+        detail: moment,
+        tag: !live ? '' : owed ? 'بانتظار ردك' : mine == true ? 'بانتظار تأكيد العميل' : 'بانتظار التأكيد',
+        tone: owed ? OfferUpdateTone.owed : OfferUpdateTone.plain,
+      );
+    case SiteVisitStatus.confirmed:
+      return OfferUpdate(
+          what: 'visit', icon: Icons.event_available_outlined, title: 'معاينة مؤكدة', detail: moment, tone: OfferUpdateTone.good);
+    case SiteVisitStatus.declined:
+      // The one who answered is the one who did not propose.
+      return OfferUpdate(
+        what: 'visit',
+        icon: Icons.event_busy_outlined,
+        title: mine == true ? 'اعتذر العميل عن موعد المعاينة' : mine == false ? 'اعتذرت عن موعد المعاينة' : 'تم الاعتذار عن الموعد',
+        detail: moment,
+        tone: OfferUpdateTone.plain,
+      );
+  }
+}
+
+const Color _owedInk = Color(0xFFB07A05);
+const Color _owedGround = Color(0xFFFFF6E0);
+const Color _plainGround = Color(0xFFF4F5F6);
+
+/// The ink an update is written in.
+Color offerUpdateInk(OfferUpdateTone tone) => switch (tone) {
+      OfferUpdateTone.owed => _owedInk,
+      OfferUpdateTone.good => AppTheme.accent,
+      OfferUpdateTone.plain => AppTheme.textSecondary,
+    };
+
+/// The card's updates, one tinted line each, keyed `offerUpdate:<offer>:<what>`. Nothing at all when there are none.
+class OfferUpdatesBox extends StatelessWidget {
+  const OfferUpdatesBox({super.key, required this.offerKey, required this.updates});
+
+  final String offerKey;
+  final List<OfferUpdate> updates;
+
+  @override
+  Widget build(BuildContext context) {
+    if (updates.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (int i = 0; i < updates.length; i++) ...<Widget>[
+          if (i > 0) SizedBox(height: 6.h),
+          _line(updates[i]),
+        ],
+      ],
+    );
+  }
+
+  Widget _line(OfferUpdate u) {
+    final Color ink = offerUpdateInk(u.tone);
+    final Color ground = switch (u.tone) {
+      OfferUpdateTone.owed => _owedGround,
+      OfferUpdateTone.good => AppTheme.accent.withValues(alpha: 0.08),
+      OfferUpdateTone.plain => _plainGround,
+    };
+    return Container(
+      key: ValueKey<String>('offerUpdate:$offerKey:${u.what}'),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(10.r)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: EdgeInsets.only(top: 1.h),
+            child: Icon(u.icon, size: 16.r, color: ink),
+          ),
+          SizedBox(width: 7.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  u.title,
+                  style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: ink, height: 1.4),
+                ),
+                if (u.detail.isNotEmpty)
+                  Text(
+                    u.detail,
+                    textDirection: TextDirection.rtl,
+                    style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary, height: 1.5),
+                  ),
+              ],
+            ),
+          ),
+          if (u.tag.isNotEmpty) ...<Widget>[
+            SizedBox(width: 6.w),
+            Container(
+              key: ValueKey<String>('offerUpdateTag:$offerKey:${u.what}'),
+              padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 2.h),
+              decoration: BoxDecoration(
+                color: u.tone == OfferUpdateTone.owed ? _owedInk : Colors.white,
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Text(
+                u.tag,
+                style: TextStyle(
+                  fontSize: 10.r,
+                  fontWeight: FontWeight.bold,
+                  color: u.tone == OfferUpdateTone.owed ? Colors.white : AppTheme.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

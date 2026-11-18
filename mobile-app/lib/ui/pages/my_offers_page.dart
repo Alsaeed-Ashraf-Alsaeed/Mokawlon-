@@ -17,9 +17,8 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/list_footer.dart';
+import '../widgets/quotes/offer_updates.dart';
 import '../widgets/quotes/quote_widgets.dart';
-import '../../data/models/service_application_model.dart';
-import '../widgets/quotes/site_visit_card.dart';
 import 'chat_room_page.dart';
 import 'my_quote_page.dart';
 import '../widgets/reads_again_when_shown.dart';
@@ -561,6 +560,10 @@ class _OfferCard extends StatelessWidget {
     // Work won and standing: «مقبول - جارٍ» and «مقبول - مكتمل». An accepted offer whose project was cancelled, or is
     // out of sight now, is not drawn as won (17 Nov 2026).
     final bool won = offer.standing == OfferFilter.accepted || offer.standing == OfferFilter.done;
+    // What the customer did — a new price, a visit — and whose move it is (the owner, 18 Nov 2026). A move owed by the
+    // contractor draws the card's border amber, over the won one: it is the thing to do next.
+    final List<OfferUpdate> updates = offerUpdatesFor(application);
+    final bool owed = updates.any((OfferUpdate u) => u.tone == OfferUpdateTone.owed);
 
     return InkWell(
       onTap: busy ? null : onTap,
@@ -571,8 +574,8 @@ class _OfferCard extends StatelessWidget {
           color: AppTheme.card,
           borderRadius: AppTheme.radius,
           border: Border.all(
-            color: won ? AppTheme.accent : AppTheme.border,
-            width: won ? 1.4 : 1,
+            color: owed ? offerUpdateInk(OfferUpdateTone.owed) : won ? AppTheme.accent : AppTheme.border,
+            width: owed || won ? 1.4 : 1,
           ),
         ),
         child: Column(
@@ -645,12 +648,12 @@ class _OfferCard extends StatelessWidget {
             // The offer itself, rendered by the same widget the customer sees
             // it through, so a contractor is never guessing at what was sent.
             QuoteLine(application: application),
-            // A visit that has been agreed is a commitment in this
-            // contractor's diary, so the list of their offers is where it has
-            // to be visible — not only inside the project it was arranged on.
-            if (application.hasVisit) ...<Widget>[
+            // What happened on the offer since it was sent: the customer's new price or duration, the site visit and
+            // whose answer each waits on — on the card, not only on the offer's own page (the owner, 18 Nov 2026). A visit
+            // is a commitment in this contractor's diary, so the list of their offers is where it has to be visible.
+            if (updates.isNotEmpty) ...<Widget>[
               SizedBox(height: 9.h),
-              _visitLine(application),
+              OfferUpdatesBox(offerKey: offer.key, updates: updates),
             ],
             // The customer accepted: the work is talked through in the project's chat, so the card that says so opens it.
             if (onMessage != null) ...<Widget>[
@@ -705,38 +708,6 @@ class _OfferCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-
-  /// One line for the site visit, in the state it is actually in.
-  Widget _visitLine(ServiceApplication application) {
-    final bool confirmed =
-        application.visitStatus == SiteVisitStatus.confirmed;
-    final Color colour =
-        confirmed ? AppTheme.accent : AppTheme.textSecondary;
-
-    return Row(
-      children: <Widget>[
-        Icon(
-          confirmed ? Icons.event_available_outlined : Icons.event_outlined,
-          size: 14.r,
-          color: colour,
-        ),
-        SizedBox(width: 5.w),
-        Expanded(
-          child: Text(
-            '${confirmed ? 'معاينة' : application.visitStatus.label}: '
-            '${formatVisitMoment(application.visitDateTime!)}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11.r,
-              fontWeight: confirmed ? FontWeight.bold : FontWeight.normal,
-              color: colour,
-            ),
-          ),
-        ),
-      ],
     );
   }
 
