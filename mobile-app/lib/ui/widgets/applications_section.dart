@@ -38,7 +38,6 @@ import 'home/animations.dart';
 import 'home/home_dialogs.dart' show showConfirmDialog;
 import 'home/remote_image.dart';
 import 'list_footer.dart';
-import 'project_plan/plan_entry_card.dart';
 import 'project_plan/plan_widgets.dart';
 import 'quotes/quote_form.dart';
 import 'reviews/review_widgets.dart';
@@ -52,14 +51,110 @@ import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
 
 /// «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16): the customer's other exit from a hired
-/// project, beside «تم إنجاز المشروع». Word for word the site's CancelProject.tsx.
+/// project, beside «تم إنجاز المشروع». Asked in TWO steps, as closing is (the owner, 18 Nov 2026):
+/// a warning in red that names the contractor whose offer was accepted — the work with them stops
+/// for good, they are told, the project cannot be opened again, both may rate — then the last word,
+/// «لا يمكن التراجع عن هذا.». The customer's only, on the project's page. (The site's
+/// CancelProject.tsx still asks the one step of before: phase 2.)
 const String kCancelProjectButton = 'إلغاء المشروع';
 const String kCancelProjectTitle = 'إلغاء المشروع؟';
-const String kCancelProjectBody =
-    'سيتوقف العمل مع المقاول، ولا يمكن إعادة فتح المشروع بعد إلغائه. يمكن لكلٍّ منكما تقييم الآخر بعد الإلغاء.';
+const String kCancelProjectRateNote = 'يمكن لكلٍّ منكما تقييم الآخر بعد الإلغاء.';
+const String kCancelProjectContinue = 'متابعة الإلغاء';
+const String kCancelProjectFinalTitle = 'إلغاء المشروع نهائيًا؟';
+const String kCancelProjectFinalBody = 'لا يمكن التراجع عن هذا.';
 const String kCancelProjectConfirm = 'نعم، ألغِ المشروع';
 const String kCancelProjectBack = 'تراجع';
 const String kCancelProjectDone = 'تم إلغاء المشروع';
+
+/// The first step's warning, naming the hired contractor («المقاول» for a quote that names nobody).
+String cancelProjectWarning(String contractorName) {
+  final String who = contractorName.trim().isEmpty ? 'المقاول' : contractorName.trim();
+  return 'انتبه: قبلت عرض $who. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، '
+      'ولا يمكن إعادة فتح المشروع.';
+}
+
+/// The cancel's two steps: true only when the customer said yes to both. «تراجع» at either sends nothing.
+Future<bool> confirmCancelProject(BuildContext context, {required String contractorName}) async {
+  final bool goOn = await _cancelStep(
+    context,
+    step: 1,
+    title: kCancelProjectTitle,
+    body: cancelProjectWarning(contractorName),
+    note: kCancelProjectRateNote,
+    yes: kCancelProjectContinue,
+  );
+  if (!goOn || !context.mounted) return false;
+  return _cancelStep(context, step: 2, title: kCancelProjectFinalTitle, body: kCancelProjectFinalBody, yes: kCancelProjectConfirm);
+}
+
+/// One step of the cancel: the first's warning in red, its note under it; the red button goes on, «تراجع» stops.
+Future<bool> _cancelStep(
+  BuildContext context, {
+  required int step,
+  required String title,
+  required String body,
+  String note = '',
+  required String yes,
+}) async {
+  final Color red = Colors.red.shade700;
+  final bool? answer = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext ctx) => Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
+        title: Text(title, style: MyStyles.textMedium.copyWith(color: step == 1 ? red : MyStyles.c2, fontSize: 16.r)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              body,
+              key: ValueKey<String>('cancelProjectBody-$step'),
+              textAlign: TextAlign.right,
+              style: MyStyles.textsmall.copyWith(
+                color: step == 1 ? red : Colors.black87,
+                fontSize: 13.r,
+                height: 1.6,
+                fontWeight: step == 1 ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+            if (note.isNotEmpty) ...<Widget>[
+              SizedBox(height: 8.h),
+              Text(note,
+                  key: ValueKey<String>('cancelProjectNote-$step'),
+                  textAlign: TextAlign.right,
+                  style: MyStyles.textsmall.copyWith(color: Colors.black87, fontSize: 12.5.r, height: 1.6)),
+            ],
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.spaceBetween,
+        actions: <Widget>[
+          ElevatedButton(
+            key: ValueKey<String>('cancelProjectYes-$step'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: red,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(yes, style: MyStyles.textsmall.copyWith(fontSize: 13.r)),
+          ),
+          ElevatedButton(
+            key: ValueKey<String>('cancelProjectNo-$step'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: MyStyles.c2,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(kCancelProjectBack, style: MyStyles.textsmall.copyWith(fontSize: 13.r)),
+          ),
+        ],
+      ),
+    ),
+  );
+  return answer == true;
+}
 
 /// The cancel's own words for a refusal no table names: the site's CANCEL_FAILED.
 const String kCancelProjectFailed = 'تعذر إلغاء المشروع، حاول مرة أخرى';
@@ -342,8 +437,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// The application the customer has approved, or `null` while nobody is
   /// hired yet.
   ///
-  /// Read off the list this widget has already fetched — deciding whether to
-  /// offer the payment schedule costs no extra request.
   /// A one-line label for the project these chats are about, so a customer
   /// running three villas can tell their conversations apart.
   String get _projectLabel => projectLabelOf(widget.askedService.serviceDetails);
@@ -351,6 +444,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// Whether the customer stated a budget worth measuring offers against.
   bool get askedServiceHasBudget => widget.askedService.hasBudget;
 
+  /// The hire, read off the list this widget has already fetched: deciding whether to offer the
+  /// completion, the cancel and the review costs no extra request.
   ServiceApplication? get _approvedApplication {
     for (final ServiceApplication application in _applications) {
       if (application.isApproved) return application;
@@ -1244,24 +1339,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
   }
 
-  /// The end of the sequence, on the screen where it started.
-  ///
-  /// While the hired contractor is working this is the "تم إنجاز المشروع"
-  /// button — the completion step that used to exist only behind the optional
-  /// payment plan, which meant a project with no plan (the default) could
-  /// never be finished at all. The review is offered on the same card when the
-  /// store says one may be written: once the hire has ended, done or cancelled
-  /// (the owner, 9 November 2026, item 13; 0389, which replaced decision AI's
-  /// "from the hire"). The card follows the store, not the project's status.
-  ///
-  /// Beside it, «إلغاء المشروع» (0390; owner, 9 Nov, item 14), the customer's other exit. A
-  /// cancelled project keeps the card for the review, which the store opens once the hire has
-  /// ended, and offers neither exit: the hire is over, and nothing reopens it.
-  /// The schedule's door, on a project being worked on or finished — the site's rule
-  /// (`requests/[slug]/page.tsx`). A cancelled one (0390) is neither: no schedule can be drafted
-  /// on it, and the door would open on «سنبدأ بالمبلغ المتفق عليه…» (walk C1, 9 Nov).
-  bool get _planDoorOpen => widget.askedService.isInProgress || widget.askedService.isCompleted;
-
   /// No site visit is arranged once the project's work has ended: finished, or cancelled (0390).
   /// The hired offer stays `approved` after a cancel, so the offer alone still reads as live (walk
   /// C1, 9 Nov). A cancelled project is `closed` to both sides, and this reads the status and the
@@ -1369,6 +1446,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     setState(() => _partyReview = const ReviewStanding(written: true, mayWrite: false));
   }
 
+  /// The end of the sequence, on the screen where it started.
+  ///
+  /// While the hired contractor is working this is the "تم إنجاز المشروع"
+  /// button — the completion step that used to exist only behind the optional
+  /// payment plan, which meant a project with no plan (the default) could
+  /// never be finished at all. The review is offered on the same card when the
+  /// store says one may be written: once the hire has ended, done or cancelled
+  /// (the owner, 9 November 2026, item 13; 0389, which replaced decision AI's
+  /// "from the hire"). The card follows the store, not the project's status.
+  ///
+  /// Beside it, «إلغاء المشروع» (0390; owner, 9 Nov, item 14), the customer's other exit. A
+  /// cancelled project keeps the card for the review, which the store opens once the hire has
+  /// ended, and offers neither exit: the hire is over, and nothing reopens it.
   Widget _completionCard(ServiceApplication approved) {
     final bool completed = widget.askedService.isCompleted;
     final bool cancelled = widget.askedService.isCancelled;
@@ -1574,22 +1664,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     await _openReviewComposer(approved);
   }
 
-  /// «إلغاء المشروع» (0390): asked first, in the site's words; then the cancel's door, which ends
-  /// the hire and tells the contractor. Once it lands the project is «ملغي», the card offers neither
+  /// «إلغاء المشروع» (0390): asked in two steps ([confirmCancelProject]); then the cancel's door,
+  /// which ends the hire and tells the contractor. Once it lands the project is «ملغي», the card offers neither
   /// exit, and the store is asked again: the hire has ended, so the review may now be open (0389).
   /// A refusal says which, and the project is read again, as a refused completion's is: the page's
   /// copy may be the stale one (a cancel or a completion made elsewhere).
   Future<void> _confirmCancel() async {
     final ServiceApplication? approved = _approvedApplication;
     if (approved == null || _cancelling || _completing) return;
-    final bool confirmed = await showConfirmDialog(
-      context,
-      title: kCancelProjectTitle,
-      message: kCancelProjectBody,
-      confirmText: kCancelProjectConfirm,
-      cancelText: kCancelProjectBack,
-      confirmColor: Colors.red.shade700,
-    );
+    final bool confirmed = await confirmCancelProject(context, contractorName: approved.contractorName);
     if (!confirmed || !mounted) return;
 
     setState(() => _cancelling = true);
@@ -1939,20 +2022,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ),
               ),
           ],
-          // Only once hired: before approval there is no agreement to track.
-          // On a project the API answered it is the API's schedule (E-2).
-          if (hired && _planDoorOpen)
-            PlanEntryCard(
-              askedService: widget.askedService,
-              viewerSide: 'contractor',
-              contractorPhone: _mine!.contractorPhone,
-              contractorName: _mine!.contractorName,
-              quotedTotal: _mine!.price,
-              proposedStages: _mine!.proposedStages,
-              trade: widget.askedService.services.isEmpty
-                  ? ''
-                  : widget.askedService.services.first,
-            ),
+          // No payment plan's door: the project's milestones replace it, agreed in its chat (the owner, 18 Nov 2026); the old
+          // plan's rows and doors stay where they are.
           _partyReviewCard(),
         ],
       ),
@@ -2098,26 +2169,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               ],
               // Appears the moment somebody is hired — the point at which there are
               // two parties with something to agree on.
-              if (hired != null) ...[
-                _completionCard(hired),
-                // On a project the API answered it is the API's schedule (E-2).
-                if (_planDoorOpen)
-                PlanEntryCard(
-                  askedService: widget.askedService,
-                  viewerSide: 'customer',
-                  // The last stage's payment, made there, completes the project (O-5).
-                  onReturn: _refreshProject,
-                  contractorPhone: hired.contractorPhone,
-                  contractorName: hired.contractorName,
-                  // Seeds the payment schedule with the price the customer just
-                  // accepted, instead of five empty fields.
-                  quotedTotal: hired.price,
-                  proposedStages: hired.proposedStages,
-                  trade: widget.askedService.services.isEmpty
-                      ? ''
-                      : widget.askedService.services.first,
-                ),
-              ],
+              // No payment plan's door under it: the project's milestones replace the plan, agreed in its chat (the owner,
+              // 18 Nov 2026); the old plan's rows and doors stay where they are.
+              if (hired != null) _completionCard(hired),
             ],
           ),
         ),

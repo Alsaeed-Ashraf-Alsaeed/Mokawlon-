@@ -27,7 +27,6 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
-import 'package:real_state/ui/pages/project_plan_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
@@ -481,7 +480,8 @@ void main() {
   });
 
   testWidgets('A PROJECT THE SERVER MAY HAVE COMPLETED ITSELF (rev22, API-ONLY O-5): the customer\'s page reads its state '
-      'again after a refused completion, and on the return from the plan page, where its last stage may have been paid',
+      'again after a refused completion; the plan page, whose last stage\'s payment completed it, is not offered (retired: the '
+      'milestones replace it, owner 18 Nov 2026)',
       (WidgetTester tester) async {
     userPhone = _customer;
     final ServiceApplication hired = ServiceApplication.fromJson(<String, dynamic>{
@@ -504,19 +504,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(cubit.reads, 1, reason: 'after the refused completion');
-
-    await tester.ensureVisible(find.byType(PlanEntryCard));
-    await tester.tap(find.byType(PlanEntryCard));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.byType(ProjectPlanPage), findsOneWidget, reason: 'the plan page opened, or the return proves nothing');
-    expect(cubit.reads, 1, reason: 'not read on the way in');
-    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(cubit.reads, 2, reason: 'on the return from the plan page');
+    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired');
   });
 
   test('FIRESTORE ANSWERS "whose proposal" from the proposer\'s phone; the API\'s flag wins where it was given (API)', () {

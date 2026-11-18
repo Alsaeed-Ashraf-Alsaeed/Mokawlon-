@@ -379,7 +379,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('ACCEPTING AN API QUOTE: the dialog names the rival it turns down and promises no thread; the decision goes through the seam; «تم قبول العرض», no thread opened, and the plan card opens the API\'s schedule as the CUSTOMER', (WidgetTester tester) async {
+  testWidgets('ACCEPTING AN API QUOTE: the dialog names the rival it turns down and promises no thread; the decision goes through the seam; «تم قبول العرض», no thread opened, and no payment plan\'s card (the milestones replace it)', (WidgetTester tester) async {
     final _Quotes quotes = _Quotes(rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)]);
     await _pump(tester, _ownApiRow(), _Owner(quotes));
     await tester.tap(find.text('قبول').first);
@@ -395,9 +395,8 @@ void main() {
     expect(find.text('فتح المحادثة'), findsNothing);
     expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire is made: its completion card is up');
     expect(find.textContaining('ويمكنك تقييمه'), findsNothing, reason: 'this cubit\'s review store keys by phone, Firestore\'s rule, and the quote carries none');
-    final PlanEntryCard card = tester.widget(find.byType(PlanEntryCard));
-    expect(<String>[card.askedService.apiId, card.viewerSide], <String>[_p1, 'customer'],
-        reason: 'the schedule is the API\'s, by the project\'s address, and the owner opens it as the customer');
+    expect(find.byType(PlanEntryCard), findsNothing,
+        reason: 'no payment plan\'s card: the project\'s milestones replace it, agreed in its chat (the owner, 18 Nov 2026)');
   });
 
   testWidgets('ON THE API BUILD «مراسلة» on a quote named by account opens the room through the chat\'s store — by that account, '
@@ -605,12 +604,13 @@ void main() {
     expect(_sortButton, findsOneWidget, reason: 'CONTROL: the order, over the whole list');
   });
 
-  testWidgets('D11-PAGE: THE HIRE PAST THE PAGES DRAWN is the one D11 names on every page — its plan and completion are offered, and no quote on page one offers «قبول»', (WidgetTester tester) async {
+  testWidgets('D11-PAGE: THE HIRE PAST THE PAGES DRAWN is the one D11 names on every page — its completion is offered, and no quote on page one offers «قبول»', (WidgetTester tester) async {
     final ServiceApplication hired = _priced('e', 60000, hoursAgo: 5, status: 'approved');
     final _Quotes quotes = _Quotes(pages: twoPages(approved: hired));
     await _pump(tester, _countedRow(5)..status = AskedServiceStatus.inProgress, _Owner(quotes));
     expect(quotes.from, <String>['']);
-    expect(find.byType(PlanEntryCard), findsOneWidget, reason: 'the hire was looked for among the three drawn');
+    expect(find.text('تم إنجاز المشروع'), findsOneWidget, reason: 'the hire was looked for among the three drawn');
+    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired (owner, 18 Nov 2026)');
     expect(find.text('قبول'), findsNothing, reason: 'a second hire offered on a project with one');
   });
 

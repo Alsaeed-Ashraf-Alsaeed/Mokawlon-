@@ -145,12 +145,12 @@ void main() {
     expect(find.text('اقترح سعراً آخر'), findsOneWidget);
   });
 
-  testWidgets('AN ACCEPTED QUOTE draws the plan card on an API row too — the API\'s schedule, by the project\'s address, opened as the CONTRACTOR; a Firestore row\'s card has no address (the control) (API)', (WidgetTester tester) async {
+  testWidgets('AN ACCEPTED QUOTE draws no payment plan\'s card: the project\'s milestones replace it, agreed in its chat (the owner, '
+      '18 Nov 2026) (API)', (WidgetTester tester) async {
     isGuestUser = false;
     await _pump(tester, _apiRow(status: 'inProgress'), _Contractor(_Quotes(mine: _approved())));
-    expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'the accepted quote itself is still shown');
-    final PlanEntryCard api = tester.widget(find.byType(PlanEntryCard));
-    expect(<String>[api.askedService.apiId, api.viewerSide], <String>[_p1, 'contractor']);
+    expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'CONTROL: the accepted quote itself is still shown');
+    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired');
   });
 
   // The call the sheet makes, driven — not the helper alone (rev, H5-1b-3a F1): a milestone typed

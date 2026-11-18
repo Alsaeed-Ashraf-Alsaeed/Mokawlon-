@@ -6,7 +6,7 @@
 // chat (0481). A request is a CARD on its sender's side, and only the newest card of a request still open carries buttons: the
 // other side accepts it or refuses it with a reason, the one who asked takes it back. An answer or a withdrawal is a LINE across
 // the chat. The «+» beside the camera opens the P1 sheet: «إضافة مرحلة», and «إغلاق المشروع» in red, whose C1 dialog names ONE
-// milestone not done (never a count).
+// milestone not done (never a count). Once the hire has ended, the R3 card at the foot of the chat asks each side to rate the other.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -14,6 +14,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/project_milestones.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
+import '../reviews/review_widgets.dart' show kStarGold;
 import 'milestone_sheets.dart';
 
 /// A card's heading: what it asks, and from whom when the other side asked it.
@@ -418,3 +419,90 @@ Future<bool> confirmCloseAsk(BuildContext context, {required ProjectMilestones p
       yes: 'نعم، أرسل الطلب',
       danger: true,
     );
+
+/// R3's question, about the other side of the hire.
+String chatRateQuestion(String otherName) => 'كيف كان تعاملك مع $otherName؟';
+
+/// R3's button: the rating box the project's page opens.
+String chatRateLabel(String otherName) => 'قيّم $otherName';
+
+/// R3 (phone's pick, 18 Nov 2026; «Closed = both rate each other»): once the hire has ended, closed in the chat or cancelled,
+/// a card at the foot of the conversation asks each side about the other, for as long as the hire's page says this person may
+/// rate them ([ProjectMilestones.canReview], 0389's `can_review`). Its button opens the rating box the project's page opens.
+class ChatRateCard extends StatelessWidget {
+  const ChatRateCard({super.key, required this.otherName, this.busy = false, this.onRate});
+
+  final String otherName;
+
+  /// The box is up, or its send is out: the button waits.
+  final bool busy;
+  final VoidCallback? onRate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 8.h),
+      child: Center(
+        child: Container(
+          key: const ValueKey<String>('chatRateCard'),
+          constraints: BoxConstraints(maxWidth: 300.w),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: AppTheme.accent.withValues(alpha: 0.35)),
+            borderRadius: BorderRadius.circular(14.r),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                color: AppTheme.tint.withValues(alpha: 0.45),
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                child: Row(
+                  children: <Widget>[
+                    Icon(Icons.star_rounded, size: 16.r, color: kStarGold),
+                    SizedBox(width: 6.w),
+                    Text('التقييم',
+                        style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 12.h),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      chatRateQuestion(otherName),
+                      key: const ValueKey<String>('chatRateQuestion'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                    ),
+                    SizedBox(height: 10.h),
+                    FilledButton.icon(
+                      key: const ValueKey<String>('chatRateButton'),
+                      onPressed: busy ? null : onRate,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.accent,
+                        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
+                        minimumSize: Size(0, 38.h),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+                      ),
+                      icon: Icon(Icons.rate_review_outlined, size: 16.r),
+                      label: Text(chatRateLabel(otherName),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

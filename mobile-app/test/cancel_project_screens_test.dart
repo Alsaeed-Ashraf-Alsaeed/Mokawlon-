@@ -3,9 +3,11 @@
 // المؤلف: السيد بدير
 //
 // «إلغاء المشروع» (owner, 9 Nov, items 14 and 16; 0390): the customer's other exit from a hired
-// project, beside «تم إنجاز المشروع», asked first in the site's words. Once it lands the project
-// is «ملغي», offers neither exit nor a reopen, and the review is offered where the store opens it.
-// The contractor is offered no cancel.
+// project, beside «تم إنجاز المشروع», asked in TWO steps (the owner, 18 Nov 2026): a warning in red
+// naming the contractor whose offer was accepted, then «إلغاء المشروع نهائيًا؟». Once it lands the
+// project is «ملغي», offers neither exit nor a reopen, and the review is offered where the store
+// opens it. The contractor is offered no cancel. The old payment plan's door is drawn on no side:
+// the milestones replace it (the owner, 18 Nov 2026).
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966552160053, +966552160052).
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -36,6 +38,10 @@ const String _contractor = '+966552160052';
 const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee71';
 const String _stamp = '2026-11-09T10:00:00.000Z';
 const String _planDoor = 'مراحل المشروع والدفعات';
+
+/// The first step's warning for `_hired()`'s contractor, word for word.
+const String _warning =
+    'انتبه: قبلت عرض مقاول. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، ولا يمكن إعادة فتح المشروع.';
 
 class _Quotes implements ContractorQuotes, CustomerQuotes {
   _Quotes(this.rows);
@@ -169,6 +175,13 @@ Future<void> _tap(WidgetTester tester, String text) async {
 
 Finder _snack(String text) => find.descendant(of: find.byType(SnackBar), matching: find.text(text));
 
+/// «إلغاء المشروع», then yes at both steps.
+Future<void> _cancelBothSteps(WidgetTester tester) async {
+  await _tap(tester, kCancelProjectButton);
+  await _tap(tester, kCancelProjectContinue);
+  await _tap(tester, kCancelProjectConfirm);
+}
+
 void main() {
   late bool wasGuest;
   late String? wasPhone;
@@ -183,9 +196,9 @@ void main() {
     userPhone = wasPhone;
   });
 
-  testWidgets('UNDER WAY: «إلغاء المشروع» beside «تم إنجاز المشروع», asked first in the site\'s words; «تراجع» sends nothing; '
-      '«نعم، ألغِ المشروع» sends the cancel, says «تم إلغاء المشروع», and the card then offers neither exit — and the review '
-      'the store now opens', (WidgetTester tester) async {
+  testWidgets('UNDER WAY: «إلغاء المشروع» beside «تم إنجاز المشروع», asked in two steps — a red warning naming the contractor, '
+      'then the last word; «تراجع» at either sends nothing; «نعم، ألغِ المشروع» sends the cancel, says «تم إلغاء المشروع», and '
+      'the card then offers neither exit — and the review the store now opens', (WidgetTester tester) async {
     final _Reviews reviews = _Reviews();
     final _Writes writes = _Writes();
     final AskedService project = _project('inProgress');
@@ -193,23 +206,39 @@ void main() {
     expect(find.text('تم إنجاز المشروع'), findsOneWidget);
     expect(find.text(kCancelProjectButton), findsOneWidget);
     expect(find.text('قيّم المقاول'), findsNothing, reason: 'CONTROL: the store opens no review while the hire is live');
-    expect(find.text(_planDoor), findsOneWidget, reason: 'CONTROL: the schedule\'s door, while the project is under way');
+    expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired: the milestones replace it (owner, 18 Nov)');
     // The offer's «معاينة» icon (design C, 17 Nov 2026): with no visit yet it proposes the first; the visit's card is drawn once
     // one is in play.
     expect(find.text('معاينة'), findsOneWidget, reason: 'CONTROL: a visit may be arranged while the project is under way');
 
+    // Step 1: the warning, in red, names the contractor whose offer was accepted; the rating note under it.
     await _tap(tester, kCancelProjectButton);
-    for (final String words in <String>[kCancelProjectTitle, kCancelProjectBody, kCancelProjectConfirm, kCancelProjectBack]) {
-      expect(find.text(words), findsOneWidget, reason: words);
-    }
+    expect(find.text('إلغاء المشروع؟'), findsOneWidget);
+    expect(find.text(_warning), findsOneWidget);
+    final Text warning = tester.widget<Text>(find.byKey(const ValueKey<String>('cancelProjectBody-1')));
+    expect(<Object?>[warning.data, warning.style?.color], <Object?>[_warning, Colors.red.shade700], reason: 'the warning is red');
+    expect(find.text('يمكن لكلٍّ منكما تقييم الآخر بعد الإلغاء.'), findsOneWidget);
+    expect(<int>[find.text('متابعة الإلغاء').evaluate().length, find.text('تراجع').evaluate().length], <int>[1, 1]);
+    expect(find.text('إلغاء المشروع نهائيًا؟'), findsNothing, reason: 'the last word comes second');
     await _tap(tester, kCancelProjectBack);
-    expect(writes.cancelled, isEmpty, reason: '«تراجع» sent the cancel');
+    expect(find.text('إلغاء المشروع نهائيًا؟'), findsNothing, reason: '«تراجع» at the first step went on to the second');
+    expect(writes.cancelled, isEmpty, reason: '«تراجع» at the first step sent the cancel');
+
+    // Step 2: «إلغاء المشروع نهائيًا؟ لا يمكن التراجع عن هذا.»; «تراجع» there sends nothing either.
+    await _tap(tester, kCancelProjectButton);
+    await _tap(tester, 'متابعة الإلغاء');
+    expect(<int>[find.text('إلغاء المشروع؟').evaluate().length, find.text(_warning).evaluate().length], <int>[0, 0],
+        reason: 'the first step closed');
+    expect(find.text('إلغاء المشروع نهائيًا؟'), findsOneWidget);
+    expect(find.text('لا يمكن التراجع عن هذا.'), findsOneWidget);
+    expect(<int>[find.text('نعم، ألغِ المشروع').evaluate().length, find.text('تراجع').evaluate().length], <int>[1, 1]);
+    await _tap(tester, kCancelProjectBack);
+    expect(writes.cancelled, isEmpty, reason: '«تراجع» at the last step sent the cancel');
     expect(project.isCancelled, isFalse);
 
     // The server's answer moves with the cancel: the hire has ended, so the review may be written (0389).
     reviews.mayWrite = true;
-    await _tap(tester, kCancelProjectButton);
-    await _tap(tester, kCancelProjectConfirm);
+    await _cancelBothSteps(tester);
     expect(writes.cancelled, <String>[_p1]);
     expect(<Object>[project.isCancelled, project.statusLabel], <Object>[true, 'ملغي']);
     expect(_snack(kCancelProjectDone), findsOneWidget);
@@ -217,7 +246,7 @@ void main() {
     expect(find.text(kCancelProjectButton), findsNothing, reason: 'a cancelled project offered the cancel again');
     expect(reviews.asked, <String>[_p1, _p1], reason: 'the store was not asked again after the cancel');
     expect(find.text('قيّم المقاول'), findsOneWidget, reason: 'both sides rate a cancelled project (owner, 9 Nov)');
-    expect(find.text(_planDoor), findsNothing, reason: 'the schedule\'s door outlived the cancel');
+    expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit offered on a cancelled project');
     expect(find.text('معاينة'), findsNothing, reason: 'a visit offered on a cancelled project');
   });
@@ -232,8 +261,7 @@ void main() {
             _Writes(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_cancellable'})), mine,
             customer: true),
         project);
-    await _tap(tester, kCancelProjectButton);
-    await _tap(tester, kCancelProjectConfirm);
+    await _cancelBothSteps(tester);
     expect(_snack('لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن'), findsOneWidget);
     expect(<Object>[project.status, project.isCancelled], <Object>[AskedServiceStatus.inProgress, false]);
     expect(find.text(kCancelProjectButton), findsOneWidget);
@@ -244,8 +272,7 @@ void main() {
         _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), _Writes(refuse: const ApiException(500, 'teapot')), _Mine(null),
             customer: true),
         _project('inProgress'));
-    await _tap(tester, kCancelProjectButton);
-    await _tap(tester, kCancelProjectConfirm);
+    await _cancelBothSteps(tester);
     expect(_snack(kCancelProjectFailed), findsOneWidget);
   });
 
@@ -257,7 +284,7 @@ void main() {
         .map((Finder f) => f.evaluate().length), <int>[0, 0, 0]);
     expect(find.text(kCancelProjectDone), findsOneWidget, reason: 'the card\'s heading');
     expect(find.text('أُلغي المشروع مع مقاول.'), findsOneWidget);
-    expect(find.text(_planDoor), findsNothing, reason: 'no schedule is drafted on a cancelled project (the site\'s rule)');
+    expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit offered on a cancelled project');
     expect(find.text('معاينة'), findsNothing, reason: 'a visit offered on a cancelled project');
 
@@ -274,7 +301,7 @@ void main() {
         _project('completed'));
     expect(find.text('اكتمل المشروع'), findsOneWidget, reason: 'CONTROL: the completion card is drawn');
     expect(find.text(kCancelProjectButton), findsNothing);
-    expect(find.text(_planDoor), findsOneWidget, reason: 'a finished project keeps its schedule\'s door');
+    expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired, on a finished project too');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit offered on a finished project');
     expect(find.text('معاينة'), findsNothing, reason: 'a visit offered on a finished project');
 
@@ -283,14 +310,14 @@ void main() {
         _project('inProgress'));
     expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'CONTROL: the contractor\'s own view is drawn');
     expect(find.text(kCancelProjectButton), findsNothing);
-    expect(find.text(_planDoor), findsOneWidget, reason: 'CONTROL: the hired contractor\'s schedule door');
+    expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired, on the hired contractor\'s side too');
     expect(find.byType(SiteVisitCard), findsOneWidget, reason: 'CONTROL: the hired contractor may arrange a visit');
 
     // The same project once the customer cancelled it, read with no cancelledAt (an older server's D2): «مغلق» alone.
     await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), _Writes(), _Mine(null), customer: false),
         _project('closed'));
     expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'CONTROL: still the contractor\'s own view');
-    expect(find.text(_planDoor), findsNothing, reason: 'the contractor was offered a schedule on a cancelled project');
+    expect(find.text(_planDoor), findsNothing, reason: 'the old plan\'s door, retired');
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'the contractor was offered a visit on a cancelled project');
   });
 
@@ -358,5 +385,11 @@ void main() {
     await open(_project('closed'));
     expect(find.text('مغلق'), findsOneWidget, reason: 'CONTROL: a closed project is still «مغلق»');
     expect(find.text('ملغي'), findsNothing);
+  });
+
+  test('THE WARNING names the contractor, trimmed, and «المقاول» for a quote that names nobody', () {
+    expect(cancelProjectWarning('  خالد  '),
+        'انتبه: قبلت عرض خالد. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، ولا يمكن إعادة فتح المشروع.');
+    expect(cancelProjectWarning(' '), startsWith('انتبه: قبلت عرض المقاول. '));
   });
 }

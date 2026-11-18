@@ -18,6 +18,8 @@ import '../../data/api/chat_nudge.dart';
 import '../../data/api/chat_store.dart' show ChatApi;
 import '../../data/api/deals_api.dart';
 import '../../data/api/milestones_api.dart';
+import '../../data/api/project_reviews.dart';
+import '../../data/api/reviews_api.dart';
 import '../../data/api/saved_remote.dart' show isApiId;
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/chat_about_model.dart';
@@ -25,6 +27,8 @@ import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/models/project_milestones.dart';
+import '../../data/models/rate__model.dart';
+import '../../data/models/service_application_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
 import '../../logic/deal_cubit/deal_cubit.dart';
@@ -42,6 +46,7 @@ import '../widgets/milestones/milestone_sheets.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/request/site_photos.dart';
+import '../widgets/reviews/review_widgets.dart';
 import 'accepted_offer_page.dart';
 import 'my_quote_page.dart';
 import 'notifications_page.dart' show resolveNotificationTarget;
@@ -65,6 +70,8 @@ class ChatRoomPage extends StatefulWidget {
     this.openAdvert,
     this.openOffer,
     this.milestones,
+    this.contractorReviews,
+    this.customerReviews,
   }) : super(key: key);
 
   /// The conversation as the list holds it, when the room is opened from the list: what it is about (0436) is drawn at once.
@@ -84,6 +91,14 @@ class ChatRoomPage extends StatefulWidget {
   /// The milestones' store (0482): the page's, the cards' and the «+»'s. The API's by default; a test hands its own.
   @visibleForTesting
   final MilestoneStore? milestones;
+
+  /// The rating from the chat once the hire has ended (R3): the customer's of the contractor ([ProjectReviews], F1 by the
+  /// contractor's account and the project) and the contractor's of the customer ([PartyReviews], F4 by the project). The API's
+  /// by default; a test hands its own.
+  @visibleForTesting
+  final ProjectReviews? contractorReviews;
+  @visibleForTesting
+  final PartyReviews? customerReviews;
 
   /// The gallery, by default; a test hands its own picture.
   @visibleForTesting
@@ -411,6 +426,98 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     await _planStep('+', () => _plans.askClose(widget.chatId));
   }
 
+  /// R3: the hire's page, as last read, while it says this person may rate the other side ([_readRating]); null while there is
+  /// nothing to offer.
+  ProjectMilestones? _rateOn;
+
+  /// The rating box is up, or its send is out: the card's button waits.
+  bool _rating = false;
+
+  /// A rating this room sent and the store took: the card is not offered again, whatever a read sent before it says.
+  bool _ratedHere = false;
+
+  late final ReviewsApi _reviewsApi = ReviewsApi.fromEnvironment();
+  ProjectReviews get _contractorReviews => widget.contractorReviews ?? _reviewsApi;
+  PartyReviews get _customerReviews => widget.customerReviews ?? _reviewsApi;
+
+  /// R3: whether this person may rate the other side of this chat's hire, read from the hire's page (`canReview`, 0389's
+  /// `can_review`) once the hire has ended, closed or cancelled, and again each time the room reads again. Nothing is offered
+  /// while the hire is under way, nor about an account that is gone; a read that fails changes nothing.
+  Future<void> _readRating() async {
+    final ChatAbout? project = _about?.about;
+    final bool ended = project is ChatAboutRequest && (project.hire == 'done' || project.hire == 'cancelled');
+    if (!ended || _otherGone || _ratedHere) {
+      if (_rateOn != null && mounted) setState(() => _rateOn = null);
+      return;
+    }
+    try {
+      final ProjectMilestones page = await _plans.page(widget.chatId);
+      if (!mounted) return;
+      final ProjectMilestones? offered = page.canReview && !page.otherGone && !_ratedHere ? page : null;
+      if (offered != null || _rateOn != null) setState(() => _rateOn = offered);
+    } catch (_) {
+      // The card stays as the last read left it.
+    }
+  }
+
+  /// «قيّم …» on the R3 card: the box the project's page opens, sent from the box — the customer's of the contractor (stars,
+  /// the detailed scores and the words: F1, by the contractor's account), the contractor's of the customer (stars and words:
+  /// F4, by the project). Said once the box closes: thanks, «already» (and the page read again, so the card says what the
+  /// store says), or the refusal by name.
+  Future<void> _rate() async {
+    final ProjectMilestones? page = _rateOn;
+    if (page == null || _rating) return;
+    final me = _users()?.currentUserModel;
+    final AskedService project = AskedService.fromJson(<String, dynamic>{'apiId': page.requestId});
+    final bool customer = page.role == ProjectRole.customer;
+    final ChatAbout? about = _about?.about;
+    final String title = about is ChatAboutRequest && about.title.isNotEmpty ? about.title : (_about?.projectSummary.trim() ?? '');
+    final RatingBoxOutcome outcome = RatingBoxOutcome();
+    setState(() => _rating = true);
+    await showModalBottomSheet<RateModel>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => customer
+          ? ReviewComposerSheet(
+              contractorName: _otherName,
+              raterPhone: me?.phone ?? '',
+              raterName: me?.name ?? '',
+              raterImageUrl: me?.imageUrl ?? '',
+              projectDate: '',
+              projectSummary: title,
+              onSend: (RateModel r) => outcome.send(() => _contractorReviews.review(
+                  project, ServiceApplication.fromJson(<String, dynamic>{'contractorId': widget.otherPhone}), r)),
+            )
+          : CustomerReviewSheet(
+              raterName: me?.name ?? '',
+              onSend: (RateModel r) => outcome.send(() => _customerReviews.reviewParty(project, r)),
+            ),
+    );
+    // What the send did, however the box closed: a box swiped away while its send was out still ends in its answer.
+    await outcome.settled;
+    if (!mounted) return;
+    setState(() => _rating = false);
+    if (outcome.already) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(customer ? 'سبق أن قيّمت هذا المقاول على هذا المشروع' : kRateCustomerAlready)));
+      await _readRating();
+      return;
+    }
+    final String? refused = outcome.refused;
+    if (refused != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refused)));
+      return;
+    }
+    if (!outcome.taken) return;
+    setState(() {
+      _ratedHere = true;
+      _rateOn = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('شكرًا على تقييمك')));
+  }
+
   /// The signed-in account's cubit, or null when none is above the room (a test builds the room without one).
   UsersCubit? _users() {
     try {
@@ -420,7 +527,13 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     }
   }
 
+  /// The thread read again, then whether the hire's rating is offered (R3), which the thread's hire decides.
   Future<void> _loadThread() async {
+    await _readThread();
+    await _readRating();
+  }
+
+  Future<void> _readThread() async {
     final UsersCubit? users = _users();
     // No profile above the room (a test builds one without): nothing is read and the initials stay, as the room always did.
     if (users == null) return;
@@ -755,7 +868,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
                   if (_readOnly && state.messages.isEmpty) {
                     return AppEmptyState(icon: Icons.lock_outline, title: _closedNotice, tone: EmptyStateTone.error);
                   }
-                  if (state.messages.isEmpty) {
+                  // An ended hire's rating (R3) is offered even in a conversation with nothing in it.
+                  if (state.messages.isEmpty && _rateOn == null) {
                     return _empty();
                   }
                   return _messageList(state);
@@ -806,13 +920,17 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     // Reversed so new messages appear at the bottom without manual scrolling.
     final List<ChatMessageModel> ordered = state.messages.reversed.toList();
     final _Cards cards = _Cards.of(state.messages, endedHere: _endedHere, live: _plansLive && !state.ended);
+    // R3, at the foot of the conversation: the newest thing in it, under the last message.
+    final int foot = _rateOn != null && !_otherGone ? 1 : 0;
 
     return ListView.builder(
       controller: _scroll,
       reverse: true,
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 12.h),
-      itemCount: ordered.length + (state.loadingOlder || state.olderFailed ? 1 : 0),
-      itemBuilder: (context, index) {
+      itemCount: foot + ordered.length + (state.loadingOlder || state.olderFailed ? 1 : 0),
+      itemBuilder: (context, at) {
+        if (at < foot) return ChatRateCard(otherName: _otherName, busy: _rating, onRate: () => unawaited(_rate()));
+        final int index = at - foot;
         if (index >= ordered.length && !state.loadingOlder) {
           return ListEndFooter(
             loading: false,

@@ -193,7 +193,8 @@ void main() {
   });
 
   testWidgets('HIRED: the project\'s card first, «فتح المحادثة» the second card — on the first screen, unscrolled — then the '
-      'offer and its plan, and «موقع المشروع» the page\'s last card', (WidgetTester tester) async {
+      'offer (no payment plan\'s card: the milestones replace it, owner 18 Nov), and «موقع المشروع» the page\'s last card',
+      (WidgetTester tester) async {
     await _pump(tester, _Chat(), _projectIn('inProgress', site: true), _offer('approved'));
     final Rect strip = tester.getRect(find.byKey(_strip));
     final Rect door = tester.getRect(find.byKey(_door));
@@ -201,8 +202,7 @@ void main() {
     expect(door.top - strip.bottom, closeTo(12, 0.01), reason: 'nothing between the project\'s card and the door');
     expect(offer.top - door.bottom, closeTo(12, 0.01), reason: 'the door is a card of its own, above the offer');
     expect(door.bottom, lessThanOrEqualTo(_faceHeight), reason: 'the door is on the first screen');
-    expect(tester.getRect(find.byType(PlanEntryCard)).top, closeTo(offer.bottom, 0.01),
-        reason: 'the plan keeps its own margin under the offer: no second gap where the door used to be');
+    expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired');
 
     final ListView list = tester.widget<ListView>(find.byType(ListView).first);
     expect((list.childrenDelegate as SliverChildListDelegate).children.map((Widget w) => w.runtimeType).toList(),

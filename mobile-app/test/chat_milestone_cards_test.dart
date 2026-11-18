@@ -6,7 +6,8 @@
 // is a card on its sender's side, and only the newest card of a request still open carries buttons — the other side's «قبول» and
 // «رفض مع السبب», the asker's «سحب الطلب»; an answer or a withdrawal is a line across the chat. The «+» beside the camera (P1)
 // proposes a milestone (F1) or asks the close (C1), whose warning names ONE milestone not done. Nothing is offered where the
-// doors would refuse it: a hire that ended, an account that is gone, a chat closed.
+// doors would refuse it: a hire that ended, an account that is gone, a chat closed. Once the hire has ended, closed or
+// cancelled, the R3 card at the foot of the chat asks each side to rate the other, in the box the project's page opens.
 
 import 'dart:async';
 
@@ -15,21 +16,27 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
+import 'package:real_state/data/api/api_messages.dart' show apiMessage;
 import 'package:real_state/data/api/chat_nudge.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/deals_api.dart';
 import 'package:real_state/data/api/milestones_api.dart';
+import 'package:real_state/data/api/project_reviews.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/chat_about_model.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/project_milestones.dart';
+import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart';
+import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
 // Fixture numbers (backend/etl/fixtures/known-numbers.txt).
 const String _me = '+966552160053';
@@ -129,8 +136,14 @@ class _Plans implements MilestoneStore {
   Completer<void>? gate;
   List<Map<String, dynamic>> milestones = <Map<String, dynamic>>[];
 
+  /// The page's reader and hire (R3 reads `canReview` from it once the hire has ended).
+  String role = 'customer';
+  String hire = 'hired';
+  bool otherGone = false;
+  bool canReview = false;
+
   ProjectMilestones get _page => ProjectMilestones.tryParse(<String, dynamic>{
-        'requestId': _project, 'role': 'customer', 'hire': 'hired', 'otherGone': false, 'closing': null, 'canReview': false,
+        'requestId': _project, 'role': role, 'hire': hire, 'otherGone': otherGone, 'closing': null, 'canReview': canReview,
         'milestones': milestones,
       })!;
 
@@ -164,6 +177,34 @@ Map<String, dynamic> _milestone(String id, String state, {String title = 'الت
       'id': id, 'title': title, 'details': '', 'startsOn': starts, 'endsOn': '2026-12-28', 'amount': 1000, 'state': state,
       'mine': false, 'fromOffer': false, 'createdAt': '2026-11-18T09:00:00.000Z', 'ask': null,
     };
+
+/// The two rating stores (R3): each write said in [wrote] — whose review, of which project, of which account; [refuse] refuses the
+/// next write; [onWrite] is the server's answer moving with it.
+class _Ratings implements ProjectReviews, PartyReviews {
+  final List<String> wrote = <String>[];
+  Object? refuse;
+  void Function()? onWrite;
+
+  Future<void> _write(String what) async {
+    wrote.add(what);
+    onWrite?.call();
+    final Object? no = refuse;
+    refuse = null;
+    if (no != null) throw no;
+  }
+
+  @override
+  bool canAddress(ServiceApplication quote) => quote.contractorId.isNotEmpty;
+  @override
+  Future<ReviewStanding> standingOn(AskedService project, ServiceApplication quote) async => ReviewStanding.none;
+  @override
+  Future<void> review(AskedService project, ServiceApplication quote, RateModel review) =>
+      _write('of the contractor ${quote.contractorId} on ${project.apiId}');
+  @override
+  Future<ReviewStanding> partyStanding(AskedService project) async => ReviewStanding.none;
+  @override
+  Future<void> reviewParty(AskedService project, RateModel review) => _write('of the customer on ${project.apiId}');
+}
 
 class _Deals implements DealStore {
   @override
@@ -219,9 +260,10 @@ class _Room {
 }
 
 /// The room of the hire's chat, opened from [thread] (the list's row), its own read answering [read] (the same by default).
-Future<_Room> _open(WidgetTester tester, {ChatThreadModel? thread, ChatThreadModel? read, Size size = const Size(400, 1600)}) async {
+Future<_Room> _open(WidgetTester tester,
+    {ChatThreadModel? thread, ChatThreadModel? read, Size size = const Size(400, 1600), _Plans? plans, _Ratings? ratings}) async {
   final _Store store = _Store()..one = read ?? thread ?? _thread();
-  final _Plans plans = _Plans();
+  plans ??= _Plans();
   tester.view
     ..physicalSize = size * 3
     ..devicePixelRatio = 3;
@@ -244,7 +286,7 @@ Future<_Room> _open(WidgetTester tester, {ChatThreadModel? thread, ChatThreadMod
           textDirection: TextDirection.rtl,
           child: ChatRoomPage(
             chatId: _chat, myPhone: _me, otherPhone: _other, otherName: _name, deals: deals,
-            thread: thread ?? _thread(), milestones: plans,
+            thread: thread ?? _thread(), milestones: plans, contractorReviews: ratings, customerReviews: ratings,
           ),
         ),
       ),
@@ -653,5 +695,158 @@ void main() {
       _msg('m1', minute: 1),
     ]);
     expect(room.store.threadReads, reads + 1, reason: 'a card');
+  });
+
+  // ---- R3: the rating, once the hire has ended.
+
+  /// One star in the open box, the pledge when the box has one, and «أرسل التقييم».
+  Future<void> sendBox(WidgetTester tester) async {
+    final Finder star = find.descendant(of: find.byType(StarInput), matching: find.byIcon(Icons.star_border_rounded)).first;
+    await tester.ensureVisible(star);
+    await tester.tap(star);
+    await tester.pump();
+    if (find.byType(CheckboxListTile).evaluate().isNotEmpty) {
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+    }
+    await tester.ensureVisible(find.text('أرسل التقييم'));
+    await tester.tap(find.text('أرسل التقييم'));
+    await _frames(tester);
+  }
+
+  Finder snack(String text) => find.descendant(of: find.byType(SnackBar), matching: find.text(text));
+
+  /// The close, asked by me and accepted by the other side: the end of the hire, as the chat shows it.
+  final List<ChatMessageModel> closed = <ChatMessageModel>[
+    _msg('m2', minute: 2, ask: _ask('k9', kind: 'close', step: 'accepted', state: 'accepted', latest: true)),
+    _msg('m1', fromMe: true, minute: 1, ask: _ask('k9', kind: 'close', state: 'accepted', mine: true, latest: false)),
+  ];
+
+  testWidgets('THE RATING (R3): once the hire has ended — closed here — a card at the foot of the chat asks the customer «كيف '
+      'كان تعاملك مع …؟», and «قيّم …» opens the box the project\'s page opens; it files the contractor\'s review by their '
+      'account and this project; thanks, and the card is gone for good, whatever a later read says', (WidgetTester tester) async {
+    final _Plans plans = _Plans()
+      ..hire = 'done'
+      ..canReview = true;
+    final _Ratings ratings = _Ratings();
+    final _Room room = await _open(tester, thread: _thread(hire: 'done'), plans: plans, ratings: ratings);
+    await room.show(tester, closed);
+    expect(_key('chatRateCard'), findsOneWidget);
+    expect(_in('chatRateCard', 'كيف كان تعاملك مع مؤسسة البناء الحديث؟'), findsOneWidget);
+    expect(_in('chatRateCard', 'قيّم مؤسسة البناء الحديث'), findsOneWidget);
+    expect(_in('milestoneLine-m2', 'تم إغلاق المشروع'), findsOneWidget, reason: 'CONTROL: the close\'s line above it');
+    expect(tester.getRect(_key('chatRateCard')).top, greaterThanOrEqualTo(tester.getRect(_key('chatRow-m2')).bottom),
+        reason: 'at the foot of the chat, under its newest message');
+    expect(plans.said, contains('page $_chat'), reason: 'the hire\'s page says whether one may rate');
+
+    // A read of the page sent now and answered after the rating lands, with the word from before it (held at the gate).
+    plans.gate = Completer<void>();
+    final int reads = plans.said.length;
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m3', minute: 3, ask: _ask('k8', step: 'withdrawn', state: 'withdrawn')),
+      ...closed,
+    ]);
+    expect(_key('milestoneLine-m3'), findsOneWidget, reason: 'CONTROL: the newer card was drawn');
+    expect(plans.said.sublist(reads), <String>['page $_chat'], reason: 'CONTROL: the newer card sent a read of the page');
+
+    await _tap(tester, _key('chatRateButton'));
+    expect(find.byType(ReviewComposerSheet), findsOneWidget, reason: 'the customer rates the contractor in the full box');
+    expect(find.byType(CustomerReviewSheet), findsNothing);
+    expect(tester.widget<ReviewComposerSheet>(find.byType(ReviewComposerSheet)).contractorName, _name);
+    expect(tester.widget<FilledButton>(_key('chatRateButton')).onPressed, isNull, reason: 'the card waits while its box is up');
+    await sendBox(tester);
+    expect(ratings.wrote, <String>['of the contractor $_other on $_project']);
+    expect(find.byType(ReviewComposerSheet), findsNothing, reason: 'the box closed on the store\'s word');
+    expect(snack('شكرًا على تقييمك'), findsOneWidget);
+    expect(_key('chatRateCard'), findsNothing, reason: 'rated: nothing more to offer');
+
+    plans.gate!.complete();
+    await _frames(tester);
+    expect(_key('chatRateCard'), findsNothing, reason: 'the read from before the rating does not bring it back');
+  });
+
+  testWidgets('THE RATING, the contractor\'s, after a CANCEL too (both may rate, the owner, 18 Nov 2026): the customer\'s box, '
+      'filed by the project alone; «already» said in its words and the page read again, which offers nothing more',
+      (WidgetTester tester) async {
+    final _Plans plans = _Plans()
+      ..role = 'contractor'
+      ..hire = 'cancelled'
+      ..canReview = true;
+    final _Ratings ratings = _Ratings()..refuse = const AlreadyReviewedException();
+    ratings.onWrite = () => plans.canReview = false;
+    final _Room room = await _open(tester, thread: _thread(hire: 'cancelled'), plans: plans, ratings: ratings);
+    await room.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
+    expect(_in('chatRateCard', 'كيف كان تعاملك مع مؤسسة البناء الحديث؟'), findsOneWidget);
+    await _tap(tester, _key('chatRateButton'));
+    expect(find.byType(CustomerReviewSheet), findsOneWidget, reason: 'the contractor rates the customer in the customer\'s box');
+    expect(find.byType(ReviewComposerSheet), findsNothing);
+    final int reads = plans.said.where((String w) => w == 'page $_chat').length;
+    await sendBox(tester);
+    expect(ratings.wrote, <String>['of the customer on $_project']);
+    expect(snack(kRateCustomerAlready), findsOneWidget);
+    expect(plans.said.where((String w) => w == 'page $_chat').length, reads + 1, reason: 'the page read again after «already»');
+    expect(_key('chatRateCard'), findsNothing, reason: 'the page says no rating may be written now');
+  });
+
+  testWidgets('THE RATING REFUSED by name is said in its words, once the box has closed; the card stays and asks again — and the '
+      'customer\'s «already» is said in the customer\'s words', (WidgetTester tester) async {
+    final _Plans plans = _Plans()
+      ..hire = 'done'
+      ..canReview = true;
+    final _Ratings ratings = _Ratings()..refuse = const ApiException(404, 'not_found');
+    final _Room room = await _open(tester, thread: _thread(hire: 'done'), plans: plans, ratings: ratings);
+    await room.show(tester, closed);
+    await _tap(tester, _key('chatRateButton'));
+    await sendBox(tester);
+    expect(ratings.wrote, hasLength(1));
+    expect(find.byType(ReviewComposerSheet), findsNothing, reason: 'a refusal by name closes the box');
+    expect(snack(apiMessage(const ApiException(404, 'not_found'))), findsOneWidget);
+    expect(_key('chatRateCard'), findsOneWidget, reason: 'nothing was rated');
+    expect(tester.widget<FilledButton>(_key('chatRateButton')).onPressed, isNotNull, reason: 'the button asks again');
+
+    // The refusal's line is let go first: a second line waits behind the one showing.
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).removeCurrentSnackBar();
+    await tester.pump();
+    ratings.refuse = const AlreadyReviewedException();
+    await _tap(tester, _key('chatRateButton'));
+    await sendBox(tester);
+    expect(snack('سبق أن قيّمت هذا المقاول على هذا المشروع'), findsOneWidget);
+  });
+
+  testWidgets('NO RATING is offered while the hire is under way (nothing read for it), nor where the page says none may be '
+      'written, nor about an account that is gone; an empty conversation of an ended hire still offers it',
+      (WidgetTester tester) async {
+    final List<ChatMessageModel> window = <ChatMessageModel>[_msg('m1', minute: 1)];
+    final _Plans live = _Plans()..canReview = true;
+    _Room room = await _open(tester, plans: live);
+    await room.show(tester, window);
+    expect(_key('chatRateCard'), findsNothing, reason: 'under way');
+    expect(live.said.where((String w) => w.startsWith('page')), isEmpty, reason: 'a live hire\'s page is not read for a rating');
+    for (final (String why, ChatThreadModel t, _Plans p) in <(String, ChatThreadModel, _Plans)>[
+      ('none may be written', _thread(hire: 'done'), _Plans()..hire = 'done'),
+      ('gone, as the thread says', _thread(hire: 'done', otherGone: true), _Plans()..hire = 'done'..canReview = true),
+      ('gone, as the page says', _thread(hire: 'done'), _Plans()..hire = 'done'..canReview = true..otherGone = true),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      room = await _open(tester, thread: t, plans: p);
+      await room.show(tester, window);
+      expect(_key('chatRow-m1'), findsOneWidget, reason: '$why: CONTROL, the conversation is drawn');
+      expect(_key('chatRateCard'), findsNothing, reason: why);
+      if (t.otherGone) {
+        expect(p.said.where((String w) => w.startsWith('page')), isEmpty, reason: 'nothing is read about an account that is gone');
+      }
+    }
+    // CONTROL for the three: the same ended hire, which the page lets this person rate.
+    await tester.pumpWidget(const SizedBox());
+    room = await _open(tester, thread: _thread(hire: 'done'), plans: _Plans()..hire = 'done'..canReview = true);
+    await room.show(tester, window);
+    expect(_key('chatRateCard'), findsOneWidget);
+    // And with nothing in the conversation: the card, not the invitation to write.
+    await tester.pumpWidget(const SizedBox());
+    room = await _open(tester, thread: _thread(hire: 'done'), plans: _Plans()..hire = 'done'..canReview = true);
+    await room.show(tester, const <ChatMessageModel>[]);
+    expect(_key('chatRateCard'), findsOneWidget);
+    expect(find.text('ابدأ المحادثة برسالة'), findsNothing);
   });
 }
