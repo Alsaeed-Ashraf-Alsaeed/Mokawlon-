@@ -729,33 +729,28 @@ class ChatCubit extends Cubit<ChatStates> {
         unread: unread,
       );
 
-  /// The server's order (J1): a conversation with a message [reader] has not
-  /// read before every other (the owner, 14 Nov 2026, first-hand: «chats that
-  /// has unread messages should be on top and should be highlighted»), then
-  /// the newest — a conversation nobody wrote in by its opening, which is what
-  /// its lastMessageAt holds — and two level on time by id, newest id first, as
-  /// the server breaks that tie: J1 orders by the unread, then the last message
-  /// or else the opening, then `t.id DESC`. List.sort keeps level rows in place
+  /// The server's order (J1): one list, the newest first (the owner, 18 Nov
+  /// 2026, first-hand: «everything as it but sort the latest first», which
+  /// replaced the unread-first order of 14 Nov; an unread chat is still
+  /// highlighted, it is no longer lifted) — a conversation nobody wrote in by
+  /// its opening, which is what its lastMessageAt holds — and two level on time
+  /// by id, newest id first, as the server breaks that tie: J1 orders by the
+  /// last message or else the opening, then `t.id DESC`. List.sort keeps level rows in place
   /// only in a list of up to 33; from 34 any tie can move, a tie of two
   /// included, so without the id a patch that changed nothing could reorder
   /// such a list into an order the server never gave — and the conversations
   /// migrated undated were all opened at one stand-in instant, so that tie is
-  /// long. A room left reads as read, so its row moves down among the read.
+  /// long. Reading a room moves nothing.
   static int _threadOrder(ChatThreadModel a, ChatThreadModel b, String reader) {
-    final bool aUnread = a.unreadFor(reader) > 0, bUnread = b.unreadFor(reader) > 0;
-    if (aUnread != bUnread) return aUnread ? -1 : 1;
     final int byTime = b.lastMessageAt.compareTo(a.lastMessageAt);
     return byTime != 0 ? byTime : b.id.compareTo(a.id);
   }
 
   /// Whether [thread] comes after [last], the last row a list not walked to its
-  /// end has loaded, so that a page not read yet brings it: a read one after a
-  /// page that ended among the unread, or one strictly older in its own group.
+  /// end has loaded, so that a page not read yet brings it: one strictly older.
   /// One level with it in time is drawn now, and the next page carrying it
   /// again draws it once.
   static bool _pastLoaded(ChatThreadModel thread, ChatThreadModel last, String reader) {
-    final bool unread = thread.unreadFor(reader) > 0, lastUnread = last.unreadFor(reader) > 0;
-    if (unread != lastUnread) return lastUnread;
     return thread.lastMessageAt.isBefore(last.lastMessageAt);
   }
 

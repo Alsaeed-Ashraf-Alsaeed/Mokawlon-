@@ -165,11 +165,11 @@ const ids = (rows: Row[]): string[] => rows.map((r) => r.id);
 /** The test's own reading of a kind tab, written out: the three that close are their own, anything else is people. */
 const bucket = (advertKind: string | null): string =>
   advertKind === 'property' || advertKind === 'listing' || advertKind === 'request' ? advertKind : 'people';
-/** What each tab lists, written from the fixture (never from the code under test): the chats with a message C has not read
- *  first, then the rest (the owner, 14 Nov 2026: «chats that has unread messages should be on top»), each newest first. Of the
- *  eleven only p5 has nothing unread for C (its count is 0), so it comes after every other, whatever its time. */
+/** What each tab lists, written from the fixture (never from the code under test): one list, the newest first (the owner,
+ *  18 Nov 2026: «everything as it but sort the latest first»). p5, the one with nothing unread for C (its count is 0), sits at
+ *  its time among the others: the unread-first order of 14 Nov would have put it last. */
 const WANT = (): Record<string, string[]> => {
-  const all = ['p1', 'l1', 'p2', 'r1', 'p3', 'l2', 'p4', 'r2', 's1', 'g', 'p5'];
+  const all = ['p1', 'l1', 'p2', 'r1', 'p3', 'l2', 'p4', 'r2', 'p5', 's1', 'g'];
   // How each closed: p4 by the deal with C (the pair who agreed), the other three read-only.
   const agreed = new Set(['p4']), readOnly = new Set(['p3', 'l2', 'r2']);
   const under: Record<string, (n: string) => boolean> = {
@@ -265,7 +265,7 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     // Written from the fixture: the deal with C closed p4; p3, l2 and r2 closed for C as someone else's.
     assert.deepEqual(ids(page.agreed), [T.p4]);
     assert.deepEqual(ids(page.readOnly), [T.p3, T.l2, T.r2]);
-    assert.deepEqual(ids(page.open), [T.p1, T.l1, T.p2, T.r1, T.s1, T.g, T.p5], 'the unread first: p5, read, last');
+    assert.deepEqual(ids(page.open), [T.p1, T.l1, T.p2, T.r1, T.p5, T.s1, T.g], 'newest first: p5, read, at its time');
     for (const r of page.agreed) assert.equal(r.closedAs, 'agreed', r.id);
     for (const r of page.readOnly) assert.equal(r.closedAs, 'readOnly', r.id);
     const every = [...ids(page.open), ...ids(page.agreed), ...ids(page.readOnly)];
@@ -295,17 +295,17 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     const { rows, cursors } = await walk({ kind: 'property' }, 2);
     assert.deepEqual(ids(rows), [T.p1, T.p2, T.p3, T.p4, T.p5]);
     assert.equal(cursors.length, 2, 'five rows by two is three pages');
-    // The tab is in the cursor's own sort slot, so it is the cursor that says where it came from; and, minted from an unread
-    // row (p2 and p4 are, for C), the group too: the tab's name and «~u».
-    for (const c of cursors) assert.equal(JSON.parse(Buffer.from(c, 'base64url').toString('utf8'))[0], 'j1:all:property~u');
+    // The tab is in the cursor's own sort slot, so it is the cursor that says where it came from: the tab's name alone (one
+    // list, newest first: no «~u» group is minted any more).
+    for (const c of cursors) assert.equal(JSON.parse(Buffer.from(c, 'base64url').toString('utf8'))[0], 'j1:all:property');
     const closed = await walk({ state: 'closed', kind: 'property' }, 1);
     assert.deepEqual(ids(closed.rows), [T.p3, T.p4]);
-    assert.equal(JSON.parse(Buffer.from(closed.cursors[0], 'base64url').toString('utf8'))[0], 'j1:closed:property~u');
+    assert.equal(JSON.parse(Buffer.from(closed.cursors[0], 'base64url').toString('utf8'))[0], 'j1:closed:property');
     // «مغلقة» of the three tabs pages by its own name, one row a page.
     const readOnly = await walk({ state: 'readOnly' }, 1);
     assert.deepEqual(ids(readOnly.rows), [T.p3, T.l2, T.r2]);
     assert.equal(readOnly.cursors.length, 2, 'three rows by one is three pages');
-    for (const c of readOnly.cursors) assert.equal(JSON.parse(Buffer.from(c, 'base64url').toString('utf8'))[0], 'j1:readOnly:all~u');
+    for (const c of readOnly.cursors) assert.equal(JSON.parse(Buffer.from(c, 'base64url').toString('utf8'))[0], 'j1:readOnly:all');
   });
 
   test('ANOTHER TAB\'S CURSOR is 400 `bad_cursor`, the legacy one under a tab too; the legacy cursor still reads with no tab', async (t) => {
@@ -335,22 +335,27 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     // A cursor no route mints, of every tab's shape, under its own tab's name but the key of no instant: refused before the
     // database (cursor-instant.test.ts holds every key; this is the route's answer).
     await refused({ kind: 'people', cursor: encodeCursor('j1:all:people', '2026-02-30 00:00:00+03', T.g) }, 'no instant');
-    // The call with no tab: its cursor from an unread row (l1, for C) is «j1~u», read by the call with no tab.
-    assert.equal(JSON.parse(Buffer.from(legacy, 'base64url').toString('utf8'))[0], 'j1~u');
+    // The call with no tab mints the name it always had, none, read by the call with no tab.
+    assert.equal(JSON.parse(Buffer.from(legacy, 'base64url').toString('utf8'))[0], null);
     const res = await get('C', { limit: 2, cursor: legacy });
     assert.equal(res.statusCode, 200, res.body);
     assert.deepEqual(ids(res.json().items), [T.p2, T.r1]);
-    // And the legacy cursor as it always was, no name, still reads, as a read row's: after p1's time, the read chats only (p5).
+    // And a cursor of that name minted by hand after p1 reads on from p1, in the one list.
     const key = (await owner!.query('SELECT coalesce(last_message_at, created_at)::text AS k FROM conversations WHERE id = $1', [T.p1])).rows[0].k as string;
     const old = await get('C', { limit: 5, cursor: encodeCursor(null, key, T.p1) });
     assert.equal(old.statusCode, 200, old.body);
-    assert.deepEqual(ids(old.json().items), [T.p5]);
+    assert.deepEqual(ids(old.json().items), [T.l1, T.p2, T.r1, T.p3, T.l2]);
+    // And a «j1~u» cursor, minted under the unread-first order of 14 Nov from an unread row (r1), still reads: after r1.
+    const rKey = (await owner!.query('SELECT coalesce(last_message_at, created_at)::text AS k FROM conversations WHERE id = $1', [T.r1])).rows[0].k as string;
+    const oldU = await get('C', { limit: 2, cursor: encodeCursor('j1~u', rKey, T.r1) });
+    assert.equal(oldU.statusCode, 200, oldU.body);
+    assert.deepEqual(ids(oldU.json().items), [T.p3, T.l2]);
     // And its own tab's cursor reads in that tab.
     const again = await get('C', { kind: 'property', limit: 2, cursor: property });
     assert.deepEqual(ids(again.json().items), [T.p3, T.p4]);
   });
 
-  test('THE LEGACY CALL (no state, no kind) lists what J1 listed before the tabs: every chat, closed and people ones too, in its order, the unread first', async (t) => {
+  test('THE LEGACY CALL (no state, no kind) lists what J1 listed before the tabs: every chat, closed and people ones too, in its order, newest first', async (t) => {
     if (needDb(t)) return;
     // The query J1 ran before the tabs (core/src/chat.ts at 4dcf5014), as the caller: the order and the set to hold the call to.
     const client = await pool!.connect();
@@ -366,8 +371,8 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     } finally { await client.query('ROLLBACK'); client.release(); }
     assert.equal(before.length, 11, 'CONTROL: the caller\'s eleven chats, the blocked pair\'s not among them');
     const { rows } = await walk({}, 3);
-    // That set, in that order, but the unread first (the owner, 14 Nov 2026): of the eleven only p5 has nothing unread for C.
-    assert.deepEqual(ids(rows), [...before.filter((id) => id !== T.p5), T.p5]);
+    // That set, in that order: newest first (the owner, 18 Nov 2026), so the unread-first order's lift of 14 Nov is gone.
+    assert.deepEqual(ids(rows), before);
     assert.ok(rows.some((r) => r.closedAt !== null) && rows.some((r) => bucket(r.advertKind) === 'people'),
       'the call with no tab must list closed and people chats');
     // The fields it always sent, and the four the closed-chats batches add (closedAt, closedAs; the card's about and person).

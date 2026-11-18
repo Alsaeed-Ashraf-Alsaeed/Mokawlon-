@@ -2,11 +2,11 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// UNREAD FIRST, ON THE PHONE (the owner, 14 Nov 2026, first-hand: «chats that has unread messages should be on top and should be
-// highlighted»). J1 sends the conversations with a message the reader has not read first (core's myThreads); the cubit keeps that
-// order where it moves a row itself: a room left patches its row, read now, into its place among the read; another row patched
-// leaves the unread on top; and a conversation read in from outside the list is drawn only where it belongs inside what is loaded,
-// in this order.
+// NEWEST FIRST, ON THE PHONE (the owner, 18 Nov 2026, first-hand: «everything as it but sort the latest first», which replaced
+// the unread-first order of 14 Nov). J1 sends one list, the newest first (core's myThreads); the cubit keeps that order where it
+// moves a row itself: a room left patches its row in place, an unread row is never lifted above a newer read one, and a
+// conversation read in from outside the list is drawn only where it belongs inside what is loaded. The unread highlight is
+// chat_card_test.dart's.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/page.dart';
@@ -71,35 +71,39 @@ Future<ChatCubit> _loaded(_Store store) async {
 }
 
 void main() {
-  test('a room left: its row, read now, goes among the read by its time; a read row patched leaves the unread on top', () async {
+  test('one list, the newest first: an unread row is not lifted, and a room left moves nothing', () async {
     final _Store store = _Store()
-      ..pages.add(_page(<ChatThreadModel>[_row('u', minute: 1, unread: 3), _row('r1', minute: 9), _row('r2', minute: 3)]));
+      ..pages.add(_page(<ChatThreadModel>[_row('r1', minute: 9), _row('u', minute: 5, unread: 3), _row('r2', minute: 3)]));
     final ChatCubit chat = await _loaded(store);
-    expect(_listed(chat), <String>['u', 'r1', 'r2'], reason: 'CONTROL: J1\'s order, the unread first however old');
+    expect(_listed(chat), <String>['r1', 'u', 'r2'], reason: 'CONTROL: J1\'s order, newest first');
 
     chat.patchThreadAfterRoom(chatId: 'r1', myPhone: _me);
-    expect(_listed(chat), <String>['u', 'r1', 'r2'], reason: 'a read row patched: the unread stays on top');
+    expect(_listed(chat), <String>['r1', 'u', 'r2'], reason: 'a read row patched: the older unread one is not lifted over it');
 
     chat.patchThreadAfterRoom(chatId: 'u', myPhone: _me);
-    expect(_listed(chat), <String>['r1', 'r2', 'u'], reason: 'read now, among the read by its time: the oldest, so last');
+    expect(_listed(chat), <String>['r1', 'u', 'r2'], reason: 'read now: it keeps its place by its time');
     expect(store.said, <String>['J1'], reason: 'the patches read nothing');
   });
 
-  test('a conversation read in from outside the list: a read one is drawn after every unread one, so not into a page that ended '
-      'among the unread, and into the whole list at its place', () async {
+  test('a conversation read in from outside the list is drawn at its place by time, unread or not, and not past a page not loaded',
+      () async {
     for (final bool more in <bool>[true, false]) {
-      final _Store store = _Store()
-        ..pages.add(_page(<ChatThreadModel>[_row('u1', minute: 20, unread: 1), _row('u2', minute: 5, unread: 2)], more: more));
-      // Read (its room was just left), and newer than every row listed.
-      store.one['x'] = _row('x', minute: 30);
-      final ChatCubit chat = await _loaded(store);
-      expect(_listed(chat), <String>['u1', 'u2'], reason: 'CONTROL: the page as J1 sent it');
+      for (final int unread in <int>[0, 2]) {
+        final _Store store = _Store()
+          ..pages.add(_page(<ChatThreadModel>[_row('a', minute: 20, unread: 1), _row('b', minute: 5)], more: more));
+        store.one['new'] = _row('new', minute: 30, unread: unread);
+        store.one['old'] = _row('old', minute: 1, unread: unread);
+        final ChatCubit chat = await _loaded(store);
+        expect(_listed(chat), <String>['a', 'b'], reason: 'CONTROL: the page as J1 sent it');
 
-      chat.leaveRoom(0, chatId: 'x', otherParty: 'o-x');
-      await pumpEventQueue();
-      expect(store.said, contains('J3 x'), reason: 'CONTROL: it was read in');
-      expect(_listed(chat), more ? <String>['u1', 'u2'] : <String>['u1', 'u2', 'x'],
-          reason: more ? 'the page ended among the unread: a read one is on a page not loaded yet' : 'the whole list: after the unread');
+        chat.leaveRoom(0, chatId: 'new', otherParty: 'o-new');
+        await pumpEventQueue();
+        chat.leaveRoom(0, chatId: 'old', otherParty: 'o-old');
+        await pumpEventQueue();
+        expect(store.said, containsAll(<String>['J3 new', 'J3 old']), reason: 'CONTROL: both were read in');
+        expect(_listed(chat), more ? <String>['new', 'a', 'b'] : <String>['new', 'a', 'b', 'old'],
+            reason: 'more=$more unread=$unread: the newest on top; an older one only once the list is whole');
+      }
     }
   });
 }
