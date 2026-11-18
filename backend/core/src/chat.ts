@@ -147,13 +147,15 @@ export interface GoneAbout { kind: ThreadAdvertKind; status: GoneStatus; title?:
 export type ThreadAbout = PropertyAbout | ListingAbout | RequestAbout | SponsoredAbout | GoneAbout;
 
 /** The other person on a people chat, as their public profile shows them to this caller. Never an id, a phone, an email or a
- *  licence: these six keys are the whole object. */
+ *  licence number (FAL is a badge, falVerified, 0488): these seven keys are the whole object. */
 export interface ThreadPerson {
   kind: 'contractor' | 'customer';
   /** Their account's city, by name. */
   city: string | null;
   verified: boolean;
   nafathVerified: boolean;
+  /** 0488 (owner, 18 Nov 2026: «yes»): their FAL is verified at REGA and current («مرخّص من فال»); a badge, never the number. */
+  falVerified: boolean;
   /** Every rating they received, of every kind, as their profile's card counts it (ratings.ts's overall); null at none. */
   rating: { avg: number; count: number } | null;
   /** A contractor's first three trades, as their page lists them (C2's shape and order); [] for a customer. */
@@ -349,7 +351,7 @@ function cardSql(): string {
           'price', s.price, 'price_text', s.price_text, 'city_id', s.city_id)
         FROM sponsored_ads s WHERE s.id = th.advert_id)`;
   const person = `(SELECT to_jsonb(z) FROM (
-          SELECT pp.kind, pp.city, pp.verified, pp.nafath_verified, ${ratingSummaryColumns('pp')},
+          SELECT pp.kind, pp.city, pp.verified, pp.nafath_verified, pp.fal_verified, ${ratingSummaryColumns('pp')},
                  CASE WHEN pp.kind = 'contractor' THEN
                    (SELECT coalesce(jsonb_agg(jsonb_build_object('tradeId', c.trade_id, 'ordinal', c.ordinal, 'isPrimary', c.is_primary)
                                               ORDER BY c.ordinal), '[]'::jsonb)
@@ -427,7 +429,7 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
   }
 }
 
-/** `person` on the wire, from cardSql's row of public_profile: the six keys of ThreadPerson and nothing else. */
+/** `person` on the wire, from cardSql's row of public_profile: the seven keys of ThreadPerson and nothing else. */
 function personOf(v: unknown): ThreadPerson | null {
   if (v === null || v === undefined || typeof v !== 'object') return null;
   const r = v as Record<string, unknown>;
@@ -437,6 +439,7 @@ function personOf(v: unknown): ThreadPerson | null {
     city: typeof r.city === 'string' ? r.city : null,
     verified: r.verified === true,
     nafathVerified: r.nafath_verified === true,
+    falVerified: r.fal_verified === true,
     rating: overall.count > 0 && overall.avg !== null ? { avg: overall.avg, count: overall.count } : null,
     trades: Array.isArray(r.trades)
       ? (r.trades as Record<string, unknown>[]).map((t) => ({ tradeId: Number(t.tradeId), ordinal: Number(t.ordinal), isPrimary: t.isPrimary === true }))

@@ -415,10 +415,12 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
       const thread = (await owner!.query('SELECT id FROM conversations WHERE party_low = least($1::uuid, $2::uuid) AND party_high = greatest($1::uuid, $2::uuid)', [s.id, d])).rows[0].id as string;
       const joined = async (id: string) => (await owner!.query("SELECT to_char(created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS j FROM accounts WHERE id = $1", [id])).rows[0].j as string;
 
+      // s is a broker whose FAL is current (0488, the owner: «yes»): the profile says «مرخّص من فال», never the number.
+      await owner!.query("UPDATE accounts SET fal_number = '1100012345', fal_verified_at = now(), fal_expires_on = (now() AT TIME ZONE 'Asia/Riyadh')::date + 365, fal_lapsed_at = NULL WHERE id = $1", [s.id]);
       const own = (await app.inject({ method: 'GET', url: '/api/v1/me', headers: s.headers })).json().ratings;
       assert.equal(own.overall.count, 4, 'CONTROL: the fixture is rated four times');
       const sProfile = { name: 'مقيَّم', imageUrl: null, kind: 'customer', city: null, joinedAt: await joined(s.id), verified: false,
-        nafathVerified: false, contractorSlug: null, ratings: own };
+        nafathVerified: false, falVerified: true, contractorSlug: null, ratings: own };
       // The publisher of a live property ad and of a live goods listing: s, the same answer to a stranger and to a guest.
       for (const [path, who] of [[`by-property/${pr1.property}`, c], [`by-property/${pr1.property}`, null], [`by-listing/${gr1.listing}`, c]] as const) {
         const r = await profile(app, who, path);
@@ -427,6 +429,7 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
         assert.equal(r.headers['cache-control'], 'private, no-cache');
         for (const id of [s.id, c.id, a, d]) assert.ok(!r.body.includes(id), `${path}: an account id is in the body`);
         for (const p of PHONES) assert.ok(!r.body.includes(p.slice(4)), `${path}: a number is in the body`);
+        assert.ok(!r.body.includes('1100012345'), `${path}: the FAL number is in the body`);
       }
       // The list is the person's own list, item for item, under every kind; the card never narrows.
       for (const qs of ['', '?kind=project', '?kind=property', '?kind=good']) {
@@ -444,7 +447,7 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
       }
       // A rating's RATER through its row (any kind), the project's CUSTOMER through the project, the OTHER party through the thread.
       const aProfile = { name: 'أحمد', imageUrl: 'https://files.example/public/a.webp', kind: 'customer', city: null, joinedAt: await joined(a),
-        verified: false, nafathVerified: false, contractorSlug: null,
+        verified: false, nafathVerified: false, falVerified: false, contractorSlug: null,
         ratings: { overall: ZERO, project: ZERO, property: ZERO, good: ZERO } };
       for (const path of [`by-review/${pr1.id}`, `by-review/${rv1.id}`, `by-request/${rv1.request}`]) {
         assert.deepEqual((await profile(app, c, path)).json(), aProfile, path);

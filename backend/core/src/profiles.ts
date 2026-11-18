@@ -56,6 +56,8 @@ export interface PublicProfile {
   joinedAt: string;
   verified: boolean;
   nafathVerified: boolean;
+  /** 0488 (owner, 18 Nov 2026: «yes»): the account's FAL is verified at REGA and current («مرخّص من فال»). A badge, never the number. */
+  falVerified: boolean;
   /** The contractor page's address; null for a customer. */
   contractorSlug: string | null;
   ratings: RatingSummary;
@@ -64,7 +66,7 @@ export interface PublicProfile {
 /** The profile behind `key` through `door`, or null: one answer for every miss. */
 export async function publicProfile(tx: Queryer, door: ProfileDoor, key: string): Promise<PublicProfile | null> {
   const { rows: [r] } = await tx.query(
-    `SELECT p.name, p.image_url, p.kind, p.city, p.joined_on, p.verified, p.nafath_verified, p.contractor_slug,
+    `SELECT p.name, p.image_url, p.kind, p.city, p.joined_on, p.verified, p.nafath_verified, p.fal_verified, p.contractor_slug,
             ${ratingSummaryColumns('p')}
        FROM public_profile($1, $2) p`, [door, key]);
   if (!r) return null;
@@ -76,6 +78,7 @@ export async function publicProfile(tx: Queryer, door: ProfileDoor, key: string)
     joinedAt: String(r.joined_on),
     verified: r.verified === true,
     nafathVerified: r.nafath_verified === true,
+    falVerified: r.fal_verified === true,
     contractorSlug: r.kind === 'contractor' && typeof r.contractor_slug === 'string' ? r.contractor_slug : null,
     ratings: ratingSummaryFrom(r),
   };

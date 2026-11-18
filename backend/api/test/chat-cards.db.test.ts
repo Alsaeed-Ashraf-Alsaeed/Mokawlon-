@@ -426,25 +426,33 @@ describe('`person`: the other person on a people chat, as their own profile show
 
   test('a contractor: their profile\'s kind, city, both marks and overall rating, and their first three trades in their order, field by field', async (t) => {
     if (needDb(t)) return;
+    // K's FAL is current (0488, the owner: «yes»): the card says «مرخّص من فال», as their profile does; never the number.
+    await owner!.query("UPDATE accounts SET fal_number = '1100012345', fal_verified_at = now(), fal_expires_on = (now() AT TIME ZONE 'Asia/Riyadh')::date + 365, fal_lapsed_at = NULL WHERE id = $1", [who.K.id]);
     const person = (await listed('V')).get(T.gK)?.person;
     assert.deepEqual(person, {
-      kind: 'contractor', city: cityName, verified: true, nafathVerified: true, rating: { avg: 4.3, count: 3 },
+      kind: 'contractor', city: cityName, verified: true, nafathVerified: true, falVerified: true, rating: { avg: 4.3, count: 3 },
       trades: [{ tradeId: 1, ordinal: 1, isPrimary: true }, { tradeId: 3, ordinal: 2, isPrimary: false }, { tradeId: 5, ordinal: 3, isPrimary: false }],
     });
     // The same person through the room header's door, for the same caller.
     const profile = await profileOf('V', T.gK);
     assert.ok(profile);
-    assert.deepEqual([person!.kind, person!.city, person!.verified, person!.nafathVerified, person!.rating],
-      [profile.kind, profile.city, profile.verified, profile.nafathVerified, { avg: profile.ratings.overall.avg, count: profile.ratings.overall.count }]);
+    assert.deepEqual([person!.kind, person!.city, person!.verified, person!.nafathVerified, person!.falVerified, person!.rating],
+      [profile.kind, profile.city, profile.verified, profile.nafathVerified, profile.falVerified, { avg: profile.ratings.overall.avg, count: profile.ratings.overall.count }]);
     // And the trades as their page (C2) lists them: the first three.
     const page = await withActor(pool!, { role: 'user', accountId: who.V.id, sessionId: who.V.session }, (tx) => contractorById(tx, who.K.id, 'id'));
     assert.deepEqual(person!.trades, page!.trades.slice(0, 3));
+    // The FAL lapses (the sweep), Nafath stays: the card drops «مرخّص من فال» alone, and comes back with the FAL.
+    await owner!.query('UPDATE accounts SET fal_lapsed_at = now() WHERE id = $1', [who.K.id]);
+    const lapsed = (await listed('V')).get(T.gK)?.person;
+    assert.deepEqual([lapsed?.nafathVerified, lapsed?.falVerified], [true, false], 'the badge did not follow the FAL');
+    await owner!.query('UPDATE accounts SET fal_lapsed_at = NULL WHERE id = $1', [who.K.id]);
+    assert.equal((await listed('V')).get(T.gK)?.person?.falVerified, true, 'CONTROL: renewed');
   });
 
   test('a customer, unrated and unmarked: kind, no city, no marks, rating null, no trades; and a contractor the directory does not show is a customer with none', async (t) => {
     if (needDb(t)) return;
     const v = await listed('V');
-    const customer = { kind: 'customer', city: null, verified: false, nafathVerified: false, rating: null, trades: [] };
+    const customer = { kind: 'customer', city: null, verified: false, nafathVerified: false, falVerified: false, rating: null, trades: [] };
     assert.deepEqual(v.get(T.gU)?.person, customer);
     assert.deepEqual(v.get(T.gH)?.person, customer, 'a hidden contractor\'s card');
     for (const n of ['gU', 'gH']) {
@@ -470,19 +478,19 @@ describe('`person`: the other person on a people chat, as their own profile show
   test('a sponsored ad\'s chat is a people chat: the publisher\'s profile beside the ad', async (t) => {
     if (needDb(t)) return;
     const th = (await listed('V')).get(T.sLive);
-    assert.deepEqual(th?.person, { kind: 'customer', city: null, verified: false, nafathVerified: false, rating: null, trades: [] });
+    assert.deepEqual(th?.person, { kind: 'customer', city: null, verified: false, nafathVerified: false, falVerified: false, rating: null, trades: [] });
     const p = await profileOf('V', T.sLive);
     assert.equal(p?.kind, 'customer');
   });
 
-  test('THE KEYS ARE AN ALLOWLIST: six on a person, three on a trade; the contractor\'s id, email and address are in none', async (t) => {
+  test('THE KEYS ARE AN ALLOWLIST: seven on a person, three on a trade; the contractor\'s id, email and address are in none', async (t) => {
     if (needDb(t)) return;
     const person = (await listed('V')).get(T.gK)?.person as Record<string, unknown>;
-    assert.deepEqual(Object.keys(person).sort(), ['city', 'kind', 'nafathVerified', 'rating', 'trades', 'verified']);
+    assert.deepEqual(Object.keys(person).sort(), ['city', 'falVerified', 'kind', 'nafathVerified', 'rating', 'trades', 'verified']);
     for (const tr of person.trades as Record<string, unknown>[]) assert.deepEqual(Object.keys(tr).sort(), ['isPrimary', 'ordinal', 'tradeId']);
     assert.deepEqual(Object.keys(person.rating as object).sort(), ['avg', 'count']);
     const text = JSON.stringify(person);
-    for (const secret of [who.K.id, `${TAG}k@example.invalid`, slug('k'), TAG]) assert.ok(!text.includes(secret), `${secret} reached the card`);
+    for (const secret of [who.K.id, `${TAG}k@example.invalid`, slug('k'), TAG, '1100012345']) assert.ok(!text.includes(secret), `${secret} reached the card`);
   });
 });
 

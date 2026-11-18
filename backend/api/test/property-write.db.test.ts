@@ -982,6 +982,11 @@ describe("a publisher's sixth waiting advert waits (the app's cap of five, 0388)
       assert.deepEqual([sixth.statusCode, sixth.json()], [409, { error: { code: 'conflict', reason: 'too_many_pending_properties' } }]);
       assert.equal(await live(), before + MAX_PENDING_PROPERTIES, 'a refused create left a row behind');
       assert.equal(await waiting(), MAX_PENDING_PROPERTIES);
+      // The cap is said FIRST (G9, 18 Nov 2026): a sale advert whose own checks would fail (no photographs, a licence
+      // nobody checked at REGA) is refused for the cap, not sent to fix what the cap would refuse after.
+      const unchecked = await post(app, await draft([], { title: 'شقة للبيع رقم 9 في شمال الرياض' }));
+      assert.deepEqual([unchecked.statusCode, unchecked.json()],
+        [409, { error: { code: 'conflict', reason: 'too_many_pending_properties' } }], 'a licence or photo refusal came before the cap');
       // A WITHDRAWN one frees its place: off for good is not waiting.
       assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/properties/${ids[4]}`, headers: me.headers })).statusCode, 204);
       assert.equal((await post(app, await wanted(6))).statusCode, 200, 'a withdrawn advert still counted as waiting');

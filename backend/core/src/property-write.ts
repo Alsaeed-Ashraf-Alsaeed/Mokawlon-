@@ -340,15 +340,17 @@ const values = (draft: PropertyDraft, c: Checked): unknown[] => [
 export async function createProperty(
   tx: Queryer, draft: PropertyDraft, mint: () => string = () => crypto.randomUUID(),
 ): Promise<CreateOutcome> {
-  const c = await check(tx, draft);
-  if ('refusal' in c) return { outcome: c.refusal };
-
   // A QUEUE ONE PUBLISHER CANNOT FILL (the parity sweep of 9 Nov): the app stops a sixth waiting advert on its own
   // side (property_form_page.dart), and a client of the API is not the app. Read from the publisher's own rows, five
   // at most. Two creates racing past the fifth make six — a limit against accident, not a lock — and an EDIT is not
   // counted: it puts back an advert the publisher already had, as the app's `!_isEditing` and listings' cap say.
+  // FIRST, before the advert's own checks (G9, 18 Nov 2026): a publisher at the cap is told so, not sent to verify a
+  // licence at REGA only to meet the cap after; the app asks in this order too. check() writes nothing, so nothing moves.
   const { rows: [waiting] } = await tx.query(PROPERTY_PENDING_CAP_SQL, [MAX_PENDING_PROPERTIES]);
   if (Number(waiting.n) >= MAX_PENDING_PROPERTIES) return { outcome: 'too_many_pending_properties' };
+
+  const c = await check(tx, draft);
+  if ('refusal' in c) return { outcome: c.refusal };
 
   // EVERYTHING FROM HERE IS ONE UNIT. The row goes in before its pictures — it has to, they
   // reference it — so a refusal after the insert would leave an advertisement with none.

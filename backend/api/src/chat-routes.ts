@@ -67,10 +67,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
   // The other person on a people chat (core's personOf; §19.4): what their own public profile shows this caller. Six keys, and no
   // id, phone, email or licence among them.
   const PERSON = {
-    type: 'object', additionalProperties: false, required: ['kind', 'city', 'verified', 'nafathVerified', 'rating', 'trades'],
+    type: 'object', additionalProperties: false, required: ['kind', 'city', 'verified', 'nafathVerified', 'falVerified', 'rating', 'trades'],
     properties: {
       kind: { type: 'string', enum: ['contractor', 'customer'] }, city: { type: ['string', 'null'] },
-      verified: { type: 'boolean' }, nafathVerified: { type: 'boolean' },
+      verified: { type: 'boolean' }, nafathVerified: { type: 'boolean' }, falVerified: { type: 'boolean' },
       rating: { anyOf: [{ type: 'object', additionalProperties: false, required: ['avg', 'count'],
         properties: { avg: { type: 'number' }, count: { type: 'integer' } } }, { type: 'null' }] },
       trades: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['tradeId', 'ordinal', 'isPrimary'],

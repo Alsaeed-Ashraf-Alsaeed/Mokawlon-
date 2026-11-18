@@ -26,10 +26,10 @@ import { RATING_ITEM_SCHEMA, RATING_SUMMARY_SCHEMA } from './rating-routes.ts';
 // The profile on the wire. THE LIST OF REQUIRED FIELDS STAYS FIRST in this file (an app pin reads the first one as the field set).
 export const PUBLIC_PROFILE_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['name', 'imageUrl', 'kind', 'city', 'joinedAt', 'verified', 'nafathVerified', 'contractorSlug', 'ratings'],
+  required: ['name', 'imageUrl', 'kind', 'city', 'joinedAt', 'verified', 'nafathVerified', 'falVerified', 'contractorSlug', 'ratings'],
   properties: {
     name: { type: 'string' }, imageUrl: { type: ['string', 'null'] }, kind: { type: 'string', enum: ['customer', 'contractor'] },
-    city: { type: ['string', 'null'] }, joinedAt: { type: 'string' }, verified: { type: 'boolean' }, nafathVerified: { type: 'boolean' },
+    city: { type: ['string', 'null'] }, joinedAt: { type: 'string' }, verified: { type: 'boolean' }, nafathVerified: { type: 'boolean' }, falVerified: { type: 'boolean' },
     contractorSlug: { type: ['string', 'null'] }, ratings: RATING_SUMMARY_SCHEMA,
   },
 } as const;
