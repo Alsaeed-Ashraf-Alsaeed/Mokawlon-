@@ -109,6 +109,7 @@ class MilestoneAskCard extends StatelessWidget {
         AskState.accepted => 'تمت الموافقة',
         AskState.rejected => 'لم تتم الموافقة',
         AskState.withdrawn => 'سُحب الطلب',
+        AskState.ended => kAskEndedLine,
       };
 
   @override
@@ -185,7 +186,9 @@ class MilestoneAskCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (close) Text(_note, key: ValueKey<String>('milestoneCardNote-$messageId'), style: body),
+                // What a «yes» would do: only while it can still be said.
+                if (close && state == AskState.open)
+                  Text(_note, key: ValueKey<String>('milestoneCardNote-$messageId'), style: body),
                 if (ask.kind == ProjectAskKind.done && _waitsOnMe) ...<Widget>[
                   SizedBox(height: 4.h),
                   Text('هل اكتملت هذه المرحلة؟', style: body.copyWith(fontWeight: FontWeight.w600)),
@@ -349,7 +352,8 @@ Future<ChatPlanChoice?> showChatPlanSheet(BuildContext context, {required String
               TextButton(
                 key: const ValueKey<String>('chatPlanCancel'),
                 onPressed: () => Navigator.of(sheet).pop(),
-                child: const Text('إلغاء'),
+                // «تراجع», as the cancel dialogs say: «إلغاء» under the red «إغلاق المشروع» read as «إلغاء المشروع».
+                child: const Text('تراجع'),
               ),
             ],
           ),
@@ -419,6 +423,11 @@ Future<bool> confirmCloseAsk(BuildContext context, {required ProjectMilestones p
       yes: 'نعم، أرسل الطلب',
       danger: true,
     );
+
+/// The «+» while a close is asked ([ProjectMilestones.closing]): nothing new can be asked, and the room says whose close waits.
+String closeWaitsLine(OpenAsk closing, {required String otherName}) => closing.mine
+    ? 'طلبت إغلاق المشروع، وهو بانتظار رد $otherName'
+    : 'طلب $otherName إغلاق المشروع، ردّ على طلبه أولًا';
 
 /// R3's question, about the other side of the hire.
 String chatRateQuestion(String otherName) => 'كيف كان تعاملك مع $otherName؟';

@@ -262,6 +262,49 @@ void main() {
     }
   });
 
+  testWidgets('ONCE THE HIRE HAS ENDED (closed, finished or cancelled; audit 18 Nov, lanes 2-4): nothing waits on anyone — no '
+      'close box, no «بانتظار…», no «هل تؤكد؟»; an agreed milestone not done reads «لم تكتمل», a proposal never agreed «لم '
+      'تُعتمد», a request left open «انتهى المشروع قبل الرد»', (WidgetTester tester) async {
+    const Map<String, String> chips = <String, String>{
+      'mProposedTheirs': 'لم تُعتمد',
+      'mProposedMine': 'لم تُعتمد',
+      'mUpcoming': 'لم تكتمل',
+      'mChange': 'لم تكتمل',
+      'mDoneMine': 'لم تكتمل',
+      'mRemove': 'لم تكتمل',
+      'mActive': 'لم تكتمل',
+      'mDone': 'مكتملة',
+    };
+    for (final String hire in <String>['done', 'cancelled']) {
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, _Store(_page(_all(), hire: hire, closing: _ask('aClose', 'close', mine: true))));
+      for (final MapEntry<String, String> e in chips.entries) {
+        expect(_in('milestoneChip-${e.key}', e.value), findsOneWidget, reason: '$hire ${e.key}');
+      }
+      expect(_key('milestonesClosing'), findsNothing, reason: '$hire: a close asked before the end waits on nobody');
+      expect(_words(tester).where((String w) => w.contains('بانتظار')), isEmpty, reason: hire);
+      expect(_words(tester).where((String w) => w.contains('هل تؤكد')), isEmpty, reason: hire);
+      for (final String id in <String>['mChange', 'mDoneMine', 'mRemove', 'mProposedTheirs']) {
+        expect(_key('milestoneAsk-$id'), findsNothing, reason: '$hire $id');
+        expect(_in('milestoneAskEnded-$id', 'انتهى المشروع قبل الرد'), findsOneWidget, reason: '$hire $id');
+      }
+      expect(_key('milestoneAskEnded-mActive'), findsNothing, reason: '$hire: nothing was asked of it');
+      expect(_in('milestoneSub-mActive', 'من العرض'), findsOneWidget, reason: '$hire: no «تنتهي» on a hire that ended');
+    }
+  });
+
+  testWidgets('A MILESTONE PAST ITS LAST DAY, agreed and not confirmed done, is late: «متأخرة», «انتهى موعدها 12 ديسمبر» — '
+      'never «جارية · تنتهي» for a day gone; its last day itself is still «جارية»', (WidgetTester tester) async {
+    await _pump(tester, _Store(_page(<Map<String, dynamic>>[
+      _m('mToday', title: 'السباكة', starts: '2026-12-10', ends: '2026-12-15'),
+      _m('mLate', starts: '2026-12-01', ends: '2026-12-12'),
+    ])));
+    expect(_in('milestoneChip-mLate', 'متأخرة'), findsOneWidget);
+    expect(_in('milestoneSub-mLate', 'انتهى موعدها 12 ديسمبر'), findsOneWidget);
+    expect(_in('milestoneChip-mToday', 'جارية'), findsOneWidget);
+    expect(_in('milestoneSub-mToday', 'تنتهي 15 ديسمبر'), findsOneWidget);
+  });
+
   testWidgets('A YES is one tap, and the page it answers is drawn', (WidgetTester tester) async {
     final _Store store = _Store(_page(_all()));
     store.next = _page(<Map<String, dynamic>>[_m('mProposedTheirs', title: 'الدهانات', starts: '2027-02-01', ends: '2027-02-10')]);

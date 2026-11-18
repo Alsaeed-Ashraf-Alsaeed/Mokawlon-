@@ -338,6 +338,13 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
         !_readOnly;
   }
 
+  /// The hire has ended: the project closed in this chat, finished from its page, or cancelled by the customer. A request
+  /// still open then waits on nobody: its card says the project ended before the answer (0481: every door answers `not_live`).
+  bool get _hireEnded {
+    final ChatAbout? project = _about?.about;
+    return project is ChatAboutRequest && (project.hire == 'done' || project.hire == 'cancelled');
+  }
+
   /// One step from the chat: a card's answer, a request taken back, the close asked. A refusal is said in a line, and the
   /// conversation is asked again (replayed after its last message): the request may have moved since its card was read. The top
   /// card reads again either way.
@@ -386,9 +393,19 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   Future<void> _withdrawAsk(MessageAsk ask) =>
       _planStep(ask.id, () => _plans.withdraw(ask.id), ask: ask.id, ends: AskState.withdrawn);
 
-  /// The «+» beside the camera (P1): a milestone proposed (F1), or the close asked (C1).
+  /// The «+» beside the camera (P1): a milestone proposed (F1), or the close asked (C1). The hire's page is read first: while a
+  /// close is asked nothing new can be asked (0481's `closing`, which every door refuses with), so the sheet does not open and
+  /// the room says whose close waits — the milestones page hides «مرحلة» the same way. Read, too, so the close's warning names
+  /// a milestone not done as it stands now.
   Future<void> _plus() async {
     if (_planBusy != null) return;
+    final ProjectMilestones? page = await _readPlanPage();
+    if (page == null || !mounted) return;
+    final OpenAsk? closing = page.closing;
+    if (closing != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(closeWaitsLine(closing, otherName: _otherName))));
+      return;
+    }
     final ChatAbout? project = _about?.about;
     final String title = project is ChatAboutRequest && project.title.isNotEmpty ? project.title : (_about?.projectSummary.trim() ?? '');
     final ChatPlanChoice? choice = await showChatPlanSheet(context, projectTitle: title, otherName: _otherName);
@@ -403,25 +420,28 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
         );
         if (page != null && mounted) unawaited(_loadThread());
       case ChatPlanChoice.closeProject:
-        await _askClose();
+        await _askClose(page);
     }
   }
 
-  /// C1: the hire's page is read first, so the warning names a milestone not done as it stands now; then the request.
-  Future<void> _askClose() async {
-    if (_planBusy != null) return;
+  /// The hire's page, for the «+»: null after a read that failed, which is said in a line.
+  Future<ProjectMilestones?> _readPlanPage() async {
     setState(() => _planBusy = '+');
-    final ProjectMilestones page;
     try {
-      page = await _plans.page(widget.chatId);
+      final ProjectMilestones page = await _plans.page(widget.chatId);
+      if (mounted) setState(() => _planBusy = null);
+      return page;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() => _planBusy = null);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(milestoneFailureText(error))));
-      return;
+      return null;
     }
-    if (!mounted) return;
-    setState(() => _planBusy = null);
+  }
+
+  /// C1: the warning names a milestone not done on [page] (read by the «+» just now), then the request.
+  Future<void> _askClose(ProjectMilestones page) async {
+    if (_planBusy != null) return;
     if (!await confirmCloseAsk(context, page: page, otherName: _otherName) || !mounted) return;
     await _planStep('+', () => _plans.askClose(widget.chatId));
   }
@@ -444,9 +464,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// `can_review`) once the hire has ended, closed or cancelled, and again each time the room reads again. Nothing is offered
   /// while the hire is under way, nor about an account that is gone; a read that fails changes nothing.
   Future<void> _readRating() async {
-    final ChatAbout? project = _about?.about;
-    final bool ended = project is ChatAboutRequest && (project.hire == 'done' || project.hire == 'cancelled');
-    if (!ended || _otherGone || _ratedHere) {
+    if (!_hireEnded || _otherGone || _ratedHere) {
       if (_rateOn != null && mounted) setState(() => _rateOn = null);
       return;
     }
@@ -919,7 +937,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   Widget _messageList(ChatRoomState state) {
     // Reversed so new messages appear at the bottom without manual scrolling.
     final List<ChatMessageModel> ordered = state.messages.reversed.toList();
-    final _Cards cards = _Cards.of(state.messages, endedHere: _endedHere, live: _plansLive && !state.ended);
+    final _Cards cards = _Cards.of(state.messages, endedHere: _endedHere, live: _plansLive && !state.ended, hireEnded: _hireEnded);
     // R3, at the foot of the conversation: the newest thing in it, under the last message.
     final int foot = _rateOn != null && !_otherGone ? 1 : 0;
 
@@ -1404,9 +1422,11 @@ Future<Widget?> resolveChatOffer(BuildContext context, ChatThreadModel thread, S
 /// What the room knows of each milestones request from the cards it holds (oldest first): its newest card, and how it ended. A
 /// card is read once, so one read before its answer still says open; the answer's card, or this room's own step, says it ended.
 class _Cards {
-  _Cards._(this._newest, this._ends, this._live);
+  _Cards._(this._newest, this._ends, this._live, this._hireEnded);
 
-  factory _Cards.of(List<ChatMessageModel> messages, {required Map<String, AskState> endedHere, required bool live}) {
+  /// [hireEnded]: the project closed, finished or cancelled — a request still open then is over ([AskState.ended]).
+  factory _Cards.of(List<ChatMessageModel> messages,
+      {required Map<String, AskState> endedHere, required bool live, bool hireEnded = false}) {
     final Map<String, String> newest = <String, String>{};
     final Map<String, AskState> ends = <String, AskState>{...endedHere};
     for (final ChatMessageModel m in messages) {
@@ -1421,14 +1441,18 @@ class _Cards {
       };
       if (end != null) ends[ask.id] = end;
     }
-    return _Cards._(newest, ends, live);
+    return _Cards._(newest, ends, live, hireEnded);
   }
 
   final Map<String, String> _newest;
   final Map<String, AskState> _ends;
   final bool _live;
+  final bool _hireEnded;
 
-  AskState stateOf(MessageAsk ask) => _ends[ask.id] ?? ask.state;
+  AskState stateOf(MessageAsk ask) {
+    final AskState state = _ends[ask.id] ?? ask.state;
+    return state == AskState.open && _hireEnded ? AskState.ended : state;
+  }
 
   /// Only the newest card of a request still open carries its buttons, in a chat whose hire is under way.
   bool carriesButtons(String messageId, MessageAsk ask) =>

@@ -142,8 +142,11 @@ class _Plans implements MilestoneStore {
   bool otherGone = false;
   bool canReview = false;
 
+  /// The open close, as the page names it (0481's `closing`); null when none is asked.
+  Map<String, dynamic>? closing;
+
   ProjectMilestones get _page => ProjectMilestones.tryParse(<String, dynamic>{
-        'requestId': _project, 'role': role, 'hire': hire, 'otherGone': otherGone, 'closing': null, 'canReview': canReview,
+        'requestId': _project, 'role': role, 'hire': hire, 'otherGone': otherGone, 'closing': closing, 'canReview': canReview,
         'milestones': milestones,
       })!;
 
@@ -630,9 +633,10 @@ void main() {
     expect(_inSome('chatPlanAdd', 'عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة $_name'), findsOneWidget);
     expect(_inSome('chatPlanClose', 'إغلاق المشروع'), findsOneWidget);
     expect(_inSome('chatPlanClose', 'طلب يُرسل إلى $_name، ولا يُغلق المشروع إلا بموافقة $_name'), findsOneWidget);
+    expect(_inSome('chatPlanCancel', 'تراجع'), findsOneWidget, reason: '«إلغاء» under the red «إغلاق المشروع» read as «إلغاء المشروع»');
     await _tap(tester, _key('chatPlanCancel'));
     expect(_key('chatPlanAdd'), findsNothing);
-    expect(room.plans.said, isEmpty);
+    expect(room.plans.said, <String>['page $_chat'], reason: 'the «+» reads the hire first (a close asked stops it), nothing more');
     await _tap(tester, _key('chatPlanPlus'));
     await _tap(tester, _key('chatPlanAdd'));
     expect(_in('milestoneSheetHeading', 'مرحلة جديدة'), findsOneWidget);
@@ -645,7 +649,7 @@ void main() {
     await tester.enterText(_key('milestoneAmount'), '12000');
     await _tap(tester, _key('milestoneSheetSend'));
     final String today = milestoneDayWire(DateTime.now());
-    expect(room.plans.said, <String>['propose $_chat $today $today 12000 التبليط']);
+    expect(room.plans.said, <String>['page $_chat', 'page $_chat', 'propose $_chat $today $today 12000 التبليط']);
     expect(_key('milestoneSheetHeading'), findsNothing);
     expect(room.store.threadReads, greaterThan(reads));
   });
@@ -673,13 +677,76 @@ void main() {
     await _tap(tester, _key('milestoneConfirmYes'));
     expect(room.plans.said, <String>['page $_chat', 'page $_chat', 'close $_chat']);
     expect(room.store.threadReads, greaterThan(reads));
-    // The read fails: said, no dialog, nothing asked.
+    // The read fails: said, no sheet, no dialog, nothing asked.
     room.plans.refuse = const ApiException(429, 'rate_limited');
     await _tap(tester, _key('chatPlanPlus'));
-    await _tap(tester, _key('chatPlanClose'));
     expect(find.text('أرسلت طلبات كثيرة خلال وقت قصير، حاول لاحقًا'), findsOneWidget);
+    expect(_key('chatPlanClose'), findsNothing);
     expect(find.text('إرسال طلب إغلاق المشروع؟'), findsNothing);
     expect(room.plans.said, <String>['page $_chat', 'page $_chat', 'close $_chat', 'page $_chat']);
+  });
+
+  testWidgets('A REQUEST STILL OPEN WHEN THE HIRE ENDED (audit 18 Nov, lanes 2-4: closed, finished or cancelled before anyone '
+      'answered it) reads «انتهى المشروع قبل الرد» — no «بانتظار…», no «هل اكتملت…؟», no close note, no buttons; the '
+      'server\'s own `ended` reads the same, and a request answered before the end keeps what came of it',
+      (WidgetTester tester) async {
+    for (final String hire in <String>['done', 'cancelled']) {
+      await tester.pumpWidget(const SizedBox());
+      final _Room room = await _open(tester, thread: _thread(), read: _thread(hire: hire));
+      await room.show(tester, <ChatMessageModel>[
+        _msg('c1', fromMe: true, ask: _ask('kc', kind: 'close', mine: true), minute: 4),
+        _msg('d1', ask: _ask('kd', kind: 'done'), minute: 3),
+        _msg('a1', fromMe: true, ask: _ask('ka', mine: true, state: 'ended'), minute: 2),
+        _msg('r1', ask: _ask('kr', kind: 'remove', state: 'accepted'), minute: 1),
+      ]);
+      for (final String id in <String>['c1', 'd1', 'a1']) {
+        expect(_in('milestoneCardState-$id', 'انتهى المشروع قبل الرد'), findsOneWidget, reason: '$hire $id');
+      }
+      expect(_in('milestoneCardState-r1', 'تمت الموافقة'), findsOneWidget, reason: '$hire: answered before the end');
+      expect(find.textContaining('بانتظار'), findsNothing, reason: hire);
+      expect(find.text('هل اكتملت هذه المرحلة؟'), findsNothing, reason: hire);
+      expect(_key('milestoneCardNote-c1'), findsNothing, reason: '$hire: what a «yes» would do, when none can be said');
+      for (final String id in <String>['c1', 'd1', 'a1']) {
+        expect(_key('milestoneCardAccept-$id'), findsNothing, reason: '$hire $id');
+        expect(_key('milestoneCardWithdraw-$id'), findsNothing, reason: '$hire $id');
+      }
+    }
+    // CONTROL: the same cards while the hire is under way wait on someone, and carry their buttons.
+    await tester.pumpWidget(const SizedBox());
+    final _Room live = await _open(tester);
+    await live.show(tester, <ChatMessageModel>[
+      _msg('c1', fromMe: true, ask: _ask('kc', kind: 'close', mine: true), minute: 4),
+      _msg('d1', ask: _ask('kd', kind: 'done'), minute: 3),
+    ]);
+    expect(_in('milestoneCardState-c1', 'بانتظار موافقة $_name'), findsOneWidget);
+    expect(_key('milestoneCardNote-c1'), findsOneWidget);
+    expect(find.text('هل اكتملت هذه المرحلة؟'), findsOneWidget);
+    expect(_key('milestoneCardAccept-d1'), findsOneWidget);
+  });
+
+  testWidgets('THE «+» WHILE A CLOSE IS ASKED (audit 18 Nov, lane 2): nothing new can be asked, so the sheet does not open — '
+      'the room says whose close waits: mine waits on the other side, theirs waits on my answer; nothing is asked',
+      (WidgetTester tester) async {
+    final _Room room = await _open(tester, size: const Size(400, 800));
+    await room.show(tester, <ChatMessageModel>[]);
+    room.plans.closing = <String, dynamic>{'id': 'k-close', 'kind': 'close', 'mine': true, 'askedAt': '2026-12-15T08:00:00.000Z'};
+    await _tap(tester, _key('chatPlanPlus'));
+    expect(_key('chatPlanAdd'), findsNothing);
+    expect(_key('chatPlanClose'), findsNothing);
+    expect(find.text('طلبت إغلاق المشروع، وهو بانتظار رد $_name'), findsOneWidget);
+    room.plans.closing = <String, dynamic>{'id': 'k-close', 'kind': 'close', 'mine': false, 'askedAt': '2026-12-15T08:00:00.000Z'};
+    await tester.pump(const Duration(seconds: 5));
+    await _frames(tester);
+    await _tap(tester, _key('chatPlanPlus'));
+    expect(_key('chatPlanAdd'), findsNothing);
+    expect(find.text('طلب $_name إغلاق المشروع، ردّ على طلبه أولًا'), findsOneWidget);
+    expect(room.plans.said, <String>['page $_chat', 'page $_chat'], reason: 'read, and nothing asked');
+    // CONTROL: no close asked, the sheet opens.
+    room.plans.closing = null;
+    await tester.pump(const Duration(seconds: 5));
+    await _frames(tester);
+    await _tap(tester, _key('chatPlanPlus'));
+    expect(_key('chatPlanAdd'), findsOneWidget);
   });
 
   testWidgets('A CARD FROM THE OTHER SIDE reads the top card again (its «المراحل» row may have moved); a plain message does not',

@@ -125,7 +125,10 @@ String chatMilestonesLine(ChatThreadModel thread, {DateTime? today}) {
   if (now != null) {
     if (!now.agreed) return 'بانتظار الموافقة: ${now.title}';
     final DateTime d = today ?? DateTime.now();
-    return now.startsOn.isAfter(DateTime(d.year, d.month, d.day)) ? 'القادمة: ${now.title}' : 'الجارية: ${now.title}';
+    final DateTime day = DateTime(d.year, d.month, d.day);
+    if (now.startsOn.isAfter(day)) return 'القادمة: ${now.title}';
+    // Past its last day and not confirmed done: late, never «الجارية» for a day gone.
+    return now.endsOn.isBefore(day) ? 'متأخرة: ${now.title}' : 'الجارية: ${now.title}';
   }
   return milestones.allDone ? 'اكتملت كل المراحل' : 'لا مراحل بعد';
 }

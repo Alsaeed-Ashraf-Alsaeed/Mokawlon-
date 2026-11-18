@@ -107,12 +107,12 @@ class MilestonesApi implements MilestoneStore {
 /// The sentences of the conflicts the seven doors answer (409, by REASON). Each says what to do, in the words of a project's two
 /// people.
 const Map<String, String> kMilestoneReasonMessages = <String, String>{
-  'not_live': 'انتهى العمل على هذا المشروع، فلا تتغير مراحله',
+  'not_live': 'انتهى العمل على هذا المشروع، فلا تُرسل عليه طلبات ولا ردود',
   'other_gone': 'حساب الطرف الآخر لم يعد متاحًا، فلا يمكن إرسال طلبات إليه',
   'closing': 'طُلب إغلاق المشروع، فلا تُضاف مراحل ولا تُعدّل حتى يُرد على الطلب',
   'too_many': 'بلغ المشروع الحد الأقصى من المراحل',
-  'not_yours': 'هذه المرحلة اقترحها الطرف الآخر، فرد على اقتراحه بدل تعديله',
-  'open_ask': 'على هذه المرحلة طلب بانتظار الرد، انتظر الرد أو اسحب الطلب أولًا',
+  'not_yours': 'هذه المرحلة اقترحها الطرف الآخر، فردّ على اقتراحه بدل تعديله',
+  'open_ask': 'على هذه المرحلة طلب لم يُرد عليه بعد، ردّ عليه أو انتظر الرد أولًا',
   'not_active': 'لا يمكن ذلك: هذه المرحلة لم يُتفق عليها بعد، أو اكتملت',
   'unchanged': 'لم تغيّر شيئًا في المرحلة',
   'yours': 'لا يمكنك الرد على طلب أرسلته بنفسك',

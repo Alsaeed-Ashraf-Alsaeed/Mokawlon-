@@ -21,6 +21,10 @@ import '../notifications/arabic_relative_time.dart' show arabicMonth;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import '../reviews/review_words_limit.dart' show CodePointLimit;
 
+/// A request still open when the hire ended ([AskState.ended]): nobody answered it, and nobody can now — on its card in the
+/// chat and under its milestone on the page.
+const String kAskEndedLine = 'انتهى المشروع قبل الرد';
+
 const Color kMilestoneRed = Color(0xFFC62828);
 
 /// What waits on the reader: the page's chips and the chat's cards.

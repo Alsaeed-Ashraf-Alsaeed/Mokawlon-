@@ -295,14 +295,17 @@ AskStep? askStepFrom(Object? wire) => switch (wire) {
       _ => null,
     };
 
-/// Where an ask stands (0481's `project_asks.state`).
-enum AskState { open, accepted, rejected, withdrawn }
+/// Where an ask stands (0481's `project_asks.state`), and [ended]: still open when the hire ended — the project closed,
+/// finished or cancelled before anyone answered it. Nobody can answer it or take it back any more (every door answers
+/// `not_live`), so it is drawn as over, never as waiting on someone.
+enum AskState { open, accepted, rejected, withdrawn, ended }
 
 AskState? askStateFrom(Object? wire) => switch (wire) {
       'open' => AskState.open,
       'accepted' => AskState.accepted,
       'rejected' => AskState.rejected,
       'withdrawn' => AskState.withdrawn,
+      'ended' => AskState.ended,
       _ => null,
     };
 

@@ -237,11 +237,12 @@ class _Milestones implements MilestoneStore {
 }
 
 /// `about.milestones` as J1/J3 send it (0482).
-Map<String, dynamic> _rowOf({String? state, String starts = '2026-12-01', bool allDone = false, bool waits = false}) =>
+Map<String, dynamic> _rowOf(
+        {String? state, String starts = '2026-12-01', String ends = '2026-12-20', bool allDone = false, bool waits = false}) =>
     <String, dynamic>{
       'current': state == null
           ? null
-          : <String, dynamic>{'id': 'm1', 'title': 'التبليط', 'startsOn': starts, 'endsOn': '2026-12-20', 'state': state},
+          : <String, dynamic>{'id': 'm1', 'title': 'التبليط', 'startsOn': starts, 'endsOn': ends, 'state': state},
       'allDone': allDone,
       'waitsForMe': waits,
     };
@@ -513,6 +514,10 @@ void main() {
     expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', starts: '2026-12-15'))), 'الجارية: التبليط',
         reason: 'it starts today');
     expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', starts: '2026-12-16'))), 'القادمة: التبليط');
+    // Past its last day and not confirmed done (audit 18 Nov, lane 2): late, never «الجارية» for a day gone; its last day is not.
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', ends: '2026-12-14'))), 'متأخرة: التبليط');
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', ends: '2026-12-15'))), 'الجارية: التبليط',
+        reason: 'it ends today');
     expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'proposed'))), 'بانتظار الموافقة: التبليط');
     expect(line(_thread(hire: 'hired', milestones: _rowOf(allDone: true))), 'اكتملت كل المراحل');
     expect(line(_thread(hire: 'hired', milestones: _rowOf())), 'لا مراحل بعد');

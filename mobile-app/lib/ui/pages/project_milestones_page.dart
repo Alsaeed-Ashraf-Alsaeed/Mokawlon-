@@ -269,7 +269,8 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
                   style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary)),
             ),
           if (!page.live) _readOnly(page),
-          if (page.closing != null) _closing(page, page.closing!),
+          // A close still asked when the hire ended waits on nobody (0481: every door answers `not_live`): not drawn.
+          if (page.closing != null && !_ended(page)) _closing(page, page.closing!),
           if (page.milestones.isEmpty)
             _empty(page)
           else
@@ -431,11 +432,16 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
     }
   }
 
-  /// The chip on a milestone: what it waits for, and on whom; else where it stands.
-  (String, bool) _chip(ProjectMilestone m) {
+  /// The hire has ended: the project closed, finished or cancelled. Nothing waits on anyone any more.
+  bool _ended(ProjectMilestones page) => page.hire == ProjectHire.done || page.hire == ProjectHire.cancelled;
+
+  /// The chip on a milestone: what it waits for, and on whom; else where it stands. Once the hire has [ended], where it was
+  /// left: done, agreed and not done («لم تكتمل»), or proposed and never agreed («لم تُعتمد») — no «بانتظار…».
+  (String, bool) _chip(ProjectMilestone m, {bool ended = false}) {
     final OpenAsk? ask = m.ask;
-    if (m.state == MilestoneState.proposed) return m.mine ? ('بانتظار موافقة $_name', false) : ('بانتظار موافقتك', true);
     if (m.state == MilestoneState.done) return ('مكتملة', false);
+    if (ended) return m.state == MilestoneState.proposed ? ('لم تُعتمد', false) : ('لم تكتمل', false);
+    if (m.state == MilestoneState.proposed) return m.mine ? ('بانتظار موافقة $_name', false) : ('بانتظار موافقتك', true);
     if (ask != null) {
       switch (ask.kind) {
         case ProjectAskKind.change:
@@ -449,12 +455,14 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
           break;
       }
     }
-    return m.values.startsOn.isAfter(_today) ? ('قادمة', false) : ('جارية', false);
+    if (m.values.startsOn.isAfter(_today)) return ('قادمة', false);
+    // Past its last day and not confirmed done: late, never «جارية» for a day gone.
+    return m.values.endsOn.isBefore(_today) ? ('متأخرة', false) : ('جارية', false);
   }
 
   String _range(MilestoneValues v) => milestoneRange(v.startsOn, v.endsOn, thisYear: _today.year);
 
-  String _sub(ProjectMilestone m) {
+  String _sub(ProjectMilestone m, {bool ended = false}) {
     final List<String> parts = <String>[];
     switch (m.state) {
       case MilestoneState.proposed:
@@ -462,8 +470,16 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
         final String when = known ? arabicRelativeTime(m.createdAt, now: (widget.clock ?? DateTime.now)()) : '';
         parts.add(m.mine ? (known ? 'اقترحتها $when' : 'اقترحتها') : (known ? 'مقترحة من $_name · $when' : 'مقترحة من $_name'));
       case MilestoneState.active:
-        final DateTime day = m.values.startsOn.isAfter(_today) ? m.values.startsOn : m.values.endsOn;
-        parts.add('${m.values.startsOn.isAfter(_today) ? 'تبدأ' : 'تنتهي'} ${day.day} ${arabicMonth(day.month)}');
+        // Once the hire has ended its days are only history: the range above says them.
+        if (ended) break;
+        final DateTime end = m.values.endsOn;
+        if (m.values.startsOn.isAfter(_today)) {
+          parts.add('تبدأ ${m.values.startsOn.day} ${arabicMonth(m.values.startsOn.month)}');
+        } else if (end.isBefore(_today)) {
+          parts.add('انتهى موعدها ${end.day} ${arabicMonth(end.month)}');
+        } else {
+          parts.add('تنتهي ${end.day} ${arabicMonth(end.month)}');
+        }
       case MilestoneState.done:
         break;
     }
@@ -472,8 +488,9 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
   }
 
   Widget _card(ProjectMilestones page, ProjectMilestone m) {
-    final (String chip, bool needsMe) = _chip(m);
-    final String sub = _sub(m);
+    final bool ended = _ended(page);
+    final (String chip, bool needsMe) = _chip(m, ended: ended);
+    final String sub = _sub(m, ended: ended);
     final OpenAsk? ask = m.ask;
     return Container(
       padding: EdgeInsets.all(12.r),
@@ -502,7 +519,14 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
             SizedBox(height: 6.h),
             Text(m.values.details, style: TextStyle(fontSize: 12.5.r, height: 1.5, color: AppTheme.textPrimary)),
           ],
-          if (ask != null) ..._askLines(m, ask),
+          if (ask != null && !ended) ..._askLines(m, ask),
+          // A request still open when the hire ended: nobody answered it, and nobody can now.
+          if (ask != null && ended) ...<Widget>[
+            SizedBox(height: 6.h),
+            Text(kAskEndedLine,
+                key: ValueKey<String>('milestoneAskEnded-${m.id}'),
+                style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          ],
           ..._actions(page, m),
         ],
       ),
