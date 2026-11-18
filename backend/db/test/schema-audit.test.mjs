@@ -4170,6 +4170,12 @@ describe('a grant cannot be talked into anything', () => {
       // same moments for a listing — a proposal, an answer, a withdrawal, a rating, a reply, the button's question.
       ['the goods deal and rating: proposed, answered, withdrawn, written, answered once, asked about (0413), first called from core (S-G2)',
        ['listing_deal_propose', 'listing_deal_answer', 'listing_deal_withdraw', 'listing_review_write', 'listing_review_reply', 'listing_review_can_write']],
+      // 0481 made them, milestones batch 2 calls them from core (milestones.ts): a project's milestones agreed in its chat. A proposal,
+      // a change, a done or removal ask, the close asked, an answer and a withdrawal each write what the two people SAID, with the card
+      // and the notice that tell the other side, inside the write itself: no row holds a result of another function that a new body
+      // could recompute differently.
+      ['a project\'s milestones: proposed, changed, asked done or removed, the close asked, answered, withdrawn (0481), first called from core',
+       ['milestone_propose', 'milestone_change', 'milestone_ask', 'project_close_ask', 'project_ask_answer', 'project_ask_withdraw']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

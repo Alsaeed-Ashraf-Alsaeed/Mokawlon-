@@ -22,6 +22,8 @@ import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 // deals.ts imports this module (dealThreadSql), so its exports are read only inside functions, never while this module loads.
 import { dealStateSql, type DealState } from './deals.ts';
 import { ratingSummaryColumns, ratingSummaryFrom } from './ratings.ts';
+// milestones.ts imports nothing of this module, so its exports are there while this one loads (MESSAGE_COLUMNS reads one).
+import { aboutMilestones, askCardSql, hireCardSql, messageAsk, type AboutMilestones, type MessageAsk } from './milestones.ts';
 import type { Trade } from './contractor-detail.ts';
 export { BadCursorError };
 /** The keys of a cursor this route minted FOR THIS TAB (`tab`, threadsTab); a refusal for any other. Every thread has a
@@ -130,6 +132,9 @@ export interface RequestAbout {
    *  for one hired at 0 («بعد المعاينة»), which is no figure. The pair's own, as `quote` and `hire` are: a project's chat always
    *  holds its customer (0436's door), so the other party is the contractor. Drawn on the room's top card (owner, 17 Nov 2026). */
   agreedPrice: number | null;
+  /** Their hire's milestones row of the room's top card (0481, design D: «المراحل» and the one at hand, and «طلب بانتظارك» when the
+   *  other side waits on the caller's answer); null when the pair has no hire on the project. */
+  milestones: AboutMilestones | null;
 }
 export interface SponsoredAbout {
   kind: 'sponsoredAd'; title: string; mine: boolean;
@@ -212,6 +217,10 @@ export interface Message {
   text: string;
   imageUrl: string | null;
   sentAt: string;
+  /** A card of a project's milestones (0481: every request and answer is a message in the project's chat): its ask and its moment,
+   *  as it stands now. Null for every other message. `text` is still the card's plain sentence, which a build without the cards
+   *  draws, and the chats list's preview. */
+  ask: MessageAsk | null;
 }
 
 export interface Page<T> { items: T[]; nextCursor: string | null }
@@ -325,7 +334,9 @@ function cardSql(): string {
           'hire', (SELECT CASE WHEN e.cancelled_at IS NOT NULL THEN 'cancelled' WHEN e.completed_at IS NOT NULL THEN 'done' ELSE 'hired' END
                      FROM engagements e WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}),
           'agreed_price', (SELECT e.agreed_price FROM engagements e
-                            WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}))
+                            WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}),
+          'milestones', (SELECT ${hireCardSql('e')} FROM engagements e
+                          WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}))
         FROM requests rq WHERE rq.id = th.advert_id)`;
   const sponsored = `(SELECT jsonb_build_object(
           'title', s.title, 'mine', s.publisher_id = app_account_id(),
@@ -407,6 +418,7 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
       applicationsCount: Number(r.applications_count ?? 0), cityId: num(r.city_id), districtId: num(r.district_id),
       quote: str(r.quote), hire: r.hire === 'hired' || r.hire === 'done' || r.hire === 'cancelled' ? r.hire : null,
       agreedPrice: (num(r.agreed_price) ?? 0) > 0 ? num(r.agreed_price) : null,
+      milestones: aboutMilestones(r.milestones),
     };
     case 'sponsoredAd': return {
       kind, title, mine, status: status as SponsoredAbout['status'],
@@ -448,11 +460,13 @@ const message = (r: Record<string, unknown>, me: string): Message => ({
   imageUrl: r.held === true ? chatPhotoPath(String(r.conversation_id), String(r.id))
     : r.image_url === null || r.image_url === undefined ? null : String(r.image_url),
   sentAt: new Date(r.sent_at as string).toISOString(),
+  ask: messageAsk(r.ask),
 });
 
-/** The columns `message` reads. `held`: the row carries an upload, so `image_url` is a key, not an address. */
+/** The columns `message` reads. `held`: the row carries an upload, so `image_url` is a key, not an address. `ask`: a milestones card's
+ *  (milestones.ts's askCardSql), read for the card messages of the page alone. */
 const MESSAGE_COLUMNS = `m.id, m.conversation_id, m.sender_id, m.text, m.image_url, m.upload_id IS NOT NULL AS held,
-            m.sent_at, app_account_id() AS me`;
+            m.sent_at, app_account_id() AS me, ${askCardSql('m')} AS ask`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

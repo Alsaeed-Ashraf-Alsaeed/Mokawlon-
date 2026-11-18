@@ -12,6 +12,7 @@ import {
   ABOUT_STATUSES, CHAT_TAB_KINDS, CHAT_TAB_STATES, CLOSED_AS, THREAD_ADVERT_KINDS, type Advert, type ChatTabKind, type ChatTabState,
 } from '../../core/src/chat.ts';
 import { DEAL_STATES } from '../../core/src/deals.ts';
+import { ABOUT_MILESTONES_SCHEMA, ASK_CARD_SCHEMA } from './milestone-routes.ts';
 import type { ObjectStore } from './object-store.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
@@ -59,6 +60,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       // A project's: the contractor party's quote (its application's status) and hire, and the hire's figure (null with none).
       quote: { type: ['string', 'null'] }, hire: { type: ['string', 'null'], enum: ['hired', 'done', 'cancelled', null] },
       agreedPrice: { type: ['number', 'null'] },
+      // A project's: its hire's milestones row of the room's top card (0481), null with no hire.
+      milestones: { anyOf: [ABOUT_MILESTONES_SCHEMA, { type: 'null' }] },
     },
   } as const;
   // The other person on a people chat (core's personOf; §19.4): what their own public profile shows this caller. Six keys, and no
@@ -105,8 +108,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     properties: {
       id: { type: 'string' }, senderId: { type: 'string' }, mine: { type: 'boolean' },
       text: { type: 'string' }, imageUrl: { type: ['string', 'null'] }, sentAt: { type: 'string' },
+      // A milestones card (0481): its ask and its moment, as it stands now; null on every other message.
+      ask: { anyOf: [ASK_CARD_SCHEMA, { type: 'null' }] },
     },
-    required: ['id', 'senderId', 'mine', 'text', 'imageUrl', 'sentAt'],
+    required: ['id', 'senderId', 'mine', 'text', 'imageUrl', 'sentAt', 'ask'],
   } as const;
   const page = (item: object) => ({
     type: 'object',

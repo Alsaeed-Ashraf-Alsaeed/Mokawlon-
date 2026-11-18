@@ -88,6 +88,7 @@ import { registerPlanRoutes } from './plan-routes.ts';
 import { registerReviewRoutes } from './review-routes.ts';
 import { registerChatRoutes } from './chat-routes.ts';
 import { registerDealRoutes } from './deal-routes.ts';
+import { registerMilestoneRoutes } from './milestone-routes.ts';
 import { registerPropertyReviewRoutes } from './property-review-routes.ts';
 import { registerRatingRoutes } from './rating-routes.ts';
 import { registerProfileRoutes } from './profile-routes.ts';
@@ -466,6 +467,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerChatRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerDealRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerMilestoneRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerPropertyReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerRatingRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerProfileRoutes(app, { auth: deps.auth, tx: deps.tx, db: deps.db ?? null });
