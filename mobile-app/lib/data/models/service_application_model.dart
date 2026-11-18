@@ -220,13 +220,10 @@ class ProposedStage {
   }
 }
 
-/// How many rounds one negotiation may run to.
-///
-/// Eight, and the cap is the feature working rather than a limit on it: a
-/// price that has moved four times each way is not a negotiation any more, it
-/// is two people who should be talking. The chat the acceptance opens is where
-/// that goes.
-const int kMaxQuoteRounds = 8;
+/// How many rounds one negotiation may run to: twenty (0489; the owner, 18 Nov 2026, «… and so on till one agrees», with
+/// twenty as the bound picked for it). The round door refuses a twenty-first round of ANY kind (`rounds_full`), an
+/// acceptance or a refusal included, so at twenty nothing more is offered.
+const int kMaxQuoteRounds = 20;
 
 /// Who moved.
 enum RoundBy { customer, contractor }
@@ -316,9 +313,12 @@ class QuoteRound {
 }
 
 /// Bounds a note to [QuoteRound.maxNoteLength], collapsing whitespace.
+///
+/// Counted in CODE POINTS, as the round door counts it (0489's `round_note_long`, Ajv's `maxLength`): cut in UTF-16 units,
+/// a message of 280 that carried an emoji lost its last letter on the way out.
 String clampRoundNote(String raw) {
   final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-  return cutText(trimmed, QuoteRound.maxNoteLength);
+  return cutTextToCodePoints(trimmed, QuoteRound.maxNoteLength);
 }
 
 RoundBy _roundByFrom(dynamic value) {
@@ -507,10 +507,13 @@ class ServiceApplication {
   /// `0` means no price was given — either the contractor wants to see the site
   /// first, or the application predates this field. Both read the same way to
   /// the customer, and neither is treated as a price of zero.
-  final num price;
+  ///
+  /// Mutable: a price talk moves it (0489's `application_round`: the contractor's own new price, or any price agreed), and
+  /// the cubit mirrors the round onto it once the server took it.
+  num price;
 
-  /// Working days the contractor expects to need. `0` means unstated.
-  final int durationDays;
+  /// Working days the contractor expects to need. `0` means unstated. Moved by a price talk as [price] is.
+  int durationDays;
 
   /// The quote, broken into the four lines a customer can actually argue with.
   ///
@@ -546,8 +549,8 @@ class ServiceApplication {
   final List<QuoteRound> rounds;
 
   /// Where the haggling stands, denormalised so a card can say so without
-  /// walking [rounds].
-  final NegotiationStatus negotiation;
+  /// walking [rounds]. Mutable: the cubit mirrors a round the server took.
+  NegotiationStatus negotiation;
 
   /// The milestones this offer proposes doing the work in, or empty for a lump
   /// sum. See [ProposedStage].
@@ -727,8 +730,16 @@ class ServiceApplication {
   /// site; the site's fix is the same: open = pending).
   bool get _negotiable => status == ServiceApplicationStatus.pending;
 
-  /// Whether another round may be filed at all.
-  bool get canCounter => rounds.length < kMaxQuoteRounds && _negotiable;
+  /// Whether the price is agreed: the latest round is an acceptance. An agreement ends the talk (0489, `round_agreed`): the
+  /// agreed price stands until the customer hires on it or refuses the offer.
+  bool get isAgreed => latestRound?.kind == RoundKind.accepted;
+
+  /// Whether the milestones carry amounts, so a price the contractor proposes or anyone agrees must be met by them (0489,
+  /// `stages_mismatch`: the door asks only when they sum above zero).
+  bool get stagesPriced => isStaged && stagedTotal > 0;
+
+  /// Whether another round may be filed at all: pending, under twenty rounds, and not agreed.
+  bool get canCounter => rounds.length < kMaxQuoteRounds && _negotiable && !isAgreed;
 
   /// Whether [side] may file the next counter: only when nobody owes a reply,
   /// or it is [side] that owes one. The side that countered last waits for the

@@ -22,7 +22,12 @@ class NegotiationThread extends StatelessWidget {
     super.key,
     required this.application,
     required this.viewerIsCustomer,
+    this.answers,
   });
+
+  /// The viewer's answers to a price that waits on them (accept, refuse, another price), drawn under the talk. The caller
+  /// owns the write.
+  final Widget? answers;
 
   final ServiceApplication application;
 
@@ -70,6 +75,7 @@ class NegotiationThread extends StatelessWidget {
               style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
             ),
           ],
+          if (answers != null) ...<Widget>[SizedBox(height: 8.h), answers!],
         ],
       ),
     );

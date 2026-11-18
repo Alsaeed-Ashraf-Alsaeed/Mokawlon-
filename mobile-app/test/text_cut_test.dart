@@ -113,8 +113,10 @@ void main() {
     test("a project stage's note and a quote round's note (280), read from their documents", () {
       final String stage = ProjectStage.fromJson(<String, dynamic>{'title': 'الأساسات', 'note': '${'ن' * 279}😀'}).note;
       expect(stage, 'ن' * 279);
+      // price talks (owner 18 Nov): a round's message is counted in CODE POINTS, as the round door counts it (0489's
+      // round_note_long): 279 letters and an emoji are 280 and kept whole; a flag is two, so 281, and cut whole.
       final String round = QuoteRound.fromJson(<String, dynamic>{'note': '${'ن' * 279}😀'}).note;
-      expect(round, 'ن' * 279);
+      expect(round, '${'ن' * 279}😀');
       expect(clampRoundNote('  ${'ن' * 279}🇸🇦 '), 'ن' * 279);
     });
 

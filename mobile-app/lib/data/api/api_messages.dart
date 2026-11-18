@@ -77,6 +77,11 @@ const Map<String, String> kApiMessages = <String, String>{
   // A staged bid's milestones (H5-1a, 0303): one milestone twice, or more than twelve.
   'duplicate_stage': 'تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى',
   'too_many_stages': 'يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى',
+  // A price talk's own (0489; the owner, 18 Nov 2026: «they have to attach a message with it»): D15's 422s. A new price
+  // comes with a message and a number, and every message is at most 280 characters (code points), refused rather than cut.
+  'note_required': 'اكتب رسالة مع السعر',
+  'price_required': 'اكتب السعر الذي تقترحه',
+  'note_too_long': 'الرسالة أطول من 280 حرفًا',
   // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.
   'toggle_limit': 'فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
   // The withdrawal budget (0307, H5-1b): four withdrawals an hour and twelve a day per quote — every
@@ -164,7 +169,7 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'already_hired': 'سبق أن قبلت عرضًا على هذا الطلب',
   'blocked': 'لا يمكن التواصل مع هذا الحساب',
   'not_pending': 'لم يعد هذا العرض قيد المراجعة',
-  // D15's (H5-1d, 0262/0263): eight rounds is the negotiation's limit, and an acceptance answers
+  // D15's (H5-1d, 0262/0263): twenty rounds is the negotiation's limit (0489), and an acceptance answers
   // the other side's counter — with none on the table there is nothing to accept.
   'rounds_full': 'بلغ التفاوض على هذا العرض حدّه من الجولات',
   'nothing_to_accept': 'لا يوجد سعر مقابل لقبوله',
@@ -175,6 +180,11 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // 0356 (FR17 T-b): a decline answers the other side's latest counter, as an acceptance does; a
   // page drawn before that counter was answered (by the other tab's own decline) reaches the door.
   'nothing_to_decline': 'لا يوجد سعر مقابل للرد عليه',
+  // 0489 (the owner, 18 Nov 2026): a new price is not the one on the table; an agreement ends the talk, and D13 keeps an
+  // agreed price as it is; a staged offer's milestones add up to the price the contractor proposes or anyone agrees.
+  'same_price': 'هذا هو السعر الحالي، اكتب سعرًا مختلفًا',
+  'already_agreed': 'تم الاتفاق على السعر، ولا يمكن تغييره',
+  'stages_mismatch': 'مبالغ المراحل لا تساوي السعر، عدّلها أولًا',
   // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
   // side, and only when one is proposed.
   'quote_not_live': 'لم يعد هذا العرض قائمًا لترتيب معاينة',

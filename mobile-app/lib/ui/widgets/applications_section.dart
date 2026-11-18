@@ -10,7 +10,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -31,7 +30,6 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../pages/chat_room_page.dart';
-import 'home/profile_section.dart';
 import 'quotes/negotiation_thread.dart';
 import '../pages/each_worker_page.dart';
 import 'home/animations.dart';
@@ -45,6 +43,7 @@ import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
 import 'quotes/accepted_offer_band.dart';
 import 'quotes/offer_card_parts.dart';
+import 'quotes/price_talk_sheets.dart';
 import 'quotes/quote_journey.dart';
 import 'quotes/quote_widgets.dart';
 import 'quotes/site_visit_card.dart';
@@ -699,22 +698,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     super.dispose();
   }
 
-  /// The contractor answering the customer's number.
-  ///
-  /// Accepting re-files their own offer at the standing price and attaches an
-  /// `accepted` round; it does not touch `status`, so the customer still has to
-  /// approve — which is the whole safety argument for doing negotiation this
-  /// way rather than as a fourth status value.
-  Future<void> _settleRound(RoundKind kind) async {
-    final ServiceApplication? mine = _mine;
-    if (mine == null) return;
-    setState(() => _roundBusyFor = mine.quoteKey);
+  /// A price talk's answer (0489; the owner, 18 Nov 2026: «1-accept 2-reject 3-or send another price … and so on till one
+  /// agrees»), from either side: the other side's latest price accepted, the agreement ending the talk. Agreeing does NOT
+  /// hire (the owner's pick): approval stays the card's «قبول», the customer's alone.
+  Future<void> _settleRound(ServiceApplication application, RoundKind kind) async {
+    setState(() => _roundBusyFor = application.quoteKey);
 
     final QuoteRound? filed = await _usersCubit.fileQuoteRound(
       askedService: widget.askedService,
-      application: mine,
+      application: application,
       kind: kind,
-      price: kind == RoundKind.accepted ? mine.standingPrice : 0,
+      price: kind == RoundKind.accepted ? application.standingPrice : 0,
     );
     if (!mounted) return;
     setState(() => _roundBusyFor = null);
@@ -727,37 +721,56 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     await _load();
   }
 
-  /// Either side putting a number back to the other.
-  ///
-  /// Used by the customer from a rival's offer card and by the contractor from
-  /// their own — the cubit reads which side is filing from the session, so this
-  /// sheet does not need to know and must not assume.
+  /// «قبول السعر». The contractor's, on a staged offer whose milestones do not add up to the customer's price, opens the
+  /// milestones first (the owner, 18 Nov 2026: «modify the milestones prices so they edit then accept»): re-split, then
+  /// accepted with them in one write (0489's stages_mismatch otherwise).
+  Future<void> _acceptPrice(ServiceApplication application) async {
+    if (!_isOwner && application.stagesPriced && application.stagedTotal != application.standingPrice) {
+      setState(() => _roundBusyFor = application.quoteKey);
+      await showStagesToAcceptSheet(context,
+          usersCubit: _usersCubit, askedService: widget.askedService, application: application);
+      if (!mounted) return;
+      setState(() => _roundBusyFor = null);
+      await _load();
+      return;
+    }
+    await _settleRound(application, RoundKind.accepted);
+  }
+
+  /// «رفض السعر»: the other side's latest price refused, with an optional reason.
+  Future<void> _declinePrice(ServiceApplication application) async {
+    setState(() => _roundBusyFor = application.quoteKey);
+    await showDeclinePriceSheet(context, usersCubit: _usersCubit, askedService: widget.askedService, application: application);
+    if (!mounted) return;
+    setState(() => _roundBusyFor = null);
+    await _load();
+  }
+
+  /// «سعر جديد», by either side: a price and a message (0489). The contractor's own sheet re-splits a staged offer's
+  /// milestones to the new price.
   ///
   /// A counter is a round, never a status change — which kept the
   /// never-self-approve clause in `firestore.rules` untouched, and leaves
   /// «قبلت العرض» meaning the one thing it has always meant.
   Future<void> _openCounterSheet(ServiceApplication application) async {
-    // The sheet owns its three fields and disposes them itself, once its route
-    // is gone. Disposed here, as soon as the sheet's future returned, they were
-    // torn down while the route was still animating out with its fields
-    // attached, and every send ended on a red screen
-    // ('_dependents.isEmpty') (rev22, API-ONLY O-2).
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext sheetContext) => _CounterSheet(
-        usersCubit: _usersCubit,
-        askedService: widget.askedService,
-        application: application,
-      ),
-    );
+    setState(() => _roundBusyFor = application.quoteKey);
+    await showNewPriceSheet(context,
+        usersCubit: _usersCubit, askedService: widget.askedService, application: application, asContractor: !_isOwner);
     if (!mounted) return;
     // Re-read so the thread shows the round that was just filed. One document
     // read, on an explicit action, rather than a listener on every offer.
     setState(() => _roundBusyFor = null);
     await _load();
   }
+
+  /// The three answers to a price that waits on the viewer: «قبول السعر X ريال», «رفض السعر», «سعر آخر».
+  Widget _priceAnswers(ServiceApplication application) => CounterAnswers(
+        acceptLabel: acceptPriceLabel(application.standingPrice),
+        busy: _roundBusyFor == application.quoteKey,
+        onAccept: () => _acceptPrice(application),
+        onDecline: () => _declinePrice(application),
+        onCounter: () => _openCounterSheet(application),
+      );
 
   Future<void> _openApplySheet() async {
     // Re-editing an offer opens on what was sent, not on a blank form: a
@@ -1112,6 +1125,30 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         const SnackBar(content: Text('سبق أن قبلت عرضًا على هذا الطلب')),
       );
       return;
+    }
+
+    // The customer's own price still waits on the contractor: a hire now is at the contractor's price, not theirs (0489;
+    // the plan's C7). Asked first, in so many words.
+    final QuoteRound? last = application.latestRound;
+    if (application.awaitingRoundFrom == RoundBy.contractor && last != null && last.hasPrice) {
+      final bool? goOn = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            key: const ValueKey<String>('hireOverOwnPrice'),
+            content: Text(
+              hireOverOwnPriceLine(last.price, application.price),
+              style: MyStyles.textsmall.copyWith(color: Colors.black87),
+            ),
+            actions: <Widget>[
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+              TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('متابعة')),
+            ],
+          ),
+        ),
+      );
+      if (goOn != true || !mounted) return;
     }
 
     // The quotes on pages not drawn may be pending too, and the server declines every one with the
@@ -1932,30 +1969,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 application: _mine!,
                 project: widget.askedService,
                 myPhone: userPhone ?? '',
+                // The customer's price waits on the contractor: the three answers. After a refusal, by either side, either
+                // may name a new price (0489: «… and so on till one agrees»); the contractor's door to it is here.
                 answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canCounter
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          // Accepting is re-filing their own offer at the customer's number: it does NOT approve
-                          // anything, because approval is the customer's alone and the rules say so.
-                          CounterAnswers(
-                            acceptLabel: 'أوافق على ${_mine!.standingPrice.round()} ريال',
-                            busy: _roundBusyFor == _mine!.quoteKey,
-                            onDecline: () => _settleRound(RoundKind.declined),
-                            onAccept: () => _settleRound(RoundKind.accepted),
-                          ),
-                          // The customer can propose a number, so the contractor can propose one back.
-                          Align(
+                    ? _priceAnswers(_mine!)
+                    : _mine!.canCounterAs(RoundBy.contractor) && _mine!.latestRound?.kind == RoundKind.declined
+                        ? Align(
                             alignment: AlignmentDirectional.centerStart,
-                            child: TextButton.icon(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey<String>('priceNewAfterDecline'),
                               onPressed: _roundBusyFor == _mine!.quoteKey ? null : () => _openCounterSheet(_mine!),
                               icon: Icon(Icons.swap_horiz, size: 16.r),
-                              label: Text('اقترح سعراً آخر', style: TextStyle(fontSize: 12.r)),
+                              label: Text(kNewPriceTitle, style: TextStyle(fontSize: 12.r)),
                             ),
-                          ),
-                        ],
-                      )
-                    : null,
+                          )
+                        : null,
                 // The other half of the same arrangement the customer sees on their copy of this offer.
                 visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)
                     ? SiteVisitCard(
@@ -2245,11 +2273,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           label: 'مراسلة',
           onTap: () => _message(application),
         ),
-      if (_isOwner && application.canCounterAs(RoundBy.customer))
+      // A price of the customer's own, while nobody's price waits: before any, or after a refusal. A contractor's price that
+      // waits on the customer is answered on the card instead, with «سعر آخر» among its three answers (0489).
+      if (_isOwner && application.canCounterAs(RoundBy.customer) && application.awaitingRoundFrom == null)
         OfferFooterCell(
           key: ValueKey<String>('offerCounter-$key'),
           icon: Icons.swap_horiz,
-          label: application.hasNegotiation ? 'ردّ على السعر' : 'سعر مقابل',
+          label: 'سعر مقابل',
           onTap: _roundBusyFor == key ? null : () => _openCounterSheet(application),
         ),
       if (visits && !visitInPlay)
@@ -2417,6 +2447,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 NegotiationThread(
                   application: application,
                   viewerIsCustomer: _isOwner,
+                  // The contractor's price waits on the customer: the three answers, on this offer's card (0489).
+                  answers: _isOwner && application.awaitingRoundFrom == RoundBy.customer && application.canCounter
+                      ? _priceAnswers(application)
+                      : null,
                 ),
                 if (application.isApproved && application.hasPrice) ...[
                   SizedBox(height: 8.h),
@@ -2444,190 +2478,41 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       widget.askedService.isOpen && _approvedApplication == null && application.isPending && application.apiId.isNotEmpty;
 }
 
-/// «سعر مقابل»: one counter round on an offer. A widget of its own so its three
-/// fields live and die with its route (rev22, API-ONLY O-2). Pops once the
-/// round is filed; a refusal is said inside it and it stays open.
-class _CounterSheet extends StatefulWidget {
-  const _CounterSheet({
-    required this.usersCubit,
-    required this.askedService,
-    required this.application,
-  });
+/// Asked before a hire while the customer's own price waits on the contractor: the hire is at the contractor's price.
+String hireOverOwnPriceLine(num mine, num theirs) =>
+    'سعرك المقترح ${formatRiyals(mine)} لم يُرد عليه بعد، سيتم القبول بسعر المقاول ${formatRiyals(theirs)}. متابعة؟';
 
-  final UsersCubit usersCubit;
-  final AskedService askedService;
-  final ServiceApplication application;
-
-  @override
-  State<_CounterSheet> createState() => _CounterSheetState();
-}
-
-class _CounterSheetState extends State<_CounterSheet> {
-  late final TextEditingController _price = TextEditingController(
-      text: widget.application.standingPrice > 0
-          ? widget.application.standingPrice.round().toString()
-          : '');
-  late final TextEditingController _duration = TextEditingController(
-      text: widget.application.durationDays > 0
-          ? widget.application.durationDays.toString()
-          : '');
-  final TextEditingController _note = TextEditingController();
-  String? sheetError;
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _price.dispose();
-    _duration.dispose();
-    _note.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    final String raw = _price.text.trim();
-    final num price = raw.isEmpty ? 0 : (num.tryParse(raw) ?? -1);
-    if (price <= 0 || price > kMaxQuotePrice) {
-      setState(() => sheetError = 'اكتب سعرًا صحيحًا بالأرقام');
-      return;
-    }
-    // Checked before the button turns busy: checked after, a wrong duration
-    // left it spinning with nothing in flight.
-    final String rawDays = _duration.text.trim();
-    final int days = rawDays.isEmpty ? 0 : (int.tryParse(rawDays) ?? -1);
-    if (days < 0 || days > kMaxQuoteDurationDays) {
-      setState(() => sheetError = 'اكتب مدة صحيحة بالأيام');
-      return;
-    }
-    setState(() {
-      _sending = true;
-      sheetError = null;
-    });
-
-    final QuoteRound? filed = await widget.usersCubit.fileQuoteRound(
-      askedService: widget.askedService,
-      application: widget.application,
-      kind: RoundKind.counter,
-      price: price,
-      durationDays: days,
-      note: _note.text,
-    );
-    if (!mounted) return;
-    if (filed == null) {
-      setState(() {
-        _sending = false;
-        sheetError = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال السعر، حاول مرة أخرى';
-      });
-      return;
-    }
-    Navigator.of(context).pop();
-  }
-
-  InputDecoration _field(String hint, {String? suffix}) => InputDecoration(
-        hintText: hint,
-        suffixText: suffix,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10.r),
-          borderSide: BorderSide.none,
-        ),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: Directionality(
-        textDirection: TextDirection.rtl,
-        child: Container(
-          padding: EdgeInsets.all(16.r),
-          decoration: BoxDecoration(
-            color: MyStyles.c1,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text('سعر مقابل', style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold)),
-              SizedBox(height: 4.h),
-              Text(
-                'يُسجَّل على العرض نفسه، فيبقى للطرفين سجل واحد لما اتُّفق '
-                'عليه بدل رسائل متفرقة',
-                style: TextStyle(fontSize: 11.r, color: Colors.black54),
-              ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: _price,
-                keyboardType: TextInputType.number,
-                inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
-                decoration: _field('السعر الذي تقترحه', suffix: 'ريال'),
-              ),
-              SizedBox(height: 10.h),
-              // A counter that can only move the price is half a counter:
-              // «أقبل بالسعر لكن أحتاج أسبوعين إضافيين» is the commonest
-              // shape a real negotiation takes, and without this the only
-              // way to say it was to reject and re-quote.
-              TextField(
-                controller: _duration,
-                keyboardType: TextInputType.number,
-                inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
-                decoration: _field('مدة التنفيذ (اختياري)', suffix: 'يوم'),
-              ),
-              SizedBox(height: 10.h),
-              TextField(
-                controller: _note,
-                maxLines: 3,
-                maxLength: QuoteRound.maxNoteLength,
-                decoration: _field('سبب مختصر (اختياري)'),
-              ),
-              if (sheetError != null) ...<Widget>[
-                SizedBox(height: 6.h),
-                Text(sheetError!, style: TextStyle(fontSize: 11.5.r, color: const Color(0xFFB3261E))),
-              ],
-              SizedBox(height: 10.h),
-              ProfileActionButton(
-                text: 'إرسال السعر المقابل',
-                icon: Icons.swap_horiz,
-                busy: _sending,
-                onTap: _send,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The contractor's two answers to the customer's counter: «لا أستطيع» in a third and «أوافق على …» in two thirds, side by
-/// side where each label fits its share at the text size the phone is set to, and stacked full width where either does not.
-/// Side by side always, at the largest text size on a 360-wide phone, «أوافق على 72000 ريال» ran 33px past the screen
-/// (61px at 7300000) and «لا أستطيع» was cut (rev22's TURN O-1, on Mokawlon_Phone).
+/// The three answers to a price that waits on the viewer, either side (0489; the owner, 18 Nov 2026): «قبول السعر X ريال»
+/// full width, first, then «رفض السعر» and «سعر آخر» side by side where each label fits its half at the text size the phone
+/// is set to, and stacked full width where either does not. The acceptance's label wraps rather than run past the screen.
+/// (The two answers before them, side by side always, ran 33px past a 360-wide phone at the largest text size: rev22's
+/// TURN O-1.)
 class CounterAnswers extends StatelessWidget {
   const CounterAnswers({
     super.key,
     required this.acceptLabel,
     required this.busy,
-    required this.onDecline,
     required this.onAccept,
+    required this.onDecline,
+    required this.onCounter,
   });
 
-  static const String declineLabel = 'لا أستطيع';
+  static const String declineLabel = kDeclinePriceLabel;
+  static const String counterLabel = 'سعر آخر';
 
   final String acceptLabel;
   final bool busy;
-  final VoidCallback onDecline;
   final VoidCallback onAccept;
+  final VoidCallback onDecline;
+  final VoidCallback onCounter;
 
   @override
   Widget build(BuildContext context) {
     final TextScaler scaler = MediaQuery.textScalerOf(context);
     // What a button draws its label in: the theme's labelLarge under the label's own style.
     final TextStyle base = Theme.of(context).textTheme.labelLarge ?? const TextStyle();
-    final TextStyle declineStyle = TextStyle(fontSize: 12.r);
-    final TextStyle acceptStyle = MyStyles.textsmall.copyWith(fontSize: 12.r);
-    double widthOf(String text, TextStyle style) {
+    final TextStyle style = TextStyle(fontSize: 12.r);
+    double widthOf(String text) {
       final TextPainter painter = TextPainter(
         text: TextSpan(text: text, style: base.merge(style)),
         textDirection: TextDirection.rtl,
@@ -2642,36 +2527,53 @@ class CounterAnswers extends StatelessWidget {
     // Material's own padding, 24 a side, taken whole although it narrows as the text grows.
     const double padding = 48;
     final double gap = 8.w;
-    final Widget decline = OutlinedButton(
-      onPressed: busy ? null : onDecline,
-      child: Text(declineLabel, style: declineStyle),
+    final Widget accept = ElevatedButton(
+      key: const ValueKey<String>('priceAccept'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: MyStyles.c2,
+        foregroundColor: Colors.white,
+        disabledBackgroundColor: MyStyles.c2.withValues(alpha: .6),
+        minimumSize: Size(0, 40.h),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+      ),
+      onPressed: busy ? null : onAccept,
+      child: busy
+          ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          : Text(acceptLabel, textAlign: TextAlign.center, style: style.copyWith(fontWeight: FontWeight.bold)),
     );
-    final Widget accept = ProfileActionButton(
-      text: acceptLabel,
-      icon: Icons.check,
-      busy: busy,
-      onTap: onAccept,
+    final Widget decline = OutlinedButton(
+      key: const ValueKey<String>('priceDecline'),
+      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFB3261E)),
+      onPressed: busy ? null : onDecline,
+      child: Text(declineLabel, textAlign: TextAlign.center, style: style),
+    );
+    final Widget counter = OutlinedButton(
+      key: const ValueKey<String>('priceCounter'),
+      onPressed: busy ? null : onCounter,
+      child: Text(counterLabel, textAlign: TextAlign.center, style: style),
     );
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double third = (constraints.maxWidth - gap) / 3;
-        final bool fits = widthOf(declineLabel, declineStyle) + padding <= third &&
-            widthOf(acceptLabel, acceptStyle) + 6.w + 16.r + padding <= 2 * third;
-        if (fits) {
-          return Row(
-            children: <Widget>[
-              Expanded(child: decline),
-              SizedBox(width: gap),
-              Expanded(flex: 2, child: accept),
-            ],
-          );
-        }
+        final double half = (constraints.maxWidth - gap) / 2;
+        final bool fits = widthOf(declineLabel) + padding <= half && widthOf(counterLabel) + padding <= half;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             accept,
             SizedBox(height: 8.h),
-            decline,
+            if (fits)
+              Row(
+                children: <Widget>[
+                  Expanded(child: decline),
+                  SizedBox(width: gap),
+                  Expanded(child: counter),
+                ],
+              )
+            else ...<Widget>[
+              decline,
+              SizedBox(height: 8.h),
+              counter,
+            ],
           ],
         );
       },

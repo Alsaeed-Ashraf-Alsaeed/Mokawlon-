@@ -126,7 +126,8 @@ void main() {
         round(by: RoundBy.customer, price: 90000),
         round(by: RoundBy.contractor, kind: RoundKind.accepted, price: 90000),
       ]);
-      expect(<bool>[settled.canCounterAs(RoundBy.customer), settled.canCounterAs(RoundBy.contractor)], <bool>[true, true]);
+      // price talks (owner 18 Nov): an agreement ends the talk (0489's round_agreed) — neither side counters after it.
+      expect(<bool>[settled.canCounterAs(RoundBy.customer), settled.canCounterAs(RoundBy.contractor)], <bool>[false, false]);
       final ServiceApplication approved =
           offer(status: ServiceApplicationStatus.approved, rounds: <QuoteRound>[round(by: RoundBy.customer, price: 90000)]);
       expect(<Object?>[approved.awaitingRoundFrom, approved.canCounterAs(RoundBy.contractor)], <Object?>[null, false]);

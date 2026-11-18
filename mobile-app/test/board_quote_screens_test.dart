@@ -142,7 +142,8 @@ void main() {
     expect(find.byType(SiteVisitCard), findsOneWidget);
     // The exchange is design C's path now («مسار عرضك», 16 Nov 2026): the customer's round is a step of it.
     expect(find.textContaining('العميل يقترح'), findsOneWidget);
-    expect(find.text('اقترح سعراً آخر'), findsOneWidget);
+    // price talks (owner 18 Nov): «سعر آخر» is one of the three answers, where «اقترح سعراً آخر» stood under two.
+    expect(find.text('سعر آخر'), findsOneWidget);
   });
 
   testWidgets('AN ACCEPTED QUOTE draws no payment plan\'s card: the project\'s milestones replace it, agreed in its chat (the owner, '

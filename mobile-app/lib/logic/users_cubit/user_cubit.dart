@@ -2754,6 +2754,12 @@ class UsersCubit extends Cubit<UserStates> {
   /// that number, still pending, with an `accepted` round attached.
   ///
   /// Returns the round that was filed, or null when the write failed.
+  ///
+  /// [stages] (0489; the owner, 18 Nov 2026): the contractor's milestones re-split to the round's price, filed WITH the
+  /// round. Sent only on the contractor's own counter or acceptance; a customer's are never sent (the door answers 404).
+  ///
+  /// Once the server took the round, [application] is brought to what the door made of it: the round on its thread, and
+  /// the price and days the door moves — the contractor's own new price, or any price agreed — and the milestones sent.
   Future<QuoteRound?> fileQuoteRound({
     required AskedService askedService,
     required ServiceApplication application,
@@ -2761,6 +2767,7 @@ class UsersCubit extends Cubit<UserStates> {
     num price = 0,
     int durationDays = 0,
     String note = '',
+    List<ProposedStage>? stages,
   }) async {
     final UserModel? me = currentUserModel;
     if (me == null) return null;
@@ -2816,10 +2823,15 @@ class UsersCubit extends Cubit<UserStates> {
         break;
     }
 
+    final List<ProposedStage>? sentStages =
+        side == RoundBy.contractor && kind != RoundKind.declined && stages != null ? <ProposedStage>[...stages] : null;
+    // The counter an acceptance answers, read before the round joins the thread: its price and days are what is agreed.
+    final QuoteRound? answered = application.latestRound;
+
     lastQuoteFailure = null;
     try {
       // Through the seam (H5-1d): D15.
-      await _negotiation.fileRound(askedService, application, round, next);
+      await _negotiation.fileRound(askedService, application, round, next, stages: sentStages);
     } on ApiException catch (e, s) {
       _logError('fileQuoteRound', e, s);
       lastQuoteFailure = apiMessage(e);
@@ -2829,7 +2841,20 @@ class UsersCubit extends Cubit<UserStates> {
       return null;
     }
 
-    // The round's door told the other party in its own transaction (0262).
+    // The round's door told the other party in its own transaction (0262). The mirror, as the door moved the row (0489):
+    // the contractor's own price, or the one agreed, becomes the offer's; a customer's counter moves nothing but the thread.
+    application.rounds.add(round);
+    application.negotiation = next;
+    final QuoteRound? moves = kind == RoundKind.accepted
+        ? answered
+        : (kind == RoundKind.counter && side == RoundBy.contractor ? round : null);
+    if (moves != null && moves.price > 0) application.price = moves.price;
+    if (moves != null && moves.durationDays > 0) application.durationDays = moves.durationDays;
+    if (sentStages != null) {
+      application.proposedStages
+        ..clear()
+        ..addAll(sentStages);
+    }
     return round;
   }
 

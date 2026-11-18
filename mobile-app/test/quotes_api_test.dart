@@ -456,6 +456,39 @@ void main() {
     ]);
   });
 
+  test('D15 WITH THE MILESTONES (0489; the owner, 18 Nov 2026: «modify the milestones prices so they edit then accept»): the '
+      'contractor\'s counter and acceptance carry their re-split milestones by stageKey, in D13\'s shape; a refusal never does, '
+      'and a round given none sends none', () async {
+    final List<Map<String, dynamic>> bodies = <Map<String, dynamic>>[];
+    final _Server s = _Server(answer: (http.Request req) {
+      bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+      return http.Response(jsonEncode(<String, dynamic>{'negotiation': 'countered'}), 200, headers: _json);
+    });
+    final QuotesApi api = s.api();
+    final ServiceApplication q = quote(q1);
+    final List<ProposedStage> split = <ProposedStage>[
+      ProposedStage(id: 'k1', title: 'الحفر', amount: 12000, durationDays: 5, note: 'حفر وصب'),
+      ProposedStage(id: 'k2', title: 'التشطيب', amount: 26000),
+    ];
+    QuoteRound round(RoundKind kind, {num price = 0, String note = ''}) =>
+        QuoteRound(by: RoundBy.contractor, kind: kind, price: price, note: note, at: 'x');
+    await api.fileRound(_project(), q, round(RoundKind.counter, price: 38000, note: 'بعد المعاينة'), NegotiationStatus.countered,
+        stages: split);
+    await api.fileRound(_project(), q, round(RoundKind.accepted, price: 38000), NegotiationStatus.agreed, stages: split);
+    await api.fileRound(_project(), q, round(RoundKind.declined), NegotiationStatus.declined, stages: split);
+    await api.fileRound(_project(), q, round(RoundKind.counter, price: 39000, note: 'أخيرًا'), NegotiationStatus.countered);
+    final List<Map<String, dynamic>> sent = <Map<String, dynamic>>[
+      <String, dynamic>{'stageKey': 'k1', 'title': 'الحفر', 'amount': 12000, 'durationDays': 5, 'note': 'حفر وصب'},
+      <String, dynamic>{'stageKey': 'k2', 'title': 'التشطيب', 'amount': 26000, 'durationDays': 0, 'note': ''},
+    ];
+    expect(bodies, <Map<String, dynamic>>[
+      <String, dynamic>{'kind': 'counter', 'price': 38000, 'note': 'بعد المعاينة', 'proposedStages': sent},
+      <String, dynamic>{'kind': 'accepted', 'proposedStages': sent},
+      <String, dynamic>{'kind': 'declined'},
+      <String, dynamic>{'kind': 'counter', 'price': 39000, 'note': 'أخيرًا'},
+    ]);
+  });
+
   test('D17, SIGNED: a proposal sends its moment as UTC; an answer sends the move alone — the moment is the proposal\'s', () async {
     final List<http.Request> seen = <http.Request>[];
     final _Server s = _Server(answer: (http.Request req) {

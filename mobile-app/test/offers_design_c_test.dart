@@ -284,7 +284,9 @@ void main() {
     expect(find.text('فتح المحادثة'), findsNothing, reason: 'the hire\'s chat is its «مراسلة», not a second door');
   });
 
-  testWidgets('A COUNTER THE CONTRACTOR MADE is answered from «ردّ على السعر» in the same place', (WidgetTester tester) async {
+  // price talks (owner 18 Nov): a contractor's price that waits on the customer is answered ON THE CARD — «قبول السعر X ريال»,
+  // «رفض السعر», «سعر آخر» — and the footer's «ردّ على السعر» is gone.
+  testWidgets('A COUNTER THE CONTRACTOR MADE is answered on the card, its three answers in place of the footer\'s «ردّ على السعر»', (WidgetTester tester) async {
     await _pump(tester, mine: true, offers: true, rows: <ServiceApplication>[
       _offer('a', 36000, extra: <String, dynamic>{
         'negotiation': 'countered',
@@ -293,7 +295,10 @@ void main() {
         ],
       }),
     ]);
-    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'ردّ على السعر', 'معاينة', 'رفض']);
+    expect(_footer(tester, 'a'), <String>['الملف', 'مراسلة', 'معاينة', 'رفض']);
+    expect(_in('a', find.text('قبول السعر 39,000 ريال')), findsOneWidget);
+    expect(_in('a', find.text('رفض السعر')), findsOneWidget);
+    expect(_in('a', find.text('سعر آخر')), findsOneWidget);
   });
 
   testWidgets('«معاينة» asks the day of the visit; a visit already in play is said on the card with its own answers instead, '
@@ -326,7 +331,7 @@ void main() {
   });
 
   testWidgets('ON A SMALL PHONE WITH LARGE TEXT (320×568 at 1, 1.3 and 2) an offer with a long name, a seven-figure price, the '
-      'stars, three marks and all five icons draws with nothing overflowing', (WidgetTester tester) async {
+      'stars, three marks, its icons and the three answers to the contractor\'s price draws with nothing overflowing', (WidgetTester tester) async {
     for (final double scale in <double>[1, 1.3, 2]) {
       await _pump(tester, mine: true, offers: true, size: const Size(320, 568), scale: scale, rows: <ServiceApplication>[
         _offer('a', 1250000, days: 7, rating: 4.9, count: 120, fair: 4.85,
@@ -344,7 +349,10 @@ void main() {
       await _frames(tester);
       expect(tester.takeException(), isNull, reason: 'the first offer at $scale');
       expect(_in('a', find.text('الأفضل تقييماً')), findsOneWidget, reason: 'CONTROL: the marks are drawn at $scale');
-      expect(_footer(tester, 'a').length, 5, reason: 'CONTROL: all five icons at $scale');
+      // price talks (owner 18 Nov): the contractor's price is answered on the card, so the footer's «ردّ على السعر» is gone
+      // (four icons) and the card carries the three answers, which must fit too.
+      expect(_footer(tester, 'a').length, 4, reason: 'CONTROL: all four icons at $scale');
+      expect(_in('a', find.text('قبول السعر 1,300,000 ريال')), findsOneWidget, reason: 'CONTROL: the answers are drawn at $scale');
     }
   });
 

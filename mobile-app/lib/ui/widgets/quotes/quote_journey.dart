@@ -87,7 +87,9 @@ List<QuoteStep> quoteJourneySteps(
         icon = Icons.do_not_disturb_on_outlined;
         colour = Colors.blueGrey.shade600;
     }
-    final bool now = last && answerWaits && customer;
+    // The answers sit in the step that waits on the contractor: the customer's price, or — after a refusal, by either side —
+    // the last step, where the contractor may name a new price (0489).
+    final bool now = last && ((answerWaits && customer) || (r.kind == RoundKind.declined && answers != null && q.canCounter));
     steps.add((
       title: title,
       sub: <String>[if (r.note.trim().isNotEmpty) '«${r.note.trim()}»', _ago(r.at)].where((String s) => s.isNotEmpty).join(' · '),

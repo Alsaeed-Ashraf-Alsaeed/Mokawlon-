@@ -22,10 +22,15 @@ class _Negotiation implements QuoteNegotiation {
   final List<String> rounds = <String>[];
   final List<String> visits = <String>[];
 
+  /// The milestones each round carried (0489), null where none were sent.
+  final List<List<ProposedStage>?> stagesSent = <List<ProposedStage>?>[];
+
   @override
-  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next) async {
+  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
+      {List<ProposedStage>? stages}) async {
     if (refusal != null) throw refusal!;
     rounds.add('${quote.quoteKey}|${round.by.name}|${round.kind.name}|${round.price}|${next.name}');
+    stagesSent.add(stages);
   }
 
   @override
@@ -113,7 +118,8 @@ void main() {
     expect(tells.rounds, <String>['$_contractor|contractor|declined|0|declined']);
   });
 
-  test('A DECLINE OR AN ACCEPTANCE PAST THE EIGHTH ROUND is refused like any round: the other side\'s counter is last, but no '
+  // price talks (owner 18 Nov): the cap is twenty rounds (0489), not eight; the rule is the same at kMaxQuoteRounds.
+  test('A DECLINE OR AN ACCEPTANCE PAST THE LAST ROUND is refused like any round: the other side\'s counter is last, but no '
       'round is left (the door\'s rounds_full)', () async {
     final _Negotiation tells = _Negotiation();
     final ServiceApplication full = _phoned();

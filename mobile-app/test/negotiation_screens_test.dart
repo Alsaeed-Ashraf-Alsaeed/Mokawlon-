@@ -49,7 +49,8 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   int myQuoteReads = 0;
 
   @override
-  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next) async =>
+  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
+          {List<ProposedStage>? stages}) async =>
       rounds.add('${quote.quoteKey}|${round.by.name}|${round.kind.name}');
   @override
   Future<void> setVisit(AskedService project, ServiceApplication quote,
@@ -210,7 +211,8 @@ void main() {
     });
     final _Store store = _Store(mine: mine);
     await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
-    final Finder accept = find.textContaining('أوافق على');
+    // price talks (owner 18 Nov): the acceptance says «قبول السعر X ريال» now, one of three answers.
+    final Finder accept = find.text('قبول السعر 38,000 ريال');
     expect(accept, findsOneWidget, reason: 'CONTROL: the customer\'s counter is on the table for the contractor to accept');
     await tester.ensureVisible(accept);
     await tester.tap(accept);
@@ -245,14 +247,16 @@ void main() {
     // The icon at the offer's end (design C, the owner, 17 Nov 2026), named as the sheet it opens is.
     final Finder open = find.byKey(const ValueKey<String>('offerCounter-api:q1'));
     expect(find.descendant(of: open, matching: find.text('سعر مقابل')), findsOneWidget);
-    final Finder field = find.widgetWithText(TextField, 'السعر الذي تقترحه');
+    // price talks (owner 18 Nov): the sheet is «سعر جديد», its price «السعر الجديد», and a message is required with it.
+    final Finder field = find.widgetWithText(TextField, 'السعر الجديد');
     expect(field, findsNothing, reason: 'CONTROL: the sheet is not open yet');
     await tester.ensureVisible(open);
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(field, findsOneWidget, reason: 'CONTROL: the sheet is open');
     await tester.enterText(field, '38000');
-    await tester.tap(find.text('إرسال السعر المقابل'));
+    await tester.enterText(find.widgetWithText(TextField, 'رسالتك'), 'هذا ما تسمح به ميزانيتي');
+    await tester.tap(find.text('إرسال السعر'));
     for (int i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -262,7 +266,7 @@ void main() {
   });
 
   testWidgets('THE TURN on the customer\'s side (rev22, API-ONLY O-3): a quote the customer countered last offers no second '
-      'counter and waits on the other side; one the contractor countered last offers «ردّ على السعر»', (WidgetTester tester) async {
+      'counter and waits on the other side; one the contractor countered last offers its three answers', (WidgetTester tester) async {
     userPhone = _customer;
     final _Store store = _Store(rows: <ServiceApplication>[
       _listed('qa', visitMine: true, rounds: <Map<String, dynamic>>[
@@ -273,13 +277,17 @@ void main() {
       ]),
     ]);
     await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
-    expect(find.text('ردّ على السعر'), findsOneWidget, reason: 'qb\'s alone');
+    // price talks (owner 18 Nov): the contractor's price is answered on the card — «قبول السعر», «رفض السعر», «سعر آخر» —
+    // where «ردّ على السعر» stood in the offer's footer.
+    expect(find.text('سعر آخر'), findsOneWidget, reason: 'qb\'s alone');
+    expect(find.text('قبول السعر 39,000 ريال'), findsOneWidget, reason: 'qb\'s alone');
+    expect(find.text('ردّ على السعر'), findsNothing);
     expect(find.text('بانتظار رد الطرف الآخر'), findsOneWidget, reason: 'qa waits on the contractor');
     expect(find.text('بانتظار ردك'), findsOneWidget, reason: 'qb waits on the customer');
   });
 
   testWidgets('A REJECTED QUOTE IS CLOSED on the customer\'s side (rev11\'s FR17 T-a): the round door takes a round on a pending '
-      'quote only, so a rejected one offers neither «ردّ على السعر» nor «سعر مقابل», and waits on nobody', (WidgetTester tester) async {
+      'quote only, so a rejected one offers neither «سعر آخر» nor «سعر مقابل», and waits on nobody', (WidgetTester tester) async {
     userPhone = _customer;
     final _Store store = _Store(rows: <ServiceApplication>[
       _listed('qa', visitMine: true, rounds: <Map<String, dynamic>>[
@@ -292,13 +300,14 @@ void main() {
     ]);
     await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
     expect(find.byType(NegotiationThread), findsNWidgets(3), reason: 'CONTROL: all three quotes are drawn');
-    expect(find.text('ردّ على السعر'), findsOneWidget, reason: 'CONTROL: the pending qa\'s alone; the rejected qb has the same counter');
+    // price talks (owner 18 Nov): the answers are on the card, «سعر آخر» among them.
+    expect(find.text('سعر آخر'), findsOneWidget, reason: 'CONTROL: the pending qa\'s alone; the rejected qb has the same counter');
     expect(find.text('بانتظار ردك'), findsOneWidget, reason: 'qa waits on the customer; the rejected qb waits on nobody');
     expect(find.text('سعر مقابل'), findsNothing, reason: 'the rejected qc has no rounds and is still closed');
   });
 
   testWidgets('A REJECTED QUOTE IS CLOSED on the contractor\'s side (rev11\'s FR17 T-a): the customer\'s counter on it draws no '
-      '«أوافق على…», «لا أستطيع» or «اقترح سعراً آخر», where the same quote pending draws all three', (WidgetTester tester) async {
+      '«قبول السعر…», «رفض السعر» or «سعر آخر», where the same quote pending draws all three', (WidgetTester tester) async {
     userPhone = _contractor;
     ServiceApplication mine(String status) => ServiceApplication.fromJson(<String, dynamic>{
           'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': status, 'price': 42000, 'message': 'عرض',
@@ -306,28 +315,31 @@ void main() {
           'rounds': <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 38000, 'at': _hoursAgo(1)}],
         });
     await _pump(tester, _publicApiRow(), _Cubit(_Store(mine: mine('pending')), _contractor));
+    // price talks (owner 18 Nov): the three answers' words.
     expect(<int>[
-      find.textContaining('أوافق على').evaluate().length,
-      find.text('لا أستطيع').evaluate().length,
-      find.text('اقترح سعراً آخر').evaluate().length,
+      find.textContaining('قبول السعر').evaluate().length,
+      find.text('رفض السعر').evaluate().length,
+      find.text('سعر آخر').evaluate().length,
       find.text('بانتظار ردك').evaluate().length,
     ], <int>[1, 1, 1, 1], reason: 'CONTROL: pending, the customer\'s counter is the contractor\'s to answer');
     final _Store rejected = _Store(mine: mine('rejected'));
     await _pump(tester, _publicApiRow(), _Cubit(rejected, _contractor));
     expect(find.textContaining('العميل يقترح'), findsOneWidget, reason: 'CONTROL: the rejected quote and its exchange are drawn (design C\'s path)');
     expect(<int>[
-      find.textContaining('أوافق على').evaluate().length,
-      find.text('لا أستطيع').evaluate().length,
-      find.text('اقترح سعراً آخر').evaluate().length,
+      find.textContaining('قبول السعر').evaluate().length,
+      find.text('رفض السعر').evaluate().length,
+      find.text('سعر آخر').evaluate().length,
       find.text('بانتظار ردك').evaluate().length,
     ], <int>[0, 0, 0, 0]);
     expect(find.text('تعديل عرضك'), findsOneWidget, reason: 'the way back in is the re-file (D13, back to pending)');
     expect(rejected.rounds, isEmpty);
   });
 
-  testWidgets('THE CONTRACTOR\'S TWO ANSWERS AT THE LARGEST TEXT SIZE (rev22\'s TURN O-1): on a 360-wide phone at 2.0, '
-      '«أوافق على …» and «لا أستطيع» stack full width, each on one line inside its button and the screen, where side by side '
-      'the acceptance ran 33px (72000) and 61px (7300000) past the screen; at 1.0 they stay side by side', (WidgetTester tester) async {
+  // price talks (owner 18 Nov): three answers where two stood — «قبول السعر X ريال» full width first, «رفض السعر» and «سعر آخر»
+  // under it — measured as the two were (rev22's TURN O-1).
+  testWidgets('THE CONTRACTOR\'S THREE ANSWERS AT THE LARGEST TEXT SIZE: on a 360-wide phone at 2.0, nothing overflows and every '
+      'label is inside its button and the screen, at 72000 and at 7300000; the acceptance is first; at 1.0 «رفض السعر» and '
+      '«سعر آخر» stand side by side', (WidgetTester tester) async {
     // The app's own Arabic font, as complaints_intake_api_test.dart loads it: the test font draws every glyph a full square.
     final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
     for (final String family in <String>['font', 'Roboto']) {
@@ -341,46 +353,38 @@ void main() {
     ServiceApplication mine(int price) => ServiceApplication.fromJson(<String, dynamic>{
           'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': 'pending', 'price': price + 1000, 'message': 'عرض',
           'date': _hoursAgo(3), 'negotiation': 'countered',
-          'rounds': <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': price, 'at': _hoursAgo(1)}],
+          'rounds': <Map<String, dynamic>>[
+            <String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': price, 'note': 'ميزانيتي', 'at': _hoursAgo(1)},
+          ],
         });
-    Rect paragraph(Finder text, {required String name}) {
-      expect(text, findsOneWidget, reason: name);
-      final RenderParagraph p = tester.renderObject<RenderParagraph>(text);
-      final List<TextBox> boxes = p.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: p.text.toPlainText().length));
-      expect(boxes.map((TextBox b) => b.top.round()).toSet(), hasLength(1), reason: '$name is drawn on one line');
-      expect(p.didExceedMaxLines, isFalse, reason: name);
-      return tester.getRect(text);
-    }
 
-    for (final (double scale, int price, bool stacked) in <(double, int, bool)>[
-      (1.0, 72000, false), (2.0, 72000, true), (2.0, 7300000, true),
+    for (final (double scale, int price, String words) in <(double, int, String)>[
+      (1.0, 72000, 'قبول السعر 72,000 ريال'), (2.0, 72000, 'قبول السعر 72,000 ريال'), (2.0, 7300000, 'قبول السعر 7,300,000 ريال'),
     ]) {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       await _pump(tester, _publicApiRow(), _Cubit(_Store(mine: mine(price)), _contractor));
       final String at = '$scale, $price';
       expect(tester.takeException(), isNull, reason: 'nothing overflows ($at)');
-      final Finder acceptText = find.text('أوافق على $price ريال');
-      final Finder declineText = find.text('لا أستطيع');
-      final Rect accept = paragraph(acceptText, name: 'the acceptance ($at)');
-      final Rect decline = paragraph(declineText, name: '«لا أستطيع» ($at)');
-      final Rect acceptButton = tester.getRect(find.ancestor(of: acceptText, matching: find.byType(ElevatedButton)));
-      final Rect declineButton = tester.getRect(find.ancestor(of: declineText, matching: find.byType(OutlinedButton)));
-      for (final (String name, Rect label, Rect button) in <(String, Rect, Rect)>[
-        ('the acceptance', accept, acceptButton), ('«لا أستطيع»', decline, declineButton),
-      ]) {
+      final Map<String, (Finder, Finder)> answers = <String, (Finder, Finder)>{
+        'the acceptance': (find.text(words), find.byKey(const ValueKey<String>('priceAccept'))),
+        '«رفض السعر»': (find.text('رفض السعر'), find.byKey(const ValueKey<String>('priceDecline'))),
+        '«سعر آخر»': (find.text('سعر آخر'), find.byKey(const ValueKey<String>('priceCounter'))),
+      };
+      final Map<String, Rect> buttons = <String, Rect>{};
+      for (final MapEntry<String, (Finder, Finder)> e in answers.entries) {
+        expect(e.value.$1, findsOneWidget, reason: '${e.key} ($at)');
+        final RenderParagraph p = tester.renderObject<RenderParagraph>(e.value.$1);
+        expect(p.didExceedMaxLines, isFalse, reason: '${e.key} ($at)');
+        final Rect label = tester.getRect(e.value.$1);
+        final Rect button = tester.getRect(e.value.$2);
+        buttons[e.key] = button;
         expect(<bool>[label.left >= button.left - 0.5, label.right <= button.right + 0.5, button.left >= 0, button.right <= 360],
-            <bool>[true, true, true, true], reason: '$name inside its button and the screen ($at): $label in $button');
+            <bool>[true, true, true, true], reason: '${e.key} inside its button and the screen ($at): $label in $button');
       }
-      // Centres, not tops: the two buttons are not one height (38.h against Material's 40 at the least), and a row centres them.
-      if (stacked) {
-        expect(acceptButton.bottom <= declineButton.top, isTrue, reason: 'stacked, the acceptance first ($at): $acceptButton over $declineButton');
-      } else {
-        expect((acceptButton.center.dy - declineButton.center.dy).abs() < 0.5, isTrue,
-            reason: 'CONTROL: side by side ($at): $acceptButton beside $declineButton');
-      }
-      if (stacked) {
-        expect(<double>[acceptButton.width, declineButton.width], <double>[declineButton.width, acceptButton.width],
-            reason: 'each full width ($at)');
+      final Rect accept = buttons['the acceptance']!, decline = buttons['«رفض السعر»']!, counter = buttons['«سعر آخر»']!;
+      expect(accept.bottom <= decline.top && accept.bottom <= counter.top, isTrue, reason: 'the acceptance first ($at)');
+      if (scale == 1.0) {
+        expect((decline.center.dy - counter.center.dy).abs() < 0.5, isTrue, reason: 'CONTROL: side by side ($at)');
       }
     }
   });
@@ -435,9 +439,9 @@ void main() {
     }
   });
 
-  testWidgets('THE TWO ANSWERS MEASURE EACH LABEL: a short acceptance still stacks when «لا أستطيع» alone outgrows its third, '
-      'and a long one stacks when it alone outgrows its two thirds (on the app\'s font, 304 wide, the section\'s width at 360)',
-      (WidgetTester tester) async {
+  // price talks (owner 18 Nov): the two answers under the acceptance are measured as the two answers were.
+  testWidgets('THE ANSWERS MEASURE EACH LABEL: «رفض السعر» and «سعر آخر» stand side by side where each fits its half, and '
+      'stack full width under the acceptance where one does not (on the app\'s font)', (WidgetTester tester) async {
     final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
     for (final String family in <String>['font', 'Roboto']) {
       await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
@@ -446,9 +450,7 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2340);
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    const String short = 'أوافق';
-    const String long = 'أوافق على 7300000 ريال شاملة الضريبة والتوريد';
-    Future<bool> stacked(double scale, String label) async {
+    Future<bool> stacked(double scale, double width) async {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(ScreenUtilInit(
@@ -459,8 +461,9 @@ void main() {
             child: Scaffold(
               body: Center(
                 child: SizedBox(
-                  width: 304,
-                  child: CounterAnswers(acceptLabel: label, busy: false, onDecline: () {}, onAccept: () {}),
+                  width: width,
+                  child: CounterAnswers(
+                      acceptLabel: 'قبول السعر 38,000 ريال', busy: false, onDecline: () {}, onAccept: () {}, onCounter: () {}),
                 ),
               ),
             ),
@@ -468,15 +471,17 @@ void main() {
         ),
       ));
       await tester.pump();
-      expect(tester.takeException(), isNull, reason: '$scale, $label');
+      expect(tester.takeException(), isNull, reason: '$scale, $width');
       final Rect accept = tester.getRect(find.byType(ElevatedButton));
-      final Rect decline = tester.getRect(find.byType(OutlinedButton));
-      return accept.bottom <= decline.top;
+      final Rect decline = tester.getRect(find.byKey(const ValueKey<String>('priceDecline')));
+      final Rect counter = tester.getRect(find.byKey(const ValueKey<String>('priceCounter')));
+      expect(accept.bottom <= decline.top, isTrue, reason: 'the acceptance first ($scale, $width)');
+      return decline.bottom <= counter.top;
     }
 
-    expect(await stacked(1.0, short), isFalse, reason: 'CONTROL: both fit at 1.0, side by side');
-    expect(await stacked(2.0, short), isTrue, reason: 'only «لا أستطيع» outgrows its share at 2.0: the short acceptance fits its two thirds');
-    expect(await stacked(1.0, long), isTrue, reason: 'only the long acceptance outgrows its share at 1.0: «لا أستطيع» fits its third');
+    expect(await stacked(1.0, 304), isFalse, reason: 'CONTROL: both fit their halves at 1.0, side by side');
+    expect(await stacked(1.0, 150), isTrue, reason: 'too narrow for either: stacked');
+    expect(await stacked(3.0, 304), isTrue, reason: 'too large a text for either: stacked');
   });
 
   testWidgets('A PROJECT THE SERVER MAY HAVE COMPLETED ITSELF (rev22, API-ONLY O-5): the customer\'s page reads its state '

@@ -50,6 +50,8 @@ const List<String> _wireCodes = <String>[
   'too_many_projects',
   // 0389 (owner, 9 Nov): a review of a hire not yet done or cancelled, the reviews route's 409.
   'job_not_ended',
+  // 0489 (owner, 18 Nov): a price talk's 422s — a new price with no message, no price, a message past 280 code points.
+  'note_required', 'price_required', 'note_too_long',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
@@ -84,6 +86,33 @@ void main() {
     }
     expect(said.values.toSet().length, said.length, reason: 'two refusals read the same');
     expect(said['not_open'], 'لم يعد هذا الطلب يستقبل عروضًا', reason: 'the sentence the Firestore path has always said for a closed project');
+  });
+
+  // 0489 (the owner, 18 Nov 2026: a new price comes with a message, «… and so on till one agrees»), written out — not read
+  // from the table under test: D15's new refusals, and D13's already_agreed and stages_mismatch, each a sentence of its own.
+  test('A PRICE TALK\'S REFUSALS each read as their own sentence: no message, no price, a message too long, the price already '
+      'on the table, an agreed price, milestones that do not add up', () {
+    String conflict(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+    String code(String c) => apiMessage(ApiException(422, c, extra: const <String, dynamic>{'field': 'note'}));
+    final Map<String, String> said = <String, String>{
+      'note_required': code('note_required'),
+      'price_required': code('price_required'),
+      'note_too_long': code('note_too_long'),
+      'same_price': conflict('same_price'),
+      'already_agreed': conflict('already_agreed'),
+      'stages_mismatch': conflict('stages_mismatch'),
+    };
+    expect(said, <String, String>{
+      'note_required': 'اكتب رسالة مع السعر',
+      'price_required': 'اكتب السعر الذي تقترحه',
+      'note_too_long': 'الرسالة أطول من 280 حرفًا',
+      'same_price': 'هذا هو السعر الحالي، اكتب سعرًا مختلفًا',
+      'already_agreed': 'تم الاتفاق على السعر، ولا يمكن تغييره',
+      'stages_mismatch': 'مبالغ المراحل لا تساوي السعر، عدّلها أولًا',
+    });
+    expect(said.values.toSet().length, said.length, reason: 'two refusals read the same');
+    // The round door's other refusals keep the sentences they had: a closed project, a block.
+    expect(<String>[conflict('not_open'), conflict('blocked')], <String>['لم يعد هذا الطلب يستقبل عروضًا', 'لا يمكن التواصل مع هذا الحساب']);
   });
 
   test('D14\'s refusals read as their own sentences — a quote already decided on, and one withdrawn too often inside the hour', () {

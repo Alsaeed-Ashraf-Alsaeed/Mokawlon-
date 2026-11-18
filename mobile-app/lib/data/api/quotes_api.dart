@@ -107,8 +107,9 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   }
 
   @override
-  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next) async {
-    await _client.postJson('${_quotePath(project, quote)}/rounds', roundToApi(round), auth: true);
+  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
+      {List<ProposedStage>? stages}) async {
+    await _client.postJson('${_quotePath(project, quote)}/rounds', roundToApi(round, stages: stages), auth: true);
   }
 
   @override
@@ -209,12 +210,25 @@ List<Map<String, dynamic>> threadFromApi(Object? thread) => <Map<String, dynamic
 /// A round as D15 takes it. A counter carries its numbers when it states them; an acceptance
 /// carries NONE — it accepts the counter it answers, and a number of its own is refused (0263) —
 /// and neither does a refusal. The note rides with any of them.
-Map<String, dynamic> roundToApi(QuoteRound r) => <String, dynamic>{
+///
+/// [stages] (0489): the contractor's milestones re-split to the round's price, in D13's milestone shape
+/// ([stagesToApi]), on a counter or an acceptance only — the door saves them with the round, in its savepoint.
+Map<String, dynamic> roundToApi(QuoteRound r, {List<ProposedStage>? stages}) => <String, dynamic>{
       'kind': r.kind.name,
       if (r.kind == RoundKind.counter && r.price > 0) 'price': r.price,
       if (r.kind == RoundKind.counter && r.durationDays > 0) 'durationDays': r.durationDays,
       if (r.note.isNotEmpty) 'note': r.note,
+      if (stages != null && r.kind != RoundKind.declined) 'proposedStages': stagesToApi(stages),
     };
+
+/// Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey`.
+List<Map<String, dynamic>> stagesToApi(List<ProposedStage> stages) => <Map<String, dynamic>>[
+      for (final ProposedStage s in stages)
+        <String, dynamic>{
+          'stageKey': s.id, 'title': s.title, 'amount': s.amount,
+          'durationDays': s.durationDays, 'note': s.note,
+        },
+    ];
 
 /// A visit as D17 takes it: the move, and the moment only when it is a proposal — as UTC, since the
 /// page hands a local moment with no zone. Confirming or declining answers the proposal's moment.
@@ -304,11 +318,5 @@ Map<String, dynamic> quoteDraftToApi(ServiceApplication a) => <String, dynamic>{
       'costMaterials': a.costMaterials,
       'costEquipment': a.costEquipment,
       'costOther': a.costOther,
-      'proposedStages': <Map<String, dynamic>>[
-        for (final ProposedStage s in a.proposedStages)
-          <String, dynamic>{
-            'stageKey': s.id, 'title': s.title, 'amount': s.amount,
-            'durationDays': s.durationDays, 'note': s.note,
-          },
-      ],
+      'proposedStages': stagesToApi(a.proposedStages),
     };

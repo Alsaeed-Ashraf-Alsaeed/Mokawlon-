@@ -17,7 +17,12 @@ import '../models/service_application_model.dart';
 abstract class QuoteNegotiation {
   /// Files [round] on [quote]. [next] is the state the round leaves the negotiation in; the API's
   /// door derives it, so it is not sent. A refusal is the API's to raise, by name.
-  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next);
+  ///
+  /// [stages]: the contractor's milestones re-split to the round's price, saved WITH the round in one write (0489; the
+  /// owner, 18 Nov 2026: «modify the milestones prices so they edit then accept»). Only the contractor's own counter or
+  /// acceptance carries them; null sends none.
+  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
+      {List<ProposedStage>? stages});
 
   /// Proposes a visit at [visitAt], or confirms or declines the other side's proposal. The API
   /// knows who is asking; [proposedBy], the proposer's phone, is not sent.
