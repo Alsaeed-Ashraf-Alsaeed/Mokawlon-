@@ -399,6 +399,9 @@ const APP_DEFINERS = [
   // settles nothing (refused by name).
   { sig: 'nafath_transaction_claim(text)', call: "nafath_transaction_claim('probe-state-nobody-minted')", open: null },
   { sig: 'nafath_transaction_settle(text,text,bytea,bytea,text)', call: "nafath_transaction_settle('probe-state-nobody-minted', 'error')", open: null },
+  // نفاذ in the app (0483): the number picked in تطبيق نفاذ. Both are the signed-in caller's own: no caller, no answer.
+  { sig: 'nafath_mfa_precheck(bytea)', call: "nafath_mfa_precheck(decode(repeat('00', 32), 'hex'))", open: null },
+  { sig: 'nafath_mfa_close(uuid,text)', call: "nafath_mfa_close('01890a5d-ac96-774b-bcce-b30209a00999', 'error')", open: null },
   { sig: 'plan_save_structure(uuid,jsonb)', call: "plan_save_structure($1, '[]'::jsonb)",
     open: null },
   // Refused with no session, and not by the check that matters, for the reason
@@ -2443,6 +2446,7 @@ describe('every table can be addressed and secured', () => {
       'push_message_job(uuid)',                          // 40: a chat message's push (0273)
       'push_token_bury(text,text)',
       'nafath_bind(uuid,bytea,bytea,text)',              // 50: the identity is bound by the worker (0293)
+      'nafath_mfa_expire_sweep(integer)',                // 0483: an in-app attempt nobody came back to is closed, its seal erased
       // The sweeps — the cron half of the charter. No suite calls these AS THE WORKER, and
       // they are kept deliberately: `a sweep the worker cannot execute is a sweep that never
       // runs` is asserted elsewhere in this file, and the consumer is unwritten rather than
@@ -3196,6 +3200,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_content_views_count', 'trg_content_views_frozen', 'content_view',
       'slug_retire', 'nafath_assert', 'trg_slug_not_reserved',
       'nafath_transaction_claim', 'nafath_transaction_settle', 'nafath_bind',  // 50: the handshake's doors (0293)
+      'nafath_mfa_precheck', 'nafath_mfa_close', 'nafath_mfa_expire_sweep',  // 0483: نفاذ in the app
       // Suspension (0165). `account_is_suspended` is the one definition of
       // "suspended right now"; `account_is_live` is the same question from
       // outside, for a caller holding an id and not the row. `accounts_related`
@@ -3330,7 +3335,7 @@ describe('a grant cannot be talked into anything', () => {
 
   // Each of these is a column a row legitimately arrives with: its identity, its
   // parent, the moment it was made.
-  const ARRIVES_WITH = /^(id|.*_id|slug|phone|legacy_phone|signed_up_as|ordinal|kind|\w*created_at|filed_at|uploaded_at|written_at|asserted_at|phone_verified_at|expires_at|refresh_hash|family_id|platform|app_build|state|nonce|provider|ip|request_ip|object_path|rate|body)$/;
+  const ARRIVES_WITH = /^(id|.*_id|slug|phone|legacy_phone|signed_up_as|ordinal|kind|\w*created_at|filed_at|uploaded_at|written_at|asserted_at|phone_verified_at|expires_at|refresh_hash|family_id|platform|app_build|state|nonce|provider|ip|request_ip|object_path|rate|body|trans_id|random|nid_hmac|nid_enc)$/;
   const BORN = `
       SELECT c.relname AS tbl, a.attname AS col
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

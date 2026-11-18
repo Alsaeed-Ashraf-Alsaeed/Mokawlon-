@@ -1411,10 +1411,16 @@ export interface NafathTransactions {
   expiresAt: Timestamp;
   id: Generated<string>;
   ip: string | null;
+  kind: Generated<string>;
+  lastPolledAt: Timestamp | null;
+  nidEnc: Buffer | null;
+  nidHmac: Buffer | null;
   nonce: string;
   outcome: string | null;
   provider: Generated<string>;
+  random: string | null;
   state: string;
+  transId: string | null;
 }
 
 export interface NegotiationRounds {
