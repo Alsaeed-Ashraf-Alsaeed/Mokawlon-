@@ -3923,6 +3923,9 @@ describe('a grant cannot be talked into anything', () => {
         'view_digest_sweep',
         // 0477: marks each thread it reaches and writes the notices; answers a count the worker logs and never stores.
         'conversation_opened_sweep',
+        // 0483: closes the نفاذ numbers nobody came back to, erases their seals and writes the notices; answers a count the
+        // worker logs and never stores.
+        'nafath_mfa_expire_sweep',
         // F (0431): the stuck-complaint alert writes its outbox rows, and the owner-alert sweep writes the notices and marks each
         // event done; each answers a count the worker logs and never stores.
         'complaints_undecided_alert', 'owner_alerts_sweep',
@@ -4162,6 +4165,11 @@ describe('a grant cannot be talked into anything', () => {
       // row and the badge. Each writes what it was TOLD — nothing a new body could recompute.
       ['نفاذ\'s handshake: claimed, settled, bound (0293), and the identity written by nafath_assert (0170)',
        ['nafath_transaction_claim', 'nafath_transaction_settle', 'nafath_bind', 'nafath_assert']],
+      // 0483: نفاذ in the app. The precheck reads the caller's own badge and binding and answers a word nothing stores; the
+      // close writes the outcome Elm SAID onto the caller's own attempt, erases its seal and queues the same binding — a
+      // record of a moment, nothing a new body could recompute.
+      ['نفاذ in the app: the number flow\'s precheck and close (0483)',
+       ['nafath_mfa_precheck', 'nafath_mfa_close']],
       // S-A (0396): the property deal. The contact is written down once; a proposal, an answer and a withdrawal write the state
       // the people SAID, with the notice that tells the other side — a record of a moment, called from core (chat.ts, deals.ts)
       // inside the write itself. No row holds a result of another function that a new body could recompute differently.
