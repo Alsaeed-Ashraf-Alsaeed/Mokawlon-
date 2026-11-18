@@ -285,6 +285,11 @@ BEGIN
   IF p_outcome IS NULL OR p_outcome NOT IN ('valid', 'not_found', 'expired', 'city_mismatch', 'type_mismatch', 'unavailable') THEN
     RAISE EXCEPTION 'a check ends in one of REGA''s answers' USING ERRCODE = '22023';
   END IF;
+  -- A NULL type or city is meaningful for a FAL, which names no place, and a NULL city for an ad licence is an
+  -- advertisement that names none (the fit then compares it with none). A FAL that names one is refused, not emptied.
+  IF p_kind = 'fal' AND (p_type IS NOT NULL OR p_city IS NOT NULL) THEN
+    RAISE EXCEPTION 'a FAL licence names no place' USING ERRCODE = '23514', CONSTRAINT = 'rega_checks_fal_has_no_place';
+  END IF;
   today := (now() AT TIME ZONE 'Asia/Riyadh')::date;
   -- A "valid" whose end is not after today is not valid: REGA's own date decides, not the word.
   IF p_outcome = 'valid' AND (p_expires IS NULL OR p_expires <= today) THEN

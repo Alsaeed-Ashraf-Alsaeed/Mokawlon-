@@ -124,6 +124,10 @@ describe('0484 the one door into rega_checks', () => {
     await assert.rejects(() => record(owner, 'ad', nextLicence(), 'valid', { days: 0 }), (e) => e.code === '22023');
     await assert.rejects(() => record(owner, 'ad', nextLicence(), null), (e) => e.code === '22023');
     await assert.rejects(() => record(owner, 'fal', nextLicence(), 'city_mismatch'), (e) => e.code === '23514');
+    // A FAL names no place: one sent with a city is refused, not emptied.
+    await assert.rejects(() => as(owner, (q) => q(
+      "SELECT rega_check_record('fal', $1, NULL, 1::smallint, 'not_found', NULL::date)", [nextLicence()])),
+    (e) => e.code === '23514' && e.constraint === 'rega_checks_fal_has_no_place');
     await app.query('BEGIN');
     await assert.rejects(() => app.query(
       "SELECT rega_check_record('ad', '7000000001', 'villa', NULL::smallint, 'not_found', NULL::date)"),
