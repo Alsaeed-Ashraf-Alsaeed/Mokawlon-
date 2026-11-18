@@ -424,11 +424,13 @@ void main() {
   // page don't display the ad verification number, hide it and write verified ad».
   group('the ad\'s publisher and its licence', () {
     Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale,
-            String owner = '', String name = 'سلطان', String picture = '', bool isCard = false, String fal = '', String extra = ''}) =>
+            String owner = '', String name = 'سلطان', String picture = '', bool isCard = false, String fal = '', String extra = '',
+            bool falVerified = false, bool extraLicensed = false}) =>
         Property(
           id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, ownerImageUrl: picture, date: _future, propertyType: 'apartment',
           dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
           adLicenseNumber: licence, adLicenseExpiry: expiry, isCard: isCard, falLicenseNumber: fal, extraLicenseNumber: extra,
+          falVerified: falVerified, extraLicensed: extraLicensed,
         );
 
     testWidgets('the publisher\'s picture comes once their profile is read, and a tap opens it with that read (no second)',
@@ -479,19 +481,23 @@ void main() {
 
     // The owner, 13 Nov 2026, asked whether one tap away would do: «no licence number but type verified», then «any
     // licence don't show the number just show a badge as nafath licensed fal licensed and so on».
-    testWidgets('a viewer reads every licence as a badge, and no number anywhere, not even on a tap', (WidgetTester tester) async {
+    testWidgets('a viewer reads every licence as a badge, the ad licence\'s number beside its badge (REGA; the owner, 18 Nov '
+        '2026), and no other number anywhere, not even on a tap', (WidgetTester tester) async {
       for (final (PropertyOfferType offer, String extraBadge) in <(PropertyOfferType, String)>[
         (PropertyOfferType.dailyRent, 'مرخّص من وزارة السياحة'),
         (PropertyOfferType.offPlanSale, 'مرخّص من وافي'),
         (PropertyOfferType.sale, kLicensed),
       ]) {
         await _pump(tester,
-            PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55', extra: 'X-99'), profiles: _Profiles(null)),
+            PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55', extra: 'X-99', falVerified: true, extraLicensed: true),
+                profiles: _Profiles(null)),
             const <Property>[]);
         for (final String badge in <String>[kVerifiedAd, kFalLicensed, extraBadge]) {
           expect(find.text(badge), findsOneWidget, reason: '$offer: $badge');
         }
-        for (final String hidden in <String>['L-77', 'F-55', 'X-99', '2027-05-01', 'رقم ترخيص', 'رخصة فال', 'ينتهي في']) {
+        expect(find.text('L-77'), findsOneWidget, reason: '$offer: the ad licence\'s number, shown');
+        expect(find.textContaining('رقم ترخيص الإعلان', findRichText: true), findsOneWidget);
+        for (final String hidden in <String>['F-55', 'X-99', '2027-05-01', 'رخصة فال', 'ينتهي في']) {
           expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden');
         }
         for (final String key in <String>['propertyVerifiedAd', 'propertyFalLicensed', 'propertyExtraLicensed']) {
@@ -500,10 +506,24 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(BottomSheet), findsNothing, reason: '$offer: $key opens nothing');
         }
-        for (final String hidden in <String>['L-77', 'F-55', 'X-99']) {
+        for (final String hidden in <String>['F-55', 'X-99']) {
           expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden, not even on a tap');
         }
       }
+    });
+
+    testWidgets("0484: the FAL and extra badges are the server's marks, not a number the row happens to hold; a lapsed ad "
+        "licence shows neither its badge nor its number", (WidgetTester tester) async {
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(fal: 'F-55'), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.text(kFalLicensed), findsNothing, reason: 'a FAL number with no verified mark');
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(falVerified: true), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.text(kFalLicensed), findsOneWidget, reason: "the public detail's mark, with its number ''");
+      await _pump(tester,
+          PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, extraLicensed: true), profiles: _Profiles(null)),
+          const <Property>[]);
+      expect(find.text('مرخّص من وزارة السياحة'), findsOneWidget);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(expiry: '2020-01-01'), profiles: _Profiles(null)), const <Property>[]);
+      expect(<int>[find.text('L-77').evaluate().length, find.text(kVerifiedAd).evaluate().length], <int>[0, 0]);
     });
 
     testWidgets('a moderator, who checks them, reads every number and the ad\'s expiry in the badges\' place: on the review '

@@ -13,8 +13,12 @@ import '../home/remote_image.dart';
 
 /// What an advert's licence line says in place of its number, on the card and on the advert's page (owner, 12 Nov 2026:
 /// «don't display the ad verification number, hide it and write verified ad»; 13 Nov: «no licence number but type
-/// verified»). No viewer reads the number anywhere, not even on a tap; a moderator reads it on the advert's page.
+/// verified»). Since 18 Nov 2026 the AD licence's number is read beside it, on the card and on the advert's page (the
+/// owner: «licence number should be seen in the properties … as REGA said»); every other licence stays a badge.
 const String kVerifiedAd = 'إعلان موثّق';
+
+/// The card's licence line: [kVerifiedAd] and the ad licence's number (REGA).
+String verifiedAdLine(String number) => '$kVerifiedAd · ترخيص $number';
 
 /// A broker's FAL licence, as a badge in place of its number (owner, 13 Nov 2026: «any licence don't show the number
 /// just show a badge as nafath licensed fal licensed and so on»).
@@ -22,6 +26,12 @@ const String kFalLicensed = 'مرخّص من فال';
 
 /// An extra licence's badge when its offer type names no issuer ([PropertyOfferType.extraLicenceBadge]).
 const String kLicensed = 'مرخّص';
+
+/// «إعلاناتي»'s status of an advertisement hidden by its broker's FAL ending (0484), until the renewal.
+const String kFalHiddenStatus = 'مخفي حتى تجديد رخصة فال';
+
+/// «إعلاناتي»'s status of an advertisement whose ad licence ended (0484: the sweep's notice says the same).
+const String kLicenceHiddenStatus = 'مخفي حتى تجديد ترخيص الإعلان';
 
 /// What a [PropertyCard] measures, in `.w` design units.
 ///
@@ -153,9 +163,17 @@ class PropertyStatusPill extends StatelessWidget {
     } else if (property.dealStatus == PropertyDealStatus.closed) {
       label = property.dealStatus.label;
       ink = AppTheme.textSecondary;
-    } else if (property.isLicenceExpired || property.isExpired) {
-      // Before the pause: on the new backend the worker's sweep switches a
-      // lapsed or ended ad off, and a pause-first pill named that the owner's.
+    } else if (property.falHidden) {
+      // Hidden by the FAL's end, back by itself on the renewal (0484; the owner, 18 Nov 2026: «put a status on them hidden
+      // till you renew»). Before the lapse and the pause: neither the owner's switch nor an approval brings it back.
+      label = kFalHiddenStatus;
+      ink = const Color(0xFFB3261E);
+    } else if (property.isLicenceExpired) {
+      // Before the pause: the worker's sweep switches a lapsed ad off, and a pause-first pill named that the owner's.
+      // The words are the sweep's notice's (0484).
+      label = kLicenceHiddenStatus;
+      ink = const Color(0xFFB3261E);
+    } else if (property.isExpired) {
       label = 'منتهي الصلاحية';
       ink = const Color(0xFFB3261E);
     } else if (!property.isActive) {
@@ -329,7 +347,7 @@ class PropertyCard extends StatelessWidget {
     // A lapsed licence is not drawn with the verified mark: every surface that
     // shows a lapsed advert says the lapse itself (the moderators' row, the
     // owner's pill), as the site shows the lapse in the number's place (rev22,
-    // Q-N5). A public board never shows one. A live licence reads [kVerifiedAd], never its number (the owner's rule for the
+    // Q-N5). A public board never shows one. A live licence reads [kVerifiedAd] and, since 18 Nov 2026, its number ([verifiedAdLine]; before it, not the number: the owner's rule for the
     // advert's page, 12 Nov 2026, on its card too: phone's crop showed the board still printing it).
     final String licence = property.isLicenceExpired ? '' : property.adLicenseNumber.trim();
     return Padding(
@@ -423,7 +441,7 @@ class PropertyCard extends StatelessWidget {
                 SizedBox(width: 3.w),
                 Flexible(
                   child: Text(
-                    kVerifiedAd,
+                    verifiedAdLine(licence),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textDirection: TextDirection.rtl,

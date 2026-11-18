@@ -86,6 +86,14 @@ class PropertyQueueApi {
     // reports reads as one here (an empty expiry is lapsed to the model), and
     // so does a licence with no expiry, as the site's row has it.
     if (a['licenceLapsed'] == true || a['adLicenseExpiry'] is! String) doc['adLicenseExpiry'] = '';
+    // 0484: what the publisher checks say, for the moderator who decides: نفاذ, the ad licence at REGA, the FAL.
+    final Object? checks = a['checks'];
+    if (checks is Map) {
+      doc['adLicenceChecked'] = checks['adLicenceChecked'] == true;
+      doc['falVerified'] = checks['falVerified'] == true;
+      doc['falHidden'] = checks['falHidden'] == true;
+      doc['nafathVerified'] = checks['nafathVerified'] == true;
+    }
     return withQueuePerson(Property.fromJson(doc, id: '${a['id']}'), a, 'owner');
   }
 

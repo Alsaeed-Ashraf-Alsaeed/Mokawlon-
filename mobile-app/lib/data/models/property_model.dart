@@ -163,6 +163,7 @@ class Property {
     this.falVerified = false,
     this.extraLicensed = false,
     this.falHidden = false,
+    this.nafathVerified = false,
     this.hasDisputes = false,
     this.rightsNotes = '',
     this.status = PropertyStatus.pending,
@@ -330,6 +331,9 @@ class Property {
   /// Hidden by the FAL's end (`checks.falHidden`): «مخفي حتى تجديد رخصة فال» in «إعلاناتي», back by itself on the
   /// renewal (the owner, 18 Nov 2026: «hide them and tell him and put a status on them hidden till you renew»).
   final bool falHidden;
+
+  /// The publisher verified through نفاذ (`checks.nafathVerified`): read by the moderators' queue only.
+  final bool nafathVerified;
 
   /// Art. 5 requires disclosing the rights attached to the property,
   /// *including disputes*. [hasDisputes] is the honest switch; [rightsNotes]
@@ -601,6 +605,7 @@ class Property {
       falVerified: e['falVerified'] == true,
       extraLicensed: e['extraLicensed'] == true,
       falHidden: e['falHidden'] == true,
+      nafathVerified: e['nafathVerified'] == true,
       hasDisputes: asBool(e['hasDisputes']),
       rightsNotes: asString(e['rightsNotes']),
       date: asString(e['date']),

@@ -127,6 +127,23 @@ void main() {
       expect(<bool>[for (final Property p in properties) p.isLicenceExpired], <bool>[true, true, false]);
     });
 
+    test("0484: the moderator reads what the publisher checks say — نفاذ, the ad licence at REGA, a broker's FAL, and a "
+        "FAL-hidden advert — each ✓ or ✗; a row from before them reads ✗", () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        <String, dynamic>{..._row(_p1), 'advertiserRole': 'broker', 'falLicenseNumber': '1100012345',
+          'checks': <String, dynamic>{'adLicenceChecked': true, 'falVerified': false, 'nafathVerified': true, 'falHidden': true}},
+        _row(_p2),
+      ]));
+      final List<Property> properties = await s.api.pending();
+      expect(properties.map(propertyQueueChecks).toList(), <String>[
+        '✓ نفاذ · ✓ ترخيص الإعلان لدى الهيئة · ✗ فال · مخفي حتى تجديد رخصة فال',
+        '✗ نفاذ · ✗ ترخيص الإعلان لدى الهيئة',
+      ]);
+      expect(propertyQueueChecks(Property(id: 'w', title: 't', ownerPhone: '', ownerName: '', date: '', propertyType: 'villa',
+              offerType: PropertyOfferType.wantedBuy, advertiserRole: AdvertiserRole.broker, nafathVerified: true)),
+          '✓ نفاذ', reason: 'a «مطلوب» carries no licence and asks no FAL');
+    });
+
     test('G14: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
       await s.api.decide(_p1, approve: true, runDays: 14);

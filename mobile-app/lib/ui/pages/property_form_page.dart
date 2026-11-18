@@ -34,6 +34,7 @@ import '../widgets/properties/property_card.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/nafath/nafath_notice.dart';
 import '../widgets/nafath/nafath_verify_sheet.dart';
+import '../widgets/rega/fal_check_card.dart';
 import '../widgets/request/site_photos.dart';
 
 /// Field ceilings, mirroring the API's draft schema (property-routes.ts) and
@@ -151,11 +152,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
   String? _adAnswer;
   bool _adChecking = false;
 
-  /// The account's FAL (GET /rega/fal), read once a new broker's advertisement needs it; null until then.
+  /// The account's FAL, as [FalCheckCard] last read or checked it; null until then.
   FalView? _fal;
-  String? _falAnswer;
-  bool _falChecking = false;
-  bool _falReading = false;
 
   String get _adKey => '${_adLicense.text.trim()}|$_typeKey|${_location.city.trim()}';
 
@@ -228,64 +226,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     });
   }
 
-  Future<void> _readFal() async {
-    if (_falReading || _fal != null) return;
-    setState(() {
-      _falReading = true;
-      _falAnswer = null;
-    });
-    FalView? fal;
-    String? answer;
-    try {
-      fal = await RegaChecks.choose().fal();
-    } on RegaFailure catch (e) {
-      answer = regaFailureText(e.code);
-    } catch (_) {
-      answer = regaFailureText('unavailable');
-    }
-    if (!mounted) return;
-    setState(() {
-      _falReading = false;
-      _fal = fal;
-      _falAnswer = answer;
-      if (fal != null && _falLicense.text.trim().isEmpty && fal.number != null) _falLicense.text = fal.number!;
-    });
-  }
+  void _pickRole(AdvertiserRole role) => setState(() => _role = role);
 
-  Future<void> _checkFal() async {
-    FocusScope.of(context).unfocus();
-    final String number = _falLicense.text.trim();
-    if (number.isEmpty) {
-      setState(() => _falAnswer = 'أدخل رقم رخصة فال أولًا');
-      return;
-    }
-    setState(() {
-      _falChecking = true;
-      _falAnswer = null;
-    });
-    FalCheck? r;
-    String? answer;
-    try {
-      r = await RegaChecks.choose().checkFal(number);
-      if (!r.verified) answer = falAnswerText(r.status);
-    } on RegaFailure catch (e) {
-      answer = falAnswerText(e.code);
-    } catch (_) {
-      answer = regaFailureText('unavailable');
-    }
-    if (!mounted) return;
-    setState(() {
-      _falChecking = false;
-      if (r != null) _fal = r.fal;
-      _falAnswer = answer;
-      if (_falOk && _error != null) _error = null;
-    });
-  }
-
-  void _pickRole(AdvertiserRole role) {
-    setState(() => _role = role);
-    if (_falNeeded) _readFal();
-  }
+  void _falNow(FalView? fal) => setState(() {
+        _fal = fal;
+        if (_falOk && _error == PropertyFormPageLicence.falUnchecked) _error = null;
+      });
 
   bool _busy = false;
   String? _error;
@@ -477,7 +423,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     if (!AllCities.isPlace(_location.city)) _location.city = '';
 
     if (!_isEditing) _restoreDraft();
-    if (_falNeeded) _readFal();
   }
 
   @override
@@ -602,7 +547,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       _rightsNotes.text = (d['rightsNotes'] ?? '').toString();
       _hasDisputes = d['hasDisputes'] == true;
     });
-    if (_falNeeded) _readFal();
   }
 
   static AdvertiserRole _roleFromName(String name) {
@@ -1425,7 +1369,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       ],
       if (_falNeeded) ...<Widget>[
         SizedBox(height: 14.h),
-        _falCard(),
+        // The account's FAL, read when the card is shown (FalCheckCard).
+        FalCheckCard(enabled: !_busy, onChanged: _falNow),
       ],
       if (_role == AdvertiserRole.agent) ...<Widget>[
         SizedBox(height: 14.h),
@@ -1565,90 +1510,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
           ),
         ],
       ],
-    );
-  }
-
-  /// The broker's FAL, once per account: verified and current, it is a line; otherwise the number and «تحقق الآن».
-  Widget _falCard() {
-    final FalView? fal = _fal;
-    final List<Widget> body = <Widget>[];
-    if (_falReading) {
-      body.add(Row(children: <Widget>[
-        SizedBox(width: 16.r, height: 16.r, child: const CircularProgressIndicator(strokeWidth: 2)),
-        SizedBox(width: 8.w),
-        Text('جارٍ قراءة رخصة فال…', style: AppTheme.caption),
-      ]));
-    } else if (fal == null) {
-      // GET /rega/fal did not answer: say why, and offer it again. Sending waits for a verified FAL.
-      body.add(Row(children: <Widget>[
-        Expanded(
-            child: Text(_falAnswer ?? regaFailureText('unavailable'),
-                key: const ValueKey<String>('falAnswer'),
-                style: TextStyle(fontSize: 12.r, height: 1.6, color: Colors.red.shade700))),
-        TextButton(
-          key: const ValueKey<String>('falRetry'),
-          onPressed: _busy ? null : _readFal,
-          child: const Text('أعد المحاولة'),
-        ),
-      ]));
-    } else if (_falOk) {
-      final String ends = fal.expiresOn == null ? '' : ' — تنتهي في ${fal.expiresOn}';
-      body.add(Row(key: const ValueKey<String>('falOk'), children: <Widget>[
-        Icon(Icons.verified, color: Colors.green.shade700, size: 18.r),
-        SizedBox(width: 6.w),
-        Expanded(
-            child: Text('رخصة فال موثّقة لدى الهيئة العامة للعقار$ends',
-                style: TextStyle(fontSize: 12.r, height: 1.6, color: Colors.green.shade800, fontWeight: FontWeight.w600))),
-      ]));
-    } else {
-      if (fal.lapsed) {
-        body.add(Padding(
-          padding: EdgeInsets.only(bottom: 8.h),
-          child: Text('انتهت رخصة فال — إعلاناتك كوسيط مخفية حتى تجددها لدى الهيئة ثم تتحقق منها هنا',
-              style: TextStyle(fontSize: 12.r, height: 1.6, color: Colors.orange.shade900)),
-        ));
-      }
-      body.addAll(<Widget>[
-        CustomField(
-          key: const ValueKey<String>('falField'),
-          width: double.infinity,
-          height: 52.h,
-          maxLength: _Limits.licence,
-          controller: _falLicense,
-          enabled: !_busy,
-          textDirection: TextDirection.ltr,
-          textAlign: TextAlign.left,
-          hint: 'مثال: 1100012345',
-          onChanged: (_) => setState(() => _falAnswer = null),
-          onTap: () => adjustCursor(_falLicense, setState),
-        ),
-        SizedBox(height: 8.h),
-        _checkRow(
-          keyName: 'fal',
-          ok: false,
-          okText: '',
-          busy: _falChecking,
-          answer: _falAnswer,
-          onCheck: _checkFal,
-        ),
-      ]);
-    }
-    return Container(
-      key: const ValueKey<String>('falCard'),
-      padding: EdgeInsets.all(12.r),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: AppTheme.radius,
-        border: Border.all(color: AppTheme.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _label('رخصة فال للوساطة العقارية', 'تُطلب مرة واحدة لحسابك وتُتحقق لدى الهيئة العامة للعقار'),
-          SizedBox(height: 8.h),
-          ...body,
-        ],
-      ),
     );
   }
 

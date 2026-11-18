@@ -13,6 +13,7 @@ import '../../data/api/properties_owner.dart' show kMineDealClosed, kMineDealOpe
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/property_schema.dart';
+import '../../data/rega/rega_checks.dart' show FalView;
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -24,6 +25,7 @@ import '../widgets/properties/deal_hint.dart';
 import '../widgets/properties/my_property_card.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
+import '../widgets/rega/fal_check_card.dart';
 import '../widgets/taken_down.dart';
 import 'property_form_page.dart';
 import '../widgets/reads_again_when_shown.dart';
@@ -279,7 +281,36 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
               ),
             ),
           ),
-        if (needsFreshLicence && property.status == PropertyStatus.approved)
+        // Hidden by the FAL's end (0484): the renewal brings it back by itself, with no review (the owner, 18 Nov 2026).
+        if (property.falHidden)
+          Container(
+            key: ValueKey<String>('myPropertyFalHidden-${property.id}'),
+            margin: EdgeInsets.only(bottom: 8.h),
+            padding: EdgeInsets.all(10.r),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFDEDED),
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: const Color(0xFFF5C6C4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  MyPropertiesFalText.hidden,
+                  style: TextStyle(fontSize: 11.5.r, height: 1.6, color: const Color(0xFF7A1F1A)),
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    key: ValueKey<String>('myPropertyFalRenew-${property.id}'),
+                    onPressed: _renewFal,
+                    child: Text('تحقق من رخصة فال', style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (needsFreshLicence && property.status == PropertyStatus.approved && !property.falHidden)
           Container(
             margin: EdgeInsets.only(bottom: 8.h),
             padding: EdgeInsets.all(10.r),
@@ -301,6 +332,28 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
         // Where a deal is closed (A-1): in the chat of the person who took it, which is what earns a rating.
         if (showsDealHint(property)) const DealHint(),
     ];
+  }
+
+  /// «تحقق من رخصة فال»: the FAL card in a sheet. A valid check is the renewal (rega_check_record): the hidden
+  /// advertisements come back by themselves and the server tells the owner «عادت إعلاناتك»; the list reads again.
+  Future<void> _renewFal() async {
+    final bool? renewed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20.r))),
+      builder: (BuildContext ctx) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 16.h + MediaQuery.of(ctx).viewInsets.bottom),
+          child: FalCheckCard(onChanged: (FalView? fal) {
+            if (fal?.current == true) Navigator.of(ctx).pop(true);
+          }),
+        ),
+      ),
+    );
+    if (!mounted || renewed != true) return;
+    showDoneToast(MyPropertiesFalText.renewed, context);
+    await readAgain();
   }
 
   /// The end of the card's bottom row (the owner, 16 Nov 2026: the edit button in the card it edits): «تعديل» in sight,
@@ -357,7 +410,8 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                 size: 20.r, color: AppTheme.textSecondary),
             onSelected: (String action) => _handle(property, action),
             itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
-              if (property.status == PropertyStatus.approved && !runOver)
+              // No switch on a FAL-hidden advertisement either: the server refuses it (fal_hidden) until the renewal.
+              if (property.status == PropertyStatus.approved && !runOver && !property.falHidden)
                 PopupMenuItem<String>(
                   value: 'toggleActive',
                   child: Text(
@@ -498,4 +552,11 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
       ),
     );
   }
+}
+
+/// «إعلاناتي»'s words for an advertisement hidden by its broker's FAL ending (0484).
+abstract final class MyPropertiesFalText {
+  static const String hidden = 'انتهت رخصة فال فأُخفي هذا الإعلان — جدّد الرخصة لدى الهيئة العامة للعقار ثم تحقق منها هنا، '
+      'ويعود الإعلان من تلقاء نفسه دون مراجعة جديدة.';
+  static const String renewed = 'تم التحقق من رخصة فال — عادت إعلاناتك المخفية';
 }

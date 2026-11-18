@@ -104,7 +104,8 @@ void main() {
   });
 
   group('PropertyCard', () {
-    testWidgets('renders the licence line as «إعلان موثّق», never its number, and the price', (tester) async {
+    testWidgets('renders the licence line as «إعلان موثّق» with the ad licence\'s number (REGA; the owner, 18 Nov 2026), and '
+        'the price', (tester) async {
       await _pump(
         tester,
         Center(
@@ -114,12 +115,9 @@ void main() {
           ),
         ),
       );
-      // The owner's rule for the advert's page, on its card too (12 Nov 2026); the literal pins the TEXT, not the name.
+      // The badge's words (12 Nov 2026) and, since 18 Nov 2026, the number beside them; the literal pins the TEXT.
       expect(kVerifiedAd, 'إعلان موثّق');
-      expect(find.text(kVerifiedAd), findsOneWidget);
-      expect(find.textContaining('7200012345', findRichText: true), findsNothing,
-          reason: 'no viewer reads the number anywhere (owner, 13 Nov 2026)');
-      expect(find.textContaining('ترخيص الإعلان'), findsNothing);
+      expect(find.text('إعلان موثّق · ترخيص 7200012345'), findsOneWidget);
       expect(find.textContaining('850,000'), findsOneWidget);
       expect(find.textContaining('النرجس'), findsWidgets);
       expect(tester.takeException(), isNull);
@@ -136,8 +134,8 @@ void main() {
             ),
           ),
         );
-        expect(<int>[find.text(kVerifiedAd).evaluate().length, find.byIcon(Icons.verified).evaluate().length],
-            <int>[lines, lines], reason: expiry);
+        expect(<int>[find.textContaining(kVerifiedAd).evaluate().length, find.textContaining('7200012345').evaluate().length,
+            find.byIcon(Icons.verified).evaluate().length], <int>[lines, lines, lines], reason: expiry);
       }
     });
 

@@ -513,6 +513,8 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
             ? '⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة'
             : 'الترخيص: ${property.adLicenseNumber} حتى ${property.adLicenseExpiry.split(' ').first}',
       if (property.falLicenseNumber.trim().isNotEmpty) 'فال: ${property.falLicenseNumber}',
+      // 0484: what was checked, and by whom — نفاذ, the ad licence at REGA, a broker's FAL.
+      propertyQueueChecks(property),
       if (property.hasDisputes) '⚠ أفصح عن نزاع: ${property.rightsNotes}',
     ];
     return Column(
@@ -644,4 +646,16 @@ class _ReasonDialogState extends State<_ReasonDialog> {
       ],
     );
   }
+}
+
+/// The moderators' line of what the publisher checks say (0484): ✓ checked, ✗ not.
+String propertyQueueChecks(Property p) {
+  String mark(bool ok) => ok ? '✓' : '✗';
+  final bool wanted = p.offerGroup == PropertyOfferGroup.wanted;
+  return <String>[
+    '${mark(p.nafathVerified)} نفاذ',
+    if (!wanted) '${mark(p.adLicenceChecked)} ترخيص الإعلان لدى الهيئة',
+    if (p.advertiserRole == AdvertiserRole.broker && !wanted) '${mark(p.falVerified)} فال',
+    if (p.falHidden) 'مخفي حتى تجديد رخصة فال',
+  ].join(' · ');
 }

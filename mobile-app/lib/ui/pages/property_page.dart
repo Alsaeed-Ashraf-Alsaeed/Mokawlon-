@@ -51,8 +51,12 @@ import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 /// The owner decided otherwise for the numbers (12 and 13 Nov 2026): a viewer
 /// reads every licence as a badge ([kVerifiedAd] while the ad's licence is
 /// live, [kFalLicensed], an extra licence's issuer, and each licence the specs
-/// hold, [kLicenceSpecBadges]) and no number anywhere, not even on a tap; a
-/// moderator still reads every number, and the expiry.
+/// hold, [kLicenceSpecBadges]) — EXCEPT the ad licence's own number, which
+/// every viewer reads since 18 Nov 2026 (the owner: «licence number should be
+/// there as REGA said»). A moderator still reads every number, and the expiry.
+/// Since 0484 the FAL and the extra licence's badges are the server's marks
+/// ([Property.falVerified], [Property.extraLicensed]): their numbers are no
+/// viewer's, so the public detail serves them as ''.
 class PropertyPage extends StatefulWidget {
   const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
 
@@ -541,12 +545,14 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // instead ([_licenceNumbers], and the specs table).
     final bool moderating = _moderating;
     final PublicProfile? who = _publisherProfile;
-    final String? extraBadge =
-        property.extraLicenseNumber.trim().isEmpty ? null : property.offerType.extraLicenceBadge ?? kLicensed;
+    // The owner's own rows carry the number; the public detail only the mark.
+    final String? extraBadge = property.extraLicensed || property.extraLicenseNumber.trim().isNotEmpty
+        ? property.offerType.extraLicenceBadge ?? kLicensed
+        : null;
     final List<Widget> badges = <Widget>[
       if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired)
         const AppChip(key: ValueKey<String>('propertyVerifiedAd'), label: kVerifiedAd, icon: Icons.verified),
-      if (!moderating && property.falLicenseNumber.trim().isNotEmpty)
+      if (!moderating && property.falVerified)
         const AppChip(key: ValueKey<String>('propertyFalLicensed'), label: kFalLicensed, icon: Icons.badge_outlined),
       if (!moderating && extraBadge != null)
         AppChip(
@@ -643,6 +649,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // place, and the ad's expiry: on the review queue's page ([PropertyPage.reviewBar]) and wherever a listed
           // moderator opens the advert.
           if (moderating) ..._licenceNumbers(wanted: wanted, expiryLabel: expiryLabel),
+          // The ad licence's number, to every viewer (REGA; the owner, 18 Nov 2026), while it is live.
+          if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired) ...<Widget>[
+            SizedBox(height: 8.h),
+            _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber.trim()),
+          ],
           if (badges.isNotEmpty) ...<Widget>[
             SizedBox(height: 8.h),
             Wrap(spacing: 6.w, runSpacing: 6.h, children: badges),

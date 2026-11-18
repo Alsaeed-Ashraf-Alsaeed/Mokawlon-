@@ -38,6 +38,8 @@ import 'package:real_state/data/api/page.dart';
 const String _seller = '+966552170078';
 
 const String _ended = 'منتهي الصلاحية';
+const String _licenceHidden = 'مخفي حتى تجديد ترخيص الإعلان';
+const String _falHidden = 'مخفي حتى تجديد رخصة فال';
 const String _listingPaused = 'متوقف مؤقتاً';
 const String _propertyPaused = 'متوقف مؤقتًا';
 const String _notice = 'انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليُعرض من جديد.';
@@ -61,12 +63,13 @@ Property _property({
   bool isActive = true,
   String licence = '2999-01-01',
   String expiresAt = '2999-01-01 00:00:00.000000',
+  bool falHidden = false,
 }) =>
     Property(
       id: 'p1', title: 'شقة للاختبار', description: 'شقة جديدة بدور أول مع مصعد وموقف خاص.', ownerPhone: _seller,
       ownerName: 'السعيد', date: '2026-08-31 10:00:00.000000', propertyType: 'apartment', city: 'الرياض',
       district: 'النرجس', area: 180, price: 850000, adLicenseNumber: '7200012345', adLicenseExpiry: licence,
-      expiresAt: expiresAt, status: status, dealStatus: deal, isActive: isActive,
+      expiresAt: expiresAt, status: status, dealStatus: deal, isActive: isActive, falHidden: falHidden,
     );
 
 UserModel _user() => UserModel(
@@ -206,7 +209,11 @@ void main() {
 
   group('PropertyStatusPill reads a lapsed licence or an ended run before the pause, as ownerStatusOf does', () {
     final Map<String, (Property, String)> arms = <String, (Property, String)>{
-      'switched off by the sweep, its licence lapsed': (_property(isActive: false, licence: '2020-01-01'), _ended),
+      'switched off by the sweep, its licence lapsed': (_property(isActive: false, licence: '2020-01-01'), _licenceHidden),
+      // 0484: hidden by the FAL's end, before the lapse and the pause, until the renewal.
+      'hidden by the FAL\'s end': (_property(isActive: false, falHidden: true), _falHidden),
+      'hidden by the FAL\'s end, its licence lapsed too': (_property(isActive: false, falHidden: true, licence: '2020-01-01'),
+          _falHidden),
       'switched off, its run over': (_property(isActive: false, expiresAt: _past), _ended),
       'paused by its owner, licence and run good': (_property(isActive: false), _propertyPaused),
       'closed, its licence lapsed': (_property(deal: PropertyDealStatus.closed, isActive: false, licence: '2020-01-01'),
@@ -216,7 +223,7 @@ void main() {
     for (final MapEntry<String, (Property, String)> arm in arms.entries) {
       testWidgets('${arm.key}: «${arm.value.$2}»', (WidgetTester tester) async {
         await _pump(tester, PropertyStatusPill(property: arm.value.$1));
-        final List<String> all = <String>[_ended, _propertyPaused, 'تم البيع / التأجير', 'منشور'];
+        final List<String> all = <String>[_ended, _licenceHidden, _falHidden, _propertyPaused, 'تم البيع / التأجير', 'منشور'];
         expect(_count(all), <int>[for (final String t in all) t == arm.value.$2 ? 1 : 0]);
       });
     }
