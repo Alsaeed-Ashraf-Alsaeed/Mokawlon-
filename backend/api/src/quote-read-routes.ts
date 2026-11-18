@@ -91,8 +91,10 @@ export const MY_OFFERS_PAGE = {
         required: ['id', 'slug', 'details', 'status', 'cityId'] },
       // Which of «عروضي»'s eight partitioning chips the offer is under, from its project's state too (16 Nov 2026;
       // «ملغي», `cancelled`, the seventh, and «لم يُختر», `notPicked`, the eighth, 17 Nov).
-      chip: { type: ['string', 'null'], enum: [...MY_OFFER_CHIPS, null] } },
-      required: [...QUOTE_ROW.required, 'request', 'chip'] } },
+      chip: { type: ['string', 'null'], enum: [...MY_OFFER_CHIPS, null] },
+      // The negotiation inline, as D11's (18 Nov 2026: the card says what the customer did). By ROLE, never an account id.
+      thread: { type: 'array', items: ROUND_OUT } },
+      required: [...QUOTE_ROW.required, 'request', 'chip', 'thread'] } },
     nextCursor: { type: ['string', 'null'] },
     // How many of the caller's offers each of «عروضي»'s chips holds, on the first page; `null` on every later one.
     counts: { type: ['object', 'null'],

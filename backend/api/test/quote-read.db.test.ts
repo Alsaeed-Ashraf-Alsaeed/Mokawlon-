@@ -104,7 +104,9 @@ const JOBS = ['بناء ملحق خارجي من غرفتين ودورة ميا�
   // The offers page's stars (17 Nov 2026).
   'تركيب جلسة خشبية مع مظلة في الحديقة',
   // «عروضي»'s offer states (17 Nov 2026): the hire cancelled and the hire taken down.
-  'تركيب خزان مياه علوي مع مضخة ضغط', 'كسوة جدران المجلس بألواح خشبية'];
+  'تركيب خزان مياه علوي مع مضخة ضغط', 'كسوة جدران المجلس بألواح خشبية',
+  // What the customer did, on «عروضي»'s card (18 Nov 2026).
+  'تبليط سطح المنزل ببلاط عازل للحرارة', 'تركيب درابزين زجاجي للدرج الداخلي', 'إنشاء مستودع صغير من ألواح الساندوتش'];
 let n = 0;
 async function openProject(app: Server): Promise<string> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
@@ -411,6 +413,48 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
     const offers = await withActor(pool!, await session(contractor), (tx) => myOffers(tx, { limit: 5 }));
     assert.ok(offers.items.some((o) => o.id === a));
     assert.equal(shape(offers.items[0].request as Record<string, unknown>).slug, 'string');
+    } finally { await app.close(); }
+  });
+  // WHAT THE CUSTOMER DID IS ON THE CARD (the owner, 18 Nov 2026, first-hand: «if the user did anything like modify offer
+  // price or the offer set a time for the contractor to come you have to display this in the outer offer card»): D19
+  // carries each offer's negotiation inline, as D11 does, so «عروضي» draws the price on the table and whose turn it is.
+  test('each offer carries its negotiation inline, oldest first, by role: none, a customer\'s counter, and a counter answered and agreed', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+    const round = async (who: Who, req: string, a: string, payload: Record<string, unknown>) => {
+      const r = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${a}/rounds`, headers: who.headers, payload });
+      assert.equal(r.statusCode, 200, r.body);
+    };
+    const [r1, r2, r3] = [await openProject(app), await openProject(app), await openProject(app)];
+    const quiet = await quote(app, contractor, r1, 30000);
+    const countered = await quote(app, contractor, r2, 50000);
+    await round(customer, r2, countered, { kind: 'counter', price: 45000, durationDays: 20 });
+    const agreed = await quote(app, contractor, r3, 60000);
+    await round(customer, r3, agreed, { kind: 'counter', price: 52000 });
+    await round(contractor, r3, agreed, { kind: 'counter', price: 56000 });
+    await round(customer, r3, agreed, { kind: 'accepted' });
+    // Explicit moments ahead of every other offer this file filed (the test above puts its own up to three hours on),
+    // so the page order below is a fact of the fixture.
+    for (const [id, h] of [[quiet, 10], [countered, 11], [agreed, 12]] as const) {
+      await owner!.query('UPDATE applications SET filed_at = now() + make_interval(hours => $2) WHERE id = $1', [id, h]);
+    }
+    const items = (await get(app, contractor, '/api/v1/me/offers?limit=50')).json().items as Array<Record<string, any>>;
+    const of = (id: string) => items.find((i) => i.id === id)!;
+    const brief = (id: string) => (of(id).thread as any[]).map((x) => [x.byRole, x.kind, x.price, x.durationDays]);
+    assert.deepEqual(of(quiet).thread, [], 'an offer with no rounds carries an empty thread, not none');
+    assert.deepEqual(brief(countered), [['customer', 'counter', 45000, 20]]);
+    assert.equal(of(countered).negotiation, 'countered');
+    assert.deepEqual(brief(agreed).map(([by, kind]) => [by, kind]),
+      [['customer', 'counter'], ['contractor', 'counter'], ['customer', 'accepted']], 'not oldest first, or a round missing');
+    assert.deepEqual(brief(agreed).slice(0, 2).map((x) => x[2]), [52000, 56000]);
+    assert.equal(of(agreed).negotiation, 'agreed');
+    // The rounds are numbered as the thread holds them, so a client may order them itself.
+    assert.deepEqual((of(agreed).thread as any[]).map((x) => x.ordinal), [1, 2, 3]);
+    // A second page carries its own offers' threads too: the threads are read for the page, not only the first.
+    const p1 = (await get(app, contractor, '/api/v1/me/offers?limit=1')).json();
+    const p2 = (await get(app, contractor, `/api/v1/me/offers?limit=1&cursor=${encodeURIComponent(p1.nextCursor)}`)).json();
+    assert.deepEqual([p1.items[0].id, p2.items[0].id], [agreed, countered], 'the fixture is not the newest two');
+    assert.equal(p2.items[0].thread.length, 1, 'a later page lost its thread');
     } finally { await app.close(); }
   });
 });

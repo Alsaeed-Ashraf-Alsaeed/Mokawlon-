@@ -214,6 +214,9 @@ export interface MyOffer extends QuoteRow {
   request: { id: string; slug: string; details: string; status: string; cityId: number | null } | null;
   /** Which of «عروضي»'s seven partitioning chips the offer is under ([MY_OFFER_CHIPS]), from its project's state too. */
   chip: MyOfferChip | null;
+  /** The negotiation inline, as D11 carries it (the owner, 18 Nov 2026: what the customer did — a new price, a visit — is
+   *  on the offer's card in «عروضي», not only on its own page). Read for the whole page in ONE query ([threadsOf]). */
+  thread: QuoteRound[];
 }
 
 /**
@@ -380,6 +383,8 @@ export async function myOffers(
     counts = Object.fromEntries(MY_OFFER_FILTERS.map((f) => [f, Number(c?.[f] ?? 0)])) as MyOfferCounts;
   }
   const page = rows.slice(0, limit);
+  // The page's negotiations in one query on `UNIQUE (application_id, ordinal)`: at most eight rounds an offer (0262).
+  const threads = await threadsOf(tx, page.map((r) => String(r.id)));
   const items: MyOffer[] = page.map((r) => ({
     ...quoteRow(r),
     request: r.request_id_seen === null || r.request_id_seen === undefined ? null : {
@@ -389,6 +394,7 @@ export async function myOffers(
       cityId: r.request_city === null || r.request_city === undefined ? null : Number(r.request_city),
     },
     chip: (MY_OFFER_CHIPS as readonly unknown[]).includes(r.chip) ? r.chip as MyOfferChip : null,
+    thread: threads.get(String(r.id)) ?? [],
   }));
   const last = page[page.length - 1];
   return { items, nextCursor: rows.length > limit && last ? cursorFor(last, OFFER_CURSOR[sort]) : null, counts };
