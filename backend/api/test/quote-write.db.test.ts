@@ -158,6 +158,8 @@ const JOBS = [
   'إنشاء مسبح خارجي صغير مع غرفة مضخات',
   // One more for H5-1b-3a's validity bound.
   'تركيب واجهات زجاجية للمحل التجاري مع باب أوتوماتيكي',
+  // One more for 0485: a quote another was picked over stays closed.
+  'ترميم دورات مياه الدور الأرضي وتغيير التمديدات الصحية',
 ];
 let n = 0;
 /** A project the moderator has opened, which is the only state a quote may be filed against. */
@@ -376,6 +378,40 @@ describe('filing a quote (D13)', () => {
     // AND THE PRICE DID NOT MOVE — the refusal is the point, not the status code.
     assert.equal(Number((await owner!.query(
       'SELECT price FROM applications WHERE id = $1', [appId])).rows[0].price), 30000);
+    await app.close();
+  });
+
+  test('A QUOTE ANOTHER WAS PICKED OVER STAYS CLOSED (0485): refused while the hire stands and after an un-hire, its terms kept', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    assert.equal((await quote(app, contractor, id, { price: 12000 })).statusCode, 200);
+    assert.equal((await quote(app, rival, id, { price: 20000 })).statusCode, 200);
+    const ids = (await owner!.query(
+      'SELECT contractor_id::text AS who, id FROM applications WHERE request_id = $1', [id])).rows;
+    const rivals = ids.find((r) => r.who === rival.id)!.id;
+    const mineId = ids.find((r) => r.who === contractor.id)!.id;
+    await approve(rivals);
+    const marked = async () => (await owner!.query(
+      'SELECT status::text AS s, lost_to_hire_at IS NOT NULL AS lost, price FROM applications WHERE id = $1', [mineId])).rows[0];
+    assert.deepEqual({ ...(await marked()), price: Number((await marked()).price) }, { s: 'rejected', lost: true, price: 12000 },
+      'the fixture: the hire did not turn this quote out, so the refusals below would be about something else');
+
+    // The quote's own reason while the hire stands (the project is inProgress, which would say `not_open`).
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 1 })),
+      { status: 409, code: 'conflict', reason: 'not_picked' });
+    // An un-hire puts the project back to open: still closed.
+    await owner!.query('BEGIN');
+    await owner!.query("SELECT set_config('app.role', 'user', true)");
+    await owner!.query("SELECT set_config('app.account_id', $1, true)", [customer.id]);
+    await owner!.query("SELECT application_decide($1, 'pending'::application_status)", [rivals]);
+    await owner!.query('COMMIT');
+    assert.equal((await owner!.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s, 'open');
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 1 })),
+      { status: 409, code: 'conflict', reason: 'not_picked' });
+    // AND NOTHING MOVED: the status, the mark and the price are as the hire left them.
+    const after = await marked();
+    assert.deepEqual([after.s, after.lost, Number(after.price)], ['rejected', true, 12000]);
     await app.close();
   });
 

@@ -391,6 +391,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // The customer has hired on these terms and an engagement exists. Changing the price
       // now would rewrite what was agreed.
       case 'already_approved': return fail(reply, 409, 'conflict', { reason: 'already_approved' });
+      // The customer picked another quote on this project (0485): this one is closed for good, whatever the project's state.
+      case 'not_picked': return fail(reply, 409, 'conflict', { reason: 'not_picked' });
       // The milestones (H5-1a, 0303). One key twice is reachable over HTTP — `uniqueItems` compares
       // whole objects; more than twelve is not (`maxItems` refuses first), and is the in-process
       // contract for the website's server code, which calls core with no route in front of it.

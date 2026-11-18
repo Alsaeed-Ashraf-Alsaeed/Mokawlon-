@@ -95,7 +95,7 @@ export interface QuoteDraft {
 }
 
 export type Refusal =
-  | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_a_contractor'
+  | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_picked' | 'not_a_contractor'
   | 'duplicate_stage' | 'too_many_stages';
 
 export type FileOutcome =
@@ -125,6 +125,8 @@ const values = (d: QuoteDraft): unknown[] => [
  *     engagement exists; changing the price afterwards would rewrite what was agreed. It is
  *     refused by name here rather than left to the `applications_hired_terms` trigger, so the
  *     contractor is told why instead of receiving a constraint violation.
+ *   * a quote a hire of ANOTHER quote turned out (`lost_to_hire_at`, 0479) is not re-filed at all (0485):
+ *     `not_picked`, whatever the project's state;
  *   * a REJECTED or WITHDRAWN quote goes back to `pending` through `application_requote`,
  *     which also clears `decided_at` and `withdrawn_at` — a pending row still carrying
  *     `decided_at` reads as decided to anything that asks (`mokawlon-2f`).
@@ -165,7 +167,7 @@ export async function fileQuote(
   if (String(r.customer_id) === await me(tx)) return { outcome: 'own_project' };
 
   const { rows: [existing] } = await tx.query(
-    `SELECT id, status::text AS status FROM applications
+    `SELECT id, status::text AS status, lost_to_hire_at IS NOT NULL AS not_picked FROM applications
       WHERE request_id = $1 AND contractor_id = app_account_id() FOR UPDATE`, [requestId]);
 
   // THE ORDER OF THESE TWO IS LOAD-BEARING, and the first draft had it the other way round.
@@ -179,6 +181,11 @@ export async function fileQuote(
   // row that is theirs, where `not_open` is about the project's state and belongs to
   // everyone who has not been hired.
   if (existing?.status === 'approved') return { outcome: 'already_approved' };
+  // A QUOTE ANOTHER WAS PICKED OVER STAYS CLOSED (0485; the owner, 18 Nov 2026: «all the other offers should be closed and
+  // can't be modified»). Asked before the project's state, as `application_requote` asks it, so the answer is the quote's
+  // own and does not change if an un-hire puts the project back to open. A quote refused on its own carries no mark and
+  // keeps today's rule: re-filed while the project is open.
+  if (existing?.not_picked === true) return { outcome: 'not_picked' };
   if (String(r.status) !== 'open') return { outcome: 'not_open' };
 
   // ONE SAVE: the quote and its milestones (H5-1a). A milestone list the door refuses rolls the

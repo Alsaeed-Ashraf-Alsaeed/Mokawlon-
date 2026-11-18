@@ -7,8 +7,9 @@
 //      invited too), an invitee who never quoted, an invitee who saved the project, a rival who saved it, a saver with no quote,
 //      a saver whose quote was refused before (0472's); nothing to a quote refused before, a withdrawn one, or the customer; the
 //      winner's own visit kept.
-//   L  the mark: a hire's rivals carry lost_to_hire_at, a single «رفض» does not and keeps Firebase's words; a re-filed quote,
-//      one the customer moves back to pending and one an owner's UPDATE approves all lose it (it goes with the state); the
+//   L  the mark: a hire's rivals carry lost_to_hire_at, a single «رفض» does not and keeps Firebase's words; a marked quote is
+//      not re-filed (0485), and keeps its mark through an un-hire; one the customer moves back to pending and one an owner's
+//      UPDATE approves lose it (it goes with the state); the
 //      CHECK refuses it written alone on a quote that is not rejected; the app role reads it on its own quote, never writes it.
 //   B  a project with blank details is «هذا المشروع» in each of the three lines, and long details are cut at a word.
 //   S  ten minutes on, 0477's sweep says nothing of the chat the hire opened, while a chat the same customer opened without a
@@ -172,7 +173,7 @@ describe('0479 a hire tells every other offer it was not picked', () => {
     assert.deepEqual(rows[q.gone], ['withdrawn', false, 'none', false]);
   });
 
-  test('L: a single «رفض» keeps Firebase\'s words and no mark; re-filing and moving back clear it; the CHECK; the app reads it, never writes it', async () => {
+  test('L: a single «رفض» keeps Firebase\'s words and no mark; a marked quote is not re-filed (0485); moving back clears it; the CHECK; the app reads it, never writes it', async () => {
     const customer = await mk(NAME, false), a = await mk('مقاول أ'), b = await mk('مقاول ب'), c = await mk('مقاول ج');
     const req = await project(customer);
     const qa = await quote(a, req), qb = await quote(b, req), qc = await quote(c, req);
@@ -188,18 +189,16 @@ describe('0479 a hire tells every other offer it was not picked', () => {
     // The un-hire reopens the project and moves nobody else: the mark stays with the quote it describes.
     await decide(customer, qa, 'pending');
     assert.deepEqual(await mark(qb), ['rejected', true]);
-    // b files again: pending, and no longer turned out.
-    await asApp(b, 'SELECT application_requote($1)', [qb]);
-    assert.deepEqual(await mark(qb), ['pending', false]);
-    // Hired again, b turned out again; then the customer brings b back themselves: unmarked.
-    await decide(customer, qa, 'approved');
+    // b cannot file again (0485, the owner, 18 Nov 2026: a quote another was picked over stays closed), and keeps its mark.
+    assert.deepEqual(await refusal(() => asApp(b, 'SELECT application_requote($1)', [qb])),
+      { code: '23514', constraint: 'quote_not_picked' });
     assert.deepEqual(await mark(qb), ['rejected', true]);
-    await decide(customer, qa, 'pending');
+    // The customer brings b back themselves: unmarked. Hired again, b turned out again.
     await decide(customer, qb, 'pending');
     assert.deepEqual(await mark(qb), ['pending', false]);
-    // And a path that is neither door (0040's own test writes the status as the owner): the mark still goes with the state.
     await decide(customer, qa, 'approved');
     assert.deepEqual(await mark(qb), ['rejected', true]);
+    // And a path that is neither door (0040's own test writes the status as the owner): the mark still goes with the state.
     await decide(customer, qa, 'pending');
     await db.query("UPDATE applications SET status = 'approved', decided_at = now() WHERE id = $1", [qb]);
     assert.deepEqual(await mark(qb), ['approved', false]);
