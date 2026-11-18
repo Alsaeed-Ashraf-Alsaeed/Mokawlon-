@@ -390,7 +390,6 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           .join('، '),
     );
     if (listing.deliveryAvailable) add('التوصيل', listing.deliveryScope.label);
-    if (listing.vatIncluded) add('الضريبة', 'السعر شامل الضريبة');
 
     if (facts.isEmpty) return const SizedBox.shrink();
     return Container(

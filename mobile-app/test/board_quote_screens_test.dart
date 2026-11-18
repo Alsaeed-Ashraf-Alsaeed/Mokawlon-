@@ -480,6 +480,45 @@ void main() {
       await _sentAndClosed(tester);
     });
 
+    // The owner, 18 Nov 2026: every tax mention removed from the app. The sheet asks nothing about tax, a new offer
+    // files the wire's «unspecified», and an edit files back what the offer already held, so nothing stored changes.
+    testWidgets('NO TAX: the sheet asks nothing about tax, and a new offer files «unspecified»', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes();
+      await openOnPhone(tester, quotes);
+      await tester.ensureVisible(find.text('شروط السعر'));
+      await tester.pump();
+      expect(find.text('المواد'), findsWidgets, reason: 'the price terms are drawn, so an absence below is real');
+      expect(find.textContaining('ضريب', findRichText: true), findsNothing);
+      await typeIn(tester, hinted(message), 'أنفذ العمل خلال شهر بجودة عالية');
+      await tapText(tester, 'إرسال العرض');
+      expect(quotes.filed, 1);
+      expect(quotes.last!.vat, QuoteVat.unspecified);
+      await _sentAndClosed(tester);
+    });
+
+    testWidgets('NO TAX: an edit of an offer stored «غير شامل» files the stored answer back unchanged, and shows none of it', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes(
+        mine: ServiceApplication.fromJson(<String, dynamic>{
+          'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 90000, 'durationDays': 45, 'status': 'pending',
+          'date': '2026-09-25T10:00:00.000Z', 'vat': 'excluded', 'vatRate': 15,
+        }),
+      );
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      isGuestUser = false;
+      await _pump(tester, _apiRow(), _Contractor(quotes));
+      await tester.scrollUntilVisible(find.text('تعديل عرضك'), 200);
+      await tapText(tester, 'تعديل عرضك');
+      await tester.ensureVisible(find.text('شروط السعر'));
+      await tester.pump();
+      expect(find.textContaining('ضريب', findRichText: true), findsNothing);
+      await tapText(tester, 'إرسال العرض');
+      expect(quotes.filed, 1);
+      expect(quotes.last!.vat, QuoteVat.excluded, reason: 'an edit must not overwrite what the offer held');
+      await _sentAndClosed(tester);
+    });
+
     // The owner, 15 Nov 2026: «the button should animate when pressed, collapse to a circle load,
     // then a true icon appears with your request is sent».
     testWidgets('«إرسال العرض» shrinks to a spinning circle while the offer goes, then a ✓ and «تم إرسال عرضك», then the sheet closes', (WidgetTester tester) async {

@@ -105,8 +105,6 @@ class QuoteFormSheet extends StatelessWidget {
     required this.materialsCostController,
     required this.equipmentController,
     required this.otherCostController,
-    required this.vat,
-    required this.onVatChanged,
     required this.stages,
     required this.onStagesChanged,
     required this.onSubmit,
@@ -131,12 +129,6 @@ class QuoteFormSheet extends StatelessWidget {
   final TextEditingController materialsCostController;
   final TextEditingController equipmentController;
   final TextEditingController otherCostController;
-
-  /// Whether the stated price includes VAT. The reason the breakdown is worth
-  /// asking for at all: two totals are only comparable once VAT is on the same
-  /// side of both.
-  final QuoteVat vat;
-  final ValueChanged<QuoteVat> onVatChanged;
 
   /// The milestones this bid offers to work in, or empty for a lump sum.
   ///
@@ -274,10 +266,6 @@ class QuoteFormSheet extends StatelessWidget {
                         _label('المواد'),
                         SizedBox(height: 6.h),
                         _materialsSelector(),
-                        SizedBox(height: 12.h),
-                        _label('الضريبة'),
-                        SizedBox(height: 6.h),
-                        _vatSelector(),
                       ],
                     ),
                     _section(
@@ -674,9 +662,8 @@ class QuoteFormSheet extends StatelessWidget {
     );
   }
 
-  /// One look for the three choices (materials, VAT, lump sum or stages): a grey track and the
-  /// picked answer as a green pill. Each of them used to draw its own row, and the materials row
-  /// sat out of line with the VAT row under it.
+  /// One look for the choices (materials, lump sum or stages): a grey track and the picked answer
+  /// as a green pill, so the rows line up.
   Widget _choiceRow<T>({
     required List<T> options,
     required T selected,
@@ -789,16 +776,6 @@ class QuoteFormSheet extends StatelessWidget {
       ),
     );
   }
-
-  /// Three states, like the materials selector beside it, and for the same
-  /// reason: «لم يحدد» has to stay distinguishable from «غير شامل الضريبة»,
-  /// because one is silence and the other is a claim.
-  Widget _vatSelector() => _choiceRow<QuoteVat>(
-        options: QuoteVat.values,
-        selected: vat,
-        label: (QuoteVat option) => option == QuoteVat.unspecified ? 'لم يحدد' : option.label,
-        onPick: _busy ? null : onVatChanged,
-      );
 
   /// Lump sum, or milestones.
   ///

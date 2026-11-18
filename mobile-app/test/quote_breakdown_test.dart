@@ -35,37 +35,15 @@ void main() {
         costOther: other,
       );
 
-  group('payablePrice', () {
-    test('VAT-exclusive offers are lifted; the others are left alone', () {
-      expect(offer(price: 100000, vat: QuoteVat.excluded, vatRate: 15)
-          .payablePrice, 115000);
-      expect(offer(price: 115000, vat: QuoteVat.included).payablePrice, 115000);
-      expect(
-          offer(price: 115000, vat: QuoteVat.unspecified).payablePrice, 115000);
-    });
-
-    test('an excluded offer with no rate uses the standard one', () {
-      // A contractor who ticked «غير شامل الضريبة» and left the rate blank meant
-      // the ordinary rate; reading it as zero would make their offer look
-      // cheaper than the one that spelled it out.
-      expect(offer(price: 100000, vat: QuoteVat.excluded).payablePrice, 115000);
-      expect(offer(price: 100000, vat: QuoteVat.excluded).effectiveVatRate, 15);
-    });
-
-    test('an unpriced offer stays unpriced, whatever the VAT says', () {
-      // `0` means «بعد المعاينة» and must never become a number.
-      expect(offer(price: 0, vat: QuoteVat.excluded, vatRate: 15).payablePrice, 0);
-      expect(offer(price: 0).hasPrice, isFalse);
-    });
-
+  group('the stored VAT fields (read and kept, never shown or weighed: the owner, 18 Nov 2026)', () {
     test('the rate is clamped and unknown values degrade', () {
       final ServiceApplication a = ServiceApplication.fromJson(
           <String, dynamic>{'price': 100, 'vat': 'excluded', 'vatRate': 900});
       expect(a.vatRate, kMaxVatRate);
+      expect(a.vat, QuoteVat.excluded);
       final ServiceApplication b = ServiceApplication.fromJson(
           <String, dynamic>{'price': 100, 'vat': 'somethingNewer'});
       expect(b.vat, QuoteVat.unspecified);
-      expect(b.payablePrice, 100);
     });
   });
 
@@ -107,7 +85,7 @@ void main() {
       expect(a.costLabour, 0);
       expect(a.vat, QuoteVat.unspecified);
       expect(a.vatRate, 0);
-      expect(a.payablePrice, 500);
+      expect(a.price, 500);
       expect(a.hasBreakdown, isFalse);
     });
 
@@ -126,10 +104,9 @@ void main() {
   });
 
   group('comparison', () {
-    test('THE ONE THAT MATTERS: cheapest ranks on what is actually paid', () {
-      // 100,000 + VAT is 115,000. The other offer is 110,000 all in. Ordering
-      // on the raw figure puts the first on top and prints «الأقل سعراً» on the
-      // dearer offer.
+    test('cheapest ranks on the offer\'s own price: a stored VAT answer weighs nothing', () {
+      // Before 18 Nov 2026, 100,000 «غير شامل» was weighed as 115,000 and ranked under 110,000. The app now asks
+      // and shows no tax, so the number the customer reads is the number that ranks.
       final ServiceApplication exclusive = offer(
           phone: '+966500000002', price: 100000, vat: QuoteVat.excluded,
           date: '2026-09-09 01:00:00.000000');
@@ -138,42 +115,19 @@ void main() {
           date: '2026-09-09 02:00:00.000000');
 
       final List<ServiceApplication> ranked = sortApplications(
-          <ServiceApplication>[exclusive, inclusive], QuoteSort.cheapest);
-      expect(ranked.first.contractorPhone, inclusive.contractorPhone);
+          <ServiceApplication>[inclusive, exclusive], QuoteSort.cheapest);
+      expect(ranked.first.contractorPhone, exclusive.contractorPhone);
     });
 
-    test('the summary reports payable figures', () {
+    test('the summary reports the offers\' own prices', () {
       final QuoteSummary s = QuoteSummary.of(<ServiceApplication>[
         offer(phone: '+966500000002', price: 100000, vat: QuoteVat.excluded),
         offer(phone: '+966500000003', price: 110000, vat: QuoteVat.included),
       ]);
-      expect(s.lowestPrice, 110000);
-      expect(s.highestPrice, 115000);
+      expect(s.lowestPrice, 100000);
+      expect(s.highestPrice, 110000);
       expect(s.quotedCount, 2);
       expect(s.isComparable, isTrue);
-    });
-
-    test('vatMixed is a disagreement, not an absence', () {
-      // Every offer saying nothing is not a mixture — it is a platform that
-      // never asked, which is the whole back catalogue.
-      expect(
-          QuoteSummary.of(<ServiceApplication>[
-            offer(phone: '+966500000002', price: 1000),
-            offer(phone: '+966500000003', price: 2000),
-          ]).vatMixed,
-          isFalse);
-      expect(
-          QuoteSummary.of(<ServiceApplication>[
-            offer(phone: '+966500000002', price: 1000, vat: QuoteVat.included),
-            offer(phone: '+966500000003', price: 2000, vat: QuoteVat.included),
-          ]).vatMixed,
-          isFalse);
-      expect(
-          QuoteSummary.of(<ServiceApplication>[
-            offer(phone: '+966500000002', price: 1000, vat: QuoteVat.included),
-            offer(phone: '+966500000003', price: 2000, vat: QuoteVat.excluded),
-          ]).vatMixed,
-          isTrue);
     });
 
     test('breakdownCount counts only live offers that broke their price down',

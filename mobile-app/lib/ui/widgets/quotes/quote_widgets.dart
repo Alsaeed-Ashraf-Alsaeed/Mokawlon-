@@ -52,18 +52,16 @@ class QuoteLine extends StatelessWidget {
 
   DateTime get _at => now ?? DateTime.now();
 
-  /// Only meaningful once at least two offers carry a price. Judged as the summary judges: on
-  /// what the customer PAYS (`payablePrice`, the floor's own figure) and only on an offer still
-  /// standing (`isActionableAt`). The raw figure against a payable floor marked nobody when the
-  /// cheapest excluded VAT, and marked a dearer VAT-excluded offer whose raw price happened to equal
-  /// it; a withdrawn or rejected offer at the floor's price was marked beside the live one. The
-  /// site's badge is `payablePrice(o) === floor && actionable`.
+  /// Only meaningful once at least two offers carry a price. Judged as the summary judges: on the
+  /// offer's own price (no tax is weighed: the owner, 18 Nov 2026) and only on an offer still
+  /// standing (`isActionableAt`); a withdrawn or rejected offer at the floor's price is not marked
+  /// beside the live one.
   bool get _isCheapest =>
       summary != null &&
       summary!.isComparable &&
       application.isActionableAt(_at) &&
       application.hasPrice &&
-      application.payablePrice == summary!.lowestPrice;
+      application.price == summary!.lowestPrice;
 
   bool get _isFastest =>
       summary != null &&
@@ -124,7 +122,7 @@ class QuoteLine extends StatelessWidget {
           _badge('الأفضل تقييماً', Icons.star, kOfferStarsText, background: kOfferStarsGround),
       ];
 
-  /// The terms in short: the duration, the materials, the VAT.
+  /// The terms in short: the duration and the materials.
   List<Widget> _terms() => <Widget>[
         if (application.hasDuration)
           _chip(
@@ -134,8 +132,6 @@ class QuoteLine extends StatelessWidget {
         if (application.materials != QuoteMaterials.unspecified)
           _chip(Icons.inventory_2_outlined,
               application.materials.shortLabel),
-        if (application.vat != QuoteVat.unspecified)
-          _chip(Icons.receipt_long_outlined, application.vat.label),
       ];
 
   /// Design C's head of the card: the price in a tinted strip with [priceEnd] at its end, and the marks and the terms
@@ -210,19 +206,6 @@ class QuoteLine extends StatelessWidget {
             spacing: 6.w,
             runSpacing: 6.h,
             children: _terms(),
-          ),
-        ],
-        // The number the customer actually pays, said out loud, but only when
-        // it differs from the headline. Repeating an identical figure under
-        // every inclusive offer would just make the reader check whether the
-        // two agreed.
-        if (application.hasPrice &&
-            application.payablePrice != application.price) ...<Widget>[
-          SizedBox(height: 6.h),
-          Text(
-            'الإجمالي شامل الضريبة '
-            '${formatRiyals(application.payablePrice)}',
-            style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary),
           ),
         ],
         if (application.hasBreakdown) ...<Widget>[

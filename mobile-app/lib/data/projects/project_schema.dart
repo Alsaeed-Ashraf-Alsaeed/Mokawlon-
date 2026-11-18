@@ -91,6 +91,25 @@ export '../catalogue/spec_field.dart'
 /// truncating.
 const int kMaxProjectSpecEntries = 50;
 
+/// Answers the form no longer offers and a reader never sees: the app asks and shows no tax (the owner, 18 Nov
+/// 2026). A project stored before keeps the value in its record; the page leaves it out.
+const Set<String> kRetiredProjectAnswers = <String>{'شهادة زكاة'};
+
+/// One stored answer as a reader sees it, or `''` when it was never given. A retired answer
+/// ([kRetiredProjectAnswers]) is left out of a list.
+String projectAnswerText(Object? value, String? unit) {
+  if (value == null) return '';
+  if (value is bool) return value ? 'نعم' : 'لا';
+  if (value is List) {
+    final List<String> parts =
+        value.whereType<String>().where((String v) => !kRetiredProjectAnswers.contains(v)).toList();
+    return parts.isEmpty ? '' : parts.join('، ');
+  }
+  final String text = value.toString().trim();
+  if (text.isEmpty) return '';
+  return unit == null ? text : '$text $unit';
+}
+
 // -------------------------------------------------------------- families
 
 /// The first screen: a few tiles, not every type.
@@ -425,16 +444,11 @@ const List<SpecField> kExecutionFields = <SpecField>[
         'حسب الاتفاق',
       ]),
   SpecField(
-      key: 'invoiceRequired',
-      label: 'مطلوب فاتورة ضريبية',
-      kind: SpecKind.boolean),
-  SpecField(
       key: 'contractorRequirements',
       label: 'متطلبات المقاول',
       kind: SpecKind.multiChoice,
       options: <String>[
         'سجل تجاري',
-        'شهادة زكاة',
         'تأمينات اجتماعية',
         'شهادة سعودة',
         'تأمين ضد الأخطار',

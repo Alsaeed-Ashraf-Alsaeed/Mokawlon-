@@ -452,8 +452,6 @@ const SpecField _reachMeters = SpecField(
 const SpecField _warrantyMonths = SpecField(
     key: 'warrantyMonths', label: 'مدة الضمان', kind: SpecKind.integer,
     unit: 'شهر', min: 0, max: 240);
-const SpecField _hasInvoice = SpecField(
-    key: 'hasInvoice', label: 'تُصدر فاتورة ضريبية', kind: SpecKind.boolean);
 const SpecField _sasoCertified = SpecField(
     key: 'sasoCertified', label: 'مطابق للمواصفة السعودية (SASO)',
     kind: SpecKind.boolean);
@@ -722,11 +720,6 @@ const List<SpecField> kSupplyFields = <SpecField>[
       options: <String>['على المشتري', 'مشمول في السعر', 'مقابل رسوم إضافية',
           'أخرى']),
   _warrantyMonths,
-  SpecField(
-      key: 'vatIncluded',
-      label: 'السعر شامل ضريبة القيمة المضافة',
-      kind: SpecKind.boolean),
-  _hasInvoice,
 ];
 
 /// The extra questions a hire adds.

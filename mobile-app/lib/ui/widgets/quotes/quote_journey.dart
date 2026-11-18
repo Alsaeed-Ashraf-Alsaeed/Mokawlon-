@@ -211,13 +211,8 @@ class QuoteJourney extends StatelessWidget {
         ], key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
         _section('العرض كما أرسلته', Icons.description_outlined, <Widget>[
           if (q.hasPrice) _kv('السعر', formatRiyals(q.price), bold: true, key: 'quoteSentPrice'),
-          if (q.vat == QuoteVat.excluded && q.hasPrice)
-            _kv('يدفع العميل مع الضريبة', formatRiyals(q.payablePrice), key: 'quoteSentPayable'),
           if (q.hasDuration) _kv('مدة التنفيذ', quoteDaysLabel(q.durationDays), icon: Icons.timer_outlined),
           if (q.materials != QuoteMaterials.unspecified) _kv('المواد', q.materials.label, icon: Icons.inventory_2_outlined),
-          if (q.vat != QuoteVat.unspecified)
-            _kv('الضريبة', q.vat == QuoteVat.excluded ? '${q.vat.label} (${_rate(q.effectiveVatRate)}%)' : q.vat.label,
-                icon: Icons.receipt_long_outlined),
           _kv('أُرسل', _ago(q.date), icon: Icons.send_outlined),
           if (q.hasBreakdown) ...<Widget>[
             Divider(height: 20.h),
@@ -240,8 +235,6 @@ class QuoteJourney extends StatelessWidget {
       ],
     );
   }
-
-  static String _rate(num r) => r == r.roundToDouble() ? '${r.round()}' : '$r';
 
   /// How the offer stands ([myQuoteStatus]), at the path's head.
   Widget _status(ServiceApplication q) {

@@ -884,7 +884,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     for (final SpecSection section in sectionsFor(spec, r.scope)) {
       final List<Widget> rows = <Widget>[];
       for (final SpecField field in section.fields) {
-        final String text = _answerText(r.specs[field.key], field.unit);
+        final String text = projectAnswerText(r.specs[field.key], field.unit);
         if (text.isEmpty) continue;
         rows.add(Padding(
           padding: EdgeInsets.symmetric(vertical: 4.h),
@@ -992,19 +992,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
         ],
       ),
     );
-  }
-
-  /// One stored answer as a reader sees it, or `''` when it was never given.
-  static String _answerText(Object? value, String? unit) {
-    if (value == null) return '';
-    if (value is bool) return value ? 'نعم' : 'لا';
-    if (value is List) {
-      final List<String> parts = value.whereType<String>().toList();
-      return parts.isEmpty ? '' : parts.join('، ');
-    }
-    final String text = value.toString().trim();
-    if (text.isEmpty) return '';
-    return unit == null ? text : '$text $unit';
   }
 
   // ------------------------------------------------------------------- owner

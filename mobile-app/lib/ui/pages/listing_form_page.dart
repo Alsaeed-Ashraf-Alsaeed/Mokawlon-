@@ -485,7 +485,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // whose price was free text — «من ٥٠٠ إلى ١٠٠٠» — and is preserved on
       // an edit rather than re-typed.
       priceText: existing?.priceText ?? '',
-      vatIncluded: _specs['vatIncluded'] == true,
+      // No tax is asked (the owner, 18 Nov 2026): an edit keeps what the advert already held.
+      vatIncluded: existing?.vatIncluded ?? false,
       region: AllCities.regionOf(_city),
       city: _city,
       district: _district.text.trim(),

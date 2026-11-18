@@ -106,18 +106,18 @@ void main() {
       expect(find.text('الأسرع'), findsOneWidget);
     });
 
-    testWidgets('THE CHEAPEST IS WHAT THE CUSTOMER PAYS, on an offer still standing: the badge reads the floor\'s own figure (payable) and no withdrawn or rejected offer, as the site\'s badge does',
+    testWidgets('THE CHEAPEST IS THE OFFER\'S OWN PRICE, on an offer still standing: a stored VAT answer weighs nothing (the owner, 18 Nov 2026: no tax in the app), and no withdrawn or rejected offer is marked',
         (WidgetTester tester) async {
-      // 100,000 before VAT is 115,000 paid: the cheapest. 120,000 with VAT is dearer. 115,000 before
-      // VAT is 132,250 paid, though its raw figure is the floor's. A withdrawn and a rejected offer
-      // at the floor's figure, and at the shortest duration, stand no more.
+      // 100,000 stored «غير شامل» is the floor as typed. 110,000 stored «غير شامل» and 120,000 «شامل» are dearer
+      // whatever VAT once said. A withdrawn and a rejected offer at the floor's figure, and at the shortest
+      // duration, stand no more.
       final ServiceApplication excl = _offer(price: 100000, durationDays: 30, vat: QuoteVat.excluded);
       final ServiceApplication incl = _offer(price: 120000, durationDays: 60, vat: QuoteVat.included);
-      final ServiceApplication rawAtFloor = _offer(price: 115000, durationDays: 90, vat: QuoteVat.excluded);
-      final ServiceApplication withdrawn = _offer(price: 115000, durationDays: 30, status: ServiceApplicationStatus.withdrawn);
-      final ServiceApplication rejected = _offer(price: 115000, durationDays: 30, status: ServiceApplicationStatus.rejected);
+      final ServiceApplication rawAtFloor = _offer(price: 110000, durationDays: 90, vat: QuoteVat.excluded);
+      final ServiceApplication withdrawn = _offer(price: 100000, durationDays: 30, status: ServiceApplicationStatus.withdrawn);
+      final ServiceApplication rejected = _offer(price: 100000, durationDays: 30, status: ServiceApplicationStatus.rejected);
       final QuoteSummary summary = QuoteSummary.of(<ServiceApplication>[excl, incl, rawAtFloor, withdrawn, rejected]);
-      expect(<num>[summary.lowestPrice, summary.shortestDurationDays], <num>[115000, 30]);
+      expect(<num>[summary.lowestPrice, summary.shortestDurationDays], <num>[100000, 30]);
       final List<String> marked = <String>[];
       for (final MapEntry<String, ServiceApplication> e in <String, ServiceApplication>{
         'excl': excl, 'incl': incl, 'rawAtFloor': rawAtFloor, 'withdrawn': withdrawn, 'rejected': rejected,

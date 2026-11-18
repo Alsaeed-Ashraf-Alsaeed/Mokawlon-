@@ -121,26 +121,13 @@ enum QuoteMaterials {
 /// the contractor did not say, and inventing an answer for them would change
 /// what their number means.
 ///
-/// It matters because it is the difference between two quotes being comparable
-/// and only looking comparable. VAT is 15% in Saudi Arabia, so a 100,000 offer
-/// excluding it and a 110,000 offer including it cost the customer within a few
-/// hundred riyals of each other — and ranking on the raw figure puts the first
-/// on top and prints «الأقل سعراً» on it. See [ServiceApplication.payablePrice].
+/// The app shows none of it (the owner, 18 Nov 2026: every tax mention removed from the app). The field is still
+/// read from the wire and sent back unchanged on an edit, so an offer stored before keeps its value; offers are
+/// compared on [ServiceApplication.price] alone.
 enum QuoteVat {
   unspecified,
   excluded,
   included;
-
-  String get label {
-    switch (this) {
-      case QuoteVat.unspecified:
-        return 'الضريبة غير محددة';
-      case QuoteVat.excluded:
-        return 'غير شامل الضريبة';
-      case QuoteVat.included:
-        return 'شامل الضريبة';
-    }
-  }
 }
 
 QuoteVat _vatFrom(dynamic value) {
@@ -368,12 +355,6 @@ NegotiationStatus _negotiationFrom(dynamic value) {
 /// because the stored `vatRate` is what the contractor typed and this bounds it.
 const num kMaxVatRate = 15;
 
-/// What a rate of `0` means when VAT is excluded: the standard rate, because a
-/// contractor who ticked «غير شامل الضريبة» and left the rate blank meant the
-/// ordinary one, and treating it as zero would make their offer look cheaper
-/// than the one that spelled it out.
-const num kDefaultVatRate = 15;
-
 QuoteMaterials _materialsFrom(dynamic value) {
   final String raw = asString(value).trim();
   for (final QuoteMaterials materials in QuoteMaterials.values) {
@@ -555,8 +536,7 @@ class ServiceApplication {
   /// Whether [price] includes VAT. See [QuoteVat].
   final QuoteVat vat;
 
-  /// The rate the contractor stated, 0–[kMaxVatRate]. `0` with
-  /// [QuoteVat.excluded] means [kDefaultVatRate].
+  /// The rate stored on the offer, 0–[kMaxVatRate]: read and sent back as it came, never shown.
   final num vatRate;
 
   /// The negotiation, oldest first.
@@ -797,34 +777,6 @@ class ServiceApplication {
   /// than a write the contractor cannot explain.
   bool get breakdownMatchesPrice =>
       !hasBreakdown || !hasPrice || (breakdownTotal - price).abs() <= 1;
-
-  /// The rate to reckon with: what was stated, or the standard rate when VAT
-  /// was excluded and no rate given.
-  num get effectiveVatRate =>
-      vat == QuoteVat.excluded && vatRate <= 0 ? kDefaultVatRate : vatRate;
-
-  /// What the customer actually pays — the number two offers must be compared
-  /// on.
-  ///
-  /// **This, not [price], is what ranking uses.** A 100,000 offer marked
-  /// «غير شامل الضريبة» and a 110,000 marked «شامل الضريبة» cost within a few
-  /// hundred riyals of each other; ordering on the raw figure puts the first on
-  /// top and prints «الأقل سعراً» on it, which is a badge that lies.
-  ///
-  /// Derived, never stored: [price] is what the contractor typed and must stay
-  /// exactly that, and a second stored number is a second number to disagree.
-  /// An unpriced offer stays unpriced — `0` here still means «بعد المعاينة» and
-  /// must never sort cheapest.
-  num get payablePrice {
-    if (!hasPrice) return 0;
-    if (vat != QuoteVat.excluded) return price;
-    // Rounded to the riyal. `100000 * 1.15` is 114999.99999999999 in binary
-    // floating point, and that number would reach the summary bar, the badge
-    // and the sort — where it is both wrong to read and, worse, unstable: two
-    // offers that should tie would order arbitrarily. Riyals are what this app
-    // stores and prints everywhere else, so the riyal is the unit to settle on.
-    return (price * (1 + effectiveVatRate / 100)).round();
-  }
 
   /// The platform's 1% on this offer, or `0` when it carries no price.
   ///

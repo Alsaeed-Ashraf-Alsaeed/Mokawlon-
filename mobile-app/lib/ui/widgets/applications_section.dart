@@ -673,10 +673,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     _materialsCostController.text = money(_mine?.costMaterials ?? 0);
     _equipmentController.text = money(_mine?.costEquipment ?? 0);
     _otherCostController.text = money(_mine?.costOther ?? 0);
-    // The VAT answer is a standing one — a contractor who is registered for VAT
-    // is registered for it on every job — so it comes from their defaults on a
-    // new offer, and from the offer itself on an edit.
-    _vat = _mine?.vat ?? defaults.vat;
+    // No tax is asked or shown (the owner, 18 Nov 2026). An edit sends back what the offer already
+    // holds, so a value stored before is kept as it was; a new offer says nothing.
+    _vat = _mine?.vat ?? QuoteVat.unspecified;
     _stages = <ProposedStage>[...?_mine?.proposedStages];
 
     bool sending = false;
@@ -710,9 +709,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             materialsCostController: _materialsCostController,
             equipmentController: _equipmentController,
             otherCostController: _otherCostController,
-            vat: _vat,
-            onVatChanged: (QuoteVat value) =>
-                setSheetState(() => _vat = value),
             stages: _stages,
             onStagesChanged: (List<ProposedStage> next) =>
                 setSheetState(() => _stages = next),
