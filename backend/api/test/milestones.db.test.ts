@@ -228,6 +228,7 @@ describe('a project\'s milestones over HTTP (0481, 0482)', () => {
       assert.deepEqual(cardsOf(r.messages, m.ask.id), [{
         id: m.ask.id, step: 'asked', kind: 'add', state: 'open', mine: false, latest: true, milestoneId: m.id,
         values: { title: F.title, details: F.details, startsOn: F.startsOn, endsOn: F.endsOn, amount: 14000 }, was: null, reason: null,
+        revision: 1,
       }]);
       assert.equal(r.messages.find((x) => x.ask?.id === m.ask.id).mine, false, 'sent by the customer');
       // The top card: the earliest agreed milestone not done is the one at hand; the other side waits on nobody.
@@ -299,6 +300,8 @@ describe('a project\'s milestones over HTTP (0481, 0482)', () => {
       assert.deepEqual(refusal(await change(app, who.C, m.id, { ...f, amount: 8000 })), { status: 409, code: 'conflict', reason: 'not_yours' });
       const revised = byTitle(ok(await change(app, who.K, m.id, { ...f, amount: 9500 })), f.title);
       assert.deepEqual([revised.id, revised.amount, revised.state, revised.ask.id, revised.ask.kind], [m.id, 9500, 'proposed', m.ask.id, 'add']);
+      // 0487: the revision moved with it, on the page and on both cards; an answer naming the one before is stale.
+      assert.deepEqual([m.ask.revision, revised.ask.revision], [1, 2]);
       const cards = cardsOf((await room(app, who.C, P.chat)).messages, m.ask.id);
       assert.deepEqual(cards.map((c) => [c.step, c.state, c.latest, c.mine, c.values.amount]), [['asked', 'open', false, false, 9500], ['revised', 'open', true, false, 9500]],
         'both cards read the proposal as it stands; the newest carries its buttons');
@@ -307,7 +310,11 @@ describe('a project\'s milestones over HTTP (0481, 0482)', () => {
       try {
         assert.deepEqual(cardsOf((await room(app, who.C, P.chat)).messages, m.ask.id).map((c) => [c.step, c.latest]), [['asked', true]]);
       } finally { await inEtl("UPDATE messages SET deleted_at = NULL WHERE ask_id = $1 AND ask_step = 'revised'", [m.ask.id]); }
-      const agreed = byTitle(ok(await answer(app, who.C, m.ask.id, { accept: true })), f.title);
+      assert.deepEqual(cardsOf((await room(app, who.C, P.chat)).messages, m.ask.id).map((c) => c.revision), [2, 2]);
+      assert.deepEqual(refusal(await answer(app, who.C, m.ask.id, { accept: true, revision: 1 })), { status: 409, code: 'conflict', reason: 'stale' });
+      assert.equal(byTitle(ok(await page(app, who.C, P.chat)), f.title).state, 'proposed', 'a stale «قبول» agreed nothing');
+      assert.equal((await answer(app, who.C, m.ask.id, { accept: true, revision: 0 })).statusCode, 400, 'a revision is 1 or more');
+      const agreed = byTitle(ok(await answer(app, who.C, m.ask.id, { accept: true, revision: 2 })), f.title);
       assert.deepEqual([agreed.state, agreed.ask, agreed.mine], ['active', null, false]);
     } finally { await app.close(); }
   });
@@ -443,6 +450,24 @@ describe('a project\'s milestones over HTTP (0481, 0482)', () => {
       assert.deepEqual(refusal(await askOn(app, who.K, foundation.id, 'done')), { status: 409, code: 'conflict', reason: 'not_live' });
       // Closed with an unfinished milestone (allowed): the top card still names it; nobody waits.
       assert.deepEqual((await room(app, who.K, P.chat)).thread.about.milestones.waitsForMe, false);
+    } finally { await app.close(); }
+  });
+
+  test('M16 (0487): a hire cancelled with a request still open: the page names no close and no ask, the top card waits on nobody, '
+    + 'the card reads `ended`, and an answer to it is told not_live', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const H = await hire(who.K, [{ title: 'الأساسات', amount: 30000, days: 10 }]);
+      const f = { title: 'الدهانات', details: '', startsOn: plus(today, 30), endsOn: plus(today, 35), amount: 7000 };
+      const m = byTitle(ok(await propose(app, who.K, H.chat, f)), f.title);
+      ok(await close(app, who.K, H.chat));
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/requests/${H.req}/cancel`, headers: who.C.headers })).statusCode, 200);
+      const after = ok(await page(app, who.C, H.chat));
+      assert.deepEqual([after.hire, after.closing, byTitle(after, f.title).ask], ['cancelled', null, null]);
+      const r = await room(app, who.C, H.chat);
+      assert.equal(r.thread.about.milestones.waitsForMe, false);
+      assert.deepEqual(cardsOf(r.messages, m.ask.id).map((c) => c.state), ['ended']);
+      assert.deepEqual(refusal(await answer(app, who.C, m.ask.id, { accept: true })), { status: 409, code: 'conflict', reason: 'not_live' });
     } finally { await app.close(); }
   });
 

@@ -5,7 +5,8 @@
 //   PATCH /api/v1/milestones/:id                the edit sheet, the same body: a proposal of mine revised in place, an agreed one asked
 //   POST  /api/v1/milestones/:id/asks           {kind: done | remove}: «تم الإنجاز؟» or «حذف المرحلة», which the other side confirms
 //   POST  /api/v1/chats/:id/close               «إغلاق المشروع»: the project closes when the other side accepts
-//   POST  /api/v1/project-asks/:id/answer       {accept, reason?}: the other side's yes, or no with a reason
+//   POST  /api/v1/project-asks/:id/answer       {accept, reason?, revision?}: the other side's yes, or no with a reason; with the
+//                                               revision the card showed (0487), a proposal revised since is 409 `stale`
 //   POST  /api/v1/project-asks/:id/withdraw     whoever asked takes it back
 // Every rule is the door's (0481); a route only says who is asking and maps the door's names to answers. Every route is signed-in
 // only and party-only, and "not yours" and "not there" are ONE answer, 404, on all seven: a chat, a milestone or an ask id cannot
@@ -44,13 +45,13 @@ export const MILESTONE_VALUES_SCHEMA = {
 /** A message's milestones card (core's messageAsk), which chat-routes.ts sends on every message: null on all but the cards. */
 export const ASK_CARD_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['id', 'step', 'kind', 'state', 'mine', 'latest', 'milestoneId', 'values', 'was', 'reason'],
+  required: ['id', 'step', 'kind', 'state', 'mine', 'latest', 'milestoneId', 'values', 'was', 'reason', 'revision'],
   properties: {
     id: { type: 'string' }, step: { type: 'string', enum: [...ASK_STEPS] }, kind: { type: 'string', enum: [...ASK_KINDS] },
     state: { type: 'string', enum: [...ASK_STATES] }, mine: { type: 'boolean' }, latest: { type: 'boolean' },
     milestoneId: { type: ['string', 'null'] },
     values: { anyOf: [MILESTONE_VALUES_SCHEMA, { type: 'null' }] }, was: { anyOf: [MILESTONE_VALUES_SCHEMA, { type: 'null' }] },
-    reason: { type: ['string', 'null'] },
+    reason: { type: ['string', 'null'] }, revision: { type: 'integer' },
   },
 } as const;
 
@@ -68,10 +69,10 @@ export const ABOUT_MILESTONES_SCHEMA = {
 } as const;
 
 const OPEN_ASK = {
-  type: 'object', additionalProperties: false, required: ['id', 'kind', 'mine', 'askedAt', 'change'],
+  type: 'object', additionalProperties: false, required: ['id', 'kind', 'mine', 'askedAt', 'change', 'revision'],
   properties: {
     id: { type: 'string' }, kind: { type: 'string', enum: [...ASK_KINDS] }, mine: { type: 'boolean' }, askedAt: { type: 'string' },
-    change: { anyOf: [MILESTONE_VALUES_SCHEMA, { type: 'null' }] },
+    change: { anyOf: [MILESTONE_VALUES_SCHEMA, { type: 'null' }] }, revision: { type: 'integer' },
   },
 } as const;
 
@@ -111,7 +112,7 @@ const FIELDS = {
  *  the rest 409 `conflict` with the door's own name (but `not_open`, ASK_SETTLED). */
 type Refusal = 'unknown' | 'blocked' | 'rate_limited' | 'bad_title' | 'bad_details' | 'bad_dates' | 'dates_reversed' | 'bad_amount'
   | 'reason_required' | 'reason_too_long' | 'not_open' | 'not_live' | 'other_gone' | 'closing' | 'too_many' | 'not_yours' | 'open_ask'
-  | 'not_active' | 'unchanged' | 'yours';
+  | 'not_active' | 'unchanged' | 'yours' | 'stale';
 function refused(reply: FastifyReply, outcome: Refusal) {
   switch (outcome) {
     case 'unknown': return fail(reply, 404, 'not_found');
@@ -127,7 +128,7 @@ function refused(reply: FastifyReply, outcome: Refusal) {
     case 'reason_required': case 'reason_too_long': return fail(reply, 400, 'validation_failed', { reason: outcome, field: 'reason' });
     case 'not_open': return fail(reply, 409, 'conflict', { reason: ASK_SETTLED });
     case 'not_live': case 'other_gone': case 'closing': case 'too_many': case 'not_yours': case 'open_ask': case 'not_active':
-    case 'unchanged': case 'yours':
+    case 'unchanged': case 'yours': case 'stale':
       return fail(reply, 409, 'conflict', { reason: outcome });
   }
 }
@@ -188,15 +189,19 @@ export function registerMilestoneRoutes(app: FastifyInstance, deps: AuthRouteDep
       params: ID,
       body: {
         type: 'object', additionalProperties: false, required: ['accept'],
-        properties: { accept: { type: 'boolean' }, reason: { type: ['string', 'null'], maxLength: 2000 } },
+        properties: {
+          accept: { type: 'boolean' }, reason: { type: ['string', 'null'], maxLength: 2000 },
+          // The ask's version the answer saw (0487); a build before it sends none, which is not checked.
+          revision: { type: ['integer', 'null'], minimum: 1 },
+        },
       },
       response: ANSWER,
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const { accept, reason } = req.body as { accept: boolean; reason?: string | null };
-    const out = await withActor(r.tx, r.actor, (tx) => answerAsk(tx, id, accept, reason ?? null));
+    const { accept, reason, revision } = req.body as { accept: boolean; reason?: string | null; revision?: number | null };
+    const out = await withActor(r.tx, r.actor, (tx) => answerAsk(tx, id, accept, reason ?? null, revision ?? null));
     return out.outcome === 'accepted' || out.outcome === 'rejected' ? reply.code(200).send(out.page) : refused(reply, out.outcome);
   });
 

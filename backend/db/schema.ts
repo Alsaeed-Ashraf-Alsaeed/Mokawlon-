@@ -1578,7 +1578,14 @@ export interface ProjectAsks {
   kind: string;
   milestoneId: string | null;
   reason: string | null;
+  /**
+   * 0487: 1 when asked, one more each time its proposal is revised in place (milestone_change); an answer naming another is stale.
+   */
+  revision: Generated<number>;
   startsOn: Timestamp | null;
+  /**
+   * open while it waits; accepted, rejected (with its reason) or withdrawn by the two people; ended (0487) when the hire ended before anyone answered it — set by trg_engagement_ends_open_asks.
+   */
   state: Generated<string>;
   title: string | null;
   wasAmount: Numeric | null;

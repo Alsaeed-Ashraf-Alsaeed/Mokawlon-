@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 58, planned: 6, excused: 52 },
-    'the fifty-eight, six planned and fifty-two excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 59, planned: 6, excused: 53 },
+    'the fifty-nine, six planned and fifty-three excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 58, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 59, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -299,6 +299,8 @@ const BODIES = {
   trg_applications_hired_terms: '907646c3f6495f8e9e8f8ac5b837ef70',
   trg_content_views_frozen: 'f0bb8aa86b1270cc04454fa24e56fb7a',
   trg_engagement_parties_frozen: 'dfe523b9cf19b78be7b6dabbe7bde7eb',
+  // 0487: ends a hire's open requests when it ends; no loader writes `project_asks`, so a load finds none to end.
+  trg_engagement_ends_open_asks: '4f9d9c2f74fc1b1053b7125425634206',
   trg_listings_reopen_deals: '3e62cf355ee37beab679fec825ff1876', // 0447: the twin of 0424
   trg_listings_void_deals: '51e46b274b5fde3dac9e1cd201f3c19b', // 0434: + the notice to the person named; 0450: it opens the deal's chat; 0454: its title cut at a word, with «…» (excuse re-read each time)
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',

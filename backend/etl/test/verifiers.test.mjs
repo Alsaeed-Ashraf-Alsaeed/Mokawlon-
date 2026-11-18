@@ -332,9 +332,9 @@ describe('T — the live trigger list is held to the plan the loaders declare', 
     query: async () => ({ rows: rows.map(([tbl, tgname, fn, tgtype]) => ({ tbl, tgname, fn, tgtype })) }),
   });
   const without = (k) => SCHEMA.filter(([t, tg]) => `${t}.${tg}` !== k);
-  const ALL = { onUpdateNeverInsert: 58, planned: 6, excused: 52 };
+  const ALL = { onUpdateNeverInsert: 59, planned: 6, excused: 53 };
 
-  test('the schema the migrations declare passes, six planned and fifty-two excused, and what fires on INSERT is not counted', async () => {
+  test('the schema the migrations declare passes, six planned and fifty-three excused, and what fires on INSERT is not counted', async () => {
     const r = await triggersAsExpected.run({ sql: triggers([...SCHEMA, ...ON_INSERT]) });
     assert.equal(r.ok, true, (r.detail ?? []).join('; '));
     assert.deepEqual(r.counts, ALL);

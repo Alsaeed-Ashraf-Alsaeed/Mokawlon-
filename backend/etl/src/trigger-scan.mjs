@@ -11,7 +11,7 @@
 //
 // THE SET IS THE CATALOGUE'S, NOT A SPELLING OF IT (LB-6f F2). It was the
 // triggers written `UPDATE OF <column>`: seven, where `pg_trigger`'s own bits
-// named thirty-seven that fire on UPDATE and never on INSERT (thirty-eight since 0335, thirty-nine since 0370, forty-one since 0373, forty-two since 0396, forty-four since 0402, forty-six since 0413, forty-seven since 0424, fifty-one since 0447, fifty-eight since 0479, fifty-six since 0472, fifty-seven since 0476) — a plain `BEFORE
+// named thirty-seven that fire on UPDATE and never on INSERT (thirty-eight since 0335, thirty-nine since 0370, forty-one since 0373, forty-two since 0396, forty-four since 0402, forty-six since 0413, forty-seven since 0424, fifty-one since 0447, fifty-eight since 0479, fifty-six since 0472, fifty-seven since 0476, fifty-nine since 0487) — a plain `BEFORE
 // UPDATE` stamp, a guard on `DELETE OR UPDATE`, and three status transitions
 // written with `WHEN` alone, which a loader inserting the final state skips
 // exactly as it skips an `UPDATE OF`. So the events are read as Postgres reads

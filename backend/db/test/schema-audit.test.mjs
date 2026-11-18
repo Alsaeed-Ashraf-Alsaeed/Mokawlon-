@@ -238,7 +238,8 @@ const APP_DEFINERS = [
   { sig: 'milestone_change(uuid,text,text,date,date,numeric)', call: "milestone_change($1, 'x', '', current_date, current_date, 1)", open: null },
   { sig: 'milestone_ask(uuid,text)', call: "milestone_ask($1, 'done')", open: null },
   { sig: 'project_close_ask(uuid)', call: 'project_close_ask($1)', open: null },
-  { sig: 'project_ask_answer(uuid,boolean,text)', call: 'project_ask_answer($1, true, NULL)', open: null },
+  // 0487: a fourth argument, the revision the answer saw (DEFAULT NULL, so the three-argument call is this one).
+  { sig: 'project_ask_answer(uuid,boolean,text,integer)', call: 'project_ask_answer($1, true, NULL)', open: null },
   { sig: 'project_ask_withdraw(uuid)', call: 'project_ask_withdraw($1)', open: null },
   // S-B (0402): the property rating. The doors derive the caller and refuse one with no session; the button's question answers false for it.
   { sig: 'property_review_write(uuid,numeric,text)', call: "property_review_write($1, 4, 'x')", open: null },
@@ -3249,6 +3250,7 @@ describe('nothing is declared and then forgotten', () => {
       'project_close_ask', 'project_ask_answer', 'project_ask_withdraw', // and its asks, answered or withdrawn; a close by both
       'project_ask_tell', 'engagement_chat', 'milestone_fields_refusal', // a step told (card + notice), the hire's chat, the fields
       'trg_engagement_seeds_milestones',                                  // and the accepted offer's milestones as the first ones
+      'trg_engagement_ends_open_asks',                                    // 0487: a hire that ends ends the asks still open on it
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.

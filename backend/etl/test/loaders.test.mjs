@@ -562,7 +562,7 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
   const updateOnlyTriggers = () => [...scanMigrations(MIGRATIONS).values()];
   const hasOwn2 = (o, a, b) => Object.hasOwn(o, a) && Object.hasOwn(o[a], b);
 
-  test('the migrations declare exactly the fifty-eight this package knows about', () => {
+  test('the migrations declare exactly the fifty-nine this package knows about', () => {
     // Pinned so the next one arrives as a failure rather than as a surprise in a
     // loader six weeks from now. The sixth planned one, `uploads`, arrived that
     // way (0304), and `accounts_poster_first_name` (0318) and
@@ -593,6 +593,7 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
       'complaints.complaints_touch touch_updated_at',
       'content_views.content_views_frozen trg_content_views_frozen',
       'contractor_profiles.contractor_profiles_touch touch_updated_at',
+      'engagements.engagement_ends_open_asks trg_engagement_ends_open_asks',
       'engagements.engagement_parties_frozen trg_engagement_parties_frozen',
       'ideabooks.ideabooks_touch touch_updated_at',
       'listing_reviews.listing_reviews_rating_delta_edit trg_rating_delta',

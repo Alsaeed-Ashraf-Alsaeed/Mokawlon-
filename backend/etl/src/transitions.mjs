@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Fifty-eight triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0479 (fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Fifty-nine triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0487 (fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and fifty-two have nothing to present on load, each declared in
+// and fifty-three have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -166,6 +166,12 @@ const TELLS_CONTRACTOR_SAVERS = 'it tells the people who saved a contractor when
   + '(0476). It writes only notices, and returns at once in ETL mode (`app_is_etl()`), so the load writes nothing through it; '
   + 'an account inserted at its final state has no crossing of the directory to tell, and the savers it would tell are loaded '
   + 'after it. A change after cutover (a suspension, its end, a deletion) is an UPDATE, and fires it.';
+// 0487: a hire that ends ends the requests still open on it. Asks are born only in the app after cutover, each by its door (0481),
+// and no loader writes `project_asks`.
+const ENDS_OPEN_ASKS = 'it ends the requests still open on a hire when the hire ends, completed or cancelled (0487), answered at '
+  + 'that moment. A request is born only in the app after cutover, by its door (0481), and no loader writes `project_asks`, so a '
+  + 'hire the load ends has none open to end. It does fire in the load when a presented plan completes a hire (`plan_recount`, '
+  + '`plans.mjs`), and finds no request; it writes no notice and no card. A hire ended after cutover is an UPDATE, and fires it.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -204,7 +210,10 @@ export const NO_TRANSITION = {
   },
   content_views: { content_views_frozen: by('trg_content_views_frozen', REFUSES) },
   contractor_profiles: { contractor_profiles_touch: by('touch_updated_at', STAMPS) },
-  engagements: { engagement_parties_frozen: by('trg_engagement_parties_frozen', REFUSES) },
+  engagements: {
+    engagement_ends_open_asks: by('trg_engagement_ends_open_asks', ENDS_OPEN_ASKS),
+    engagement_parties_frozen: by('trg_engagement_parties_frozen', REFUSES),
+  },
   ideabooks: { ideabooks_touch: by('touch_updated_at', STAMPS) },
   listing_reviews: { listing_reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_GOODS_BY_DELTA) },
   listings: {

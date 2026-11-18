@@ -22,8 +22,8 @@ export type MilestoneState = typeof MILESTONE_STATES[number];
 /** What one side asks of the other (0481's `project_asks.kind`). */
 export const ASK_KINDS = ['add', 'change', 'remove', 'done', 'close'] as const;
 export type AskKind = typeof ASK_KINDS[number];
-/** An ask's states (0481's `project_asks.state`). */
-export const ASK_STATES = ['open', 'accepted', 'rejected', 'withdrawn'] as const;
+/** An ask's states (0481's `project_asks.state`); `ended` (0487): still open when its hire ended, so nobody answered it. */
+export const ASK_STATES = ['open', 'accepted', 'rejected', 'withdrawn', 'ended'] as const;
 export type AskState = typeof ASK_STATES[number];
 /** The moment a card in the chat records (0481's `messages.ask_step`). */
 export const ASK_STEPS = ['asked', 'revised', 'accepted', 'rejected', 'withdrawn'] as const;
@@ -46,6 +46,8 @@ export interface OpenAsk {
   askedAt: string;
   /** A change's values, the ones it would write once accepted (the milestone keeps its own until then); null for any other kind. */
   change: MilestoneValues | null;
+  /** The version the caller sees (0487): 1 when asked, one more each time its proposal is revised. An answer names it. */
+  revision: number;
 }
 
 export interface Milestone extends MilestoneValues {
@@ -138,7 +140,7 @@ async function hireMilestones(tx: Queryer, engagementId: string): Promise<Projec
       ORDER BY m.starts_on DESC, m.created_at DESC, m.id DESC
       LIMIT ${MILESTONES_MAX}`, [engagementId]);
   const { rows: asks } = await tx.query(
-    `SELECT k.id, k.kind, k.milestone_id, k.by_contractor, k.asked_at, ${valuesColumns('k')}
+    `SELECT k.id, k.kind, k.milestone_id, k.by_contractor, k.asked_at, k.revision, ${valuesColumns('k')}
        FROM project_asks k
       WHERE k.engagement_id = $1 AND k.state = 'open'
       ORDER BY k.asked_at DESC, k.id DESC
@@ -149,6 +151,7 @@ async function hireMilestones(tx: Queryer, engagementId: string): Promise<Projec
     mine: (k.by_contractor === true) === contractor,
     askedAt: iso(k.asked_at),
     change: k.kind === 'change' ? values(k) : null,
+    revision: Number(k.revision),
   });
   const byMilestone = new Map<string, OpenAsk>();
   let closing: OpenAsk | null = null;
@@ -198,6 +201,8 @@ export interface MessageAsk {
   was: MilestoneValues | null;
   /** The reason the other side gave with its «لا»; null otherwise. */
   reason: string | null;
+  /** The ask's version now (0487): what an answer from this card names, so a proposal revised since is not answered by it. */
+  revision: number;
 }
 
 /**
@@ -214,7 +219,8 @@ export const askCardSql = (m: string): string => `CASE WHEN ${m}.ask_id IS NOT N
                  'milestone_id', k.milestone_id,
                  'values', CASE k.kind WHEN 'close' THEN NULL WHEN 'change' THEN ${valuesJson('k.')} ELSE ${valuesJson('ms.')} END,
                  'was', CASE WHEN k.kind = 'change' THEN ${valuesJson('k.was_')} END,
-                 'reason', k.reason)
+                 'reason', k.reason,
+                 'revision', k.revision)
           FROM project_asks k JOIN engagements e ON e.id = k.engagement_id LEFT JOIN milestones ms ON ms.id = k.milestone_id
          WHERE k.id = ${m}.ask_id) END`;
 
@@ -231,6 +237,7 @@ export function messageAsk(v: unknown): MessageAsk | null {
     milestoneId: r.milestone_id === null || r.milestone_id === undefined ? null : String(r.milestone_id),
     values: valuesOf(r.values), was: valuesOf(r.was),
     reason: r.reason === null || r.reason === undefined ? null : String(r.reason),
+    revision: Number.isInteger(r.revision) ? Number(r.revision) : 1,
   };
 }
 
@@ -299,7 +306,7 @@ export type ChangeOutcome = { outcome: 'revised' | 'asked'; askId: string; page:
 export type AskOutcome = { outcome: 'asked'; askId: string; page: ProjectMilestones }
   | { outcome: HireRefusal | 'not_active' | 'open_ask' };
 export type AnswerOutcome = { outcome: 'accepted' | 'rejected'; page: ProjectMilestones }
-  | { outcome: 'unknown' | 'yours' | 'reason_required' | 'reason_too_long' | 'not_open' | 'not_live' | 'other_gone' | 'blocked' };
+  | { outcome: 'unknown' | 'yours' | 'reason_required' | 'reason_too_long' | 'not_open' | 'stale' | 'not_live' | 'other_gone' | 'blocked' };
 export type WithdrawOutcome = { outcome: 'withdrawn'; page: ProjectMilestones } | { outcome: 'unknown' | 'not_open' | 'not_live' };
 
 /** The page after a step the caller took landed: the hire of the milestone or the ask it named, which the caller reads as a party. */
@@ -346,9 +353,13 @@ export async function askClose(tx: Queryer, threadId: string): Promise<AskOutcom
   return { outcome: 'asked', askId: String(r.ask), page: await stepped(tx, 'project_asks', String(r.ask)) };
 }
 
-/** The other side answers an ask: yes, or no with a reason (1–280 code points once trimmed). Whoever asked does not answer. */
-export async function answerAsk(tx: Queryer, askId: string, accept: boolean, reason: string | null): Promise<AnswerOutcome> {
-  const { rows: [r] } = await tx.query('SELECT outcome FROM project_ask_answer($1, $2, $3)', [askId, accept, reason]);
+/**
+ * The other side answers an ask: yes, or no with a reason (1–280 code points once trimmed). Whoever asked does not answer. With the
+ * [revision] the answer saw (0487), a proposal revised since is `stale` and nothing is written; null is not checked.
+ */
+export async function answerAsk(tx: Queryer, askId: string, accept: boolean, reason: string | null,
+  revision: number | null = null): Promise<AnswerOutcome> {
+  const { rows: [r] } = await tx.query('SELECT outcome FROM project_ask_answer($1, $2, $3, $4)', [askId, accept, reason, revision]);
   if (r.outcome !== 'accepted' && r.outcome !== 'rejected') return { outcome: String(r.outcome) as Exclude<AnswerOutcome['outcome'], 'accepted' | 'rejected'> };
   return { outcome: r.outcome, page: await stepped(tx, 'project_asks', askId) };
 }

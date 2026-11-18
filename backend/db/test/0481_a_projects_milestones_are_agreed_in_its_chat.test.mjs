@@ -321,6 +321,7 @@ describe('0481 the project closes when both agree', () => {
     const h = await hire([{ title: 'التسليم', amount: 5000, days: 1 }]);
     const m = (await db.query('SELECT id::text AS id FROM milestones WHERE engagement_id = $1', [h.eng])).rows[0].id;
     const p = await propose(h.k, h.chat);
+    const pa = await openAsk(p.m);
     const x = await closeAsk(h.k, h.chat);
     assert.equal(x.outcome, 'asked');
     assert.deepEqual(await inbox(h.c), [
@@ -341,12 +342,13 @@ describe('0481 the project closes when both agree', () => {
     assert.deepEqual(await inbox(h.k), [['projectMilestone', 'تم إغلاق المشروع',
       `وافق العميل على إغلاق مشروع "${LABEL}". يمكنك الآن تقييم الطرف الآخر من المحادثة.`,
       'chat', h.chat, h.c]]);
-    // Closed: every door answers not_live, and what was still asked stays as it was.
+    // Closed: every door answers not_live, and what was still asked ended with the hire (0487): nobody can answer it any more.
     assert.equal((await propose(h.c, h.chat)).outcome, 'not_live');
     assert.equal((await change(h.c, m, F)).outcome, 'not_live');
     assert.equal((await askOf(h.c, m, 'done')).outcome, 'not_live');
-    assert.equal(await answer(h.c, await openAsk(p.m), true), 'not_live');
-    assert.equal(await withdraw(h.k, await openAsk(p.m)), 'not_live');
+    assert.equal((await ask(pa)).state, 'ended');
+    assert.equal(await answer(h.c, pa, true), 'not_live');
+    assert.equal(await withdraw(h.k, pa), 'not_live');
   });
 
   test('X2: a close refused or withdrawn leaves the project open', async () => {
@@ -368,11 +370,13 @@ describe('0481 the project closes when both agree', () => {
     const h = await hire([{ title: 'مرحلة', amount: 10, days: 1 }]);
     const m = (await db.query('SELECT id::text AS id FROM milestones WHERE engagement_id = $1', [h.eng])).rows[0].id;
     const p = await propose(h.k, h.chat);
+    const pa = await openAsk(p.m);
     await db.query("UPDATE engagements SET cancelled_at = now(), cancelled_by = $2 WHERE id = $1", [h.eng, h.c]);
     assert.equal((await propose(h.k, h.chat)).outcome, 'not_live');
     assert.equal((await closeAsk(h.k, h.chat)).outcome, 'not_live');
     assert.equal((await askOf(h.k, m, 'done')).outcome, 'not_live');
-    assert.equal(await answer(h.c, await openAsk(p.m), true), 'not_live');
+    assert.equal((await ask(pa)).state, 'ended', 'the cancel ended what was still asked (0487)');
+    assert.equal(await answer(h.c, pa, true), 'not_live');
   });
 });
 
