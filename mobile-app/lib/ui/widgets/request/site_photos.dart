@@ -60,7 +60,14 @@ class SitePhotoPicker extends StatefulWidget {
     this.enabled = true,
     this.maxImages = kMaxRequestImages,
     this.pickFiles,
+    this.onUploadingChanged,
   });
+
+  /// How many picked photos are still uploading, told to the form each time it changes, so the form can hold its
+  /// save until they land. A photo joins [photos] only once its upload is done: a save sent while one is still
+  /// uploading would go without it, and the upload would finish attached to nothing (the owner's project of
+  /// 18 Nov 2026 was posted with none of its photos that way).
+  final ValueChanged<int>? onUploadingChanged;
 
   /// Where a picked file goes — `UsersCubit.uploadPublicPhoto` for everything a
   /// visitor may see, and a store of its own for what they may not.
@@ -130,8 +137,8 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
     final List<XFile> accepted = picked.take(_remaining).toList();
     final bool trimmed = accepted.length < picked.length;
 
+    _setUploading(accepted.length);
     setState(() {
-      _uploading = accepted.length;
       _error = trimmed
           ? 'يمكن إضافة ${widget.maxImages} صور كحد أقصى — تم رفع أول '
               '${accepted.length} منها'
@@ -160,17 +167,23 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
       // upload over a Saudi mobile connection is measured in seconds per photo,
       // and a thumbnail appearing as each one lands is the difference between
       // "it is working" and "it has frozen".
-      setState(() => _uploading--);
+      // The photo first, then the count: the form never sees «nothing uploading» before the photo is in its list.
       if (photo != null && photo.url.isNotEmpty) {
         accumulated.add(photo);
         widget.onChanged(<PickedPhoto>[...accumulated]);
       }
+      _setUploading(_uploading - 1);
     }
 
     if (!mounted || failed == 0) return;
     setState(() => _error = failed == accepted.length
         ? 'تعذر رفع الصور، تحقق من الاتصال وحاول مرة أخرى'
         : 'تعذر رفع $failed من الصور');
+  }
+
+  void _setUploading(int n) {
+    setState(() => _uploading = n);
+    widget.onUploadingChanged?.call(n);
   }
 
   void _remove(int index) {

@@ -109,4 +109,43 @@ void main() {
     expect(got.length, 2, reason: 'one held, room for one more, three picked');
     expect(find.textContaining('كحد أقصى'), findsOneWidget);
   });
+
+  testWidgets('THE FORM IS TOLD how many photos are still uploading, and each photo is in its list BEFORE the count drops '
+      '(the owner, 18 Nov 2026: a project posted mid-upload went out with none)', (WidgetTester tester) async {
+    final List<String> events = <String>[];
+    List<PickedPhoto> photos = const <PickedPhoto>[];
+    int n = 0;
+    await tester.pumpWidget(_host(StatefulBuilder(
+      builder: (BuildContext context, StateSetter setState) => SitePhotoPicker(
+        photos: photos,
+        pickFiles: () async => files(2),
+        upload: (File f) async {
+          n++;
+          return PickedPhoto(url: 'https://files.mokawlon.com/public/images/t2_$n.webp', uploadId: '$_id$n');
+        },
+        onChanged: (List<PickedPhoto> next) => setState(() {
+          photos = next;
+          events.add('photos ${next.length}');
+        }),
+        onUploadingChanged: (int left) => events.add('uploading $left'),
+      ),
+    )));
+    await tester.tap(find.text('أضف صورة'));
+    await _settle(tester);
+    expect(events, <String>['uploading 2', 'photos 1', 'uploading 1', 'photos 2', 'uploading 0']);
+  });
+
+  testWidgets('a FAILED upload still brings the count down to none, so the form is never held for ever', (WidgetTester tester) async {
+    final List<int> counts = <int>[];
+    await tester.pumpWidget(_host(SitePhotoPicker(
+      photos: const <PickedPhoto>[],
+      pickFiles: () async => files(1),
+      upload: (File f) async => throw Exception('offline'),
+      onChanged: (_) {},
+      onUploadingChanged: counts.add,
+    )));
+    await tester.tap(find.text('أضف صورة'));
+    await _settle(tester);
+    expect(counts, <int>[1, 0]);
+  });
 }

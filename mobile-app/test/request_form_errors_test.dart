@@ -22,6 +22,7 @@ import 'package:real_state/data/projects/request_draft_rules.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/request_form_page.dart';
+import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966500000001';
@@ -347,5 +348,27 @@ void main() {
     await frames(tester);
     expect(users.copies, <String>[idea, idea], reason: 'the second publish did not try the copy again');
     expect(users.published.single.inspirationUploadIds, <String?>['u-copy-2']);
+  });
+
+  testWidgets('A PHOTO STILL UPLOADING holds the publish (the owner, 18 Nov 2026: a project posted while its photo uploaded went '
+      'out with none): the button says «جارٍ رفع الصور…», a tap sends nothing and says to wait; once it lands, it publishes',
+      (WidgetTester tester) async {
+    final _Users users = await open(tester);
+    await toLastStep(tester);
+    final SitePhotoPicker site = tester.widget<SitePhotoPicker>(find.byType(SitePhotoPicker).first);
+    site.onUploadingChanged!(1);
+    await tester.pumpAndSettle();
+    expect(find.text('أنشر طلبك'), findsNothing);
+    await tester.tap(find.text('جارٍ رفع الصور…'));
+    await tester.pumpAndSettle();
+    expect(users.published, isEmpty, reason: 'posted while a photo was still uploading');
+    expect(find.text(RequestFormPageWait.text), findsOneWidget);
+
+    site.onUploadingChanged!(0);
+    await tester.pumpAndSettle();
+    expect(find.text(RequestFormPageWait.text), findsNothing, reason: 'the wait line outlived the upload');
+    await tester.tap(find.text('أنشر طلبك'));
+    await tester.pumpAndSettle();
+    expect(users.published.length, 1);
   });
 }

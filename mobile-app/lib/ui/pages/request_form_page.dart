@@ -161,6 +161,12 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   bool _busy = false;
 
+  /// Photos still uploading in each gallery ([SitePhotoPicker.onUploadingChanged]): the save waits for them.
+  int _uploadingSite = 0;
+  int _uploadingInspiration = 0;
+  bool get _photosUploading => _uploadingSite + _uploadingInspiration > 0;
+
+
   /// A refusal that names no field: the network, a duplicate project, a 400 about the body as a
   /// whole. Every problem a field can own is a [RequestProblem] instead, drawn on that field.
   String? _error;
@@ -553,6 +559,12 @@ class _RequestFormPageState extends State<RequestFormPage> {
   Future<void> _submit() async {
     final ProjectTypeSpec? spec = _typeSpec;
     final ProjectScope? scope = _scope;
+
+    // A photo joins the gallery only once its upload is done, so a save sent now would go without it.
+    if (_photosUploading) {
+      setState(() => _error = RequestFormPageWait.text);
+      return;
+    }
 
     // Every step, not only the last. A restored draft can carry a stale answer
     // behind a gate that has already been passed, and an edit can invalidate a
@@ -1125,11 +1137,12 @@ class _RequestFormPageState extends State<RequestFormPage> {
             flex: 2,
             child: ProfileActionButton(
               text: last
-                  ? (_isEditing ? 'حفظ التعديلات' : 'أنشر طلبك')
+                  ? (_photosUploading ? 'جارٍ رفع الصور…' : (_isEditing ? 'حفظ التعديلات' : 'أنشر طلبك'))
                   : 'التالي',
               // `arrow_forward` is the one that points LEFT in this right-to-left app: the Material arrows
               // mirror with the text direction, so «next» is the forward arrow, drawn «←» (owner, 10 Nov 2026).
               icon: last ? Icons.send_outlined : Icons.arrow_forward,
+              // While a photo uploads the save says «جارٍ رفع الصور…», and a tap says to wait ([_submit]).
               busy: _busy,
               onTap: last ? _submit : _next,
             ),
@@ -1566,6 +1579,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
         photos: _images,
         enabled: !_busy,
         onChanged: (List<PickedPhoto> next) => setState(() => _images = next),
+        onUploadingChanged: (int n) => setState(() {
+          _uploadingSite = n;
+          if (!_photosUploading && _error == RequestFormPageWait.text) _error = null;
+        }),
       )),
       if (_inspiration.isNotEmpty) ...<Widget>[
         SizedBox(height: 20.h),
@@ -1580,6 +1597,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
           enabled: !_busy,
           onChanged: (List<PickedPhoto> next) =>
               setState(() => _inspiration = next),
+          onUploadingChanged: (int n) => setState(() {
+            _uploadingInspiration = n;
+            if (!_photosUploading && _error == RequestFormPageWait.text) _error = null;
+          }),
         )),
       ],
     ]);
@@ -1591,3 +1612,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
 String offersBeforeEditLine(int offers) =>
     'وصلك ${arabicCounted(offers, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا'])} على هذا الطلب، '
     'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟';
+
+/// What the form says when its save is tapped while a photo is still uploading ([SitePhotoPicker.onUploadingChanged]).
+abstract final class RequestFormPageWait {
+  static const String text = 'انتظر حتى يكتمل رفع الصور ثم انشر طلبك';
+}
