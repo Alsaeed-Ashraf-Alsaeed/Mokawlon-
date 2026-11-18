@@ -72,10 +72,10 @@ void main() {
   });
 
   // D13's conflict reasons (H5-1b-3), written out — not read from the table under test: the quote
-  // door answers these four, and each is a sentence of its own on the contractor's sheet.
+  // door answers these five (0485's not_picked the fifth), and each is a sentence of its own on the contractor's sheet.
   test('every refusal D13 names reads as its own sentence — a closed project, one\'s own, a customer\'s, a quote already hired on', () {
     final Map<String, String> said = <String, String>{
-      for (final String reason in <String>['not_open', 'own_project', 'not_a_contractor', 'already_approved'])
+      for (final String reason in <String>['not_open', 'own_project', 'not_a_contractor', 'already_approved', 'not_picked'])
         reason: apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason})),
     };
     for (final MapEntry<String, String> e in said.entries) {

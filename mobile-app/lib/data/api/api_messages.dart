@@ -152,6 +152,8 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'not_open': 'لم يعد هذا الطلب يستقبل عروضًا',
   'own_project': 'لا يمكنك تقديم عرض على مشروعك',
   'already_approved': 'قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله',
+  // 0485's: the customer picked another quote on the project, and this one is closed for good (the owner, 18 Nov 2026).
+  'not_picked': 'اختار العميل عرضًا آخر، ولا يمكن تعديل هذا العرض',
   // D14's (H5-1b-3): only an undecided quote is taken back — the customer has accepted it, or
   // turned it down.
   'not_undecided': 'لا يُسحب عرض بعد أن قرّر العميل فيه',

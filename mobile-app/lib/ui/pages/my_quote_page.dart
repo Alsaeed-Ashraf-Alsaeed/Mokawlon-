@@ -45,8 +45,41 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
   final ValueNotifier<QuoteBarDoor?> _bar = ValueNotifier<QuoteBarDoor?>(null);
   final ValueNotifier<int> _reads = ValueNotifier<int>(0);
 
+  /// The quote AND its project: a hire of another quote lands while this page is open (a push, or coming back to it), and a
+  /// project read before it still says «open». Without the project's own state the page drew «تعديل عرضك» on a quote the
+  /// hire had turned out (the owner, 18 Nov 2026).
   @override
-  Future<void> readAgain() async => _reads.value++;
+  Future<void> readAgain() async {
+    _reads.value++;
+    await _readProject();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Opened from the project's own page, the row is as that page last read it; from «عروضي», a notice or a chat it was read
+    // a moment ago.
+    if (widget.fromProject) _readProject();
+  }
+
+  /// The project's state, folded into the row this page and its section draw from (as the project page's `_loadWhole` does).
+  /// A board row only (an address and no customer); a failed read leaves the row as it is.
+  Future<void> _readProject() async {
+    final AskedService p = widget.askedService;
+    if (p.apiId.isEmpty || p.customerPhone.isNotEmpty) return;
+    try {
+      final AskedService? whole = await context.read<UsersCubit>().loadBoardProject(p.apiId);
+      if (!mounted || whole == null) return;
+      if (whole.status == p.status && whole.cancelledAt == p.cancelledAt) return;
+      setState(() {
+        p
+          ..status = whole.status
+          ..cancelledAt = whole.cancelledAt;
+      });
+    } catch (_) {
+      // The quote's own read still ran; the project keeps the state it had.
+    }
+  }
 
   @override
   void dispose() {

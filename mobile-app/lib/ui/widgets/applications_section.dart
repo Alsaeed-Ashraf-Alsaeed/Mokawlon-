@@ -206,6 +206,15 @@ typedef QuoteBarDoor = ({ServiceApplication? mine, VoidCallback? apply, VoidCall
 ///
 /// A quote a hire of another turned out is «لم يتم اختيار عرضك», in grey, not the red of one refused on its own (the owner,
 /// 17 Nov 2026, first-hand: «refused or better status (not picked)»).
+/// The last step of «مسار عرضك» on a quote a hire of another turned out ([ServiceApplication.notPicked]), whatever the project's
+/// state (the owner, 18 Nov 2026, first-hand: «if the user picked another offer all the other offers should be closed and can't
+/// be modified»; the server refuses its re-filing, `not_picked`, 0485). One refused on its own keeps «يمكنك تعديل عرضك…» while
+/// the project is open.
+const String kNotPickedClosedLine = 'شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله';
+
+/// The lock under such a quote, where an open project's quote would draw «تعديل عرضك».
+const String kNotPickedLockLine = 'أُغلق هذا العرض بعد اختيار العميل عرضًا آخر، ولا يمكن تعديله أو إرساله من جديد';
+
 ({IconData icon, String label, Color colour}) myQuoteStatus(ServiceApplication mine) {
   if (mine.isApproved) return (icon: Icons.check_circle, label: 'تم قبول عرضك', colour: const Color(0xFF2E7D32));
   if (mine.isWithdrawn) return (icon: Icons.undo, label: 'سحبت هذا العرض', colour: Colors.blueGrey.shade600);
@@ -1780,7 +1789,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final bool open = widget.askedService.isOpen;
     return (
       mine: mine,
-      apply: open && !(mine?.isApproved ?? false) ? _openApplySheet : null,
+      // Never on a quote another was picked over (0485): it is closed for good, even on a project read open.
+      apply: open && !(mine?.isApproved ?? false) && !(mine?.notPicked ?? false) ? _openApplySheet : null,
       // «سحب العرض», where the page offers it ([withdrawHere]): a quote still waiting, on a project still open; none
       // while one is under way.
       withdraw: widget.withdrawHere && !_withdrawing && (mine?.canWithdraw ?? false) && open ? _withdrawMine : null,
@@ -1964,13 +1974,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           // Under the offer, unless it was accepted (its door is above it, and the plan and the review under it keep
           // their own margins), in order of precedence:
           //
+          //  * A quote another was picked over (0485) is closed for good, whatever the project says.
           //  * A request off the market (closed, being built, or finished)
           //    takes no new offers and no edits, and says so instead of
           //    drawing a button whose write the cubit now refuses.
           //  * Otherwise: apply, or edit what was sent.
           if (!hired) ...<Widget>[
             SizedBox(height: 12.h),
-            if (!widget.askedService.isOpen)
+            if (!widget.askedService.isOpen || (_mine?.notPicked ?? false))
               Container(
                 padding: EdgeInsets.all(12.r),
                 decoration: BoxDecoration(
@@ -1985,9 +1996,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     SizedBox(width: 8.w),
                     Expanded(
                       child: Text(
-                        widget.askedService.isCompleted
-                            ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا'
-                            : 'لم يعد هذا الطلب يستقبل عروضًا',
+                        (_mine?.notPicked ?? false)
+                            ? kNotPickedLockLine
+                            : widget.askedService.isCompleted
+                                ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا'
+                                : 'لم يعد هذا الطلب يستقبل عروضًا',
+                        key: const ValueKey<String>('myQuoteLock'),
                         textAlign: TextAlign.right,
                         style: TextStyle(
                             fontSize: 12.r, color: Colors.grey.shade700),

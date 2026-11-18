@@ -273,9 +273,11 @@ void main() {
       return '${step.title} | ${step.sub}';
     }
 
-    expect(last(lost, _project('inProgress')), 'اختار العميل عرضًا آخر | شكرًا لك على عرضك، ولم يعد المشروع يستقبل عروضًا');
-    expect(last(lost, _project('open')), 'اختار العميل عرضًا آخر | يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا',
-        reason: 'the hire undone and the project open again: it may be sent again');
+    // Closed for good, whatever the project says (the owner, 18 Nov 2026, first-hand: «all the other offers should be closed
+    // and can't be modified»; 0485).
+    expect(last(lost, _project('inProgress')), 'اختار العميل عرضًا آخر | شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله');
+    expect(last(lost, _project('open')), 'اختار العميل عرضًا آخر | شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله',
+        reason: 'the hire undone and the project open again: still closed, never «يمكنك تعديل عرضك»');
     expect(last(refused, _project('open')), 'رفض العميل عرضك | يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا');
     expect(last(refused, _project('inProgress')), 'رفض العميل عرضك | لم يعد المشروع يستقبل عروضًا');
   });

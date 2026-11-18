@@ -8,7 +8,7 @@ import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicCounted, arabicRelativeTime;
-import '../applications_section.dart' show myQuoteStatus;
+import '../applications_section.dart' show kNotPickedClosedLine, myQuoteStatus;
 import '../project_card.dart' show offersCountLabel;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 
@@ -143,15 +143,17 @@ List<QuoteStep> quoteJourneySteps(
         child: outcome,
       ));
     // Turned out by a hire of another offer, «لم يتم اختيار عرضك», or refused on its own (the owner, 17 Nov 2026, first-hand:
-    // «refused or better status (not picked)»). Sending it again is offered only while the project still takes offers.
+    // «refused or better status (not picked)»). Turned out, it is closed for good, whatever the project's state (18 Nov 2026,
+    // first-hand: «all the other offers should be closed and can't be modified»; 0485). Refused on its own, sending it again is
+    // offered while the project still takes offers (the owner's pick, the same day).
     case ServiceApplicationStatus.rejected:
       final bool notPicked = q.notPicked;
       steps.add((
         title: notPicked ? 'اختار العميل عرضًا آخر' : 'رفض العميل عرضك',
-        sub: project.isOpen
-            ? 'يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا'
-            : notPicked
-                ? 'شكرًا لك على عرضك، ولم يعد المشروع يستقبل عروضًا'
+        sub: notPicked
+            ? kNotPickedClosedLine
+            : project.isOpen
+                ? 'يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا'
                 : 'لم يعد المشروع يستقبل عروضًا',
         icon: notPicked ? Icons.do_not_disturb_on_outlined : Icons.cancel_outlined,
         colour: notPicked ? Colors.grey.shade700 : _red,
