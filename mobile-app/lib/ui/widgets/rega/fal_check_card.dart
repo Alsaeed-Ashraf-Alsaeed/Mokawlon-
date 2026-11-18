@@ -8,6 +8,7 @@ import '../../../data/rega/rega_checks.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../custom_textformfield.dart';
+import '../reads_again_when_shown.dart';
 
 /// A broker's FAL, once per account (0484; the owner, 18 Nov 2026): read by `GET /rega/fal` when shown; verified and
 /// current it is a ✓ line, otherwise the number and «تحقق الآن» (`POST /rega/fal/check`). Every change of what the account
@@ -23,7 +24,7 @@ class FalCheckCard extends StatefulWidget {
   State<FalCheckCard> createState() => _FalCheckCardState();
 }
 
-class _FalCheckCardState extends State<FalCheckCard> {
+class _FalCheckCardState extends State<FalCheckCard> with ReadsAgainWhenShown<FalCheckCard> {
   final TextEditingController _number = TextEditingController();
   FalView? _fal;
   String? _answer;
@@ -65,6 +66,27 @@ class _FalCheckCardState extends State<FalCheckCard> {
       _fal = fal;
       _answer = answer;
       if (fal != null && _number.text.trim().isEmpty && fal.number != null) _number.text = fal.number!;
+    });
+    widget.onChanged(fal);
+  }
+
+  /// Shown again, or a push heard while shown (a FAL renewed or ended elsewhere, the owner's rule of 12 Nov 2026):
+  /// read quietly, with no spinner, and only when nothing is being read or checked. What was typed stays; a failure
+  /// keeps what the card showed.
+  @override
+  Future<void> readAgain() async {
+    if (_reading || _checking) return;
+    final FalView fal;
+    try {
+      fal = await RegaChecks.choose().fal();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || _reading || _checking) return;
+    setState(() {
+      _fal = fal;
+      if (fal.current) _answer = null;
+      if (_number.text.trim().isEmpty && fal.number != null) _number.text = fal.number!;
     });
     widget.onChanged(fal);
   }

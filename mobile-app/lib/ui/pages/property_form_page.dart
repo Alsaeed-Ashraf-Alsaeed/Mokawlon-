@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -25,6 +26,7 @@ import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
 import '../../logic/session/signed_in.dart';
 import '../../logic/users_cubit/user_cubit.dart';
+import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/custom_textformfield.dart';
@@ -34,6 +36,7 @@ import '../widgets/properties/property_card.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/nafath/nafath_notice.dart';
 import '../widgets/nafath/nafath_verify_sheet.dart';
+import '../widgets/reads_again_when_shown.dart';
 import '../widgets/rega/fal_check_card.dart';
 import '../widgets/request/site_photos.dart';
 
@@ -104,7 +107,7 @@ class PropertyFormPage extends StatefulWidget {
   State<PropertyFormPage> createState() => _PropertyFormPageState();
 }
 
-class _PropertyFormPageState extends State<PropertyFormPage> {
+class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhenShown<PropertyFormPage> {
   static const List<String> _stepTitles = <String>[
     'النوع والعرض',
     'الموقع',
@@ -226,7 +229,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     });
   }
 
-  void _pickRole(AdvertiserRole role) => setState(() => _role = role);
+  void _pickRole(AdvertiserRole role) {
+    setState(() => _role = role);
+    _saveSoon();
+  }
 
   void _falNow(FalView? fal) => setState(() {
         _fal = fal;
@@ -290,20 +296,55 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       !_nafathDone &&
       (_nafathGate.requiredForPublishers || _nafathOffered);
 
-  /// The server answers `GET /nafath/mfa/current` (Nafath in the app is on). Read once, when the form opens.
+  /// Nafath in the app is on: `GET /nafath/mfa/current` answered, or failed for any reason but `not_configured` (the
+  /// one answer that says it is off). A server that did not answer, or answered an error, does not let the form skip
+  /// the step: the card stays, and the sheet says why if it cannot start. Read when the form opens and again each
+  /// time it is shown.
   bool _nafathOffered = false;
 
-  /// Verified: the account's flag, or the Nafath sheet just now.
+  /// Verified: the account's flag, the Nafath sheet just now, or the account as [UsersCubit] holds it now (verified on
+  /// another page, or read again while this one was covered). Only ever goes from false to true.
   late bool _nafathDone = widget.user.nafathVerified;
+
+  UsersCubit? get _users {
+    try {
+      return context.read<UsersCubit>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  StreamSubscription<UserStates>? _usersHeard;
+
+  void _followMe() {
+    if (!mounted || _nafathDone || _users?.currentUserModel?.nafathVerified != true) return;
+    setState(() {
+      _nafathDone = true;
+      _error = null;
+    });
+  }
 
   Future<void> _loadNafathOffer() async {
     if (_isEditing || _nafathDone) return;
+    bool offered = true;
     try {
       await NafathMfa.choose().current();
-    } on NafathMfaFailure catch (_) {
-      return;
-    }
-    if (mounted) setState(() => _nafathOffered = true);
+    } on NafathMfaFailure catch (e) {
+      offered = e.code != 'not_configured';
+    } catch (_) {}
+    if (mounted && offered != _nafathOffered) setState(() => _nafathOffered = offered);
+  }
+
+  /// Back on screen, or a push heard while it is (the owner, 12 Nov 2026): the account read again (a Nafath decided
+  /// elsewhere), and whether Nafath is on. The FAL card reads itself again ([FalCheckCard]). What was typed stays.
+  @override
+  Future<void> readAgain() async {
+    if (_isEditing || _nafathDone) return;
+    try {
+      await _users?.readMeAgain();
+    } catch (_) {}
+    _followMe();
+    await _loadNafathOffer();
   }
 
   /// The Nafath sheet over the form (the draft stays as it is). True once verified.
@@ -423,10 +464,26 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     if (!AllCities.isPlace(_location.city)) _location.city = '';
 
     if (!_isEditing) _restoreDraft();
+    for (final TextEditingController typed in <TextEditingController>[
+      _title, _description, _price, _area, _adLicense, _falLicense, _extraLicense, _rightsNotes,
+    ]) {
+      typed.addListener(_saveSoon);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_usersHeard == null && !_isEditing) {
+      _usersHeard = _users?.stream.listen((_) => _followMe());
+      _followMe();
+    }
   }
 
   @override
   void dispose() {
+    _draftSoon?.cancel();
+    unawaited(_usersHeard?.cancel());
     if (!_isEditing) _saveDraft();
     _pager.dispose();
     _title.dispose();
@@ -467,20 +524,37 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         'hasDisputes': _hasDisputes,
       };
 
+  Timer? _draftSoon;
+
+  /// The draft kept as it is typed, a moment after the last change, and not only when the step changes or the form
+  /// closes: an app killed on the last step (the licences, typed and not yet sent) loses nothing. An edit keeps none.
+  void _saveSoon() {
+    if (_isEditing || !mounted) return;
+    _draftSoon?.cancel();
+    _draftSoon = Timer(kDraftSaveAfter, _saveDraft);
+  }
+
+  /// Sent: the draft is gone for good, and neither the closing form ([dispose]) nor a save still pending
+  /// ([_saveSoon]) writes the sent advertisement back as one.
+  bool _draftDone = false;
+
   Future<void> _saveDraft() async {
     final String phone = _sessionPhone;
-    if (phone.isEmpty) return;
+    if (phone.isEmpty || _draftDone) return;
     // An empty form is not a draft worth keeping.
     if (_typeKey == null && _title.text.trim().isEmpty && _images.isEmpty) {
       return;
     }
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
+      if (_draftDone) return;
       await prefs.setString('propertyDraft|$phone', jsonEncode(_draftJson()));
     } catch (_) {}
   }
 
   Future<void> _clearDraft() async {
+    _draftDone = true;
+    _draftSoon?.cancel();
     final String phone = _sessionPhone;
     if (phone.isEmpty) return;
     try {
@@ -1245,7 +1319,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
             value: _negotiable,
             activeThumbColor: AppTheme.accent,
             onChanged:
-                _busy ? null : (bool next) => setState(() => _negotiable = next),
+                _busy ? null : (bool next) {
+                  setState(() => _negotiable = next);
+                  _saveSoon();
+                },
           ),
         ],
       ),
@@ -1418,7 +1495,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
             activeThumbColor: AppTheme.accent,
             onChanged: _busy
                 ? null
-                : (bool next) => setState(() => _hasDisputes = next),
+                : (bool next) {
+                    setState(() => _hasDisputes = next);
+                    _saveSoon();
+                  },
           ),
         ],
       ),
@@ -1553,3 +1633,6 @@ abstract final class PropertyFormPageLicence {
   static const String adUnchecked = 'تحقق من ترخيص الإعلان لدى الهيئة العامة للعقار — اضغط «تحقق الآن»';
   static const String falUnchecked = 'وثّق رخصة فال لدى الهيئة العامة للعقار — اضغط «تحقق الآن» في بطاقة رخصة فال';
 }
+
+/// How long after the last change the form keeps its draft ([_PropertyFormPageState._saveSoon]).
+const Duration kDraftSaveAfter = Duration(milliseconds: 600);
