@@ -123,7 +123,9 @@ Map<String, dynamic> propertyDraftToApi(Property p, PlaceNames names, {bool edit
     'price': p.price > 0 ? p.price : null,
     'priceNegotiable': p.priceNegotiable,
     'adLicenseNumber': p.adLicenseNumber.trim(),
+    // REGA's end date since 0484, taken by the server from the check; the field stays for an older server.
     'adLicenseExpiry': licenceDay(p.adLicenseExpiry),
+    'adLicenceCheckId': p.adLicenceCheckId,
     'falLicenseNumber': p.falLicenseNumber.trim(),
     'extraLicenseNumber': p.extraLicenseNumber.trim(),
     'hasDisputes': p.hasDisputes,

@@ -82,10 +82,16 @@ const Map<String, String> kApiMessages = <String, String>{
   // The withdrawal budget (0307, H5-1b): four withdrawals an hour and twelve a day per quote — every
   // one is told to the customer, so taking a quote back and filing it again is what is bounded.
   'withdraw_limit': 'سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
-  'licence_required': 'أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر',
+  // The ad licence is REGA's, not FAL's: «(فال)» named the wrong licence (G9).
+  'licence_required': 'أدخل رقم ترخيص الإعلان العقاري قبل النشر',
+  // 0484 (the owner, 18 Nov 2026): every ad licence is checked at REGA before it is sent.
+  'licence_unchecked': 'تحقق من ترخيص الإعلان أولًا — اضغط «تحقق الآن» بجانب رقم الترخيص',
+  'licence_in_use': 'هذا الترخيص مستخدم في إعلان آخر — لكل إعلان ترخيصه',
+  'role_not_offered': 'صفة «مفوّض عن المالك» لم تعد متاحة للإعلانات الجديدة — اختر مالك العقار أو وسيط عقاري',
+  'fal_hidden': 'إعلانك مخفي حتى تجديد رخصة فال — جدّدها لدى الهيئة العامة للعقار ثم تحقق منها ليعود الإعلان',
   // A number and no date (PL4): told about the date, against the date's box.
   'licence_expiry_required': 'أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر',
-  'fal_licence_required': 'الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان',
+  'fal_licence_required': 'الوسيط يحتاج إلى رخصة فال موثّقة — تحقق منها عبر «تحقق الآن»',
   'needs_photos': 'يحتاج الإعلان العقاري إلى ثلاث صور على الأقل',
   'unknown_type': 'نوع العقار غير معروف — اختر نوعاً من القائمة',
   'offer_not_for_type': 'نوع العرض لا يناسب نوع العقار المختار',

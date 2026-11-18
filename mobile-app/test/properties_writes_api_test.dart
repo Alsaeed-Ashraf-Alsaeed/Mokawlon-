@@ -76,10 +76,20 @@ void main() {
       'locationUrl': 'https://maps.google.com/?q=24.7136,46.6753', 'nationalAddress': 'RRRD1234',
       'area': 400, 'price': 1800000, 'priceNegotiable': true,
       'adLicenseNumber': '7000012345', 'adLicenseExpiry': '2027-09-24',   // the day alone, from the form's DateTime.toString()
+      'adLicenceCheckId': null,   // none made in this form: the edit's standing check, or a refusal by name (0484)
       'falLicenseNumber': '1200045678', 'extraLicenseNumber': '', 'hasDisputes': false, 'rightsNotes': 'لا نزاعات',
       'specs': <String, dynamic>{'rooms': 4},
       'uploadIds': <String>[_u1, _u2, _u3],
     });
+  });
+
+  test("0484: the send names the «تحقق الآن» that said the licence is valid, as it came", () {
+    final Property checked = Property(
+      id: '', title: 'فيلا واسعة في حي النرجس', ownerPhone: _contactE164, ownerName: 'معلن', date: '', propertyType: 'villa',
+      city: 'الرياض', adLicenseNumber: '7000012345', adLicenceCheckId: '7d3f0a52-8c1e-4f5b-9a77-2b1c0e4d9f10',
+      images: const <String>['https://files.mokawlon.com/public/images/t2_a.webp'], uploadIds: const <String?>[_u1]);
+    final Map<String, dynamic> body = propertyDraftToApi(checked, _names());
+    expect(<Object?>[body['adLicenceCheckId'], body['adLicenseExpiry']], <Object?>['7d3f0a52-8c1e-4f5b-9a77-2b1c0e4d9f10', null]);
   });
 
   test('what has no value is null, not a stand-in: price 0, no licence expiry, an empty contact', () {

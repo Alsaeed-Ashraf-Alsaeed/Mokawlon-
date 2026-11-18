@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/properties_api.dart' show propertyJsonFromApi;
 import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/properties_writes.dart';
@@ -123,7 +124,8 @@ void main() {
       if (jsonEncode(body[k]) != jsonEncode(expected)) lost[k] = <String, Object?>{'sent': expected, 'back': body[k]};
     }
     expect(lost, isEmpty, reason: 'a field the owner reader dropped becomes a default and is written back on every edit');
-    expect(body.keys.length, 23, reason: 'DRAFT_BODY\'s keys, every one compared');
+    // 24 since 0484: adLicenceCheckId, which no read carries back (a check is named once, by the send that makes it).
+    expect(body.keys.length, 24, reason: 'DRAFT_BODY\'s keys, every one compared');
     s.requests.clear();
   });
 
@@ -160,6 +162,28 @@ void main() {
     expect(<int>[find.text('منتهي الصلاحية').evaluate().length, find.text('منشور').evaluate().length], <int>[1, 0]);
     await pill(mine(DateTime.now().add(const Duration(hours: 1))));
     expect(<int>[find.text('منتهي الصلاحية').evaluate().length, find.text('منشور').evaluate().length], <int>[0, 1]);
+  });
+
+  test("0484: the owner's row reads its publisher checks from `checks`; a row without them reads none, and the public "
+      "detail's marks are read where they stand", () {
+    Property mine(Map<String, dynamic> extra) => Property.fromJson(
+        propertyJsonFromMine(<String, dynamic>{..._card(id: 'a1'), ...extra}, PlaceNames.fromJson(_places), phone: '+966552170078'),
+        id: 'a1');
+    final Property hidden = mine(<String, dynamic>{
+      'checks': <String, dynamic>{'adLicenceChecked': true, 'falVerified': false, 'nafathVerified': true, 'falHidden': true},
+      'extraLicenseNumber': '9900011',
+    });
+    expect(<bool>[hidden.adLicenceChecked, hidden.falVerified, hidden.falHidden, hidden.extraLicensed],
+        <bool>[true, false, true, true]);
+    final Property plain = mine(const <String, dynamic>{});
+    expect(<bool>[plain.adLicenceChecked, plain.falVerified, plain.falHidden, plain.extraLicensed],
+        <bool>[false, false, false, false]);
+    final Property public = Property.fromJson(
+        propertyJsonFromApi(<String, dynamic>{..._card(id: 'a2'), 'adLicenceChecked': true, 'falVerified': true, 'extraLicensed': true,
+            'falLicenseNumber': ''}, PlaceNames.fromJson(_places), detail: true),
+        id: 'a2');
+    expect(<Object?>[public.adLicenceChecked, public.falVerified, public.extraLicensed, public.falLicenseNumber, public.falHidden],
+        <Object?>[true, true, true, '', false]);
   });
 
   test('PAGES (G12, MINE-CURSOR): the first read sends no cursor; the next sends the first page\'s nextCursor as it came; a null nextCursor is the end', () async {

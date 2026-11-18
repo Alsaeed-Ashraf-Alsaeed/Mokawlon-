@@ -80,8 +80,8 @@ PropertyDealStatus _dealStatusFrom(dynamic value) {
 ///
 /// Art. 5 of the marketing-and-advertising regulation requires the advertiser
 /// named, and a broker (وسيط) must additionally show their FAL activity
-/// licence. The form makes [Property.falLicenseNumber] required for
-/// [broker] and [agent].
+/// licence. Since 0484 a broker's FAL is the ACCOUNT's, checked once at REGA; [agent] is no longer offered on a new
+/// advertisement (an old one keeps it, with its typed number).
 enum AdvertiserRole {
   owner,
   broker,
@@ -92,7 +92,7 @@ enum AdvertiserRole {
       case AdvertiserRole.owner:
         return 'مالك العقار';
       case AdvertiserRole.broker:
-        return 'وسيط عقاري مرخّص';
+        return 'وسيط عقاري';
       case AdvertiserRole.agent:
         return 'مفوّض عن المالك';
     }
@@ -158,6 +158,11 @@ class Property {
     this.adLicenseExpiry = '',
     this.falLicenseNumber = '',
     this.extraLicenseNumber = '',
+    this.adLicenceCheckId,
+    this.adLicenceChecked = false,
+    this.falVerified = false,
+    this.extraLicensed = false,
+    this.falHidden = false,
     this.hasDisputes = false,
     this.rightsNotes = '',
     this.status = PropertyStatus.pending,
@@ -305,6 +310,26 @@ class Property {
   /// The extra per-offer licence: tourism permit for daily rent, وافي for
   /// off-plan. See [PropertyOfferType.extraLicenceLabel].
   String extraLicenseNumber;
+
+  /// 0484 (the owner, 18 Nov 2026): the «تحقق الآن» at الهيئة العامة للعقار that said [adLicenseNumber] is valid for
+  /// this type and city — what a send names (`adLicenceCheckId`). Null when none was made in this form: an edit whose
+  /// number, type and city are unchanged keeps the check the advertisement already holds. Written, never read.
+  final String? adLicenceCheckId;
+
+  /// The server's word that the ad licence was checked at REGA (the owner's `checks.adLicenceChecked`, the public
+  /// detail's `adLicenceChecked`). The badge and «تم التحقق» read this, never a typed number.
+  final bool adLicenceChecked;
+
+  /// The advertiser's FAL is verified and current (account-level since 0484): «مرخّص من فال». The number is no
+  /// viewer's (the owner, 13 Nov 2026) — the public detail serves it as ''.
+  final bool falVerified;
+
+  /// The extra licence (tourism permit, وافي) is on the advertisement: its badge. Typed, read by moderators.
+  final bool extraLicensed;
+
+  /// Hidden by the FAL's end (`checks.falHidden`): «مخفي حتى تجديد رخصة فال» in «إعلاناتي», back by itself on the
+  /// renewal (the owner, 18 Nov 2026: «hide them and tell him and put a status on them hidden till you renew»).
+  final bool falHidden;
 
   /// Art. 5 requires disclosing the rights attached to the property,
   /// *including disputes*. [hasDisputes] is the honest switch; [rightsNotes]
@@ -572,6 +597,10 @@ class Property {
       adLicenseExpiry: asString(e['adLicenseExpiry']),
       falLicenseNumber: asString(e['falLicenseNumber']),
       extraLicenseNumber: asString(e['extraLicenseNumber']),
+      adLicenceChecked: e['adLicenceChecked'] == true,
+      falVerified: e['falVerified'] == true,
+      extraLicensed: e['extraLicensed'] == true,
+      falHidden: e['falHidden'] == true,
       hasDisputes: asBool(e['hasDisputes']),
       rightsNotes: asString(e['rightsNotes']),
       date: asString(e['date']),

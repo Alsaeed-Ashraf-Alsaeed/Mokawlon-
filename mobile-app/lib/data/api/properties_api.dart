@@ -266,6 +266,10 @@ Map<String, dynamic> propertyJsonFromApi(Map<String, dynamic> a, PlaceNames name
     'adLicenseExpiry': a['adLicenseExpiry'] ?? '',
     'falLicenseNumber': a['falLicenseNumber'] ?? '',
     'extraLicenseNumber': a['extraLicenseNumber'] ?? '',
+    // 0484: the public detail's three marks; the owner's rows carry them under `checks` (propertyJsonFromMine).
+    'adLicenceChecked': a['adLicenceChecked'] == true,
+    'falVerified': a['falVerified'] == true,
+    'extraLicensed': a['extraLicensed'] == true,
     'hasDisputes': a['hasDisputes'] == true,
     'rightsNotes': a['rightsNotes'] ?? '',
     'nationalAddress': a['nationalAddress'] ?? '',

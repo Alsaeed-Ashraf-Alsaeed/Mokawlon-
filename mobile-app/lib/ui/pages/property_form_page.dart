@@ -19,6 +19,7 @@ import '../../data/nafath/nafath_gate.dart';
 import '../../data/nafath/nafath_mfa.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
+import '../../data/rega/rega_checks.dart';
 import '../../logic/moderation/content_filter.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
@@ -140,8 +141,151 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
   late final TextEditingController _falLicense;
   late final TextEditingController _extraLicense;
   late final TextEditingController _rightsNotes;
-  DateTime? _adLicenseExpiry;
   bool _hasDisputes = false;
+
+  // 0484 — «تحقق الآن» at الهيئة العامة للعقار (the owner, 18 Nov 2026). The ad licence is checked for the number, the
+  // type and the city the advertisement is sent with: change one and the ✓ goes, since the check no longer fits it.
+  // The end date is REGA's, from the check: the form asks none.
+  AdLicenceCheck? _adCheck;
+  String? _adCheckKey;
+  String? _adAnswer;
+  bool _adChecking = false;
+
+  /// The account's FAL (GET /rega/fal), read once a new broker's advertisement needs it; null until then.
+  FalView? _fal;
+  String? _falAnswer;
+  bool _falChecking = false;
+  bool _falReading = false;
+
+  String get _adKey => '${_adLicense.text.trim()}|$_typeKey|${_location.city.trim()}';
+
+  /// The check the edited advertisement already holds stands while the number, the type and the city are its own
+  /// (core's `licenceOf`: an edit of the description is not a new licence).
+  bool get _adCheckStands {
+    final Property? e = widget.existing;
+    return e != null &&
+        e.adLicenceChecked &&
+        !e.isLicenceExpired &&
+        e.adLicenseNumber.trim() == _adLicense.text.trim() &&
+        e.propertyType == _typeKey &&
+        e.city.trim() == _location.city.trim();
+  }
+
+  bool get _adCheckFits => _adCheck != null && _adCheck!.valid && _adCheckKey == _adKey;
+  bool get _adLicenceOk => _adCheckStands || _adCheckFits;
+
+  /// FAL is asked once per account, when an advertisement BECOMES a broker's: a new one, or an owner's turned
+  /// broker's. A broker's advertisement being edited keeps the FAL it was posted under; a «مطلوب» asks none (N6).
+  bool get _falNeeded =>
+      !_isWanted &&
+      _role == AdvertiserRole.broker &&
+      widget.existing?.advertiserRole != AdvertiserRole.broker;
+  bool get _falOk => _fal?.current == true;
+
+  /// The roles offered: «مفوّض عن المالك» is no longer, except on an advertisement that already has it (0484).
+  List<AdvertiserRole> get _roles => <AdvertiserRole>[
+        AdvertiserRole.owner,
+        AdvertiserRole.broker,
+        if (widget.existing?.advertiserRole == AdvertiserRole.agent) AdvertiserRole.agent,
+      ];
+
+  Future<void> _checkAdLicence() async {
+    FocusScope.of(context).unfocus();
+    final String number = _adLicense.text.trim();
+    if (number.isEmpty || _typeKey == null) {
+      setState(() => _adAnswer = 'أدخل رقم ترخيص الإعلان أولًا');
+      return;
+    }
+    final String key = _adKey;
+    setState(() {
+      _adChecking = true;
+      _adAnswer = null;
+    });
+    String? answer;
+    AdLicenceCheck? valid;
+    try {
+      final AdLicenceCheck r = await RegaChecks.choose().adLicence(
+          number: number, propertyType: _typeKey!, city: _location.city.trim(), propertyId: widget.existing?.id);
+      if (r.valid) {
+        valid = r;
+      } else {
+        answer = adLicenceAnswerText(r.status);
+      }
+    } on RegaFailure catch (e) {
+      answer = adLicenceAnswerText(e.code);
+    } catch (_) {
+      answer = regaFailureText('unavailable');
+    }
+    if (!mounted) return;
+    setState(() {
+      _adChecking = false;
+      // The answer is for the number it was asked about: one typed meanwhile asks again.
+      if (key != _adKey) return;
+      _adCheck = valid;
+      _adCheckKey = valid == null ? null : key;
+      _adAnswer = answer;
+      if (valid != null && _error != null) _error = null;
+    });
+  }
+
+  Future<void> _readFal() async {
+    if (_falReading || _fal != null) return;
+    setState(() {
+      _falReading = true;
+      _falAnswer = null;
+    });
+    FalView? fal;
+    String? answer;
+    try {
+      fal = await RegaChecks.choose().fal();
+    } on RegaFailure catch (e) {
+      answer = regaFailureText(e.code);
+    } catch (_) {
+      answer = regaFailureText('unavailable');
+    }
+    if (!mounted) return;
+    setState(() {
+      _falReading = false;
+      _fal = fal;
+      _falAnswer = answer;
+      if (fal != null && _falLicense.text.trim().isEmpty && fal.number != null) _falLicense.text = fal.number!;
+    });
+  }
+
+  Future<void> _checkFal() async {
+    FocusScope.of(context).unfocus();
+    final String number = _falLicense.text.trim();
+    if (number.isEmpty) {
+      setState(() => _falAnswer = 'أدخل رقم رخصة فال أولًا');
+      return;
+    }
+    setState(() {
+      _falChecking = true;
+      _falAnswer = null;
+    });
+    FalCheck? r;
+    String? answer;
+    try {
+      r = await RegaChecks.choose().checkFal(number);
+      if (!r.verified) answer = falAnswerText(r.status);
+    } on RegaFailure catch (e) {
+      answer = falAnswerText(e.code);
+    } catch (_) {
+      answer = regaFailureText('unavailable');
+    }
+    if (!mounted) return;
+    setState(() {
+      _falChecking = false;
+      if (r != null) _fal = r.fal;
+      _falAnswer = answer;
+      if (_falOk && _error != null) _error = null;
+    });
+  }
+
+  void _pickRole(AdvertiserRole role) {
+    setState(() => _role = role);
+    if (_falNeeded) _readFal();
+  }
 
   bool _busy = false;
   String? _error;
@@ -310,9 +454,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     _extraLicense =
         TextEditingController(text: existing?.extraLicenseNumber ?? '');
     _rightsNotes = TextEditingController(text: existing?.rightsNotes ?? '');
-    if (!freshLicence && existing != null) {
-      _adLicenseExpiry = DateTime.tryParse(existing.adLicenseExpiry);
-    }
     if (existing != null) {
       _typeKey =
           kPropertyTypes.containsKey(existing.propertyType) ? existing.propertyType : null;
@@ -336,6 +477,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     if (!AllCities.isPlace(_location.city)) _location.city = '';
 
     if (!_isEditing) _restoreDraft();
+    if (_falNeeded) _readFal();
   }
 
   @override
@@ -374,7 +516,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         'images': _images.toDraft(),
         'role': _role.name,
         'adLicense': _adLicense.text,
-        'adLicenseExpiry': _adLicenseExpiry?.toString(),
         'falLicense': _falLicense.text,
         'extraLicense': _extraLicense.text,
         'rightsNotes': _rightsNotes.text,
@@ -452,15 +593,16 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         _images = PickedPhoto.listFromDraft(d['images'], max: kMaxPropertyImages);
       }
       _role = _roleFromName((d['role'] ?? '').toString());
+      // A draft is a NEW advertisement's, and «مفوّض» is not offered on one (0484): it comes back as the owner.
+      if (_role == AdvertiserRole.agent) _role = AdvertiserRole.owner;
       // No 'contact': the form asks no number now (a draft saved before that held what the owner typed there).
       _adLicense.text = (d['adLicense'] ?? '').toString();
-      _adLicenseExpiry =
-          DateTime.tryParse((d['adLicenseExpiry'] ?? '').toString());
       _falLicense.text = (d['falLicense'] ?? '').toString();
       _extraLicense.text = (d['extraLicense'] ?? '').toString();
       _rightsNotes.text = (d['rightsNotes'] ?? '').toString();
       _hasDisputes = d['hasDisputes'] == true;
     });
+    if (_falNeeded) _readFal();
   }
 
   static AdvertiserRole _roleFromName(String name) {
@@ -539,16 +681,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
             return 'رقم ترخيص الإعلان العقاري مطلوب نظامًا — أصدره مجانًا من '
                 'منصة الهيئة العامة للعقار ثم أدخله هنا';
           }
-          if (_adLicenseExpiry == null) {
-            return 'حدد تاريخ انتهاء ترخيص الإعلان';
-          }
-          if (!_adLicenseExpiry!.isAfter(DateTime.now())) {
-            return 'ترخيص الإعلان منتهي الصلاحية — أصدر ترخيصًا جديدًا';
-          }
+          if (!_adLicenceOk) return PropertyFormPageLicence.adUnchecked;
+          if (_falNeeded && !_falOk) return PropertyFormPageLicence.falUnchecked;
         }
-        if (_role != AdvertiserRole.owner &&
-            _falLicense.text.trim().isEmpty) {
-          return 'رقم رخصة فال مطلوب للوسطاء والمفوضين';
+        // An advertisement that already has «مفوّض» keeps its typed FAL number (0484 checks only a broker's).
+        if (_role == AdvertiserRole.agent && _falLicense.text.trim().isEmpty) {
+          return 'رقم رخصة فال مطلوب للمفوّض عن المالك';
         }
         if (_offer?.extraLicenceLabel != null &&
             _extraLicense.text.trim().isEmpty) {
@@ -665,9 +803,11 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       specs: Map<String, dynamic>.from(_specs)
         ..removeWhere((String key, dynamic value) => value == null),
       adLicenseNumber: _isWanted ? '' : _adLicense.text.trim(),
-      adLicenseExpiry:
-          _isWanted || _adLicenseExpiry == null ? '' : _adLicenseExpiry.toString(),
-      falLicenseNumber: _falLicense.text.trim(),
+      // REGA's end date comes from the check, on the server; the edit of a standing check names none.
+      adLicenseExpiry: '',
+      adLicenceCheckId: _isWanted || _adCheckStands || !_adCheckFits ? null : _adCheck!.checkId,
+      // A broker's FAL is the account's, checked once; only an old «مفوّض» advertisement sends a typed one.
+      falLicenseNumber: _role == AdvertiserRole.agent ? _falLicense.text.trim() : '',
       extraLicenseNumber: _extraLicense.text.trim(),
       hasDisputes: _hasDisputes,
       rightsNotes: _rightsNotes.text.trim(),
@@ -1242,13 +1382,13 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         spacing: 8.w,
         runSpacing: 8.h,
         children: <Widget>[
-          for (final AdvertiserRole role in AdvertiserRole.values)
+          for (final AdvertiserRole role in _roles)
             ChoiceChip(
+              key: ValueKey<String>('role-${role.name}'),
               label: Text(role.label, style: TextStyle(fontSize: 12.r)),
               selected: _role == role,
               selectedColor: AppTheme.tint,
-              onSelected:
-                  _busy ? null : (_) => setState(() => _role = role),
+              onSelected: _busy ? null : (_) => _pickRole(role),
             ),
         ],
       ),
@@ -1256,11 +1396,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         SizedBox(height: 18.h),
         _label(
           'رقم ترخيص الإعلان العقاري',
-          'إلزامي نظامًا لكل إعلان — يصدر مجانًا من منصة الهيئة العامة للعقار '
-              'ويظهر الرقم وتاريخ انتهائه على إعلانك',
+          'إلزامي نظامًا لكل إعلان — يصدر مجانًا من منصة الهيئة العامة للعقار، '
+              'ونتحقق منه لدى الهيئة. يظهر رقم الترخيص على إعلانك',
         ),
         SizedBox(height: 8.h),
         CustomField(
+          key: const ValueKey<String>('adLicenceField'),
           width: double.infinity,
           height: 52.h,
           maxLength: _Limits.licence,
@@ -1269,12 +1410,24 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.left,
           hint: 'مثال: 7200012345',
+          onChanged: (_) => setState(() => _adAnswer = null),
           onTap: () => adjustCursor(_adLicense, setState),
         ),
-        SizedBox(height: 10.h),
-        _expiryPicker(),
+        SizedBox(height: 8.h),
+        _checkRow(
+          keyName: 'adLicence',
+          ok: _adLicenceOk,
+          okText: _adOkText(),
+          busy: _adChecking,
+          answer: _adAnswer,
+          onCheck: _checkAdLicence,
+        ),
       ],
-      if (_role != AdvertiserRole.owner) ...<Widget>[
+      if (_falNeeded) ...<Widget>[
+        SizedBox(height: 14.h),
+        _falCard(),
+      ],
+      if (_role == AdvertiserRole.agent) ...<Widget>[
         SizedBox(height: 14.h),
         _label('رقم رخصة فال للوساطة العقارية'),
         SizedBox(height: 8.h),
@@ -1351,51 +1504,150 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     ]);
   }
 
-  Widget _expiryPicker() {
-    final DateTime? expiry = _adLicenseExpiry;
-    final String label = expiry == null
-        ? 'تاريخ انتهاء الترخيص'
-        : 'ينتهي في ${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}';
-    return InkWell(
-      borderRadius: BorderRadius.circular(14.r),
-      onTap: _busy
-          ? null
-          : () async {
-              FocusScope.of(context).unfocus();
-              final DateTime now = DateTime.now();
-              final DateTime? picked = await showDatePicker(
-                context: context,
-                initialDate: expiry ?? now.add(const Duration(days: 180)),
-                firstDate: now,
-                lastDate: now.add(const Duration(days: 366 * 3)),
-              );
-              if (picked != null) {
-                setState(() => _adLicenseExpiry = picked);
-              }
-            },
-      child: Container(
-        height: 52.h,
-        padding: EdgeInsets.symmetric(horizontal: 12.w),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14.r),
-          border: Border.all(color: AppTheme.border),
-        ),
-        child: Row(
-          children: <Widget>[
-            Icon(Icons.event_outlined, size: 20.r, color: AppTheme.accent),
-            SizedBox(width: 10.w),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.r,
-                color: expiry == null
-                    ? AppTheme.textFaint
-                    : AppTheme.textPrimary,
+  String _adOkText() {
+    final String? ends = _adCheckFits ? _adCheck!.expiresOn : (widget.existing?.adLicenseExpiry ?? '');
+    final String day = (ends ?? '').length >= 10 ? ends!.substring(0, 10) : '';
+    return day.isEmpty
+        ? 'تم التحقق لدى الهيئة العامة للعقار'
+        : 'تم التحقق لدى الهيئة العامة للعقار — ينتهي الترخيص في $day';
+  }
+
+  /// «تحقق الآن», and what came back: ✓ in green, or the answer in red. The ✓ is for the number, type and city it was
+  /// checked for, so it goes the moment one of them changes.
+  Widget _checkRow({
+    required String keyName,
+    required bool ok,
+    required String okText,
+    required bool busy,
+    required String? answer,
+    required VoidCallback onCheck,
+  }) {
+    final Widget status;
+    if (busy) {
+      status = Row(children: <Widget>[
+        SizedBox(width: 16.r, height: 16.r, child: const CircularProgressIndicator(strokeWidth: 2)),
+        SizedBox(width: 8.w),
+        Expanded(child: Text('جارٍ التحقق لدى الهيئة العامة للعقار…', style: AppTheme.caption)),
+      ]);
+    } else if (ok) {
+      status = Row(key: ValueKey<String>('${keyName}Ok'), children: <Widget>[
+        Icon(Icons.verified, color: Colors.green.shade700, size: 18.r),
+        SizedBox(width: 6.w),
+        Expanded(
+            child: Text(okText,
+                style: TextStyle(fontSize: 12.r, height: 1.6, color: Colors.green.shade800, fontWeight: FontWeight.w600))),
+      ]);
+    } else if (answer != null) {
+      status = Text(answer,
+          key: ValueKey<String>('${keyName}Answer'),
+          style: TextStyle(fontSize: 12.r, height: 1.6, color: Colors.red.shade700));
+    } else {
+      status = Text('لم يتم التحقق بعد', style: AppTheme.caption);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        Expanded(child: status),
+        if (!ok) ...<Widget>[
+          SizedBox(width: 8.w),
+          SizedBox(
+            height: 38.h,
+            child: ElevatedButton(
+              key: ValueKey<String>('${keyName}Check'),
+              onPressed: _busy || busy ? null : onCheck,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.accent,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
               ),
+              child: Text('تحقق الآن',
+                  style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: Colors.white)),
             ),
-          ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// The broker's FAL, once per account: verified and current, it is a line; otherwise the number and «تحقق الآن».
+  Widget _falCard() {
+    final FalView? fal = _fal;
+    final List<Widget> body = <Widget>[];
+    if (_falReading) {
+      body.add(Row(children: <Widget>[
+        SizedBox(width: 16.r, height: 16.r, child: const CircularProgressIndicator(strokeWidth: 2)),
+        SizedBox(width: 8.w),
+        Text('جارٍ قراءة رخصة فال…', style: AppTheme.caption),
+      ]));
+    } else if (fal == null) {
+      // GET /rega/fal did not answer: say why, and offer it again. Sending waits for a verified FAL.
+      body.add(Row(children: <Widget>[
+        Expanded(
+            child: Text(_falAnswer ?? regaFailureText('unavailable'),
+                key: const ValueKey<String>('falAnswer'),
+                style: TextStyle(fontSize: 12.r, height: 1.6, color: Colors.red.shade700))),
+        TextButton(
+          key: const ValueKey<String>('falRetry'),
+          onPressed: _busy ? null : _readFal,
+          child: const Text('أعد المحاولة'),
         ),
+      ]));
+    } else if (_falOk) {
+      final String ends = fal.expiresOn == null ? '' : ' — تنتهي في ${fal.expiresOn}';
+      body.add(Row(key: const ValueKey<String>('falOk'), children: <Widget>[
+        Icon(Icons.verified, color: Colors.green.shade700, size: 18.r),
+        SizedBox(width: 6.w),
+        Expanded(
+            child: Text('رخصة فال موثّقة لدى الهيئة العامة للعقار$ends',
+                style: TextStyle(fontSize: 12.r, height: 1.6, color: Colors.green.shade800, fontWeight: FontWeight.w600))),
+      ]));
+    } else {
+      if (fal.lapsed) {
+        body.add(Padding(
+          padding: EdgeInsets.only(bottom: 8.h),
+          child: Text('انتهت رخصة فال — إعلاناتك كوسيط مخفية حتى تجددها لدى الهيئة ثم تتحقق منها هنا',
+              style: TextStyle(fontSize: 12.r, height: 1.6, color: Colors.orange.shade900)),
+        ));
+      }
+      body.addAll(<Widget>[
+        CustomField(
+          key: const ValueKey<String>('falField'),
+          width: double.infinity,
+          height: 52.h,
+          maxLength: _Limits.licence,
+          controller: _falLicense,
+          enabled: !_busy,
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.left,
+          hint: 'مثال: 1100012345',
+          onChanged: (_) => setState(() => _falAnswer = null),
+          onTap: () => adjustCursor(_falLicense, setState),
+        ),
+        SizedBox(height: 8.h),
+        _checkRow(
+          keyName: 'fal',
+          ok: false,
+          okText: '',
+          busy: _falChecking,
+          answer: _falAnswer,
+          onCheck: _checkFal,
+        ),
+      ]);
+    }
+    return Container(
+      key: const ValueKey<String>('falCard'),
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: AppTheme.radius,
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _label('رخصة فال للوساطة العقارية', 'تُطلب مرة واحدة لحسابك وتُتحقق لدى الهيئة العامة للعقار'),
+          SizedBox(height: 8.h),
+          ...body,
+        ],
       ),
     );
   }
@@ -1416,7 +1668,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       price: num.tryParse(_price.text.trim()) ?? 0,
       images: _images.urls,
       specs: _specs,
-      adLicenseNumber: _adLicense.text.trim(),
+      // The number and its badge only once checked at REGA (G9): a typed number is not a licence yet.
+      adLicenseNumber: _adLicenceOk ? _adLicense.text.trim() : '',
+      adLicenseExpiry: _adLicenceOk ? (_adCheckFits ? _adCheck!.expiresOn ?? '' : widget.existing?.adLicenseExpiry ?? '') : '',
+      adLicenceChecked: _adLicenceOk,
+      falVerified: _role == AdvertiserRole.broker && (_falNeeded ? _falOk : widget.existing?.falVerified == true),
+      advertiserRole: _role,
       status: PropertyStatus.approved,
     );
     return IgnorePointer(
@@ -1428,4 +1685,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
 /// What the form says when its send is tapped while a photo is still uploading ([SitePhotoPicker.onUploadingChanged]).
 abstract final class PropertyFormPageWait {
   static const String text = 'انتظر حتى يكتمل رفع الصور ثم أرسل إعلانك للمراجعة';
+}
+
+/// What step 5 says when a licence was not checked at REGA (0484).
+abstract final class PropertyFormPageLicence {
+  static const String adUnchecked = 'تحقق من ترخيص الإعلان لدى الهيئة العامة للعقار — اضغط «تحقق الآن»';
+  static const String falUnchecked = 'وثّق رخصة فال لدى الهيئة العامة للعقار — اضغط «تحقق الآن» في بطاقة رخصة فال';
 }

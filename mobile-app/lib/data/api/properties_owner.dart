@@ -108,6 +108,16 @@ Map<String, dynamic> propertyJsonFromMine(Map<String, dynamic> a, PlaceNames nam
   // WHO TOOK IT and THE RATING IT EARNED (0424): the list's only (the detail does not carry them); Property.fromJson reads both.
   doc['taker'] = a['taker'];
   doc['dealRating'] = a['rating'];
+  // 0484: what the publisher checks say of the row (the list, the detail): the ad licence checked at REGA, the owner's
+  // FAL current, and hidden by the FAL's end. The owner's rows hold their own numbers, so the extra licence's mark is
+  // the number itself.
+  final Object? checks = a['checks'];
+  if (checks is Map) {
+    doc['adLicenceChecked'] = checks['adLicenceChecked'] == true;
+    doc['falVerified'] = checks['falVerified'] == true;
+    doc['falHidden'] = checks['falHidden'] == true;
+  }
+  doc['extraLicensed'] = '${a['extraLicenseNumber'] ?? ''}'.trim().isNotEmpty;
   if (a['lat'] is num) doc['lat'] = a['lat'];
   if (a['lng'] is num) doc['lng'] = a['lng'];
   return doc;

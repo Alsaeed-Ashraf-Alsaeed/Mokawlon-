@@ -67,6 +67,8 @@ Property _property({
     specs: specs ?? <String, dynamic>{'rooms': 3, 'bathrooms': 2, 'condition': 'جديد'},
     adLicenseNumber: '7200012345',
     adLicenseExpiry: '2999-01-01 00:00:00.000000',
+    // Checked at REGA (0484): its edit keeps the check while the number, type and city are its own.
+    adLicenceChecked: true,
     expiresAt: '2999-01-01 00:00:00.000000',
     status: status,
     reviewNote: reviewNote,
