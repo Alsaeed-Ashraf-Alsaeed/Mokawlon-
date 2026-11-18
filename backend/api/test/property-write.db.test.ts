@@ -397,6 +397,18 @@ describe('editing an advertisement (G8)', () => {
       payload: { ...first, adLicenceCheckId: null } });
     assert.equal(same.statusCode, 200, same.body);
     assert.equal(same.json().status, 'approved', 'an unchanged save lost its approval');
+    // A3: another number under the check the advertisement holds does not stand: it needs a check of its own.
+    const renumbered = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers,
+      payload: { ...first, adLicenseNumber: freshLicence(), adLicenceCheckId: null } });
+    assert.deepEqual(refusal(renumbered), { status: 422, code: 'licence_unchecked', field: 'adLicenseNumber' });
+    // A new check of the same number is the one taken, with REGA's new end date (a renewed licence).
+    const renewed = await adCheck(owner!, me.id, { number: String(first.adLicenseNumber), cityId: city, days: 100 });
+    const again = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers,
+      payload: { ...first, ...renewed } });
+    assert.equal(again.statusCode, 200, again.body);
+    assert.deepEqual((await owner!.query(
+      "SELECT ad_licence_check_id::text AS c, to_char(ad_license_expiry, 'YYYY-MM-DD') AS d FROM properties WHERE id = $1",
+      [id])).rows[0], { c: renewed.adLicenceCheckId, d: await expiryIn(100) });
     await app.close();
   });
 

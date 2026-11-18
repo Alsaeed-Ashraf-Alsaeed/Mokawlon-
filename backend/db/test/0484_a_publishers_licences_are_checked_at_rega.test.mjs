@@ -93,6 +93,12 @@ async function advert(who, { role = 'owner', number, check = null, fal = '', gro
     return id;
   });
 }
+/** Its run over: the one case an approval switches an advertisement back on (0350), so the arms that keep it off are reached. */
+async function runEnded(id) {
+  await db.query("SELECT set_config('app.role', 'etl', false)");
+  try { await db.query("UPDATE properties SET expires_at = now() - interval '1 day' WHERE id = $1", [id]); }
+  finally { await db.query("SELECT set_config('app.role', '', false)"); }
+}
 const approve = (id) => as(mod, (q) => q("SELECT property_review($1, 'approved', NULL, 60) AS o", [id]));
 
 describe('0484 the one door into rega_checks', () => {
@@ -131,6 +137,21 @@ describe('0484 the one door into rega_checks', () => {
     await assert.rejects(() => app.query('SELECT * FROM rega_checks'), (e) => e.code === '42501');
     await app.query('ROLLBACK');
   });
+
+  test('the marks are the doors\' to write: a person names neither the FAL hiding nor the reminder on an ad, nor their FAL', async () => {
+    for (const sql of [
+      "UPDATE properties SET fal_hidden_at = NULL WHERE owner_id = app_account_id()",
+      "UPDATE properties SET licence_reminded_expiry = NULL WHERE owner_id = app_account_id()",
+      "UPDATE accounts SET fal_expires_on = '2099-01-01' WHERE id = app_account_id()",
+      "UPDATE accounts SET fal_lapsed_at = NULL WHERE id = app_account_id()",
+    ]) {
+      await assert.rejects(() => as(owner, (q) => q(sql)), (e) => e.code === '42501', sql);
+    }
+    // Born hidden is refused at the grant first (the trigger's own arm is the second layer, behind it).
+    await assert.rejects(() => as(owner, (q) => q(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, area, fal_hidden_at)
+       VALUES (app_account_id(), 'x-born-hidden', 'فيلا', 'villa', 'sale', 'sale', 400, now())`)), (e) => e.code === '42501');
+  });
 });
 
 describe('0484 an advertisement names the check of its own licence', () => {
@@ -148,6 +169,9 @@ describe('0484 an advertisement names the check of its own licence', () => {
     await assert.rejects(() => advert(owner, { number: nextLicence(), check: mine }), UNCHECKED, 'another number');
     const forFlat = await record(owner, 'ad', nextLicence(), 'valid', { type: 'apartment' });
     await assert.rejects(() => advert(owner, { number: licence.toString(), check: forFlat }), UNCHECKED, 'another type');
+    // The advert names no city; a check made for one does not fit it.
+    const forCity = await record(owner, 'ad', nextLicence(), 'valid', { city: 1 });
+    await assert.rejects(() => advert(owner, { number: licence.toString(), check: forCity }), UNCHECKED, 'another city');
     const refused = await record(owner, 'ad', nextLicence(), 'not_found');
     await assert.rejects(() => advert(owner, { number: licence.toString(), check: refused }), UNCHECKED, 'a refusal');
     const old = await record(owner, 'ad', nextLicence(), 'valid');
@@ -183,7 +207,7 @@ describe('0484 an advertisement names the check of its own licence', () => {
 });
 
 describe('0484 FAL, once per account', () => {
-  let fal, ad, wanted, asOwner;
+  let fal, ad, wanted, asOwner, paused;
   test('a valid FAL is the account\'s, with its end date and the badge', async () => {
     await clearNotices(broker);
     fal = nextLicence();
@@ -203,7 +227,11 @@ describe('0484 FAL, once per account', () => {
     const n2 = nextLicence();
     asOwner = await advert(broker, { role: 'owner', number: n2, check: await record(broker, 'ad', n2, 'valid') });
     wanted = await advert(broker, { role: 'broker', number: '', group: 'wanted', fal });
-    for (const id of [ad, asOwner]) await approve(id);
+    const n6 = nextLicence();
+    paused = await advert(broker, { role: 'broker', number: n6, check: await record(broker, 'ad', n6, 'valid'), fal });
+    for (const id of [ad, asOwner, paused]) await approve(id);
+    // Paused by its broker before the FAL ends: the lapse does not mark it, and nothing may switch it on meanwhile.
+    await as(broker, (q) => q('UPDATE properties SET is_active = false WHERE id = $1', [paused]));
   });
 
   test('reminded 30 days before, then 7, once each (F4)', async () => {
@@ -231,6 +259,7 @@ describe('0484 FAL, once per account', () => {
     assert.equal(hidden.status, 'approved', 'the sweep is not an edit');
     assert.equal((await row(asOwner)).is_active, true, 'posted as «مالك»: no FAL needed');
     assert.equal((await row(wanted)).fal_hidden_at, null, 'a «مطلوب» ad needs Nafath only');
+    assert.equal((await row(paused)).fal_hidden_at, null, 'paused by its owner: the sweep hides only what is live');
     const got = await notices(broker);
     assert.equal(got.length, 1, 'one notice, not one per ad');
     assert.equal(got[0].title, 'انتهت رخصة فال');
@@ -251,6 +280,26 @@ describe('0484 FAL, once per account', () => {
     assert.equal(after.status, 'approved');
     assert.equal(after.is_active, false, 'the approval brought back an ad hidden for FAL');
     assert.match((await notices(broker))[0].body, /مخفي حتى تجديد رخصة فال/);
+    // A broker's ad paused before the lapse holds through the lapse itself: not by its owner's switch, nor by an
+    // approval after an edit.
+    await assert.rejects(() => as(broker, (q) => q('UPDATE properties SET is_active = true WHERE id = $1', [paused])), HIDDEN);
+    await as(broker, (q) => q("UPDATE properties SET title = 'فيلا للبيع متوقفة مؤقتًا' WHERE id = $1", [paused]));
+    await runEnded(paused);
+    await approve(paused);
+    assert.equal((await row(paused)).is_active, false, 'an approval switched on a broker ad while the FAL has lapsed');
+    // The mark holds by itself, not through the lapse: a hidden ad its broker turned into «مالك» (where the lapse no
+    // longer reaches) stays off, by its owner's switch and by an approval, until the renewal.
+    const n5 = nextLicence();
+    const turned = await advert(broker, { role: 'owner', number: n5, check: await record(broker, 'ad', n5, 'valid') });
+    await db.query('UPDATE properties SET is_active = false, fal_hidden_at = now() WHERE id = $1', [turned]);
+    await assert.rejects(() => as(broker, (q) => q('UPDATE properties SET is_active = true WHERE id = $1', [turned])), HIDDEN);
+    await as(broker, (q) => q("UPDATE properties SET title = 'فيلا للبيع من المالك' WHERE id = $1", [turned]));
+    await runEnded(turned);
+    await approve(turned);
+    const turnedAfter = await row(turned);
+    assert.equal(turnedAfter.status, 'approved');
+    assert.equal(turnedAfter.is_active, false, 'an approval brought back an ad still marked hidden');
+    await db.query('UPDATE properties SET deleted_at = now() WHERE id = $1', [turned]);
     // And a new broker ad is refused while the FAL has lapsed.
     const n3 = nextLicence();
     await assert.rejects(() => advert(broker, { role: 'broker', number: n3, check: '00000000-0000-0000-0000-000000000000', fal }),
@@ -280,6 +329,7 @@ describe('0484 FAL, once per account', () => {
     assert.equal(retired.is_active, false);
     assert.equal(retired.fal_hidden_at, null);
     assert.ok(retired.licence_retired_at, 'its ad licence ended meanwhile: the licence\'s own retirement');
+    assert.equal((await row(paused)).is_active, false, 'paused by its owner, it stays paused: the renewal brings back the hidden only');
     const got = await notices(broker);
     assert.deepEqual(got.map((x) => x.title), ['عادت إعلاناتك', 'تم التحقق من رخصة فال']);
     assert.equal(got[0].opens, 'myProperties');
