@@ -402,6 +402,16 @@ const APP_DEFINERS = [
   // نفاذ in the app (0483): the number picked in تطبيق نفاذ. Both are the signed-in caller's own: no caller, no answer.
   { sig: 'nafath_mfa_precheck(bytea)', call: "nafath_mfa_precheck(decode(repeat('00', 32), 'hex'))", open: null },
   { sig: 'nafath_mfa_close(uuid,text)', call: "nafath_mfa_close('01890a5d-ac96-774b-bcce-b30209a00999', 'error')", open: null },
+  // 0484: the publisher's licences checked at REGA. The record and the in-use question are the signed-in caller's own (no
+  // caller, refused); the fit answers NULL for anybody but the advertisement's owner; the two FAL questions are a badge's
+  // boolean about an account id, false for one that is nobody.
+  { sig: 'rega_check_record(text,text,text,smallint,text,date)',
+    call: "rega_check_record('ad', '7000000001', 'villa', NULL::smallint, 'not_found', NULL::date)", open: null },
+  { sig: 'ad_licence_in_use(text,uuid)', call: "ad_licence_in_use('7000000001', NULL::uuid)", open: null },
+  { sig: 'rega_ad_check_fits(uuid,uuid,text,text,smallint)',
+    call: "rega_ad_check_fits('01890a5d-ac96-774b-bcce-b30209a00999', $1, '7000000001', 'villa', NULL::smallint)", open: null },
+  { sig: 'account_fal_current(uuid)', call: 'account_fal_current($1)', open: null },
+  { sig: 'account_fal_lapsed(uuid)', call: 'account_fal_lapsed($1)', open: null },
   { sig: 'plan_save_structure(uuid,jsonb)', call: "plan_save_structure($1, '[]'::jsonb)",
     open: null },
   // Refused with no session, and not by the check that matters, for the reason
@@ -2447,6 +2457,11 @@ describe('every table can be addressed and secured', () => {
       'push_token_bury(text,text)',
       'nafath_bind(uuid,bytea,bytea,text)',              // 50: the identity is bound by the worker (0293)
       'nafath_mfa_expire_sweep(integer)',                // 0483: an in-app attempt nobody came back to is closed, its seal erased
+      'fal_expiry_sweep(integer)',                       // 0484: a broker's FAL reminded, then lapsed and their ads hidden
+      'property_licence_remind_sweep(integer)',          // 0484: an ad licence ending within 7 days, its owner reminded once
+      // 0484: named by trg_properties_publish, which runs on every UPDATE the sweeps make; a function's privilege is
+      // checked when the trigger's expression is prepared, not when its arm is reached.
+      'account_fal_lapsed(uuid)',
       // The sweeps — the cron half of the charter. No suite calls these AS THE WORKER, and
       // they are kept deliberately: `a sweep the worker cannot execute is a sweep that never
       // runs` is asserted elsewhere in this file, and the consumer is unwritten rather than
@@ -3201,6 +3216,9 @@ describe('nothing is declared and then forgotten', () => {
       'slug_retire', 'nafath_assert', 'trg_slug_not_reserved',
       'nafath_transaction_claim', 'nafath_transaction_settle', 'nafath_bind',  // 50: the handshake's doors (0293)
       'nafath_mfa_precheck', 'nafath_mfa_close', 'nafath_mfa_expire_sweep',  // 0483: نفاذ in the app
+      // 0484: the publisher's licences checked at REGA.
+      'rega_check_record', 'rega_ad_check_fits', 'ad_licence_in_use', 'account_fal_current', 'account_fal_lapsed',
+      'trg_properties_ad_licence_check', 'fal_expiry_sweep', 'property_licence_remind_sweep',
       // Suspension (0165). `account_is_suspended` is the one definition of
       // "suspended right now"; `account_is_live` is the same question from
       // outside, for a caller holding an id and not the row. `accounts_related`
@@ -3264,6 +3282,10 @@ describe('a grant cannot be talked into anything', () => {
   const MAY_MOVE = {
     'verification_requests.document_ordinal':
       'points at one of this account own documents; the account is the primary key',
+    // 0484: trg_properties_ad_licence_check holds every change of it to a VALID ad check of the row's own owner, of the
+    // row's number, type and city, made in the last day (rega_ad_check_fits answers NULL for anybody else's).
+    'properties.ad_licence_check_id':
+      'points at a REGA check the trigger proves is the owner\'s own, of this advertisement\'s licence, under a day old',
   };
 
   // A control's table, so that a sweep can be shown to find a member of the
@@ -3926,6 +3948,13 @@ describe('a grant cannot be talked into anything', () => {
         // 0483: closes the نفاذ numbers nobody came back to, erases their seals and writes the notices; answers a count the
         // worker logs and never stores.
         'nafath_mfa_expire_sweep',
+        // 0484: REGA's end date, as the check said it, written onto the advertisement (rega_ad_check_fits); and whether a
+        // broker's FAL had lapsed when an advertisement was switched on (account_fal_lapsed), which refuses and writes nothing.
+        'rega_ad_check_fits', 'account_fal_lapsed',
+        // 0484: the badge's and the create's questions (account_fal_current, ad_licence_in_use) answer a boolean nothing
+        // stores; the door records what REGA SAID and tells the person (rega_check_record); the two sweeps write their
+        // reminders, the lapse and its hiding, and answer a count the worker logs and never stores.
+        'account_fal_current', 'ad_licence_in_use', 'rega_check_record', 'fal_expiry_sweep', 'property_licence_remind_sweep',
         // F (0431): the stuck-complaint alert writes its outbox rows, and the owner-alert sweep writes the notices and marks each
         // event done; each answers a count the worker logs and never stores.
         'complaints_undecided_alert', 'owner_alerts_sweep',
@@ -4470,6 +4499,10 @@ describe('a grant cannot be talked into anything', () => {
     // That last one is the hardest kind of stale entry to notice: a reason that
     // is true and no longer load-bearing, which re-reading cannot detect.
     const OPEN_BY_DESIGN = {
+      // 0484: the FAL badge's two questions. A public read, not a door: one boolean about an account id, false for an id
+      // that is nobody; the board shows the badge it answers to everybody.
+      account_fal_current: 'a badge, not a door: whether an account\'s FAL is current (verified, not lapsed, ending after today), one boolean, false for an id that is nobody; the board shows it to everyone as «مرخّص من فال»',
+      account_fal_lapsed: 'a guard\'s read, not a door: whether an account\'s FAL has lapsed, one boolean, false for an id that is nobody; the switch-on trigger and the approval ask it of the advertisement\'s owner',
       // REMOVED IN BATCH 31, and the removal is the point rather than tidying: `complaint_open`
       // and `conversation_recount` were exempted here because they were REACHABLE and
       // unguarded. Both were reachable only by `mokawlon_worker`, and only because of the
@@ -5081,6 +5114,11 @@ describe('a partial index a route cannot prove it stays inside is not an index',
       "the same tab with `city`: `b.city_id = $n` is strict, beside the same verbatim status clause; "
       + "0317's test EXPLAINs it as the app role"],
 
+    // 0484: the publisher's licences. Each is read by a function that writes its predicate verbatim, and by no route.
+    ['accounts_fal_ending', "0484 fal_expiry_sweep: writes `fal_verified_at IS NOT NULL AND fal_lapsed_at IS NULL` verbatim"],
+    ['properties_ad_licence_check', "0484: the foreign key's referencing side; no route reads it"],
+    ['properties_by_ad_licence', "0484 ad_licence_in_use: writes `deleted_at IS NULL AND offer_group <> 'wanted'` verbatim"],
+    ['properties_fal_hidden', '0484 rega_check_record (the renewal): writes `fal_hidden_at IS NOT NULL` verbatim'],
     ['requests_unresolved_city', AN_ETL], ['accounts_unresolved_city', AN_ETL],
     ['accounts_unresolved_phone', AN_ETL],
   ]);

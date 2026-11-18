@@ -401,6 +401,11 @@ export interface Accounts {
   deletionReason: string | null;
   email: string | null;
   emailVerifiedAt: Timestamp | null;
+  falExpiresOn: Timestamp | null;
+  falLapsedAt: Timestamp | null;
+  falNumber: string | null;
+  falRemindedDays: number | null;
+  falVerifiedAt: Timestamp | null;
   id: Generated<string>;
   imageUrl: Generated<string>;
   isCanary: Generated<boolean>;
@@ -1635,6 +1640,7 @@ export interface ProjectTypeTrades {
 }
 
 export interface Properties {
+  adLicenceCheckId: string | null;
   adLicenseExpiry: Timestamp | null;
   adLicenseNumber: Generated<string>;
   advertiserRole: Generated<AdvertiserRole>;
@@ -1650,6 +1656,7 @@ export interface Properties {
   districtRaw: string | null;
   expiresAt: Timestamp | null;
   extraLicenseNumber: Generated<string>;
+  falHiddenAt: Timestamp | null;
   falLicenseNumber: Generated<string>;
   floors: Generated<number | null>;
   hasDisputes: Generated<boolean>;
@@ -1658,6 +1665,7 @@ export interface Properties {
   legacyContactPhone: string | null;
   legacyDateText: string | null;
   legacyKey: string | null;
+  licenceRemindedExpiry: Timestamp | null;
   /**
    * When the advertisement was switched off for its licence; NULL if it never was, or once it is switched on again. Written by the hourly sweep (0226) when a shown advertisement's licence lapsed, by the migration's loader (0322) for one it moved over switched off because its licence was incomplete (flagged licence_incomplete in the load's report), and by the approval (0362) of one paused in a run that had ended whose licence blocks the switch-on. Cleared by trg_properties_publish at any switch-on (0350). Completing or renewing the licence is an edit, which goes back for review, and its approval switches the advertisement back on once the licence is complete and current (property_review, 0350): that approval is the mark's one reader, and no model shows it.
    */
@@ -1854,6 +1862,18 @@ export interface RatingReminders {
   at: Generated<Timestamp>;
   kind: string;
   thingId: string;
+}
+
+export interface RegaChecks {
+  accountId: string;
+  checkedAt: Generated<Timestamp>;
+  cityId: number | null;
+  expiresOn: Timestamp | null;
+  id: Generated<string>;
+  kind: string;
+  number: string;
+  outcome: string;
+  propertyType: string | null;
 }
 
 export interface Regions {
@@ -2498,6 +2518,7 @@ export interface DB {
   pushTokens: PushTokens;
   rateLimits: RateLimits;
   ratingReminders: RatingReminders;
+  regaChecks: RegaChecks;
   regions: Regions;
   registryDecisions: RegistryDecisions;
   rejectReasons: RejectReasons;

@@ -138,10 +138,15 @@ describe('0322 an incomplete licence moves over switched off', () => {
     //    the return to review (rev, PL2).
     const mine = await as(owner, 'user', () => myProperty(app, id));
     assert.deepEqual(mine.photos.map((p) => p.uploadId), [null, null, null]);
+    // 0484: the number is checked at REGA first («تحقق الآن»), and the edit names that check: a migrated advertisement
+    // was never checked, so its edit needs one.
+    const adLicenceCheckId = await as(owner, 'user', async () => (await app.query(
+      `SELECT rega_check_record('ad', '7200000003', $1, NULL::smallint, 'valid',
+                                (now() AT TIME ZONE 'Asia/Riyadh')::date + 365) AS id`, [mine.propertyType])).rows[0].id);
     const edit = {
       title: mine.title, description: mine.description, propertyType: mine.propertyType,
       offerType: mine.offerType, advertiserRole: mine.advertiserRole, adLicenseNumber: '7200000003',
-      adLicenseExpiry: mine.adLicenseExpiry, falLicenseNumber: mine.falLicenseNumber,
+      adLicenseExpiry: mine.adLicenseExpiry, falLicenseNumber: mine.falLicenseNumber, adLicenceCheckId,
       photos: mine.photos.map((p) => ({ keep: p.url })),
     };
     assert.deepEqual(await as(owner, 'user', () => editProperty(app, id, edit)), { outcome: 'saved', status: 'pending' });

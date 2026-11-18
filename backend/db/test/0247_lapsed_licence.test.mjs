@@ -150,8 +150,10 @@ describe('0247 a lapsed licence refuses the create', () => {
          FROM regexp_split_to_table(
                 regexp_replace((SELECT prosrc FROM pg_proc WHERE proname = 'trg_properties_publish'),
                                '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line`);
-    assert.equal(Number(u.raises), 3, 'the trigger no longer raises exactly three times');
-    assert.equal(Number(u.named), 2,
+    // 0484 added three, each NAMED `properties_fal_hidden`: a broker whose FAL has lapsed advertising, an advertisement
+    // born hidden, and one hidden for FAL switched on.
+    assert.equal(Number(u.raises), 6, 'the trigger no longer raises exactly six times');
+    assert.equal(Number(u.named), 5,
       'the count of NAMED raises moved: name the third one here, or say why it stays unnamed');
   });
 
