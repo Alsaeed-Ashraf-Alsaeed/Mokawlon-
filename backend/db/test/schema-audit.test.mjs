@@ -232,6 +232,14 @@ const APP_DEFINERS = [
   { sig: 'property_deal_propose(uuid,uuid)', call: 'property_deal_propose($1, $2)', open: null },
   { sig: 'property_deal_answer(uuid,boolean)', call: 'property_deal_answer($1, true)', open: null },
   { sig: 'property_deal_withdraw(uuid)', call: 'property_deal_withdraw($1)', open: null },
+  // 0481: a project's milestones, agreed in its chat. Each derives the caller and refuses one with no session; each answers
+  // `unknown` for a chat, a milestone or an ask that is not the caller's hire, as for one that is not there.
+  { sig: 'milestone_propose(uuid,text,text,date,date,numeric)', call: "milestone_propose($1, 'x', '', current_date, current_date, 1)", open: null },
+  { sig: 'milestone_change(uuid,text,text,date,date,numeric)', call: "milestone_change($1, 'x', '', current_date, current_date, 1)", open: null },
+  { sig: 'milestone_ask(uuid,text)', call: "milestone_ask($1, 'done')", open: null },
+  { sig: 'project_close_ask(uuid)', call: 'project_close_ask($1)', open: null },
+  { sig: 'project_ask_answer(uuid,boolean,text)', call: 'project_ask_answer($1, true, NULL)', open: null },
+  { sig: 'project_ask_withdraw(uuid)', call: 'project_ask_withdraw($1)', open: null },
   // S-B (0402): the property rating. The doors derive the caller and refuse one with no session; the button's question answers false for it.
   { sig: 'property_review_write(uuid,numeric,text)', call: "property_review_write($1, 4, 'x')", open: null },
   { sig: 'property_review_reply(uuid,text)', call: "property_review_reply($1, 'x')", open: null },
@@ -1218,8 +1226,10 @@ describe('every table can be addressed and secured', () => {
     // reads them under their policies (a live account's are public); the reporting role and the worker read neither.
     // `mokawlon_app` 108 -> 110: `listing_deals` and `listing_reviews` (0413), the goods deal and the goods rating, read under
     // their policies (the two parties read their deal; a live account's ratings are public); the other two roles read neither.
+    // `mokawlon_app` 110 -> 112: `milestones` and `project_asks` (0481), a project's milestones and the asks about them, read
+    // under their policies (the hire's two people); the other two roles read neither.
     const EXPECTED_READABLE = {
-      mokawlon_app: 110, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 112, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -3209,6 +3219,10 @@ describe('nothing is declared and then forgotten', () => {
       // The worker's, on a schedule: a list nobody reads is a light nobody is
       // standing in front of, and the SLA clock runs whether or not anyone looks.
       'complaints_undecided_alert',
+      'milestone_propose', 'milestone_change', 'milestone_ask',          // 0481: a project's milestones, agreed in its chat
+      'project_close_ask', 'project_ask_answer', 'project_ask_withdraw', // and its asks, answered or withdrawn; a close by both
+      'project_ask_tell', 'engagement_chat', 'milestone_fields_refusal', // a step told (card + notice), the hire's chat, the fields
+      'trg_engagement_seeds_milestones',                                  // and the accepted offer's milestones as the first ones
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
@@ -3810,6 +3824,10 @@ describe('a grant cannot be talked into anything', () => {
         'conversation_advert_label',
         // 0450: the chat a deal is shown in (core's dealThreadSql), written into a notice's target_id as where its tap opens. A
         // notice is a message about a moment, so a new rule must not re-point the notices already written.
+        // 0481: the chat a hire's milestones are agreed in, written into a notice's target_id and a card's conversation; the
+        // words of a step, written as the card's text and the notice's; and the fields' check, whose refusal wrote nothing and
+        // whose pass let the values through as they were said. Each is a record of the moment of the step.
+        'engagement_chat', 'project_ask_tell', 'milestone_fields_refusal',
         'deal_conversation',
         // 0454: what a notice quotes, cut at a word with «…», written into the notice's body when the notice is written. A notice
         // is a message about a moment, so a new rule must not re-cut the notices already written.

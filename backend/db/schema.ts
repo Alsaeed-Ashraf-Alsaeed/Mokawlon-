@@ -152,6 +152,7 @@ export enum NotificationType {
   NEW_COMMENT = "newComment",
   NEW_MESSAGE = "newMessage",
   NEW_RATING = "newRating",
+  PROJECT_MILESTONE = "projectMilestone",
   PROPERTY_RATED = "propertyRated",
   PROPERTY_UPDATE = "propertyUpdate",
   REQUEST_UPDATE = "requestUpdate",
@@ -1345,6 +1346,8 @@ export interface ListingUnits {
 }
 
 export interface Messages {
+  askId: string | null;
+  askStep: string | null;
   conversationId: string;
   deletedAt: Timestamp | null;
   id: Generated<string>;
@@ -1354,6 +1357,20 @@ export interface Messages {
   sentAt: Generated<Timestamp>;
   text: Generated<string>;
   uploadId: string | null;
+}
+
+export interface Milestones {
+  amount: Numeric;
+  byContractor: boolean;
+  createdAt: Generated<Timestamp>;
+  details: Generated<string>;
+  endsOn: Timestamp;
+  engagementId: string;
+  fromOffer: Generated<boolean>;
+  id: Generated<string>;
+  startsOn: Timestamp;
+  state: Generated<string>;
+  title: string;
 }
 
 export interface ModeratorElevations {
@@ -1536,6 +1553,28 @@ export interface PlanStages {
   status: Generated<StageStatus>;
   title: string;
   updatedAt: Generated<Timestamp>;
+}
+
+export interface ProjectAsks {
+  amount: Numeric | null;
+  answeredAt: Timestamp | null;
+  askedAt: Generated<Timestamp>;
+  byContractor: boolean;
+  details: string | null;
+  endsOn: Timestamp | null;
+  engagementId: string;
+  id: Generated<string>;
+  kind: string;
+  milestoneId: string | null;
+  reason: string | null;
+  startsOn: Timestamp | null;
+  state: Generated<string>;
+  title: string | null;
+  wasAmount: Numeric | null;
+  wasDetails: string | null;
+  wasEndsOn: Timestamp | null;
+  wasStartsOn: Timestamp | null;
+  wasTitle: string | null;
 }
 
 export interface ProjectFamilies {
@@ -2417,6 +2456,7 @@ export interface DB {
   listingTypeUnits: ListingTypeUnits;
   listingUnits: ListingUnits;
   messages: Messages;
+  milestones: Milestones;
   moderatorElevations: ModeratorElevations;
   moderators: Moderators;
   moderatorTotpChallenges: ModeratorTotpChallenges;
@@ -2431,6 +2471,7 @@ export interface DB {
   planStageEvents: PlanStageEvents;
   planStagePhotos: PlanStagePhotos;
   planStages: PlanStages;
+  projectAsks: ProjectAsks;
   projectFamilies: ProjectFamilies;
   projectPlans: ProjectPlans;
   projectScopes: ProjectScopes;

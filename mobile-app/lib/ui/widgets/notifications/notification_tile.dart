@@ -51,6 +51,9 @@ IconData notificationTypeIcon(NotificationType type) {
     // mistaken for a welcome message.
     case NotificationType.moderation:
       return Icons.admin_panel_settings_outlined;
+    // A project's milestone: a flag on the way, as the milestones page draws them.
+    case NotificationType.projectMilestone:
+      return Icons.flag_outlined;
   }
 }
 
@@ -104,6 +107,8 @@ Color notificationTypeColor(NotificationType type) {
     // type carries both kinds of decision.
     case NotificationType.moderation:
       return const Color(0xFF8E3B5A);
+    case NotificationType.projectMilestone:
+      return const Color(0xFF2E7D5B);
   }
 }
 

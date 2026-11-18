@@ -460,7 +460,8 @@ void main() {
       await pumpEventQueue();
       expect(inbox.mutedAtAsk.last, <NotificationType>{
         for (final NotificationType t in NotificationType.values)
-          if (t != NotificationType.newMessage && t != NotificationType.dealProposed && t != NotificationType.moderation) t,
+          if (t != NotificationType.newMessage && t != NotificationType.dealProposed && t != NotificationType.moderation
+              && t != NotificationType.projectMilestone) t,
       });
       expect(inbox.mutedAtAsk.last, isNot(contains(NotificationType.moderation)), reason: 'a decision is always counted, and always on the list');
     });

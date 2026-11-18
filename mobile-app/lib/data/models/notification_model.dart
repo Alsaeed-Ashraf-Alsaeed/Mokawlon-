@@ -116,6 +116,11 @@ enum NotificationType {
   /// badge always counts it. The writers now write it, and a row written before keeps the type it was written
   /// with. The moderators' own doorbells are NOT this type: they stay [system].
   moderation,
+
+  /// A project's milestones, agreed in its chat (0481; the owner, 17–18 Nov 2026): the other side proposed a milestone, asked
+  /// to change, remove or confirm one, or to close the project, or answered or withdrew what you asked. The tap opens the chat
+  /// (target `chat`), where each step is a card. On the messages' channel: a request is a person waiting on your answer.
+  projectMilestone,
 }
 
 /// Wire encoding for [NotificationType].
@@ -158,6 +163,8 @@ extension NotificationTypeWire on NotificationType {
         return 'propertyRated';
       case NotificationType.moderation:
         return 'moderation';
+      case NotificationType.projectMilestone:
+        return 'projectMilestone';
     }
   }
 }

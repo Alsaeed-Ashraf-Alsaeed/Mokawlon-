@@ -180,10 +180,10 @@ describe('what firestore.rules re-types by hand', () => {
     const block = /request\.resource\.data\.type in \[([\s\S]*?)\]/.exec(rules);
     assert.ok(block, 'the notification type allowlist moved');
     const listed = [...block[1].matchAll(/'([a-zA-Z]+)'/g)].map((m) => m[1]);
-    // The four DEAL types (0395) and `moderation` (0404) are the server's alone: nothing on Firestore creates them, so the
-    // client-write allowlist does NOT carry them, and this pin holds that — widening it would let any Firestore client write a
-    // deal notice, or one that looks like the administration's, into another account's inbox.
-    const SERVER_ONLY = ['dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated', 'moderation'];
+    // The four DEAL types (0395), `moderation` (0404) and `projectMilestone` (0481) are the server's alone: nothing on Firestore
+    // creates them, so the client-write allowlist does NOT carry them, and this pin holds that — widening it would let any
+    // Firestore client write a deal notice, a milestone's, or one that looks like the administration's, into another account's inbox.
+    const SERVER_ONLY = ['dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated', 'moderation', 'projectMilestone'];
     assert.deepEqual(pgEnums.get('notification_type').filter((t) => !SERVER_ONLY.includes(t)), listed);
     for (const t of SERVER_ONLY) assert.ok(!listed.includes(t), `${t} must stay out of the client-write allowlist`);
   });

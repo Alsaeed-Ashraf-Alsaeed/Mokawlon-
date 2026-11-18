@@ -124,6 +124,11 @@ NotificationChannel channelFor(NotificationType type) {
     case NotificationType.moderation:
       return NotificationChannel.moderation;
 
+    // A project's milestones (0481): every request in the project's chat waits on the other side's answer, the standing of a
+    // direct message, and its answers are cards in the same chat. The messages' channel, never muted.
+    case NotificationType.projectMilestone:
+      return NotificationChannel.messages;
+
     case NotificationType.newRating:
     case NotificationType.propertyRated:
     case NotificationType.newComment:

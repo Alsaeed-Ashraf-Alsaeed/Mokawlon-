@@ -60,6 +60,8 @@ export const NOTIFICATION_TYPES = [
   'dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated',
   // 0404, what a moderator's decision tells (M1): a type of its own so the app can give it a channel that cannot be muted. LAST, like every addition.
   'moderation',
+  // 0481, a project's milestones agreed in its chat: every ask and every answer tells the other side, and the tap opens the chat.
+  'projectMilestone',
 ] as const;
 export type NotificationType = typeof NOTIFICATION_TYPES[number];
 

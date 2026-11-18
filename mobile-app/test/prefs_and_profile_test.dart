@@ -106,7 +106,7 @@ void main() {
       }
     });
 
-    test('the administration (a moderator\'s decision): its own channel, fixed ON — and the set of types NO switch can silence is exactly three', () async {
+    test('the administration (a moderator\'s decision): its own channel, fixed ON — and the set of types NO switch can silence is exactly four', () async {
       // A table, not a spot check. `moderation` rides a channel of its own: a person who switched «تحديثات أعمالك وعروضك» off must
       // still learn that a moderator took something of theirs down, so the channel is fixed ON like the messages, with its own reason.
       expect(channelFor(NotificationType.moderation), NotificationChannel.moderation);
@@ -125,8 +125,10 @@ void main() {
         for (final NotificationType t in NotificationType.values)
           if (!channelFor(t).canMute) t,
       };
-      expect(fixed, <NotificationType>{NotificationType.newMessage, NotificationType.dealProposed, NotificationType.moderation});
-      // Every switch off at once: the three still arrive, and nothing else moved.
+      expect(fixed, <NotificationType>{
+        NotificationType.newMessage, NotificationType.dealProposed, NotificationType.moderation, NotificationType.projectMilestone,
+      });
+      // Every switch off at once: the four still arrive, and nothing else moved.
       for (final NotificationChannel c in NotificationChannel.values) {
         await NotificationPrefs.instance.setMuted(c, true);
       }
