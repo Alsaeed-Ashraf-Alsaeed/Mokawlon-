@@ -51,6 +51,7 @@ import { openRealtime, type Realtime } from './realtime.ts';
 import { readKek } from './totp.ts';
 import { providerFromEnv } from './nafath-provider.ts';
 import { mfaProviderFromEnv } from './nafath-mfa-provider.ts';
+import { regaProviderFromEnv } from './rega-provider.ts';
 import { storeFromEnv } from './s3-store.ts';
 
 export interface Built {
@@ -156,6 +157,11 @@ export async function depsFromEnv(
     if (!nafathMfa.provider) reportFailure(health, 'nafath_mfa', nafathMfa.reason ?? 'نفاذ in the app is unavailable');
     else if (nafathHmacKey === null || nidKey === null) reportFailure(health, 'nafath_mfa', 'NAFATH_HMAC_KEY and NID_ENC_KEY are both needed for نفاذ in the app: its routes answer 503');
     if (nafathMfa.notice) reportFailure(health, 'nafath_mfa', nafathMfa.notice);
+    // REGA (0484): none is allowed and reported once — the checks answer 503 and no property advert can be sent — and
+    // a mock is a standing condition, as Nafath's.
+    const rega = regaProviderFromEnv(env);
+    if (!rega.provider) reportFailure(health, 'rega', rega.reason ?? 'REGA is unavailable');
+    if (rega.notice) reportFailure(health, 'rega', rega.notice);
     // The object store (59c): none configured is allowed and reported once — U1/U2 answer 503
     // not_configured — and a half-configured one is REFUSED, its reason naming variables only.
     step = 'the object store is misconfigured';
@@ -168,7 +174,7 @@ export async function depsFromEnv(
     step = 'the health probe could not be built';
     return {
       deps: {
-        db, tx, probes: [databaseProbe((sql) => db.query(sql)), ...nafathProbe], keys, health, realtime, nidKey, nafath: nafath.provider, nafathMfa: nafathMfa.provider, nafathHmacKey,
+        db, tx, probes: [databaseProbe((sql) => db.query(sql)), ...nafathProbe], keys, health, realtime, nidKey, nafath: nafath.provider, nafathMfa: nafathMfa.provider, nafathHmacKey, rega: rega.provider,
         ...(signIn.ok ? { auth: signIn.auth } : {}),
         ...(stored.store ? { store: stored.store } : {}),
         trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY.split(',').map((x) => x.trim()) : false,

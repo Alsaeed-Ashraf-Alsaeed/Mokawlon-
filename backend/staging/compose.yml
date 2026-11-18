@@ -103,6 +103,10 @@ services:
       NAFATH_RABET_APP_ID: ${NAFATH_RABET_APP_ID-}
       NAFATH_RABET_APP_KEY: ${NAFATH_RABET_APP_KEY-}
       NAFATH_SERVICE: ${NAFATH_SERVICE-}
+      # «تحقق الآن» on the ad licence and FAL (0484): the mock until the platform is registered with REGA (the owner,
+      # 18 Nov 2026). Its answers come from the number's last digit (backend/api/src/rega-provider.ts).
+      REGA_PROVIDER: ${REGA_PROVIDER:-mock}
+      REGA_ALLOW_MOCK: "1"
       SITE_ORIGIN: ${SITE_ORIGIN:?}
       # Caddy reaches the published port from the bridge's gateway; only its X-Forwarded-For is believed.
       TRUST_PROXY: 172.29.0.1

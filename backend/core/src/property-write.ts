@@ -38,6 +38,7 @@ import { dealThreadSql } from './chat.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
 } from './photo-list.ts';
+import { UUID_PATTERN } from './ids.ts';
 export { BadCursorError };
 
 /** A page of the owner's own list: its rows, and the cursor for the next page, null after the last. */
@@ -62,8 +63,17 @@ export interface PropertyDraft {
   price?: number | null;
   priceNegotiable?: boolean;
   adLicenseNumber?: string;
-  /** `YYYY-MM-DD`. Compared against Riyadh's date, in SQL — never against a JS `Date`. */
+  /**
+   * `YYYY-MM-DD`. IGNORED since 0484: the end date is REGA's, taken from the check (`adLicenceCheckId`); kept on the
+   * wire so an older app's draft is not refused for carrying it.
+   */
   adLicenseExpiry?: string | null;
+  /**
+   * 0484 (the owner, 18 Nov 2026): the «تحقق الآن» that said this licence is valid — `POST /rega/ad-licence/check`'s id.
+   * Required on a create, and on an edit that changes the number, the property type or the city, or whose advertisement
+   * was never checked. Made by the same account in the last 24 hours (`rega_ad_check_fits`).
+   */
+  adLicenceCheckId?: string | null;
   falLicenseNumber?: string;
   extraLicenseNumber?: string;
   hasDisputes?: boolean;
@@ -78,7 +88,7 @@ export interface PropertyDraft {
 /** Every way a draft can be refused with a name the form can put next to a field. */
 export type Refusal =
   | 'unknown_type' | 'unknown_offer' | 'offer_not_for_type' | 'unknown_city'
-  | LicenceRefusal | 'nafath_required'
+  | LicenceRefusal | 'nafath_required' | 'role_not_offered'
   | 'needs_photos' | 'unknown_photo' | 'too_many_photos' | KeepRefusal;
 
 export type CreateOutcome =
@@ -108,10 +118,26 @@ interface Checked {
   cityId: number | null;
   regionId: number | null;
   specs: Record<string, unknown>;
+  licence: Licence;
 }
 
-/** The licence's four refusals, each with its own field in the API's `draftRefusal`. */
-export type LicenceRefusal = 'licence_required' | 'licence_expiry_required' | 'licence_expired' | 'fal_licence_required';
+/** What the row is written with: the number, REGA's end date and the check that said it, and the FAL number. */
+interface Licence { number: string; expiry: string | null; checkId: string | null; fal: string }
+
+/** An edit's row as it stands, read before the draft is checked against it. */
+interface Prior {
+  id: string; role: string; number: string; type: string; cityId: number | null;
+  checkId: string | null; expiry: string | null; fal: string;
+}
+
+/**
+ * The licence's refusals, each with its own field in the API's `draftRefusal`. 0484 adds two: `licence_unchecked` (no
+ * «تحقق الآن» that fits this advertisement, or one over a day old) and `licence_in_use` (the same licence on another
+ * advertisement still standing). `fal_licence_required` now means the ACCOUNT's FAL is not verified and current.
+ */
+export type LicenceRefusal =
+  | 'licence_required' | 'licence_expiry_required' | 'licence_expired' | 'fal_licence_required'
+  | 'licence_unchecked' | 'licence_in_use';
 
 /**
  * THE LICENCE, and only for an advertisement that offers a property. `wanted` is somebody
@@ -154,7 +180,63 @@ async function licenceRefusal(tx: Queryer, l: {
  * them keeps the old rule. `listing-write.ts` has the same questions written out twice, and
  * that is the thing worth not repeating here.
  */
-async function check(tx: Queryer, draft: PropertyDraft): Promise<Checked | { refusal: Refusal }> {
+/**
+ * 0484 — the licence the row is written with, checked the way the owner asked (18 Nov 2026): the ad licence at REGA for
+ * every offer, FAL once per account for a broker, «مفوّض» no longer offered on a new advertisement (an old one keeps it,
+ * as it is). A «مطلوب» advertisement carries none (N6: نفاذ only).
+ */
+async function licenceOf(
+  tx: Queryer, draft: PropertyDraft, offerGroup: string, cityId: number | null, prior: Prior | null,
+): Promise<Licence | { refusal: Refusal }> {
+  const role = draft.advertiserRole ?? 'owner';
+  if (role === 'agent' && prior?.role !== 'agent') return { refusal: 'role_not_offered' };
+  if (offerGroup === 'wanted') return { number: '', expiry: null, checkId: null, fal: '' };
+
+  const number = (draft.adLicenseNumber ?? '').trim();
+  if (number === '') return { refusal: 'licence_required' };
+  // The check the row already holds stands while the licence it was made for does — the same number, type and city —
+  // however old it is: an edit of the description is not a new licence. Anything else needs a check of its own.
+  const stands = prior !== null && prior.checkId !== null && prior.number === number
+    && prior.type === draft.propertyType && prior.cityId === cityId && !draft.adLicenceCheckId;
+  let checkId: string | null;
+  let expiry: string | null;
+  if (stands) {
+    checkId = prior.checkId; expiry = prior.expiry;
+  } else {
+    const given = draft.adLicenceCheckId ?? '';
+    if (!new RegExp(UUID_PATTERN).test(given)) return { refusal: 'licence_unchecked' };
+    const { rows: [fit] } = await tx.query(
+      `SELECT to_char(rega_ad_check_fits($1::uuid, app_account_id(), $2, $3, $4::smallint), 'YYYY-MM-DD') AS ends`,
+      [given, number, draft.propertyType, cityId]);
+    if (!fit?.ends) return { refusal: 'licence_unchecked' };
+    checkId = given; expiry = String(fit.ends);
+  }
+  // A5: one licence, one advertisement. Asked through a definer: another owner's waiting advertisement is not the
+  // caller's to read, and only the yes or no comes back.
+  const { rows: [used] } = await tx.query('SELECT ad_licence_in_use($1, $2::uuid) AS v', [number, prior?.id ?? null]);
+  if (used?.v === true) return { refusal: 'licence_in_use' };
+
+  let fal = '';
+  if (role === 'broker') {
+    // The account's FAL, when the advertisement BECOMES a broker's: a new one, or an owner's turned broker's. A broker's
+    // advertisement being edited keeps the number it was posted under; if that FAL has lapsed since, the edit is saved
+    // and the advertisement stays hidden until the renewal (F8), which is the database's to hold.
+    if (prior === null || prior.role !== 'broker') {
+      const { rows: [a] } = await tx.query(
+        `SELECT account_fal_current(app_account_id()) AS ok,
+                (SELECT fal_number FROM accounts WHERE id = app_account_id()) AS n`);
+      if (a?.ok !== true) return { refusal: 'fal_licence_required' };
+      fal = String(a.n);
+    } else {
+      fal = prior.fal;
+    }
+  } else if (role === 'agent') {
+    fal = (draft.falLicenseNumber ?? '').trim() || (prior?.fal ?? '');
+  }
+  return { number, expiry, checkId, fal };
+}
+
+async function check(tx: Queryer, draft: PropertyDraft, prior: Prior | null = null): Promise<Checked | { refusal: Refusal }> {
   // The offer decides its own group: `(offer_type, offer_group)` is a composite foreign key, so
   // a client that sent both could send a pair that earns a 23503 — a 500 where an answer belongs.
   const { rows: [offer] } = await tx.query(
@@ -188,11 +270,13 @@ async function check(tx: Queryer, draft: PropertyDraft): Promise<Checked | { ref
     if (!d) return { refusal: 'unknown_city' };
   }
 
-  const licence = await licenceRefusal(tx, {
-    offerGroup, number: draft.adLicenseNumber, expiry: draft.adLicenseExpiry,
-    role: draft.advertiserRole, fal: draft.falLicenseNumber,
+  const licence = await licenceOf(tx, draft, offerGroup, cityId, prior);
+  if ('refusal' in licence) return licence;
+  // The terms the row will carry, asked as before (a lapsed date, an agent's missing FAL number).
+  const lapsed = await licenceRefusal(tx, {
+    offerGroup, number: licence.number, expiry: licence.expiry, role: draft.advertiserRole, fal: licence.fal,
   });
-  if (licence) return { refusal: licence };
+  if (lapsed) return { refusal: lapsed };
 
   // نفاذ. The refusal is `trg_property_nafath`'s (0245); this only gives it a name, and reads
   // exactly what the trigger reads so the two cannot disagree about who is asked.
@@ -220,7 +304,7 @@ async function check(tx: Queryer, draft: PropertyDraft): Promise<Checked | { ref
   // an owner could store a key no page would ever show.
   const specs = filterSpecs(
     await loadSpecCatalogue(tx), draft.propertyType, offerGroup, draft.specs ?? {});
-  return { offerGroup, cityId, regionId, specs };
+  return { offerGroup, cityId, regionId, specs, licence };
 }
 
 /** The columns a client may set, in one place, so the create and the edit cannot drift apart. */
@@ -232,16 +316,16 @@ const WRITTEN = `title = $2, description = $3, property_type = $4, offer_type = 
                  location_url = $14, national_address = $15, area = $16, price = $17,
                  price_negotiable = $18, ad_license_number = $19, ad_license_expiry = $20::date,
                  fal_license_number = $21, extra_license_number = $22, has_disputes = $23,
-                 rights_notes = $24, specs = $25`;
+                 rights_notes = $24, specs = $25, ad_licence_check_id = $26::uuid`;
 
 const values = (draft: PropertyDraft, c: Checked): unknown[] => [
   draft.title, draft.description ?? '', draft.propertyType, draft.offerType, c.offerGroup,
   draft.advertiserRole ?? 'owner', draft.contactPhone ?? null, c.cityId, c.regionId,
   draft.districtId ?? null, draft.lat ?? null, draft.lng ?? null, draft.locationUrl ?? '',
   draft.nationalAddress ?? '', draft.area ?? 0, draft.price ?? null,
-  draft.priceNegotiable ?? false, draft.adLicenseNumber ?? '', draft.adLicenseExpiry ?? null,
-  draft.falLicenseNumber ?? '', draft.extraLicenseNumber ?? '', draft.hasDisputes ?? false,
-  draft.rightsNotes ?? '', JSON.stringify(c.specs),
+  draft.priceNegotiable ?? false, c.licence.number, c.licence.expiry,
+  c.licence.fal, draft.extraLicenseNumber ?? '', draft.hasDisputes ?? false,
+  draft.rightsNotes ?? '', JSON.stringify(c.specs), c.licence.checkId,
 ];
 
 /**
@@ -284,11 +368,11 @@ export async function createProperty(
                                  district_id, location, location_url, national_address, area,
                                  price, price_negotiable, ad_license_number, ad_license_expiry,
                                  fal_license_number, extra_license_number, has_disputes,
-                                 rights_notes, specs)
+                                 rights_notes, specs, ad_licence_check_id)
          VALUES (app_account_id(), $1, $2, $3, $4, $5, $6, $7::advertiser_role, $8, $9, $10, $11,
                  CASE WHEN $12::float8 IS NULL OR $13::float8 IS NULL THEN NULL
                       ELSE point($13::float8, $12::float8) END,
-                 $14, $15, $16, $17, $18, $19, $20::date, $21, $22, $23, $24, $25)
+                 $14, $15, $16, $17, $18, $19, $20::date, $21, $22, $23, $24, $25, $26::uuid)
          RETURNING id, slug`,
         [slug, ...values(draft, c)]);
       made = { id: String(row.id), slug: String(row.slug) };
@@ -329,7 +413,21 @@ export async function createProperty(
 export async function editProperty(
   tx: Queryer, id: string, draft: PropertyDraft,
 ): Promise<EditOutcome> {
-  const c = await check(tx, draft);
+  // The row as it stands, so the licence check knows what the edit changes (0484). The owner's own, as the UPDATE below.
+  if (!new RegExp(UUID_PATTERN).test(id)) return { outcome: 'unknown' };
+  const { rows: [was] } = await tx.query(
+    `SELECT id, advertiser_role::text AS role, ad_license_number AS number, property_type AS type, city_id,
+            ad_licence_check_id AS check_id, to_char(ad_license_expiry, 'YYYY-MM-DD') AS expiry,
+            fal_license_number AS fal
+       FROM properties WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL`, [id]);
+  if (!was) return { outcome: 'unknown' };
+  const prior: Prior = {
+    id: String(was.id), role: String(was.role), number: String(was.number ?? ''), type: String(was.type),
+    cityId: was.city_id === null ? null : Number(was.city_id),
+    checkId: was.check_id === null ? null : String(was.check_id),
+    expiry: was.expiry === null ? null : String(was.expiry), fal: String(was.fal ?? ''),
+  };
+  const c = await check(tx, draft, prior);
   if ('refusal' in c) return { outcome: c.refusal };
 
   await tx.query('SAVEPOINT property_edit');
@@ -411,7 +509,7 @@ async function setPhotos(tx: Queryer, id: string, list: DraftPhoto[]): Promise<R
 
 export type FlagsOutcome =
   | { outcome: 'saved'; isActive: boolean; dealStatus: string }
-  | { outcome: 'unknown' | 'run_ended' | LicenceRefusal };
+  | { outcome: 'unknown' | 'run_ended' | 'fal_hidden' | LicenceRefusal };
 
 /**
  * G9. Pausing an advertisement, and marking the deal reserved or closed.
@@ -473,6 +571,8 @@ export async function setPropertyFlags(
     // confusion the string guarded against was unreachable, and that the one site protecting
     // the user-visible 422 was pinned only in the suite easiest to skip.)
     const e = err as { code?: string; constraint?: string } | null;
+    // 0484: hidden until the broker's FAL is renewed (F5, F8). The renewal brings it back; the switch cannot.
+    if (e?.code === '23514' && e?.constraint === 'properties_fal_hidden') return { outcome: 'fal_hidden' };
     if (e?.code === '23514' && e?.constraint === 'properties_licence_current') {
       // WHICH TERM, read from the row and asked the way the create asks it (PL3, rev): since 0322
       // the rule refuses an incomplete licence as well as a lapsed one, and each has its own
@@ -509,6 +609,20 @@ export async function withdrawProperty(tx: Queryer, id: string): Promise<'withdr
 // lapsed licence the three disagreed on would be a seller told two different things, and three
 // copies drift one edit at a time with no red. Computed in SQL against Riyadh's date — the same
 // comparison the board, the reactivation guard and the hourly sweep use.
+/**
+ * 0484 — the publisher checks, as the owner's list, the edit form and the moderators' queue read them: the ad licence
+ * checked at REGA, the broker's FAL current, the owner's نفاذ, and the advert hidden until the FAL is renewed
+ * («مخفية حتى تجديد رخصة فال»). `p` is a `properties` row.
+ */
+export interface LicenceChecks { adLicenceChecked: boolean; falVerified: boolean; nafathVerified: boolean; falHidden: boolean }
+const LICENCE_CHECKS_SQL = `p.ad_licence_check_id IS NOT NULL AS ad_licence_checked,
+            (p.advertiser_role = 'broker' AND account_fal_current(p.owner_id)) AS fal_verified,
+            EXISTS (SELECT 1 FROM accounts n WHERE n.id = p.owner_id AND n.nafath_verified_at IS NOT NULL) AS nafath_verified,
+            p.fal_hidden_at IS NOT NULL AS fal_hidden`;
+const licenceChecksOf = (r: Record<string, unknown>): { checks: LicenceChecks } => ({ checks: {
+  adLicenceChecked: r.ad_licence_checked === true, falVerified: r.fal_verified === true,
+  nafathVerified: r.nafath_verified === true, falHidden: r.fal_hidden === true,
+} });
 const LICENCE_LAPSED_SQL = `(p.offer_group <> 'wanted'
              AND (p.ad_license_expiry IS NULL
                   OR p.ad_license_expiry <= (now() AT TIME ZONE 'Asia/Riyadh')::date))`;
@@ -529,6 +643,8 @@ export interface MyProperty {
   adLicenseNumber: string;
   adLicenseExpiry: string | null;
   licenceLapsed: boolean;
+  /** 0484: what the publisher checks say of this advert and its owner (see {@link LicenceChecks}). */
+  checks: LicenceChecks;
   coverImage: string | null;
   photos: number;
   /** VIEW-COUNTS: the board's counter (`content_view_counts`, G11), 0 when nobody has counted one. */
@@ -624,7 +740,7 @@ export async function myProperties(
             p.status::text AS status, p.review_note, p.deal_status::text AS deal_status,
             p.is_active, p.owner_visible, p.ad_license_number, p.posted_at, p.expires_at,
             to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
-            ${LICENCE_LAPSED_SQL} AS licence_lapsed,
+            ${LICENCE_LAPSED_SQL} AS licence_lapsed, ${LICENCE_CHECKS_SQL},
             (SELECT i.url FROM property_images i WHERE i.property_id = p.id
               ORDER BY i.ordinal LIMIT 1) AS cover_image,
             (SELECT count(*) FROM property_images i WHERE i.property_id = p.id) AS photos,
@@ -682,6 +798,7 @@ export async function myProperties(
     adLicenseExpiry: r.ad_license_expiry === null || r.ad_license_expiry === undefined
       ? null : String(r.ad_license_expiry),
     licenceLapsed: r.licence_lapsed === true,
+    ...licenceChecksOf(r),
     coverImage: r.cover_image === null || r.cover_image === undefined ? null : String(r.cover_image),
     photos: Number(r.photos),
     views: Number(r.views ?? 0),
@@ -724,6 +841,8 @@ export interface QueuedProperty {
   adLicenseNumber: string;
   adLicenseExpiry: string | null;
   licenceLapsed: boolean;
+  /** 0484: what the publisher checks say of this advert and its owner (see {@link LicenceChecks}). */
+  checks: LicenceChecks;
   advertiserRole: string;
   falLicenseNumber: string;
   photos: string[];
@@ -744,7 +863,7 @@ const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.pr
             p.advertiser_role::text AS advertiser_role, p.fal_license_number,
             p.posted_at, p.updated_at, a.id AS owner_id, a.name AS owner_name, nullif(app_trim(a.image_url), '') AS owner_image,
             to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
-            ${LICENCE_LAPSED_SQL} AS licence_lapsed,
+            ${LICENCE_LAPSED_SQL} AS licence_lapsed, ${LICENCE_CHECKS_SQL},
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM property_images i WHERE i.property_id = p.id), '{}') AS photos
        FROM properties p JOIN accounts a ON a.id = p.owner_id`;
@@ -775,6 +894,7 @@ const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
     adLicenseExpiry: r.ad_license_expiry === null || r.ad_license_expiry === undefined
       ? null : String(r.ad_license_expiry),
     licenceLapsed: r.licence_lapsed === true,
+    ...licenceChecksOf(r),
     advertiserRole: String(r.advertiser_role),
     falLicenseNumber: String(r.fal_license_number ?? ''),
     photos: (r.photos as string[] | null) ?? [],
@@ -1004,6 +1124,8 @@ export interface MyPropertyDetail {
   id: string; slug: string; status: string; reviewNote: string; dealStatus: string;
   isActive: boolean; ownerVisible: boolean; postedAt: string; expiresAt: string | null;
   licenceLapsed: boolean;
+  /** 0484: what the publisher checks say of this advert and its owner (see {@link LicenceChecks}). */
+  checks: LicenceChecks;
   title: string; description: string; propertyType: string; offerType: string; offerGroup: string;
   advertiserRole: string; contactPhone: string | null; cityId: number | null; districtId: number | null;
   lat: number | null; lng: number | null; locationUrl: string; nationalAddress: string; area: number;
@@ -1020,7 +1142,7 @@ export async function myProperty(tx: Queryer, id: string): Promise<MyPropertyDet
   const { rows: [r] } = await tx.query(
     `SELECT p.id, p.slug, p.status::text AS status, p.review_note, p.deal_status::text AS deal_status,
             p.is_active, p.owner_visible, p.posted_at, p.expires_at,
-            ${LICENCE_LAPSED_SQL} AS licence_lapsed,
+            ${LICENCE_LAPSED_SQL} AS licence_lapsed, ${LICENCE_CHECKS_SQL},
             p.title, p.description, p.property_type, p.offer_type, p.offer_group,
             p.advertiser_role::text AS advertiser_role, p.contact_phone, p.city_id, p.district_id,
             (p.location)[0] AS lng, (p.location)[1] AS lat,
@@ -1039,6 +1161,7 @@ export async function myProperty(tx: Queryer, id: string): Promise<MyPropertyDet
     postedAt: new Date(r.posted_at as string).toISOString(),
     expiresAt: orNullP(r.expires_at, (v) => new Date(v as string).toISOString()),
     licenceLapsed: r.licence_lapsed === true,
+    ...licenceChecksOf(r),
     title: String(r.title), description: String(r.description ?? ''), propertyType: String(r.property_type),
     offerType: String(r.offer_type), offerGroup: String(r.offer_group), advertiserRole: String(r.advertiser_role),
     contactPhone: orNullP(r.contact_phone, String), cityId: orNullP(r.city_id, Number), districtId: orNullP(r.district_id, Number),

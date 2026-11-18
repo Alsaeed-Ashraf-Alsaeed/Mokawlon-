@@ -165,12 +165,13 @@ GRANT EXECUTE ON FUNCTION rega_ad_check_fits(uuid, uuid, text, text, smallint), 
 
 -- The check an advertisement names fits it, whenever the check or what it was made for changes; REGA's date is the
 -- advertisement's. A changed number, type or city with the old check is refused (A3): the API sends a new check or
--- none. The loader is not held (it moves the old board over, with no checks).
+-- none. What holds is a PERSON's write, through the app role: the database's own sessions (the loader, a migration, the
+-- worker, a test's fixture — `app_is_system()`) are not held, and the loader moves the old board over with no checks.
 CREATE FUNCTION trg_properties_ad_licence_check() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE ends date;
 BEGIN
-  IF app_is_etl() OR NEW.ad_licence_check_id IS NULL THEN RETURN NEW; END IF;
+  IF app_is_system() OR NEW.ad_licence_check_id IS NULL THEN RETURN NEW; END IF;
   IF TG_OP = 'UPDATE'
      AND NEW.ad_licence_check_id IS NOT DISTINCT FROM OLD.ad_licence_check_id
      AND NEW.ad_license_number IS NOT DISTINCT FROM OLD.ad_license_number

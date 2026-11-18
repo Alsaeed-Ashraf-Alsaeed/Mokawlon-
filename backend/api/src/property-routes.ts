@@ -81,6 +81,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       // those are answered against the database, by name, rather than in a schema.
       adLicenseNumber: { type: 'string', maxLength: 40 },
       adLicenseExpiry: { type: ['string', 'null'], format: 'date' },
+      // 0484: the «تحقق الآن» that said the ad licence is valid (POST /api/v1/rega/ad-licence/check). Whether it is
+      // needed, and whether it fits, is core's to answer by name (licence_unchecked).
+      adLicenceCheckId: { type: ['string', 'null'], pattern: UUID_PATTERN },
       falLicenseNumber: { type: 'string', maxLength: 40 },
       extraLicenseNumber: { type: 'string', maxLength: 40 },
       hasDisputes: { type: 'boolean' },
@@ -127,6 +130,13 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       // an edit sent for review does.
       case 'run_ended': return fail(reply, 422, 'run_ended');
       case 'fal_licence_required': return fail(reply, 422, 'fal_licence_required', { field: 'falLicenseNumber' });
+      // 0484 (the owner, 18 Nov 2026): the ad licence not checked at REGA for this advertisement, or the check is over a
+      // day old; the same licence on another advertisement; «مفوّض» on a new advertisement; and an advertisement hidden
+      // until its broker's FAL is renewed, switched on.
+      case 'licence_unchecked': return fail(reply, 422, 'licence_unchecked', { field: 'adLicenseNumber' });
+      case 'licence_in_use': return fail(reply, 422, 'licence_in_use', { field: 'adLicenseNumber' });
+      case 'role_not_offered': return fail(reply, 422, 'role_not_offered', { field: 'advertiserRole' });
+      case 'fal_hidden': return fail(reply, 422, 'fal_hidden');
       // 403 rather than 422, because this is about WHO is asking and not about what they
       // sent — no correction to the form makes it go through.
       case 'nafath_required': return fail(reply, 403, 'forbidden', { reason: 'nafath_required' });
@@ -286,7 +296,7 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       price: { type: ['number', 'null'] }, status: { type: 'string' }, reviewNote: { type: 'string' },
       dealStatus: { type: 'string' }, isActive: { type: 'boolean' }, ownerVisible: { type: 'boolean' },
       adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
-      licenceLapsed: { type: 'boolean' }, coverImage: { type: ['string', 'null'] },
+      licenceLapsed: { type: 'boolean' }, checks: { type: 'object', additionalProperties: false, required: ['adLicenceChecked', 'falVerified', 'nafathVerified', 'falHidden'], properties: { adLicenceChecked: { type: 'boolean' }, falVerified: { type: 'boolean' }, nafathVerified: { type: 'boolean' }, falHidden: { type: 'boolean' } } }, coverImage: { type: ['string', 'null'] },
       photos: { type: 'integer' }, views: { type: 'integer' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
       // TAKEDOWN-RO (0384): a row a report's takedown hid stays in its owner's list, read-only (its detail stays 404).
       takenDown: { type: 'boolean' },
@@ -343,7 +353,7 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       id: { type: 'string' }, slug: { type: 'string' }, status: { type: 'string' },
       reviewNote: { type: 'string' }, dealStatus: { type: 'string' }, isActive: { type: 'boolean' },
       ownerVisible: { type: 'boolean' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
-      licenceLapsed: { type: 'boolean' },
+      licenceLapsed: { type: 'boolean' }, checks: { type: 'object', additionalProperties: false, required: ['adLicenceChecked', 'falVerified', 'nafathVerified', 'falHidden'], properties: { adLicenceChecked: { type: 'boolean' }, falVerified: { type: 'boolean' }, nafathVerified: { type: 'boolean' }, falHidden: { type: 'boolean' } } },
       title: { type: 'string' }, description: { type: 'string' }, propertyType: { type: 'string' },
       offerType: { type: 'string' }, offerGroup: { type: 'string' }, advertiserRole: { type: 'string' },
       contactPhone: { type: ['string', 'null'] }, cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
@@ -411,7 +421,7 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       contactPhone: { type: ['string', 'null'] },
       hasDisputes: { type: 'boolean' }, rightsNotes: { type: 'string' },
       adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
-      licenceLapsed: { type: 'boolean' }, advertiserRole: { type: 'string' },
+      licenceLapsed: { type: 'boolean' }, checks: { type: 'object', additionalProperties: false, required: ['adLicenceChecked', 'falVerified', 'nafathVerified', 'falHidden'], properties: { adLicenceChecked: { type: 'boolean' }, falVerified: { type: 'boolean' }, nafathVerified: { type: 'boolean' }, falHidden: { type: 'boolean' } } }, advertiserRole: { type: 'string' },
       falLicenseNumber: { type: 'string' },
       photos: { type: 'array', items: { type: 'string' } },
       ownerId: { type: 'string' }, ownerName: { type: 'string' }, ownerImageUrl: { type: ['string', 'null'] },

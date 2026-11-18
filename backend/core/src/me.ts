@@ -72,6 +72,8 @@ export interface MeView {
   verificationStatus: string;
   verifiedAt: string | null;
   nafathVerified: boolean;
+  /** 0484: the account's FAL is verified and current («مرخّص من فال»): asked once, not again until it ends. */
+  falVerified: boolean;
   emailVerified: boolean;
   /** `app_is_moderator()`: stepped up on THIS sign-in — not whether the account is on the moderators list, which a
    *  listed moderator who has not stepped up is (moderatorStanding, 0346). While the owner's switch is open (0403,
@@ -96,7 +98,7 @@ export async function readMe(tx: Tx): Promise<MeView | null> {
   const { rows: [a] } = await tx.query(
     `SELECT a.id, a.phone, a.name, a.slug, a.signed_up_as::text AS role, a.city_id, c.name_ar AS city_name,
             a.region_id, a.image_url, a.about_me, a.locale, a.verification_status::text AS verification_status,
-            a.verified_at, a.nafath_verified_at IS NOT NULL AS nafath, a.email_verified_at IS NOT NULL AS email_verified,
+            a.verified_at, a.nafath_verified_at IS NOT NULL AS nafath, account_fal_current(a.id) AS fal, a.email_verified_at IS NOT NULL AS email_verified,
             a.created_at, app_is_moderator() AS moderator,
             p.account_id IS NOT NULL AS has_profile, p.is_available, p.hourly_rate_minor, p.hourly_rate_text,
             p.contact_phone, p.contact_phone_proved_at IS NOT NULL AS contact_proved,
@@ -148,6 +150,7 @@ export async function readMe(tx: Tx): Promise<MeView | null> {
     verificationStatus: String(a.verification_status),
     verifiedAt: iso(a.verified_at),
     nafathVerified: a.nafath === true,
+    falVerified: a.fal === true,
     emailVerified: a.email_verified === true,
     isModerator: a.moderator === true,
     createdAt: iso(a.created_at)!,

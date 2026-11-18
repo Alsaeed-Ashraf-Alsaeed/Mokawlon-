@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
+import { adCheck, falCheck, freshLicence, refusedAdCheck } from './rega-checks.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
@@ -132,14 +133,21 @@ const expiryIn = async (days: number): Promise<string> => (await owner!.query(
   `SELECT to_char((now() AT TIME ZONE 'Asia/Riyadh')::date + $1::int, 'YYYY-MM-DD') AS d`,
   [days])).rows[0].d as string;
 
-/** A full, valid draft. Each test spoils exactly the one field it is about. */
+/**
+ * A full, valid draft. Each test spoils exactly the one field it is about. Since 0484 a valid draft carries its own
+ * licence number, checked at REGA for its type and city (`adLicenceCheckId`), unless the test names the licence itself.
+ */
 async function draft(uploadIds: string[], over: Record<string, unknown> = {}) {
-  return {
+  const d: Record<string, unknown> = {
     title: 'فيلا واسعة في حي النرجس', description: 'أربع غرف ومجلس', propertyType: 'villa',
     offerType: 'sale', advertiserRole: 'owner', cityId: city, area: 400, price: 1800000,
-    adLicenseNumber: '7000012345', adLicenseExpiry: await expiryIn(365),
-    contactPhone: '+966552170093', uploadIds, ...over,
+    adLicenseExpiry: await expiryIn(365), contactPhone: '+966552170093', uploadIds, ...over,
   };
+  if (!('adLicenseNumber' in over) && !('adLicenceCheckId' in over) && !String(d.offerType).startsWith('wanted')) {
+    Object.assign(d, await adCheck(owner!, me.id, {
+      propertyType: String(d.propertyType), cityId: (d.cityId as number | null | undefined) ?? null }));
+  }
+  return d;
 }
 const refusal = (res: { statusCode: number; json(): { error: { code: string; field?: string; reason?: string } } }) =>
   ({ status: res.statusCode, ...res.json().error });
@@ -167,7 +175,7 @@ describe('advertising a property (G7)', () => {
     assert.equal(row.offer_group, 'sale');
     assert.equal(row.owner_id, me.id);
     assert.equal(Number(row.price), 1800000);
-    assert.equal(row.ad_license_number, '7000012345');
+    assert.match(row.ad_license_number, /^73\d{8}$/, 'the checked licence number (rega-checks.ts) was not recorded');
     assert.equal(row.advertiser_role, 'owner');
     // The pin is stored as `point(longitude, latitude)`, which is the order the column's own
     // CHECK is written in — the one place this is easy to get backwards.
@@ -183,35 +191,53 @@ describe('advertising a property (G7)', () => {
     await app.close();
   });
 
-  test('the four licence refusals are four answers, each against its own field', async (t) => {
+  test('the licence refusals are answers, each against its own field (0484: checked at REGA, FAL once per account)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const pics = await three(app);
+    const field = (code: string, f: string) => ({ status: 422, code, field: f });
 
     assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseNumber: '' }))),
-      { status: 422, code: 'licence_required', field: 'adLicenseNumber' });
-    // A number and no date is told about the date, against the date's box (PL4, rev); with neither,
-    // the number is asked for first, so the create, the edit and G9 cannot disagree on the order.
-    assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseExpiry: null }))),
-      { status: 422, code: 'licence_expiry_required', field: 'adLicenseExpiry' });
-    assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseNumber: '', adLicenseExpiry: null }))),
-      { status: 422, code: 'licence_required', field: 'adLicenseNumber' });
-    // Yesterday, and today — `<=`, because a licence whose last day is today has no day left
-    // to advertise on. Both are computed against RIYADH's date, in SQL.
-    assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseExpiry: await expiryIn(-1) }))),
-      { status: 422, code: 'licence_expired', field: 'adLicenseExpiry' });
-    assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseExpiry: await expiryIn(0) }))),
-      { status: 422, code: 'licence_expired', field: 'adLicenseExpiry' });
-    // A broker advertises somebody else's property, and فال is what lets them.
-    assert.deepEqual(refusal(await post(app, await draft(pics, { advertiserRole: 'broker' }))),
-      { status: 422, code: 'fal_licence_required', field: 'falLicenseNumber' });
-    // CONTROL, adjacent: the same broker WITH a فال number goes through, so the refusals above
-    // are the licence rules and not a draft that could never be accepted.
-    const ok = await post(app, await draft(pics, { advertiserRole: 'broker', falLicenseNumber: '1100002222' }));
+      field('licence_required', 'adLicenseNumber'));
+    // A number with no «تحقق الآن» behind it, a check of another number, one REGA refused, one over a day old, and one
+    // made for another property type: each is `licence_unchecked`, against the number's box (A1–A4).
+    const n = freshLicence();
+    assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseNumber: n }))),
+      field('licence_unchecked', 'adLicenseNumber'), 'no check');
+    const other = await adCheck(owner!, me.id, { cityId: city });
+    assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseNumber: n, adLicenceCheckId: other.adLicenceCheckId }))),
+      field('licence_unchecked', 'adLicenseNumber'), 'another number\'s check');
+    assert.deepEqual(refusal(await post(app, await draft(pics, { adLicenseNumber: n, adLicenceCheckId: await refusedAdCheck(owner!, me.id, 'expired', n) }))),
+      field('licence_unchecked', 'adLicenseNumber'), 'REGA said expired');
+    const old = await adCheck(owner!, me.id, { number: n, cityId: city });
+    await owner!.query("UPDATE rega_checks SET checked_at = now() - interval '25 hours' WHERE id = $1", [old.adLicenceCheckId]);
+    assert.deepEqual(refusal(await post(app, await draft(pics, old))), field('licence_unchecked', 'adLicenseNumber'), 'a day old');
+    const flat = await adCheck(owner!, me.id, { number: n, cityId: city, propertyType: 'apartment' });
+    assert.deepEqual(refusal(await post(app, await draft(pics, flat))), field('licence_unchecked', 'adLicenseNumber'), 'another type');
+    // «مفوّض» is not offered on a new advertisement (S6).
+    assert.deepEqual(refusal(await post(app, await draft(pics, { advertiserRole: 'agent', falLicenseNumber: '1100002222' }))),
+      field('role_not_offered', 'advertiserRole'));
+    // A broker advertises somebody else's property, and FAL — the account's, checked once — is what lets them. A number
+    // typed into the draft is not a FAL.
+    assert.deepEqual(refusal(await post(app, await draft(pics, { advertiserRole: 'broker', falLicenseNumber: '1100002222' }))),
+      field('fal_licence_required', 'falLicenseNumber'));
+    // CONTROL, adjacent: the same broker once the account's FAL is checked goes through, and the advertisement carries
+    // the account's number, not the one typed.
+    await falCheck(owner!, me.id, 365, '1100003333');
+    const ok = await post(app, await draft(pics, { advertiserRole: 'broker', falLicenseNumber: '9999999999' }));
     assert.equal(ok.statusCode, 200, JSON.stringify(ok.json()));
-    // And tomorrow is still a live licence.
+    assert.equal((await owner!.query('SELECT fal_license_number FROM properties WHERE id = $1', [ok.json().id])).rows[0]
+      .fal_license_number, '1100003333');
+    // REGA's end date is the advertisement's, whatever date the draft carried.
+    const ends = await expiryIn(365);
+    assert.equal((await owner!.query("SELECT to_char(ad_license_expiry, 'YYYY-MM-DD') AS d FROM properties WHERE id = $1",
+      [ok.json().id])).rows[0].d, ends);
+    // One licence, one advertisement (A5): the same number again is in use, by name.
+    const used = (await owner!.query('SELECT ad_license_number FROM properties WHERE id = $1', [ok.json().id])).rows[0].ad_license_number;
     const pics2 = await three(app);
-    assert.equal((await post(app, await draft(pics2, { adLicenseExpiry: await expiryIn(1) }))).statusCode, 200);
+    assert.deepEqual(refusal(await post(app, await draft(pics2, await adCheck(owner!, me.id, { number: used, cityId: city })))),
+      field('licence_in_use', 'adLicenseNumber'));
+    await owner!.query('UPDATE accounts SET fal_number = NULL, fal_verified_at = NULL, fal_expires_on = NULL WHERE id = $1', [me.id]);
     await app.close();
   });
 
@@ -357,7 +383,8 @@ describe('editing an advertisement (G8)', () => {
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${id}`, headers: APP })).statusCode, 200);
     // The same draft, its photographs in a new order: the first is the card's.
     const reordered = [pics[1], pics[0], pics[2]];
-    const edited = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: await draft(reordered) });
+    const first = await draft(reordered);
+    const edited = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: first });
     assert.equal(edited.statusCode, 200, edited.body);
     assert.equal(edited.json().status, 'pending', 'the owner was told an advertisement with a changed gallery is still approved');
     assert.deepEqual((await owner!.query('SELECT status, review_note FROM properties WHERE id = $1', [id])).rows[0],
@@ -365,7 +392,9 @@ describe('editing an advertisement (G8)', () => {
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${id}`, headers: APP })).statusCode, 404,
       'a gallery no moderator saw is on the board');
     await approve();
-    const same = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: await draft(reordered) });
+    // The same licence, sent with no new check: the check the advertisement holds stands (0484).
+    const same = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers,
+      payload: { ...first, adLicenceCheckId: null } });
     assert.equal(same.statusCode, 200, same.body);
     assert.equal(same.json().status, 'approved', 'an unchanged save lost its approval');
     await app.close();
@@ -420,7 +449,7 @@ describe('editing an advertisement (G8)', () => {
     const sessionId = (await owner!.query(
       `SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL
         ORDER BY created_at DESC LIMIT 1`, [me.id])).rows[0].id as string;
-    const d = await draft(pics) as PropertyDraft;
+    const d = await draft(pics) as unknown as PropertyDraft;
     const out = await withActor(pool!, { role: 'user', accountId: me.id, sessionId },
       (tx) => createProperty(tx, d));
     assert.equal(out.outcome, 'created');
@@ -657,12 +686,12 @@ describe('pausing and withdrawing (G9, G10, G12)', () => {
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       const ids = await three(app);
-      const { uploadIds: _sentIds, specs: _specs, ...sent } = (await draft(ids, {
+      const { uploadIds: _sentIds, specs: _specs, adLicenceCheckId, ...sent } = (await draft(ids, {
         description: 'أربع غرف ومجلس وحوش', lat: 24.7136, lng: 46.6753, locationUrl: 'https://maps.example/x',
         nationalAddress: 'RRRD1234', priceNegotiable: true, hasDisputes: false, rightsNotes: 'لا نزاعات قائمة',
         specs: { rooms: 4 },
       })) as Record<string, unknown>;
-      const created = await post(app, { ...sent, specs: { rooms: 4 }, uploadIds: ids });
+      const created = await post(app, { ...sent, adLicenceCheckId, specs: { rooms: 4 }, uploadIds: ids });
       assert.equal(created.statusCode, 200, created.body);
       const { id } = created.json();
       const detail = () => app.inject({ method: 'GET', url: `/api/v1/me/properties/${id}`, headers: me.headers });
@@ -775,7 +804,7 @@ describe('the moderator\'s queue and decision (G13, G14)', () => {
       assert.ok(ids.indexOf(first) < ids.indexOf(second), 'the queue is not oldest-first');
       // The licence is IN the queue, because that is what the moderator is checking.
       const row = queue.items.find((i: { id: string }) => i.id === first);
-      assert.equal(row.adLicenseNumber, '7000012345');
+      assert.match(row.adLicenseNumber, /^73\d{8}$/, 'the moderator does not read the checked licence number');
       assert.equal(row.licenceLapsed, false);
       assert.equal(row.advertiserRole, 'owner');
       assert.equal(row.photos.length, 3);

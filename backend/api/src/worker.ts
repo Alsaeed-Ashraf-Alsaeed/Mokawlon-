@@ -71,6 +71,10 @@ export interface Sweep { name: string; sql: string }
 /** In this order: the one that notifies first, so a slow round still tells owners promptly. */
 export const SWEEPS: readonly Sweep[] = [
   { name: 'property_licence_sweep', sql: 'SELECT property_licence_sweep(200) AS n' },
+  // 0484: a broker's FAL reminded 30 and 7 days before its end, then lapsed and their live adverts hidden; and an ad
+  // licence ending within 7 days reminded once.
+  { name: 'fal_expiry_sweep', sql: 'SELECT fal_expiry_sweep(200) AS n' },
+  { name: 'property_licence_remind_sweep', sql: 'SELECT property_licence_remind_sweep(200) AS n' },
   { name: 'retire_expired_ads', sql: 'SELECT count(*)::int AS n FROM retire_expired_ads(200)' },
   { name: 'retire_expired_listings', sql: 'SELECT count(*)::int AS n FROM retire_expired_listings(200)' },
   { name: 'ended_runs_tell_owners', sql: 'SELECT ended_runs_tell_owners(200) AS n' },

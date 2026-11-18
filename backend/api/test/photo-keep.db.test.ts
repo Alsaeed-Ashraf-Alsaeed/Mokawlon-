@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
+import { adCheck } from './rega-checks.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
@@ -131,7 +132,9 @@ const BOARD = {
     route: '/api/v1/properties', mine: '/api/v1/me/properties', child: 'property_images', fk: 'property_id', uploads: 3,
     draft: async () => ({
       title: 'فيلا واسعة في حي النرجس', propertyType: 'villa', offerType: 'sale', advertiserRole: 'owner',
-      cityId: city, area: 400, price: 1800000, adLicenseNumber: '7000012345', adLicenseExpiry: await expiryIn(365),
+      cityId: city, area: 400, price: 1800000, adLicenseExpiry: await expiryIn(365),
+      // 0484: a licence of its own, checked at REGA, for every create and edit.
+      ...(await adCheck(owner!, me.id, { cityId: city })),
     }),
   },
   ad: {

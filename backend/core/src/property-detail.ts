@@ -315,6 +315,10 @@ export interface PropertyDetail {
   adLicenseExpiry: string | null;
   falLicenseNumber: string;
   extraLicenseNumber: string;
+  /** 0484: the ad licence was checked at REGA («إعلان موثّق»); the broker's FAL is current («مرخّص من فال»); an extra licence is given. */
+  adLicenceChecked: boolean;
+  falVerified: boolean;
+  extraLicensed: boolean;
   hasDisputes: boolean;
   rightsNotes: string;
   specs: Record<string, unknown>;
@@ -399,8 +403,12 @@ export async function propertyById(
             -- as 2026-12-31 in Riyadh — shown lapsed on the last day it covers, on
             -- the field REGA requires beside the advert. (mokawlon-2f.)
             p.ad_license_expiry::text AS ad_license_expiry,
-            p.fal_license_number,
-            p.extra_license_number, p.has_disputes, p.rights_notes, p.specs,
+            -- 0484 (the owner, 18 Nov 2026): the ad licence NUMBER is on the advert (REGA م٨/١١); FAL and the extra licence
+            -- are BADGES, their numbers the moderators' only. So what is read here is whether each is there, not what it is.
+            (p.advertiser_role = 'broker' AND account_fal_current(p.owner_id)) AS fal_verified,
+            p.extra_license_number <> '' AS extra_licensed,
+            (SELECT q.ad_licence_check_id IS NOT NULL FROM properties q WHERE q.id = p.id) AS ad_licence_checked,
+            p.has_disputes, p.rights_notes, p.specs,
             p.posted_at,
             property_advertiser_name(p.id) AS advertiser_name,
             pub.image_url AS advertiser_image, ${ratingSummaryColumns('pub')},
@@ -447,8 +455,13 @@ export async function propertyById(
     dealStatus: str(r.deal_status),
     adLicenseNumber: String(r.ad_license_number ?? ''),
     adLicenseExpiry: str(r.ad_license_expiry),
-    falLicenseNumber: String(r.fal_license_number ?? ''),
-    extraLicenseNumber: String(r.extra_license_number ?? ''),
+    // Kept on the wire, EMPTY, so an older app that reads them is not broken by their absence (0484): the badges below
+    // are what a viewer is told.
+    falLicenseNumber: '',
+    extraLicenseNumber: '',
+    adLicenceChecked: r.ad_licence_checked === true,
+    falVerified: r.fal_verified === true,
+    extraLicensed: r.extra_licensed === true,
     hasDisputes: r.has_disputes === true,
     rightsNotes: String(r.rights_notes ?? ''),
     specs: withPublishedCounts(filterSpecs(cat, str(r.property_type), str(r.offer_group), r.specs), r,
@@ -509,6 +522,9 @@ export const PROPERTY_DETAIL_SCHEMA = {
     adLicenseExpiry: { type: ['string', 'null'] },
     falLicenseNumber: { type: 'string' },
     extraLicenseNumber: { type: 'string' },
+    adLicenceChecked: { type: 'boolean' },
+    falVerified: { type: 'boolean' },
+    extraLicensed: { type: 'boolean' },
     hasDisputes: { type: 'boolean' },
     rightsNotes: { type: 'string' },
     specs: { type: 'object', additionalProperties: true },

@@ -73,7 +73,7 @@ const ME_VIEW = {
     },
     regionId: { type: ['integer', 'null'] }, imageUrl: { type: 'string' }, aboutMe: { type: 'string' },
     locale: { type: 'string' }, verificationStatus: { type: 'string' }, verifiedAt: { type: ['string', 'null'] },
-    nafathVerified: { type: 'boolean' }, emailVerified: { type: 'boolean' }, isModerator: { type: 'boolean' },
+    nafathVerified: { type: 'boolean' }, falVerified: { type: 'boolean' }, emailVerified: { type: 'boolean' }, isModerator: { type: 'boolean' },
     // B1 alone (V4): the caller's place on the moderators list; `isModerator` is this sign-in's step-up.
     isListedModerator: { type: 'boolean' },
     createdAt: { type: 'string' },

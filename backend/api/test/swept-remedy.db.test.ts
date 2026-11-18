@@ -8,6 +8,7 @@
 // «ظاهر الآن». Every step here goes through the real door: core's edit and decision as the owner and an elevated
 // moderator, `runSweeps` as the worker role. And each arm reads the board, then the notice, and holds them to agree.
 import { test, describe, before, after } from 'node:test';
+import { adCheck } from './rega-checks.ts';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { runSweeps } from '../src/worker.ts';
@@ -91,8 +92,9 @@ async function lapsedProperty(t: string): Promise<string> {
   return id;
 }
 const listingDraft = (t: string) => ({ title: 'خلاطة خرسانة محدثة', categoryKey: 'cement', offerType: 'sale', quantity: 1, photos: [{ keep: `https://x/${t}.webp` }] });
-const propertyDraft = (t: string) => ({ title: 'فيلا للبيع محدثة', propertyType: 'villa', offerType: 'sale', cityId: CITY, price: 2500000, area: 400,
-  adLicenseNumber: '7200012345', adLicenseExpiry: '2099-01-01', photos: [1, 2, 3].map((n) => ({ keep: `https://x/${t}${n}.webp` })) });
+// 0484: the remedy is a licence checked at REGA (its own number, for this type and city), named in the edit.
+const propertyDraft = async (t: string) => ({ title: 'فيلا للبيع محدثة', propertyType: 'villa', offerType: 'sale', cityId: CITY, price: 2500000, area: 400,
+  ...(await adCheck(owner!, A.id, { cityId: CITY })), photos: [1, 2, 3].map((n) => ({ keep: `https://x/${t}${n}.webp` })) });
 
 const listingRow = async (id: string) => (await owner!.query(`SELECT status::text AS status, is_active,
   EXISTS (SELECT 1 FROM listings_live v WHERE v.id = l.id) AS on_board FROM listings l WHERE id = $1`, [id])).rows[0];
@@ -108,7 +110,7 @@ async function editAndApproveListing(id: string, t: string): Promise<void> {
   assert.equal(await asModerator((tx) => decideListing(tx, id, 'approved', null, 30)), 'decided');
 }
 async function editAndApproveProperty(id: string, t: string): Promise<void> {
-  assert.deepEqual(await asSeller((tx) => editProperty(tx, id, propertyDraft(t) as never)), { outcome: 'saved', status: 'pending' });
+  assert.deepEqual(await asSeller(async (tx) => editProperty(tx, id, (await propertyDraft(t)) as never)), { outcome: 'saved', status: 'pending' });
   assert.equal(await asModerator((tx) => decideProperty(tx, id, 'approved', null, 60)), 'decided');
 }
 
@@ -165,14 +167,14 @@ describe('a property retired for its licence comes back by the remedy its notice
     if (needDb(t)) return;
     const k = tag(), id = await lapsedProperty(k);
     await runSweeps(worker!);
-    assert.deepEqual(await asSeller((tx) => editProperty(tx, id, propertyDraft(k) as never)), { outcome: 'saved', status: 'pending' });
+    assert.deepEqual(await asSeller(async (tx) => editProperty(tx, id, (await propertyDraft(k)) as never)), { outcome: 'saved', status: 'pending' });
     // Time passes while it waits for review: the licence the edit carried lapses. (A content change, so it stays pending.)
     await owner!.query(`UPDATE properties SET ad_license_expiry = '2019-06-01' WHERE id = $1`, [id]);
     assert.equal(await asModerator((tx) => decideProperty(tx, id, 'approved', null, 60)), 'decided');
     assert.deepEqual(await propertyRow(id), { status: 'approved', is_active: false, retired: true, retired_expiry: true, on_board: false });
     assert.deepEqual(await told(id), {
       title: 'تم اعتماد إعلانك العقاري',
-      body: 'إعلانك "فيلا للبيع محدثة" اعتُمد، لكن ترخيص الإعلان ناقص أو منتهي الصلاحية. حدّث رقم الترخيص وتاريخه في الإعلان ليعود للنشر',
+      body: 'إعلانك "فيلا للبيع محدثة" اعتُمد، لكن ترخيص الإعلان ناقص أو منتهي الصلاحية. عدّل الإعلان وتحقق من الترخيص ليعود للنشر',
     });
   });
 
@@ -181,7 +183,7 @@ describe('a property retired for its licence comes back by the remedy its notice
     const k = tag(), id = await lapsedProperty(k);
     await runSweeps(worker!);
     // The licence renewed, then switched on by its owner before any approval: the switch-on clears the retirement.
-    assert.deepEqual(await asSeller((tx) => editProperty(tx, id, propertyDraft(k) as never)), { outcome: 'saved', status: 'pending' });
+    assert.deepEqual(await asSeller(async (tx) => editProperty(tx, id, (await propertyDraft(k)) as never)), { outcome: 'saved', status: 'pending' });
     await asSeller((tx) => setPropertyFlags(tx, id, { isActive: true }));
     assert.deepEqual(await propertyRow(id), { status: 'pending', is_active: true, retired: false, retired_expiry: false, on_board: false });
     // Then paused, and edited again: the approval keeps the owner's pause.
@@ -240,7 +242,7 @@ describe('a property paused in a run that has since ended comes back with the ne
       'the blocked switch-on was not owed');
     assert.deepEqual(await told(id), {
       title: 'تم اعتماد إعلانك العقاري',
-      body: 'إعلانك "فيلا للبيع" اعتُمد، لكن ترخيص الإعلان ناقص أو منتهي الصلاحية. حدّث رقم الترخيص وتاريخه في الإعلان ليعود للنشر',
+      body: 'إعلانك "فيلا للبيع" اعتُمد، لكن ترخيص الإعلان ناقص أو منتهي الصلاحية. عدّل الإعلان وتحقق من الترخيص ليعود للنشر',
     });
     await editAndApproveProperty(id, k);
     assert.deepEqual(await propertyRow(id), { status: 'approved', is_active: true, retired: false, retired_expiry: false, on_board: true });
