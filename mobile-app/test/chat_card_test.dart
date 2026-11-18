@@ -286,8 +286,18 @@ void main() {
       ]);
       expect(<String?>[_text(tester, 'c', 'chatCardRole'), _text(tester, 'c', 'chatCardPerson')], <String?>['صاحب مشروع أو عقار', 'الرياض · ￼ 5.0 (2)']);
       expect(<int>[_in('c', 'chatCardVerified').evaluate().length, _in('c', 'chatCardNafath').evaluate().length], <int>[0, 1]);
+      expect(_in('c', 'chatCardFal'), findsNothing, reason: 'no FAL, no «مرخّص من فال»');
       expect(_text(tester, 't', 'chatCardPerson'), 'عزل');
       expect(_in('n', 'chatCardPerson'), findsNothing);
+    });
+
+    testWidgets('a broker whose FAL is current: the FAL badge beside the marks, read «مرخّص من فال» (0488)', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('f', person: ChatPerson.fromWire(const <String, Object?>{'kind': 'customer', 'nafathVerified': true, 'falVerified': true})),
+      ]);
+      expect(_in('f', 'chatCardFal'), findsOneWidget);
+      expect(tester.widget<Icon>(_in('f', 'chatCardFal')).semanticLabel, 'مرخّص من فال');
+      expect(_in('f', 'chatCardNafath'), findsOneWidget, reason: 'CONTROL: the other mark stays');
     });
 
     testWidgets('a sponsored ad\'s chat: «بخصوص الإعلان: ‹title›» and its status; the caller\'s own: «بخصوص إعلانك: ‹title›»; nothing else',
@@ -321,7 +331,7 @@ void main() {
       expect(_text(tester, 'z', 'chatCardName'), 'حساب غير موجود');
       expect(tester.widget<Text>(_in('z', 'chatCardName')).style!.color, AppTheme.textFaint);
       expect(find.descendant(of: _in('z', 'chatCardAvatar'), matching: find.byIcon(Icons.person_off_outlined)), findsOneWidget);
-      for (final String key in <String>['chatCardRole', 'chatCardVerified', 'chatCardNafath', 'chatCardPerson']) {
+      for (final String key in <String>['chatCardRole', 'chatCardVerified', 'chatCardNafath', 'chatCardFal', 'chatCardPerson']) {
         expect(_in('z', key), findsNothing, reason: key);
       }
     });

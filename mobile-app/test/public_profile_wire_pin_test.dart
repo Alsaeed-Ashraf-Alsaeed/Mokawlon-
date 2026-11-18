@@ -45,7 +45,7 @@ void main() {
 
   test('the profile\'s fields are the server\'s (its FIRST `required` list), each read by the client, the kinds the server\'s two', () {
     final List<String> fields = _words(RegExp(r'required: \[([^\]]*)\]').firstMatch(_routes)![1]!);
-    expect(fields, <String>['name', 'imageUrl', 'kind', 'city', 'joinedAt', 'verified', 'nafathVerified', 'contractorSlug', 'ratings']);
+    expect(fields, <String>['name', 'imageUrl', 'kind', 'city', 'joinedAt', 'verified', 'nafathVerified', 'falVerified', 'contractorSlug', 'ratings']);
     for (final String f in fields) {
       expect(_client, contains("json['$f']"), reason: 'the client does not read `$f`');
     }

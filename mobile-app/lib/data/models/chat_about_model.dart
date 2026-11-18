@@ -437,6 +437,7 @@ class ChatPerson {
     this.city = '',
     this.verified = false,
     this.nafathVerified = false,
+    this.falVerified = false,
     this.ratingAvg,
     this.ratingCount = 0,
     this.trades = const <String>[],
@@ -447,6 +448,9 @@ class ChatPerson {
   final String city;
   final bool verified;
   final bool nafathVerified;
+
+  /// «مرخّص من فال»: their FAL is verified at REGA and current, as their profile shows it (0488). A badge, never the number.
+  final bool falVerified;
 
   /// The combined rating the profile's own card shows; null with no ratings.
   final double? ratingAvg;
@@ -481,6 +485,7 @@ class ChatPerson {
       city: city is String ? city.trim() : '',
       verified: json['verified'] == true,
       nafathVerified: json['nafathVerified'] == true,
+      falVerified: json['falVerified'] == true,
       ratingAvg: rated ? avg.toDouble() : null,
       ratingCount: rated ? count.toInt() : 0,
       trades: List<String>.unmodifiable(trades),

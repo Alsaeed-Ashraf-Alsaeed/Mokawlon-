@@ -42,7 +42,7 @@ Map<String, dynamic> _summary({int count = 2, double? avg = 4.5}) => <String, dy
       'good': <String, dynamic>{'count': 0, 'avg': null},
     };
 
-Map<String, dynamic> _body({String kind = 'customer', Object? slug}) => <String, dynamic>{
+Map<String, dynamic> _body({String kind = 'customer', Object? slug, bool fal = false}) => <String, dynamic>{
       'name': 'سلطان',
       'imageUrl': null,
       'kind': kind,
@@ -50,6 +50,7 @@ Map<String, dynamic> _body({String kind = 'customer', Object? slug}) => <String,
       'joinedAt': '2026-10-01',
       'verified': true,
       'nafathVerified': false,
+      'falVerified': fal,
       'contractorSlug': slug,
       'ratings': _summary(),
     };
@@ -306,6 +307,7 @@ void main() {
     expect(find.text('عضو منذ 2026-10-01'), findsOneWidget);
     expect(find.text(kPublicVerified), findsOneWidget);
     expect(find.text(kPublicNafath), findsNothing);
+    expect(find.text(kFalLicensed), findsNothing, reason: 'no FAL, no «مرخّص من فال»');
     expect(find.byType(RatingsOverallCard), findsOneWidget);
     expect(find.text('4.5'), findsOneWidget);
     expect(find.text('من تقييمين'), findsOneWidget);
@@ -755,5 +757,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(await gapAtTheEnd(), moreOrLessEquals(natural), reason: 'the rows reach past where the page stood');
     });
+  });
+
+  testWidgets('a broker whose FAL is current: «مرخّص من فال» beside the other marks, a badge only (0488; the owner, 18 Nov 2026: «yes»)',
+      (WidgetTester tester) async {
+    final _Store store = _Store(PublicProfile.tryParse(_body(fal: true)));
+    await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
+    expect(find.byKey(const ValueKey<String>('publicProfileFal')), findsOneWidget);
+    expect(find.text(kFalLicensed), findsOneWidget);
+    expect(kFalLicensed, 'مرخّص من فال', reason: 'the property page\'s own words');
+    expect(PublicProfile.tryParse(_body())!.falVerified, isFalse, reason: 'CONTROL: the parse');
   });
 }

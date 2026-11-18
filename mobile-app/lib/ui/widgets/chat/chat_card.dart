@@ -19,7 +19,7 @@ import '../asked_service_status.dart' show askedServiceStatusColor;
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 import '../notifications/arabic_relative_time.dart';
-import '../properties/property_card.dart' show propertyPriceLabel;
+import '../properties/property_card.dart' show kFalLicensed, propertyPriceLabel;
 import '../request/budget_chip.dart';
 import '../sponsored/sponsored_card.dart' show SponsoredPalette;
 import 'chat_about.dart';
@@ -378,6 +378,11 @@ class ChatCard extends StatelessWidget {
                         if (person?.nafathVerified ?? false) ...<Widget>[
                           SizedBox(width: 3.w),
                           Icon(Icons.shield_outlined, key: ValueKey<String>('chatCardNafath-$_id'), size: 14.r, color: AppTheme.accent),
+                        ],
+                        if (person?.falVerified ?? false) ...<Widget>[
+                          SizedBox(width: 3.w),
+                          Icon(Icons.badge_outlined,
+                              key: ValueKey<String>('chatCardFal-$_id'), size: 14.r, color: AppTheme.accent, semanticLabel: kFalLicensed),
                         ],
                       ],
                     ),

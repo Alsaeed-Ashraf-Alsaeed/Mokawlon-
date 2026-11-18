@@ -236,6 +236,8 @@ class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWh
                       AppChip(label: p.isContractor ? kPublicContractor : kPublicCustomer),
                       if (p.verified) const AppChip(label: kPublicVerified, icon: Icons.verified),
                       if (p.nafathVerified) const AppChip(label: kPublicNafath, icon: Icons.shield_outlined),
+                      if (p.falVerified)
+                        const AppChip(key: ValueKey<String>('publicProfileFal'), label: kFalLicensed, icon: Icons.badge_outlined),
                     ],
                   ),
                   SizedBox(height: 10.h),

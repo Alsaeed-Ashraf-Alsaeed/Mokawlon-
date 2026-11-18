@@ -51,6 +51,7 @@ class PublicProfile {
     required this.joinedAt,
     required this.verified,
     required this.nafathVerified,
+    this.falVerified = false,
     required this.contractorSlug,
     required this.ratings,
   });
@@ -66,6 +67,10 @@ class PublicProfile {
   final String joinedAt;
   final bool verified;
   final bool nafathVerified;
+
+  /// The account's FAL is verified at الهيئة العامة للعقار and current (0488; the owner, 18 Nov 2026: «yes»): «مرخّص من فال». A badge;
+  /// the number is never served.
+  final bool falVerified;
 
   /// Set only for a contractor: the key of the contractor's own public page.
   final String? contractorSlug;
@@ -86,6 +91,7 @@ class PublicProfile {
       joinedAt: joined,
       verified: json['verified'] == true,
       nafathVerified: json['nafathVerified'] == true,
+      falVerified: json['falVerified'] == true,
       contractorSlug: kind == 'contractor' ? text(json['contractorSlug']) : null,
       ratings: RatingsSummary.tryParse(json['ratings']) ?? RatingsSummary.empty,
     );
