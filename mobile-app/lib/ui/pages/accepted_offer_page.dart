@@ -43,8 +43,15 @@ class AcceptedOfferPage extends StatefulWidget {
 class _AcceptedOfferPageState extends State<AcceptedOfferPage> with ReadsAgainWhenShown<AcceptedOfferPage> {
   final ValueNotifier<int> _reads = ValueNotifier<int>(0);
 
+  /// The project's state first (finished or cancelled since, in the chat or on another phone: the band and the rating
+  /// answer it), then the hired offer ([UsersCubit.refreshProjectState]).
   @override
-  Future<void> readAgain() async => _reads.value++;
+  Future<void> readAgain() async {
+    final bool moved = await BlocProvider.of<UsersCubit>(context).refreshProjectState(widget.askedService);
+    if (!mounted) return;
+    if (moved) setState(() {});
+    _reads.value++;
+  }
 
   @override
   void dispose() {

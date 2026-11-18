@@ -45,13 +45,15 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
   final ValueNotifier<QuoteBarDoor?> _bar = ValueNotifier<QuoteBarDoor?>(null);
   final ValueNotifier<int> _reads = ValueNotifier<int>(0);
 
-  /// The quote AND its project: a hire of another quote lands while this page is open (a push, or coming back to it), and a
-  /// project read before it still says «open». Without the project's own state the page drew «تعديل عرضك» on a quote the
-  /// hire had turned out (the owner, 18 Nov 2026).
+  /// The project's state first, then the quote. A hire of another quote lands while this page is open (a push, or coming
+  /// back to it), and a project read before it still says «open»: without the project's own state the page drew «تعديل
+  /// عرضك» on a quote the hire had turned out (the owner, 18 Nov 2026). Closed in the chat, finished or cancelled by the
+  /// customer, the same: «قيّم العميل» is asked for only once the hire has ended.
   @override
   Future<void> readAgain() async {
-    _reads.value++;
     await _readProject();
+    if (!mounted) return;
+    _reads.value++;
   }
 
   @override
@@ -62,23 +64,11 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
     if (widget.fromProject) _readProject();
   }
 
-  /// The project's state, folded into the row this page and its section draw from (as the project page's `_loadWhole` does).
-  /// A board row only (an address and no customer); a failed read leaves the row as it is.
+  /// The project's state, folded into the row this page and its section draw from ([UsersCubit.refreshProjectState]: a
+  /// board row through D2, as the project page's `_loadWhole` does); a failed read leaves the row as it is.
   Future<void> _readProject() async {
-    final AskedService p = widget.askedService;
-    if (p.apiId.isEmpty || p.customerPhone.isNotEmpty) return;
-    try {
-      final AskedService? whole = await context.read<UsersCubit>().loadBoardProject(p.apiId);
-      if (!mounted || whole == null) return;
-      if (whole.status == p.status && whole.cancelledAt == p.cancelledAt) return;
-      setState(() {
-        p
-          ..status = whole.status
-          ..cancelledAt = whole.cancelledAt;
-      });
-    } catch (_) {
-      // The quote's own read still ran; the project keeps the state it had.
-    }
+    final bool moved = await context.read<UsersCubit>().refreshProjectState(widget.askedService);
+    if (mounted && moved) setState(() {});
   }
 
   @override

@@ -63,6 +63,12 @@ bool isChatMessagePush(Map<String, dynamic> data) {
   return type.isEmpty || type == NotificationType.newMessage.wire;
 }
 
+/// Whether a push is a milestone's notice naming its project's chat: a notice, with its inbox row, whose step is also a card
+/// in that chat (0481) — so the conversation is nudged as a message's would be. The raw word is matched, as above.
+bool isMilestonePushInChat(Map<String, dynamic> data) =>
+    (data['targetType'] ?? '').toString() == NotificationTarget.chat &&
+    (data['type'] ?? '').toString() == NotificationType.projectMilestone.wire;
+
 /// Owns FCM for the whole app: permission, the device token, and what a tap on
 /// a notification opens.
 ///
@@ -429,6 +435,15 @@ class PushService {
       // Any other push: the page on screen reads again, quietly (owner, 12 Nov 2026: «every push FCM notification should
       // refresh its relevant page»; ShownPageNudge). A page covered reads when it is shown again.
       ShownPageNudge.pushHeard();
+      // A milestone's notice is ALSO a message: each step of a request is a card in the project's chat (0481), and the card
+      // has no push of its own. So the conversation it names is told as a message's is — the open room asks for what came
+      // after its last message, the list reads its rows, the tab's count moves — or a room whose stream went quiet would
+      // show «طلب بانتظارك» on its top card and never the card to answer. The other notices about a conversation stay
+      // notices: theirs is not a card in it.
+      if (isMilestonePushInChat(message.data)) {
+        ChatUnread.refreshShared();
+        ChatNudge.conversation((message.data['targetId'] ?? '').toString());
+      }
     }
     // A deal push while the app is open (a proposal made to this account, the answer to theirs, a rating of theirs): what waits on
     // the caller moved, so the banner at the top of the shell reads it again, whatever the banner of the push itself does.

@@ -2261,6 +2261,31 @@ class UsersCubit extends Cubit<UserStates> {
     return true;
   }
 
+  /// A project's state read again for whoever is looking at it, taken into the copy the page holds and into every list:
+  /// the customer's own row through their own door ([refreshMyProjectState]), anyone else's through the board's (D2). For
+  /// the pages that show a project's state while it can move elsewhere — a close accepted in the chat, a cancel, a hire —
+  /// read again when they are shown again and when a push is heard (the owner, 12 Nov 2026: «every actions should push a
+  /// notification and update the relevant page»). Answers whether the state moved; a read that fails moves nothing.
+  Future<bool> refreshProjectState(AskedService project) async {
+    if (project.apiId.isEmpty) return false;
+    if (project.customerPhone.isNotEmpty) return refreshMyProjectState(project);
+    final AskedService? now;
+    try {
+      now = await loadBoardProject(project.apiId);
+    } catch (e, s) {
+      _logError('refreshProjectState', e, s);
+      return false;
+    }
+    // The board's read carries the state and the cancel's time, not the completion's: a time it does not carry is kept.
+    if (now == null || (now.status == project.status && now.cancelledAt == project.cancelledAt)) return false;
+    project
+      ..status = now.status
+      ..cancelledAt = now.cancelledAt;
+    if (now.completedAt.isNotEmpty) project.completedAt = now.completedAt;
+    _mirrorAskedServiceStatus(project);
+    return true;
+  }
+
   // `setApplicationStatusFromCubit` used to sit here: set one application to
   // any of the four statuses, one write at a time. Approval — its only caller
   // — now goes through [approveApplicationFromCubit], where the offer, its

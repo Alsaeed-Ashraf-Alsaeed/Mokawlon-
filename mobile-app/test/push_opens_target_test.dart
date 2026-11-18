@@ -511,6 +511,38 @@ void main() {
     }
   });
 
+  testWidgets('A MILESTONE\'S NOTICE WHILE THE APP IS OPEN is a notice AND a card in its chat (0481: each step of a request '
+      'is a message there, with no push of its own): the inbox is told, the page on screen reads again, and its conversation '
+      'is nudged and the chats\' count asked — once, and only for the chat it names', (WidgetTester tester) async {
+    final _World w = _World();
+    await w.pump(tester);
+    int counted = 0;
+    ChatUnread.shared = ChatUnread(() async {
+      counted++;
+      return 0;
+    });
+    addTearDown(() => ChatUnread.shared = null);
+    final List<String> nudged = <String>[];
+    int pages = 0;
+    final StreamSubscription<String> nudges = ChatNudge.stream.listen(nudged.add);
+    final StreamSubscription<void> shown = ShownPageNudge.stream.listen((_) => pages++);
+    addTearDown(nudges.cancel);
+    addTearDown(shown.cancel);
+
+    PushService.instance.foregroundForTesting(_notice('projectMilestone', 'chat', _chat2));
+    await tester.pump();
+    expect(<Object>[w.inbox.heard, pages, nudged, counted], <Object>[1, 1, <String>[_chat2], 1]);
+
+    // The same word naming its project instead (a hire with no chat of the pair keeps the project as its target, 0481): a
+    // notice only, as before.
+    PushService.instance.foregroundForTesting(_notice('projectMilestone', 'request', _property));
+    await tester.pump();
+    expect(<Object>[w.inbox.heard, pages, nudged, counted], <Object>[2, 2, <String>[_chat2], 1]);
+    for (int i = 0; i < 12; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+  });
+
   test('HOME ORDER (the owner, 6 Nov): the contractors\' ideas come below the projects', () {
     final String feed = File('lib/ui/widgets/home/home_feed.dart').readAsStringSync();
     expect(feed.indexOf("'المشاريع المعروضة'"), greaterThan(0));

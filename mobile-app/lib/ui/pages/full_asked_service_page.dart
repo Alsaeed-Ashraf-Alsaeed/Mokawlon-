@@ -76,11 +76,19 @@ class FullAskedServcePoge extends StatefulWidget {
 }
 
 class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAgainWhenShown<FullAskedServcePoge> {
-  /// Shown again (a page above it popped): the opening read, again. A board's row is read whole again
-  /// ([_loadWhole]), so a project closed or hired since shows its state; the owner's own row had no
-  /// opening read, and is left as it is.
+  /// Shown again (a page above it popped), or a push heard while it is on screen: the opening read, again. A board's row
+  /// is read whole again ([_loadWhole]), so a project closed or hired since shows its state. The owner's own row has no
+  /// opening read, but its state is read again all the same ([UsersCubit.refreshProjectState]) — a close the contractor
+  /// accepted in the chat, a hire, a cancel on another phone — BEFORE the section below reads again, so its buttons («تم
+  /// إنجاز المشروع», «إلغاء المشروع», the rating) answer the state as it now stands (the owner, 12 Nov 2026: «every actions
+  /// should push a notification and update the relevant page»).
   @override
   Future<void> readAgain() async {
+    if (_isOwner && !_isPublicApiRow) {
+      final bool moved = await usersCubit.refreshProjectState(widget.askedService);
+      if (!mounted) return;
+      if (moved) setState(() {});
+    }
     // The section's quote too: an edit or a withdrawal on «عرضي على هذا المشروع» shows on this page's bar.
     _sectionReads.value++;
     if (_isPublicApiRow) await _loadWhole();
