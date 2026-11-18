@@ -8,7 +8,9 @@
 //   * AN EDIT DOES NOT SEND THE PROJECT BACK FOR REVIEW. `status` is not in the app role's
 //     UPDATE grant at all, so no handler can move it — the lifecycle is `request_review` (D21)
 //     and `request_complete` (D6). Contractors have already applied; pulling an open project
-//     off the board would strand them, and Firebase's `ownerReviewOk` says the same.
+//     off the board would strand them, and Firebase's `ownerReviewOk` says the same. The one
+//     exception is a project a moderator refused: on no board, it goes back to the queue
+//     through its own door (`request_resubmit`, 0486), and D4 answers `pending`.
 //   * TWO GALLERIES. `siteUploadIds` is what the place looks like now, `inspirationUploadIds`
 //     is what the customer wants. Six each, and they are ONE save (0254).
 //   * A DUPLICATE CHECK. Posting the same job twice inside a day is refused, because approval
@@ -199,7 +201,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     return draftRefusal(reply, out.outcome, req.body as RequestDraft);
   });
 
-  // D4 — edit. The whole project as it now stands, and it KEEPS its status.
+  // D4 — edit. The whole project as it now stands, and it KEEPS its status — except a refused one, which goes back to the
+  // moderators' queue (0486): the answer's `status` says which.
   app.patch('/api/v1/requests/:id', {
     schema: {
       params: { type: 'object', required: ['id'],

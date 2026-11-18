@@ -296,6 +296,29 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
     await app.close();
   });
 
+  test('A REFUSED PROJECT\'S EDIT GOES BACK FOR REVIEW (0486; audit 18 Nov, lane 1 F1): D4 answers `pending`, the row waits in '
+    + 'the moderators\' queue with the refusal\'s note kept for their card, and an edit of a waiting one leaves it waiting', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft({ details: 'ترميم واجهة فيلا مع دهان خارجي للأسوار' }))).json();
+    // Refused by a moderator, the way D21 does.
+    await owner!.query(
+      `UPDATE requests SET status = 'rejected', review_note = 'اذكر المدينة', reviewed_at = now() WHERE id = $1`, [id]);
+    const saved = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+      payload: draft({ details: 'ترميم واجهة فيلا مع دهان خارجي للأسوار في حي النرجس' }) });
+    assert.equal(saved.statusCode, 200, JSON.stringify(saved.json()));
+    assert.equal(saved.json().status, 'pending', 'the refused project\'s edit was not sent back for review');
+    const row = (await owner!.query(
+      'SELECT status::text AS status, review_note, deleted_at IS NULL AS live FROM requests WHERE id = $1', [id])).rows[0];
+    assert.deepEqual(row, { status: 'pending', review_note: 'اذكر المدينة', live: true });
+    // Edited again while it waits: still waiting.
+    const again = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+      payload: draft({ details: 'ترميم واجهة فيلا مع دهان خارجي للأسوار في حي النرجس بالرياض' }) });
+    assert.equal(again.statusCode, 200);
+    assert.equal(again.json().status, 'pending');
+    await app.close();
+  });
+
   test('/me/requests shows what no board shows, and ONLY the caller\'s', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

@@ -12,7 +12,9 @@
 //     an edit must NOT set it back to pending or rejected. Contractors have already applied.
 //     Here it is stronger than a rule — `status` carries NO UPDATE GRANT for the app role, so
 //     this module cannot change it however it is written, and the lifecycle belongs entirely
-//     to `request_review` (D21) and `request_complete` (D6).
+//     to `request_review` (D21) and `request_complete` (D6) — and to `request_resubmit`
+//     (0486), the one way back: a project a moderator REFUSED is on no board, and an edit of
+//     it goes back to the queue, as its card and its notice promise.
 //   * THERE IS NO PUBLISH TRIGGER. `requests` has three triggers — touch, row arrival, slug —
 //     and none of them guards status. A project is born `pending` by the column's DEFAULT,
 //     and a moderator opens it.
@@ -300,7 +302,11 @@ export async function createRequest(
  * enforced here by the GRANT rather than by this query: `status` is not in the app role's
  * UPDATE list, so no version of this statement could change it.
  *
- * The caller is told the status anyway, unchanged, so a client need not assume.
+ * The one exception is a project a moderator REFUSED: it is on no board, and its customer was
+ * told to edit it and send it again, so the edit sends it back to the queue through its own
+ * door, `request_resubmit` (0486), in this transaction.
+ *
+ * The caller is told the status the edit leaves: unchanged, or `pending` for a refused one.
  */
 export async function editRequest(tx: Queryer, id: string, draft: RequestDraft): Promise<EditOutcome> {
   const c = await check(tx, draft);
@@ -333,7 +339,12 @@ export async function editRequest(tx: Queryer, id: string, draft: RequestDraft):
   // edit tells nobody, and once per applicant per quarter hour, so three saves are one edit to
   // them. Firebase's client did this from the phone (`_notifyApplicants`); the API's cannot.
   await tx.query('SELECT request_edit_tells_applicants($1)', [id]);
-  return { outcome: 'saved', status: String(row.status) };
+  // EXCEPT A REFUSED PROJECT, which an edit sends back to the moderators' queue (0486; the audit of 18 Nov, lane 1 F1): its
+  // card says «عدّل مشروعك وأعد إرساله» and the refusal's notice «يمكنك تعديله وإعادة إرساله», and no contractor can quote
+  // on a project off the board, so nobody is stranded. The door moves `rejected` alone, as the customer's, and answers the
+  // state it leaves; 0373's doorbell tells the moderators.
+  const { rows: [back] } = await tx.query('SELECT request_resubmit($1) AS status', [id]);
+  return { outcome: 'saved', status: String(back?.status ?? row.status) };
 }
 
 /// A photograph beside the upload behind it (H4g-1): D4 replaces both galleries, so the edit form
