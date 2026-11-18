@@ -1579,10 +1579,14 @@ class _RequestFormPageState extends State<RequestFormPage> {
         photos: _images,
         enabled: !_busy,
         onChanged: (List<PickedPhoto> next) => setState(() => _images = next),
-        onUploadingChanged: (int n) => setState(() {
-          _uploadingSite = n;
-          if (!_photosUploading && _error == RequestFormPageWait.text) _error = null;
-        }),
+        // `mounted`: a picker removed mid-upload says «0» after its frame, and the form may be closing with it.
+        onUploadingChanged: (int n) {
+          if (!mounted) return;
+          setState(() {
+            _uploadingSite = n;
+            if (!_photosUploading && _error == RequestFormPageWait.text) _error = null;
+          });
+        },
       )),
       if (_inspiration.isNotEmpty) ...<Widget>[
         SizedBox(height: 20.h),
@@ -1597,10 +1601,13 @@ class _RequestFormPageState extends State<RequestFormPage> {
           enabled: !_busy,
           onChanged: (List<PickedPhoto> next) =>
               setState(() => _inspiration = next),
-          onUploadingChanged: (int n) => setState(() {
-            _uploadingInspiration = n;
-            if (!_photosUploading && _error == RequestFormPageWait.text) _error = null;
-          }),
+          onUploadingChanged: (int n) {
+            if (!mounted) return;
+            setState(() {
+              _uploadingInspiration = n;
+              if (!_photosUploading && _error == RequestFormPageWait.text) _error = null;
+            });
+          },
         )),
       ],
     ]);

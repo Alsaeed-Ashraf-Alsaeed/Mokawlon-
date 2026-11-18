@@ -1,6 +1,7 @@
 // The picker carries the upload id (H4c-2): what the caller's uploader answers is what the form
 // gets, one photo at a time, with the address alone from a store that has no id, and a failed
 // upload counted rather than swallowed.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -147,5 +148,82 @@ void main() {
     await tester.tap(find.text('أضف صورة'));
     await _settle(tester);
     expect(counts, <int>[1, 0]);
+  });
+  testWidgets('A PICKER ON A STEP THE CUSTOMER LEAVES mid-upload stays alive until its photo lands: the photo reaches '
+      'the form, the count comes down, and only then is the step let go (18 Nov 2026: «السابق» on the project form '
+      'disposed the step, dropped the photo and held the form for good)', (WidgetTester tester) async {
+    final List<String> events = <String>[];
+    List<PickedPhoto> photos = const <PickedPhoto>[];
+    final Completer<PickedPhoto> held = Completer<PickedPhoto>();
+    final PageController pager = PageController();
+    addTearDown(pager.dispose);
+    await tester.pumpWidget(_host(StatefulBuilder(
+      builder: (BuildContext context, StateSetter setState) => PageView(
+        controller: pager,
+        physics: const NeverScrollableScrollPhysics(),
+        children: <Widget>[
+          ListView(children: <Widget>[
+            SitePhotoPicker(
+              photos: photos,
+              pickFiles: () async => files(1),
+              upload: (File f) => held.future,
+              onChanged: (List<PickedPhoto> next) => setState(() {
+                photos = next;
+                events.add('photos ${next.length}');
+              }),
+              onUploadingChanged: (int left) => events.add('uploading $left'),
+            ),
+          ]),
+          const Center(child: Text('الخطوة التالية')),
+        ],
+      ),
+    )));
+    await tester.tap(find.text('أضف صورة'));
+    await _settle(tester);
+    expect(events, <String>['uploading 1']);
+
+    pager.jumpToPage(1);
+    await _settle(tester);
+    expect(find.text('الخطوة التالية'), findsOneWidget, reason: 'the customer is on the next step');
+    expect(find.byType(SitePhotoPicker, skipOffstage: false), findsOneWidget, reason: 'the step with the upload was let go');
+
+    held.complete(const PickedPhoto(url: 'https://files.mokawlon.com/public/images/t2_1.webp', uploadId: '${_id}1'));
+    await _settle(tester);
+    expect(events, <String>['uploading 1', 'photos 1', 'uploading 0'], reason: 'the photo dropped, or the count left up');
+    expect(find.byType(SitePhotoPicker, skipOffstage: false), findsNothing, reason: 'kept alive after its last upload ended');
+  });
+
+  testWidgets('A PICKER ITS FORM REMOVES mid-upload says «0» once, after that frame, and nothing when the upload lands: '
+      'its form is never held by a picker that is gone (a «مطلوب» post has no photos)', (WidgetTester tester) async {
+    final List<String> events = <String>[];
+    final Completer<PickedPhoto> held = Completer<PickedPhoto>();
+    bool shown = true;
+    late StateSetter host;
+    await tester.pumpWidget(_host(StatefulBuilder(
+      builder: (BuildContext context, StateSetter setState) {
+        host = setState;
+        return shown
+            ? SitePhotoPicker(
+                photos: const <PickedPhoto>[],
+                pickFiles: () async => files(1),
+                upload: (File f) => held.future,
+                onChanged: (List<PickedPhoto> next) => events.add('photos ${next.length}'),
+                // As a form's does: its own setState, which is refused while the tree is being finalised.
+                onUploadingChanged: (int left) => host(() => events.add('uploading $left')),
+              )
+            : const Text('لا صور');
+      },
+    )));
+    await tester.tap(find.text('أضف صورة'));
+    await _settle(tester);
+    expect(events, <String>['uploading 1']);
+
+    host(() => shown = false);
+    await _settle(tester);
+    expect(events, <String>['uploading 1', 'uploading 0'], reason: 'its form left waiting for a picker that is gone');
+    held.complete(const PickedPhoto(url: 'https://files.mokawlon.com/public/images/t2_1.webp', uploadId: '${_id}1'));
+    await _settle(tester);
+    expect(events, <String>['uploading 1', 'uploading 0'], reason: 'a removed picker still reported');
+    expect(tester.takeException(), isNull);
   });
 }

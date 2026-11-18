@@ -66,7 +66,8 @@ class SitePhotoPicker extends StatefulWidget {
   /// How many picked photos are still uploading, told to the form each time it changes, so the form can hold its
   /// save until they land. A photo joins [photos] only once its upload is done: a save sent while one is still
   /// uploading would go without it, and the upload would finish attached to nothing (the owner's project of
-  /// 18 Nov 2026 was posted with none of its photos that way).
+  /// 18 Nov 2026 was posted with none of its photos that way). A picker its form removes mid-upload says «0» once,
+  /// after that frame, so the callback checks the form is still `mounted`.
   final ValueChanged<int>? onUploadingChanged;
 
   /// Where a picked file goes — `UsersCubit.uploadPublicPhoto` for everything a
@@ -102,7 +103,7 @@ class SitePhotoPicker extends StatefulWidget {
   State<SitePhotoPicker> createState() => _SitePhotoPickerState();
 }
 
-class _SitePhotoPickerState extends State<SitePhotoPicker> {
+class _SitePhotoPickerState extends State<SitePhotoPicker> with AutomaticKeepAliveClientMixin {
   /// How many picked files are still uploading.
   ///
   /// A count rather than a flag: [ImagePicker.pickMultiImage] can hand back
@@ -113,6 +114,27 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
   String? _error;
 
   bool get _busy => _uploading > 0;
+
+  /// Kept alive while a photo is on its way (18 Nov 2026). A step form's `PageView` disposes the step the customer
+  /// leaves, and a long step's list disposes what it scrolls away: a picker disposed mid-upload dropped the photo
+  /// when its upload ended (the `mounted` checks in [_pick]) and never brought its form's count back down, so the
+  /// form waited for it for good — «السابق» on the project form's last step was enough. The keep-alive notice
+  /// travels up through every holder above it, so the step's list item and the form's page both stay, and it is
+  /// let go once the last upload ends.
+  @override
+  bool get wantKeepAlive => _uploading > 0;
+
+  @override
+  void dispose() {
+    // Removed for good with photos still on their way (its form dropped it): those photos go with it, and the form
+    // is told none is uploading any more, so it is never held by a picker that no longer exists. After this frame:
+    // a form's setState is refused while the tree is being finalised, and a form closed with it checks `mounted`.
+    if (_uploading > 0) {
+      final ValueChanged<int>? told = widget.onUploadingChanged;
+      if (told != null) WidgetsBinding.instance.addPostFrameCallback((_) => told(0));
+    }
+    super.dispose();
+  }
 
   int get _remaining => widget.maxImages - widget.photos.length;
 
@@ -183,6 +205,7 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
 
   void _setUploading(int n) {
     setState(() => _uploading = n);
+    updateKeepAlive();
     widget.onUploadingChanged?.call(n);
   }
 
@@ -194,6 +217,7 @@ class _SitePhotoPickerState extends State<SitePhotoPicker> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final int slots = widget.photos.length + _uploading;
 
     return Column(

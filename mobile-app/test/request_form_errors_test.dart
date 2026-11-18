@@ -7,9 +7,12 @@
 // specific and show each error, and when the error is tapped it navigates to that field and the field
 // should be red»). In the phone's face: 1080x2400 at 2.625, the demo phone's.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001).
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
@@ -77,6 +80,16 @@ class _Users extends UsersCubit {
     final Object? no = refusal;
     if (no != null) throw no;
     published.add(askedService);
+  }
+
+  /// A picked photo's upload, held open until the test lets it land.
+  final List<Completer<PickedPhoto>> held = <Completer<PickedPhoto>>[];
+
+  @override
+  Future<PickedPhoto> uploadPublicPhoto(File file) {
+    final Completer<PickedPhoto> upload = Completer<PickedPhoto>();
+    held.add(upload);
+    return upload.future;
   }
 }
 
@@ -371,4 +384,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(users.published.length, 1);
   });
+
+  /// The gallery, stood in for: every pick answers one real file.
+  void gallery() {
+    final Directory dir = Directory.systemTemp.createTempSync('request_form_photo');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final File photo = File('${dir.path}/p.jpg')..writeAsBytesSync(<int>[0xFF, 0xD8, 0xFF, 0xD9]);
+    const MethodChannel channel = MethodChannel('plugins.flutter.io/image_picker');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel, (MethodCall call) async => call.method == 'pickMultiImage' ? <String>[photo.path] : photo.path);
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+  }
+
+  testWidgets('«السابق» WHILE A PHOTO UPLOADS: the photo lands while the customer is a step back, and the publish is free '
+      'again and carries it (18 Nov 2026: the step was disposed with its picker, the photo dropped, and the form read '
+      '«جارٍ رفع الصور…» for good — published none)', (WidgetTester tester) async {
+    gallery();
+    final _Users users = await open(tester);
+    await toLastStep(tester);
+    await tester.tap(find.text('أضف صورة').first);
+    await frames(tester);
+    expect(users.held.length, 1, reason: 'the pick went to the upload, or nothing below proves anything');
+    expect(find.text('جارٍ رفع الصور…'), findsOneWidget);
+
+    await tester.tap(find.text('السابق'));
+    await frames(tester);
+    expect(find.textContaining('الخطوة 5 من 6'), findsOneWidget, reason: 'a step back while the photo is on its way');
+    users.held.single.complete(const PickedPhoto(url: 'https://files.mokawlon.com/public/images/t2_back.webp', uploadId: 'u-back'));
+    await frames(tester);
+    await tester.tap(find.text('التالي'));
+    await frames(tester);
+
+    expect(find.text('جارٍ رفع الصور…'), findsNothing, reason: 'held for good by a photo that had landed');
+    await tester.tap(find.text('أنشر طلبك'));
+    await frames(tester);
+    expect(users.published.length, 1);
+    expect(users.published.single.siteUploadIds, <String?>['u-back'], reason: 'the photo that landed a step back');
+  });
+
+  // Both galleries: the site's photos, and the reference photos an idea brought.
+  for (final bool reference in <bool>[false, true]) {
+    testWidgets('A FORM CLOSED WHILE A ${reference ? 'REFERENCE' : 'SITE'} PHOTO UPLOADS says nothing after it is gone: the '
+        'picker\'s «0» and the upload landing later both find it closed', (WidgetTester tester) async {
+      gallery();
+      final _Users users = await open(tester,
+          inspiration: reference ? <String>['https://files.mokawlon.com/public/images/t2_idea.webp'] : const <String>[]);
+      await toLastStep(tester, photos: reference);
+      final Finder add = find.text('أضف صورة');
+      expect(add, findsNWidgets(reference ? 2 : 1), reason: 'the gallery to pick in, or nothing below proves anything');
+      await tester.ensureVisible(reference ? add.last : add.first);
+      await tester.tap(reference ? add.last : add.first);
+      await frames(tester);
+      expect(users.held.length, 1, reason: 'the pick went to the upload, or nothing below proves anything');
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      users.held.single.complete(const PickedPhoto(url: 'https://files.mokawlon.com/public/images/t2_gone.webp', uploadId: 'u-gone'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(users.published, isEmpty);
+    });
+  }
 }

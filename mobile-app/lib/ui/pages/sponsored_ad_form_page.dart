@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -117,6 +119,33 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
   bool _busy = false;
   String? _error;
 
+  /// Photos still uploading ([SitePhotoPicker.onUploadingChanged]): the send waits for them, as the project form's
+  /// does — a photo joins [_images] only once its upload is done.
+  int _uploading = 0;
+  bool get _photosUploading => _uploading > 0;
+
+  void _uploadingNow(int n) {
+    if (!mounted) return;
+    setState(() {
+      _uploading = n;
+      if (!_photosUploading && _error == SponsoredAdFormPageWait.text) _error = null;
+    });
+  }
+
+  /// The form is one long list: its banner is the top row and «إرسال للمراجعة» the last.
+  final ScrollController _scroll = ScrollController();
+
+  /// A send refused says why in the banner at the top, and the list is brought back up to it: said off screen, under
+  /// the customer's thumb at the foot of the form, the tap read as nothing happening.
+  void _say(String error) {
+    setState(() => _error = error);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) {
+        unawaited(_scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut));
+      }
+    });
+  }
+
   bool get _isEditing => widget.existing != null;
 
   @override
@@ -153,6 +182,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     _details.dispose();
     _price.dispose();
     _contact.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -198,9 +228,14 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
+    // A photo joins the list only once its upload is done, so a send now would go without it.
+    if (_photosUploading) {
+      _say(SponsoredAdFormPageWait.text);
+      return;
+    }
     final String? problem = _validate();
     if (problem != null) {
-      setState(() => _error = problem);
+      _say(problem);
       return;
     }
 
@@ -211,8 +246,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     if (uid.isEmpty) {
       // Publishing without a session cannot succeed, so say so here rather than
       // letting it fail at the write with a permission error.
-      setState(() => _error =
-          'انتهت جلسة الدخول. سجّل الدخول مرة أخرى لنشر إعلانك');
+      _say('انتهت جلسة الدخول. سجّل الدخول مرة أخرى لنشر إعلانك');
       return;
     }
 
@@ -261,7 +295,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       // upload, a contact that is no phone — a publisher has to be able to act on it.
       final SponsoredStates state = cubit.state;
       final String? code = state is SponsoredActionFailureState ? state.error : null;
-      setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
+      _say(writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
       return;
     }
     // An edit says what became of it, in the cubit's words: back into review, or — nothing
@@ -288,6 +322,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
           behavior: HitTestBehavior.opaque,
           onTap: () => FocusScope.of(context).unfocus(),
           child: ListView(
+            controller: _scroll,
             padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 28.h),
             children: <Widget>[
               _intro(),
@@ -366,12 +401,16 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
               ),
               SizedBox(height: 8.h),
               SitePhotoPicker(
+                // Keyed: this list matches its rows by place, and the banner above shifts every row under it when it
+                // comes or goes — an unkeyed picker was built again from nothing, dropping the photos on their way.
+                key: const ValueKey<String>('adPhotos'),
                 upload: widget.cubit.uploadPublicPhoto,
                 photos: _images,
                 enabled: !_busy,
                 maxImages: kMaxAdImages,
                 onChanged: (List<PickedPhoto> next) =>
                     setState(() => _images = next),
+                onUploadingChanged: _uploadingNow,
               ),
               SizedBox(height: 18.h),
               _label(
@@ -386,7 +425,10 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
               ],
               SizedBox(height: 24.h),
               ProfileActionButton(
-                text: _isEditing ? 'إعادة الإرسال للمراجعة' : 'إرسال للمراجعة',
+                // While a photo uploads the send says «جارٍ رفع الصور…», and a tap says to wait ([_submit]).
+                text: _photosUploading
+                    ? 'جارٍ رفع الصور…'
+                    : (_isEditing ? 'إعادة الإرسال للمراجعة' : 'إرسال للمراجعة'),
                 icon: Icons.campaign_outlined,
                 busy: _busy,
                 onTap: _submit,
@@ -674,4 +716,9 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       ),
     );
   }
+}
+
+/// What the form says when its send is tapped while a photo is still uploading ([SitePhotoPicker.onUploadingChanged]).
+abstract final class SponsoredAdFormPageWait {
+  static const String text = 'انتظر حتى يكتمل رفع الصور ثم أرسل إعلانك للمراجعة';
 }

@@ -466,6 +466,9 @@ class _HourlyRateSheetState extends State<_HourlyRateSheet> {
 
 // ------------------------------------------------------------- add project
 
+/// What the sheet says when «تاكيد» is tapped while a picture is still uploading ([SitePhotoPicker.onUploadingChanged]).
+const String kAddProjectWaitText = 'انتظر حتى يكتمل رفع الصور ثم أضف المشروع';
+
 class _AddProjectSheet extends StatefulWidget {
   const _AddProjectSheet({required this.cubit});
 
@@ -486,6 +489,18 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
   List<PickedPhoto> photos = const <PickedPhoto>[];
   String? error;
 
+  /// Pictures still uploading ([SitePhotoPicker.onUploadingChanged]): «تاكيد» waits for them, as the project form's
+  /// publish does — a picture joins [photos] only once its upload is done.
+  int uploading = 0;
+
+  void _uploadingNow(int n) {
+    if (!mounted) return;
+    setState(() {
+      uploading = n;
+      if (uploading == 0 && error == kAddProjectWaitText) error = null;
+    });
+  }
+
   @override
   void dispose() {
     nameController.dispose();
@@ -494,6 +509,12 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
   }
 
   Future<void> _save() async {
+    // A picture joins the list only once its upload is done, so a save now would go without it — or, with none
+    // landed yet, be told to attach one.
+    if (uploading > 0) {
+      setState(() => error = kAddProjectWaitText);
+      return;
+    }
     if (nameController.text.trim().isEmpty ||
         commentController.text.trim().isEmpty ||
         photos.isEmpty) {
@@ -570,12 +591,14 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
           upload: widget.cubit.uploadPublicPhoto,
           photos: photos,
           onChanged: (List<PickedPhoto> next) => setState(() => photos = next),
+          onUploadingChanged: _uploadingNow,
           enabled: !busy,
           maxImages: kMaxPortfolioPhotos,
         ),
         SizedBox(height: 14.h),
         ProfileActionButton(
-          text: 'تاكيد',
+          // While a picture uploads «تاكيد» says «جارٍ رفع الصور…», and a tap says to wait ([_save]).
+          text: uploading > 0 ? 'جارٍ رفع الصور…' : 'تاكيد',
           icon: Icons.check,
           busy: busy,
           onTap: _save,

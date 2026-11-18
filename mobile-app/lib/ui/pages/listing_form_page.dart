@@ -163,6 +163,19 @@ class _ListingFormPageState extends State<ListingFormPage> {
   bool _busy = false;
   String? _error;
 
+  /// Photos still uploading ([SitePhotoPicker.onUploadingChanged]): the send waits for them, as the project form's
+  /// does — a photo joins [_images] only once its upload is done.
+  int _uploading = 0;
+  bool get _photosUploading => _uploading > 0;
+
+  void _uploadingNow(int n) {
+    if (!mounted) return;
+    setState(() {
+      _uploading = n;
+      if (!_photosUploading && _error == ListingFormPageWait.text) _error = null;
+    });
+  }
+
   bool get _isEditing => widget.existing != null;
 
   ListingTypeSpec? get _typeSpec =>
@@ -419,6 +432,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
+    // A photo joins the list only once its upload is done, so a send now would go without it.
+    if (_photosUploading) {
+      setState(() => _error = ListingFormPageWait.text);
+      return;
+    }
     // Every step, not just the last — an edited draft can carry a stale answer
     // behind an already-passed gate.
     for (int step = 0; step < _stepTitles.length; step++) {
@@ -716,11 +734,14 @@ class _ListingFormPageState extends State<ListingFormPage> {
             flex: 2,
             child: ProfileActionButton(
               text: last
-                  ? (_isEditing ? 'إعادة الإرسال للمراجعة' : 'إرسال للمراجعة')
+                  ? (_photosUploading
+                      ? 'جارٍ رفع الصور…'
+                      : (_isEditing ? 'إعادة الإرسال للمراجعة' : 'إرسال للمراجعة'))
                   : 'التالي',
               // `arrow_forward` is the one that points LEFT in this right-to-left app: the Material arrows
               // mirror with the text direction, so «next» is the forward arrow, drawn «←» (owner, 10 Nov 2026).
               icon: last ? Icons.fact_check_outlined : Icons.arrow_forward,
+              // While a photo uploads the send says «جارٍ رفع الصور…», and a tap says to wait ([_submit]).
               busy: _busy,
               onTap: last ? _submit : _next,
             ),
@@ -1195,6 +1216,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           enabled: !_busy,
           maxImages: kMaxListingImages,
           onChanged: (List<PickedPhoto> next) => setState(() => _images = next),
+          onUploadingChanged: _uploadingNow,
         ),
       ],
       SizedBox(height: 18.h),
@@ -1224,4 +1246,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       ),
     );
   }
+}
+
+/// What the form says when its send is tapped while a photo is still uploading ([SitePhotoPicker.onUploadingChanged]).
+abstract final class ListingFormPageWait {
+  static const String text = 'انتظر حتى يكتمل رفع الصور ثم أرسل عرضك للمراجعة';
 }
