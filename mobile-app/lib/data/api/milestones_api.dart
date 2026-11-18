@@ -9,7 +9,8 @@
 //   PATCH /milestones/:id                the edit sheet, the same body: a proposal of mine revised in place, an agreed one asked
 //   POST  /milestones/:id/asks           {kind: done | remove}: «تم الإنجاز» or «حذف المرحلة», which the other side confirms
 //   POST  /chats/:id/close               «إغلاق المشروع»: the project closes when the other side accepts
-//   POST  /project-asks/:id/answer       {accept, reason}: yes, or no with a reason
+//   POST  /project-asks/:id/answer       {accept, reason, revision}: yes, or no with a reason, to the version of the ask that was
+//                                        shown (0487: a proposal revised since is refused `stale`, never agreed to unseen)
 //   POST  /project-asks/:id/withdraw     whoever asked takes it back
 // Every route is signed and party-only. Its refusals are read BY CODE and, for a conflict, by REASON, in this file's own table
 // first: an ask already answered or taken back is `ask_settled`, never `not_open`, which is D13's word with a sentence of its own
@@ -40,8 +41,9 @@ abstract class MilestoneStore {
   /// «إغلاق المشروع», which the other side accepts.
   Future<ProjectMilestones> askClose(String chatId);
 
-  /// The other side's answer to [askId]: yes, or no with [reason].
-  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = ''});
+  /// The other side's answer to [askId]: yes, or no with [reason]. [revision] is the version of the ask that was shown (0487),
+  /// so an answer to what the asker has changed since is refused (`stale`); null names none, as a server before 0487 sends none.
+  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = '', int? revision});
 
   /// Whoever asked [askId] takes it back.
   Future<ProjectMilestones> withdraw(String askId);
@@ -81,12 +83,13 @@ class MilestonesApi implements MilestoneStore {
       _page(await _client.postJson('/chats/${_id(chatId)}/close', <String, dynamic>{}, auth: true));
 
   @override
-  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = ''}) async {
-    // A no carries its reason; a yes carries none (the door reads a reason only with a no).
+  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = '', int? revision}) async {
+    // A no carries its reason; a yes carries none (the door reads a reason only with a no). The revision goes only when the
+    // server sent one: a server before 0487 refuses a field it does not know.
     final String why = reason.trim();
     return _page(await _client.postJson(
       '/project-asks/${_id(askId)}/answer',
-      <String, dynamic>{'accept': accept, if (!accept) 'reason': why},
+      <String, dynamic>{'accept': accept, if (!accept) 'reason': why, if (revision != null) 'revision': revision},
       auth: true,
     ));
   }
@@ -117,6 +120,7 @@ const Map<String, String> kMilestoneReasonMessages = <String, String>{
   'unchanged': 'لم تغيّر شيئًا في المرحلة',
   'yours': 'لا يمكنك الرد على طلب أرسلته بنفسك',
   'ask_settled': 'سبق الرد على هذا الطلب، أو سُحب',
+  'stale': 'تغيّر هذا الطلب بعد أن فتحته، راجعه ثم ردّ',
 };
 
 /// The sentences of a refused field (400 `validation_failed`, by the door's REASON), each said under its input.

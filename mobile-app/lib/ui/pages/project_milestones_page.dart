@@ -157,13 +157,22 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
     ));
   }
 
+  /// «لا» with its reason, in the reason sheet, which says its own refusals. A refused one reads the page again behind the sheet,
+  /// as [_step] does: the request may have moved since it was read (0487's `stale`), so closing the sheet shows it as it stands.
   Future<void> _refuse(OpenAsk ask, String heading) async {
     if (_busy != null) return;
     _landed(await showMilestoneReasonSheet(
       context,
       heading: heading,
       otherName: _name,
-      send: (String reason) => _store.answer(ask.id, accept: false, reason: reason),
+      send: (String reason) async {
+        try {
+          return await _store.answer(ask.id, accept: false, reason: reason, revision: ask.revision);
+        } catch (_) {
+          if (mounted) unawaited(_read());
+          rethrow;
+        }
+      },
     ));
   }
 
@@ -190,7 +199,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
 
   Future<void> _acceptClose(OpenAsk ask) async {
     final bool yes = await confirmCloseAnswer(context);
-    if (yes && mounted) await _step(ask.id, () => _store.answer(ask.id, accept: true));
+    if (yes && mounted) await _step(ask.id, () => _store.answer(ask.id, accept: true, revision: ask.revision));
   }
 
   @override
@@ -582,7 +591,8 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
         _ => ('قبول', 'رفض مع السبب', 'رفض المرحلة'),
       };
       buttons
-        ..add(_filled('milestoneAccept-${m.id}', yes, idle ? () => _step(ask.id, () => _store.answer(ask.id, accept: true)) : null))
+        ..add(_filled('milestoneAccept-${m.id}', yes,
+            idle ? () => _step(ask.id, () => _store.answer(ask.id, accept: true, revision: ask.revision)) : null))
         ..add(_outlined('milestoneReject-${m.id}', no, idle ? () => _refuse(ask, heading) : null));
     } else if (ask != null) {
       if (ask.kind == ProjectAskKind.add && page.canAsk) {

@@ -372,17 +372,30 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     if (_planBusy != null) return;
     if (ask.kind == ProjectAskKind.close && !await confirmCloseAnswer(context)) return;
     if (!mounted) return;
-    await _planStep(ask.id, () => _plans.answer(ask.id, accept: true), ask: ask.id, ends: AskState.accepted);
+    await _planStep(ask.id, () => _plans.answer(ask.id, accept: true, revision: ask.revision),
+        ask: ask.id, ends: AskState.accepted);
   }
 
-  /// «رفض» with its reason (1–280 code points), in the reason sheet, which says its own refusals.
+  /// «رفض» with its reason (1–280 code points), in the reason sheet, which says its own refusals. A refused one asks the
+  /// conversation again behind the sheet, as [_planStep] does: the request may have moved since its card was read (0487's
+  /// `stale`), so closing the sheet shows it as it stands.
   Future<void> _refuseAsk(MessageAsk ask) async {
     if (_planBusy != null) return;
     final ProjectMilestones? page = await showMilestoneReasonSheet(
       context,
       heading: milestoneRefuseHeading(ask.kind),
       otherName: _otherName,
-      send: (String reason) => _plans.answer(ask.id, accept: false, reason: reason),
+      send: (String reason) async {
+        try {
+          return await _plans.answer(ask.id, accept: false, reason: reason, revision: ask.revision);
+        } catch (_) {
+          if (mounted) {
+            ChatNudge.conversation(widget.chatId);
+            unawaited(_loadThread());
+          }
+          rethrow;
+        }
+      },
     );
     if (page == null || !mounted) return;
     setState(() => _endedHere[ask.id] = AskState.rejected);

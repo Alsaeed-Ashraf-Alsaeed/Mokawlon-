@@ -167,8 +167,8 @@ class _Plans implements MilestoneStore {
   @override
   Future<ProjectMilestones> askClose(String chatId) => _step('close $chatId');
   @override
-  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = ''}) =>
-      _step('answer $askId ${accept ? 'yes' : 'no $reason'}');
+  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = '', int? revision}) =>
+      _step('answer $askId ${accept ? 'yes' : 'no $reason'}${revision == null ? '' : ' r$revision'}');
   @override
   Future<ProjectMilestones> withdraw(String askId) => _step('withdraw $askId');
   @override
@@ -329,6 +329,12 @@ void main() {
     expect(MessageAsk.tryParse(<String, dynamic>{..._ask('k5'), 'mine': 'true', 'latest': 1}), isA<MessageAsk>()
         .having((MessageAsk a) => a.mine, 'mine', false).having((MessageAsk a) => a.latest, 'latest', false));
     expect(MessageAsk.tryParse(<String, dynamic>{..._ask('k6', step: 'rejected'), 'reason': '  غالي  '})!.reason, 'غالي');
+    expect(MessageAsk.tryParse(<String, dynamic>{..._ask('k7'), 'revision': 2})!.revision, 2,
+        reason: 'the version of the request the card was read at (0487)');
+    for (final Object? none in <Object?>[null, 0, '2', 1.5]) {
+      expect(MessageAsk.tryParse(<String, dynamic>{..._ask('k7'), 'revision': none})!.revision, isNull, reason: '$none');
+    }
+    expect(MessageAsk.tryParse(_ask('k7'))!.revision, isNull, reason: 'a server before 0487 sends none');
     // No card: each of these is drawn as its plain sentence.
     final List<Object?> none = <Object?>[
       null,
@@ -548,6 +554,31 @@ void main() {
     expect(find.text('سبق الرد على هذا الطلب، أو سُحب'), findsOneWidget);
     expect(nudged, <String>[_chat]);
     expect(_key('milestoneCardAccept-m2'), findsOneWidget, reason: 'not answered here: what came of it is the server\'s');
+  });
+
+  testWidgets('THE VERSION SEEN (0487): a card\'s «قبول» and «لا» name the version of the request it was read at; a «لا» refused '
+      'because the request changed since is said in the sheet, and the conversation is asked again behind it',
+      (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m2', minute: 2, ask: <String, dynamic>{..._ask('k2', kind: 'done'), 'revision': 1}),
+      _msg('m1', minute: 1, ask: <String, dynamic>{..._ask('k1'), 'revision': 3}),
+    ]);
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    expect(room.plans.said, <String>['answer k2 yes r1']);
+    final List<String> nudged = <String>[];
+    final StreamSubscription<String> sub = ChatNudge.stream.listen(nudged.add);
+    addTearDown(sub.cancel);
+    final int reads = room.store.threadReads;
+    room.plans.refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'stale'});
+    await _tap(tester, _key('milestoneCardReject-m1'));
+    await tester.enterText(_key('milestoneReason'), 'السعر أعلى من المتفق عليه');
+    await _tap(tester, _key('milestoneReasonSend'));
+    expect(room.plans.said.last, 'answer k1 no السعر أعلى من المتفق عليه r3');
+    expect(find.text('تغيّر هذا الطلب بعد أن فتحته، راجعه ثم ردّ'), findsOneWidget, reason: 'said in the sheet');
+    expect(_key('milestoneReasonHeading'), findsOneWidget, reason: 'the sheet stays: nothing was answered');
+    expect(nudged, <String>[_chat], reason: 'the conversation is asked again behind the sheet');
+    expect(room.store.threadReads, greaterThan(reads), reason: 'and the top card');
   });
 
   testWidgets('THE CLOSE\'S CARD: the other side\'s close is confirmed in a second dialog — it is final — or refused with a '

@@ -104,9 +104,13 @@ ProjectAskKind? projectAskKindFrom(Object? wire) => switch (wire) {
 DateTime _moment(Object? wire) =>
     (wire is String ? DateTime.tryParse(wire)?.toLocal() : null) ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true).toLocal();
 
+/// An ask's revision as the server sent it (0487): a whole number from 1, or null for anything else. A server before 0487 sends
+/// none, and an answer then names none.
+int? _revision(Object? wire) => wire is int && wire >= 1 ? wire : null;
+
 /// An ask waiting for its answer: a milestone's, or the close.
 class OpenAsk {
-  const OpenAsk({required this.id, required this.kind, required this.mine, required this.askedAt, this.change});
+  const OpenAsk({required this.id, required this.kind, required this.mine, required this.askedAt, this.change, this.revision});
 
   final String id;
   final ProjectAskKind kind;
@@ -118,6 +122,10 @@ class OpenAsk {
   /// A change's asked-for values; null on every other kind.
   final MilestoneValues? change;
 
+  /// The version of the ask that was read (0487): a proposal revised in place counts up, and the answer names the version it
+  /// saw, so a «قبول» given to what the page showed is refused (`stale`) once the other side has changed it. Null: none sent.
+  final int? revision;
+
   /// The server's open ask, or null: no id, a kind this build does not know, or a change that does not say what it changes to.
   static OpenAsk? tryParse(Object? json) {
     if (json is! Map) return null;
@@ -126,7 +134,14 @@ class OpenAsk {
     if (id is! String || id.isEmpty || kind == null) return null;
     final MilestoneValues? change = kind == ProjectAskKind.change ? MilestoneValues.tryParse(json['change']) : null;
     if (kind == ProjectAskKind.change && change == null) return null;
-    return OpenAsk(id: id, kind: kind, mine: json['mine'] == true, askedAt: _moment(json['askedAt']), change: change);
+    return OpenAsk(
+      id: id,
+      kind: kind,
+      mine: json['mine'] == true,
+      askedAt: _moment(json['askedAt']),
+      change: change,
+      revision: _revision(json['revision']),
+    );
   }
 }
 
@@ -324,6 +339,7 @@ class MessageAsk {
     this.values,
     this.was,
     this.reason = '',
+    this.revision,
   });
 
   final String id;
@@ -352,6 +368,10 @@ class MessageAsk {
 
   /// The reason given with a «لا»; '' for none.
   final String reason;
+
+  /// The version of the ask the card was read at (0487), which the answer names: what the card shows is what is agreed to,
+  /// or the answer is refused (`stale`) once the other side has changed it. Null: none sent.
+  final int? revision;
 
   /// An answer or a withdrawal: drawn as a line across the chat, not as a card on its sender's side.
   bool get isEnd => step == AskStep.accepted || step == AskStep.rejected || step == AskStep.withdrawn;
@@ -385,6 +405,7 @@ class MessageAsk {
       values: values,
       was: was,
       reason: reason is String ? reason.trim() : '',
+      revision: _revision(json['revision']),
     );
   }
 }

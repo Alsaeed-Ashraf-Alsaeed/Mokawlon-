@@ -115,8 +115,8 @@ class _Store implements MilestoneStore {
   @override
   Future<ProjectMilestones> askClose(String chatId) => _answer('askClose');
   @override
-  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = ''}) =>
-      _answer('answer $askId ${accept ? 'yes' : 'no $reason'}');
+  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = '', int? revision}) =>
+      _answer('answer $askId ${accept ? 'yes' : 'no $reason'}${revision == null ? '' : ' r$revision'}');
   @override
   Future<ProjectMilestones> withdraw(String askId) => _answer('withdraw $askId');
 }
@@ -408,6 +408,44 @@ void main() {
     await _tap(tester, _key('milestoneAccept-mChange'));
     expect(find.text('سبق الرد على هذا الطلب، أو سُحب'), findsOneWidget);
     expect(store.calls, <String>['page', 'answer aChange yes', 'page']);
+  });
+
+  testWidgets('THE VERSION SEEN goes with every answer (0487): «قبول», «لا» and the close\'s answer name the request as the page '
+      'drew it; a «لا» refused because it changed since says so in the sheet, the page is read again behind it, and the next '
+      'answer names the version read', (WidgetTester tester) async {
+    Map<String, dynamic> proposed(int revision, {String starts = '2027-02-01'}) => _m('mProposedTheirs',
+        state: 'proposed', title: 'الدهانات', starts: starts, ends: '2027-02-10',
+        ask: <String, dynamic>{..._ask('aAdd', 'add'), 'revision': revision});
+    final _Store store = _Store(_page(<Map<String, dynamic>>[proposed(3), _m('mActive')],
+        closing: <String, dynamic>{..._ask('aClose', 'close'), 'revision': 1}));
+    await _pump(tester, store);
+    await _tap(tester, _key('milestoneAccept-mProposedTheirs'));
+    await _tap(tester, _key('closingAccept'));
+    await _tap(tester, _key('milestoneConfirmYes'));
+    expect(store.calls, <String>['page', 'answer aAdd yes r3', 'answer aClose yes r1']);
+
+    // The other side revised the proposal after this page read it: the «لا» is refused, and the page reads it again.
+    store
+      ..calls.clear()
+      ..current = _page(<Map<String, dynamic>>[proposed(4, starts: '2027-02-03'), _m('mActive')])
+      ..refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'stale'});
+    await _tap(tester, _key('milestoneReject-mProposedTheirs'));
+    await tester.enterText(_key('milestoneReason'), 'ليست ضمن الاتفاق');
+    await _tap(tester, _key('milestoneReasonSend'));
+    expect(find.text('تغيّر هذا الطلب بعد أن فتحته، راجعه ثم ردّ'), findsOneWidget, reason: 'said in the sheet, under the field');
+    expect(store.calls, <String>['answer aAdd no ليست ضمن الاتفاق r3', 'page'], reason: 'read again behind the sheet');
+    Navigator.of(tester.element(_key('milestoneReasonHeading'))).pop();
+    await _frames(tester);
+    expect(_inAny('milestoneWhen-mProposedTheirs', '3 – 10 فبراير 2027'), findsOneWidget, reason: 'the proposal as it now stands');
+    await _tap(tester, _key('milestoneAccept-mProposedTheirs'));
+    expect(store.calls.last, 'answer aAdd yes r4', reason: 'the version read, not the one first shown');
+
+    // A server before 0487 sends no version: none is named.
+    await tester.pumpWidget(const SizedBox());
+    final _Store old = _Store(_page(_all()));
+    await _pump(tester, old);
+    await _tap(tester, _key('milestoneAccept-mProposedTheirs'));
+    expect(old.calls, <String>['page', 'answer aAdd yes']);
   });
 
   testWidgets('THE CLOSE waiting is pinned above and answered with a second «cannot be undone»; nothing new is asked while it '

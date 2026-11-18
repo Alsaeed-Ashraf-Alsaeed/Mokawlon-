@@ -130,6 +130,26 @@ void main() {
       expect(m.ask!.change, isNull);
     });
 
+    test('an open request carries the version it was read at (0487): a whole number from 1, anything else none', () {
+      OpenAsk? read(Object? revision) => ProjectMilestones.tryParse(_page(milestones: <Map<String, dynamic>>[
+            _milestone(_m1, ask: <String, dynamic>{..._openAsk('done'), 'revision': revision}),
+          ]))!
+              .milestones
+              .single
+              .ask;
+      expect(read(2)!.revision, 2);
+      expect(read(1)!.revision, 1);
+      for (final Object? none in <Object?>[null, 0, -1, '2', 2.5]) {
+        expect(read(none)!.revision, isNull, reason: '$none');
+      }
+      final ProjectMilestones before = ProjectMilestones.tryParse(_page(
+          milestones: <Map<String, dynamic>>[_milestone(_m1, ask: _openAsk('done'))]))!;
+      expect(before.milestones.single.ask!.revision, isNull, reason: 'a server before 0487 sends none');
+      final ProjectMilestones closing =
+          ProjectMilestones.tryParse(_page(closing: <String, dynamic>{..._openAsk('close'), 'revision': 5}))!;
+      expect(closing.closing!.revision, 5, reason: 'the close carries its own');
+    });
+
     test('THE ORDER is the server\'s (latest first), kept as sent: the page sorts nothing of its own', () {
       // Out of date order on purpose: a client that sorted would move them.
       final ProjectMilestones p = ProjectMilestones.tryParse(_page(milestones: <Map<String, dynamic>>[
@@ -272,6 +292,17 @@ void main() {
       expect(jsonDecode(w.requests[8].body), <String, dynamic>{});
     });
 
+    test('an answer names the version of the request it was given (0487), and none when there is none', () async {
+      final _Wire w = _Wire((http.Request req) => _ok(_page()));
+      await w.api.answer(_ask, accept: true, revision: 3);
+      await w.api.answer(_ask, accept: false, reason: ' لا ', revision: 1);
+      await w.api.answer(_ask, accept: true);
+      expect(jsonDecode(w.requests[0].body), <String, dynamic>{'accept': true, 'revision': 3});
+      expect(jsonDecode(w.requests[1].body), <String, dynamic>{'accept': false, 'reason': 'لا', 'revision': 1});
+      expect(jsonDecode(w.requests[2].body), <String, dynamic>{'accept': true},
+          reason: 'a server before 0487 refuses a field it does not know');
+    });
+
     test('a 200 that is not a page is not an answer: thrown as the network', () async {
       final _Wire w = _Wire((http.Request req) => _ok(<String, dynamic>{'ok': true}));
       await expectLater(w.api.page(_chat), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'network')));
@@ -302,6 +333,7 @@ void main() {
         'unchanged': 'لم تغيّر شيئًا في المرحلة',
         'yours': 'لا يمكنك الرد على طلب أرسلته بنفسك',
         'ask_settled': 'سبق الرد على هذا الطلب، أو سُحب',
+        'stale': 'تغيّر هذا الطلب بعد أن فتحته، راجعه ثم ردّ',
       };
       for (final MapEntry<String, String> e in said.entries) {
         expect(milestoneFailureText(await refused(_no(409, 'conflict', reason: e.key))), e.value, reason: e.key);
