@@ -606,7 +606,8 @@ const KEEP = [
   ['property_review', 'left(p_note, 300)', 1, STORED.note],
   ['request_review', "left(btrim(coalesce(p_note, '')), 500)", 1, STORED.note],
   ['application_decide', 'left(r.details, 200)', 1, 'the chat\'s label as conversation_open stores it; advert_chats_sync quotes it cut again at 40'],
-  ['application_round', "left(coalesce(p_note, ''), 280)", 1, 'the round\'s note in negotiation_rounds; the notice says no note'],
+  // 0489: application_round stores no cut note any more: a message over 280 is refused (round_note_long), not cut, and
+  // the notice quotes it through notice_cut.
   ['property_deal_propose', "left(coalesce(nullif(app_trim(p.title), ''), 'عقارك'), 80)", 1, STORED.deal],
   ['listing_deal_propose', "left(coalesce(nullif(app_trim(l.title), ''), 'سلعتك'), 80)", 1, STORED.deal],
   ['property_review_reply', "left(coalesce(app_trim(p_reply), ''), 400)", 1, STORED.reply],

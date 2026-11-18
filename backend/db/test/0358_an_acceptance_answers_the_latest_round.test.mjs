@@ -53,11 +53,11 @@ const situation = async () => {
   return q;
 };
 const as = (c, who) => c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who]);
-const ROUND = 'SELECT application_round($1, $2::round_kind, $3, 0, \'\') AS n';
-/** One round as `who`, committed: 'filed:<negotiation>', or the refusal's code and name. */
+const ROUND = 'SELECT application_round($1, $2::round_kind, $3, 0, $4) AS n';
+/** One round as `who`, committed: 'filed:<negotiation>', or the refusal's code and name. 0489: a counter carries a message. */
 const round = async (who, q, kind, price = 0) => {
   await app.query('BEGIN');
-  try { await as(app, who); const r = await app.query(ROUND, [q, kind, price]); await app.query('COMMIT'); return `filed:${r.rows[0].n}`; }
+  try { await as(app, who); const r = await app.query(ROUND, [q, kind, price, kind === 'counter' ? 'سعر جديد' : '']); await app.query('COMMIT'); return `filed:${r.rows[0].n}`; }
   catch (e) { await app.query('ROLLBACK'); return `${e.code}:${e.constraint ?? e.message}`; }
 };
 const rounds = async (q) => (await db.query(`SELECT by_role::text AS by, kind::text AS kind FROM negotiation_rounds
@@ -67,6 +67,8 @@ const OUT_OF_TURN = '23514:round_turn';
 const NOTHING_TO_DECLINE = '23514:decline_answers_counter';
 
 const NOTHING_TO_ACCEPT = '23514:accept_answers_counter';
+// 0489: after an acceptance the talk has ended, and that answers first, before the acceptance's own rule.
+const AGREED = '23514:round_agreed';
 const quote = async (q) => (await db.query('SELECT price::int AS price, negotiation::text AS neg FROM applications WHERE id = $1', [q])).rows[0];
 
 describe('0358 an acceptance answers the latest round', () => {
@@ -76,11 +78,11 @@ describe('0358 an acceptance answers the latest round', () => {
       assert.equal(await round(ids[counterer], q, 'counter', 14000), 'filed:countered', counterer);
       assert.equal(await round(ids[accepter], q, 'accepted'), 'filed:agreed', `${accepter} could not accept`);
       const toldBefore = await told(ids[counterer]);
-      for (let i = 0; i < 3; i++) assert.equal(await round(ids[accepter], q, 'accepted'), NOTHING_TO_ACCEPT, `${accepter} accepted again`);
+      for (let i = 0; i < 3; i++) assert.equal(await round(ids[accepter], q, 'accepted'), AGREED, `${accepter} accepted again`);
       assert.deepEqual(await rounds(q), [`${counterer}:counter`, `${accepter}:accepted`], accepter);
       assert.equal(await told(ids[counterer]), toldBefore, `${counterer} was told of a refused acceptance`);
       // Nor may the counterer accept the acceptance: nothing is on the table for either side.
-      assert.equal(await round(ids[counterer], q, 'accepted'), NOTHING_TO_ACCEPT, `${counterer} after the acceptance`);
+      assert.equal(await round(ids[counterer], q, 'accepted'), AGREED, `${counterer} after the acceptance`);
     }
   });
 
@@ -112,7 +114,7 @@ describe('0358 an acceptance answers the latest round', () => {
       assert.equal(await round(ids[first], q, 'accepted'), 'filed:agreed', `${first} could not accept ${second}'s counter`);
       const before = await quote(q);
       const toldBefore = await told(ids[first]);
-      assert.equal(await round(ids[second], q, 'accepted'), NOTHING_TO_ACCEPT, `${second} took ${first}'s older counter after the agreement`);
+      assert.equal(await round(ids[second], q, 'accepted'), AGREED, `${second} took ${first}'s older counter after the agreement`);
       assert.deepEqual(await rounds(q), [`${first}:counter`, `${second}:counter`, `${first}:accepted`], second);
       assert.deepEqual(await quote(q), before, 'the refused acceptance moved the agreed number');
       assert.deepEqual(before, { price: 12000, neg: 'agreed' });
@@ -130,13 +132,15 @@ describe('0358 an acceptance answers the latest round', () => {
     await round(ids.customer, declined, 'counter', 14000);
     assert.equal(await round(ids.contractor, declined, 'declined'), 'filed:declined');
     for (const who of ['customer', 'contractor']) assert.equal(await round(ids[who], declined, 'accepted'), NOTHING_TO_ACCEPT, `${who} after a decline`);
-    // A fresh counter after an acceptance reopens the round, and the other side may accept it.
+    // 0489: a fresh counter after an acceptance no longer reopens the round — the agreement ends the talk (the owner,
+    // 18 Nov 2026: «till one agrees»); the agreed number stands.
     const again = await situation();
     await round(ids.customer, again, 'counter', 14000);
     assert.equal(await round(ids.contractor, again, 'accepted'), 'filed:agreed');
-    assert.equal(await round(ids.contractor, again, 'counter', 14500), 'filed:countered');
-    assert.equal(await round(ids.customer, again, 'accepted'), 'filed:agreed');
-    assert.deepEqual(await quote(again), { price: 14500, neg: 'agreed' });
+    assert.equal(await round(ids.contractor, again, 'counter', 14500), AGREED);
+    assert.equal(await round(ids.customer, again, 'accepted'), AGREED);
+    assert.deepEqual(await quote(again), { price: 14000, neg: 'agreed' });
+    assert.deepEqual(await rounds(again), ['customer:counter', 'contractor:accepted']);
   });
 
   test('the function is executable by the app alone, as 0356 granted it', async () => {
@@ -144,6 +148,7 @@ describe('0358 an acceptance answers the latest round', () => {
       FROM unnest(ARRAY['mokawlon_app','mokawlon_worker','mokawlon_ro']) r ORDER BY r`);
     assert.deepEqual(rows.map((x) => `${x.role}:${x.can}`), ['mokawlon_app:true', 'mokawlon_ro:false', 'mokawlon_worker:false']);
     const { rows: [f] } = await db.query("SELECT prosrc FROM pg_proc WHERE proname = 'application_round'");
-    assert.match(f.prosrc, /AN ACCEPTANCE ANSWERS THE LATEST ROUND \(0358/);
+    // 0489 restated the body without 0358's banner comment; what is pinned is 0358's rule itself, still in the body.
+    assert.match(f.prosrc, /p_kind = 'accepted' AND NOT coalesce\(latest\.kind = 'counter' AND latest\.by_role <> role_, false\)/);
   });
 });

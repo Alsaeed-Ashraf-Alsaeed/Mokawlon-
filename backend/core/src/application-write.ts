@@ -95,7 +95,8 @@ export interface QuoteDraft {
 }
 
 export type Refusal =
-  | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_picked' | 'not_a_contractor'
+  | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_picked' | 'already_agreed' | 'stages_mismatch'
+  | 'not_a_contractor'
   | 'duplicate_stage' | 'too_many_stages';
 
 export type FileOutcome =
@@ -167,7 +168,8 @@ export async function fileQuote(
   if (String(r.customer_id) === await me(tx)) return { outcome: 'own_project' };
 
   const { rows: [existing] } = await tx.query(
-    `SELECT id, status::text AS status, lost_to_hire_at IS NOT NULL AS not_picked FROM applications
+    `SELECT id, status::text AS status, lost_to_hire_at IS NOT NULL AS not_picked, negotiation::text AS negotiation, price
+       FROM applications
       WHERE request_id = $1 AND contractor_id = app_account_id() FOR UPDATE`, [requestId]);
 
   // THE ORDER OF THESE TWO IS LOAD-BEARING, and the first draft had it the other way round.
@@ -187,6 +189,14 @@ export async function fileQuote(
   // keeps today's rule: re-filed while the project is open.
   if (existing?.not_picked === true) return { outcome: 'not_picked' };
   if (String(r.status) !== 'open') return { outcome: 'not_open' };
+  // AN AGREED PRICE STANDS (0489; the owner, 18 Nov 2026: «till one agrees»): once the two have agreed a price in the talk, an
+  // edit that moves it is refused; the message, the days and the rest may still be edited.
+  if (existing?.status === 'pending' && existing.negotiation === 'agreed') {
+    if (Number(draft.price ?? 0) !== Number(existing.price)) return { outcome: 'already_agreed' };
+    // And its milestones keep adding up to it (the owner, 18 Nov 2026: the milestones match the agreed price).
+    const sum = (draft.proposedStages ?? []).reduce((t, st) => t + Number(st.amount ?? 0), 0);
+    if (sum > 0 && sum !== Number(existing.price)) return { outcome: 'stages_mismatch' };
+  }
 
   // ONE SAVE: the quote and its milestones (H5-1a). A milestone list the door refuses rolls the
   // quote back with it, so a contractor told «refused» has not filed a quote without its schedule.
@@ -234,8 +244,13 @@ export async function fileQuote(
   // everyone it affects), of a re-file: the terms, the milestones, or a rejected or withdrawn quote put
   // back, once per save and once a quarter hour per quote. The phone announced a new quote only; the
   // new quote's own answer (`customer_told_at`, 0308) still holds that one to once for ever.
+  // A RE-OFFER AFTER A WITHDRAWAL IS NEW NEWS (0489, phone's audit B9): the customer saw the offer go, so its return is told
+  // as an offer, in the first filing's words, and answered isNew. A rejected quote filed again stays an update.
+  const reoffered = existing?.status === 'withdrawn';
   if (filed.isNew) await tx.query('SELECT quote_filed_tells_customer($1) AS told', [filed.id]);
+  else if (reoffered) await tx.query('SELECT quote_reoffered_tells_customer($1) AS told', [filed.id]);
   else await tx.query('SELECT quote_refiled_tells_customer($1) AS told', [filed.id]);
+  if (reoffered) filed = { ...filed, isNew: true };
   await tx.query('RELEASE SAVEPOINT quote_file');
   return { outcome: 'filed', ...filed };
 }
@@ -406,7 +421,12 @@ export async function decideApplication(
 // keyed by quote alone, and a mismatch is `unknown` — the same answer as a missing quote.
 // ---------------------------------------------------------------------------------------
 export type RoundKind = 'counter' | 'accepted' | 'declined';
-export interface RoundDraft { kind: RoundKind; price?: number; durationDays?: number; note?: string }
+export interface RoundDraft {
+  kind: RoundKind; price?: number; durationDays?: number; note?: string;
+  /** 0489 (the owner, 18 Nov 2026: «modify the milestones prices so they edit then accept»): the contractor's milestones,
+   *  re-split to the round's price, saved with it in one write. The contractor's own quote alone (quote_stages_set). */
+  proposedStages?: DraftStage[];
+}
 export type RoundOutcome =
   | { outcome: 'filed'; negotiation: string }
   | { outcome: 'unknown' | 'not_negotiable' | 'rounds_full' | 'nothing_to_accept' }
@@ -416,7 +436,12 @@ export type RoundOutcome =
   | { outcome: 'nothing_to_decline' }
   // 0263: an acceptance carries no number of its own — one that differs from the counter it
   // answers is refused, not recorded and not dropped. `accepted` names what would have been.
-  | { outcome: 'accept_carries_no_number'; accepted: string };
+  | { outcome: 'accept_carries_no_number'; accepted: string }
+  // 0489: the project takes no offers now; a block between the two; the talk ended at an agreement; a new price above zero,
+  // not the one on the table, and with a message; a message too long; a staged offer whose milestones do not add up to the
+  // price; and the milestones' own refusals when they come with the round.
+  | { outcome: 'not_open' | 'blocked' | 'already_agreed' | 'price_required' | 'same_price' | 'note_required' | 'note_too_long'
+      | 'stages_mismatch' | 'duplicate_stage' | 'too_many_stages' };
 
 export async function fileRound(
   tx: Queryer, requestId: string, applicationId: string, draft: RoundDraft,
@@ -426,6 +451,20 @@ export async function fileRound(
   if (!pair) return { outcome: 'unknown' };
   await tx.query('SAVEPOINT quote_round');
   try {
+    // 0489: the re-split milestones FIRST, in the round's savepoint, so the round's sum check reads them and a refused round
+    // takes them back with it. A caller with no quote of their own on the project (the customer) is `unknown`.
+    if (draft.proposedStages !== undefined) {
+      const { rows: [st] } = await tx.query(
+        'SELECT outcome FROM quote_stages_set($1, $2::jsonb)', [requestId, JSON.stringify(draft.proposedStages)]);
+      if (st?.outcome !== 'set') {
+        await tx.query('ROLLBACK TO SAVEPOINT quote_round');
+        switch (st?.outcome) {
+          case 'duplicate_stage': case 'too_many_stages': return { outcome: st.outcome };
+          case 'already_approved': case 'not_undecided': return { outcome: 'not_negotiable' };
+          default: return { outcome: 'unknown' };
+        }
+      }
+    }
     const { rows: [r] } = await tx.query(
       'SELECT application_round($1, $2::round_kind, $3, $4, $5) AS negotiation',
       [applicationId, draft.kind, draft.price ?? 0, draft.durationDays ?? 0, draft.note ?? '']);
@@ -441,6 +480,14 @@ export async function fileRound(
       case 'round_turn': return { outcome: 'not_your_turn' };
       case 'accept_answers_counter': return { outcome: 'nothing_to_accept' };
       case 'decline_answers_counter': return { outcome: 'nothing_to_decline' };
+      case 'project_open': return { outcome: 'not_open' };
+      case 'round_blocked': return { outcome: 'blocked' };
+      case 'round_agreed': return { outcome: 'already_agreed' };
+      case 'round_needs_price': return { outcome: 'price_required' };
+      case 'same_price': return { outcome: 'same_price' };
+      case 'round_needs_note': return { outcome: 'note_required' };
+      case 'round_note_long': return { outcome: 'note_too_long' };
+      case 'stages_mismatch': return { outcome: 'stages_mismatch' };
       case 'accept_carries_no_number':
         // «… the counter's 30000.00 / 0 days is what is accepted» — the door's own figures.
         return { outcome: 'accept_carries_no_number', accepted: (e?.message ?? '').replace(/^.*counter's /, '').replace(/ is what is accepted$/, '') };

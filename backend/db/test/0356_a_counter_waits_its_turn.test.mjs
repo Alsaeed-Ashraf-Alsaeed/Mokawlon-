@@ -58,11 +58,13 @@ const situation = async () => {
   return q;
 };
 const as = (c, who) => c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who]);
-const ROUND = 'SELECT application_round($1, $2::round_kind, $3, 0, \'\') AS n';
+const ROUND = 'SELECT application_round($1, $2::round_kind, $3, 0, $4) AS n';
+// 0489: a counter carries a message; a decline and an acceptance need none.
+const noteFor = (kind) => (kind === 'counter' ? 'سعر جديد' : '');
 /** One round as `who`, committed: 'filed:<negotiation>', or the refusal's code and name. */
 const round = async (who, q, kind, price = 0) => {
   await app.query('BEGIN');
-  try { await as(app, who); const r = await app.query(ROUND, [q, kind, price]); await app.query('COMMIT'); return `filed:${r.rows[0].n}`; }
+  try { await as(app, who); const r = await app.query(ROUND, [q, kind, price, noteFor(kind)]); await app.query('COMMIT'); return `filed:${r.rows[0].n}`; }
   catch (e) { await app.query('ROLLBACK'); return `${e.code}:${e.constraint ?? e.message}`; }
 };
 const rounds = async (q) => (await db.query(`SELECT by_role::text AS by, kind::text AS kind FROM negotiation_rounds
@@ -100,12 +102,14 @@ describe('0356 a counter waits its turn', () => {
       const q = await situation();
       assert.equal(await round(ids[opener], q, 'counter', 14000), 'filed:countered', `${opener} could not open`);
     }
-    // After an acceptance: the side that accepted, and the side whose counter was accepted.
+    // After an acceptance: the side that accepted, and the side whose counter was accepted. 0489: an agreement ends
+    // the talk (the owner, 18 Nov 2026: «till one agrees»), so neither may counter: refused, recorded nothing.
     for (const next of ['contractor', 'customer']) {
       const q = await situation();
       await round(ids.customer, q, 'counter', 14000);
       assert.equal(await round(ids.contractor, q, 'accepted'), 'filed:agreed');
-      assert.equal(await round(ids[next], q, 'counter', 14800), 'filed:countered', `${next} after an acceptance`);
+      assert.equal(await round(ids[next], q, 'counter', 14800), '23514:round_agreed', `${next} after an acceptance`);
+      assert.deepEqual(await rounds(q), ['customer:counter', 'contractor:accepted'], next);
     }
     // After the other side's decline of a counter: either side may counter.
     for (const next of ['customer', 'contractor']) {
@@ -140,7 +144,9 @@ describe('0356 a counter waits its turn', () => {
     const agreed = await situation();
     await round(ids.customer, agreed, 'counter', 14000);
     assert.equal(await round(ids.contractor, agreed, 'accepted'), 'filed:agreed');
-    for (const who of ['customer', 'contractor']) assert.equal(await round(ids[who], agreed, 'declined'), NOTHING_TO_DECLINE, `${who} after an acceptance`);
+    // 0489: after an acceptance the talk has ended, refused under that name before the decline's own rule.
+    for (const who of ['customer', 'contractor']) assert.equal(await round(ids[who], agreed, 'declined'), '23514:round_agreed', `${who} after an acceptance`);
+    assert.deepEqual(await rounds(agreed), ['customer:counter', 'contractor:accepted']);
     assert.deepEqual(await rounds(fresh), []);
   });
 
@@ -156,8 +162,9 @@ describe('0356 a counter waits its turn', () => {
 
   test('the cap and the quote\'s state are refused first, under their own names', async () => {
     const q = await situation();
-    for (let i = 0; i < 8; i++) assert.equal(await round(i % 2 ? ids.contractor : ids.customer, q, 'counter', 100 + i), 'filed:countered');
-    // The eighth was the contractor's, so a ninth by the contractor is out of turn AND past the cap: the cap answers.
+    // 0489: twenty rounds, not eight.
+    for (let i = 0; i < 20; i++) assert.equal(await round(i % 2 ? ids.contractor : ids.customer, q, 'counter', 100 + i), 'filed:countered');
+    // The twentieth was the contractor's, so a 21st by the contractor is out of turn AND past the cap: the cap answers.
     assert.equal(await round(ids.contractor, q, 'counter', 1), '23514:rounds_full');
     const closed = await situation();
     await round(ids.customer, closed, 'counter', 14000);
@@ -168,10 +175,10 @@ describe('0356 a counter waits its turn', () => {
   test('two counters from one side at one moment: the second waits on the quote\'s lock, then meets the first', async () => {
     const q = await situation();
     await app.query('BEGIN'); await as(app, ids.customer);
-    assert.equal((await app.query(ROUND, [q, 'counter', 14000])).rows[0].n, 'countered');
+    assert.equal((await app.query(ROUND, [q, 'counter', 14000, noteFor('counter')])).rows[0].n, 'countered');
     const pid = Number((await racer.query('SELECT pg_backend_pid() AS p')).rows[0].p);
     await racer.query('BEGIN'); await as(racer, ids.customer);
-    const second = racer.query(ROUND, [q, 'counter', 13000]).then(() => 'filed', (e) => `${e.code}:${e.constraint ?? e.message}`);
+    const second = racer.query(ROUND, [q, 'counter', 13000, noteFor('counter')]).then(() => 'filed', (e) => `${e.code}:${e.constraint ?? e.message}`);
     // INSIDE THE WINDOW: the second holds a lock request not granted while the first is uncommitted. (pg_locks, which
     // every role reads whole; pg_stat_activity hides another role's wait from the owner.)
     let waiting = 0;

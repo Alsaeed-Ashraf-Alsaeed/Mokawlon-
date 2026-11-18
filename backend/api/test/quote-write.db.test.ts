@@ -73,7 +73,10 @@ async function clean(): Promise<void> {
     `DELETE FROM rate_limits WHERE scope = 'quote_withdraw' AND key IN (SELECT a.id::text FROM applications a
        JOIN accounts c ON c.id = a.contractor_id WHERE c.phone = ANY($1))`, [PHONES]);
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
-  await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+  // As the loader: 0489's agreed-price case holds negotiation rounds, which are append-only (batch 34).
+  await owner!.query('BEGIN');
+  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]); await owner!.query('COMMIT'); }
+  catch (e) { await owner!.query('ROLLBACK'); throw e; }
 }
 
 const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
@@ -160,6 +163,9 @@ const JOBS = [
   'تركيب واجهات زجاجية للمحل التجاري مع باب أوتوماتيكي',
   // One more for 0485: a quote another was picked over stays closed.
   'ترميم دورات مياه الدور الأرضي وتغيير التمديدات الصحية',
+  // Two more for 0489: a re-offer after a withdrawal, and an agreed price that stands.
+  'تركيب مظلات قماشية للجلسة الخارجية مع إنارة',
+  'تكسية درج المنزل بالرخام وتركيب درابزين',
 ];
 let n = 0;
 /** A project the moderator has opened, which is the only state a quote may be filed against. */
@@ -356,6 +362,55 @@ describe('filing a quote (D13)', () => {
     assert.equal(row.decided_at, null, 'a pending quote still carries the moment it was decided');
     assert.equal(row.withdrawn_at, null);
     assert.equal(Number(row.price), 9000);
+    await app.close();
+  });
+
+  // 0489 (phone's audit B9): the customer saw the offer go, so its return is told as the new offer it is, in the first
+  // filing's words, and answered isNew — never as «an update» of an offer they were told had gone.
+  test('a re-file after a withdrawal is new: isNew, and the customer is told «عرض جديد على طلبك», not of an update', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    const told = async (title: string) => (await owner!.query(
+      'SELECT body FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = $3 ORDER BY created_at', [customer.id, id, title])).rows.map((r) => r.body as string);
+    assert.equal((await quote(app, contractor, id, { price: 42000 })).json().isNew, true);
+    assert.equal((await told('عرض جديد على طلبك')).length, 1, 'the first filing told nobody');
+    assert.equal((await withdraw(app, contractor, id)).statusCode, 204);
+    const back = await quote(app, contractor, id, { price: 38000 });
+    assert.equal(back.statusCode, 200, JSON.stringify(back.json()));
+    assert.equal(back.json().isNew, true, 'a re-offer after a withdrawal answered as an edit');
+    const news = await told('عرض جديد على طلبك');
+    assert.equal(news.length, 2, `the re-offer was not told as a new offer: ${JSON.stringify(news)}`);
+    assert.equal(news[1], 'مقاول قدّم عرضًا بـ 38,000 ريال على طلبك');
+    assert.deepEqual(await told('تم تحديث عرض سعر على مشروعك'), [], 'the re-offer was told as an update');
+    await app.close();
+  });
+
+  // 0489 (the owner, 18 Nov 2026: «till one agrees»): the price the two agreed in the talk stands; the rest may be edited.
+  test('an agreed quote re-filed at another price is 409 already_agreed; at the same price it saves', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    assert.equal((await quote(app, contractor, id, { price: 50000 })).statusCode, 200);
+    const appId = (await owner!.query('SELECT id FROM applications WHERE request_id = $1', [id])).rows[0].id as string;
+    const talk = async (who: Who, body: object) => app.inject({ method: 'POST', url: `/api/v1/requests/${id}/applications/${appId}/rounds`, headers: who.headers, payload: body });
+    assert.equal((await talk(customer, { kind: 'counter', price: 45000, note: 'ميزانيتي ٤٥ ألف' })).statusCode, 200);
+    assert.equal((await talk(contractor, { kind: 'accepted' })).json().negotiation, 'agreed');
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 47000 })), { status: 409, code: 'conflict', reason: 'already_agreed' });
+    const row = async () => (await owner!.query('SELECT price, message, negotiation::text AS n FROM applications WHERE id = $1', [appId])).rows[0];
+    assert.equal(Number((await row()).price), 45000, 'a refused edit moved the agreed price');
+    const same = await quote(app, contractor, id, { price: 45000, message: 'عرض بعد الاتفاق' });
+    assert.equal(same.statusCode, 200, JSON.stringify(same.json()));
+    const r = await row();
+    assert.deepEqual([Number(r.price), r.message, r.n], [45000, 'عرض بعد الاتفاق', 'agreed']);
+    // And milestones that no longer add up to the agreed price are refused with it; ones that do are saved (0489).
+    const stages = (a: number, b: number) => ({ price: 45000, proposedStages: [
+      { stageKey: 'م١', title: 'الأساسات', amount: a }, { stageKey: 'م٢', title: 'التشطيب', amount: b }] });
+    assert.deepEqual(refusal(await quote(app, contractor, id, stages(30000, 20000))),
+      { status: 409, code: 'conflict', reason: 'stages_mismatch', field: 'proposedStages' });
+    assert.equal((await quote(app, contractor, id, stages(25000, 20000))).statusCode, 200);
+    assert.deepEqual((await owner!.query('SELECT amount FROM proposed_stages WHERE application_id = $1 ORDER BY ordinal', [appId]))
+      .rows.map((x) => Number(x.amount)), [25000, 20000]);
     await app.close();
   });
 

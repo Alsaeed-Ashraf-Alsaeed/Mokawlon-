@@ -176,7 +176,7 @@ describe('what the contractor is NOT shown', () => {
       const req = await openProject(app);
       const a = await quote(app, contractor, req, 50000);
       const counter = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${a}/rounds`,
-        headers: customer.headers, payload: { kind: 'counter', price: 45000 } });
+        headers: customer.headers, payload: { kind: 'counter', price: 45000, note: 'ممكن أقل؟' } }); // 0489: a counter carries a message
       assert.equal(counter.statusCode, 200, counter.body);
       const visit = await app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/${a}/visit`,
         headers: customer.headers, payload: { status: 'proposed', visitAt: new Date(Date.now() + 86_400_000).toISOString() } });
@@ -428,10 +428,11 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
     const [r1, r2, r3] = [await openProject(app), await openProject(app), await openProject(app)];
     const quiet = await quote(app, contractor, r1, 30000);
     const countered = await quote(app, contractor, r2, 50000);
-    await round(customer, r2, countered, { kind: 'counter', price: 45000, durationDays: 20 });
+    // 0489: every counter carries a message.
+    await round(customer, r2, countered, { kind: 'counter', price: 45000, durationDays: 20, note: 'ممكن أقل؟' });
     const agreed = await quote(app, contractor, r3, 60000);
-    await round(customer, r3, agreed, { kind: 'counter', price: 52000 });
-    await round(contractor, r3, agreed, { kind: 'counter', price: 56000 });
+    await round(customer, r3, agreed, { kind: 'counter', price: 52000, note: 'ميزانيتي محدودة' });
+    await round(contractor, r3, agreed, { kind: 'counter', price: 56000, note: 'نلتقي في المنتصف' });
     await round(customer, r3, agreed, { kind: 'accepted' });
     // Explicit moments ahead of every other offer this file filed (the test above puts its own up to three hours on),
     // so the page order below is a fact of the fixture.

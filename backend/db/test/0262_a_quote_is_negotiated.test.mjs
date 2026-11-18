@@ -95,7 +95,8 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     let s = await quote(q);
     assert.equal(Number(s.price), 15000, 'a customer\'s counter rewrote the contractor\'s price'); assert.equal(s.negotiation, 'countered');
     let t = await told(ids.contractor);
-    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `${NAMES.customer} يقترح 25000 ريال`, ids.customer, req]);
+    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `${NAMES.customer} يقترح 25,000 ريال: "ممكن؟"`, ids.customer, req]);
+    // 0489: the notice says the price, grouped, and the message in quotes (the owner, 18 Nov 2026).
     assert.equal((await told(ids.customer)).length, 0, 'the maker of a round was told about it');
 
     // The acceptance carries NO number (0263): the quote takes the counter's 25000, and the
@@ -105,7 +106,8 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     s = await quote(q);
     assert.equal(Number(s.price), 25000); assert.equal(Number(s.duration_days), 0, 'a counter with no duration moved the duration'); assert.equal(s.negotiation, 'agreed');
     t = await told(ids.customer);
-    assert.deepEqual([t[0].title, t[0].body], ['تم قبول العرض المقابل', `${NAMES.contractor} وافق على السعر المقترح`]);
+    // 0489: the acceptance names the price agreed.
+    assert.deepEqual([t[0].title, t[0].body], ['تم قبول العرض المقابل', `${NAMES.contractor} وافق على سعرك 25,000 ريال`]);
     const rows = (await db.query('SELECT ordinal, by_role::text AS r, kind::text AS k, note FROM negotiation_rounds WHERE application_id = $1 ORDER BY ordinal', [q])).rows;
     assert.deepEqual(rows.map((x) => [Number(x.ordinal), x.r, x.k]), [[1, 'customer', 'counter'], [2, 'contractor', 'accepted']]);
     assert.equal(rows[0].note, 'ممكن؟');
@@ -131,32 +133,37 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal(Number(s.price), 30000, 'the accepted counter\'s number was not recorded'); assert.equal(Number(s.duration_days), 30, 'a counter without a duration moved the duration');
     // Echoing the counter's number is fine too — the client may repeat what it accepts. Since 0358 an acceptance
     // answers the LATEST round, so the echo answers a fresh counter of the customer's, not the one already accepted
-    // (this case once accepted twice in a row, which the door now refuses).
-    await db.query("UPDATE applications SET price = 50000 WHERE id = $1", [q]);
-    await round(ids.customer, q, 'counter', 30000, 0, 'أقل شوي');
-    assert.equal((await round(ids.contractor, q, 'accepted', 30000)).rows[0].n, 'agreed');
-    assert.equal(Number((await quote(q)).price), 30000);
-    const acc = (await db.query("SELECT price, duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted' ORDER BY ordinal DESC", [q])).rows[0];
+    // (this case once accepted twice in a row, which the door now refuses). 0489: an acceptance ends the talk
+    // (round_agreed), so the fresh counter and its echoed acceptance are on a quote of their own.
+    const echo = (await situation()).q;
+    await db.query("UPDATE applications SET price = 50000, duration_days = 30 WHERE id = $1", [echo]);
+    await round(ids.customer, echo, 'counter', 30000, 0, 'أقل شوي');
+    assert.equal((await round(ids.contractor, echo, 'accepted', 30000)).rows[0].n, 'agreed');
+    assert.equal(Number((await quote(echo)).price), 30000);
+    const acc = (await db.query("SELECT price, duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted' ORDER BY ordinal DESC", [echo])).rows[0];
     assert.equal(Number(acc.price), 30000, 'the acceptance row records what was accepted'); assert.equal(Number(acc.duration_days), 0);
-    assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} وافق على السعر المقترح`);
-    // And the engagement — what a plan, a commission and a dispute read — carries 30000.
+    assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} وافق على سعرك 30,000 ريال`);
+    // And the engagement — what a plan, a commission and a dispute read — carries 30000: the hire on the quote whose
+    // acceptance carried no number.
     await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
     const e = (await db.query('SELECT agreed_price FROM engagements WHERE application_id = $1', [q])).rows[0];
     assert.equal(Number(e.agreed_price), 30000, 'the hire inherited a number nobody accepted');
   });
   test('0263: the customer accepts the contractor\'s LATEST counter, whatever the customer countered since', async () => {
     const { q } = await situation();
-    await round(ids.contractor, q, 'counter', 18000, 12);
-    await round(ids.customer, q, 'counter', 16000);
-    await round(ids.contractor, q, 'counter', 17000, 10);
+    // 0489: every counter carries a message.
+    await round(ids.contractor, q, 'counter', 18000, 12, 'سعر المواد ارتفع');
+    await round(ids.customer, q, 'counter', 16000, 0, 'هذا أقصى ما أستطيع');
+    await round(ids.contractor, q, 'counter', 17000, 10, 'نلتقي في المنتصف');
     assert.equal((await round(ids.customer, q, 'accepted')).rows[0].n, 'agreed');
     const s = await quote(q);
     assert.equal(Number(s.price), 17000); assert.equal(Number(s.duration_days), 10);
   });
   test('0265: a decline closes the round — an acceptance after it answers nothing until a fresh counter (Elsaid, 23 Sep)', async () => {
     const { q } = await situation();
-    await round(ids.customer, q, 'counter', 30000);        // 1
-    await round(ids.contractor, q, 'counter', 40000, 12);  // 2
+    // 0489: every counter carries a message.
+    await round(ids.customer, q, 'counter', 30000, 0, 'ممكن أقل؟');        // 1
+    await round(ids.contractor, q, 'counter', 40000, 12, 'هذا سعر السوق');  // 2
     await round(ids.customer, q, 'declined');              // 3 — the customer walks away
     // c8's build on 0263: this was `agreed` at 30000, a number its maker had withdrawn.
     assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_round($1, 'accepted', 0, 0, '')", [q]), { code: '23514', constraint: 'accept_answers_counter' });
@@ -164,7 +171,7 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     let s = await quote(q);
     assert.equal(s.negotiation, 'declined'); assert.equal(Number(s.price), 40000, 'the contractor\'s counter had moved the quote; a refused acceptance must not move it back');
     // A fresh counter reopens the round, and THAT is what an acceptance answers.
-    await round(ids.customer, q, 'counter', 32000);        // 4
+    await round(ids.customer, q, 'counter', 32000, 0, 'عرض أخير');        // 4
     assert.equal((await round(ids.contractor, q, 'accepted')).rows[0].n, 'agreed');
     s = await quote(q);
     assert.equal(Number(s.price), 32000); assert.equal(Number(s.duration_days), 12, 'the fresh counter carried no duration; the quote keeps its own');
@@ -174,44 +181,55 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     for (const who of ['contractor', 'customer'])
       assert.deepEqual(await refusalOf(ids[who], "SELECT application_round($1, 'accepted', 0, 0, '')", [q]), { code: '23514', constraint: 'accept_answers_counter' }, who);
     // A counter by MY side, and a decline by theirs, are not counters of theirs.
-    await round(ids.customer, q, 'counter', 12000);
+    await round(ids.customer, q, 'counter', 12000, 0, 'ميزانيتي محدودة'); // 0489: a counter carries a message
     await round(ids.contractor, q, 'declined');
     assert.deepEqual(await refusalOf(ids.customer, "SELECT application_round($1, 'accepted', 0, 0, '')", [q]), { code: '23514', constraint: 'accept_answers_counter' });
     assert.equal((await quote(q)).negotiation, 'declined');
     assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 2);
   });
-  test('a counter with no number, and a decline, in Firebase\'s words', async () => {
+  test('0489: a counter with no number is refused, and a decline names the price it turns down', async () => {
+    // 0489 (the owner, 18 Nov 2026): a counter is a new price, so one with no number is refused (round_needs_price)
+    // where Firebase's «ردّ على العرض» took it; recorded nothing, told nobody, moved nothing.
     const { q } = await situation();
-    await round(ids.contractor, q, 'counter', 0, 0, 'السعر ثابت');
-    assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} ردّ على العرض`);
+    assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_round($1, 'counter', 0, 0, 'السعر ثابت')", [q]), { code: '22023', constraint: 'round_needs_price' });
+    assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 0);
+    assert.equal((await told(ids.customer)).length, 0);
     assert.equal(Number((await quote(q)).price), 15000, 'a contractor\'s round with no number moved the price');
+    await round(ids.contractor, q, 'counter', 18000, 0, 'السعر ثابت');
+    assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} يقترح 18,000 ريال: "السعر ثابت"`);
     await round(ids.customer, q, 'declined');
     const t = await told(ids.contractor);
-    assert.deepEqual([t[0].title, t[0].body], ['تم رفض العرض المقابل', `${NAMES.customer} لم يوافق على السعر المقترح`]);
+    // 0489: the decline names the price it turned down; with no reason given, nothing follows it.
+    assert.deepEqual([t[0].title, t[0].body], ['تم رفض العرض المقابل', `${NAMES.customer} لم يوافق على السعر المقترح 18,000 ريال`]);
     assert.equal((await quote(q)).negotiation, 'declined');
   });
-  test('eight rounds is the most, named — not the CHECK\'s real name', async () => {
+  test('twenty rounds is the most, named — not the CHECK\'s real name', async () => {
+    // 0489: twenty rounds, not eight (the owner, 18 Nov 2026: «and so on till one agrees»); each counter with a message.
     const { q } = await situation();
-    for (let i = 0; i < 8; i++) await round(i % 2 ? ids.contractor : ids.customer, q, 'counter', 100 + i);
-    const ninth = await refusalOf(ids.customer, "SELECT application_round($1, 'counter', 1, 0, '')", [q]);
-    assert.deepEqual(ninth, { code: '23514', constraint: 'rounds_full' });
-    assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 8);
+    for (let i = 0; i < 20; i++) await round(i % 2 ? ids.contractor : ids.customer, q, 'counter', 100 + i, 0, `جولة ${i + 1}`);
+    const next = await refusalOf(ids.customer, "SELECT application_round($1, 'counter', 1, 0, 'جولة أخرى')", [q]);
+    assert.deepEqual(next, { code: '23514', constraint: 'rounds_full' });
+    assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 20);
   });
-  test('a decided or withdrawn quote is not negotiated; note and numbers are clamped', async () => {
+  test('a decided or withdrawn quote is not negotiated; a long note is refused, the days are clamped', async () => {
     for (const st of ['approved', 'withdrawn', 'rejected']) {
       const { q } = await situation(st);
       assert.deepEqual(await refusalOf(ids.customer, "SELECT application_round($1, 'counter', 1, 0, '')", [q]), { code: '23514', constraint: 'quote_negotiable' }, st);
     }
     const { q } = await situation();
-    await round(ids.contractor, q, 'counter', 1, 99999, 'x'.repeat(400));
+    // 0489: a message over 280 characters is refused (round_note_long), not cut silently as before; nothing recorded.
+    assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_round($1, 'counter', 1, 99999, $2)", [q, 'x'.repeat(400)]), { code: '22023', constraint: 'round_note_long' });
+    assert.equal(Number((await db.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count), 0);
+    await round(ids.contractor, q, 'counter', 1, 99999, 'x'.repeat(280));
     const r = (await db.query('SELECT length(note) AS l, duration_days FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0];
     assert.equal(Number(r.l), 280); assert.equal(Number(r.duration_days), 3650);
   });
   test('THE INVARIANT: each side is told exactly once per round the OTHER side filed', async () => {
     const { q } = await situation();
     // Each round in its maker's turn (0356 refuses a second counter in a row), and the two sides' counts unequal.
-    const plan = [['customer', 'counter'], ['contractor', 'counter'], ['customer', 'declined'], ['contractor', 'counter'], ['customer', 'accepted']];
-    for (const [who, kind] of plan) await round(ids[who], q, kind, 5000);
+    // 0489: each counter a new price with a message; an answer carries neither.
+    const plan = [['customer', 'counter', 5000], ['contractor', 'counter', 6000], ['customer', 'declined'], ['contractor', 'counter', 5500], ['customer', 'accepted']];
+    for (const [who, kind, price] of plan) await round(ids[who], q, kind, price ?? 0, 0, kind === 'counter' ? 'سعر جديد' : '');
     assert.equal((await told(ids.contractor)).length, plan.filter(([w]) => w === 'customer').length);
     assert.equal((await told(ids.customer)).length, plan.filter(([w]) => w === 'contractor').length);
   });

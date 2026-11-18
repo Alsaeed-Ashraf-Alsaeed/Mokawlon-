@@ -108,8 +108,9 @@ describe('0339 the functions that still trim by the space alone', () => {
   // lower case: a quoted name is exact). The review's first form read `btrim(` alone, so `ltrim(x)` or
   // `trim(both from x)` in a new function passed unlisted. A call built as a string and EXECUTEd is a string here,
   // and is not read.
+  // 0489: application_round left this list: its names and messages are read through app_trim.
   const STILL = [
-    'account_suspend', 'account_unsuspend', 'ad_review', 'application_decide', 'application_round', 'application_visit',
+    'account_suspend', 'account_unsuspend', 'ad_review', 'application_decide', 'application_visit',
     'application_withdraw', 'complaint_appeal', 'complaint_attach', 'complaint_decide', 'complaint_open', 'complaint_register',
     'complaint_respond', 'complaint_withdraw', 'content_view', 'listing_review', 'message_post', 'message_preview',
     'parse_loose_price', 'plan_accept', 'property_review', 'push_message_job', 'quote_filed_tells_customer',

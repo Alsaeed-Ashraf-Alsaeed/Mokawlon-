@@ -396,6 +396,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'already_approved': return fail(reply, 409, 'conflict', { reason: 'already_approved' });
       // The customer picked another quote on this project (0485): this one is closed for good, whatever the project's state.
       case 'not_picked': return fail(reply, 409, 'conflict', { reason: 'not_picked' });
+      // The price the two agreed in the talk stands (0489): an edit that moves it is refused, and so are milestones that no
+      // longer add up to it.
+      case 'already_agreed': return fail(reply, 409, 'conflict', { reason: 'already_agreed' });
+      case 'stages_mismatch': return fail(reply, 409, 'conflict', { reason: 'stages_mismatch', field: 'proposedStages' });
       // The milestones (H5-1a, 0303). One key twice is reachable over HTTP — `uniqueItems` compares
       // whole objects; more than twelve is not (`maxItems` refuses first), and is the in-process
       // contract for the website's server code, which calls core with no route in front of it.
@@ -540,6 +544,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           price: { type: 'number', minimum: 0, maximum: 100000000 },
           durationDays: { type: 'integer', minimum: 0, maximum: 3650 },
           note: { type: 'string', maxLength: 280 },
+          // 0489: the contractor's milestones re-split to the round's price, saved with it (owner, 18 Nov 2026).
+          proposedStages: PROPOSED_STAGES_IN,
         } },
       response: { 200: { type: 'object', properties: { negotiation: { type: 'string' } }, required: ['negotiation'] }, ...REFUSALS },
     },
@@ -557,6 +563,17 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'nothing_to_accept': return fail(reply, 409, 'conflict', { reason: 'nothing_to_accept' });
       // 0356 (FR17 T-b): a decline answers the other side's latest counter, as an acceptance does.
       case 'nothing_to_decline': return fail(reply, 409, 'conflict', { reason: 'nothing_to_decline' });
+      // 0489 (the owner, 18 Nov 2026: a new price comes with a message, and the talk runs «till one agrees»).
+      case 'not_open': return fail(reply, 409, 'conflict', { reason: 'not_open' });
+      case 'blocked': return fail(reply, 409, 'conflict', { reason: 'blocked' });
+      case 'already_agreed': return fail(reply, 409, 'conflict', { reason: 'already_agreed' });
+      case 'same_price': return fail(reply, 409, 'conflict', { reason: 'same_price' });
+      case 'stages_mismatch': return fail(reply, 409, 'conflict', { reason: 'stages_mismatch', field: 'proposedStages' });
+      case 'price_required': return fail(reply, 422, 'price_required', { field: 'price' });
+      case 'note_required': return fail(reply, 422, 'note_required', { field: 'note' });
+      case 'note_too_long': return fail(reply, 422, 'note_too_long', { field: 'note' });
+      case 'duplicate_stage': return fail(reply, 422, 'duplicate_stage', { field: 'proposedStages' });
+      case 'too_many_stages': return fail(reply, 422, 'too_many_stages', { field: 'proposedStages' });
       case 'accept_carries_no_number':
         return fail(reply, 400, 'validation_failed', { issues: [`an acceptance carries no price or duration of its own; the counter's ${out.accepted} is what is accepted`] });
       default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });

@@ -454,6 +454,8 @@ const APP_DEFINERS = [
   { sig: 'quote_filed_tells_customer(uuid)', call: 'quote_filed_tells_customer($1)', open: null },
   // NOTIFY-ALL B1 (0376): a re-filed quote tells its customer. The same caller and the same one answer.
   { sig: 'quote_refiled_tells_customer(uuid)', call: 'quote_refiled_tells_customer($1)', open: null },
+  // B9 (0489): a quote filed again after a withdrawal tells its customer as a new offer. The same caller and the same one answer.
+  { sig: 'quote_reoffered_tells_customer(uuid)', call: 'quote_reoffered_tells_customer($1)', open: null },
   // W-8i (0343): A3 welcomes the account it made. No argument; the caller's own, and only in the transaction that
   // created it, so a probe with no session writes nothing and answers 0.
   // W-8i (0344): C9's notice to a contractor. It derives the caller (the actor) and takes the contractor; with no
@@ -3054,6 +3056,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_resubmit',                                 // audit 18 Nov: a refused project edited goes back to the queue (0486)
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
       'quote_refiled_tells_customer',                     // NOTIFY-ALL B1: a re-filed one, once a quarter hour (0376)
+      'quote_reoffered_tells_customer',                   // B9: a re-offer after a withdrawal, as a new offer (0489)
       'account_welcome',                                  // W-8i: A3 welcomes the account it made (0343)
       'contractor_contacted',                             // W-8i: C9, a contact tells the contractor (0344)
       'request_invite',                                   // W-8i: a customer invites a contractor to quote (0345)
@@ -4082,6 +4085,8 @@ describe('a grant cannot be talked into anything', () => {
         'quote_filed_tells_customer',
         // NOTIFY-ALL B1: the re-file's door, the same — a count nothing keeps (0376).
         'quote_refiled_tells_customer',
+        // B9: the re-offer's door, the same — a count nothing keeps (0489).
+        'quote_reoffered_tells_customer',
         // NOTIFY-ALL C2/C3: a takedown's and a restore's notice to the owner, written in the moderator's transaction;
         // it returns nothing (0377).
         'report_tells_owner',
