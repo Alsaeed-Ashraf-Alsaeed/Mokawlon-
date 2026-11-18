@@ -96,6 +96,13 @@ services:
       NAFATH_PROVIDER: mock
       NAFATH_ALLOW_MOCK: "1"
       NAFATH_RETURN_URL: ${SITE_ORIGIN:?}/me/nafath
+      # نفاذ in the app (the number flow, 0483): the mock until Elm approves the subscription. Then the owner puts the four
+      # NAFATH_RABET_* / NAFATH_SERVICE values and NAFATH_MFA=rabet in .env (never the repository) and redeploys.
+      NAFATH_MFA: ${NAFATH_MFA:-mock}
+      NAFATH_RABET_BASE: ${NAFATH_RABET_BASE-}
+      NAFATH_RABET_APP_ID: ${NAFATH_RABET_APP_ID-}
+      NAFATH_RABET_APP_KEY: ${NAFATH_RABET_APP_KEY-}
+      NAFATH_SERVICE: ${NAFATH_SERVICE-}
       SITE_ORIGIN: ${SITE_ORIGIN:?}
       # Caddy reaches the published port from the bridge's gateway; only its X-Forwarded-For is believed.
       TRUST_PROXY: 172.29.0.1

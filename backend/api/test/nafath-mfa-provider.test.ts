@@ -1,0 +1,142 @@
+// منصة مقاولون — نفاذ in the app: the number flow's providers, with no network and no database (0483).
+// Elm's calls are held to the vendored spec (backend/api/vendor/nafath/nafath-app.openapi.json): the path, the
+// headers, the body; every failure is a word, and no failure's text carries the national id or the key.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { MfaProviderError, mfaProviderFromEnv, mockMfaProvider, rabetMfaProvider, readMfaRequest } from '../src/nafath-mfa-provider.ts';
+import { nationalIdLooksValid } from '../../core/src/nafath-mfa.ts';
+import { idEnding, withCheck } from './nafath-ids.ts';
+
+const ID = withCheck('100000004');
+const KEY = 'k3y-never-printed', APP = 'app-id-1';
+type Call = { url: string; init: RequestInit };
+const fakeFetch = (answer: (c: Call) => Response | Promise<Response>) => {
+  const calls: Call[] = [];
+  const f = (async (url: string | URL, init: RequestInit = {}) => { const c = { url: String(url), init }; calls.push(c); return answer(c); }) as unknown as typeof fetch;
+  return { f, calls };
+};
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const rabet = (f: typeof fetch) => rabetMfaProvider({ base: 'https://elm.example/nafath/', appId: APP, appKey: KEY, service: 'DigitalServiceEnrollmentWithoutBio' }, f);
+const problemOf = async (p: Promise<unknown>) => {
+  try { await p; } catch (e) {
+    assert.ok(e instanceof MfaProviderError, `not a provider error: ${e}`);
+    assert.ok(!e.message.includes(ID) && !e.message.includes(KEY), `a failure's text carries a secret: ${e.message}`);
+    return e.problem;
+  }
+  assert.fail('it did not fail');
+};
+
+describe('the national id as typed', () => {
+  test("Elm's pattern, and the check digit for a national id and an iqama", () => {
+    assert.equal(nationalIdLooksValid(ID), true);
+    assert.equal(nationalIdLooksValid(withCheck('200000007')), true);
+    const wrong = ID.slice(0, 9) + String((Number(ID[9]) + 1) % 10);
+    assert.equal(nationalIdLooksValid(wrong), false, 'a wrong check digit passed');
+    for (const bad of ['', '123', '0' + ID.slice(1), '7' + ID.slice(1), '8' + ID.slice(1), ID + '1', ID.slice(0, 9), '１' + ID.slice(1), ` ${ID.slice(1)}`]) {
+      assert.equal(nationalIdLooksValid(bad), false, `${JSON.stringify(bad)} passed`);
+    }
+    // The other leading digits Elm admits are Elm's to judge.
+    assert.equal(nationalIdLooksValid('3000000001'), true);
+  });
+});
+
+describe('rabet: Elm\'s "Nafath App" API', () => {
+  test('a request goes where the spec says, with the app\'s id and key, and answers {transId, random}', async () => {
+    const { f, calls } = fakeFetch(() => json(200, { transId: 'bb0fd95a-baa2-83ce-3f36-4ffc92fd49d0', random: '47' }));
+    const out = await rabet(f).request({ requestId: '01890a5d-ac96-774b-bcce-b30209a00999', nationalId: ID });
+    assert.deepEqual(out, { transId: 'bb0fd95a-baa2-83ce-3f36-4ffc92fd49d0', random: '47' });
+    const u = new URL(calls[0].url);
+    assert.equal(u.origin + u.pathname, 'https://elm.example/nafath/api/v1/mfa/request');
+    assert.deepEqual(Object.fromEntries(u.searchParams), { local: 'ar', requestId: '01890a5d-ac96-774b-bcce-b30209a00999' });
+    assert.equal(calls[0].init.method, 'POST');
+    const h = calls[0].init.headers as Record<string, string>;
+    assert.equal(h['APP-ID'], APP); assert.equal(h['APP-KEY'], KEY); assert.equal(h.app_id, APP); assert.equal(h.app_key, KEY);
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { nationalId: ID, service: 'DigitalServiceEnrollmentWithoutBio' });
+    // The spec's own paths, so a renamed path here is a failure and not a silence.
+    const spec = JSON.parse(readFileSync(new URL('../vendor/nafath/nafath-app.openapi.json', import.meta.url), 'utf8'));
+    assert.ok(spec.paths['/api/v1/mfa/request'].post && spec.paths['/api/v1/mfa/request/status'].post);
+    assert.deepEqual(spec.components.schemas.MfaRequestModel.required.sort(), ['nationalId', 'service']);
+  });
+
+  test('a status call sends the three values and reads the four words', async () => {
+    for (const status of ['WAITING', 'REJECTED', 'EXPIRED', 'COMPLETED'] as const) {
+      const { f, calls } = fakeFetch(() => json(200, { status }));
+      assert.equal(await rabet(f).status({ nationalId: ID, transId: 't-1', random: '47' }), status);
+      assert.equal(new URL(calls[0].url).pathname, '/nafath/api/v1/mfa/request/status');
+      assert.deepEqual(JSON.parse(String(calls[0].init.body)), { nationalId: ID, transId: 't-1', random: '47' });
+    }
+    const { f } = fakeFetch(() => json(200, { status: 'DONE' }));
+    assert.equal(await problemOf(rabet(f).status({ nationalId: ID, transId: 't', random: '47' })), 'unavailable');
+  });
+
+  test('every failure is a word, and none carries the id, the key, or Elm\'s body', async () => {
+    const echo = { message: `bad ${ID} ${KEY}` };
+    const cases: [Response | Error, string][] = [
+      [json(403, echo), 'unavailable'], [json(401, echo), 'unavailable'], [json(429, echo), 'unavailable'],
+      [json(500, echo), 'unavailable'], [json(502, echo), 'unavailable'], [json(409, echo), 'pending'],
+      [json(400, { message: 'An active request already exists' }), 'pending'], [json(400, echo), 'refused'],
+      [json(404, echo), 'refused'], [json(200, { transId: '', random: '47' }), 'unavailable'],
+      [json(200, { transId: 'x', random: '7' }), 'unavailable'], [json(200, { transId: 'x'.repeat(101), random: '47' }), 'unavailable'],
+      [new Response('not json', { status: 200 }), 'unavailable'], [new TypeError(`fetch failed ${ID}`), 'unavailable'],
+    ];
+    for (const [answer, word] of cases) {
+      const { f } = fakeFetch(() => { if (answer instanceof Error) throw answer; return answer.clone(); });
+      assert.equal(await problemOf(rabet(f).request({ requestId: 'r', nationalId: ID })), word, `${answer instanceof Error ? answer.name : answer.status} → ${word}`);
+    }
+  });
+
+  test('a numeric random is read as its two digits', () => {
+    assert.deepEqual(readMfaRequest({ transId: 't', random: 7 }), { transId: 't', random: '07' });
+    assert.deepEqual(readMfaRequest({ transId: 't', random: 47 }), { transId: 't', random: '47' });
+    assert.equal(readMfaRequest({ transId: 't', random: 147 }), null);
+    assert.equal(readMfaRequest(null), null);
+  });
+});
+
+describe('the mock', () => {
+  test('its answer is chosen by the last digit and the time since the request, and it keeps no state', async () => {
+    let now = 1_800_000_000_000;
+    const m = mockMfaProvider({ now: () => now });
+    const ask = async (nationalId: string) => {
+      const r = await m.request({ requestId: 'x', nationalId });
+      assert.match(r.random, /^\d{2}$/);
+      assert.match(r.transId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      return r.transId;
+    };
+    const ok = idEnding('4'), no = idEnding('0'), late = idEnding('9');
+    const [t1, t0, t9] = [await ask(ok), await ask(no), await ask(late)];
+    // A second provider (a restarted API) answers the same: the time is in the transId.
+    const again = mockMfaProvider({ now: () => now });
+    const status = (id: string, t: string) => again.status({ nationalId: id, transId: t, random: '10' });
+    assert.deepEqual([await status(ok, t1), await status(no, t0), await status(late, t9)], ['WAITING', 'WAITING', 'WAITING']);
+    now += 4_000;
+    assert.deepEqual([await status(ok, t1), await status(no, t0), await status(late, t9)], ['WAITING', 'REJECTED', 'WAITING']);
+    now += 4_000;
+    assert.deepEqual([await status(ok, t1), await status(no, t0), await status(late, t9)], ['COMPLETED', 'REJECTED', 'WAITING']);
+    now += 172_000;
+    assert.equal(await status(late, t9), 'EXPIRED');
+    assert.equal(await again.status({ nationalId: ok, transId: 'zz', random: '10' }), 'EXPIRED', 'a transId it never minted');
+  });
+});
+
+describe('the environment', () => {
+  test('none, a mock only by its opt-in, and rabet only whole and over https', () => {
+    assert.equal(mfaProviderFromEnv({}).provider, null);
+    assert.equal(mfaProviderFromEnv({ NAFATH_MFA: 'none' }).provider, null);
+    for (const v of [undefined, '', '0', 'false', 'no', 'off', 'TRUE ']) {
+      const r = mfaProviderFromEnv({ NAFATH_MFA: 'mock', NAFATH_ALLOW_MOCK: v });
+      assert.equal(r.provider === null, v !== 'TRUE ', `NAFATH_ALLOW_MOCK=${JSON.stringify(v)}`);
+    }
+    const mock = mfaProviderFromEnv({ NAFATH_MFA: 'mock', NAFATH_ALLOW_MOCK: '1' });
+    assert.equal(mock.provider?.name, 'mock-mfa'); assert.match(mock.notice ?? '', /MOCK/);
+    const whole = { NAFATH_MFA: 'rabet', NAFATH_RABET_BASE: 'https://elm.example', NAFATH_RABET_APP_ID: APP, NAFATH_RABET_APP_KEY: KEY, NAFATH_SERVICE: 's' };
+    assert.equal(mfaProviderFromEnv(whole).provider?.name, 'rabet');
+    for (const k of ['NAFATH_RABET_BASE', 'NAFATH_RABET_APP_ID', 'NAFATH_RABET_APP_KEY', 'NAFATH_SERVICE']) {
+      const r = mfaProviderFromEnv({ ...whole, [k]: '' });
+      assert.equal(r.provider, null); assert.match(r.reason ?? '', new RegExp(k)); assert.ok(!(r.reason ?? '').includes(KEY));
+    }
+    assert.equal(mfaProviderFromEnv({ ...whole, NAFATH_RABET_BASE: 'http://elm.example' }).provider, null);
+    assert.equal(mfaProviderFromEnv({ NAFATH_MFA: 'oidc' }).provider, null);
+  });
+});

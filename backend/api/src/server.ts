@@ -104,6 +104,8 @@ import { registerReportRoutes } from './report-routes.ts';
 import { registerSocialRoutes } from './social-routes.ts';
 import { registerViewRoutes } from './views-routes.ts';
 import { registerNafathRoutes } from './nafath-routes.ts';
+import { registerNafathMfaRoutes } from './nafath-mfa-routes.ts';
+import type { NafathMfaProvider } from './nafath-mfa-provider.ts';
 import type { NafathProvider } from './nafath-provider.ts';
 import type { Realtime } from './realtime.ts';
 import type { ObjectStore } from './object-store.ts';
@@ -135,6 +137,8 @@ export interface ServerDeps {
   nidKey?: Buffer | null;
   /** The نفاذ provider (T1, T2); null when the environment names none. */
   nafath?: NafathProvider | null;
+  /** نفاذ in the app: the number flow's provider (0483); null when NAFATH_MFA names none. */
+  nafathMfa?: NafathMfaProvider | null;
   /** `NAFATH_HMAC_KEY`: keys the identity's hash (T2). */
   nafathHmacKey?: Buffer | null;
   /**
@@ -483,6 +487,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerSocialRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerViewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerNafathRoutes(app, { auth: deps.auth, tx: deps.tx, nafath: deps.nafath, nafathHmacKey: deps.nafathHmacKey, nidKey: deps.nidKey });
+  registerNafathMfaRoutes(app, { auth: deps.auth, tx: deps.tx, nafathMfa: deps.nafathMfa, nafathHmacKey: deps.nafathHmacKey, nidKey: deps.nidKey,
+    report: (name, message) => reportFailure(deps.health, `${name}_mfa`, message) });
 
   // ---------------------------------------------------------------- C1
   //

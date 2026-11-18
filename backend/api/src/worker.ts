@@ -79,6 +79,8 @@ export const SWEEPS: readonly Sweep[] = [
   // A chat opened and not written in for ten minutes tells the other person, once (0477).
   { name: 'conversation_opened_sweep', sql: 'SELECT conversation_opened_sweep(200) AS n' },
   { name: 'session_expire_due', sql: 'SELECT session_expire_due(500) AS n' },
+  // A نفاذ number nobody came back to closes as expired, its sealed identity erased, and the person is told (0483).
+  { name: 'nafath_mfa_expire_sweep', sql: 'SELECT nafath_mfa_expire_sweep(200) AS n' },
   // An upload nothing has held for a day is LET GO here (0296) — only marked; `sweepUploads`
   // removes its object in a later round, behind the guard `uploads_detached` keeps.
   { name: 'uploads_let_go', sql: 'SELECT uploads_let_go(200) AS n' },
