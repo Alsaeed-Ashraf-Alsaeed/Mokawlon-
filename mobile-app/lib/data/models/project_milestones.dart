@@ -226,6 +226,22 @@ class ProjectMilestones {
   /// and withdrawals are not held by a close.
   bool get canAsk => live && closing == null;
 
+  /// The milestone the close's warning names (the owner, 18 Nov 2026: ONE, never a count): the earliest agreed one not done,
+  /// else the earliest still proposed, as the chat's top card picks it (core's hireCardSql); null when every one is done, or
+  /// there is none.
+  ProjectMilestone? get atHand {
+    ProjectMilestone? proposed;
+    // Latest first as sent: from the end is the earliest first.
+    for (final ProjectMilestone m in milestones.reversed) {
+      if (m.state == MilestoneState.active) return m;
+      if (m.state == MilestoneState.proposed) proposed ??= m;
+    }
+    return proposed;
+  }
+
+  /// More than one is not done yet: the warning says «مراحل … منها» rather than «مرحلة», and never how many.
+  bool get severalUnfinished => milestones.where((ProjectMilestone m) => m.state != MilestoneState.done).length > 1;
+
   /// The server's page, or null for anything that is not one: no project, or a role this build does not know. A milestone this
   /// build cannot draw is left out, never the whole page.
   static ProjectMilestones? tryParse(Object? json) {
@@ -262,6 +278,110 @@ class ProjectMilestones {
       closing: closing?.kind == ProjectAskKind.close ? closing : null,
       canReview: json['canReview'] == true,
       milestones: List<ProjectMilestone>.unmodifiable(milestones),
+    );
+  }
+}
+
+/// The moment one card of an ask stands for (0481's `messages.ask_step`): asked, a proposal its proposer revised before it was
+/// answered, and the three ends.
+enum AskStep { asked, revised, accepted, rejected, withdrawn }
+
+AskStep? askStepFrom(Object? wire) => switch (wire) {
+      'asked' => AskStep.asked,
+      'revised' => AskStep.revised,
+      'accepted' => AskStep.accepted,
+      'rejected' => AskStep.rejected,
+      'withdrawn' => AskStep.withdrawn,
+      _ => null,
+    };
+
+/// Where an ask stands (0481's `project_asks.state`).
+enum AskState { open, accepted, rejected, withdrawn }
+
+AskState? askStateFrom(Object? wire) => switch (wire) {
+      'open' => AskState.open,
+      'accepted' => AskState.accepted,
+      'rejected' => AskState.rejected,
+      'withdrawn' => AskState.withdrawn,
+      _ => null,
+    };
+
+/// A milestones card in the project's chat (0481: every step of an ask is a message, sent by whoever took it; the messages'
+/// `ask`, core's messageAsk). Read as sent, every name exactly: anything this build cannot draw is no card, and the message is
+/// drawn as the plain sentence the server wrote for it, as a build before the cards draws it.
+class MessageAsk {
+  const MessageAsk({
+    required this.id,
+    required this.step,
+    required this.kind,
+    required this.state,
+    required this.mine,
+    required this.latest,
+    this.milestoneId = '',
+    this.values,
+    this.was,
+    this.reason = '',
+  });
+
+  final String id;
+
+  /// This card's moment.
+  final AskStep step;
+  final ProjectAskKind kind;
+
+  /// The ask as it stood when the message was read: a card read before its answer still says open.
+  final AskState state;
+
+  /// The reader asked it. The asker sends «asked», «revised» and «withdrawn»; the other one sends the answer.
+  final bool mine;
+
+  /// The ask's newest card when the message was read: the one that carries its buttons while it is open.
+  final bool latest;
+
+  /// The milestone it is about; '' for the close.
+  final String milestoneId;
+
+  /// What it is about as it stands: a change's asked-for values, otherwise the milestone's own; null for the close.
+  final MilestoneValues? values;
+
+  /// A change's old values; null for every other kind.
+  final MilestoneValues? was;
+
+  /// The reason given with a «لا»; '' for none.
+  final String reason;
+
+  /// An answer or a withdrawal: drawn as a line across the chat, not as a card on its sender's side.
+  bool get isEnd => step == AskStep.accepted || step == AskStep.rejected || step == AskStep.withdrawn;
+
+  /// The milestone's name as the two know it: a change's old title, the milestone's own otherwise; '' for the close.
+  String get title => (was ?? values)?.title ?? '';
+
+  /// The server's card, or null: no id, a step, kind or state this build does not know, a milestone's card that does not say
+  /// which milestone, or a change that does not say what it changes from.
+  static MessageAsk? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final Object? id = json['id'];
+    final AskStep? step = askStepFrom(json['step']);
+    final ProjectAskKind? kind = projectAskKindFrom(json['kind']);
+    final AskState? state = askStateFrom(json['state']);
+    if (id is! String || id.isEmpty || step == null || kind == null || state == null) return null;
+    final bool close = kind == ProjectAskKind.close;
+    final MilestoneValues? values = close ? null : MilestoneValues.tryParse(json['values']);
+    final MilestoneValues? was = kind == ProjectAskKind.change ? MilestoneValues.tryParse(json['was']) : null;
+    if (!close && values == null) return null;
+    if (kind == ProjectAskKind.change && was == null) return null;
+    final Object? milestone = json['milestoneId'], reason = json['reason'];
+    return MessageAsk(
+      id: id,
+      step: step,
+      kind: kind,
+      state: state,
+      mine: json['mine'] == true,
+      latest: json['latest'] == true,
+      milestoneId: !close && milestone is String ? milestone : '',
+      values: values,
+      was: was,
+      reason: reason is String ? reason.trim() : '',
     );
   }
 }

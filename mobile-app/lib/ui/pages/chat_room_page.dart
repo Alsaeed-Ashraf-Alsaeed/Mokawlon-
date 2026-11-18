@@ -14,15 +14,17 @@ import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../data/api/chat_nudge.dart';
 import '../../data/api/chat_store.dart' show ChatApi;
 import '../../data/api/deals_api.dart';
-import '../../data/api/milestones_api.dart' show MilestoneStore;
+import '../../data/api/milestones_api.dart';
 import '../../data/api/saved_remote.dart' show isApiId;
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/chat_about_model.dart';
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/models/content_report_model.dart';
+import '../../data/models/project_milestones.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
 import '../../logic/deal_cubit/deal_cubit.dart';
@@ -35,6 +37,8 @@ import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/list_footer.dart';
+import '../widgets/milestones/milestone_chat_cards.dart';
+import '../widgets/milestones/milestone_sheets.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/request/site_photos.dart';
@@ -77,7 +81,7 @@ class ChatRoomPage extends StatefulWidget {
   @visibleForTesting
   final Future<Widget?> Function(BuildContext context, ChatThreadModel thread, String otherKey)? openOffer;
 
-  /// The milestones page's store (0482): the API's by default; a test hands its own.
+  /// The milestones' store (0482): the page's, the cards' and the «+»'s. The API's by default; a test hands its own.
   @visibleForTesting
   final MilestoneStore? milestones;
 
@@ -293,9 +297,118 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
         otherName: _otherName,
         projectTitle: project.title.isEmpty ? about.projectSummary.trim() : project.title,
         agreedPrice: project.agreedPrice,
-        store: widget.milestones,
+        store: _plans,
       ),
     ));
+  }
+
+  /// The milestones' store (0482): the cards' answers, the «+»'s requests, and the page's.
+  late final MilestoneStore _plans = widget.milestones ?? MilestonesApi.fromEnvironment();
+
+  /// The step on its way from this room (a request's id, or `+` for the sheet's): every card's buttons and the «+» wait.
+  String? _planBusy;
+
+  /// The requests this room answered or took back, and how: their cards draw no buttons before the answer's own card comes.
+  final Map<String, AskState> _endedHere = <String, AskState>{};
+
+  /// Milestones are asked and answered here (design D; the owner, 18 Nov 2026): a project's chat whose hire is under way, both
+  /// people here, the chat open. Every door refuses otherwise (`not_live`, `other_gone`), so nothing is offered. A project
+  /// cancelled since is its hire's `cancelled`, which the room's own read of the thread names.
+  bool get _plansLive {
+    final ChatAbout? project = _about?.about;
+    return project is ChatAboutRequest &&
+        project.milestones != null &&
+        project.hire == 'hired' &&
+        !_otherGone &&
+        !_readOnly;
+  }
+
+  /// One step from the chat: a card's answer, a request taken back, the close asked. A refusal is said in a line, and the
+  /// conversation is asked again (replayed after its last message): the request may have moved since its card was read. The top
+  /// card reads again either way.
+  Future<void> _planStep(String key, Future<ProjectMilestones> Function() call, {String ask = '', AskState? ends}) async {
+    if (_planBusy != null) return;
+    setState(() => _planBusy = key);
+    try {
+      await call();
+      if (!mounted) return;
+      setState(() {
+        _planBusy = null;
+        if (ask.isNotEmpty && ends != null) _endedHere[ask] = ends;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _planBusy = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(milestoneFailureText(error))));
+      ChatNudge.conversation(widget.chatId);
+    }
+    unawaited(_loadThread());
+  }
+
+  /// «قبول» on the other side's request; a close asks once more, as on the page: it is final.
+  Future<void> _acceptAsk(MessageAsk ask) async {
+    if (_planBusy != null) return;
+    if (ask.kind == ProjectAskKind.close && !await confirmCloseAnswer(context)) return;
+    if (!mounted) return;
+    await _planStep(ask.id, () => _plans.answer(ask.id, accept: true), ask: ask.id, ends: AskState.accepted);
+  }
+
+  /// «رفض» with its reason (1–280 code points), in the reason sheet, which says its own refusals.
+  Future<void> _refuseAsk(MessageAsk ask) async {
+    if (_planBusy != null) return;
+    final ProjectMilestones? page = await showMilestoneReasonSheet(
+      context,
+      heading: milestoneRefuseHeading(ask.kind),
+      otherName: _otherName,
+      send: (String reason) => _plans.answer(ask.id, accept: false, reason: reason),
+    );
+    if (page == null || !mounted) return;
+    setState(() => _endedHere[ask.id] = AskState.rejected);
+    unawaited(_loadThread());
+  }
+
+  /// «سحب الطلب» on my own request.
+  Future<void> _withdrawAsk(MessageAsk ask) =>
+      _planStep(ask.id, () => _plans.withdraw(ask.id), ask: ask.id, ends: AskState.withdrawn);
+
+  /// The «+» beside the camera (P1): a milestone proposed (F1), or the close asked (C1).
+  Future<void> _plus() async {
+    if (_planBusy != null) return;
+    final ChatAbout? project = _about?.about;
+    final String title = project is ChatAboutRequest && project.title.isNotEmpty ? project.title : (_about?.projectSummary.trim() ?? '');
+    final ChatPlanChoice? choice = await showChatPlanSheet(context, projectTitle: title, otherName: _otherName);
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case ChatPlanChoice.addMilestone:
+        final ProjectMilestones? page = await showMilestoneSheet(
+          context,
+          mode: MilestoneSheetMode.add,
+          otherName: _otherName,
+          send: (MilestoneValues values) => _plans.propose(widget.chatId, values),
+        );
+        if (page != null && mounted) unawaited(_loadThread());
+      case ChatPlanChoice.closeProject:
+        await _askClose();
+    }
+  }
+
+  /// C1: the hire's page is read first, so the warning names a milestone not done as it stands now; then the request.
+  Future<void> _askClose() async {
+    if (_planBusy != null) return;
+    setState(() => _planBusy = '+');
+    final ProjectMilestones page;
+    try {
+      page = await _plans.page(widget.chatId);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _planBusy = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(milestoneFailureText(error))));
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _planBusy = null);
+    if (!await confirmCloseAsk(context, page: page, otherName: _otherName) || !mounted) return;
+    await _planStep('+', () => _plans.askClose(widget.chatId));
   }
 
   /// The signed-in account's cubit, or null when none is above the room (a test builds the room without one).
@@ -371,6 +484,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     if (last.id == _lastMarkedMessageId) return;
     _lastMarkedMessageId = last.id;
     _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
+    // A milestones card (0481): what the top card's «المراحل» row says may have moved with it.
+    if (last.ask != null) unawaited(_loadThread());
     // The other party is writing: they may have answered, or proposed, since the strip was read.
     unawaited(_deals.refresh());
   }
@@ -690,6 +805,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   Widget _messageList(ChatRoomState state) {
     // Reversed so new messages appear at the bottom without manual scrolling.
     final List<ChatMessageModel> ordered = state.messages.reversed.toList();
+    final _Cards cards = _Cards.of(state.messages, endedHere: _endedHere, live: _plansLive && !state.ended);
 
     return ListView.builder(
       controller: _scroll,
@@ -717,25 +833,49 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
             ),
           );
         }
-        return _bubble(ordered[index]);
+        return _bubble(ordered[index], cards);
       },
     );
   }
 
-  Widget _bubble(ChatMessageModel message) {
+  Widget _bubble(ChatMessageModel message, _Cards cards) {
     final bool mine = message.isMine(widget.myPhone);
     final me = _users()?.currentUserModel;
+    final MessageAsk? ask = message.ask;
+    // A milestones card (design D): an answer or a withdrawal is a line across the chat, a request a card on its sender's side.
+    if (ask != null && ask.isEnd) return MilestoneEndLine(key: ValueKey<String>('chatRow-${message.id}'), messageId: message.id, ask: ask);
+    final Widget avatar = _PersonAvatar(
+      key: ValueKey<String>('chatAvatar-${message.id}'),
+      name: mine ? (me?.name ?? '') : _otherName,
+      imageUrl: mine ? (me?.imageUrl ?? '') : _otherImageUrl,
+      size: 30.r,
+    );
+    if (ask != null) {
+      return _MessageRow(
+        key: ValueKey<String>('chatRow-${message.id}'),
+        mine: mine,
+        avatar: avatar,
+        child: MilestoneAskCard(
+          messageId: message.id,
+          ask: ask,
+          state: cards.stateOf(ask),
+          otherName: _otherName,
+          thisYear: DateTime.now().year,
+          time: _time(message.sentAt),
+          actions: cards.carriesButtons(message.id, ask),
+          busy: _planBusy != null,
+          onAccept: () => unawaited(_acceptAsk(ask)),
+          onReject: () => unawaited(_refuseAsk(ask)),
+          onWithdraw: () => unawaited(_withdrawAsk(ask)),
+        ),
+      );
+    }
 
     // Side follows who sent it, and the sender's picture sits beside it (_MessageRow)...
     return _MessageRow(
       key: ValueKey<String>('chatRow-${message.id}'),
       mine: mine,
-      avatar: _PersonAvatar(
-        key: ValueKey<String>('chatAvatar-${message.id}'),
-        name: mine ? (me?.name ?? '') : _otherName,
-        imageUrl: mine ? (me?.imageUrl ?? '') : _otherImageUrl,
-        size: 30.r,
-      ),
+      avatar: avatar,
       child: Container(
         key: ValueKey<String>('chatBubble-${message.id}'),
         constraints: BoxConstraints(maxWidth: 280.w),
@@ -883,6 +1023,14 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
             if (pending != null) _pendingPhotoPreview(pending),
             Row(
               children: [
+                // P1 (design D): milestones and the close, on a project's chat whose hire is under way only.
+                if (_plansLive)
+                  IconButton(
+                    key: const ValueKey<String>('chatPlanPlus'),
+                    tooltip: 'المراحل وإغلاق المشروع',
+                    onPressed: _planBusy == null ? () => unawaited(_plus()) : null,
+                    icon: Icon(Icons.add_circle_outline, size: 24.r, color: MyStyles.c2),
+                  ),
                 IconButton(
                   tooltip: 'إرفاق صورة',
                   onPressed: _sendingPhoto ? null : _pickPhoto,
@@ -1133,4 +1281,38 @@ Future<Widget?> resolveChatOffer(BuildContext context, ChatThreadModel thread, S
   }
   final AskedService? project = await users.loadBoardProject(thread.advertId);
   return project == null ? null : MyQuotePage(askedService: project);
+}
+
+/// What the room knows of each milestones request from the cards it holds (oldest first): its newest card, and how it ended. A
+/// card is read once, so one read before its answer still says open; the answer's card, or this room's own step, says it ended.
+class _Cards {
+  _Cards._(this._newest, this._ends, this._live);
+
+  factory _Cards.of(List<ChatMessageModel> messages, {required Map<String, AskState> endedHere, required bool live}) {
+    final Map<String, String> newest = <String, String>{};
+    final Map<String, AskState> ends = <String, AskState>{...endedHere};
+    for (final ChatMessageModel m in messages) {
+      final MessageAsk? ask = m.ask;
+      if (ask == null) continue;
+      newest[ask.id] = m.id;
+      final AskState? end = switch (ask.step) {
+        AskStep.accepted => AskState.accepted,
+        AskStep.rejected => AskState.rejected,
+        AskStep.withdrawn => AskState.withdrawn,
+        _ => ask.state == AskState.open ? null : ask.state,
+      };
+      if (end != null) ends[ask.id] = end;
+    }
+    return _Cards._(newest, ends, live);
+  }
+
+  final Map<String, String> _newest;
+  final Map<String, AskState> _ends;
+  final bool _live;
+
+  AskState stateOf(MessageAsk ask) => _ends[ask.id] ?? ask.state;
+
+  /// Only the newest card of a request still open carries its buttons, in a chat whose hire is under way.
+  bool carriesButtons(String messageId, MessageAsk ask) =>
+      _live && ask.latest && _newest[ask.id] == messageId && stateOf(ask) == AskState.open;
 }

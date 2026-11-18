@@ -18,9 +18,14 @@ import '../../../data/models/project_milestones.dart';
 import '../../../data/text_cut.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicMonth;
+import '../project_plan/plan_widgets.dart' show formatRiyals;
 import '../reviews/review_words_limit.dart' show CodePointLimit;
 
 const Color kMilestoneRed = Color(0xFFC62828);
+
+/// What waits on the reader: the page's chips and the chat's cards.
+const Color kMilestoneAmberInk = Color(0xFF9A5B00);
+const Color kMilestoneAmberGround = Color(0xFFFFF3D6);
 
 /// «10 – 20 ديسمبر», «28 ديسمبر – 5 يناير», with the year where it is not [thisYear] (or the two days' years differ).
 String milestoneRange(DateTime from, DateTime to, {required int thisYear}) {
@@ -33,6 +38,28 @@ String milestoneRange(DateTime from, DateTime to, {required int thisYear}) {
   if (sameYear) return '${dm(from)} – ${dm(to)} ${to.year}';
   return '${dm(from)} ${from.year} – ${dm(to)} ${to.year}';
 }
+
+/// What a change asks, field by field, against what the milestone says now: only what it changes (the page's open ask and the
+/// chat's card say the same lines).
+List<String> milestoneChangeLines(MilestoneValues to, MilestoneValues was, {required int thisYear}) {
+  String range(MilestoneValues v) => milestoneRange(v.startsOn, v.endsOn, thisYear: thisYear);
+  return <String>[
+    if (to.title != was.title) 'العنوان: «${to.title}» بدلًا من «${was.title}»',
+    if (!to.sameDays(was)) 'التاريخ: ${range(to)} بدلًا من ${range(was)}',
+    if ((to.amount * 100).round() != (was.amount * 100).round())
+      'المبلغ: ${formatRiyals(to.amount)} بدلًا من ${formatRiyals(was.amount)}',
+    if (to.details != was.details) to.details.isEmpty ? 'التفاصيل: تُحذف' : 'التفاصيل: ${to.details}',
+  ];
+}
+
+/// The second question before a close is accepted, on the page and in the chat: true to close.
+Future<bool> confirmCloseAnswer(BuildContext context) => confirmMilestoneStep(
+      context,
+      title: 'تأكيد الإغلاق',
+      body: 'إغلاق المشروع نهائي ولا يمكن التراجع عنه.',
+      yes: 'إغلاق المشروع',
+      danger: true,
+    );
 
 /// What the add and edit sheet is for: a new milestone, my own proposal revised in place, or a change asked of an agreed one.
 enum MilestoneSheetMode { add, revise, change }

@@ -3254,3 +3254,11 @@ So when a fixture plants the wrong pick, check which readers row security lets s
 Milestones batch 3a's page tests read words through one helper, `find.descendant(of: find.byKey(k), matching: find.text(t))`, and nine of twelve went red at once: the words were on screen, and the finder found none. `find.descendant` searches BELOW the widget that carries the key and never the widget itself (`matchRoot` is false by default), and the page put its keys on the `Text` widgets themselves (a milestone's days, its sub-line, a sheet's heading, an error). Under `findsOneWidget` that fails loudly, which is how it was met. Under `findsNothing`, the shape of every «this reader is not told X» check, the same finder is green on any screen, the one that draws X included.
 
 So a helper that scopes words by a key passes `matchRoot: true`, or the key goes on the container and the words below it. And every «nothing here» check has a CONTROL that finds the same words, through the same finder, where they ARE drawn.
+
+## 2026-11-18 — A widget test's teardown that awaits a stream's `close()` can hang the whole run, and `--timeout` does not end it (phone, milestones batch 3b)
+
+The chat cards' tests feed the room through a fake chat store whose window is a `StreamController` the test adds messages to, and each test's `addTearDown` closed every window with `await c.close()`. Twelve tests passed. Then one test ended a window itself, an error and then `close()`, the way a block ends a conversation, and went on to open two more rooms. The run stopped there: no failure and no output for more than ten minutes, with `--timeout 120s` given. Markers (`debugPrint`) showed that every step of the test body ran; only the teardown never returned. Closing the windows without awaiting (`unawaited(c.close())`) ended it, and the same test passed in two seconds.
+
+The likely mechanism: `close()` answers a future that completes once the done event has reached the listener, and under the test's fake clock that delivery waits for a pump the teardown never gives. Whatever the mechanism, the run's own time limit did not end it.
+
+So a widget test's teardown never awaits a `close()`, or anything else that waits on a delivery: close without awaiting. And when a run goes quiet, put markers in the test body before suspecting the code under test: the body may already be done.

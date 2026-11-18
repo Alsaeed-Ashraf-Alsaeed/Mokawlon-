@@ -1,0 +1,420 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// A PROJECT'S MILESTONES IN ITS CHAT (design D; the owner, 18 Nov 2026). Every request and every answer is a message of the hire's
+// chat (0481). A request is a CARD on its sender's side, and only the newest card of a request still open carries buttons: the
+// other side accepts it or refuses it with a reason, the one who asked takes it back. An answer or a withdrawal is a LINE across
+// the chat. The «+» beside the camera opens the P1 sheet: «إضافة مرحلة», and «إغلاق المشروع» in red, whose C1 dialog names ONE
+// milestone not done (never a count).
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/project_milestones.dart';
+import '../../../styles/app_theme.dart';
+import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'milestone_sheets.dart';
+
+/// A card's heading: what it asks, and from whom when the other side asked it.
+String milestoneCardHeading(MessageAsk ask, {required String otherName}) {
+  final String what = switch (ask.kind) {
+    ProjectAskKind.add => ask.step == AskStep.revised ? 'تعديل المرحلة المقترحة' : 'طلب مرحلة جديدة',
+    ProjectAskKind.change => 'طلب تعديل مرحلة',
+    ProjectAskKind.remove => 'طلب حذف مرحلة',
+    ProjectAskKind.done => 'طلب تأكيد إنجاز مرحلة',
+    ProjectAskKind.close => 'طلب إغلاق المشروع',
+  };
+  return ask.mine ? what : '$what من $otherName';
+}
+
+/// What an answer or a withdrawal says across the chat: what came of the request, without names, as the server's own sentences
+/// are. Only for an end ([MessageAsk.isEnd]).
+String milestoneEndLine(MessageAsk ask) {
+  final String t = '«${ask.title}»';
+  return switch ((ask.kind, ask.step)) {
+    (ProjectAskKind.add, AskStep.accepted) => 'تمت الموافقة على مرحلة $t',
+    (ProjectAskKind.add, AskStep.rejected) => 'لم تتم الموافقة على مرحلة $t',
+    (ProjectAskKind.add, _) => 'سُحب طلب مرحلة $t',
+    (ProjectAskKind.change, AskStep.accepted) => 'عُدّلت مرحلة $t',
+    (ProjectAskKind.change, AskStep.rejected) => 'لم تتم الموافقة على تعديل مرحلة $t',
+    (ProjectAskKind.change, _) => 'سُحب طلب تعديل مرحلة $t',
+    (ProjectAskKind.remove, AskStep.accepted) => 'حُذفت مرحلة $t',
+    (ProjectAskKind.remove, AskStep.rejected) => 'لم تتم الموافقة على حذف مرحلة $t',
+    (ProjectAskKind.remove, _) => 'سُحب طلب حذف مرحلة $t',
+    (ProjectAskKind.done, AskStep.accepted) => 'اكتملت مرحلة $t',
+    (ProjectAskKind.done, AskStep.rejected) => 'لم يُؤكَّد إنجاز مرحلة $t',
+    (ProjectAskKind.done, _) => 'سُحب طلب تأكيد إنجاز مرحلة $t',
+    (ProjectAskKind.close, AskStep.accepted) => 'تم إغلاق المشروع',
+    (ProjectAskKind.close, AskStep.rejected) => 'لم تتم الموافقة على إغلاق المشروع',
+    (ProjectAskKind.close, _) => 'سُحب طلب إغلاق المشروع',
+  };
+}
+
+/// The reason sheet's heading for a «لا» to [kind].
+String milestoneRefuseHeading(ProjectAskKind kind) => switch (kind) {
+      ProjectAskKind.add => 'رفض المرحلة',
+      ProjectAskKind.change => 'رفض التعديل',
+      ProjectAskKind.remove => 'رفض الحذف',
+      ProjectAskKind.done => 'لم تكتمل بعد',
+      ProjectAskKind.close => 'رفض إغلاق المشروع',
+    };
+
+/// One request in the chat (design D): its heading, the milestone it is about (a change's old and new values), what it waits
+/// on or what came of it, and — with [actions] — its buttons.
+class MilestoneAskCard extends StatelessWidget {
+  const MilestoneAskCard({
+    super.key,
+    required this.messageId,
+    required this.ask,
+    required this.state,
+    required this.otherName,
+    required this.thisYear,
+    this.time = '',
+    this.actions = false,
+    this.busy = false,
+    this.onAccept,
+    this.onReject,
+    this.onWithdraw,
+  });
+
+  final String messageId;
+  final MessageAsk ask;
+
+  /// Where the request stands as the room knows it: the card's own read, or an answer heard after it.
+  final AskState state;
+  final String otherName;
+  final int thisYear;
+  final String time;
+
+  /// The buttons are drawn: the newest card of a request still open, in a chat whose hire is under way.
+  final bool actions;
+
+  /// A step is on its way: the buttons wait.
+  final bool busy;
+  final VoidCallback? onAccept, onReject, onWithdraw;
+
+  bool get _waitsOnMe => state == AskState.open && !ask.mine;
+
+  String get _note => ask.mine
+      ? 'بعد موافقة $otherName يُغلق المشروع نهائيًا.'
+      : 'إذا وافقت يُغلق المشروع نهائيًا ولا يمكن التراجع، ثم يقيّم كل منكما الآخر.';
+
+  /// What the card says under the milestone: what it waits on while open, what came of it once it ended.
+  String get _stateLine => switch (state) {
+        AskState.open => ask.mine
+            ? (ask.kind == ProjectAskKind.done ? 'بانتظار تأكيد $otherName' : 'بانتظار موافقة $otherName')
+            : '',
+        AskState.accepted => 'تمت الموافقة',
+        AskState.rejected => 'لم تتم الموافقة',
+        AskState.withdrawn => 'سُحب الطلب',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final bool close = ask.kind == ProjectAskKind.close;
+    final Color ink = close ? kMilestoneRed : (_waitsOnMe ? kMilestoneAmberInk : AppTheme.accent);
+    final Color ground = close
+        ? const Color(0xFFFDECEA)
+        : (_waitsOnMe ? kMilestoneAmberGround : AppTheme.tint.withValues(alpha: 0.45));
+    final TextStyle body = TextStyle(fontSize: 12.5.r, height: 1.5, color: AppTheme.textPrimary);
+    final MilestoneValues? shown = ask.was ?? ask.values;
+    final MilestoneValues? to = ask.values;
+    final String stateLine = _stateLine;
+    return Container(
+      key: ValueKey<String>('milestoneCard-$messageId'),
+      constraints: BoxConstraints(maxWidth: 290.w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: close ? kMilestoneRed.withValues(alpha: 0.35) : Colors.black.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(14.r),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            color: ground,
+            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+            child: Row(
+              children: <Widget>[
+                Icon(close ? Icons.warning_amber_rounded : Icons.flag_outlined, size: 15.r, color: ink),
+                SizedBox(width: 6.w),
+                Expanded(
+                  child: Text(milestoneCardHeading(ask, otherName: otherName),
+                      key: ValueKey<String>('milestoneCardHeading-$messageId'),
+                      style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w800, color: ink)),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 8.h),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (shown != null) ...<Widget>[
+                  Text(shown.title, style: TextStyle(fontSize: 13.5.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                  SizedBox(height: 2.h),
+                  Text('${milestoneRange(shown.startsOn, shown.endsOn, thisYear: thisYear)} · ${formatRiyals(shown.amount)}',
+                      style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                ],
+                if (ask.kind == ProjectAskKind.add && to != null && to.details.isNotEmpty) ...<Widget>[
+                  SizedBox(height: 4.h),
+                  Text(to.details, style: body),
+                ],
+                if (ask.kind == ProjectAskKind.change && to != null && shown != null) ...<Widget>[
+                  SizedBox(height: 6.h),
+                  Container(
+                    key: ValueKey<String>('milestoneCardChange-$messageId'),
+                    width: double.infinity,
+                    padding: EdgeInsets.all(8.r),
+                    decoration: BoxDecoration(
+                        color: kMilestoneAmberGround.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10.r)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        for (final String line in milestoneChangeLines(to, shown, thisYear: thisYear)) Text(line, style: body),
+                        if (state == AskState.open)
+                          Text(ask.mine ? 'يبقى الحالي ساريًا حتى موافقة $otherName' : 'يبقى الحالي ساريًا حتى توافق',
+                              style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary)),
+                      ],
+                    ),
+                  ),
+                ],
+                if (close) Text(_note, key: ValueKey<String>('milestoneCardNote-$messageId'), style: body),
+                if (ask.kind == ProjectAskKind.done && _waitsOnMe) ...<Widget>[
+                  SizedBox(height: 4.h),
+                  Text('هل اكتملت هذه المرحلة؟', style: body.copyWith(fontWeight: FontWeight.w600)),
+                ],
+                if (stateLine.isNotEmpty) ...<Widget>[
+                  SizedBox(height: 4.h),
+                  Text(stateLine,
+                      key: ValueKey<String>('milestoneCardState-$messageId'),
+                      style: TextStyle(
+                          fontSize: 11.5.r,
+                          fontWeight: FontWeight.w700,
+                          color: state == AskState.open ? kMilestoneAmberInk : AppTheme.textSecondary)),
+                ],
+                if (actions) ...<Widget>[
+                  SizedBox(height: 8.h),
+                  Wrap(spacing: 8.w, runSpacing: 6.h, crossAxisAlignment: WrapCrossAlignment.center, children: _buttons()),
+                ],
+                if (time.isNotEmpty)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Text(time, style: TextStyle(fontSize: 9.r, color: Colors.black45)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buttons() {
+    if (ask.mine) {
+      return <Widget>[
+        TextButton(
+          key: ValueKey<String>('milestoneCardWithdraw-$messageId'),
+          onPressed: busy ? null : onWithdraw,
+          child: Text('سحب الطلب',
+              style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w600, color: busy ? null : kMilestoneRed)),
+        ),
+      ];
+    }
+    final (String yes, String no) = switch (ask.kind) {
+      ProjectAskKind.change => ('قبول التعديل', 'رفض مع السبب'),
+      ProjectAskKind.remove => ('قبول الحذف', 'رفض مع السبب'),
+      ProjectAskKind.done => ('نعم، اكتملت', 'لم تكتمل بعد'),
+      ProjectAskKind.close => ('تأكيد الإغلاق', 'رفض'),
+      ProjectAskKind.add => ('قبول', 'رفض مع السبب'),
+    };
+    return <Widget>[
+      FilledButton(
+        key: ValueKey<String>('milestoneCardAccept-$messageId'),
+        onPressed: busy ? null : onAccept,
+        style: FilledButton.styleFrom(
+          backgroundColor: ask.kind == ProjectAskKind.close ? kMilestoneRed : AppTheme.accent,
+          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
+          minimumSize: Size(0, 36.h),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+        ),
+        child: Text(yes, style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold)),
+      ),
+      OutlinedButton(
+        key: ValueKey<String>('milestoneCardReject-$messageId'),
+        onPressed: busy ? null : onReject,
+        style: OutlinedButton.styleFrom(
+          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
+          minimumSize: Size(0, 36.h),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+        ),
+        child: Text(no, style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w600)),
+      ),
+    ];
+  }
+}
+
+/// An answer or a withdrawal, across the chat: what came of the request, and a refusal's reason under it.
+class MilestoneEndLine extends StatelessWidget {
+  const MilestoneEndLine({super.key, required this.messageId, required this.ask});
+
+  final String messageId;
+  final MessageAsk ask;
+
+  @override
+  Widget build(BuildContext context) {
+    // Only a refusal carries one (0481: a reason exactly when the ask was rejected).
+    final bool reason = ask.reason.isNotEmpty;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 6.h),
+      child: Center(
+        child: Container(
+          key: ValueKey<String>('milestoneLine-$messageId'),
+          constraints: BoxConstraints(maxWidth: 320.w),
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 5.h),
+          decoration: BoxDecoration(color: const Color(0xFFEEF1EF), borderRadius: BorderRadius.circular(14.r)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(milestoneEndLine(ask),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+              if (reason)
+                Text('السبب: ${ask.reason}',
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the «+» beside the camera offers (P1).
+enum ChatPlanChoice { addMilestone, closeProject }
+
+/// P1: a sheet from the bottom with two big rows, «إغلاق المشروع» in red; null when it is closed without a choice.
+Future<ChatPlanChoice?> showChatPlanSheet(BuildContext context, {required String projectTitle, required String otherName}) =>
+    showModalBottomSheet<ChatPlanChoice>(
+      context: context,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20.r))),
+      builder: (BuildContext sheet) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 8.h),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Center(
+                child: Container(
+                  width: 36.w,
+                  height: 4.h,
+                  decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(4.r)),
+                ),
+              ),
+              if (projectTitle.trim().isNotEmpty) ...<Widget>[
+                SizedBox(height: 10.h),
+                Text(projectTitle.trim(),
+                    key: const ValueKey<String>('chatPlanTitle'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textSecondary)),
+              ],
+              SizedBox(height: 8.h),
+              _PlanRow(
+                key: const ValueKey<String>('chatPlanAdd'),
+                icon: Icons.flag_outlined,
+                title: 'إضافة مرحلة',
+                sub: 'عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة $otherName',
+                color: AppTheme.accent,
+                onTap: () => Navigator.of(sheet).pop(ChatPlanChoice.addMilestone),
+              ),
+              _PlanRow(
+                key: const ValueKey<String>('chatPlanClose'),
+                icon: Icons.warning_amber_rounded,
+                title: 'إغلاق المشروع',
+                sub: 'طلب يُرسل إلى $otherName، ولا يُغلق المشروع إلا بموافقة $otherName',
+                color: kMilestoneRed,
+                onTap: () => Navigator.of(sheet).pop(ChatPlanChoice.closeProject),
+              ),
+              TextButton(
+                key: const ValueKey<String>('chatPlanCancel'),
+                onPressed: () => Navigator.of(sheet).pop(),
+                child: const Text('إلغاء'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+class _PlanRow extends StatelessWidget {
+  const _PlanRow({super.key, required this.icon, required this.title, required this.sub, required this.color, required this.onTap});
+
+  final IconData icon;
+  final String title;
+  final String sub;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12.r),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 4.w),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 40.r,
+                height: 40.r,
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), shape: BoxShape.circle),
+                child: Icon(icon, size: 22.r, color: color),
+              ),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(title, style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: color)),
+                    SizedBox(height: 2.h),
+                    Text(sub, style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// C1's warning before the close is asked: final once the other side agrees; and, while one is not done, that one by name (the
+/// owner, 18 Nov 2026: closing with milestones not done is allowed, with a warning naming ONE, never a count).
+String closeAskWarning(ProjectMilestones page, {required String otherName}) {
+  final String sure = 'انتبه: بعد موافقة $otherName يُغلق المشروع نهائيًا، ولا يمكن التراجع.';
+  final ProjectMilestone? open = page.atHand;
+  if (open != null) {
+    return page.severalUnfinished
+        ? '$sure ما زالت مراحل لم تكتمل، منها «${open.title}».'
+        : '$sure ما زالت مرحلة «${open.title}» لم تكتمل.';
+  }
+  return page.milestones.isEmpty ? '$sure لم تُسجّل مراحل لهذا المشروع.' : sure;
+}
+
+/// C1, for whoever asks the close: true to send the request.
+Future<bool> confirmCloseAsk(BuildContext context, {required ProjectMilestones page, required String otherName}) =>
+    confirmMilestoneStep(
+      context,
+      title: 'إرسال طلب إغلاق المشروع؟',
+      body: closeAskWarning(page, otherName: otherName),
+      yes: 'نعم، أرسل الطلب',
+      danger: true,
+    );

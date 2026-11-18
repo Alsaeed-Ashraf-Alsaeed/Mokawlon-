@@ -38,6 +38,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
+import 'package:real_state/data/models/project_milestones.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
 import 'package:real_state/ui/widgets/chat/chats_contract.dart';
@@ -374,6 +375,46 @@ void main() {
       expect(first.map((ChatMessageModel m) => m.id), <String>[_m3, _m2]);
       expect(<Object?>[first.first.isMine(_me), first.last.isMine(_me), first.last.senderPhone], <Object?>[true, false, _other]);
       expect(<Object?>[first.first.sentAt.isUtc, first.first.hasImage], <Object?>[false, false]);
+    });
+
+    test('J7: a milestones card (0481) carries its ask, read field by field, in the snapshot and in a message the stream brings; '
+        'a card this build cannot draw is its plain text', () async {
+      final Map<String, dynamic> values = <String, dynamic>{
+        'title': 'التبليط', 'details': 'بلاط الأرضيات', 'startsOn': '2026-12-01', 'endsOn': '2026-12-20', 'amount': 12000,
+      };
+      server.room = <Map<String, dynamic>>[
+        <String, dynamic>{..._message(_m2, text: 'طلب إضافة مرحلة: التبليط'), 'ask': <String, dynamic>{
+          'id': 'k1', 'step': 'asked', 'kind': 'add', 'state': 'open', 'mine': false, 'latest': true,
+          'milestoneId': 'm1', 'values': values, 'was': null, 'reason': null,
+        }},
+        // A kind this build does not know: no card.
+        <String, dynamic>{..._message(_m3, mine: true, text: 'طلب دفعة'), 'ask': <String, dynamic>{
+          'id': 'k2', 'step': 'asked', 'kind': 'pay', 'state': 'open', 'mine': true, 'latest': true, 'values': values,
+        }},
+      ];
+      final List<ChatMessageModel> first = await api.watchRecentMessages(_t1, myPhone: _me).first;
+      final ChatMessageModel card = first.firstWhere((ChatMessageModel m) => m.id == _m2);
+      expect(<Object?>[card.ask?.id, card.ask?.step, card.ask?.kind, card.ask?.state, card.ask?.mine, card.ask?.latest,
+            card.ask?.milestoneId, card.ask?.values?.title, card.ask?.values?.amount, card.text],
+          <Object?>['k1', AskStep.asked, ProjectAskKind.add, AskState.open, false, true, 'm1', 'التبليط', 12000,
+            'طلب إضافة مرحلة: التبليط']);
+      final ChatMessageModel plain = first.firstWhere((ChatMessageModel m) => m.id == _m3);
+      expect(<Object?>[plain.ask, plain.text], <Object?>[null, 'طلب دفعة']);
+      // The answer, as the stream brings it.
+      final Completer<List<ChatMessageModel>> next = Completer<List<ChatMessageModel>>();
+      final StreamSubscription<List<ChatMessageModel>> sub = api.watchRecentMessages(_t1, myPhone: _me).skip(1).listen((
+        List<ChatMessageModel> w,
+      ) {
+        if (!next.isCompleted) next.complete(w);
+      });
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+      server.emit('message', <String, dynamic>{..._message(_m4, mine: true, text: 'لم تتم الموافقة على المرحلة: التبليط'), 'ask':
+          <String, dynamic>{'id': 'k1', 'step': 'rejected', 'kind': 'add', 'state': 'rejected', 'mine': false, 'latest': true,
+            'milestoneId': 'm1', 'values': values, 'reason': '  السعر مرتفع  '}}, id: _m4);
+      final ChatMessageModel answer = (await next.future).firstWhere((ChatMessageModel m) => m.id == _m4);
+      expect(<Object?>[answer.ask?.step, answer.ask?.state, answer.ask?.reason, answer.ask?.isEnd, answer.isMine(_me)],
+          <Object?>[AskStep.rejected, AskState.rejected, 'السعر مرتفع', true, true]);
     });
 
     test('J7 REFUSED — a conversation closed by a block, or not the caller\'s: the window says so, and J7 is not asked again', () async {

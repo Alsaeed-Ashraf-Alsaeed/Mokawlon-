@@ -26,8 +26,8 @@ const String kMilestonesPageTitle = 'مراحل المشروع';
 
 const Color _ground = Color(0xFFF6F7F6);
 const Color _green = Color(0xFF2E7D32);
-const Color _amberInk = Color(0xFF9A5B00);
-const Color _amberGround = Color(0xFFFFF3D6);
+const Color _amberInk = kMilestoneAmberInk;
+const Color _amberGround = kMilestoneAmberGround;
 
 class ProjectMilestonesPage extends StatefulWidget {
   const ProjectMilestonesPage({
@@ -189,13 +189,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
   }
 
   Future<void> _acceptClose(OpenAsk ask) async {
-    final bool yes = await confirmMilestoneStep(
-      context,
-      title: 'تأكيد الإغلاق',
-      body: 'إغلاق المشروع نهائي ولا يمكن التراجع عنه.',
-      yes: 'إغلاق المشروع',
-      danger: true,
-    );
+    final bool yes = await confirmCloseAnswer(context);
     if (yes && mounted) await _step(ask.id, () => _store.answer(ask.id, accept: true));
   }
 
@@ -523,13 +517,7 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
       case ProjectAskKind.change:
         final MilestoneValues? to = ask.change;
         if (to == null) break;
-        final MilestoneValues was = m.values;
-        if (to.title != was.title) lines.add('العنوان: «${to.title}» بدلًا من «${was.title}»');
-        if (!to.sameDays(was)) lines.add('التاريخ: ${_range(to)} بدلًا من ${_range(was)}');
-        if ((to.amount * 100).round() != (was.amount * 100).round()) {
-          lines.add('المبلغ: ${formatRiyals(to.amount)} بدلًا من ${formatRiyals(was.amount)}');
-        }
-        if (to.details != was.details) lines.add(to.details.isEmpty ? 'التفاصيل: تُحذف' : 'التفاصيل: ${to.details}');
+        lines.addAll(milestoneChangeLines(to, m.values, thisYear: _today.year));
         lines.add(ask.mine ? 'يبقى الحالي ساريًا حتى موافقة $_name' : 'يبقى الحالي ساريًا حتى توافق');
       case ProjectAskKind.done:
         if (!ask.mine) lines.add('من $_name: هذه المرحلة اكتملت. هل تؤكد؟');

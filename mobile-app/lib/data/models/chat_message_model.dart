@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 
 import 'json_parsing.dart';
+import 'project_milestones.dart' show MessageAsk;
 
 /// One message inside `chats/{chatId}/messages/{id}`.
 class ChatMessageModel {
@@ -12,6 +13,7 @@ class ChatMessageModel {
     required this.text,
     required this.sentAt,
     this.imageUrl = '',
+    this.ask,
   });
 
   final String id;
@@ -32,6 +34,10 @@ class ChatMessageModel {
   final String imageUrl;
 
   bool get hasImage => imageUrl.isNotEmpty;
+
+  /// A milestones card of the project's chat (0481): what it asks or answers, as the API read it ([ChatApi]); null for every
+  /// other message, and for a card this build cannot draw, which is drawn as its plain [text].
+  final MessageAsk? ask;
 
   factory ChatMessageModel.fromJson(Map<String, dynamic> json, String id) {
     return ChatMessageModel(

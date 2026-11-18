@@ -1,0 +1,657 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// A PROJECT'S MILESTONES IN ITS CHAT (design D; the owner, 18 Nov 2026). Every request and answer is a message (0481): a request
+// is a card on its sender's side, and only the newest card of a request still open carries buttons — the other side's «قبول» and
+// «رفض مع السبب», the asker's «سحب الطلب»; an answer or a withdrawal is a line across the chat. The «+» beside the camera (P1)
+// proposes a milestone (F1) or asks the close (C1), whose warning names ONE milestone not done. Nothing is offered where the
+// doors would refuse it: a hire that ended, an account that is gone, a chat closed.
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart' show ApiException;
+import 'package:real_state/data/api/chat_nudge.dart';
+import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/deals_api.dart';
+import 'package:real_state/data/api/milestones_api.dart';
+import 'package:real_state/data/models/chat_about_model.dart';
+import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_thread_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/project_milestones.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/pages/chat_room_page.dart';
+import 'package:real_state/ui/widgets/chat/chats_contract.dart';
+import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart';
+
+// Fixture numbers (backend/etl/fixtures/known-numbers.txt).
+const String _me = '+966552160053';
+const String _other = '01a0c1d2-0000-7000-8000-0000000000a7';
+const String _name = 'مؤسسة البناء الحديث';
+const String _project = '01a0c1d2-0000-7000-8000-00000000ef31';
+const String _chat = '01a0c1d2-0000-7000-8000-00000000ef3f';
+
+Map<String, dynamic> _values({String title = 'التبليط', num amount = 12000, String details = '', String ends = '2026-12-20'}) =>
+    <String, dynamic>{'title': title, 'details': details, 'startsOn': '2026-12-01', 'endsOn': ends, 'amount': amount};
+
+/// A card's `ask` as the messages carry it (core's messageAsk).
+Map<String, dynamic> _ask(String id,
+        {String step = 'asked',
+        String kind = 'add',
+        String state = 'open',
+        bool mine = false,
+        bool latest = true,
+        Map<String, dynamic>? values,
+        Map<String, dynamic>? was,
+        String? reason}) =>
+    <String, dynamic>{
+      'id': id, 'step': step, 'kind': kind, 'state': state, 'mine': mine, 'latest': latest,
+      'milestoneId': kind == 'close' ? null : 'ms-$id',
+      'values': kind == 'close' ? null : (values ?? _values()),
+      'was': was, 'reason': reason,
+    };
+
+/// A message of the room: sent by me or by the other one, a card when it carries [ask].
+ChatMessageModel _msg(String id, {bool fromMe = false, String text = 'مرحبا', Map<String, dynamic>? ask, int minute = 0}) =>
+    ChatMessageModel(
+      id: id,
+      senderPhone: fromMe ? _me : _other,
+      text: text,
+      sentAt: DateTime(2026, 11, 18, 10, minute),
+      ask: MessageAsk.tryParse(ask),
+    );
+
+/// The project chat of the hire: [hire] and the top card's milestones row (0482) as J3 names them.
+ChatThreadModel _thread({String hire = 'hired', bool milestones = true, bool otherGone = false, String closedAs = '', String kind = 'request'}) =>
+    ChatThreadModel(
+      id: _chat,
+      participants: const <String>[_me, _other],
+      participantNames: const <String, String>{_other: _name},
+      lastMessageText: '',
+      lastMessageAt: DateTime(2026, 11, 18),
+      lastMessageSender: '',
+      unread: const <String, int>{},
+      advertKind: kind,
+      advertId: _project,
+      projectSummary: 'ترميم مطبخ كامل',
+      otherGone: otherGone,
+      closedAs: closedAs,
+      closedAt: closedAs.isEmpty ? null : DateTime(2026, 11, 18),
+      about: ChatAbout.fromWire(<String, dynamic>{
+        'kind': kind, 'status': 'inProgress', 'title': 'ترميم مطبخ كامل', 'mine': true, 'quote': 'approved', 'hire': hire,
+        'agreedPrice': 95000,
+        if (milestones)
+          'milestones': <String, dynamic>{
+            'current': <String, dynamic>{'id': 'm1', 'title': 'التبليط', 'startsOn': '2026-12-01', 'endsOn': '2026-12-20', 'state': 'active'},
+            'allDone': false,
+            'waitsForMe': true,
+          },
+      }, advertKind: kind),
+    );
+
+/// The room's chat store: its window is [windows]' newest, fed by the test, newest first; J3 answers [one], each read counted.
+class _Store implements ChatStore {
+  final List<StreamController<List<ChatMessageModel>>> windows = <StreamController<List<ChatMessageModel>>>[];
+  ChatThreadModel? one;
+  int threadReads = 0;
+  @override
+  bool canOpen(ChatParty other) => false;
+  @override
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) async {
+    threadReads++;
+    return one;
+  }
+
+  @override
+  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) {
+    final StreamController<List<ChatMessageModel>> c = StreamController<List<ChatMessageModel>>();
+    windows.add(c);
+    return c.stream;
+  }
+
+  @override
+  Future<void> markRead({required String chatId, required String myPhone}) async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The milestones' store: every step said in [said]; [refuse] refuses the next step; [gate] holds the steps until completed.
+class _Plans implements MilestoneStore {
+  final List<String> said = <String>[];
+  Object? refuse;
+  Completer<void>? gate;
+  List<Map<String, dynamic>> milestones = <Map<String, dynamic>>[];
+
+  ProjectMilestones get _page => ProjectMilestones.tryParse(<String, dynamic>{
+        'requestId': _project, 'role': 'customer', 'hire': 'hired', 'otherGone': false, 'closing': null, 'canReview': false,
+        'milestones': milestones,
+      })!;
+
+  Future<ProjectMilestones> _step(String what) async {
+    said.add(what);
+    if (gate != null) await gate!.future;
+    final Object? no = refuse;
+    refuse = null;
+    if (no != null) throw no;
+    return _page;
+  }
+
+  @override
+  Future<ProjectMilestones> page(String chatId) => _step('page $chatId');
+  @override
+  Future<ProjectMilestones> propose(String chatId, MilestoneValues v) =>
+      _step('propose $chatId ${milestoneDayWire(v.startsOn)} ${milestoneDayWire(v.endsOn)} ${v.amount} ${v.title}');
+  @override
+  Future<ProjectMilestones> askClose(String chatId) => _step('close $chatId');
+  @override
+  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = ''}) =>
+      _step('answer $askId ${accept ? 'yes' : 'no $reason'}');
+  @override
+  Future<ProjectMilestones> withdraw(String askId) => _step('withdraw $askId');
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Map<String, dynamic> _milestone(String id, String state, {String title = 'التبليط', String starts = '2026-12-01'}) =>
+    <String, dynamic>{
+      'id': id, 'title': title, 'details': '', 'startsOn': starts, 'endsOn': '2026-12-28', 'amount': 1000, 'state': state,
+      'mine': false, 'fromOffer': false, 'createdAt': '2026-11-18T09:00:00.000Z', 'ask': null,
+    };
+
+class _Deals implements DealStore {
+  @override
+  Future<ThreadDeal> threadDeal(String chatId) async => const ThreadDeal();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Users extends UsersCubit {
+  _Users() : super() {
+    currentUserModel = UserModel(
+      name: 'حساب', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+      comments: <dynamic>[], phone: _me, stars: '0', wasCustomer: true, jobsDone: <dynamic>[],
+      assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+    );
+  }
+  @override
+  String get phone => _me;
+}
+
+Finder _key(String key) => find.byKey(ValueKey<String>(key));
+
+/// [text] inside the widget keyed [key], the keyed widget itself included (LESSONS 18 Nov: a key-scoped finder skips its root).
+Finder _in(String key, String text) => find.descendant(of: _key(key), matching: find.text(text), matchRoot: true);
+
+/// [text] somewhere inside the widget keyed [key], as part of a longer line.
+Finder _inSome(String key, String text) =>
+    find.descendant(of: _key(key), matching: find.textContaining(text), matchRoot: true);
+
+Future<void> _frames(WidgetTester tester) async {
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _tap(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.pump();
+  await tester.tap(f);
+  await _frames(tester);
+}
+
+class _Room {
+  _Room(this.store, this.plans);
+  final _Store store;
+  final _Plans plans;
+
+  /// The window as the server would send it, newest first.
+  Future<void> show(WidgetTester tester, List<ChatMessageModel> newestFirst) async {
+    store.windows.last.add(newestFirst);
+    await _frames(tester);
+  }
+}
+
+/// The room of the hire's chat, opened from [thread] (the list's row), its own read answering [read] (the same by default).
+Future<_Room> _open(WidgetTester tester, {ChatThreadModel? thread, ChatThreadModel? read, Size size = const Size(400, 1600)}) async {
+  final _Store store = _Store()..one = read ?? thread ?? _thread();
+  final _Plans plans = _Plans();
+  tester.view
+    ..physicalSize = size * 3
+    ..devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final ChatCubit chat = ChatCubit(store: store);
+  addTearDown(chat.close);
+  final DealCubit deals = DealCubit(_Deals(), _chat);
+  addTearDown(deals.close);
+  final _Users users = _Users();
+  addTearDown(users.close);
+  await tester.pumpWidget(MultiBlocProvider(
+    providers: <BlocProvider<dynamic>>[
+      BlocProvider<ChatCubit>.value(value: chat),
+      BlocProvider<UsersCubit>.value(value: users),
+    ],
+    child: ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: ChatRoomPage(
+            chatId: _chat, myPhone: _me, otherPhone: _other, otherName: _name, deals: deals,
+            thread: thread ?? _thread(), milestones: plans,
+          ),
+        ),
+      ),
+    ),
+  ));
+  await _frames(tester);
+  addTearDown(() {
+    // Not awaited: a window still listened to is closed when its done event is delivered, which nothing pumps here.
+    for (final StreamController<List<ChatMessageModel>> c in store.windows) {
+      unawaited(c.close());
+    }
+  });
+  return _Room(store, plans);
+}
+
+void main() {
+  setUp(() {
+    ChatsContractPrefs.shownForTesting(_me);
+  });
+
+  test('THE CARD\'S WIRE: every name read exactly; a milestone\'s card says which milestone, a change what it changes from; '
+      'the close has none; anything else is no card', () {
+    final MessageAsk add = MessageAsk.tryParse(_ask('k1', mine: true, values: _values(details: '  بلاط  ')))!;
+    expect(<Object?>[add.id, add.step, add.kind, add.state, add.mine, add.latest, add.milestoneId, add.values?.details, add.title,
+          add.isEnd], <Object?>['k1', AskStep.asked, ProjectAskKind.add, AskState.open, true, true, 'ms-k1', 'بلاط', 'التبليط', false]);
+    final MessageAsk change = MessageAsk.tryParse(_ask('k2', kind: 'change', values: _values(title: 'الجديد'), was: _values()))!;
+    expect(<Object?>[change.title, change.values?.title, change.was?.title], <Object?>['التبليط', 'الجديد', 'التبليط'],
+        reason: 'a change is named by the milestone as the two know it');
+    final MessageAsk close = MessageAsk.tryParse(<String, dynamic>{
+      ..._ask('k3', kind: 'close'), 'milestoneId': 'ms-x', 'values': _values(),
+    })!;
+    expect(<Object?>[close.values, close.milestoneId, close.title], <Object?>[null, '', '']);
+    for (final String step in <String>['accepted', 'rejected', 'withdrawn']) {
+      expect(MessageAsk.tryParse(_ask('k4', step: step))!.isEnd, isTrue, reason: step);
+    }
+    expect(MessageAsk.tryParse(_ask('k4', step: 'revised'))!.isEnd, isFalse);
+    expect(MessageAsk.tryParse(<String, dynamic>{..._ask('k5'), 'mine': 'true', 'latest': 1}), isA<MessageAsk>()
+        .having((MessageAsk a) => a.mine, 'mine', false).having((MessageAsk a) => a.latest, 'latest', false));
+    expect(MessageAsk.tryParse(<String, dynamic>{..._ask('k6', step: 'rejected'), 'reason': '  غالي  '})!.reason, 'غالي');
+    // No card: each of these is drawn as its plain sentence.
+    final List<Object?> none = <Object?>[
+      null,
+      'k1',
+      <String, dynamic>{..._ask('k1'), 'id': ''},
+      <String, dynamic>{..._ask('k1'), 'id': 7},
+      _ask('k1', step: 'answered'),
+      _ask('k1', kind: 'pay'),
+      _ask('k1', state: 'closed'),
+      <String, dynamic>{..._ask('k1'), 'values': null},
+      <String, dynamic>{..._ask('k1'), 'values': _values(ends: '2026-02-30')},
+      _ask('k1', kind: 'change'),
+      _ask('k1', kind: 'change', was: <String, dynamic>{'title': 'x'}),
+    ];
+    for (final Object? wire in none) {
+      expect(MessageAsk.tryParse(wire), isNull, reason: '$wire');
+    }
+    // CONTROL: a remove and a done need only their milestone's values.
+    for (final String kind in <String>['remove', 'done']) {
+      expect(MessageAsk.tryParse(_ask('k7', kind: kind)), isNotNull, reason: kind);
+    }
+  });
+
+  test('THE WORDS: a card\'s heading names who asked when it is the other side; an end says what came of it, without names', () {
+    String head(String kind, {bool mine = false, String step = 'asked'}) =>
+        milestoneCardHeading(MessageAsk.tryParse(_ask('k', kind: kind, mine: mine, step: step, was: _values()))!, otherName: _name);
+    expect(head('add', mine: true), 'طلب مرحلة جديدة');
+    expect(head('add'), 'طلب مرحلة جديدة من $_name');
+    expect(head('add', step: 'revised'), 'تعديل المرحلة المقترحة من $_name');
+    expect(head('change'), 'طلب تعديل مرحلة من $_name');
+    expect(head('remove', mine: true), 'طلب حذف مرحلة');
+    expect(head('done'), 'طلب تأكيد إنجاز مرحلة من $_name');
+    expect(head('close'), 'طلب إغلاق المشروع من $_name');
+    String end(String kind, String step) =>
+        milestoneEndLine(MessageAsk.tryParse(_ask('k', kind: kind, step: step, state: step, was: _values()))!);
+    expect(<String>[for (final String s in <String>['accepted', 'rejected', 'withdrawn']) end('add', s)],
+        <String>['تمت الموافقة على مرحلة «التبليط»', 'لم تتم الموافقة على مرحلة «التبليط»', 'سُحب طلب مرحلة «التبليط»']);
+    expect(<String>[for (final String s in <String>['accepted', 'rejected', 'withdrawn']) end('change', s)],
+        <String>['عُدّلت مرحلة «التبليط»', 'لم تتم الموافقة على تعديل مرحلة «التبليط»', 'سُحب طلب تعديل مرحلة «التبليط»']);
+    expect(<String>[for (final String s in <String>['accepted', 'rejected', 'withdrawn']) end('remove', s)],
+        <String>['حُذفت مرحلة «التبليط»', 'لم تتم الموافقة على حذف مرحلة «التبليط»', 'سُحب طلب حذف مرحلة «التبليط»']);
+    expect(<String>[for (final String s in <String>['accepted', 'rejected', 'withdrawn']) end('done', s)],
+        <String>['اكتملت مرحلة «التبليط»', 'لم يُؤكَّد إنجاز مرحلة «التبليط»', 'سُحب طلب تأكيد إنجاز مرحلة «التبليط»']);
+    expect(<String>[for (final String s in <String>['accepted', 'rejected', 'withdrawn']) end('close', s)],
+        <String>['تم إغلاق المشروع', 'لم تتم الموافقة على إغلاق المشروع', 'سُحب طلب إغلاق المشروع']);
+    expect(<String>[for (final ProjectAskKind k in ProjectAskKind.values) milestoneRefuseHeading(k)],
+        <String>['رفض المرحلة', 'رفض التعديل', 'رفض الحذف', 'لم تكتمل بعد', 'رفض إغلاق المشروع']);
+  });
+
+  test('C1\'S WARNING names ONE milestone not done, never a count: the earliest agreed one, else the earliest proposal; none when '
+      'all are done; and says when there are none', () {
+    ProjectMilestones page(List<Map<String, dynamic>> rows) => ProjectMilestones.tryParse(<String, dynamic>{
+          'requestId': _project, 'role': 'customer', 'hire': 'hired', 'milestones': rows,
+        })!;
+    const String sure = 'انتبه: بعد موافقة $_name يُغلق المشروع نهائيًا، ولا يمكن التراجع.';
+    String warn(List<Map<String, dynamic>> rows) => closeAskWarning(page(rows), otherName: _name);
+    expect(warn(<Map<String, dynamic>>[_milestone('a', 'active')]), '$sure ما زالت مرحلة «التبليط» لم تكتمل.');
+    // Latest first, as sent: the earliest agreed one is named, before an earlier proposal.
+    expect(warn(<Map<String, dynamic>>[
+      _milestone('c', 'active', title: 'الدهان', starts: '2026-12-20'),
+      _milestone('b', 'active', title: 'السباكة', starts: '2026-12-10'),
+      _milestone('a', 'proposed', title: 'الهدم', starts: '2026-12-01'),
+    ]), '$sure ما زالت مراحل لم تكتمل، منها «السباكة».');
+    expect(warn(<Map<String, dynamic>>[
+      _milestone('c', 'proposed', title: 'الدهان', starts: '2026-12-20'),
+      _milestone('b', 'proposed', title: 'السباكة', starts: '2026-12-10'),
+      _milestone('a', 'done', title: 'الهدم', starts: '2026-12-01'),
+    ]), '$sure ما زالت مراحل لم تكتمل، منها «السباكة».');
+    expect(warn(<Map<String, dynamic>>[_milestone('b', 'done'), _milestone('a', 'proposed', title: 'الهدم')]),
+        '$sure ما زالت مرحلة «الهدم» لم تكتمل.', reason: 'one not done beside one done is one');
+    expect(warn(<Map<String, dynamic>>[_milestone('a', 'done')]), sure);
+    expect(warn(<Map<String, dynamic>>[]), '$sure لم تُسجّل مراحل لهذا المشروع.');
+  });
+
+  testWidgets('THE CARDS: a request on its sender\'s side, an end across the chat; the buttons on the newest card of a request '
+      'still open only — the other side\'s answer, my own withdrawal — and what came of one already answered',
+      (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m5', text: 'لم تتم الموافقة على المرحلة: الدهان', minute: 5,
+          ask: _ask('k3', step: 'rejected', state: 'rejected', values: _values(title: 'الدهان'), reason: 'السعر مرتفع')),
+      _msg('m4', fromMe: true, minute: 4, ask: _ask('k3', mine: true, values: _values(title: 'الدهان'))),
+      _msg('m3', minute: 3, ask: _ask('k2', kind: 'change', values: _values(amount: 15000), was: _values())),
+      _msg('m2', fromMe: true, minute: 2, ask: _ask('k1', mine: true, values: _values(title: 'السباكة', details: 'تمديدات المياه'))),
+      _msg('m1', text: 'السلام عليكم', minute: 1),
+    ]);
+    // The plain message is a bubble; each card is a card.
+    expect(_in('chatBubble-m1', 'السلام عليكم'), findsOneWidget);
+    for (final String id in <String>['m2', 'm3', 'm4']) {
+      expect(_key('milestoneCard-$id'), findsOneWidget, reason: id);
+      expect(_key('chatBubble-$id'), findsNothing, reason: id);
+    }
+    // My request, on my side, waits on the other: mine to take back.
+    expect(_in('milestoneCardHeading-m2', 'طلب مرحلة جديدة'), findsOneWidget);
+    expect(_in('milestoneCardState-m2', 'بانتظار موافقة $_name'), findsOneWidget);
+    expect(_key('milestoneCardWithdraw-m2'), findsOneWidget);
+    expect(_key('milestoneCardAccept-m2'), findsNothing);
+    // The other side's change, on their side: theirs to answer, with what it changes.
+    expect(_in('milestoneCardHeading-m3', 'طلب تعديل مرحلة من $_name'), findsOneWidget);
+    expect(_inSome('milestoneCard-m2', 'تمديدات المياه'), findsOneWidget, reason: 'a new milestone shows its details');
+    expect(
+        tester
+            .widgetList<Text>(find.descendant(of: _key('milestoneCardChange-m3'), matching: find.byType(Text)))
+            .map((Text t) => t.data),
+        <String>['المبلغ: 15,000 ريال بدلًا من 12,000 ريال', 'يبقى الحالي ساريًا حتى توافق'],
+        reason: 'only what it changes');
+    expect(_inSome('milestoneCard-m3', '· 12,000 ريال'), findsOneWidget, reason: 'named by what it says now');
+    expect(_in('milestoneCardAccept-m3', 'قبول التعديل'), findsOneWidget);
+    expect(_in('milestoneCardReject-m3', 'رفض مع السبب'), findsOneWidget);
+    expect(_key('milestoneCardWithdraw-m3'), findsNothing);
+    expect(tester.getRect(_key('milestoneCard-m2')).center.dx, greaterThan(tester.getRect(_key('milestoneCard-m3')).center.dx),
+        reason: 'mine from the right of an Arabic screen, theirs on the left');
+    // My request the other side refused: its answer came after it, so its card carries no button and says what came of it.
+    expect(_in('milestoneCardState-m4', 'لم تتم الموافقة'), findsOneWidget);
+    for (final String b in <String>['Withdraw', 'Accept', 'Reject']) {
+      expect(_key('milestoneCard$b-m4'), findsNothing, reason: b);
+    }
+    // The refusal is a line across the chat, with its reason, and no sender's picture.
+    expect(_in('milestoneLine-m5', 'لم تتم الموافقة على مرحلة «الدهان»'), findsOneWidget);
+    expect(_in('milestoneLine-m5', 'السبب: السعر مرتفع'), findsOneWidget);
+    expect(_key('chatAvatar-m5'), findsNothing);
+    expect(_key('chatAvatar-m4'), findsOneWidget, reason: 'CONTROL: a card has its sender\'s picture');
+    final Rect line = tester.getRect(_key('milestoneLine-m5'));
+    expect((line.center.dx - 200).abs(), lessThan(1), reason: 'centred: $line');
+  });
+
+  testWidgets('NEWEST CARD ONLY: a proposal revised before its answer keeps its buttons on the newer card; a card the server read '
+      'as not the newest carries none; a request read after its end says so', (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    await room.show(tester, <ChatMessageModel>[
+      // The newest card of a request, read when the room opened; an older card of it, read later (scrolling up), says it ended.
+      _msg('m6', minute: 6, ask: _ask('k5', step: 'revised', values: _values(title: 'النوافذ'))),
+      _msg('m5', minute: 5, ask: _ask('k5', state: 'accepted', latest: false, values: _values(title: 'النوافذ'))),
+      _msg('m4', minute: 4, ask: _ask('k2', state: 'accepted', values: _values(title: 'الكهرباء'))),
+      _msg('m3', minute: 3, ask: _ask('k1', step: 'revised')),
+      // Read before its revision came: the server said it was the newest then.
+      _msg('m2', minute: 2, ask: _ask('k1')),
+      _msg('m1', minute: 1, ask: _ask('k9', latest: false, values: _values(title: 'العزل'))),
+      _msg('m0', fromMe: true, ask: _ask('k8', kind: 'done', mine: true, values: _values(title: 'الهدم', details: 'إزالة البلاط القديم'))),
+    ]);
+    expect(_in('milestoneCardState-m0', 'بانتظار تأكيد $_name'), findsOneWidget);
+    expect(_key('milestoneCardWithdraw-m0'), findsOneWidget);
+    expect(_inSome('milestoneCard-m0', 'هل اكتملت هذه المرحلة؟'), findsNothing, reason: 'mine: nothing to confirm');
+    expect(_inSome('milestoneCard-m0', 'إزالة البلاط القديم'), findsNothing, reason: 'only a new milestone shows its details');
+    expect(_inSome('milestoneCard-m0', 'الهدم'), findsOneWidget, reason: 'CONTROL: drawn');
+    expect(_in('milestoneCardHeading-m3', 'تعديل المرحلة المقترحة من $_name'), findsOneWidget);
+    expect(_key('milestoneCardAccept-m3'), findsOneWidget);
+    expect(_key('milestoneCardAccept-m2'), findsNothing, reason: 'the older card of the same request, in the window');
+    expect(_key('milestoneCard-m2'), findsOneWidget, reason: 'CONTROL: drawn');
+    expect(_key('milestoneCardAccept-m1'), findsNothing, reason: 'the server read it as not the newest');
+    expect(_key('milestoneCardAccept-m4'), findsNothing, reason: 'read after it was accepted');
+    expect(_key('milestoneCardAccept-m6'), findsNothing, reason: 'another card of it, read later, says it ended');
+    expect(_in('milestoneCardState-m6', 'تمت الموافقة'), findsOneWidget);
+    expect(_in('milestoneCardState-m4', 'تمت الموافقة'), findsOneWidget);
+    // The older card of a request still open says nothing of its own state: the newer one does.
+    expect(_key('milestoneCardState-m2'), findsNothing);
+    expect(_key('milestoneCardState-m3'), findsNothing, reason: 'the other side\'s, to answer: the buttons say it');
+  });
+
+  testWidgets('ANSWERING: «قبول» sends the answer once, every button waits meanwhile, and the card ends here; the top card reads '
+      'again; «سحب الطلب» takes mine back', (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m2', minute: 2, ask: _ask('k2', kind: 'change', values: _values(amount: 15000), was: _values())),
+      _msg('m1', fromMe: true, minute: 1, ask: _ask('k1', mine: true, values: _values(title: 'السباكة'))),
+    ]);
+    final int reads = room.store.threadReads;
+    room.plans.gate = Completer<void>();
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    expect(room.plans.said, <String>['answer k2 yes']);
+    expect(tester.widget<TextButton>(_key('milestoneCardWithdraw-m1')).onPressed, isNull, reason: 'waits while one is out');
+    expect(tester.widget<FilledButton>(_key('milestoneCardAccept-m2')).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(_key('milestoneCardReject-m2')).onPressed, isNull);
+    await tester.tap(_key('milestoneCardAccept-m2'), warnIfMissed: false);
+    await _frames(tester);
+    expect(room.plans.said, <String>['answer k2 yes'], reason: 'one answer');
+    room.plans.gate!.complete();
+    room.plans.gate = null;
+    await _frames(tester);
+    expect(_key('milestoneCardAccept-m2'), findsNothing, reason: 'answered here: its answer card has not come yet');
+    expect(_in('milestoneCardState-m2', 'تمت الموافقة'), findsOneWidget);
+    expect(_in('milestoneCardChange-m2', 'يبقى الحالي ساريًا حتى توافق'), findsNothing, reason: 'no longer waiting');
+    expect(_in('milestoneCardChange-m2', 'المبلغ: 15,000 ريال بدلًا من 12,000 ريال'), findsOneWidget, reason: 'CONTROL');
+    expect(room.store.threadReads, greaterThan(reads), reason: 'the top card reads again');
+    expect(tester.widget<TextButton>(_key('milestoneCardWithdraw-m1')).onPressed, isNotNull, reason: 'free again');
+    await _tap(tester, _key('milestoneCardWithdraw-m1'));
+    expect(room.plans.said, <String>['answer k2 yes', 'withdraw k1']);
+    expect(_key('milestoneCardWithdraw-m1'), findsNothing);
+    expect(_in('milestoneCardState-m1', 'سُحب الطلب'), findsOneWidget);
+  });
+
+  testWidgets('REFUSING: «رفض مع السبب» asks the reason in its sheet and sends it; a refusal from the server is said in its words, '
+      'and the conversation asked again', (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m2', minute: 2, ask: _ask('k2', kind: 'done')),
+      _msg('m1', minute: 1, ask: _ask('k1')),
+    ]);
+    expect(_in('milestoneCardAccept-m2', 'نعم، اكتملت'), findsOneWidget);
+    expect(_in('milestoneCardReject-m2', 'لم تكتمل بعد'), findsOneWidget);
+    expect(_inSome('milestoneCard-m2', 'هل اكتملت هذه المرحلة؟'), findsOneWidget);
+    await _tap(tester, _key('milestoneCardReject-m1'));
+    expect(_in('milestoneReasonHeading', 'رفض المرحلة'), findsOneWidget);
+    await tester.enterText(_key('milestoneReason'), 'السعر أعلى من المتفق عليه');
+    await _tap(tester, _key('milestoneReasonSend'));
+    expect(room.plans.said, <String>['answer k1 no السعر أعلى من المتفق عليه']);
+    expect(_key('milestoneReasonHeading'), findsNothing);
+    expect(_key('milestoneCardReject-m1'), findsNothing);
+    expect(_in('milestoneCardState-m1', 'لم تتم الموافقة'), findsOneWidget);
+    // Answered already (from the page, or by the other phone): said, and the conversation is asked again.
+    final List<String> nudged = <String>[];
+    final StreamSubscription<String> sub = ChatNudge.stream.listen(nudged.add);
+    addTearDown(sub.cancel);
+    room.plans.refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'ask_settled'});
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    expect(room.plans.said.last, 'answer k2 yes');
+    expect(find.text('سبق الرد على هذا الطلب، أو سُحب'), findsOneWidget);
+    expect(nudged, <String>[_chat]);
+    expect(_key('milestoneCardAccept-m2'), findsOneWidget, reason: 'not answered here: what came of it is the server\'s');
+  });
+
+  testWidgets('THE CLOSE\'S CARD: the other side\'s close is confirmed in a second dialog — it is final — or refused with a '
+      'reason; mine says it waits', (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m2', minute: 2, ask: _ask('kc', kind: 'close')),
+      _msg('m1', fromMe: true, minute: 1, ask: _ask('kx', kind: 'close', mine: true, latest: false)),
+    ]);
+    expect(_in('milestoneCardHeading-m2', 'طلب إغلاق المشروع من $_name'), findsOneWidget);
+    expect(_in('milestoneCardNote-m2', 'إذا وافقت يُغلق المشروع نهائيًا ولا يمكن التراجع، ثم يقيّم كل منكما الآخر.'),
+        findsOneWidget);
+    expect(_in('milestoneCardNote-m1', 'بعد موافقة $_name يُغلق المشروع نهائيًا.'), findsOneWidget);
+    expect(_in('milestoneCardAccept-m2', 'تأكيد الإغلاق'), findsOneWidget);
+    expect(_in('milestoneCardReject-m2', 'رفض'), findsOneWidget);
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه.'), findsOneWidget);
+    await _tap(tester, _key('milestoneConfirmNo'));
+    expect(room.plans.said, isEmpty, reason: 'taken back: nothing sent');
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    await _tap(tester, _key('milestoneConfirmYes'));
+    expect(room.plans.said, <String>['answer kc yes']);
+    // A refusal of the close asks its reason.
+    await room.show(tester, <ChatMessageModel>[_msg('m3', minute: 3, ask: _ask('kd', kind: 'close'))]);
+    await _tap(tester, _key('milestoneCardReject-m3'));
+    expect(_in('milestoneReasonHeading', 'رفض إغلاق المشروع'), findsOneWidget);
+  });
+
+  testWidgets('NOTHING IS OFFERED where the doors refuse: a hire that ended, an account that is gone, a chat closed, a server '
+      'before milestones, a chat that is not a project\'s — no buttons and no «+»', (WidgetTester tester) async {
+    final List<ChatMessageModel> window = <ChatMessageModel>[_msg('m1', minute: 1, ask: _ask('k1'))];
+    // CONTROL: the hire under way offers both.
+    _Room room = await _open(tester);
+    await room.show(tester, window);
+    expect(_key('milestoneCardAccept-m1'), findsOneWidget);
+    expect(_key('chatPlanPlus'), findsOneWidget);
+    for (final (String why, ChatThreadModel t) in <(String, ChatThreadModel)>[
+      ('closed', _thread(hire: 'done')),
+      ('cancelled', _thread(hire: 'cancelled')),
+      ('gone', _thread(otherGone: true)),
+      ('read-only', _thread(closedAs: ChatThreadModel.readOnly)),
+      ('agreed and closed to others: still offered', _thread(closedAs: ChatThreadModel.agreed)),
+      ('before milestones', _thread(milestones: false)),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      room = await _open(tester, thread: t);
+      await room.show(tester, window);
+      final bool offered = why.startsWith('agreed');
+      expect(_key('milestoneCard-m1'), findsOneWidget, reason: '$why: the card is drawn');
+      expect(_key('milestoneCardAccept-m1'), offered ? findsOneWidget : findsNothing, reason: why);
+      expect(_key('chatPlanPlus'), offered ? findsOneWidget : findsNothing, reason: why);
+    }
+    // The conversation ended while open (a block closed it): the window says so, and nothing is offered.
+    await tester.pumpWidget(const SizedBox());
+    room = await _open(tester);
+    await room.show(tester, window);
+    expect(_key('milestoneCardAccept-m1'), findsOneWidget, reason: 'CONTROL: before it ended');
+    room.store.windows.last.addError(const ApiException(404, 'not_found'));
+    unawaited(room.store.windows.last.close());
+    await _frames(tester);
+    expect(_key('milestoneCard-m1'), findsOneWidget);
+    expect(_key('milestoneCardAccept-m1'), findsNothing, reason: 'ended');
+    expect(_key('chatPlanPlus'), findsNothing);
+    // A property's chat has no milestones at all, whatever its row says.
+    await tester.pumpWidget(const SizedBox());
+    room = await _open(tester, thread: _thread(kind: 'property'));
+    expect(_key('chatPlanPlus'), findsNothing);
+    // The room's own read is newer than the list's row: a hire closed since, no «+».
+    await tester.pumpWidget(const SizedBox());
+    room = await _open(tester, thread: _thread(), read: _thread(hire: 'done'));
+    await room.show(tester, window);
+    expect(_key('chatPlanPlus'), findsNothing);
+    expect(_key('milestoneCardAccept-m1'), findsNothing);
+  });
+
+  testWidgets('THE «+» (P1): «إضافة مرحلة» opens the add form (F1), which proposes it in this chat; the top card reads again',
+      (WidgetTester tester) async {
+    final _Room room = await _open(tester, size: const Size(400, 800));
+    await room.show(tester, <ChatMessageModel>[]);
+    await _tap(tester, _key('chatPlanPlus'));
+    expect(_in('chatPlanTitle', 'ترميم مطبخ كامل'), findsOneWidget);
+    expect(_inSome('chatPlanAdd', 'إضافة مرحلة'), findsOneWidget);
+    expect(_inSome('chatPlanAdd', 'عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة $_name'), findsOneWidget);
+    expect(_inSome('chatPlanClose', 'إغلاق المشروع'), findsOneWidget);
+    expect(_inSome('chatPlanClose', 'طلب يُرسل إلى $_name، ولا يُغلق المشروع إلا بموافقة $_name'), findsOneWidget);
+    await _tap(tester, _key('chatPlanCancel'));
+    expect(_key('chatPlanAdd'), findsNothing);
+    expect(room.plans.said, isEmpty);
+    await _tap(tester, _key('chatPlanPlus'));
+    await _tap(tester, _key('chatPlanAdd'));
+    expect(_in('milestoneSheetHeading', 'مرحلة جديدة'), findsOneWidget);
+    final int reads = room.store.threadReads;
+    await tester.enterText(_key('milestoneTitle'), 'التبليط');
+    await _tap(tester, _key('milestoneStarts'));
+    await _tap(tester, find.text('تم'));
+    await _tap(tester, _key('milestoneEnds'));
+    await _tap(tester, find.text('تم'));
+    await tester.enterText(_key('milestoneAmount'), '12000');
+    await _tap(tester, _key('milestoneSheetSend'));
+    final String today = milestoneDayWire(DateTime.now());
+    expect(room.plans.said, <String>['propose $_chat $today $today 12000 التبليط']);
+    expect(_key('milestoneSheetHeading'), findsNothing);
+    expect(room.store.threadReads, greaterThan(reads));
+  });
+
+  testWidgets('THE «+» (C1): «إغلاق المشروع» reads the hire first and warns naming ONE milestone not done; «تراجع» sends nothing, '
+      '«نعم، أرسل الطلب» asks the close; a read that fails is said, and nothing is asked', (WidgetTester tester) async {
+    final _Room room = await _open(tester, size: const Size(400, 800));
+    await room.show(tester, <ChatMessageModel>[]);
+    room.plans.milestones = <Map<String, dynamic>>[
+      _milestone('b', 'proposed', title: 'الدهان', starts: '2026-12-20'),
+      _milestone('a', 'active', title: 'التبليط', starts: '2026-12-01'),
+    ];
+    await _tap(tester, _key('chatPlanPlus'));
+    await _tap(tester, _key('chatPlanClose'));
+    expect(room.plans.said, <String>['page $_chat']);
+    expect(find.text('إرسال طلب إغلاق المشروع؟'), findsOneWidget);
+    expect(find.text('انتبه: بعد موافقة $_name يُغلق المشروع نهائيًا، ولا يمكن التراجع. ما زالت مراحل لم تكتمل، منها «التبليط».'),
+        findsOneWidget);
+    await _tap(tester, _key('milestoneConfirmNo'));
+    expect(room.plans.said, <String>['page $_chat']);
+    final int reads = room.store.threadReads;
+    await _tap(tester, _key('chatPlanPlus'));
+    await _tap(tester, _key('chatPlanClose'));
+    expect(_in('milestoneConfirmYes', 'نعم، أرسل الطلب'), findsOneWidget);
+    await _tap(tester, _key('milestoneConfirmYes'));
+    expect(room.plans.said, <String>['page $_chat', 'page $_chat', 'close $_chat']);
+    expect(room.store.threadReads, greaterThan(reads));
+    // The read fails: said, no dialog, nothing asked.
+    room.plans.refuse = const ApiException(429, 'rate_limited');
+    await _tap(tester, _key('chatPlanPlus'));
+    await _tap(tester, _key('chatPlanClose'));
+    expect(find.text('أرسلت طلبات كثيرة خلال وقت قصير، حاول لاحقًا'), findsOneWidget);
+    expect(find.text('إرسال طلب إغلاق المشروع؟'), findsNothing);
+    expect(room.plans.said, <String>['page $_chat', 'page $_chat', 'close $_chat', 'page $_chat']);
+  });
+
+  testWidgets('A CARD FROM THE OTHER SIDE reads the top card again (its «المراحل» row may have moved); a plain message does not',
+      (WidgetTester tester) async {
+    final _Room room = await _open(tester, size: const Size(400, 800));
+    await room.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
+    final int reads = room.store.threadReads;
+    await room.show(tester, <ChatMessageModel>[_msg('m2', minute: 2, text: 'تمام'), _msg('m1', minute: 1)]);
+    expect(room.store.threadReads, reads, reason: 'a plain message');
+    await room.show(tester, <ChatMessageModel>[
+      _msg('m3', minute: 3, ask: _ask('k1')),
+      _msg('m2', minute: 2, text: 'تمام'),
+      _msg('m1', minute: 1),
+    ]);
+    expect(room.store.threadReads, reads + 1, reason: 'a card');
+  });
+}
