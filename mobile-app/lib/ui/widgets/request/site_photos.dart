@@ -409,14 +409,17 @@ class SitePhotoStrip extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
-              Text(
-                urls.length == 1
-                    ? singleLabel
-                    : '$pluralLabel (${urls.length})',
-                style: TextStyle(
-                  fontSize: 14.r,
-                  color: AppTheme.accent,
-                  fontWeight: FontWeight.bold,
+              // Flexible: a long label on a narrow phone or a large text size wraps instead of overflowing.
+              Flexible(
+                child: Text(
+                  urls.length == 1
+                      ? singleLabel
+                      : '$pluralLabel (${urls.length})',
+                  style: TextStyle(
+                    fontSize: 14.r,
+                    color: AppTheme.accent,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
               SizedBox(width: 6.w),

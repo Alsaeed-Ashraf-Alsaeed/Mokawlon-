@@ -180,6 +180,27 @@ void main() {
 
     await _pump(tester, _row(<String, dynamic>{'images': <String>[], 'coverPhoto': 'https://x/cover.webp'}));
     expect(find.byKey(const ValueKey<String>('projectPagePhotos')), findsOneWidget, reason: 'the cover until the whole read lands');
+    expect(find.byKey(const ValueKey<String>('projectTopIsReference')), findsNothing);
+  });
+
+  testWidgets('REFERENCE PHOTOS ONLY (the owner, 18 Nov 2026: «it should contain the images and if there are not images to be '
+      'green»): the top shows them, says «صور مرجعية», and is not the green', (WidgetTester tester) async {
+    await _pump(tester, _row(<String, dynamic>{
+      'images': <String>[],
+      'inspirationImages': <String>['https://x/i1.webp', 'https://x/i2.webp'],
+    }));
+    expect(find.byKey(const ValueKey<String>('projectPagePhotos')), findsOneWidget);
+    expect(find.byType(ColoredBox).evaluate().where((Element e) => e.widget.key == _top), isEmpty, reason: 'no green top');
+    expect(find.descendant(of: find.byKey(_top), matching: find.text('صور مرجعية')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(_top), matching: find.text('1 / 2')), findsOneWidget);
+
+    // The site's photos win over the reference ones, and then the top makes no «صور مرجعية» claim.
+    await _pump(tester, _row(<String, dynamic>{
+      'images': <String>['https://x/a.webp'],
+      'inspirationImages': <String>['https://x/i1.webp'],
+    }));
+    expect(find.byKey(const ValueKey<String>('projectTopIsReference')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('projectPhotoCount')), findsNothing, reason: 'one site photo, the reference not counted');
   });
 
   testWidgets('THE PUBLISHER right under the photos (the owner, 16 Nov), above what to price from; the counts under the name', (WidgetTester tester) async {

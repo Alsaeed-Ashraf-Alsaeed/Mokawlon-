@@ -196,11 +196,20 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
       usersCubit.currentUserModel != null &&
       widget.askedService.customerPhone == usersCubit.currentUserModel!.phone;
 
-  /// The photos the top of the page shows: the project's own, else the board card's cover until the whole read lands.
+  /// The photos the top of the page shows: the project's own, else the board card's cover until the whole read lands,
+  /// else the customer's reference photos (the owner, 18 Nov 2026: «it should contain the images and if there are not
+  /// images to be green»). Green only when the project carries no photo of either kind.
   List<String> get _heroPhotos {
     final AskedService s = widget.askedService;
     if (s.images.isNotEmpty) return s.images;
-    return s.coverPhoto.isEmpty ? const <String>[] : <String>[s.coverPhoto];
+    if (s.coverPhoto.isNotEmpty) return <String>[s.coverPhoto];
+    return s.inspirationImages;
+  }
+
+  /// The top is showing the reference photos, not the site's: it says so on them, as the strip below does.
+  bool get _heroIsReference {
+    final AskedService s = widget.askedService;
+    return s.images.isEmpty && s.coverPhoto.isEmpty && s.inspirationImages.isNotEmpty;
   }
 
   /// «موعد البدء»: the board card's, else the project's own answer; none for «غير محدد», which says nothing.
@@ -369,7 +378,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
 
   /// The top of the page: the project's photos to swipe, darkened at the foot where its words are written — the
   /// urgency, the status, which photo of how many, the project type, the contract and the place, and the price. A
-  /// project with no photo draws the same words on the app's green, so it never opens on an empty frame.
+  /// project with no photo of either kind draws the same words on the app's green, so it never opens on an empty frame.
   Widget _hero() {
     final AskedService s = widget.askedService;
     final List<String> photos = _heroPhotos;
@@ -388,6 +397,14 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
             if (s.isUrgent && s.isOpen)
               const AppChip(label: 'عاجل', icon: Icons.bolt, color: Colors.white, background: Color(0xFFC62828)),
             AskedServiceStatusBadge(status: s.status, label: s.statusLabel),
+            if (_heroIsReference)
+              const AppChip(
+                key: ValueKey<String>('projectTopIsReference'),
+                label: 'صور مرجعية',
+                icon: Icons.lightbulb_outline,
+                color: Colors.white,
+                background: Colors.black45,
+              ),
             if (photos.length > 1)
               Container(
                 key: const ValueKey<String>('projectPhotoCount'),
