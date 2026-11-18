@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/nafath/nafath_mfa.dart';
 
 /// النفاذ الوطني الموحد, on the phone — the decisions that must hold without a
 /// network.
@@ -84,19 +84,18 @@ void main() {
       expect(copy.blocked, isEmpty);
       expect(copy.soon, isFalse);
       expect(copy.title, 'وثّق هويتك عبر النفاذ الوطني');
-      expect(copy.body, contains('علامة موثّق'));
+      expect(copy.body, contains('موثّق عبر نفاذ'));
       expect(copy.body, isNot(contains('مطلوب')));
     });
 
-    test('NOT OPEN YET (owner, 12 Nov): while Nafath is not open the gate-off copy says so, in his words, and promises nothing', () {
-      expect(kNafathComingSoon, isTrue, reason: 'today\'s state; the commit that opens Nafath flips it, and this pin with it');
-      expect(kNafathSoonWord, 'قريبًا');
-      expect(kNafathSoonLine, 'التوثيق عبر النفاذ الوطني سيتوفر قريبًا');
+    test('OPEN (owner, 18 Nov 2026: Nafath in the app): the gate-off copy invites, and no longer says «قريبًا»', () {
+      expect(kNafathComingSoon, isFalse, reason: 'the commit that opened Nafath flipped it, and this pin with it');
       final NafathCopy copy = NafathCopy.of(NafathGate.off);
-      expect(copy.soon, isTrue);
+      expect(copy.soon, isFalse);
       expect(copy.title, 'وثّق هويتك عبر النفاذ الوطني');
-      expect(copy.body, kNafathSoonLine);
-      expect(copy.blocked, isEmpty, reason: 'nobody is blocked from anything: no sign-up gate, no publisher gate');
+      expect(copy.body, contains('تطبيق نفاذ'));
+      expect(copy.body, isNot(contains(kNafathSoonLine)));
+      expect(copy.blocked, isEmpty, reason: 'the gate is off: the server refuses nobody for it');
     });
 
     test('a gate that is ON is never worded as "soon": the server has Nafath working then', () {
@@ -181,85 +180,14 @@ void main() {
     });
   });
 
-  group('the prompt', () {
-    setUp(() {
-      TestWidgetsFlutterBinding.ensureInitialized();
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      NafathPromptPrefs.resetForTest();
-    });
-
-    test('a verified account is never introduced to verification', () {
-      expect(
-        NafathPromptPrefs.shouldPrompt(
-            verified: true, dismissedForever: false, dismissedThisRun: false),
-        isFalse,
-      );
-      // Even a verified account that somehow dismissed nothing.
-      expect(
-        NafathPromptPrefs.shouldPrompt(
-            verified: true, dismissedForever: true, dismissedThisRun: true),
-        isFalse,
-      );
-    });
-
-    test('either dismissal suppresses it, and neither is needed twice', () {
-      expect(
-        NafathPromptPrefs.shouldPrompt(
-            verified: false, dismissedForever: false, dismissedThisRun: false),
-        isTrue,
-      );
-      expect(
-        NafathPromptPrefs.shouldPrompt(
-            verified: false, dismissedForever: true, dismissedThisRun: false),
-        isFalse,
-      );
-      expect(
-        NafathPromptPrefs.shouldPrompt(
-            verified: false, dismissedForever: false, dismissedThisRun: true),
-        isFalse,
-      );
-    });
-
-    test('«تخطٍّ الآن» is remembered for this run, per account', () async {
-      // Per account: two people sharing a phone must each be asked once.
-      NafathPromptPrefs.skipThisRun('+966500000001');
-      expect(
-        await NafathPromptPrefs.shouldShow(
-            phone: '+966500000001', verified: false),
-        isFalse,
-      );
-      expect(
-        await NafathPromptPrefs.shouldShow(
-            phone: '+966500000002', verified: false),
-        isTrue,
-      );
-    });
-
-    test('«لا تظهر مرة أخرى» outlives the run, and is still per account',
-        () async {
-      const String me = '+966500000001';
-      await NafathPromptPrefs.neverAgain(me);
-      NafathPromptPrefs.resetForTest(); // as if the app were reopened
-
-      expect(await NafathPromptPrefs.shouldShow(phone: me, verified: false),
-          isFalse);
-      expect(
-        await NafathPromptPrefs.shouldShow(
-            phone: '+966500000002', verified: false),
-        isTrue,
-      );
-    });
-
-    test('a verified account or no account at all is never asked', () async {
-      expect(
-        await NafathPromptPrefs.shouldShow(
-            phone: '+966500000001', verified: true),
-        isFalse,
-      );
-      // A guest, or a profile that has not loaded. Prompting somebody we cannot
-      // key the dismissal to would ask them again on every sign-in forever.
-      expect(await NafathPromptPrefs.shouldShow(phone: '', verified: false),
-          isFalse);
+  group('the prompt, again (owner, 18 Nov 2026: every open)', () {
+    test('back after half an hour or more in the background asks again; sooner, or never away, does not', () {
+      final DateTime now = DateTime(2026, 11, 18, 12);
+      expect(kNafathAskAgainAfter, const Duration(minutes: 30));
+      expect(nafathAsksAgain(backgroundSince: null, now: now), isFalse, reason: 'never in the background');
+      expect(nafathAsksAgain(backgroundSince: now.subtract(const Duration(minutes: 29, seconds: 59)), now: now), isFalse);
+      expect(nafathAsksAgain(backgroundSince: now.subtract(const Duration(minutes: 30)), now: now), isTrue);
+      expect(nafathAsksAgain(backgroundSince: now.subtract(const Duration(hours: 5)), now: now), isTrue);
     });
   });
 

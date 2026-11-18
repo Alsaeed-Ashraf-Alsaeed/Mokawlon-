@@ -4,7 +4,6 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
 
@@ -129,7 +128,7 @@ class ApiNafathGateSource implements NafathGateSource {
 /// that says so). While this is true the card and the sheet carry [kNafathSoonWord] and [kNafathSoonLine] and offer no button, so
 /// nobody is sent to a start that the server answers with `not_configured`. It changes in the commit that opens Nafath, when the
 /// keys exist and T1 starts a session; the gate wording below (`requiredForPublishers`) is untouched by it.
-const bool kNafathComingSoon = true;
+const bool kNafathComingSoon = false;
 
 /// The word on the card and the sheet while Nafath is not open.
 const String kNafathSoonWord = 'قريبًا';
@@ -184,8 +183,8 @@ class NafathCopy {
             )
           : const NafathCopy._(
               title: 'وثّق هويتك عبر النفاذ الوطني',
-              body: 'التوثيق عبر النفاذ الوطني الموحد يضيف علامة موثّق إلى حسابك، '
-                  'ويؤهلك لنشر الإعلانات العقارية عندما يبدأ العمل به.',
+              body: 'وثّق هويتك مرة واحدة عبر تطبيق نفاذ، لتظهر علامة «موثّق عبر نفاذ» '
+                  'على حسابك وتتمكن من نشر الإعلانات العقارية.',
               cta: 'وثّق هويتك عبر النفاذ',
               blocked: '',
             );
@@ -247,79 +246,4 @@ bool isNafathFailure(String? code) {
 String nafathMessage(String? code) {
   if (code == null || code.isEmpty) return '';
   return kNafathMessages[code] ?? kNafathMessages['error']!;
-}
-
-/// Whether the post-sign-in introduction should appear, and remembering that it
-/// should not.
-///
-/// The dismissal is deliberately **device-local** rather than a field on
-/// `users/{phone}`: it is a display preference, not a security fact, and
-/// putting it on the user document would mean widening an update rule that is
-/// narrow for good reason. Being asked again on a new phone is correct.
-///
-/// Note what dismissing does NOT do: the banner and the red dot stay. The
-/// prompt is the introduction, not the reminder.
-class NafathPromptPrefs {
-  const NafathPromptPrefs._();
-
-  static String _foreverKey(String phone) => 'nafathPromptOff|$phone';
-
-  /// In-memory, so it lasts exactly one run of the app — the phone's equivalent
-  /// of the web's `sessionStorage`. Killing and reopening the app asks again,
-  /// which is the behaviour «تخطٍّ الآن» promises.
-  static final Set<String> _skippedThisRun = <String>{};
-
-  /// PURE, and the mirror of `shouldPrompt` in `webapp/src/lib/nafath.ts`.
-  @visibleForTesting
-  static bool shouldPrompt({
-    required bool verified,
-    required bool dismissedForever,
-    required bool dismissedThisRun,
-  }) {
-    if (verified) return false;
-    if (dismissedForever) return false;
-    if (dismissedThisRun) return false;
-    return true;
-  }
-
-  /// Reads both dismissals. A preferences read that throws must never cost
-  /// anybody a screen, so failure means "not dismissed" — the prompt simply
-  /// appears, and it is skippable.
-  static Future<bool> shouldShow({
-    required String phone,
-    required bool verified,
-    SharedPreferences? prefs,
-  }) async {
-    if (verified || phone.isEmpty) return false;
-    bool forever = false;
-    try {
-      final SharedPreferences p = prefs ?? await SharedPreferences.getInstance();
-      forever = p.getBool(_foreverKey(phone)) ?? false;
-    } catch (e) {
-      debugPrint('NafathPromptPrefs: unreadable, showing the prompt: $e');
-    }
-    return shouldPrompt(
-      verified: verified,
-      dismissedForever: forever,
-      dismissedThisRun: _skippedThisRun.contains(phone),
-    );
-  }
-
-  /// «تخطٍّ الآن» — gone until the app is opened again.
-  static void skipThisRun(String phone) => _skippedThisRun.add(phone);
-
-  /// «لا تظهر هذه الرسالة مرة أخرى» — gone on this device.
-  static Future<void> neverAgain(String phone, {SharedPreferences? prefs}) async {
-    _skippedThisRun.add(phone);
-    try {
-      final SharedPreferences p = prefs ?? await SharedPreferences.getInstance();
-      await p.setBool(_foreverKey(phone), true);
-    } catch (e) {
-      debugPrint('NafathPromptPrefs: could not remember the dismissal: $e');
-    }
-  }
-
-  /// For tests, which must not leak a skip from one case into the next.
-  @visibleForTesting
-  static void resetForTest() => _skippedThisRun.clear();
 }

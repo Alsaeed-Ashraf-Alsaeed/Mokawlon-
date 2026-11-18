@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -33,6 +35,7 @@ import 'package:real_state/ui/pages/admin_hub_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
 import 'package:real_state/ui/widgets/notifications/notifications_bell.dart';
 import 'package:real_state/ui/widgets/nafath/nafath_notice.dart';
+import 'package:real_state/data/nafath/nafath_mfa.dart' show nafathAsksAgain;
 
 /// The app shell: a bottom-navigation host around the home feed, the browse
 /// surface, the requests list and the profile screen.
@@ -147,11 +150,24 @@ class _HomePageState extends State<HomePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _backgroundSince ??= DateTime.now();
+    }
     if (state == AppLifecycleState.resumed && !isGuestUser) {
       ChatUnread.refreshShared();
       DealTasks.refreshShared();
+      // النفاذ, again (owner, 18 Nov 2026: every open): back after half an hour or more in the background, the
+      // introduction is owed once more, unless a page or a sheet is over the shell (an open Nafath sheet among them).
+      final bool again = nafathAsksAgain(backgroundSince: _backgroundSince, now: DateTime.now());
+      if (again && mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        unawaited(askNafathPrompt(phone: widget.phone, verified: usersCubit.currentUserModel?.nafathVerified ?? true));
+      }
     }
+    if (state == AppLifecycleState.resumed) _backgroundSince = null;
   }
+
+  /// When the app last went to the background, for [nafathAsksAgain]; null while it is in front.
+  DateTime? _backgroundSince;
 
   @override
   void dispose() {
@@ -183,11 +199,8 @@ class _HomePageState extends State<HomePage>
     // A contractor's board, read once the profile says it is one (the first frame could not know).
     if (!isGuestUser && seesBoard) usersCubit.paginateAllAskedServices();
 
-    // النفاذ: the introduction, as soon as the profile is really loaded.
-    // Skippable — «تخطٍّ الآن» for this run of the app, or the
-    // checkbox for good on this device. It reads the preference before showing
-    // anything, so somebody who turned it off never sees it flash, and it costs
-    // no document at all in that case. Over the shell only: a page opened on top while the profile loaded (a
+    // النفاذ: the introduction, as soon as the profile is really loaded, on every cold start while the account is not
+    // verified (owner, 18 Nov 2026), and only when the server offers Nafath in the app. Over the shell only: a page opened on top while the profile loaded (a
     // notification's chat, on a cold start) keeps it waiting until that page is closed ([NafathPromptWhenShown]).
     if (!mounted || isGuestUser) return;
     await askNafathPrompt(

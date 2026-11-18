@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
+import 'package:real_state/data/nafath/nafath_mfa.dart';
 import 'package:real_state/data/posted_since.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
@@ -68,6 +69,18 @@ class _Me extends UsersCubit {
   Future<void> paginateMyAskedServices({AskedServiceFilter? filter, bool reset = false}) async {}
 }
 
+/// Nafath in the app, offered by the server, with no live number: what `GET /nafath/mfa/current` answers on the shared
+/// server today. No call leaves the test.
+class _Offered extends NafathMfa {
+  const _Offered();
+  @override
+  Future<NafathAttempt?> current() async => null;
+  @override
+  Future<NafathAttempt> start(String nationalId) => throw const NafathMfaFailure('error');
+  @override
+  Future<NafathAttempt> poll(String id) => throw const NafathMfaFailure('error');
+}
+
 /// The gate, answered here and not by a server: not open yet, as on the shared server today.
 class _NotOpen implements NafathGateSource {
   @override
@@ -101,7 +114,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    NafathPromptPrefs.resetForTest();
+    NafathMfa.debugOverride = const _Offered();
     NafathConfig.forget();
     wasGuest = isGuestUser;
     wasPhone = userPhone;
@@ -113,7 +126,7 @@ void main() {
     isGuestUser = wasGuest;
     userPhone = wasPhone;
     NafathConfig.forget();
-    NafathPromptPrefs.resetForTest();
+    NafathMfa.debugOverride = null;
   });
 
   /// Draws the shell for [me] and runs [checks] in it (the harness of reads_again_shell_test.dart). The shell binds push
@@ -186,7 +199,7 @@ void main() {
       expect(find.text('محادثة من الإشعار'), findsNothing, reason: 'CONTROL: the page is closed');
       expect(_sheet, findsOneWidget, reason: 'the shell is on top again: the introduction opens, over the shell');
 
-      // Closed with a back press (not «تخطٍّ الآن», which would also silence a second ask): nothing opens it again.
+      // Closed with a back press: nothing opens it again in this run (a cold start, or half an hour away, asks again).
       _navigator.pop();
       await _settle(tester);
       expect(_sheet, findsNothing, reason: 'CONTROL: closed');

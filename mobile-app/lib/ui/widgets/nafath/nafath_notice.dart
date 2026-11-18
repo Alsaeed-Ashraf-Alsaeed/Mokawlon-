@@ -12,7 +12,8 @@ import '../../../data/nafath/nafath_gate.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../logic/users_cubit/users_states.dart';
 import '../../../styles/app_theme.dart';
-import '../../pages/nafath_page.dart';
+import '../../../data/nafath/nafath_mfa.dart';
+import 'nafath_verify_sheet.dart';
 
 // Three surfaces for one fact, and the differences between them are the point.
 // The web half is `webapp/src/components/me/NafathNotice.tsx` and the Arabic
@@ -68,10 +69,7 @@ class NafathBanner extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
                 key: const ValueKey<String>('nafathCta'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                      builder: (_) => const NafathPage()),
-                ),
+                onPressed: () => showNafathVerifySheet(context, gate: gate, onVerified: readMeAgain(context)),
                 child: Text(copy.cta,
                     style: TextStyle(
                         fontSize: 13.r,
@@ -108,128 +106,32 @@ class NafathSoonPill extends StatelessWidget {
   }
 }
 
-/// The introduction, shown once after signing in, and skippable twice over.
-///
-/// «تخطٍّ الآن» dismisses it until the app is opened again; the checkbox
-/// dismisses it for good on this device. Neither removes [NafathBanner] or the
-/// red dot — the prompt is the introduction, not the reminder.
-///
-/// Asked for with [NafathPromptWhenShown.askNafathPrompt], which does the
-/// preference read first so a user who turned it off never sees it flash, and
-/// opens it only over the page that asked for it.
-class NafathPromptSheet extends StatefulWidget {
-  const NafathPromptSheet({
-    Key? key,
-    required this.phone,
-    required this.gate,
-  }) : super(key: key);
+/// Reads the account again once Nafath has verified it, so the badge and the banner change on every page that shows
+/// them. Built from [context] while it is mounted; safe to call after the sheet has closed.
+Future<void> Function() readMeAgain(BuildContext context) {
+  final UsersCubit users = context.read<UsersCubit>();
+  return () async {
+    final String? phone = users.currentUserModel?.phone;
+    if (phone == null || phone.isEmpty) return;
+    try {
+      await users.getCurrentUserData(phone);
+    } catch (_) {}
+  };
+}
+
+/// The introduction (owner, 18 Nov 2026: on every open of the app while the account is not verified): the Nafath sheet
+/// opened on its first step, «توثيق الآن» or «لاحقًا». «لاحقًا» closes it until the app is opened again, or comes back
+/// after [kNafathAskAgainAfter] in the background ([NafathPromptWhenShown]). Neither removes [NafathBanner] or the red dot.
+class NafathPromptSheet extends StatelessWidget {
+  const NafathPromptSheet({Key? key, required this.phone, required this.gate, this.resume}) : super(key: key);
 
   final String phone;
   final NafathGate gate;
+  final NafathAttempt? resume;
 
   @override
-  State<NafathPromptSheet> createState() => _NafathPromptSheetState();
-}
-
-class _NafathPromptSheetState extends State<NafathPromptSheet> {
-  bool _never = false;
-
-  Future<void> _close() async {
-    if (_never) {
-      await NafathPromptPrefs.neverAgain(widget.phone);
-    } else {
-      NafathPromptPrefs.skipThisRun(widget.phone);
-    }
-    if (!mounted) return;
-    Navigator.of(context).maybePop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final NafathCopy copy = NafathCopy.of(widget.gate);
-
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 24.h),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(child: Text(copy.title, style: AppTheme.title)),
-                if (copy.soon) const NafathSoonPill(),
-              ],
-            ),
-            SizedBox(height: 10.h),
-            Text(copy.body, style: AppTheme.caption.copyWith(height: 1.9)),
-            SizedBox(height: 20.h),
-            if (!copy.soon) SizedBox(
-              height: 46.h,
-              child: ElevatedButton(
-                key: const ValueKey<String>('nafathCta'),
-                onPressed: () {
-                  // Skipping for this run either way: they have seen it, and
-                  // being asked again on the way back from the browser would be
-                  // the app nagging about the thing it just sent them to do.
-                  NafathPromptPrefs.skipThisRun(widget.phone);
-                  Navigator.of(context).pop();
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const NafathPage()),
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.accent,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10.r)),
-                ),
-                child: Text(copy.cta,
-                    style: TextStyle(
-                        fontSize: 14.r,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white)),
-              ),
-            ),
-            if (!copy.soon) SizedBox(height: 6.h),
-            InkWell(
-              onTap: () => setState(() => _never = !_never),
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 8.h),
-                child: Row(
-                  children: <Widget>[
-                    Checkbox(
-                      value: _never,
-                      onChanged: (bool? v) =>
-                          setState(() => _never = v ?? false),
-                    ),
-                    Expanded(
-                      child: Text('لا تظهر هذه الرسالة مرة أخرى',
-                          style: AppTheme.caption),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(
-              height: 44.h,
-              child: OutlinedButton(
-                onPressed: _close,
-                style: OutlinedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10.r)),
-                ),
-                child: Text('تخطٍّ الآن',
-                    style: TextStyle(
-                        fontSize: 14.r, color: AppTheme.textSecondary)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      NafathVerifySheet(intro: true, gate: gate, resume: resume, onVerified: readMeAgain(context));
 }
 
 /// The page that asks for [NafathPromptSheet] (the home shell), and opens it only while that page is the one on top.
@@ -244,21 +146,28 @@ mixin NafathPromptWhenShown<T extends StatefulWidget> on State<T> {
   NafathGate? _promptOwed;
   bool _promptQueued = false;
 
+  NafathAttempt? _promptResume;
+
   /// Shows [NafathPromptSheet] if it is owed, now or once this page is the one on top again, and does nothing otherwise.
   ///
-  /// Reads the preference **before** presenting anything, so a user who chose
-  /// «لا تظهر هذه الرسالة مرة أخرى» never sees a flash of it. The gate read is
-  /// deliberately after that check: somebody who dismissed it costs no document
-  /// at all.
+  /// Owed to a signed-in account that is not verified, when the server offers Nafath in the app: `GET /nafath/mfa/current`
+  /// answers 503 when it does not, and any failure to ask is read the same way (nothing is shown). The same read hands
+  /// back a live number, so an app closed while its number was up reopens on it.
   Future<void> askNafathPrompt({required String phone, required bool verified}) async {
-    final bool show = await NafathPromptPrefs.shouldShow(phone: phone, verified: verified);
-    if (!show || !mounted) return;
-
+    if (verified || phone.isEmpty || !mounted) return;
+    final NafathAttempt? live;
+    try {
+      live = await NafathMfa.choose().current();
+    } on NafathMfaFailure catch (_) {
+      return;
+    }
+    if (!mounted) return;
     final NafathGate gate = await NafathConfig.cached();
     if (!mounted) return;
 
     _promptPhone = phone;
     _promptOwed = gate;
+    _promptResume = live;
     _openWhenOnTop();
   }
 
@@ -280,7 +189,7 @@ mixin NafathPromptWhenShown<T extends StatefulWidget> on State<T> {
       final NafathGate? gate = _promptOwed;
       if (gate == null || !mounted || !_onTop) return;
       _promptOwed = null;
-      unawaited(presentNafathPrompt(context, phone: _promptPhone, gate: gate));
+      unawaited(presentNafathPrompt(context, phone: _promptPhone, gate: gate, resume: _promptResume));
     });
     // The frame the callback waits for, when the ask lands with no frame coming.
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -292,6 +201,7 @@ Future<void> presentNafathPrompt(
   BuildContext context, {
   required String phone,
   required NafathGate gate,
+  NafathAttempt? resume,
 }) =>
     showModalBottomSheet<void>(
       context: context,
@@ -300,7 +210,7 @@ Future<void> presentNafathPrompt(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
       ),
-      builder: (_) => NafathPromptSheet(phone: phone, gate: gate),
+      builder: (_) => NafathPromptSheet(phone: phone, gate: gate, resume: resume),
     );
 
 /// A profile banner that fetches its own gate, so the profile page does not

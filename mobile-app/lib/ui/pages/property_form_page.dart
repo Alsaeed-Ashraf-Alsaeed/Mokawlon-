@@ -16,6 +16,7 @@ import '../../data/api/photo_uploads.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
 import '../../data/nafath/nafath_gate.dart';
+import '../../data/nafath/nafath_mfa.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../logic/moderation/content_filter.dart';
@@ -31,6 +32,7 @@ import '../widgets/properties/location_picker.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/nafath/nafath_notice.dart';
+import '../widgets/nafath/nafath_verify_sheet.dart';
 import '../widgets/request/site_photos.dart';
 
 /// Field ceilings, mirroring the API's draft schema (property-routes.ts) and
@@ -176,15 +178,103 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
   /// by accident, in the strictest direction — and editing is also how a lapsed
   /// licence is RENEWED, so it would strand an unverified advertiser with a
   /// listing they can neither renew nor correct.
+  ///
+  /// And since 18 Nov 2026 (owner: «at the last step ask them to verify through nafath to continue»), also while the
+  /// server offers Nafath in the app ([_nafathOffered]), gate or not: the last step asks for it, and «إرسال للمراجعة»
+  /// opens the Nafath sheet first.
   bool get _nafathBlocks =>
       !_isEditing &&
-      _nafathGate.requiredForPublishers &&
-      !widget.user.nafathVerified;
+      !_nafathDone &&
+      (_nafathGate.requiredForPublishers || _nafathOffered);
+
+  /// The server answers `GET /nafath/mfa/current` (Nafath in the app is on). Read once, when the form opens.
+  bool _nafathOffered = false;
+
+  /// Verified: the account's flag, or the Nafath sheet just now.
+  late bool _nafathDone = widget.user.nafathVerified;
+
+  Future<void> _loadNafathOffer() async {
+    if (_isEditing || _nafathDone) return;
+    try {
+      await NafathMfa.choose().current();
+    } on NafathMfaFailure catch (_) {
+      return;
+    }
+    if (mounted) setState(() => _nafathOffered = true);
+  }
+
+  /// The Nafath sheet over the form (the draft stays as it is). True once verified.
+  Future<bool> _verifyNafath() async {
+    final bool ok = await showNafathVerifySheet(context, gate: _nafathGate, onVerified: readMeAgain(context));
+    if (ok && mounted) {
+      setState(() {
+        _nafathDone = true;
+        _error = null;
+      });
+    }
+    return ok;
+  }
+
+  Widget _nafathCard() {
+    if (_isEditing) return const SizedBox.shrink();
+    if (_nafathDone) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: 14.h),
+        child: Row(
+          key: const ValueKey<String>('nafathVerifiedLine'),
+          children: <Widget>[
+            Icon(Icons.verified, color: Colors.green.shade700, size: 20.r),
+            SizedBox(width: 6.w),
+            Text('موثّق عبر نفاذ', style: AppTheme.sectionTitle.copyWith(color: Colors.green.shade800)),
+          ],
+        ),
+      );
+    }
+    if (!_nafathBlocks) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey<String>('nafathStepCard'),
+      margin: EdgeInsets.only(bottom: 14.h),
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: AppTheme.radius,
+        border: Border.all(color: Colors.orange.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(children: <Widget>[
+            Icon(Icons.gpp_maybe_outlined, color: Colors.orange.shade800, size: 20.r),
+            SizedBox(width: 8.w),
+            Expanded(child: Text('التوثيق عبر النفاذ الوطني مطلوب للنشر', style: AppTheme.sectionTitle)),
+          ]),
+          SizedBox(height: 6.h),
+          Text('وثّق هويتك مرة واحدة عبر تطبيق نفاذ لتتمكن من إرسال إعلانك للمراجعة. يبقى إعلانك كما كتبته.',
+              style: AppTheme.caption.copyWith(height: 1.8)),
+          SizedBox(height: 10.h),
+          SizedBox(
+            height: 42.h,
+            child: ElevatedButton(
+              key: const ValueKey<String>('nafathStepCta'),
+              onPressed: _busy ? null : _verifyNafath,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.accent,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+              ),
+              child: Text('توثيق عبر نفاذ',
+                  style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     _loadNafathGate();
+    _loadNafathOffer();
     final Property? existing = widget.existing;
     _title = TextEditingController(text: existing?.title ?? '');
     _description = TextEditingController(text: existing?.description ?? '');
@@ -507,10 +597,14 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     // The same refusal `publisherIdentityOk()` will give, given here instead of
     // after the upload. The banner on step 1 has been saying so throughout;
     // this is the enforcement's courtesy copy, not the enforcement.
-    if (_nafathBlocks) {
-      setState(() => _error = NafathCopy.of(_nafathGate).blocked);
+    // Not verified: the Nafath sheet first, over the form, and the submit goes on once it says verified.
+    if (_nafathBlocks && !await _verifyNafath()) {
+      if (mounted) {
+        setState(() => _error = 'وثّق هويتك عبر النفاذ الوطني لإرسال إعلانك للمراجعة.');
+      }
       return;
     }
+    if (!mounted) return;
 
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     if (!_isEditing &&
@@ -656,16 +750,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
           child: Column(
             children: <Widget>[
               _stepHeader(),
-              // النفاذ, on step 1 only: said once at the start rather than
-              // carried down five steps, and never as a surprise at submit.
-              // `NafathBannerLoader` waits for the gate before drawing, so the
-              // wording never swaps from invitation to requirement mid-form —
-              // and it shares the one cached read this screen already makes.
-              if (_step == 0 && !widget.user.nafathVerified)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
-                  child: const NafathBannerLoader(verified: false),
-                ),
               if (_error != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
@@ -1102,6 +1186,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
 
   Widget _stepLicenceAndReview() {
     return _stepBody(<Widget>[
+      // النفاذ, at the last step (owner, 18 Nov 2026).
+      _nafathCard(),
       _label('عنوان الإعلان', 'سطر واحد يظهر على البطاقة'),
       SizedBox(height: 8.h),
       CustomField(
