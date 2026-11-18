@@ -152,6 +152,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   // The end date is REGA's, from the check: the form asks none.
   AdLicenceCheck? _adCheck;
   String? _adCheckKey;
+
+  /// When [_adCheck] was made: the draft keeps a valid check for [kAdCheckKeptFor] (A9: an app closed after
+  /// «تحقق الآن» reopens with its ✓), the server's own window (rega_ad_check_fits, 0484), which still decides at send.
+  DateTime? _adCheckAt;
   String? _adAnswer;
   bool _adChecking = false;
 
@@ -224,9 +228,11 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       if (key != _adKey) return;
       _adCheck = valid;
       _adCheckKey = valid == null ? null : key;
+      _adCheckAt = valid == null ? null : DateTime.now();
       _adAnswer = answer;
       if (valid != null && _error != null) _error = null;
     });
+    _saveSoon();
   }
 
   void _pickRole(AdvertiserRole role) {
@@ -522,6 +528,13 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         'extraLicense': _extraLicense.text,
         'rightsNotes': _rightsNotes.text,
         'hasDisputes': _hasDisputes,
+        if (_adCheckFits && _adCheckAt != null)
+          'adCheck': <String, Object?>{
+            'checkId': _adCheck!.checkId,
+            'expiresOn': _adCheck!.expiresOn,
+            'key': _adCheckKey,
+            'at': _adCheckAt!.toIso8601String(),
+          },
       };
 
   Timer? _draftSoon;
@@ -620,6 +633,19 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       _extraLicense.text = (d['extraLicense'] ?? '').toString();
       _rightsNotes.text = (d['rightsNotes'] ?? '').toString();
       _hasDisputes = d['hasDisputes'] == true;
+      // A9: a check the draft kept comes back as ✓ while it is for this very number, type and city and younger than
+      // the server's window; anything else is asked again. The server still decides at send (licence_unchecked).
+      final Object? kept = d['adCheck'];
+      if (kept is Map) {
+        final Object? id = kept['checkId'], key = kept['key'], ends = kept['expiresOn'];
+        final DateTime? at = DateTime.tryParse((kept['at'] ?? '').toString());
+        if (id is String && id.isNotEmpty && key == _adKey && at != null &&
+            DateTime.now().difference(at) < kAdCheckKeptFor) {
+          _adCheck = AdLicenceCheck(status: 'valid', checkId: id, expiresOn: ends is String ? ends : null);
+          _adCheckKey = _adKey;
+          _adCheckAt = at;
+        }
+      }
     });
   }
 
@@ -743,6 +769,13 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       setState(() => _error = PropertyFormPageWait.text);
       return;
     }
+    // The cap of five waiting adverts FIRST, as the server asks it (G9, 18 Nov 2026): a publisher at the cap is told so
+    // before being sent to verify a licence at REGA for an advert that cannot go.
+    if (!_isEditing && context.read<PropertiesCubit>().myPendingCount >= PropertiesCubit.maxPendingPerUser) {
+      setState(() => _error = PropertyFormPageCap.text);
+      return;
+    }
+
     // Everything, not just step 5 — an edited draft can carry a stale answer
     // behind an already-passed gate.
     for (int step = 0; step < _stepTitles.length; step++) {
@@ -781,11 +814,9 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     if (!mounted) return;
 
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
-    if (!_isEditing &&
-        cubit.myPendingCount >= PropertiesCubit.maxPendingPerUser) {
-      setState(() => _error =
-          'لديك ${PropertiesCubit.maxPendingPerUser} إعلانات قيد المراجعة — '
-          'انتظر اعتمادها قبل إضافة المزيد');
+    // Asked again after the Nafath sheet: an advert sent from another screen meanwhile counts too.
+    if (!_isEditing && cubit.myPendingCount >= PropertiesCubit.maxPendingPerUser) {
+      setState(() => _error = PropertyFormPageCap.text);
       return;
     }
 
@@ -1636,3 +1667,12 @@ abstract final class PropertyFormPageLicence {
 
 /// How long after the last change the form keeps its draft ([_PropertyFormPageState._saveSoon]).
 const Duration kDraftSaveAfter = Duration(milliseconds: 600);
+
+/// How long a draft keeps a valid ad-licence check: the server's window for a check to stand at send (0484, 24 h).
+const Duration kAdCheckKeptFor = Duration(hours: 24);
+
+/// The cap of five waiting adverts, said before anything else on a send (G9).
+abstract final class PropertyFormPageCap {
+  static const String text =
+      'لديك ${PropertiesCubit.maxPendingPerUser} إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد';
+}

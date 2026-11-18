@@ -47,12 +47,15 @@ class _Writes implements PropertiesWrites {
 
 class _Rega extends RegaChecks {
   int falReads = 0;
+  int adCalls = 0;
   FalView falView = const FalView(number: '1100012345', current: true, expiresOn: '2027-06-30');
 
   @override
   Future<AdLicenceCheck> adLicence(
-          {required String number, required String propertyType, required String city, String? propertyId}) async =>
-      const AdLicenceCheck(status: 'valid', checkId: _checkId, expiresOn: '2027-03-01');
+          {required String number, required String propertyType, required String city, String? propertyId}) async {
+    adCalls++;
+    return const AdLicenceCheck(status: 'valid', checkId: _checkId, expiresOn: '2027-03-01');
+  }
 
   @override
   Future<FalView> fal() async {
@@ -109,6 +112,25 @@ Map<String, Object?> _draft({String role = 'owner'}) => <String, Object?>{
       'role': role,
     };
 
+/// One of the publisher's adverts waiting for review (the cap counts these).
+Property _waiting(int i) => Property(
+      id: 'w$i', title: 'إعلان ينتظر المراجعة $i', description: 'شقة', ownerPhone: _phone, ownerName: 'السعيد',
+      date: '2026-11-01 10:00:00.000000', propertyType: 'apartment', city: 'الرياض', district: 'النرجس', area: 100,
+      price: 1000, adLicenseNumber: '', adLicenseExpiry: '', expiresAt: '2999-01-01 00:00:00.000000',
+      status: PropertyStatus.pending, isActive: true,
+    );
+
+/// A draft that kept a valid check (A9), made [ago] before now, for [number] (the key is number|type|city).
+Map<String, Object?> _checkedDraft({Duration ago = const Duration(hours: 1), String number = '7200012345'}) =>
+    <String, Object?>{
+      ..._draft(),
+      'adLicense': '7200012345',
+      'adCheck': <String, Object?>{
+        'checkId': _checkId, 'expiresOn': '2027-03-01', 'key': '$number|apartment|الرياض',
+        'at': DateTime.now().subtract(ago).toIso8601String(),
+      },
+    };
+
 Future<void> _frames(WidgetTester tester) async {
   for (int i = 0; i < 8; i++) {
     await tester.pump(const Duration(milliseconds: 100));
@@ -148,7 +170,7 @@ void main() {
 
   /// A new advertisement from [draft], on step 5, with Nafath answering [nafath].
   Future<({_Writes writes, UsersCubit users, _Nafath nafath})> open(WidgetTester tester,
-      {String? nafath = 'not_configured', bool verified = false, Map<String, Object?>? draft}) async {
+      {String? nafath = 'not_configured', bool verified = false, Map<String, Object?>? draft, int pending = 0}) async {
     userPhone = _phone;
     isGuestUser = false;
     SharedPreferences.setMockInitialValues(<String, Object>{_draftKey: jsonEncode(draft ?? _draft())});
@@ -157,6 +179,7 @@ void main() {
     final _Writes writes = _Writes();
     final PropertiesCubit properties = PropertiesCubit(propertiesWrites: writes);
     properties.bind(_phone);
+    properties.mine = <Property>[for (int i = 0; i < pending; i++) _waiting(i)];
     final UsersCubit users = UsersCubit();
     addTearDown(properties.close);
     addTearDown(users.close);
@@ -277,6 +300,66 @@ void main() {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final Map<String, dynamic> kept = jsonDecode(prefs.getString(_draftKey)!) as Map<String, dynamic>;
     expect(kept['adLicense'], '7200012345');
+  });
+
+  testWidgets('at five waiting adverts the cap is said FIRST: no licence refusal before it, nothing sent', (WidgetTester tester) async {
+    final ({_Writes writes, UsersCubit users, _Nafath nafath}) f =
+        await open(tester, verified: true, pending: 5, draft: <String, Object?>{..._draft(), 'adLicense': '7200012345'});
+    await show(tester, find.text('إرسال للمراجعة'));
+    await tester.tap(find.text('إرسال للمراجعة'));
+    await _frames(tester);
+    expect(find.text(PropertyFormPageCap.text, skipOffstage: false), findsOneWidget);
+    expect(find.text(PropertyFormPageLicence.adUnchecked, skipOffstage: false), findsNothing,
+        reason: 'sent to verify a licence for an advert the cap refuses');
+    expect(f.writes.published, isEmpty);
+  });
+
+  testWidgets('four waiting: the licence is asked (CONTROL of the cap)', (WidgetTester tester) async {
+    await open(tester, verified: true, pending: 4, draft: <String, Object?>{..._draft(), 'adLicense': '7200012345'});
+    await show(tester, find.text('إرسال للمراجعة'));
+    await tester.tap(find.text('إرسال للمراجعة'));
+    await _frames(tester);
+    expect(find.text(PropertyFormPageLicence.adUnchecked, skipOffstage: false), findsOneWidget);
+    expect(find.text(PropertyFormPageCap.text, skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('A9: a check the draft kept comes back as ✓ and is the one sent; no second call to REGA', (WidgetTester tester) async {
+    final ({_Writes writes, UsersCubit users, _Nafath nafath}) f = await open(tester, verified: true, draft: _checkedDraft());
+    await show(tester, find.byKey(const ValueKey<String>('adLicenceOk')));
+    expect(find.byKey(const ValueKey<String>('adLicenceOk')), findsOneWidget);
+    await show(tester, find.text('إرسال للمراجعة'));
+    await tester.tap(find.text('إرسال للمراجعة'));
+    await _frames(tester);
+    expect(f.writes.published.single.adLicenceCheckId, _checkId);
+    expect(rega.adCalls, 0);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('A9: a kept check older than the server\'s 24 hours is asked again', (WidgetTester tester) async {
+    await open(tester, verified: true, draft: _checkedDraft(ago: const Duration(hours: 25)));
+    expect(find.byKey(const ValueKey<String>('adLicenceOk'), skipOffstage: false), findsNothing, reason: 'a stale check came back');
+  });
+
+  testWidgets('A9: a kept check for another number is asked again', (WidgetTester tester) async {
+    await open(tester, verified: true, draft: _checkedDraft(number: '7200099999'));
+    expect(find.byKey(const ValueKey<String>('adLicenceOk'), skipOffstage: false), findsNothing, reason: 'another number\'s check came back');
+  });
+
+  testWidgets('A9: a valid «تحقق الآن» is kept in the draft a moment later', (WidgetTester tester) async {
+    await open(tester, verified: true);
+    await show(tester, find.byKey(const ValueKey<String>('adLicenceField')));
+    await tester.enterText(
+        find.descendant(of: find.byKey(const ValueKey<String>('adLicenceField')), matching: find.byType(EditableText)),
+        '7200012345');
+    await _frames(tester);
+    await show(tester, find.byKey(const ValueKey<String>('adLicenceCheck')));
+    await tester.tap(find.byKey(const ValueKey<String>('adLicenceCheck')));
+    await tester.pump(kDraftSaveAfter + const Duration(milliseconds: 100));
+    await _frames(tester);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final Map<String, dynamic> kept = jsonDecode(prefs.getString(_draftKey)!) as Map<String, dynamic>;
+    expect((kept['adCheck'] as Map<String, dynamic>)['checkId'], _checkId);
+    expect((kept['adCheck'] as Map<String, dynamic>)['key'], '7200012345|apartment|الرياض');
   });
 
   testWidgets('a sent advertisement does not come back as a draft when the form closes', (WidgetTester tester) async {
