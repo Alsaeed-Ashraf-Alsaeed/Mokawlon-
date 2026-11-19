@@ -328,7 +328,12 @@ describe('S the doors', () => {
     await asApp(C, "SELECT application_decide($1, 'approved')", [q1]);
     const tk1 = (await db.query(`SELECT id FROM conversations WHERE advert_kind = 'request' AND advert_id = $1 AND $2 IN (party_low, party_high)`, [req, K1])).rows[0].id;
     assert.ok(await words(K2, tk2, 'هل ما زال مفتوحاً؟'), 'CONTROL: the hire closes nothing (owner, ~17:35)');
-    assert.deepEqual(await viaCore(C, (tx) => completeRequest(tx, req)), { outcome: 'completed' });
+    // 0491: while the hired contractor can answer, the customer's door finishes nothing; the project closes when both agree, as
+    // the app closes it now: the customer asks for the close in the pair's chat (0481) and the contractor accepts.
+    assert.deepEqual(await viaCore(C, (tx) => completeRequest(tx, req)), { outcome: 'close_by_both' });
+    const ask = (await asApp(C, 'SELECT outcome, ask::text AS ask FROM project_close_ask($1)', [tk1])).rows[0];
+    assert.equal(ask.outcome, 'asked');
+    assert.equal((await asApp(K1, 'SELECT outcome FROM project_ask_answer($1, true, NULL, NULL)', [ask.ask])).rows[0].outcome, 'accepted');
     assert.deepEqual(await marks({ K1: tk1, K2: tk2 }), { K1: 'agreed', K2: 'readOnly' }, 'CONTROL: done and closed (0447)');
     assert.ok(await words(K1, tk1, 'شكراً')); assert.ok(await words(C, tk1, 'شكراً لك'));
     assert.equal(await refusalOf(() => words(K2, tk2, 'هل انتهى؟')), 'advert_closed', 'a project: another contractor');

@@ -4,6 +4,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -54,7 +55,7 @@ const hired = async ({ cancel = false, live = false } = {}) => {
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`, [req, ids.contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
   if (cancel) await asApp(ids.customer, "SELECT application_decide($1, 'pending')", [q]);
-  else if (!live) await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
+  else if (!live) await finishAsHistory(db, req);   // an ended hire, as history (0491)
   await db.query('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
   return req;
 };

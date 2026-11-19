@@ -505,7 +505,7 @@ export async function myRequestById(tx: Queryer, id: string): Promise<MyRequestD
 // D6/D7 — the customer ends their project (batch 29)
 
 export type CompleteOutcome = { outcome: 'completed' }
-  | { outcome: 'unknown' | 'not_in_progress' | 'plan_unpaid' | 'plan_unaccepted' };
+  | { outcome: 'unknown' | 'not_in_progress' | 'close_by_both' | 'plan_unpaid' | 'plan_unaccepted' };
 
 /**
  * D6. «تم إنجاز المشروع» — the customer says the work is done.
@@ -516,7 +516,11 @@ export type CompleteOutcome = { outcome: 'completed' }
  * would be a denylist over spellings. 0256 gives each refusal a `CONSTRAINT`, the way 0250
  * named the licence rule.
  *
- * TWO OF THE FOUR ARE OTHER SESSIONS' FINDINGS and are worth knowing about before anybody
+ * WHILE THE CONTRACTOR CAN ANSWER, THE CUSTOMER DOES NOT FINISH ALONE (0491; A-a, the owner, 19 Nov 2026): the door
+ * refuses `request_close_by_both`, and the project closes when both agree — the close request in the hire's chat
+ * (0481). It finishes alone only once the contractor has left or is suspended.
+ *
+ * TWO OF THE FIVE ARE OTHER SESSIONS' FINDINGS and are worth knowing about before anybody
  * "simplifies" this: a plan with an unpaid milestone must not be finished by this button
  * (`mokawlon-e6`), and neither must a plan that was shrunk until no milestone was unpaid
  * (`mokawlon-2f`, HIGH — it completed a project 200,000 short). They are the plan's rules,
@@ -536,6 +540,7 @@ export async function completeRequest(
       // cannot be used to learn which ids are real.
       case 'request_is_yours': return { outcome: 'unknown' };
       case 'request_in_progress': return { outcome: 'not_in_progress' };
+      case 'request_close_by_both': return { outcome: 'close_by_both' };
       case 'request_plan_unpaid': return { outcome: 'plan_unpaid' };
       case 'request_plan_unaccepted': return { outcome: 'plan_unaccepted' };
       default: throw err;

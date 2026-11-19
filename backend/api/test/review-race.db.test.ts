@@ -48,6 +48,18 @@ async function clean(): Promise<void> {
 }
 const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+type Server = ReturnType<typeof buildServer>;
+/** A live hire ended as production ends one while its contractor can answer (0491: the customer's D6 finishes alone only for a
+ *  contractor gone): the customer's close request in the hire's chat (0481), and the contractor's yes. */
+async function closedByBoth(app: Server, req: string, answerer: Who = contractor): Promise<void> {
+  const { rows: [h] } = await owner!.query(
+    'SELECT engagement_chat(e.id) AS chat FROM engagements e WHERE e.request_id = $1 AND e.cancelled_at IS NULL', [req]);
+  const asked = await app.inject({ method: 'POST', url: `/api/v1/chats/${h.chat}/close`, headers: customer.headers });
+  assert.equal(asked.statusCode, 200, asked.body);
+  const yes = await app.inject({ method: 'POST', url: `/api/v1/project-asks/${asked.json().closing.id}/answer`,
+    headers: answerer.headers, payload: { accept: true } });
+  assert.equal(yes.statusCode, 200, yes.body);
+}
 before(async () => {
   auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
     signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
@@ -91,9 +103,8 @@ test('two sends of one review at once: the one that waited is refused as already
     assert.equal(q.statusCode, 200, JSON.stringify(q.json()));
     const d = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${q.json().id}/decision`, headers: customer.headers, payload: { decision: 'approved' } });
     assert.equal(d.statusCode, 200, JSON.stringify(d.json()));
-    // A hire is rated once it has ended (0389): the customer completes it (D6).
-    const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
-    assert.equal(done.statusCode, 200, JSON.stringify(done.json()));
+    // A hire is rated once it has ended (0389): closed when both agree.
+    await closedByBoth(app, req);
 
     // The first send, held open: the door F1 calls, as the same customer, not yet committed.
     await held.query('BEGIN');

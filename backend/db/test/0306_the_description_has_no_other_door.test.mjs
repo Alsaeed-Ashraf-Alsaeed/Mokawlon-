@@ -7,6 +7,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -103,7 +104,8 @@ describe('0306 the description has no other door', () => {
       const p = await project('inProgress', trades);
       await db.query('INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)',
         [p, id.customer, id.contractor]);
-      await asApp(id.customer, 'SELECT request_complete($1, $2)', [p, title]);
+      // The door's own title rule, run as history (0491: while the contractor can answer, the customer's door finishes nothing).
+      await finishAsHistory(db, p, title);
       return (await db.query(
         'SELECT title FROM contractor_jobs_done WHERE account_id = $1 AND legacy_job_id = job_key($2)', [id.contractor, p]))
         .rows[0]?.title;

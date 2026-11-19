@@ -536,6 +536,15 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
     await owner!.query(
       'INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)',
       [id, me.id, them]);
+    // 0491: while the contractor can answer, D6 finishes nothing: 409 close_by_both — its own reason, not the switch's default
+    // (plan_unaccepted) — and nothing written. The project closes when both agree, in the hire's chat.
+    const live = await app.inject({ method: 'POST', url: `/api/v1/requests/${id}/complete`,
+      payload: { title: 'تجديد واجهة محل' }, headers: me.headers });
+    assert.equal(live.statusCode, 409, live.body);
+    assert.equal(live.json().error.reason, 'close_by_both');
+    assert.equal((await owner!.query('SELECT status FROM requests WHERE id = $1', [id])).rows[0].status, 'inProgress');
+    // It finishes alone once the contractor can no longer answer: suspended here.
+    await owner!.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [them]);
     const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${id}/complete`,
       payload: { title: 'تجديد واجهة محل' }, headers: me.headers });
     assert.equal(done.statusCode, 200, JSON.stringify(done.json()));
@@ -582,7 +591,7 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
       'the door and core disagree about the set of refusals: a name the door raises and core '
       + 'does not handle reaches `default: throw` and becomes a 500 nobody can act on');
 
-    // AND NO RAISE IS UNNAMED. Five raises, four names — `request_is_yours` appears twice,
+    // AND NO RAISE IS UNNAMED. Six raises, five names — `request_is_yours` appears twice,
     // which IS the collapse that closed the oracle, so those two counts differ on purpose.
     const { rows: [c] } = await owner!.query(
       `SELECT count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises,
@@ -652,6 +661,9 @@ describe('finishing and withdrawing a project (D6, D7)', () => {
       await owner!.query("UPDATE requests SET status = 'inProgress', published_at = now(), reviewed_at = now() WHERE id = $1", [done]);
       await owner!.query('INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)', [done, me.id, them]);
       assert.equal(await told('تم إنجاز المشروع', done), 0);
+      // 0491: the customer finishes alone only once the contractor can no longer answer (suspended here); a suspended account
+      // is still written its notice (0464 leaves out the deleted only).
+      await owner!.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [them]);
       const finished = await app.inject({ method: 'POST', url: `/api/v1/requests/${done}/complete`, payload: {}, headers: me.headers });
       assert.equal(finished.statusCode, 200, finished.body);
       assert.equal(await told('تم إنجاز المشروع', done), 1, 'the hire was not told the project was finished');

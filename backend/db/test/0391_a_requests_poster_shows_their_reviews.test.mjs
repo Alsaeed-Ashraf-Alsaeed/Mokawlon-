@@ -6,6 +6,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -49,7 +50,7 @@ const hired = async (customer, contractor) => {
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`,
     [req, contractor])).rows[0].id;
   await asApp(customer, "SELECT application_decide($1, 'approved')", [q]);
-  await asApp(customer, 'SELECT request_complete($1)', [req]);   // a hire is rated once it has ended (0389)
+  await finishAsHistory(db, req);   // a hire is rated once it has ended (0389); ended as history (0491)
   return req;
 };
 const review = async (rater, subject, req, rate, body) => {

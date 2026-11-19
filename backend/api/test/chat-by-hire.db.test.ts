@@ -275,10 +275,15 @@ describe('J2 BY HIRE: the contractor hired on a project opens its thread with th
       assert.equal(former404.statusCode, 404, 'a contractor un-hired earlier opened a thread on a cancelled project');
       assert.equal(former404.body, (await door(app, cancelled, outsider.headers, {})).body, 'the former hire is answered differently from a stranger');
 
-      // A finished hire: through the customer's own door.
+      // A finished hire. Ended as history (0491: the customer's own door finishes alone only for a contractor gone; and a close
+      // by both writes its cards into this pair's chat, which the block test below must drop): the rows D6 wrote before 0491.
       const done = await hiredProject(app);
-      const fin = await app.inject({ method: 'POST', url: `/api/v1/requests/${done}/complete`, headers: customer.headers, payload: {} });
-      assert.equal(fin.statusCode, 200, fin.body);
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role', 'etl', true)");
+        await owner!.query('SELECT request_complete($1)', [done]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
       const finished = await door(app, done, hired.headers, {});
       assert.equal(finished.statusCode, 200, `a finished hire is refused: ${finished.body}`);
       assert.equal(finished.json().otherId, customer.id);

@@ -120,6 +120,8 @@ describe('0487 a hire that ends ends the asks still open on it', () => {
       const pa = await openAsk(p.m);
       const d = await askDone(h.k, h.m);
       assert.equal(await answer(h.c, d.ask, true), 'accepted');
+      // 0491: the customer's door finishes alone only once the contractor can no longer answer (suspended here).
+      if (end.includes('request_complete')) await db.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [h.k]);
       await asApp(h.c, end, [h.req]);
       assert.equal((await ask(pa)).state, 'ended', end);
       assert.equal(await openOn(h.eng), 0, end);

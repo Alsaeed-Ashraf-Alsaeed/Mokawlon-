@@ -587,6 +587,12 @@ describe('R a project', () => {
     assert.deepEqual(await marks(s.t), { K2: null, K3: null, K1: null }, 'the hire closed the project\'s chats (owner, 13 Nov: «when the project is done and closed»)');
     assert.deepEqual([await synced(s.K1), await synced(s.K2), await synced(s.K3)], [0, 0, 0]);
     await clear([s.C, s.K1, s.K2, s.K3]);
+    // 0491: while the hired contractor can answer, the customer's door finishes nothing (the project closes when both agree):
+    // core's refusal by name, and nothing closed. It finishes alone once they cannot — K1 suspended, who is still written
+    // notices (0464 leaves out the deleted only), so what K1 hears below is still the door's alone.
+    assert.deepEqual(await viaCore(s.C, (tx) => completeRequest(tx, s.req)), { outcome: 'close_by_both' });
+    assert.deepEqual(await marks(s.t), { K2: null, K3: null, K1: null }, 'a refused finish closed the project\'s chats');
+    await db.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [s.K1]);
     assert.deepEqual(await viaCore(s.C, (tx) => completeRequest(tx, s.req)), { outcome: 'completed' });
     assert.deepEqual(await marks(s.t), { K2: 'readOnly', K3: 'readOnly', K1: 'agreed' });
     const done = (await db.query('SELECT completed_at FROM requests WHERE id = $1', [s.req])).rows[0].completed_at;
@@ -604,6 +610,10 @@ describe('R a project', () => {
     const s = await scene('تبليط ساحة');
     await hire(s);
     await clear([s.C, s.K1, s.K2, s.K3]);
+    // 0491: the bare door finishes alone only once the hired contractor cannot answer: K1 suspended. A suspended account is
+    // still written notices (0464 leaves out the deleted only), so «into agreed tells nobody» is still what keeps the close
+    // from K1 here.
+    await db.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [s.K1]);
     await asApp(s.C, 'SELECT request_complete($1)', [s.req]);
     assert.deepEqual(await marks(s.t), { K2: 'readOnly', K3: 'readOnly', K1: 'agreed' });
     assert.deepEqual(await inbox(s.K1), [], 'the pair who agreed was told of the close');

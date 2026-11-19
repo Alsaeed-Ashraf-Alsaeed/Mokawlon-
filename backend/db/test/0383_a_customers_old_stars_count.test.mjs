@@ -6,6 +6,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -66,7 +67,7 @@ describe('0383 an old customer\'s stars', () => {
     const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`,
       [second, ids.a])).rows[0].id;
     await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
-    await asApp(ids.customer, 'SELECT request_complete($1)', [second]);   // a hire is rated once it has ended (0389)
+    await finishAsHistory(db, second);   // a hire is rated once it has ended (0389); ended as history (0491)
     await asApp(ids.a, 'SELECT review_write($1, $2, $3, $4, NULL)', [ids.customer, second, 3, '']);
     assert.deepEqual(await rating(first), { average: 4, ratings: 3 });
     assert.deepEqual(await rating(second), { average: 4, ratings: 3 });

@@ -34,7 +34,8 @@ import { filterListingSpecs } from '../../../core/src/listing-detail.ts';
 import * as W from './words.mjs';
 import { candidateSpecs } from './specs.mjs';
 import { fileQuote, decideApplication } from '../../../core/src/application-write.ts';
-import { inviteContractor, completeRequest } from '../../../core/src/request-write.ts';
+import { inviteContractor } from '../../../core/src/request-write.ts';
+import { askClose, answerAsk } from '../../../core/src/milestones.ts';
 import { openThread, openThreadByAdvert, openThreadAsHired, sendMessage } from '../../../core/src/chat.ts';
 import { proposeGoodDeal } from '../../../core/src/deals.ts';
 import { writeReview, writeCounterpartyReview } from '../../../core/src/reviews-write.ts';
@@ -787,11 +788,21 @@ function doorKit(db) {
     costLabour: 18_000 + k * 3_500, costMaterials: 0, costEquipment: 0, costOther: 0 });
   const appOf = async (request, contractor) =>
     String((await db.query('SELECT id FROM applications WHERE request_id = $1 AND contractor_id = $2', [request, contractor])).rows[0].id);
-  return { as, must, quote, appOf };
+  // 0491: while the hired contractor can answer, the customer's «تم إنجاز المشروع» (request_complete) finishes nothing; the
+  // project closes when both agree, as the app closes it now: the customer asks for the close in the pair's chat (0481) and
+  // the contractor accepts. The accept makes the door's three writes (the project completed, the hire's completed_at, the
+  // job credit under the project's own title) and tells as the ask does.
+  const finish = async (customer, contractor, request) => {
+    const chat = String((await db.query(`SELECT id FROM conversations
+        WHERE advert_kind = 'request' AND advert_id = $1 AND $2 IN (party_low, party_high)`, [request, contractor])).rows[0].id);
+    const ask = must('close ask', await as(customer, (tx) => askClose(tx, chat)), 'asked');
+    must('close accepted', await as(contractor, (tx) => answerAsk(tx, ask.askId, true, null)), 'accepted');
+  };
+  return { as, must, quote, appOf, finish };
 }
 
 async function guestActivity(db, packs, log) {
-  const { as, must, quote, appOf } = doorKit(db);
+  const { as, must, quote, appOf, finish } = doorKit(db);
   const told = {};
   for (const g of packs) {
     const P = g.projects;
@@ -807,7 +818,7 @@ async function guestActivity(db, packs, log) {
         const th = must('hire chat', await as(x, (tx) => openThreadAsHired(tx, P[kind], g.titles[kind])), 'opened');
         must('message', await as(x, (tx) => sendMessage(tx, th.id, TO_GUEST_HIRE)), 'sent');
       }
-      must('complete', await as(g.guest, (tx) => completeRequest(tx, P.done, g.titles.done)), 'completed');
+      await finish(g.guest, g.quoters.done, P.done);
       must('rating', await as(g.quoters.done, (tx) => writeCounterpartyReview(tx, P.done,
         { rate: 5, body: 'عميل متعاون وواضح في طلباته، والدفع في موعده. أنصح بالتعامل معه.' })), 'written');
     }
@@ -821,7 +832,7 @@ async function guestActivity(db, packs, log) {
       }
       const th = must('chat', await as(hired.customer, (tx) => openThread(tx, g.guest, null, hired.id)), 'opened');
       must('message', await as(hired.customer, (tx) => sendMessage(tx, th.id, TO_HIRED_GUEST)), 'sent');
-      must('complete', await as(done.customer, (tx) => completeRequest(tx, done.id)), 'completed');
+      await finish(done.customer, g.guest, done.id);
       must('review', await as(done.customer, (tx) => writeReview(tx, g.guest, done.id, { rate: 4.5,
         body: 'عمل متقن وتسليم في الموعد، والتواصل كان ممتازًا طوال المشروع.',
         criteria: { workmanship: 5, punctuality: 4.5, cleanliness: 4.5, priceAccuracy: 4 } })), 'written');
@@ -856,7 +867,7 @@ async function guestActivity(db, packs, log) {
  * back. The guests' meters are put back as they were afterwards (up), so the seed spends none of a real person's allowance.
  */
 async function onlyActivity(db, { doors }, log) {
-  const { as, must, quote, appOf } = doorKit(db);
+  const { as, must, quote, appOf, finish } = doorKit(db);
   // ---- as customers: quotes to choose from; a hire under way; a hire finished and rated by its contractor
   for (const d of doors) {
     if (d.quotes) for (const [k, b] of d.quotes.by.entries()) must('quote', await as(b, (tx) => fileQuote(tx, d.quotes.request, quote(k))), 'filed');
@@ -867,7 +878,7 @@ async function onlyActivity(db, { doors }, log) {
       must('message', await as(h.by, (tx) => sendMessage(tx, th.id, TO_GUEST_HIRE)), 'sent');
     }
     if (d.done) {
-      must('complete', await as(d.guest, (tx) => completeRequest(tx, d.done.request, d.done.title)), 'completed');
+      await finish(d.guest, d.done.by, d.done.request);
       must('rating', await as(d.done.by, (tx) => writeCounterpartyReview(tx, d.done.request,
         { rate: 5, body: 'عميل متعاون وواضح في طلباته، والدفع في موعده. أنصح بالتعامل معه.' })), 'written');
     }
@@ -930,7 +941,9 @@ export async function up(db, { images, base, now = Date.now(), seed, guests = []
     const before = Number((await db.query('SELECT count(*) AS n FROM notifications')).rows[0].n);
     for (const [table, rows] of Object.entries(p.tables)) log(`${table}: ${await insertAll(db, table, rows)}`);
     // HIRES, through the product's own triggers: approving a quote makes the engagement and moves the project on; the rivals are
-    // turned down; a finished job is completed by the product's own door (request_complete), then rated both ways.
+    // turned down; a finished job is completed by the product's own door (request_complete), then rated both ways. In ETL mode,
+    // as history, so 0491's «both agree while the contractor can answer» (the app's rule) does not refuse it; the guest packs
+    // act as their people, and close through the close request (doorKit's finish).
     const r = W.rng((seed ?? 20261112) + 1);
     for (const h of p.hires) {
       await db.query(`UPDATE applications SET status = 'approved', decided_at = $2 WHERE id = $1`, [h.application, iso(h.decided)]);

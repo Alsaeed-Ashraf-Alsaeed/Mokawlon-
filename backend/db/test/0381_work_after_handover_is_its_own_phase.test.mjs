@@ -5,6 +5,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -135,7 +136,7 @@ describe('0381 work after the handover is its own phase', () => {
 
   test('a project finished without a schedule opens one for the work after it: additions alone; an unhired or a stranger\'s project still cannot', async () => {
     const req = await hired();
-    await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
+    await finishAsHistory(db, req);   // finished as history (0491)
     assert.equal((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'completed');
     assert.equal(await refusal(() => asApp(ids.stranger, 'SELECT plan_open($1)', [req])), 'request_is_yours');
     await asApp(ids.customer, 'SELECT plan_open($1)', [req]);

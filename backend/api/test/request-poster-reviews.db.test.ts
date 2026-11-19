@@ -55,7 +55,7 @@ async function rate(contractor: string, stars: number, body: string): Promise<vo
   const q = (await owner!.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`,
     [req, contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
-  await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
+  await asEtl('SELECT request_complete($1)', [req]);   // an ended hire, as history (0491)
   await asApp(contractor, 'SELECT review_write($1, $2, $3, $4, NULL)', [ids.customer, req, stars, body]);
   reviewIds.push((await owner!.query('SELECT id FROM reviews WHERE rater_id = $1 AND subject_id = $2 ORDER BY written_at DESC LIMIT 1',
     [contractor, ids.customer])).rows[0].id);

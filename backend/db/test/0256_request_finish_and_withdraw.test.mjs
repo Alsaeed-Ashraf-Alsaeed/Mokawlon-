@@ -76,20 +76,21 @@ describe('0256 the oracle that told a stranger which ids are real', () => {
     assert.deepEqual([r.code, r.constraint], ['23514', 'request_in_progress']);
     // COLLISION DETECTOR, as in batch 25: these name rules a function enforces, not rows in
     // `pg_constraint`. If one ever becomes real, two refusals arrive under one name.
-    for (const name of ['request_is_yours', 'request_in_progress', 'request_plan_unpaid',
+    for (const name of ['request_is_yours', 'request_in_progress', 'request_close_by_both', 'request_plan_unpaid',
                         'request_plan_unaccepted']) {
       assert.equal(Number((await db.query(
         'SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0,
         `something created a real constraint called ${name}; it would now collide with the raise`);
     }
-    // And the trigger body still names all four — a restatement that dropped one would leave
-    // core matching a name nothing raises.
+    // And the trigger body still names all five (0491 added request_close_by_both; «not yours»
+    // is raised twice) — a restatement that dropped one would leave core matching a name
+    // nothing raises.
     const { rows: [k] } = await db.query(
       `SELECT count(*) AS n FROM regexp_split_to_table(
                 regexp_replace((SELECT prosrc FROM pg_proc WHERE proname='request_complete'),
                                '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line
         WHERE line ~ 'CONSTRAINT ='`);
-    assert.equal(Number(k.n), 5, 'the named refusals moved; core matches names nothing raises');
+    assert.equal(Number(k.n), 6, 'the named refusals moved; core matches names nothing raises');
   });
 
   test('THE TWO FINDINGS THIS FUNCTION CARRIES ARE STILL ENFORCED', async () => {
@@ -129,7 +130,11 @@ describe('0256 the oracle that told a stranger which ids are real', () => {
     await db.query(
       `INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)`,
       [id, me, other]);
-    await asApp(me, 'SELECT request_complete($1, $2)', [id, 'بناء ملحق خارجي']);
+    // 0491: the customer finishes alone only once the contractor can no longer answer (suspended here, and back after);
+    // while they can, the project closes when both agree. Measured in 0491's own test.
+    await db.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [other]);
+    try { await asApp(me, 'SELECT request_complete($1, $2)', [id, 'بناء ملحق خارجي']); }
+    finally { await db.query('UPDATE accounts SET suspended_at = NULL WHERE id = $1', [other]); }
     const row = (await db.query(
       'SELECT status::text AS status, completed_at FROM requests WHERE id = $1', [id])).rows[0];
     assert.equal(row.status, 'completed');

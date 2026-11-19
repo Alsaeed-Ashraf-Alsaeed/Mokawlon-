@@ -77,6 +77,17 @@ before(async () => {
 after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
 function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
 type Server = ReturnType<typeof buildServer>;
+/** A live hire ended as production ends one while its contractor can answer (0491: the customer's D6 finishes alone only for a
+ *  contractor gone): the customer's close request in the hire's chat (0481), and the contractor's yes. */
+async function closedByBoth(app: Server, req: string, answerer: Who = contractor): Promise<void> {
+  const { rows: [h] } = await owner!.query(
+    'SELECT engagement_chat(e.id) AS chat FROM engagements e WHERE e.request_id = $1 AND e.cancelled_at IS NULL', [req]);
+  const asked = await app.inject({ method: 'POST', url: `/api/v1/chats/${h.chat}/close`, headers: customer.headers });
+  assert.equal(asked.statusCode, 200, asked.body);
+  const yes = await app.inject({ method: 'POST', url: `/api/v1/project-asks/${asked.json().closing.id}/answer`,
+    headers: answerer.headers, payload: { accept: true } });
+  assert.equal(yes.statusCode, 200, yes.body);
+}
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['ترميم حمامات شقة مع تغيير التمديدات كاملة', 'تركيب مظلات حديد مجلفن لموقف سيارتين', 'دهان واجهة فيلا من دورين مع المعالجة',
   'عزل مائي لخزان علوي وسطح الملحق الخارجي', 'تبليط حوش خارجي بحجر طبيعي مع التصريف'];
@@ -114,8 +125,7 @@ describe('F5: the caller\'s own review of the other party on a project', () => {
         assert.equal(live.statusCode, 200, live.body);
         assert.deepEqual(brief(live.json()), { review: null, canReview: false }, 'a live hire is rated when it ends (0389)');
       }
-      const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
-      assert.equal(done.statusCode, 200, done.body);
+      await closedByBoth(app, req);
       for (const who of [contractor, customer]) assert.deepEqual(brief((await mine(app, who, req)).json()), { review: null, canReview: true });
 
       // The contractor rates the customer through F4, unnamed, and reads it back here.
@@ -146,7 +156,7 @@ describe('F5: the caller\'s own review of the other party on a project', () => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await hired(app);
-      await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
+      await closedByBoth(app, req);
       const f2 = () => app.inject({ method: 'GET', url: `/api/v1/contractors/${contractor.id}/reviews/mine?projectId=${req}`, headers: customer.headers });
       assert.deepEqual((await mine(app, customer, req)).json(), (await f2()).json());
       const f1 = await app.inject({ method: 'POST', url: `/api/v1/contractors/${contractor.id}/reviews`, headers: customer.headers, payload: { projectId: req, rate: 3, body: 'تأخر في التسليم' } });
@@ -161,7 +171,7 @@ describe('F5: the caller\'s own review of the other party on a project', () => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await hired(app);
-      await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
+      await closedByBoth(app, req);
       const before = (await mine(app, contractor, req)).body;
       await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/reviews`, headers: contractor.headers, payload: { rate: 5, body: 'تعامل راقٍ' } });
       const after = (await mine(app, contractor, req)).body;
@@ -177,7 +187,7 @@ describe('F5: the caller\'s own review of the other party on a project', () => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await hired(app);
-      await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
+      await closedByBoth(app, req);
       // The control: the hired contractor is answered.
       assert.equal((await mine(app, contractor, req)).statusCode, 200);
       const nobody = [[quoted, req, 'a contractor who quoted and was not hired'], [stranger, req, 'a stranger'],

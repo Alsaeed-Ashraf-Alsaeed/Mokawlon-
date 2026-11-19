@@ -5,6 +5,7 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -94,8 +95,9 @@ describe('0390 the customer cancels a hired project', () => {
     const move = (who, next) => asApp(who, 'SELECT plan_stage_move($1, $2::stage_status, NULL)', [s1, next]);
     await move(ids.contractor, 'inProgress'); await move(ids.contractor, 'submitted');
     await move(ids.customer, 'approved'); await move(ids.customer, 'paid');
-    // The stall: the customer cannot finish it (a milestone is unpaid), and before 0390 could not end it at all.
-    assert.equal((await refusalOf(() => asApp(ids.customer, 'SELECT request_complete($1)', [req]))).constraint, 'request_plan_unpaid');
+    // The stall: the customer cannot finish it alone (0491: the contractor can answer, so it closes when both agree; before
+    // 0491 the unpaid milestone refused it), and before 0390 could not end it at all.
+    assert.equal((await refusalOf(() => asApp(ids.customer, 'SELECT request_complete($1)', [req]))).constraint, 'request_close_by_both');
     await forget();
 
     assert.equal((await cancel(ids.customer, req)).rows[0].told, 1);
@@ -124,7 +126,7 @@ describe('0390 who may cancel what', () => {
   test('only a project in progress: open, closed, completed and already cancelled are request_cancellable', async () => {
     const open = await posted();
     const closed = await posted('closed');
-    const done = (await hired()).req; await asApp(ids.customer, 'SELECT request_complete($1)', [done]);
+    const done = (await hired()).req; await finishAsHistory(db, done);   // ended as history (0491)
     const twice = (await hired()).req; await cancel(ids.customer, twice);
     await forget();
     for (const req of [open, closed, done, twice]) {
@@ -183,7 +185,7 @@ describe('0390 a hired project is cancelled before it is deleted', () => {
     assert.equal((await project(req)).deleted, true);
   });
   test('open, closed and completed projects delete as before', async () => {
-    const done = (await hired()).req; await asApp(ids.customer, 'SELECT request_complete($1)', [done]);
+    const done = (await hired()).req; await finishAsHistory(db, done);   // ended as history (0491)
     for (const req of [await posted(), await posted('closed'), done]) {
       assert.equal((await asApp(ids.customer, 'SELECT request_withdraw($1) AS o', [req])).rows[0].o, 'withdrawn', req);
     }

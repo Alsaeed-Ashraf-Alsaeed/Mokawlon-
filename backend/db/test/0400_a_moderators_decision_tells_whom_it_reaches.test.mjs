@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -154,7 +155,7 @@ const hired = async (customer, contractor) => {
   const req = await project(customer);
   const q = await quote(req, contractor);
   await asApp(customer, "SELECT application_decide($1, 'approved')", [q]);
-  await asApp(customer, 'SELECT request_complete($1)', [req]);
+  await finishAsHistory(db, req);   // an ended hire, as history (0491)
   return req;
 };
 /** The customer's review of the contractor, through the door. */

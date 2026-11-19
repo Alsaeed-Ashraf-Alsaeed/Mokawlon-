@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -72,7 +73,7 @@ const hired = async ({ live = false } = {}) => {
     VALUES ($1, $2, 'ترميم واجهة المنزل', 'open', now(), now()) RETURNING id`, [ids.customer, `s2-${++n}-${Date.now()}`])).rows[0].id;
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`, [req, ids.contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
-  if (!live) await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
+  if (!live) await finishAsHistory(db, req);   // an ended hire, as history (0491)
   const eng = (await db.query('SELECT id FROM engagements WHERE request_id = $1', [req])).rows[0].id;
   return { req, eng };
 };

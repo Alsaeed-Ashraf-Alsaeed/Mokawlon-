@@ -23,6 +23,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { finishAsHistory } from './finish-as-history.mjs';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -166,7 +167,7 @@ describe('T2 the hire is told both ways, in progress and completed; the rival th
       const req = await project(customer);
       const q = await quote(req, H); await quote(req, X);
       await asApp(customer, "SELECT application_decide($1, 'approved')", [q]);
-      if (done) await asApp(customer, 'SELECT request_complete($1)', [req]);
+      if (done) await finishAsHistory(db, req);   // an ended hire, as history (0491)
       const st = (await db.query(`SELECT r.status::text AS s, (SELECT status::text FROM applications WHERE request_id = r.id AND contractor_id = $2) AS rival
         FROM requests r WHERE r.id = $1`, [req, X])).rows[0];
       assert.deepEqual(st, { s: done ? 'completed' : 'inProgress', rival: 'rejected' }, 'CONTROL: the hire is made and the rival rejected');

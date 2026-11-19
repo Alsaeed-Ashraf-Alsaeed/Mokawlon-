@@ -48,7 +48,14 @@ async function hired(contractor: string): Promise<string> {
   const q = (await owner!.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`,
     [req, contractor])).rows[0].id as string;
   await as(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
-  await as(ids.customer, 'SELECT request_complete($1)', [req]);   // a hire is rated once it has ended (0389)
+  // A hire is rated once it has ended (0389): ended as history (0491: while the contractor can answer, the customer's door
+  // finishes nothing).
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('SELECT request_complete($1)', [req]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
   return req;
 }
 

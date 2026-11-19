@@ -3286,3 +3286,15 @@ So after writing a file whose strings name characters by escape, list what canno
     perl -CSD -ne 'while (/([\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Co}\p{Cn}])/g) { next if $1 eq "\t" || $1 eq " " || $1 eq "\n"; printf "%s:%d U+%04X\n", $ARGV, $., ord $1 }' FILES
 
 and write each one back as its escape. A test can only tell you the value is right; whether a reader can see it is a separate question.
+
+## 2026-11-19 — A door closed to its usual caller is still every test's fixture: find the tests that call it before closing it (phone, A-a part 2, 0491)
+
+0491 made `request_complete` (D6, «تم إنجاز المشروع») refuse while the hired contractor can answer: the project closes when both agree. Forty call sites in twenty-five test files called that door only to get a finished hire for what they tested next (a review, a takedown, a closed chat), so the one refusal broke all of them at once. A grep for the door's name across every test suite (`backend/db/test`, `backend/api/test`), before the guard was written, is what sized the batch.
+
+How such a test now finishes a hire, by what it tests:
+
+* **What follows a finished hire, not how it finished:** `backend/db/test/finish-as-history.mjs`, the door's writes made in ETL mode (in API tests, the same three statements on the owner's connection). They are the rows the customer's door wrote before 0491, and no notice, since the door's own body writes none. Never where the test proves a notice: in ETL mode every notice is skipped (AGENTS.md).
+* **The production path while the contractor can answer:** the customer's close request in the hire's chat and the contractor's yes (`closedByBoth` in the review API tests and in 0389's db test). It writes cards into the pair's chat, so it does not suit a test whose cleanup later drops that chat: messages are a record and refuse deletion (`message_record`).
+* **The customer's door itself:** suspend the contractor for the call, and restore them after. A suspended account is still written notices (0464 leaves out only the deleted), so what the door tells stays measured, and so do its own older rules (the old plan's two refusals).
+
+Grep the door's wrapper and the seeds too, not only the SQL name in the two suites. The first grep looked for `request_complete`; core's wrapper is `completeRequest`, and the demo seed (`backend/db/seeds/demo/seed.mjs`) drives the doors as its people. Two callers were found only when the whole db suite ran on the rebased batch: 0448's S4 (through core) and the seed's two guest packs (`--full`, `--only`). Both now close by both through 0481, as the app does; the main seed's hires stay in ETL mode, which is history.

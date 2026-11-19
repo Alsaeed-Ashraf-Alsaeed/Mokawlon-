@@ -55,6 +55,16 @@ const hired = async () => {
   await db.query('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
   return { req, quote };
 };
+/** A live hire ended when both agree (0481), as production ends one while the contractor can answer (0491): the customer's
+ *  close request in the hire's chat, the contractor's yes. The close's own notices are cleared, as the hire's are. */
+const closedByBoth = async (req) => {
+  const chat = (await db.query('SELECT engagement_chat(e.id) AS id FROM engagements e WHERE e.request_id = $1', [req])).rows[0].id;
+  const asked = (await asApp(ids.customer, 'SELECT outcome, ask::text AS ask FROM project_close_ask($1)', [chat])).rows[0];
+  assert.equal(asked.outcome, 'asked');
+  assert.equal((await asApp(ids.contractor, 'SELECT outcome FROM project_ask_answer($1, true, NULL, NULL)', [asked.ask])).rows[0].outcome,
+    'accepted');
+  await db.query('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
+};
 
 describe('0389 a live hire is not rated yet', () => {
   test('either side, before the end: job_not_ended, nothing written, nobody told, and the button says no', async () => {
@@ -79,9 +89,10 @@ describe('0389 a live hire is not rated yet', () => {
 });
 
 describe('0389 an ended hire is rated by both sides', () => {
-  test('done: completed through the customer\'s door, each side rates the other once', async () => {
+  test('done: closed when both agree (the customer\'s door finishes alone only for a contractor gone, 0491), each side rates '
+    + 'the other once', async () => {
     const { req } = await hired();
-    await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
+    await closedByBoth(req);
     assert.deepEqual(await engagement(req).then(({ done, cancelled }) => ({ done, cancelled })), { done: true, cancelled: false });
     assert.equal(await canReview(ids.customer, ids.contractor, req), true);
     assert.equal(await canReview(ids.contractor, ids.customer, req), true);
@@ -137,7 +148,7 @@ describe('0389 the table\'s own gate', () => {
   };
   test('an insert on a live hire is refused job_not_ended; on an ended one it passes; the loader\'s passes', async () => {
     const live = await hired();
-    const done = await hired(); await asApp(ids.customer, 'SELECT request_complete($1)', [done.req]);
+    const done = await hired(); await closedByBoth(done.req);
     const cancelled = await hired(); await asApp(ids.customer, "SELECT application_decide($1, 'pending')", [cancelled.quote]);
     assert.deepEqual(await insertAs('user', ids.customer, (await engagement(live.req)).id), { code: '23514', constraint: 'job_not_ended' });
     assert.deepEqual(await insertAs('user', ids.customer, (await engagement(done.req)).id), { code: null, constraint: null });

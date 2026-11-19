@@ -89,6 +89,17 @@ before(async () => {
 after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
 function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
 type Server = ReturnType<typeof buildServer>;
+/** A live hire ended as production ends one while its contractor can answer (0491: the customer's D6 finishes alone only for a
+ *  contractor gone): the customer's close request in the hire's chat (0481), and the contractor's yes. */
+async function closedByBoth(app: Server, req: string, answerer: Who = contractor): Promise<void> {
+  const { rows: [h] } = await owner!.query(
+    'SELECT engagement_chat(e.id) AS chat FROM engagements e WHERE e.request_id = $1 AND e.cancelled_at IS NULL', [req]);
+  const asked = await app.inject({ method: 'POST', url: `/api/v1/chats/${h.chat}/close`, headers: customer.headers });
+  assert.equal(asked.statusCode, 200, asked.body);
+  const yes = await app.inject({ method: 'POST', url: `/api/v1/project-asks/${asked.json().closing.id}/answer`,
+    headers: answerer.headers, payload: { accept: true } });
+  assert.equal(yes.statusCode, 200, yes.body);
+}
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
   'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب',
@@ -109,10 +120,7 @@ async function hired(app: Server, { live = false }: { live?: boolean } = {}): Pr
   assert.equal(q.statusCode, 200, JSON.stringify(q.json()));
   const d = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${q.json().id}/decision`, headers: customer.headers, payload: { decision: 'approved' } });
   assert.equal(d.statusCode, 200, JSON.stringify(d.json()));
-  if (!live) {
-    const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
-    assert.equal(done.statusCode, 200, JSON.stringify(done.json()));
-  }
+  if (!live) await closedByBoth(app, req);
   return req;
 }
 const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string; issues?: string[] } } }) => ({ status: res.statusCode, ...res.json().error });
@@ -271,8 +279,7 @@ describe('the other party on a project, reviewed without being named (F4)', () =
       assert.equal(Number((await owner!.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 2, 'CONTROL: two hires on the project, one cancelled');
       // The hire that stands is running: the customer's F4 is about it, not about the one that ended.
       assert.deepEqual(refusal(await other(app, customer, req, { rate: 4 })), { status: 409, code: 'job_not_ended' });
-      const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
-      assert.equal(done.statusCode, 200, done.body);
+      await closedByBoth(app, req, rival);
       const w = await other(app, customer, req, { rate: 4 });
       assert.equal(w.statusCode, 200, w.body);
       assert.equal((await owner!.query('SELECT subject_id FROM reviews WHERE id = $1', [w.json().id])).rows[0].subject_id, rival.id, 'the un-hired contractor was rated');

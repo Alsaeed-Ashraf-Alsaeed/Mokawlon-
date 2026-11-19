@@ -548,8 +548,14 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     // Nor by the customer's other door. «تم إنجاز المشروع» asked only whether a
     // milestone was unpaid, and after the shrink none is — so it completed the
     // job the plan had refused to (`mokawlon-2f`, HIGH, the audit of 0b60995).
+    // Since 0491 that door refuses first while the contractor can answer (the project closes when both agree), so the
+    // finding is measured where it still finishes alone: the contractor suspended, then back.
+    await assert.rejects(() => asParty(h.cu, 'SELECT request_complete($1)', [h.req]),
+      (e) => e.code === '23514' && e.constraint === 'request_close_by_both');
+    await db.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [h.co]);
     await assert.rejects(() => asParty(h.cu, 'SELECT request_complete($1)', [h.req]),
       (e) => e.code === '23514' && e.constraint === 'request_plan_unaccepted');
+    await db.query('UPDATE accounts SET suspended_at = NULL WHERE id = $1', [h.co]);
     // THE WHOLE DEFENCE IS THAT A REMOVAL CLEARS THE ACCEPTANCE, as every
     // redraft does. If a later change narrowed that to "terms changed", the
     // acceptance would survive a pure removal and this plan would complete on
@@ -799,6 +805,9 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     await asParty(h.cu, 'SELECT plan_close($1)', [h.req]);
     assert.equal(await one(
       'SELECT count(*)::int AS v FROM project_plans WHERE request_id=$1', [h.req]), 0);
+    // Since 0491 the customer finishes alone only once the contractor can no longer answer (suspended here); while they
+    // can, the project closes when both agree. No plan rule stands in the way of either.
+    await db.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [h.co]);
     await asParty(h.cu, 'SELECT request_complete($1)', [h.req]);
     assert.equal(await one('SELECT status::text AS v FROM requests WHERE id=$1', [h.req]),
       'completed');

@@ -519,11 +519,15 @@ all, so an unhandled raise is a 500 and matching English would be a denylist ove
 
     request_is_yours          no such project, or not the caller's — ONE answer, 404
     request_in_progress       only a project in progress finishes
+    request_close_by_both     the contractor can still answer: the close request is the door (0491), 409 close_by_both
     request_plan_unpaid       a milestone is still unpaid
     request_plan_unaccepted   the plan has not finished
 
 The last two are other sessions' findings, enforced in the door and answered separately so a
-customer is told which applies. Do not fold them together.
+customer is told which applies. Do not fold them together. Since 0491 (A-a, the owner, 19 Nov 2026)
+they are reached only once the contractor has left or is suspended: while the contractor can
+answer, the customer does not finish alone, and the project closes when both agree (0481's close
+request, in the hire's chat).
 
 **Both tell the people they concern, from their own doors** (H4h-2, 0300). Firebase's phone
 wrote `requestWithdrawn` to every applicant before its delete and `projectCompleted` to the hire
