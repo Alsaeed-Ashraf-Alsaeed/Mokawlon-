@@ -33,6 +33,7 @@ import ListingPage from "@/app/marketplace/[slug]/page";
 import { advertAgeLine } from "@/lib/models/advertAge";
 import { listingShareText } from "@/lib/models/listingShare";
 import { ListingGallery } from "@/components/marketplace/ListingGallery";
+import { OWN_ADVERT_BANNER, OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
 import type { ListingDetailView } from "@/lib/models/listingDetail";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -141,5 +142,13 @@ describe("the gallery", () => {
     expect(html).not.toContain("الصورة التالية");
     expect(html).not.toContain("data-photo-count");
     expect(html).not.toContain('data-sizes="80px"');
+  });
+});
+
+describe("«إعلانك»", () => {
+  it("is the app's word, and the server draws nothing: only the owner's answer, in the browser, shows it", () => {
+    expect(dart("ui/widgets/own_content_banner.dart")).toContain(`const String kOwnAdvertBanner = '${OWN_ADVERT_BANNER}';`);
+    expect(renderToStaticMarkup(createElement(OwnAdvertBanner, { owned: { listingId: "0d7f9c1e-1111-4222-8333-944455556666" } }))).toBe("");
+    expect(renderToStaticMarkup(createElement(OwnAdvertBanner, { owned: null }))).toBe("");
   });
 });

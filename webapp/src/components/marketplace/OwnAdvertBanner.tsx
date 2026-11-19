@@ -7,24 +7,23 @@
  * reads to them as it reads to everyone, so without it nothing says whose it is.
  *
  * Decided as `HiddenFromOwner` decides to take «مراسلة» away, by the same question and the same one read
- * (`askNowAndOnReturn` shares `/me/listings/{id}` with every place on the page that asks it at once): a guest is asked
- * nothing and sees nothing; a signed-in visitor sees it only on the answer that says the advert is theirs.
+ * (`askNowAndOnReturn` shares `/me/listings/{id}` with every place on the page that asks it at once), asked after
+ * hydration and again each time the tab comes back into view. It does not read the sign-in mark itself: `askIfMine`
+ * sends nothing without it, so a guest is asked nothing and sees nothing, and a sign-in made in another tab is heard on
+ * the return. A signed-in visitor sees it only on the answer that says the advert is theirs.
+ *
+ * Its helper is reached inside the effect, never at render, so a page drawn on the server — or in a test that stands in
+ * for HiddenFromOwner — never touches it.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { askNowAndOnReturn, subscribeHere } from "@/components/HiddenFromOwner";
-import { holdsSignIn } from "@/lib/auth/signedInMark";
+import { useEffect, useState } from "react";
+import { askNowAndOnReturn } from "@/components/HiddenFromOwner";
 import { ownerReadPath, type Owned } from "@/lib/models/ownAdvert";
 
 /** The app's words (kOwnAdvertBanner). */
 export const OWN_ADVERT_BANNER = "إعلانك";
 
-// Reached through a closure, not passed by name: the server's render never subscribes or asks, so a page drawn
-// where HiddenFromOwner is stood in for (the tests that draw these pages) never reaches its other exports.
-const subscribe = (listener: () => void) => subscribeHere(listener);
-
 export function OwnAdvertBanner({ owned, className = "" }: { owned: Owned | null; className?: string }) {
-  const marked = useSyncExternalStore(subscribe, () => holdsSignIn(document.cookie), () => false);
-  if (!owned || !marked) return null;
+  if (!owned) return null;
   return <Asked key={`${ownerReadPath(owned)} ${Object.values(owned).join("")}`} owned={owned} className={className} />;
 }
 
