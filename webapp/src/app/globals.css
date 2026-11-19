@@ -1579,6 +1579,27 @@ button:disabled,
   animation: page-exit var(--duration-medium) var(--ease-exit) both;
 }
 
+/* The shared element (`Morph`; worker V12, 19 Nov 2026): a card's photo flying
+   to the same photo on the page it opens. The group travels and resizes for as
+   long as the arriving page takes to enter, above the page being left and under
+   the header. Both photos fill the box while it changes shape (a 16:10 card
+   becoming the page's larger photo), cropped as each is cropped at rest, inside
+   the page photo's corners; the two cross-fade. Nothing else is added: no
+   filter, no delay, and reduced motion stills it with the rest (below). */
+::view-transition-group(.morph) {
+  z-index: 50;
+  overflow: clip;
+  border-radius: var(--radius-hero);
+  animation-duration: var(--duration-slow);
+  animation-timing-function: var(--ease-emphasized);
+}
+
+::view-transition-old(.morph),
+::view-transition-new(.morph) {
+  block-size: 100%;
+  object-fit: cover;
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),

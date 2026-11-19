@@ -23,6 +23,7 @@ import { StartChatApi } from "@/components/chat/StartChatApi";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
+import { Morph } from "@/components/motion/Morph";
 
 export const revalidate = 900;
 
@@ -247,8 +248,8 @@ export default async function AdPage({ params }: Params) {
           <div className="min-w-0 lg:col-start-1 lg:row-start-1">
             {ad.images.length > 0 ? (
               <ul className="grid grid-cols-2 gap-3">
-                {ad.images.map((src, i) => (
-                  <li key={src} className={`rise-in overflow-hidden bg-tint ${i === 0 ? "col-span-2 rounded-[var(--radius-hero)] shadow-overlay" : "rounded-2xl shadow-[var(--shadow-inset-light),var(--shadow-soft)]"}`} style={{ "--i": i } as React.CSSProperties}>
+                {ad.images.map((src, i) => {
+                  const photo = (
                     <Image
                       src={safeImageUrl(src)}
                       alt=""
@@ -257,8 +258,15 @@ export default async function AdPage({ params }: Params) {
                       className={`w-full object-cover ${i === 0 ? "" : "aspect-[4/3]"}`}
                       priority={i === 0}
                     />
-                  </li>
-                ))}
+                  );
+                  return (
+                    <li key={src} className={`rise-in overflow-hidden bg-tint ${i === 0 ? "col-span-2 rounded-[var(--radius-hero)] shadow-overlay" : "rounded-2xl shadow-[var(--shadow-inset-light),var(--shadow-soft)]"}`} style={{ "--i": i } as React.CSSProperties}>
+                      {/* The first photo is where the advert's card lands from the home's strip or «إعلاناتي» (`Morph`, by
+                          the address both draw: the card's href is this page's canonical path). */}
+                      {i === 0 ? <Morph of={ad.canonicalPath}>{photo}</Morph> : photo}
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <div

@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
+import { Morph } from "@/components/motion/Morph";
 import { AD_STATUS_LABEL, type AdStatus } from "@/lib/models/sponsoredAd";
 import type { AdCardView } from "@/lib/models/adCard";
 import { agoLabel } from "@/lib/models/time";
@@ -59,13 +60,16 @@ export function AdCard({
       >
         <div className="relative">
           {ad.coverImage ? (
-            <Image
-              src={safeImageUrl(ad.coverImage)}
-              alt=""
-              width={640}
-              height={256}
-              className="aspect-[16/10] w-full bg-tint object-cover transition-transform duration-slow group-hover/ad:scale-[1.04]"
-            />
+            // The photo flies to the advert's first photo on its page (`Morph`, by the address both draw).
+            <Morph of={ad.href}>
+              <Image
+                src={safeImageUrl(ad.coverImage)}
+                alt=""
+                width={640}
+                height={256}
+                className="aspect-[16/10] w-full bg-tint object-cover transition-transform duration-slow group-hover/ad:scale-[1.04]"
+              />
+            </Morph>
           ) : (
             <div
               aria-hidden="true"

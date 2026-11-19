@@ -279,6 +279,25 @@ describe("motion only where it is supported and wanted", () => {
     // Named only while a transition runs: a name held for good would make the header a backdrop root.
     expect(rules.filter((r) => /view-transition-name/.test(r.body)).map((r) => r.sel)).toEqual([":root:active-view-transition .site-header"]);
   });
+
+  it("a card's photo morphs to its page (Morph, V12): above the page it leaves, under the header, with the page's entrance, filling its box", async () => {
+    const rules = walk(await built([]));
+    const decls = (sel: string) => Object.fromEntries((rules.find((r) => r.sel === sel)?.body ?? "").split(";").map((d) => d.split(":").map((x) => x.trim())).filter((d) => d[0]));
+    const group = decls("::view-transition-group(.morph)");
+    expect(group).toEqual({ "z-index": "50", overflow: "clip", "border-radius": "var(--radius-hero)", "animation-duration": "var(--duration-slow)", "animation-timing-function": "var(--ease-emphasized)" });
+    // Between the page it leaves (no z-index: the stack's floor) and the header held above everything.
+    const header = Number(decls("::view-transition-group(site-header)")["z-index"]);
+    expect(Number(group["z-index"])).toBeLessThan(header);
+    // The arriving page's entrance lasts as long, on the same curve family's emphasized ease.
+    expect(rules.find((r) => r.sel === ".page-enter")?.body).toMatch(/animation: page-enter var\(--duration-slow\)/);
+    expect(decls("::view-transition-old(.morph), ::view-transition-new(.morph)")).toEqual({ "block-size": "100%", "object-fit": "cover" });
+    // Nothing of the morph's moves but what the browser's group moves: no keyframes, no filter, no delay of its own.
+    expect(rules.filter((r) => /\.morph\)/.test(r.sel)).map((r) => r.body).join("")).not.toMatch(/animation-name|animation:|filter|delay/);
+    // Reduced motion: every view transition's group and both its images, the morph's among them, at no duration.
+    const still = rules.filter((r) => r.at.some((a) => /prefers-reduced-motion: reduce/.test(a)) && /::view-transition-group\(\*\)/.test(r.sel));
+    expect(still.map((r) => r.sel.split(",").map((x) => x.trim()))).toEqual([["::view-transition-group(*)", "::view-transition-old(*)", "::view-transition-new(*)"]]);
+    expect(still[0].body).toMatch(/animation-duration: 0s !important/);
+  });
 });
 
 describe("the footer's folds (SiteFooter; worker V12): a row on a phone, the open column from sm where ::details-content is", () => {
