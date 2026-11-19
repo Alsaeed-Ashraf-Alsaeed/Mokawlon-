@@ -38,7 +38,33 @@ export interface PropertyRowApi {
   fal: string | null;
   /** What the owner disclosed of a dispute; null where they disclosed none. */
   dispute: string | null;
+  /** 0484: what the publisher checks say, for the moderator who decides — نفاذ, the ad licence at REGA, a broker's FAL —
+   *  and a FAL-hidden ad's state ({@link propertyQueueChecks}). */
+  checks: PropertyQueueCheck[];
 }
+
+/** One mark of the moderators' checks line: ✓ checked, ✗ not; `ok` null for a state, which is said as it is. */
+export interface PropertyQueueCheck { label: string; ok: boolean | null }
+
+/** What core says of the advertisement and its owner (`LicenceChecks`, 0484). */
+interface Checks { adLicenceChecked: boolean; falVerified: boolean; nafathVerified: boolean; falHidden: boolean }
+
+/**
+ * The moderators' line of what the publisher checks say (property_queue_api_page.dart's `propertyQueueChecks`, the app's
+ * 650525ef): نفاذ always; the ad licence at REGA but on a «مطلوب», which carries none; the FAL of a broker's, not on a
+ * «مطلوب»; and «مخفي حتى تجديد رخصة فال» while the FAL's end hides it. Moderators keep reading the numbers beside it.
+ */
+export function propertyQueueChecks(p: { offerGroup: string; advertiserRole: string; checks: Checks }): PropertyQueueCheck[] {
+  const wanted = p.offerGroup === "wanted";
+  const out: PropertyQueueCheck[] = [{ label: PROPERTY_QUEUE_COPY.checkNafath, ok: p.checks.nafathVerified }];
+  if (!wanted) out.push({ label: PROPERTY_QUEUE_COPY.checkAdLicence, ok: p.checks.adLicenceChecked });
+  if (p.advertiserRole === "broker" && !wanted) out.push({ label: PROPERTY_QUEUE_COPY.checkFal, ok: p.checks.falVerified });
+  if (p.checks.falHidden) out.push({ label: PROPERTY_QUEUE_COPY.falHidden, ok: null });
+  return out;
+}
+
+/** One mark as the app's line writes it: «✓ نفاذ», «✗ فال», or the state's words. */
+export const queueCheckText = (c: PropertyQueueCheck): string => (c.ok === null ? c.label : `${c.ok ? "✓" : "✗"} ${c.label}`);
 
 const OFFER_GROUPS: readonly OfferGroup[] = ["sale", "rent", "wanted", "other"];
 const ROLES: readonly AdvertiserRole[] = ["owner", "broker", "agent"];
@@ -53,7 +79,7 @@ export function propertyRow(
     price: number | null; area: number; rooms: number | null; bedrooms: number | null; bathrooms: number | null;
     floors: number | null; contactPhone: string | null; hasDisputes: boolean; rightsNotes: string;
     adLicenseNumber: string; adLicenseExpiry: string | null; licenceLapsed: boolean; advertiserRole: string;
-    falLicenseNumber: string; photos: string[]; ownerName: string;
+    falLicenseNumber: string; photos: string[]; ownerName: string; checks: Checks;
   },
   place: { city: string | null; district: string | null },
 ): PropertyRowApi {
@@ -79,6 +105,7 @@ export function propertyRow(
       : { lapsed: false, number: p.adLicenseNumber, until: p.adLicenseExpiry },
     fal: given(p.falLicenseNumber),
     dispute: p.hasDisputes ? given(p.rightsNotes) ?? PROPERTY_QUEUE_COPY.noDetails : null,
+    checks: propertyQueueChecks(p),
   };
 }
 
@@ -107,6 +134,10 @@ export const PROPERTY_QUEUE_COPY = {
   // This half's own: an advertisement no longer there for G14 to decide — withdrawn — on its 404. One another moderator
   // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا الإعلان بانتظار المراجعة",
+  checkNafath: "نفاذ",
+  checkAdLicence: "ترخيص الإعلان لدى الهيئة",
+  checkFal: "فال",
+  falHidden: "مخفي حتى تجديد رخصة فال",
 } as const;
 
 /** The licence line's words, the Firebase half's. */

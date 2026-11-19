@@ -9,7 +9,8 @@ import { staticReach } from "./codeScan";
 import type { ApiResult } from "@/lib/api/client";
 import { PROPERTY_DURATION_DAYS, PROPERTY_REJECT_REASONS } from "@/lib/generated/propertySchema";
 import {
-  PROPERTY_QUEUE_COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody, propertyRow,
+  PROPERTY_QUEUE_COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody, propertyQueueChecks, propertyRow,
+  queueCheckText,
 } from "@/lib/models/propertyQueueApi";
 import { DECISION_FAILED } from "@/lib/models/adminDecision";
 import type { QueuedProperty } from "../../../../backend/core/src/property-write.ts";
@@ -56,6 +57,7 @@ describe("what a row carries to the browser", () => {
       price: "1,800,000", meta: "5 غرف · 4 دورات مياه · 400 م²", advertiser: "مكتب النرجس العقاري (وسيط عقاري مرخّص)",
       contactPhone: "+966552170093", licence: { lapsed: false, number: "7000012345", until: "2027-06-30" },
       fal: "1100012345", dispute: "نزاع على حد الأرض مع الجار",
+      checks: [{ label: "نفاذ", ok: true }, { label: "ترخيص الإعلان لدى الهيئة", ok: true }, { label: "فال", ok: false }],
     });
     expect(row.offerLabel).not.toBeNull();
     for (const withheld of [QUEUED.ownerId, QUEUED.reviewNote, QUEUED.slug]) expect(JSON.stringify(row)).not.toContain(withheld);
@@ -100,6 +102,41 @@ describe("what a row carries to the browser", () => {
     expect(core.asked).toEqual([{ limit: 50 }]);
     core.visitor = false;
     expect(await propertyQueuePostgres()).toBeNull();
+  });
+});
+
+describe("what the publisher checks say (0484, the app's 650525ef): ✓ checked, ✗ not", () => {
+  const line = (over: Partial<typeof QUEUED>) => propertyQueueChecks({ ...QUEUED, ...over }).map(queueCheckText).join(" · ");
+  const checks = (c: Partial<typeof QUEUED.checks>) => ({ checks: { ...QUEUED.checks, ...c } });
+
+  it("نفاذ always; the ad licence at REGA but on a «مطلوب»; a broker's FAL, not on a «مطلوب»; the FAL's end as a state", () => {
+    expect(line({})).toBe("✓ نفاذ · ✓ ترخيص الإعلان لدى الهيئة · ✗ فال");
+    expect(line({ ...checks({ nafathVerified: false, adLicenceChecked: false, falVerified: true }) })).toBe("✗ نفاذ · ✗ ترخيص الإعلان لدى الهيئة · ✓ فال");
+    expect(line({ advertiserRole: "owner" })).toBe("✓ نفاذ · ✓ ترخيص الإعلان لدى الهيئة");
+    expect(line({ offerGroup: "wanted", offerType: "wanted" })).toBe("✓ نفاذ");
+    expect(line({ ...checks({ falHidden: true }) })).toBe("✓ نفاذ · ✓ ترخيص الإعلان لدى الهيئة · ✗ فال · مخفي حتى تجديد رخصة فال");
+    expect(propertyQueueChecks({ ...QUEUED, ...checks({ falHidden: true }) }).at(-1)).toEqual({ label: "مخفي حتى تجديد رخصة فال", ok: null });
+  });
+
+  it("the app's words and rules, each one, read from its page; its API reader carries the four", () => {
+    const page = APP("lib/ui/pages/property_queue_api_page.dart");
+    const fn = page.slice(page.indexOf("String propertyQueueChecks(Property p) {"));
+    for (const w of [`'\${mark(p.nafathVerified)} ${PROPERTY_QUEUE_COPY.checkNafath}',`,
+      `if (!wanted) '\${mark(p.adLicenceChecked)} ${PROPERTY_QUEUE_COPY.checkAdLicence}',`,
+      `if (p.advertiserRole == AdvertiserRole.broker && !wanted) '\${mark(p.falVerified)} ${PROPERTY_QUEUE_COPY.checkFal}',`,
+      `if (p.falHidden) '${PROPERTY_QUEUE_COPY.falHidden}',`, "].join(' · ');", "String mark(bool ok) => ok ? '✓' : '✗';"]) {
+      expect(fn, w).toContain(w);
+    }
+    const api = APP("lib/data/api/property_queue_api.dart");
+    for (const k of ["adLicenceChecked", "falVerified", "falHidden", "nafathVerified"]) expect(api).toContain(`doc['${k}'] = checks['${k}'] == true;`);
+  });
+
+  it("the queue draws each mark as a chip among the compliance facts, after the FAL's number and before the dispute; the numbers stay", () => {
+    const half = web("components/admin/PropertyQueueApi.tsx");
+    const at = ["{p.fal && <p>فال: {p.fal}</p>}", "{p.checks.map((c) => (", "{queueCheckText(c)}", "{p.dispute && <p>"].map((s) => half.indexOf(s));
+    expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(half).toContain("licenceLine(p.licence)");
   });
 });
 

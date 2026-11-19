@@ -15,7 +15,7 @@ import { apiPost } from "@/lib/api/client";
 import { PROPERTY_DURATION_DAYS, PROPERTY_REJECT_REASONS } from "@/lib/generated/propertySchema";
 import { NOTE_MAX } from "@/lib/models/adminDecision";
 import {
-  PROPERTY_QUEUE_COPY as COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody,
+  PROPERTY_QUEUE_COPY as COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody, queueCheckText,
   type PropertyRowApi,
 } from "@/lib/models/propertyQueueApi";
 import { safeImageUrl } from "@/lib/safe";
@@ -123,6 +123,20 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
               )}
               {p.licence && <p>{p.licence.lapsed ? COPY.licenceLapsed : licenceLine(p.licence)}</p>}
               {p.fal && <p>فال: {p.fal}</p>}
+              {/* 0484: what was checked, and by whom — نفاذ, the ad licence at REGA, a broker's FAL. */}
+              <ul className="my-1.5 flex flex-wrap gap-1.5" data-checks>
+                {p.checks.map((c) => (
+                  <li
+                    key={c.label}
+                    data-check={c.ok === null ? "state" : c.ok ? "ok" : "no"}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      c.ok === true ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+                    }`}
+                  >
+                    {queueCheckText(c)}
+                  </li>
+                ))}
+              </ul>
               {p.dispute && <p>{COPY.disputePrefix}{p.dispute}</p>}
             </div>
 
