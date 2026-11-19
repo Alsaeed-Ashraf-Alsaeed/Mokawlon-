@@ -1298,6 +1298,16 @@ button:disabled,
     animation: none !important;
   }
 
+  /* A strip that does not move is a row that scrolls by hand, once. */
+  .marquee-mask {
+    overflow-x: auto;
+    mask-image: none;
+  }
+
+  .marquee-track > [data-copy] {
+    display: none;
+  }
+
   .tilt,
   .magnetic {
     transform: none !important;
