@@ -9,7 +9,8 @@ import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react
 import { ImagePicker } from "@/components/ImagePicker";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { SendButton, sendPhase } from "./SendButton";
-import { SENT_FACE } from "@/lib/models/sendWords";
+import { SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { toast } from "@/components/ui/toastStore";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isPlace } from "@/lib/cities";
@@ -491,6 +492,9 @@ export function RequestForm({
         return;
       }
       clearRequestDraft(phone);
+      // A new project says what became of it, in the site's toast as the app's showDoneToast after uploadAskedService;
+      // an edit says nothing, as the app's does not.
+      if (!existing) toast(SENT_TOAST.request);
       router.push(engine.landing);
       setIsSent(true);
       router.refresh();

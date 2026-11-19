@@ -11,3 +11,13 @@ export const SENT_FACE = {
   /** An edit, saved. */
   saved: "تم الحفظ",
 } as const;
+
+/** The app's showDoneToast once a NEW one is sent, word for word: the cubit's (a project) or the form's (goods, an ad). */
+export const SENT_TOAST = {
+  /** user_cubit.dart, uploadAskedService. */
+  request: "تم إرسال المشروع للمراجعة، وينشر خلال 24 ساعة",
+  /** listing_form_page.dart, _submit. */
+  listing: "تم إرسال عرضك للمراجعة",
+  /** sponsored_ad_form_page.dart, _submit. */
+  advert: "تم إرسال إعلانك للمراجعة",
+} as const;

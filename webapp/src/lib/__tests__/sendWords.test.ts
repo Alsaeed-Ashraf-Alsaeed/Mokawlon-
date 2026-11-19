@@ -1,0 +1,31 @@
+// منصة مقاولون — what a form says once its save is in: the app's showDoneToast after a new project, goods advert or
+// sponsored ad, word for word, in the site's toast; and the ✓ face's short line on the site's morphing button.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+
+const ROOT = join(__dirname, "..", "..", "..", "..");
+const dart = (path: string) => readFileSync(join(ROOT, "mobile-app/lib", path), "utf8");
+const SRC = join(__dirname, "..", "..");
+const site = (path: string) => readFileSync(join(SRC, path), "utf8");
+
+describe("the toasts are the app's, word for word", () => {
+  it("a new project: the cubit's, once the project is sent", () => {
+    expect(dart("logic/users_cubit/user_cubit.dart")).toContain(`showDoneToast('${SENT_TOAST.request}', context);`);
+  });
+});
+
+describe("«انشر مشروعك» (request_form_page.dart)", () => {
+  const form = site("components/me/RequestForm.tsx");
+
+  it("says the toast after a new project lands, before the page moves on — never after an edit, as the app", () => {
+    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*router\.push\(engine\.landing\);/);
+    expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
+  });
+
+  it("the ✓ says «تم الإرسال» for a new project and «تم الحفظ» for an edit", () => {
+    expect(SENT_FACE).toEqual({ sent: "تم الإرسال", saved: "تم الحفظ" });
+    expect(form).toContain("doneLabel={existing ? SENT_FACE.saved : SENT_FACE.sent}");
+  });
+});
