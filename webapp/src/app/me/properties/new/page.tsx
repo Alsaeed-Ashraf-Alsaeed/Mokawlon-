@@ -8,7 +8,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { getContractor } from "@/lib/data/contractors";
 import { getProperty } from "@/lib/data/properties";
 import { adminDb } from "@/lib/firebase/admin";
-import type { Property } from "@/lib/models/property";
+import { NO_CHECKS, type CheckedProperty } from "@/lib/models/property";
 import { photosOnce, propertyFromMine } from "@/lib/data/myPropertyDetail";
 import { UUID_PATTERN } from "../../../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../../../backend/core/src/me.ts";
@@ -41,7 +41,8 @@ interface Composer {
   phone: string;
   /** Firebase's snapshot of the advertiser, written into the ad; none on the new backend. */
   owner: PropertyOwner | null;
-  existing: Property | null;
+  /** The ad an edit opens with, and what the publisher checks say of it (0484; none asked on Firebase). */
+  existing: CheckedProperty | null;
   /** On the new backend, the upload behind each of the edited ad's photos, by its address. */
   existingUploads?: Record<string, string>;
   /** A new ad, on the new backend: the visitor's ads waiting for review, so the form says the cap first (83ddc56a). */
@@ -90,7 +91,8 @@ async function firebaseComposer(edit: string | undefined): Promise<Composer | nu
   return {
     phone,
     owner: { phone, name, imageUrl: image },
-    existing: editable,
+    // No check is asked of a Firebase build's ad (0484 is the new backend's).
+    existing: editable && { ...editable, ...NO_CHECKS },
     draftKey: phone,
     nafathVerified: badgeFrom(v.nafathVerified),
     nafathGate: gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF,

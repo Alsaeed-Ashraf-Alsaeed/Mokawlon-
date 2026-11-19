@@ -6,11 +6,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ADVERTISER_ROLE_LABEL,
+  checksFrom,
   isLicenceExpired,
   isLive,
   isRunEnded,
   mapsHref,
   metaLine,
+  NO_CHECKS,
   offerLabel,
   priceLabel,
   propertyFromJson,
@@ -379,5 +381,33 @@ describe("«صفة المعلن» is the app's, word for word", () => {
     expect(Object.keys(dart).length).toBe(3);
     expect(ADVERTISER_ROLE_LABEL).toEqual(dart);
     expect(ADVERTISER_ROLE_LABEL.broker).toBe("وسيط عقاري");
+  });
+});
+
+// 0484's checks are answers ABOUT an ad (core's `checks`, LicenceChecks, worked out at each read), never fields it is
+// stored with: `Property` is the stored ad field by field, which backend/db/test/0080_properties.test.mjs holds to the
+// columns («every field lands or is dropped with a reason»), and that test runs only where there is a database.
+describe("the stored ad and what the publisher checks say of it are apart (0484)", () => {
+  const src = readFileSync(join(__dirname, "..", "models", "property.ts"), "utf8");
+  const fieldsOf = (name: string) => {
+    const block = new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(src);
+    return block ? [...block[1].matchAll(/^\s{2}(\w+)\s*[?:]/gm)].map((m) => m[1]) : [];
+  };
+
+  it("no check is a field of Property: each is PropertyChecks'", () => {
+    const checks = fieldsOf("PropertyChecks");
+    expect(checks).toEqual(["adLicenceChecked", "falVerified", "falHidden"]);
+    expect(fieldsOf("Property").filter((f) => checks.includes(f))).toEqual([]);
+    // CONTROL: the reading sees the stored ad's own fields, the licence numbers among them.
+    expect(fieldsOf("Property")).toEqual(expect.arrayContaining(["id", "adLicenseNumber", "falLicenseNumber", "views"]));
+    // And the model reads no check into the stored ad.
+    expect(propertyFromJson({ adLicenceChecked: true, falVerified: true, falHidden: true }, "p")).not.toHaveProperty("falHidden");
+  });
+
+  it("checksFrom: each check as core answers it, true only for true; none came is none said", () => {
+    expect(checksFrom({ adLicenceChecked: true, falVerified: true, falHidden: true })).toEqual({ adLicenceChecked: true, falVerified: true, falHidden: true });
+    expect(checksFrom({ adLicenceChecked: "true", falVerified: 1, falHidden: null })).toEqual(NO_CHECKS);
+    expect(checksFrom(undefined)).toEqual({ adLicenceChecked: false, falVerified: false, falHidden: false });
+    expect(checksFrom({ falHidden: true })).toEqual({ ...NO_CHECKS, falHidden: true });
   });
 });

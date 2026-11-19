@@ -28,7 +28,7 @@
 // STILL COMPUTED, and why that is safe: `legacyHref` and `legacyPlace` share no
 // code with the implementation (2f's mutants on the component's own link and place
 // expressions go red), and `LEGACY_TONE_CLASS` is itself literal.
-import { propertyFromJson, type OwnerStatus, type Property } from "@/lib/models/property";
+import { checksFrom, propertyFromJson, type CheckedProperty, type OwnerStatus, type Property } from "@/lib/models/property";
 
 // Values chosen to be findable anywhere they leak, and never shaped like a phone.
 export const WITHHELD = {
@@ -171,8 +171,9 @@ export const FIXTURES: Fixture[] = [
   { ...BASE, name: "an ended run, in review: the review first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", status: "pending" }, status: { label: "قيد المراجعة", tone: "other" } },
 ];
 
-export const fixtureProperty = (f: Fixture): Property =>
-  propertyFromJson(raw(f.overrides), f.id ?? `prop-${f.name}`);
+/** A fixture's ad, its checks beside it (0484: `falHidden` is a check, never a stored field). */
+export const fixtureProperty = (f: Fixture): CheckedProperty =>
+  ({ ...propertyFromJson(raw(f.overrides), f.id ?? `prop-${f.name}`), ...checksFrom(f.overrides) });
 
 /** The site origin `abs()` gives when NEXT_PUBLIC_SITE_URL is unset — pinned by a CONTROL in the model test. */
 export const SITE = "https://mokawlon.com";

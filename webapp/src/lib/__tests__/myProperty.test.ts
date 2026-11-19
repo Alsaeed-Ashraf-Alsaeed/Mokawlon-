@@ -16,7 +16,9 @@ vi.mock("@/components/nav/AppLink", async () => {
   };
 });
 
-import { FAL_HIDDEN_STATUS, LICENCE_HIDDEN_STATUS, ownerPillOf, propertyFromJson, type Property } from "@/lib/models/property";
+import {
+  checksFrom, FAL_HIDDEN_STATUS, LICENCE_HIDDEN_STATUS, ownerPillOf, propertyFromJson, type CheckedProperty,
+} from "@/lib/models/property";
 import {
   DEAL_TIP_SEEN_KEY, editLabelOf, MINE_DEAL_CHIPS, MY_PROPERTY_WORDS, mineDealFrom, mineEmptyText, myPropertyCardOf,
   myPropertyNotices, showsDealHint,
@@ -38,7 +40,8 @@ const LIVE = {
   dealStatus: "available", isActive: true, adLicenseNumber: "7200000001", adLicenseExpiry: "2099-01-01T00:00:00+03:00",
   images: ["https://files.mokawlon.com/public/images/t2_a.webp"], city: "الرياض", district: "النرجس", expiresAt: "",
 };
-const ad = (over: Record<string, unknown> = {}): Property => propertyFromJson({ ...LIVE, ...over }, "p-1");
+/** An ad as «عقاراتي» holds it: the stored fields through the model, and what the publisher checks say of it beside them (0484). */
+const ad = (over: Record<string, unknown> = {}): CheckedProperty => ({ ...propertyFromJson({ ...LIVE, ...over }, "p-1"), ...checksFrom(over) });
 const LAPSED = { adLicenseExpiry: "2020-01-01T00:00:00+03:00" };
 
 describe("the words are the app's, each one", () => {
@@ -102,7 +105,7 @@ describe("the status, in the app's order and ink (PropertyStatusPill since 65052
 });
 
 describe("what the card tells the owner (`_notices`), and its edit", () => {
-  const kinds = (p: Property) => myPropertyNotices(p, NOW).map((n) => n.kind);
+  const kinds = (p: CheckedProperty) => myPropertyNotices(p, NOW).map((n) => n.kind);
 
   it("the refusal with its reason, and none without one", () => {
     expect(myPropertyNotices(ad({ status: "rejected", reviewNote: "الصور غير واضحة" }), NOW)).toEqual([{ kind: "rejected", text: "سبب الرفض: الصور غير واضحة" }]);
@@ -142,7 +145,7 @@ describe("what the card tells the owner (`_notices`), and its edit", () => {
 });
 
 describe("the compact card as it renders", () => {
-  const render = (p: Property, takenDown = false, views: number | null = 12) =>
+  const render = (p: CheckedProperty, takenDown = false, views: number | null = 12) =>
     renderToStaticMarkup(createElement("ul", null, createElement(MyPropertyCard, {
       view: myPropertyCardOf(p, { href: `/properties/${p.id}`, views, takenDown }, NOW),
       notices: takenDown ? [] : myPropertyNotices(p, NOW),

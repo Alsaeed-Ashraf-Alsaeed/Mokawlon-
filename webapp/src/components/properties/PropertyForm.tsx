@@ -39,7 +39,7 @@ import {
   PROPERTY_LIMITS,
   propertyTextRefusal,
   type AdvertiserRole,
-  type Property,
+  type CheckedProperty,
 } from "@/lib/models/property";
 import {
   canonicalCity,
@@ -86,14 +86,14 @@ export interface AdCheck { checkId: string; expiresOn: string | null; key: strin
  * an owner's turned broker's), never on a «مطلوب»; «مفوّض عن المالك» is offered only on an ad that already has it.
  */
 export function licenceState(a: {
-  existing?: Pick<Property, "adLicenceChecked" | "adLicenseNumber" | "propertyType" | "city" | "advertiserRole"
+  existing?: Pick<CheckedProperty, "adLicenceChecked" | "adLicenseNumber" | "propertyType" | "city" | "advertiserRole"
     | "offerGroup" | "adLicenseExpiry">;
   number: string; typeKey: string; city: string; role: AdvertiserRole; isWanted: boolean;
   check: AdCheck | null; fal: FalView | null; now?: number;
 }) {
   const key = adCheckKey(a.number, a.typeKey, a.city);
   const e = a.existing;
-  const stands = Boolean(e && e.adLicenceChecked && !isLicenceExpired(e as Property, a.now)
+  const stands = Boolean(e && e.adLicenceChecked && !isLicenceExpired(e as CheckedProperty, a.now)
     && e.adLicenseNumber.trim() === a.number.trim() && e.propertyType === a.typeKey && e.city.trim() === a.city.trim());
   const fits = a.check !== null && a.check.key === key;
   const roles: AdvertiserRole[] = ["owner", "broker", ...(e?.advertiserRole === "agent" ? ["agent" as const] : [])];
@@ -128,7 +128,8 @@ export function PropertyForm({
   phone: string;
   /** Firebase's snapshot of the advertiser, written into the ad; none on the new backend, which knows them. */
   owner: PropertyOwner | null;
-  existing?: Property;
+  /** The ad an edit opens with, and what the publisher checks say of it (0484): its own licence check stands while it fits. */
+  existing?: CheckedProperty;
   /**
    * On the new backend, the upload behind each of the edited ad's photos, by its address: an edit sends each photo
    * by its upload, or keeps one the migration carried over by its address alone (W-2j). None in Firebase's.

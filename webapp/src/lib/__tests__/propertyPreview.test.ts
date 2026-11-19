@@ -17,7 +17,7 @@ vi.mock("next/navigation", async (original) => ({ ...(await original<object>()),
 vi.mock("next/image", () => ({ default: function Image() { return null; } }));
 vi.mock("@/components/properties/propertyChoice", () => ({ loadPropertyEngine: async () => ({}) }));
 import { PREVIEW_WORDS, previewCardOf, previewLicenceLapsed, type PreviewDraft } from "@/components/properties/previewCard";
-import { propertyFromJson } from "@/lib/models/property";
+import { checksFrom, propertyFromJson, type CheckedProperty } from "@/lib/models/property";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const FORM = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_form_page.dart"), "utf8");
@@ -109,11 +109,15 @@ async function form(props: Record<string, unknown> = {}) {
   const { PropertyForm } = await import("@/components/properties/PropertyForm");
   return PropertyForm({ phone: "", owner: null, ...props } as never);
 }
-const theirs = (over: Record<string, unknown> = {}) => propertyFromJson({
-  title: "فيلا الاختبار", propertyType: "villa", offerType: "sale", offerGroup: "sale", city: "الرياض", district: "العليا",
-  price: 2500000, area: 400, images: ["https://x/a.webp"], advertiserRole: "owner", adLicenceChecked: true,
-  adLicenseNumber: "7200012345", adLicenseExpiry: "2027-01-01T00:00:00+03:00", status: "approved", ...over,
-}, "prop-c5");
+/** The edited ad as the composer hands it: the stored fields, and its own licence check beside them (0484). */
+const theirs = (over: Record<string, unknown> = {}): CheckedProperty => {
+  const e = {
+    title: "فيلا الاختبار", propertyType: "villa", offerType: "sale", offerGroup: "sale", city: "الرياض", district: "العليا",
+    price: 2500000, area: 400, images: ["https://x/a.webp"], advertiserRole: "owner", adLicenceChecked: true,
+    adLicenseNumber: "7200012345", adLicenseExpiry: "2027-01-01T00:00:00+03:00", status: "approved", ...over,
+  };
+  return { ...propertyFromJson(e, "prop-c5"), ...checksFrom(e) };
+};
 
 describe("the form mounts it at the last step, after the disputes", () => {
   afterEach(() => { vi.unstubAllEnvs(); });

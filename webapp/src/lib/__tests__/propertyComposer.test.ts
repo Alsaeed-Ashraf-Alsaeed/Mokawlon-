@@ -570,6 +570,8 @@ describe("the page, run with its server reads stood in", () => {
           lng: 46.6, lat: 24.7, location_url: "", national_address: "", area: "150", price: null, price_negotiable: true,
           ad_license_number: "LIC-77", ad_license_expiry: "2027-03-01", fal_license_number: "FAL-12", extra_license_number: "",
           has_disputes: false, rights_notes: "", specs: { rooms: 3 },
+          // What the publisher checks say of it (0484): its ad licence checked at REGA, its broker's FAL current.
+          ad_licence_checked: true, fal_verified: true, nafath_verified: true, fal_hidden: false,
           // The migrated address twice, as the ETL loads a Firestore ad whose images repeat one (the W-2j review's F1).
           photos: [{ uploadId: "u-1", url: photo(1).url }, { uploadId: null, url: KEPT }, { uploadId: "u-3", url: photo(3).url }, { uploadId: null, url: KEPT }],
         }] : [];
@@ -595,6 +597,8 @@ describe("the page, run with its server reads stood in", () => {
       adLicenseExpiry: "2027-03-01T00:00:00+03:00", falLicenseNumber: "FAL-12", status: "rejected", reviewNote: "الصور غير واضحة",
       ownerPhone: "",
     });
+    // The checks beside the ad, as core answers them: the form lets the ad's own licence check stand while it fits.
+    expect(form.existing).toMatchObject({ adLicenceChecked: true, falVerified: true, falHidden: false });
     expect(form.existingUploads).toEqual({ [photo(1).url]: "u-1", [photo(3).url]: "u-3" });
     // The edit is not blocked by نفاذ (a create-only rule), and the visitor here is verified besides.
     expect(server.asked).toEqual(["asVisitor"]);

@@ -8,7 +8,10 @@
  * under the photo row what the owner must read about it; since 650525ef (0484) an ad its broker's FAL ending hid says so,
  * offers the FAL's check, and offers no pause. The words are the app's, each one; the rules are its rules.
  */
-import { cardOfferLabel, isLicenceExpired, isLive, metaLine, offerLabel, ownerPillOf, priceLabel, priceUnitLabel, type OwnerInk, type Property } from "./property";
+import {
+  cardOfferLabel, isLicenceExpired, isLive, metaLine, offerLabel, ownerPillOf, priceLabel, priceUnitLabel, type CheckedProperty,
+  type OwnerInk, type Property,
+} from "./property";
 
 /** The app's words on «عقاراتي», each copied from the Dart (myProperty.test.ts holds them to it). */
 export const MY_PROPERTY_WORDS = {
@@ -88,7 +91,7 @@ export type MyPropertyNotice =
   | { kind: "dealHint"; text: string };
 
 /** The card's notices, in the app's order (`_notices`). */
-export function myPropertyNotices(p: Property, now = Date.now()): MyPropertyNotice[] {
+export function myPropertyNotices(p: CheckedProperty, now = Date.now()): MyPropertyNotice[] {
   const out: MyPropertyNotice[] = [];
   // The refusal, in red: the reason is the only thing that tells the author what to change before trying again.
   if (p.status === "rejected" && p.reviewNote.trim() !== "") out.push({ kind: "rejected", text: `${MY_PROPERTY_WORDS.rejected}${p.reviewNote}` });
@@ -146,7 +149,7 @@ export interface MyPropertyCardView {
 }
 
 export function myPropertyCardOf(
-  p: Property,
+  p: CheckedProperty,
   at: { href: string; views: number | null; takenDown: boolean },
   now = Date.now(),
 ): MyPropertyCardView {

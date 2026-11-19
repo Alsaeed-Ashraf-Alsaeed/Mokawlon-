@@ -13,7 +13,9 @@ import { MeShell } from "@/components/me/MeShell";
 import { MyPropertyCard } from "@/components/properties/MyPropertyCard";
 import { DealFirstTip, MineDealChips } from "@/components/properties/MyPropertiesChrome";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
-import { isLicenceExpired, isLive, isRunEnded, propertyFromJson, type Property } from "@/lib/models/property";
+import {
+  checksFrom, isLicenceExpired, isLive, isRunEnded, NO_CHECKS, propertyFromJson, type CheckedProperty,
+} from "@/lib/models/property";
 import {
   editLabelOf, MY_PROPERTY_WORDS as W, mineDealFrom, mineEmptyText, myPropertyCardOf, myPropertyNotices, showsDealHint,
   type MineDeal,
@@ -29,9 +31,9 @@ export const dynamic = "force-dynamic";
  * (650525ef, 0484); the lapsed-licence ones carry the renewal warning, because a listing that quietly stopped showing
  * reads as the app having eaten it.
  */
-/** One of the owner's ads, from whichever sign-in this build runs: the ad, where its card links, and its view count. */
+/** One of the owner's ads, from whichever sign-in this build runs: the ad with its checks, where its card links, and its view count. */
 interface Mine {
-  property: Property;
+  property: CheckedProperty;
   href: string;
   views: number | null;
   /** TAKEDOWN-RO (0384), the new backend's alone: a report's takedown hid it — drawn read-only, with no link and no action. */
@@ -47,7 +49,8 @@ type Listed = { mine: Mine[]; next: string | null };
 async function firebaseMine(): Promise<Listed | null> {
   const phone = await currentPhone();
   if (!phone) return null;
-  return { mine: (await myProperties(phone)).map((p) => ({ property: p, href: cardFromProperty(p).href, views: p.views, takenDown: false })), next: null };
+  // No check is asked of a Firebase build's ad (0484 is the new backend's).
+  return { mine: (await myProperties(phone)).map((p) => ({ property: { ...p, ...NO_CHECKS }, href: cardFromProperty(p).href, views: p.views, takenDown: false })), next: null };
 }
 
 /**
@@ -77,14 +80,16 @@ async function apiMine(cursor: string | null, deal: MineDeal | null): Promise<Li
   // A cursor that is not the list's, or one past rows since removed, starts again from the first page.
   if (!found.value || (cursor !== null && found.value.items.length === 0)) return "again";
   const mine = found.value.items.map((m) => {
-    const property = propertyFromJson({
-      title: m.title, propertyType: m.propertyType, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
-      status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
-      adLicenseNumber: m.adLicenseNumber, adLicenseExpiry: m.adLicenseExpiry ? `${m.adLicenseExpiry}T00:00:00+03:00` : "",
-      images: m.coverImage ? [m.coverImage] : [],
-      date: m.postedAt, expiresAt: m.expiresAt ?? "",
-      falHidden: m.checks?.falHidden === true,
-    }, m.id);
+    const property: CheckedProperty = {
+      ...propertyFromJson({
+        title: m.title, propertyType: m.propertyType, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
+        status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
+        adLicenseNumber: m.adLicenseNumber, adLicenseExpiry: m.adLicenseExpiry ? `${m.adLicenseExpiry}T00:00:00+03:00` : "",
+        images: m.coverImage ? [m.coverImage] : [],
+        date: m.postedAt, expiresAt: m.expiresAt ?? "",
+      }, m.id),
+      ...checksFrom(m.checks),
+    };
     const onTheBoard = m.ownerVisible && isLive(property);
     return { property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, views: m.views, takenDown: m.takenDown };
   });
