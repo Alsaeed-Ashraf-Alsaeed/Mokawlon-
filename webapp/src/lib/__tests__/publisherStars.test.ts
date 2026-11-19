@@ -179,6 +179,20 @@ describe("the pages draw it under the advertiser's name", () => {
     const own = { ...(await listing("مؤسسة البناء", RATED)), hidden: { status: "paused", reviewNote: "" } };
     expect(sellerBlock(await listingTree(own))?.props.href).toBeNull();
   });
+  it("the property's row: the advertiser's photo at its start, the way to them through this ad, the marks beside the name", async () => {
+    const tree = await propertyTree(await property(RATED, { advertiserImageUrl: "https://img.example/advertiser.webp", falVerified: true }));
+    const [row] = rows(all(tree, isFact("المعلن"))[0]);
+    expect(row).toMatchObject({ href: `/people/by-property/${ID}`, imageUrl: "https://img.example/advertiser.webp", mark: "person", stars: RATED });
+    expect(JSON.stringify(row.children)).toContain("مؤسسة العقار");
+    expect(rows(tree)).toHaveLength(1);
+  });
+  it("the property's row leads nowhere while the ad is not live (its owner's own page) or off the new backend", async () => {
+    const live = await property(RATED);
+    const waiting = { ...live, hidden: { status: "pending", reviewNote: "" } };
+    expect(rows(all(await propertyTree(waiting), isFact("المعلن"))[0])[0].href).toBeNull();
+    const fs = { ...live, saveKey: null };
+    expect(rows(all(await propertyTree(fs), isFact("المعلن"))[0])[0].href).toBeNull();
+  });
   it("the goods page draws the app's line: under the seller's name, from the listing's own copy", () => {
     const app = dart("ui/pages/listing_page.dart");
     expect(app).toContain("if (listing.ownerRatings case final RatingsSummary stars)");

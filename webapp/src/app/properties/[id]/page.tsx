@@ -31,7 +31,8 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { ShareButton } from "@/components/ShareButton";
-import { PublisherRatingLine } from "@/components/ratings/PublisherRatingLine";
+import { PublisherLine } from "@/components/ratings/PublisherLine";
+import { adPublisherHref } from "@/lib/models/publicProfile";
 import { SaveToggle } from "@/components/SaveToggle";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
@@ -383,18 +384,27 @@ export default async function PropertyPage({ params }: Params) {
             <DetailSection title="بيانات المعلن والترخيص">
               <dl className="grid gap-3 sm:grid-cols-2">
                 <Fact label="المعلن">
-                  {/* Beside the name, the official marks (the owner, 19 Nov 2026; a6d676a3): «نفاذ» from the publisher's
-                      profile, «فال» for a broker's advert whose account FAL is current. Never a number. */}
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span>
-                      {p.advertiserName || "أحد المستخدمين"}
-                      {p.advertiserRole && <> — {ADVERTISER_ROLE_LABEL[p.advertiserRole]}</>}
-                    </span>
-                    {p.publisherNafath && <OfficialBadge mark="nafath" size={16} />}
-                    {p.falVerified && <OfficialBadge mark="fal" size={16} />}
-                  </span>
-                  {/* Their stars, under their name (the owner, 14 Nov 2026; property_page.dart). */}
-                  {p.advertiserRatings && <PublisherRatingLine summary={p.advertiserRatings} />}
+                  {/* The publisher, with their photo at the start of the row and their stars under the name (the owner, 14 Nov
+                      2026), the row a way to their public profile through this ad while it is live (property_page.dart's
+                      propertyPublisherProfile: the door answers live ads only). Beside the name, the official marks (the owner,
+                      19 Nov 2026; a6d676a3): «نفاذ» from the publisher's profile, «فال» for a broker's advert whose account FAL
+                      is current. Never a number. */}
+                  <PublisherLine
+                    href={adPublisherHref("property", p.saveKey, p.hidden === null)}
+                    imageUrl={p.advertiserImageUrl}
+                    size={36}
+                    mark="person"
+                    stars={p.advertiserRatings}
+                    after={
+                      <>
+                        {p.publisherNafath && <OfficialBadge mark="nafath" size={16} />}
+                        {p.falVerified && <OfficialBadge mark="fal" size={16} />}
+                      </>
+                    }
+                  >
+                    {p.advertiserName || "أحد المستخدمين"}
+                    {p.advertiserRole && <> — {ADVERTISER_ROLE_LABEL[p.advertiserRole]}</>}
+                  </PublisherLine>
                 </Fact>
                 {adLicenceShown && (
                   <Fact label="رقم ترخيص الإعلان">

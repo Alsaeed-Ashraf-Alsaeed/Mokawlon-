@@ -21,8 +21,9 @@ import type { PropertyDetail } from "../../../../backend/core/src/property-detai
  */
 const DETAIL_KEYS = [
   // advertiserRatings: the advertiser's stars under their name (the owner, 14 Nov 2026: «Show the publisher's stars on the
-  // property page and the goods page»; property_page.dart's PublisherRatingLine).
-  "adLicenseExpiry", "adLicenseNumber", "advertiserName", "advertiserRatings", "advertiserRole", "area", "canonicalPath",
+  // property page and the goods page»; property_page.dart's PublisherRatingLine). advertiserImageUrl: the photo at the start of
+  // the «المعلن» row (property_page.dart's propertyPublisherAvatar: the detail's advertiserImageUrl, S-C3), "" for none.
+  "adLicenseExpiry", "adLicenseNumber", "advertiserImageUrl", "advertiserName", "advertiserRatings", "advertiserRole", "area", "canonicalPath",
   "city", "contactPhone", "dealStatus", "description", "district", "extraLicensed",
   "falVerified", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
   "postedAt", "price", "priceNegotiable", "propertyType", "publisherNafath", "publisherVerified", "reportedPhone", "rightsNotes", "saveKey", "specLicences",
@@ -90,7 +91,7 @@ describe("a Postgres page's values", () => {
     // disclosure REGA requires) and description <- title pass (`mokawlon-47`). The contact
     // number is blank on purpose since 10 Nov (contact through the app only), and pinned so.
     const view = detailFromCore(core({
-      hasDisputes: true, rightsNotes: "رهن لدى البنك",
+      hasDisputes: true, rightsNotes: "رهن لدى البنك", advertiserImageUrl: " https://img.example/advertiser.webp ",
       advertiserRatings: { overall: { count: 3, avg: 4.5 }, project: { count: 0, avg: null }, property: { count: 3, avg: 4.5 }, good: { count: 0, avg: 9 } },
     }), PLACE, "FsAutoId");
     expect({ ...view, postedAt: view.postedAt?.toISOString() }).toEqual({
@@ -107,6 +108,8 @@ describe("a Postgres page's values", () => {
       advertiserName: "مؤسسة العقار",
       // As served, each block read by tally: an average outside one to five is no number, a zero count none.
       advertiserRatings: { overall: { count: 3, avg: 4.5 }, project: { count: 0, avg: null }, property: { count: 3, avg: 4.5 }, good: { count: 0, avg: null } },
+      // The detail's own copy of the publisher's photo, trimmed.
+      advertiserImageUrl: "https://img.example/advertiser.webp",
       priceNegotiable: true,
       dealStatus: "reserved",
       postedAt: "2026-03-04T09:00:00.000Z",
@@ -227,8 +230,9 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       offerGroup: "sale",
       advertiserRole: "broker",
       advertiserName: "",
-      // The owner's own reads carry no stars (the app's: nothing until one is in hand).
+      // The owner's own reads carry no stars (the app's: nothing until one is in hand), and no photo of the publisher.
       advertiserRatings: null,
+      advertiserImageUrl: "",
       priceNegotiable: true,
       dealStatus: "available",
       postedAt: "2026-03-04T09:00:00.000Z",

@@ -91,6 +91,9 @@ export interface PropertyDetailView {
   /** The advertiser's ratings, their profile's card as the ad's own read carries it (core's advertiserRatings, the owner's
    *  14 Nov 2026); null where none came with the read (Firestore). */
   advertiserRatings: RatingSummary | null;
+  /** The advertiser's photo at the start of the «المعلن» row: the detail's own copy of it (core's advertiserImageUrl, S-C3), `""`
+   *  for none — and from Firestore, whose page never published the owner's photo. */
+  advertiserImageUrl: string;
   priceNegotiable: boolean;
   dealStatus: PropertyDealStatus | null;
   postedAt: Date | null;
@@ -228,6 +231,7 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     advertiserRole: oneOf(ROLES, p.advertiserRole),
     advertiserName: p.ownerName,
     advertiserRatings: null,
+    advertiserImageUrl: "",
     priceNegotiable: p.priceNegotiable,
     dealStatus: oneOf(DEALS, p.dealStatus),
     postedAt: parseStamp(p.date),
@@ -282,6 +286,7 @@ export function detailFromCore(
     advertiserRole: oneOf(ROLES, d.advertiserRole),
     advertiserName: d.advertiserName,
     advertiserRatings: d.advertiserRatings ? summaryOf(d.advertiserRatings) : null,
+    advertiserImageUrl: d.advertiserImageUrl?.trim() ?? "",
     priceNegotiable: d.priceNegotiable,
     dealStatus: oneOf(DEALS, d.dealStatus),
     postedAt: posted && !Number.isNaN(posted.getTime()) ? posted : null,
