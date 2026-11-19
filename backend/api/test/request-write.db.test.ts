@@ -489,6 +489,131 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
 });
 
 // ---------------------------------------------------------------------------------------
+// E-a — a project is not edited once hired (the owner, 19 Nov 2026, first-hand: «E-a»)
+
+describe('E-a: a project is not edited once hired', () => {
+  // Everything an edit could move, read as the owner: the row, its trades, its photos — and what the applicant was told.
+  const snapshot = async (id: string, applicant: string) => ({
+    row: (await owner!.query(
+      `SELECT details, status::text AS status, cancelled_at IS NOT NULL AS cancelled, budget_min, budget_max, is_urgent,
+              updated_at
+         FROM requests WHERE id = $1`, [id])).rows[0],
+    trades: (await owner!.query(
+      'SELECT trade_id FROM request_trades WHERE request_id = $1 ORDER BY ordinal', [id])).rows.map((r) => Number(r.trade_id)),
+    photos: (await owner!.query(
+      'SELECT kind::text AS kind, ordinal, url FROM request_photos WHERE request_id = $1 ORDER BY kind, ordinal', [id])).rows,
+    // The edit's own notice (0299/0475, `requestUpdate`), as the H4g-1c test above reads it.
+    told: Number((await owner!.query(
+      "SELECT count(*) FROM notifications WHERE account_id = $1 AND target_id = $2 AND type = 'requestUpdate'",
+      [applicant, id])).rows[0].count),
+  });
+  // An open project of mine with a site photo, and a contractor with a quote on it: a stake an edit would tell (0299).
+  const openWithAQuote = async (app: ReturnType<typeof buildServer>, details: string) => {
+    const created = await post(app, draft({ details, siteUploadIds: [await uploaded(app)] }));
+    assert.equal(created.statusCode, 200, created.body);
+    const { id } = created.json() as { id: string };
+    await owner!.query("UPDATE requests SET status = 'open', published_at = now(), reviewed_at = now() WHERE id = $1", [id]);
+    const applicant = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مقاول', true)
+       ON CONFLICT (phone) DO UPDATE SET name = excluded.name RETURNING id`, [STRANGER])).rows[0].id as string;
+    await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [applicant]);
+    await owner!.query("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000)",
+      [id, applicant]);
+    return { id, applicant };
+  };
+  // The edit a form opened before the hire would send: every part of it different.
+  const changed = async (app: ReturnType<typeof buildServer>) => draft({
+    details: 'نص جديد بعد التعاقد يغيّر العمل المطلوب كله', budgetMin: 1000, budgetMax: 2000, isUrgent: true,
+    tradeIds: [trades[2], trades[4]], siteUploadIds: [await uploaded(app)] });
+
+  test('AN EDIT AFTER THE HIRE IS REFUSED, AND NOTHING MOVES: in progress, completed and cancelled each answer 409 '
+    + 'edit_hired; the details, trades, photos and status stay, and the contractor is told nothing', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const { id, applicant } = await openWithAQuote(app, 'بناء سور خارجي للمنزل مع بوابة حديد');
+      await owner!.query('INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)',
+        [id, me.id, applicant]);
+      const states: Array<[string, string]> = [
+        ['in progress', "status = 'inProgress', completed_at = NULL, cancelled_at = NULL"],
+        ['completed', "status = 'completed', completed_at = now(), cancelled_at = NULL"],
+        // 0390: a cancelled project is `closed` with `cancelled_at`.
+        ['cancelled', "status = 'closed', completed_at = NULL, cancelled_at = now()"],
+      ];
+      for (const [name, set] of states) {
+        await owner!.query(`UPDATE requests SET ${set} WHERE id = $1`, [id]);
+        const before = await snapshot(id, applicant);
+        const res = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+          payload: await changed(app) });
+        assert.equal(res.statusCode, 409, `${name}: ${res.body}`);
+        assert.deepEqual(refusal(res), { status: 409, code: 'conflict', reason: 'edit_hired' },
+          `${name}: not refused by its own name (or refused naming a field)`);
+        assert.deepEqual(await snapshot(id, applicant), before, `${name}: a refused edit moved something`);
+      }
+      assert.equal((await snapshot(id, applicant)).told, 0, 'the contractor was told of an edit that was refused');
+    } finally { await app.close(); }
+  });
+
+  test('BEFORE THE HIRE IT SAVES AS TODAY: a project closed by hand (no hire, no cancel) saves and stays closed — the '
+    + 'cancelled one\'s control; open and waiting are the two tests above, and a refused one still goes back (0486)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const { id, applicant } = await openWithAQuote(app, 'تركيب أرضيات خشبية لغرفتين وممر');
+      await owner!.query("UPDATE requests SET status = 'closed' WHERE id = $1", [id]);
+      const res = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+        payload: await changed(app) });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(res.json().status, 'closed');
+      const after = await snapshot(id, applicant);
+      assert.equal(after.row.details, 'نص جديد بعد التعاقد يغيّر العمل المطلوب كله');
+      assert.deepEqual(after.trades, [trades[2], trades[4]]);
+      assert.equal(after.told, 1, 'the edit of a project closed by hand told the contractor with a quote nothing');
+    } finally { await app.close(); }
+  });
+
+  test('A HIRE IN FLIGHT: an edit sent while the hire holds the project waits for it, and is refused once it lands — '
+    + 'nothing of the edit is written', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const hire = new pg.Client({ connectionString: CONN });
+    await hire.connect();
+    try {
+      const { id, applicant } = await openWithAQuote(app, 'صيانة شبكة الكهرباء في شقة من ثلاث غرف');
+      const payload = await changed(app);
+      // The hire as application_decide makes it (0479): the project FOR UPDATE first, then in progress, then the hire row.
+      await hire.query('BEGIN');
+      const holder = Number((await hire.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+      await hire.query('SELECT 1 FROM requests WHERE id = $1 FOR UPDATE', [id]);
+      await hire.query("UPDATE requests SET status = 'inProgress' WHERE id = $1", [id]);
+      const racing = app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload });
+      let waited = false;
+      for (let i = 0; i < 250 && !waited; i++) {
+        waited = (await owner!.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS w', [holder])).rows[0].w;
+        if (!waited) await new Promise((r) => setTimeout(r, 20));
+      }
+      await hire.query('INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)',
+        [id, me.id, applicant]);
+      await hire.query('COMMIT');
+      const res = await racing;
+      assert.ok(waited, 'the edit never waited on the hire, so this measured nothing');
+      assert.equal(res.statusCode, 409, res.body);
+      assert.equal(res.json().error.reason, 'edit_hired');
+      const after = await snapshot(id, applicant);
+      assert.equal(after.row.details, 'صيانة شبكة الكهرباء في شقة من ثلاث غرف', 'the edit was written under the hire');
+      assert.equal(after.row.status, 'inProgress');
+      assert.deepEqual(after.trades, [trades[0]]);
+      assert.equal(after.told, 0);
+    } finally {
+      await hire.query('ROLLBACK').catch(() => {});
+      await hire.end();
+      await app.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------
 // D6/D7 — the customer ends their project (batch 29)
 
 describe('finishing and withdrawing a project (D6, D7)', () => {

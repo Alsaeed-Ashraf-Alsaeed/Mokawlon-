@@ -11,6 +11,8 @@
 //     off the board would strand them, and Firebase's `ownerReviewOk` says the same. The one
 //     exception is a project a moderator refused: on no board, it goes back to the queue
 //     through its own door (`request_resubmit`, 0486), and D4 answers `pending`.
+//   * NOT ONCE HIRED (E-a, owner 19 Nov 2026). A project in progress, completed or cancelled is
+//     refused `edit_hired` (409) before any write: the hire was made on the project as it stood.
 //   * TWO GALLERIES. `siteUploadIds` is what the place looks like now, `inspirationUploadIds`
 //     is what the customer wants. Six each, and they are ONE save (0254).
 //   * A DUPLICATE CHECK. Posting the same job twice inside a day is refused, because approval
@@ -122,6 +124,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown': return fail(reply, 404, 'not_found');
       // D3 only: a contractor's account posts no request (NOT-A-CUSTOMER, owner 6 Nov; 0369).
       case 'not_a_customer': return fail(reply, 409, 'conflict', { reason: 'not_a_customer' });
+      // D4 only (E-a, owner 19 Nov 2026): a project in progress, completed or cancelled is not edited. No field: nothing in
+      // the form is wrong, the project has moved on (a form opened before the hire and sent after it).
+      case 'edit_hired': return fail(reply, 409, 'conflict', { reason: 'edit_hired' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'unknown_trade': return fail(reply, 409, 'conflict', { reason: 'unknown_trade', field: 'tradeIds' });
       case 'unknown_project_type': return fail(reply, 409, 'conflict', { reason: 'unknown_project_type', field: 'projectTypeKey' });
@@ -202,7 +207,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   });
 
   // D4 — edit. The whole project as it now stands, and it KEEPS its status — except a refused one, which goes back to the
-  // moderators' queue (0486): the answer's `status` says which.
+  // moderators' queue (0486): the answer's `status` says which. Not once hired (E-a): in progress, completed or cancelled
+  // answers 409 {reason: 'edit_hired'}, and nothing is written.
   app.patch('/api/v1/requests/:id', {
     schema: {
       params: { type: 'object', required: ['id'],

@@ -478,6 +478,12 @@ boards will not expect:
   at all, so no handler can move it — the lifecycle is `request_review` (D21) and
   `request_complete` (D6). Contractors have already applied; pulling an open project off the
   board would strand them, and Firebase's `ownerReviewOk` said the same.
+* **NOT ONCE HIRED** (E-a; the owner, 19 Nov 2026). A project in progress, completed or
+  cancelled answers 409 `{reason: 'edit_hired'}` and nothing is written — not the row, its
+  trades or its photos — and nobody is told: the hire was made on the project as it then
+  stood. `editRequest` reads the row `FOR UPDATE` before any write, so an edit sent while a
+  hire is landing waits for it and is refused by it. A project closed by hand (no hire)
+  still saves.
 * **No publish trigger.** `requests` carries three triggers and none guards status; a project
   is born `pending` by the column DEFAULT.
 * **An edit tells the applicants — from a door, once a quarter hour** (H4g-1c, 0299). Every

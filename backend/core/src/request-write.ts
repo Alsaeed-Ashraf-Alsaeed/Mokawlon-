@@ -72,7 +72,7 @@ export type Refusal =
   | 'unknown_photo' | 'too_many_photos' | 'duplicate_photo' | 'duplicate_request' | KeepRefusal;
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal | 'not_a_customer' };
-export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' };
+export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' | 'edit_hired' };
 
 const SLUG_ATTEMPTS = 3;
 const MAX_TRADES = 5;
@@ -307,10 +307,30 @@ export async function createRequest(
  * door, `request_resubmit` (0486), in this transaction.
  *
  * The caller is told the status the edit leaves: unchanged, or `pending` for a refused one.
+ *
+ * NOT ONCE HIRED (E-a; the owner, 19 Nov 2026, first-hand: «E-a»): a project in progress, completed or cancelled is
+ * refused `edit_hired` before any write, and tells nobody.
  */
 export async function editRequest(tx: Queryer, id: string, draft: RequestDraft): Promise<EditOutcome> {
   const c = await check(tx, draft);
   if ('refusal' in c) return { outcome: c.refusal };
+
+  // E-a: A PROJECT IS NOT EDITED ONCE HIRED. The contractor quoted on, and was hired for, the project as it then stood; an
+  // edit after the hire would change the job under it. In progress, completed, or cancelled (0390: `closed` with
+  // `cancelled_at`) is refused here, before the row, its trades or its photos are written. Open, closed by hand, waiting for
+  // review and refused (0486 sends it back) save as before. Read FOR UPDATE: a hire in flight holds this row
+  // (application_decide takes it FOR UPDATE first, 0479), so the read waits for the hire and sees what it decided; an edit
+  // that takes the row first is saved before the hire, as one made a minute earlier would be. Not yours and not there are
+  // one answer, as the UPDATE below gives it.
+  const { rows: [now] } = await tx.query(
+    `SELECT status::text AS status, cancelled_at IS NOT NULL AS cancelled FROM requests
+      WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL
+        FOR UPDATE`,
+    [id]);
+  if (!now) return { outcome: 'unknown' };
+  if (now.status === 'inProgress' || now.status === 'completed' || now.cancelled === true) {
+    return { outcome: 'edit_hired' };
+  }
 
   await tx.query('SAVEPOINT request_edit');
   // The customer clause beside the policy, disclosed as redundant today on all four surfaces:
