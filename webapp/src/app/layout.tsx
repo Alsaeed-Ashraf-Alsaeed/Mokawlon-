@@ -8,6 +8,7 @@ import { RouteProgress } from "@/components/nav/RouteProgress";
 import { PageTransition } from "@/components/nav/PageTransition";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SignInEnded } from "@/components/auth/SignInEnded";
+import { DealTasksBanner } from "@/components/deals/DealTasksBanner";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SbcSeal } from "@/components/SbcSeal";
 import { Toaster } from "@/components/ui/Toaster";
@@ -100,6 +101,7 @@ export default function RootLayout({
         {/* Above the header so it survives the page content being replaced. */}
         <RouteProgress />
         <SiteHeader />
+        <DealTasksBanner />
         {/* The one sentence for a sign-in the API ended in place, under the header on every page (W-2z's F3). */}
         <SignInEnded />
         {/* `tabIndex={-1}` so the skip link actually moves focus — without it
