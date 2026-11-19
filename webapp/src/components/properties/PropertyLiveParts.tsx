@@ -43,12 +43,16 @@ export const mosaicTiles = (count: number): number => Math.max(0, Math.min(3, co
  * the other at any width: the box's one row is `minmax(0, 1fr)` (`sm:grid-rows-1`), so the photo's and the column's
  * `h-full` are the box's height — in an `auto` row they were their own (at 1440 the tiles drew as 397px squares and the box
  * cut the column after the first; C9's render). Photos past the fourth are counted in a pill on the last tile («+n صورة»), and drawn below — a
- * listing's fifth photo is often the floor plan — just below the fold: on a phone one row that swipes, from sm a grid of four.
+ * listing's fifth photo is often the floor plan — just below the fold: on a phone one row (three or more swipe), from sm a grid
+ * of four.
  */
 export function drawGallery(images: readonly string[], title: string): ReactNode {
   if (images.length === 0) return null;
   const tiles = images.slice(1, 1 + mosaicTiles(images.length));
   const more = images.slice(4);
+  // Below sm the photos past the fourth are one row whatever their count: two or fewer fill it, more swipe.
+  const swipes = more.length > 2;
+  const alone = more.length === 1;
   return (
     <>
       <div
@@ -89,22 +93,23 @@ export function drawGallery(images: readonly string[], title: string): ReactNode
         )}
       </div>
       {more.length > 0 && (
-        // One row that swipes photo by photo on a phone (V's `.snap-row`, the next photo peeking at the far edge), so they
-        // cost one row's height above «مراسلة», not two; from sm the grid of four. No grid-cols below sm: a utility would
-        // beat the snap row (globals.css).
+        // On a phone one row, so they cost one row's height above «مراسلة»: one photo drawn across it, two side by side,
+        // three or more swiping photo by photo as V's `.snap-row` with the next one peeking at the far edge (no grid-cols
+        // on it below sm: a utility would beat the snap row, globals.css). Its top padding is taken off so it sits one gap
+        // under the mosaic; its bottom keeps the rise-in's 8px, which the scrolling row would clip. From sm a grid of four.
         <ul
           data-more-photos
-          className="snap-row mt-2.5 grid gap-2.5 sm:grid-cols-4"
-          style={{ "--snap-item": "44%" } as React.CSSProperties}
+          className={`mt-2.5 grid gap-2.5 sm:grid-cols-4 ${swipes ? "snap-row max-sm:pt-0 max-sm:pb-2" : "grid-cols-2"}`}
+          style={swipes ? ({ "--snap-item": "44%" } as React.CSSProperties) : undefined}
         >
           {more.map((src, i) => (
-            <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
+            <li key={src} className={alone ? "rise-in col-span-2 sm:col-span-1" : "rise-in"} style={{ "--i": i } as React.CSSProperties}>
               <Image
                 src={safeImageUrl(src)}
                 alt=""
                 width={600}
                 height={450}
-                className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover"
+                className={`w-full rounded-2xl bg-tint object-cover ${alone ? "aspect-[2/1] sm:aspect-[4/3]" : "aspect-[4/3]"}`}
               />
             </li>
           ))}

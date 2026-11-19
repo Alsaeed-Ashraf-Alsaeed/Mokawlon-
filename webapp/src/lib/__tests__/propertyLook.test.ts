@@ -102,7 +102,7 @@ describe("the gallery", () => {
     expect(cls(alone)).not.toContain("sm:grid-rows-1");
   });
 
-  it("past the fourth photo: «+n صورة» on the last tile, and the rest below — one row that swipes on a phone, four a row from sm", () => {
+  it("past the fourth photo: «+n صورة» on the last tile, and the rest below — one row on a phone, four a row from sm", () => {
     expect(text(drawGallery(photos(4), "فيلا"))).not.toContain("صورة");
     expect(all(drawGallery(photos(4), "فيلا"), (el) => el.props["data-more-photos"] !== undefined)).toEqual([]);
     const tree = drawGallery(photos(7), "فيلا");
@@ -111,23 +111,35 @@ describe("the gallery", () => {
     const [mosaic] = all(tree, (el) => el.props["data-mosaic"] !== undefined);
     const tiles = all(mosaic, (el) => el.type === "li");
     expect(tiles.map((li) => text(li).includes("+3 صورة"))).toEqual([false, false, true]);
-    // V's snap row (globals.css `.snap-row`): below sm one row, each photo 44% of it so the next peeks; no grid-cols and no
-    // col-span below sm, which as utilities would beat it; from sm four a row.
-    const [below] = all(tree, (el) => el.props["data-more-photos"] !== undefined);
-    expect(below.type).toBe("ul");
-    const tokens = cls(below).split(/\s+/);
-    expect(tokens).toEqual(expect.arrayContaining(["snap-row", "grid", "sm:grid-cols-4"]));
-    expect(tokens.filter((t) => /^grid-cols-|^col-span-/.test(t))).toEqual([]);
-    expect((below.props.style as Record<string, string>)["--snap-item"]).toBe("44%");
-    for (const n of [5, 6, 7, 10]) {
-      const [more] = all(drawGallery(photos(n), "فيلا"), (el) => el.props["data-more-photos"] !== undefined);
-      const items = all(more, (el) => el.type === "li");
+    const below = (n: number) => {
+      const [list] = all(drawGallery(photos(n), "فيلا"), (el) => el.props["data-more-photos"] !== undefined);
+      const items = all(list, (el) => el.type === "li");
       expect(items, `${n} photos`).toHaveLength(n - 4);
-      for (const li of items) expect(cls(li).split(/\s+/), `${n} photos`).toEqual(["rise-in"]);
-      const images = all(more, (el) => typeof el.props.src === "string");
-      for (const img of images) {
-        expect(cls(img).split(/\s+/).sort(), `${n} photos`).toEqual(["aspect-[4/3]", "bg-tint", "object-cover", "rounded-2xl", "w-full"]);
-      }
+      return {
+        list: cls(list).split(/\s+/), style: list.props.style as Record<string, string> | undefined,
+        items: items.map((li) => cls(li).split(/\s+/)),
+        images: all(list, (el) => typeof el.props.src === "string").map((img) => cls(img).split(/\s+/).sort()),
+      };
+    };
+    const PHOTO = ["aspect-[4/3]", "bg-tint", "object-cover", "rounded-2xl", "w-full"];
+    // Three or more: V's snap row (globals.css `.snap-row`), each photo 44% of it so the next peeks; no grid-cols and no
+    // col-span below sm, which as utilities would beat it; its top padding off, its bottom the rise-in's 8px.
+    for (const n of [7, 10]) {
+      const r = below(n);
+      expect(r.list, `${n} photos`).toEqual(["mt-2.5", "grid", "gap-2.5", "sm:grid-cols-4", "snap-row", "max-sm:pt-0", "max-sm:pb-2"]);
+      expect(r.style?.["--snap-item"]).toBe("44%");
+      expect(r.items).toEqual(Array.from({ length: n - 4 }, () => ["rise-in"]));
+      expect(r.images).toEqual(Array.from({ length: n - 4 }, () => PHOTO));
     }
+    // Two: side by side, the row full. One: drawn across it at 2:1, one of four from sm.
+    const two = below(6);
+    expect([two.list, two.style, two.items, two.images]).toEqual([
+      ["mt-2.5", "grid", "gap-2.5", "sm:grid-cols-4", "grid-cols-2"], undefined, [["rise-in"], ["rise-in"]], [PHOTO, PHOTO],
+    ]);
+    const one = below(5);
+    expect([one.list, one.style, one.items, one.images]).toEqual([
+      ["mt-2.5", "grid", "gap-2.5", "sm:grid-cols-4", "grid-cols-2"], undefined, [["rise-in", "col-span-2", "sm:col-span-1"]],
+      [["aspect-[2/1]", "bg-tint", "object-cover", "rounded-2xl", "sm:aspect-[4/3]", "w-full"]],
+    ]);
   });
 });
