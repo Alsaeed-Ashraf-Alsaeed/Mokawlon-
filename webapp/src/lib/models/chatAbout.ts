@@ -458,7 +458,8 @@ export interface RateView {
   on: RateOn | null;
   /** The box is open, for this side and project; kept while it is open even when a read takes the card away. */
   box: RateOn | null;
-  /** The contractor's send is out: the box's button waits, and so does the card's. */
+  /** A send is out — the contractor's, from the room; the customer's, from the form, until it is answered — and the card's button
+   *  waits, as the app's `_rating` holds it until `outcome.settled`, however the box closed meanwhile; so does the contractor's box's. */
   sending: boolean;
   /** A failure worth another try, said in the box, which stays open. */
   boxSaid: string | null;
@@ -486,7 +487,9 @@ export const rateStart = (on: RateOn | null): RateView => ({ on, box: null, send
  *   its send is out still ends in its answer. The customer's box (the contractor page's review form, handed THIS project) files the
  *   review itself and tells the room what it came to, as the app's RatingBoxOutcome does: filed (`reviewed`), the thanks for good;
  *   refused by name (`reviewRefused`), said by the room, «سبق أن قيّمت هذا المقاول على هذا المشروع» with the page read again; a
- *   failure worth another try stays the form's own. A box closed with nothing sent reads nothing (`closed`).
+ *   failure worth another try stays the form's own. It tells the room too when a send starts (`reviewSending`), and the card waits
+ *   until that send is answered, as the app's `_rating` waits for `outcome.settled`: a box closed while its send is out leaves the
+ *   card waiting, and nothing opens, until the answer comes. A box closed with nothing sent reads nothing (`closed`).
  *
  * Read cost: one GET of the hire's page per J3 the room takes once the hire has ended, and one after either side's «already»; none
  * otherwise.
@@ -500,6 +503,8 @@ export class RoomRating {
    *  nothing back. */
   private reads = 0;
   private count = 0;
+  /** The customer's sends told: only the answer to the last one lets the card go (RatingBoxOutcome's `settled` awaits the last). */
+  private sends = 0;
   private readonly doors: RateDoors;
   private readonly onChange: (view: RateView) => void;
 
@@ -577,6 +582,21 @@ export class RoomRating {
    *  the card gives way to «شكرًا على تقييمك» for good in this room. Nothing is read. */
   reviewed(): void {
     this.set({ box: null, boxSaid: null, on: null, thanked: true, said: null });
+  }
+
+  /** The customer's box started a send (the form's `onSending`; the app's `_rating`, held through `await outcome.settled`): the
+   *  card waits, and nothing opens, until `settled` — that send answered, whatever it came to, however the box closed meanwhile.
+   *  What it came to is the form's own word (`reviewed`, `reviewRefused`, or a failure worth another try said in the box); of two
+   *  sends told, only the last one's answer lets the card go. */
+  async reviewSending(settled: Promise<void>): Promise<void> {
+    const sent = ++this.sends;
+    if (!this.v.sending) this.set({ sending: true });
+    try {
+      await settled;
+    } catch {
+      // The form's never fails; one that did still lets the card go.
+    }
+    if (sent === this.sends && this.v.sending) this.set({ sending: false });
   }
 
   /** The customer's box was refused by name (the form's `onRefused`; the app's `outcome.already` and `outcome.refused`): the box

@@ -178,6 +178,12 @@ describe("the app's words, word for word", () => {
     expect(ROOM).toContain("await outcome.settled;");
     expect(ROOM).toMatch(/if \(outcome\.already\) \{[^}]*await _readRating\(\);\s*return;\s*\}/);
     expect(ROOM).toContain("if (!outcome.taken) return;");
+    // The card waits while the box is up or its send is out: `_rating` is set as the box opens and let go only once the last send
+    // is answered, however the box closed (RatingBoxOutcome's `settled`); nothing opens meanwhile.
+    expect(ROOM).toContain("if (page == null || _rating) return;");
+    expect(ROOM).toMatch(/await outcome\.settled;\s*if \(!mounted\) return;\s*setState\(\(\) => _rating = false\);/);
+    expect(ROOM).toContain("ChatRateCard(otherName: _otherName, busy: _rating,");
+    expect(REVIEWS).toContain("/// Done once the last send is answered: the box can be gone before it is.");
     // The customer's composer is opened on the chat's own project, so it asks nothing and offers no other job.
     expect(ROOM).toContain("final AskedService project = AskedService.fromJson(<String, dynamic>{'apiId': page.requestId});");
     expect(dart("data/api/api_client.dart")).toContain(
@@ -420,6 +426,62 @@ describe("the flow: «قيّم …», the box, and what is said once it closes",
     expect(refused.v()).toMatchObject({ on: CUSTOMER, said: { text: "لا يمكنك تقييم هذا المقاول", n: 1 } });
   });
 
+  it("THE CUSTOMER'S SEND OUT: the card waits, and nothing opens, until it is answered, however the box closed meanwhile", async () => {
+    const t = rating({ on: CUSTOMER });
+    t.r.open();
+    let answer = () => {};
+    void t.r.reviewSending(new Promise<void>((resolve) => { answer = resolve; }));
+    expect(t.v()).toMatchObject({ box: CUSTOMER, sending: true });
+    // The box closed while the send is out: the card still waits, and «قيّم …» opens nothing.
+    t.r.closed();
+    expect(t.v()).toMatchObject({ box: null, sending: true });
+    t.r.open();
+    expect(t.v().box).toBeNull();
+    await settle();
+    expect(t.v().sending).toBe(true);
+    // Answered with a failure worth another try (the form's own, gone with its box): the card lets go; nothing said, nothing read.
+    answer();
+    await settle();
+    expect(t.v()).toMatchObject({ on: CUSTOMER, box: null, sending: false, said: null });
+    t.r.open();
+    expect(t.v().box).toEqual(CUSTOMER);
+    expect(t.calls).toEqual([]);
+  });
+
+  it("…filed while its box is closed: the thanks, and the wait's end brings no card back", async () => {
+    const t = rating({ on: CUSTOMER });
+    t.r.open();
+    let answer = () => {};
+    void t.r.reviewSending(new Promise<void>((resolve) => { answer = resolve; }));
+    t.r.closed();
+    // The form's word comes before its wait ends (ReviewFormLive: onSent, then `settled`).
+    t.r.reviewed();
+    answer();
+    await settle();
+    expect(t.v()).toEqual({ on: null, box: null, sending: false, boxSaid: null, thanked: true, said: null });
+  });
+
+  it("of two sends told, only the last one's answer lets the card go; a wait that breaks lets it go too", async () => {
+    const t = rating({ on: CUSTOMER });
+    t.r.open();
+    const answers: Array<() => void> = [];
+    void t.r.reviewSending(new Promise<void>((resolve) => answers.push(resolve)));
+    void t.r.reviewSending(new Promise<void>((resolve) => answers.push(resolve)));
+    t.r.closed();
+    answers[0]();
+    await settle();
+    expect(t.v().sending, "the first answered, the last still out").toBe(true);
+    answers[1]();
+    await settle();
+    expect(t.v().sending).toBe(false);
+    let broke: (e: Error) => void = () => {};
+    void t.r.reviewSending(new Promise<void>((_resolve, reject) => { broke = reject; }));
+    expect(t.v().sending).toBe(true);
+    broke(new Error("gone"));
+    await settle();
+    expect(t.v().sending).toBe(false);
+  });
+
   it("a refusal answered after a rating was taken here says nothing and reads nothing; a read sent before the thanks brings no card", async () => {
     const t = rating({ on: CUSTOMER });
     t.r.open();
@@ -608,6 +670,23 @@ describe("the room: R3 at the foot of the conversation", () => {
     // Filed reads nothing more; a box closed by hand reads nothing either.
     (box().props.onClose as () => void)();
     expect(api.calls).toEqual(["page"]);
+  });
+
+  it("THE CUSTOMER'S SEND OUT when its box closes: the card waits for the form's answer, and opens nothing until it comes", async () => {
+    open({ rating: CUSTOMER });
+    (foot().props.onOpen as () => void)();
+    let answer = () => {};
+    (box().props.onReviewSending as (s: Promise<void>) => void)(new Promise<void>((resolve) => { answer = resolve; }));
+    (box().props.onClose as () => void)();
+    expect(foot().props.view).toMatchObject({ on: CUSTOMER, box: null, sending: true });
+    (foot().props.onOpen as () => void)();
+    expect((box().props.view as RateView).box).toBeNull();
+    answer();
+    await settle();
+    expect(foot().props.view).toMatchObject({ on: CUSTOMER, box: null, sending: false });
+    (foot().props.onOpen as () => void)();
+    expect((box().props.view as RateView).box).toEqual(CUSTOMER);
+    expect(api.calls).toEqual([]);
   });
 
   it("AN EMPTY ROOM draws the card in place of the invitation; with nothing offered, the invitation", () => {

@@ -274,6 +274,20 @@ describe("R3's card, the thanks and its box", () => {
     expect(html.slice(html.lastIndexOf("<button"))).not.toContain(DISABLED);
   });
 
+  it("a send still out once its box closed: «قيّم سلطان» waits behind its spinner until the answer (the app's `_rating`)", () => {
+    const button = (v: RateView) => { const h = foot(v); return h.slice(h.lastIndexOf("<button")); };
+    // The box closed, its send out: the button waits, busy.
+    const out = button(view({ sending: true }));
+    expect(out).toContain(DISABLED);
+    expect(out).toContain('aria-busy="true"');
+    // The box up, its send out: it waits, and the box shows the send; the card's button is not busy under it.
+    const under = button(view({ sending: true, box: { requestId: "r", role: "customer" } }));
+    expect(under).toContain(DISABLED);
+    expect(under).not.toContain("aria-busy");
+    // Nothing out, no box: at rest.
+    expect(button(view())).not.toContain("aria-busy");
+  });
+
   it("taken: the thanks in its place and no card; said: the line under it; not offered: no card", () => {
     const thanked = foot(view({ on: null, thanked: true }), false);
     expect(thanked).toContain(`${RATE_THANKS}</p>`);
@@ -291,6 +305,7 @@ describe("R3's card, the thanks and its box", () => {
     const html = renderToStaticMarkup(createElement(RateBoxBody, {
       view: view({ box, boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" }), box, headingId: "h", otherId: "acc-b", otherName: "سلطان",
       projectTitle: "ترميم فيلا", onClose: () => {}, onRate: () => {}, onReviewed: () => {}, onReviewRefused: () => {},
+      onReviewSending: () => {},
     }));
     expect(html).toContain('id="h"');
     expect(html).toContain(">قيّم العميل<");
@@ -303,7 +318,7 @@ describe("R3's card, the thanks and its box", () => {
     const box = { requestId: "r", role: "customer" as const };
     const html = renderToStaticMarkup(createElement(RateBoxBody, {
       view: view({ box }), box, headingId: "h", otherId: "acc-b", otherName: "سلطان", projectTitle: "ترميم فيلا",
-      onClose: () => {}, onRate: () => {}, onReviewed: () => {}, onReviewRefused: () => {},
+      onClose: () => {}, onRate: () => {}, onReviewed: () => {}, onReviewRefused: () => {}, onReviewSending: () => {},
     }));
     expect(html).toContain('id="h" class="sr-only">قيّم سلطان<');
     expect(html).toContain(">ترميم فيلا<");

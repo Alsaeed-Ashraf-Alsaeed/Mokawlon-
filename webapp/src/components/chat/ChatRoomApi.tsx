@@ -755,6 +755,7 @@ export function ChatRoomApi({
         onRate={(stars, body) => void r.rate(stars, body)}
         onReviewed={() => r.reviewed()}
         onReviewRefused={(refused) => void r.reviewRefused(refused)}
+        onReviewSending={(settled) => void r.reviewSending(settled)}
       />
       <ReadsAgainOnReturn read={() => (void closer.current?.readAgain(), void dealer.current?.load())} />
       <DealDialogs

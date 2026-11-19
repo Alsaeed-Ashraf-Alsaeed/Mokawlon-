@@ -16,7 +16,9 @@
  *    words), filed by the contractor's account through F1 on THIS project — handed it, so nothing is asked and no job picker is drawn
  *    (the app's `_rate` opens the composer on the chat's project). It tells the room what its send came to, as the app's
  *    RatingBoxOutcome does: filed (`onReviewed`), the thanks; refused by name (`onReviewRefused`), said by the room once the box is
- *    closed; a failure worth another try stays the form's own, with every word kept.
+ *    closed; a failure worth another try stays the form's own, with every word kept. And it tells the room when a send starts
+ *    (`onReviewSending`), so the card waits for a send still out after the box was closed, as the app's `_rating` waits for
+ *    `outcome.settled`.
  *
  * Taken: the card cross-fades into «شكرًا على تقييمك», for good in this room. The card rises in with a soft spring; its star turns
  * and its stars light in a wave under a pointer; the button morphs to its spinner while a send the box no longer holds is out.
@@ -236,6 +238,9 @@ export interface RateBoxProps {
   onReviewed: () => void;
   /** The customer's review refused by name (`outcome.already`, `outcome.refused`): the room closes the box and says it. */
   onReviewRefused: (refused: ReviewRefused) => void;
+  /** The customer's send started (the form's `onSending`): the room's card waits until `settled`, as the app's `_rating` waits for
+   *  `outcome.settled`, however the box closed meanwhile. */
+  onReviewSending: (settled: Promise<void>) => void;
 }
 
 /** The box, in the milestones' dialog shell: a sheet that rises on a phone's width, a panel from `sm` up. */
@@ -267,7 +272,7 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 
 /** What the box holds, for one side: the contractor's stars and words, or the customer's review of the contractor. */
 export function RateBoxBody({
-  view, box, headingId, otherId, otherName, projectTitle, onClose, onRate, onReviewed, onReviewRefused,
+  view, box, headingId, otherId, otherName, projectTitle, onClose, onRate, onReviewed, onReviewRefused, onReviewSending,
 }: RateBoxProps & { box: RateOn; headingId: string }) {
   const reduced = useReducedMotion() ?? false;
   let body: ReactNode;
@@ -317,6 +322,7 @@ export function RateBoxBody({
             projectId={box.requestId}
             onSent={onReviewed}
             onRefused={onReviewRefused}
+            onSending={onReviewSending}
           />
         </div>
         <div data-rate-skeleton="" aria-hidden="true" className="mt-2 hidden flex-col gap-3 p-4 peer-empty/review:flex">

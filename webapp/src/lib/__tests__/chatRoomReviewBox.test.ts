@@ -1,6 +1,7 @@
 // منصة مقاولون — the customer's rating box in a project's chat (R3; the site half of the app's 55877fb5 `_rate`): the box draws the
 // contractor page's review form handed THIS project — nothing asked, no job picker, drawn at once — and the room's two answers, filed
-// and refused by name, as the app opens its composer on the chat's project and hears the send through RatingBoxOutcome. The form is
+// and refused by name, and a send starting, as the app opens its composer on the chat's project and hears the send through
+// RatingBoxOutcome (its `settled` holds the card). The form is
 // loaded when the box opens (next/dynamic), so the loader is stood in for here and what the box hands it is read as it is drawn.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,10 +22,13 @@ import { RateBoxBody } from "@/components/chat/RateInChat";
 import { rateStart, type RateOn } from "@/lib/models/chatAbout";
 
 const reviewForms = () => drawn.props.filter((p) => String(p.from).includes("ReviewFormLive"));
-function drawBox(box: RateOn, hands: { onReviewed: () => void; onReviewRefused: (r: { already: boolean; message: string }) => void }) {
+type Hands = {
+  onReviewed: () => void; onReviewRefused: (r: { already: boolean; message: string }) => void; onReviewSending?: (s: Promise<void>) => void;
+};
+function drawBox(box: RateOn, hands: Hands) {
   return renderToStaticMarkup(createElement(RateBoxBody, {
     view: { ...rateStart(box), box }, box, headingId: "h", otherId: "acc-b", otherName: "سلطان", projectTitle: "ترميم فيلا",
-    onClose: () => {}, onRate: () => {}, ...hands,
+    onClose: () => {}, onRate: () => {}, onReviewSending: () => {}, ...hands,
   }));
 }
 
@@ -33,15 +37,18 @@ beforeEach(() => {
 });
 
 describe("the customer's box draws the review form on this project, and hands it the room's answers", () => {
-  it("handed THIS project (no job asked, no picker), the contractor's account and name, and the room's two answers as they are", () => {
+  it("handed THIS project (no job asked, no picker), the contractor's account and name, and the room's three hands as they are", () => {
     const onReviewed = () => {};
     const onReviewRefused = () => {};
-    drawBox({ requestId: "req-7", role: "customer" }, { onReviewed, onReviewRefused });
+    const onReviewSending = () => {};
+    drawBox({ requestId: "req-7", role: "customer" }, { onReviewed, onReviewRefused, onReviewSending });
     const forms = reviewForms();
     expect(forms).toHaveLength(1);
     expect(forms[0]).toMatchObject({ subject: { from: "api", account: "acc-b" }, subjectName: "سلطان", projectId: "req-7" });
     expect(forms[0].onSent).toBe(onReviewed);
     expect(forms[0].onRefused).toBe(onReviewRefused);
+    // A send starting is told to the room, whose card waits for its answer (the app's `_rating` until `outcome.settled`).
+    expect(forms[0].onSending).toBe(onReviewSending);
   });
 
   it("the project is the box's own: another box, another project", () => {
