@@ -128,7 +128,9 @@ describe("again after half an hour or more hidden (kNafathAskAgainAfter)", () =>
     turn("hidden", 20 * 60_000);
     turn("visible", NAFATH_ASK_AGAIN_MS - 1);
     expect(asked).toBe(0);
+    // Counted from the FIRST hide: a second «hidden» on the way (the app's paused, then hidden) does not restart it.
     turn("hidden", NAFATH_ASK_AGAIN_MS);
+    turn("hidden", NAFATH_ASK_AGAIN_MS + 20 * 60_000);
     turn("visible", 2 * NAFATH_ASK_AGAIN_MS);
     expect(asked).toBe(1);
     turn("visible", 5 * NAFATH_ASK_AGAIN_MS);
