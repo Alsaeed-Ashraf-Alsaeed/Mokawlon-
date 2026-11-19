@@ -30,6 +30,24 @@ import { blockedAccounts, savedIds } from "../../../../../backend/core/src/socia
 
 export const dynamic = "force-dynamic";
 
+/**
+ * A section's list (worker V12, 19 Nov 2026). Below sm a section of more than one card is one row that scrolls
+ * sideways card by card (globals.css `.snap-row`, as the home's strips), so nine saved things are four rows rather than
+ * nine cards stacked (390: 4,823 -> 3,241px); a lone card keeps the row's whole width. From sm the two-column
+ * grid it always was. No `grid-cols-1`: as a utility it would win over the row. `wide` is a card that needs its name
+ * column (a contractor, a project), as the home gives its contractors.
+ */
+function Row({ count, wide = false, children }: { count: number; wide?: boolean; children: React.ReactNode }) {
+  return (
+    <ul
+      className={`${count > 1 ? "snap-row " : ""}mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2`}
+      style={wide ? ({ "--snap-item": "88%" } as React.CSSProperties) : undefined}
+    >
+      {children}
+    </ul>
+  );
+}
+
 /** The four lists from Firebase, as cards; null for nobody signed in. */
 async function firebaseSaved(): Promise<SavedCards | null> {
   const phone = await currentPhone();
@@ -138,44 +156,44 @@ export default async function SavedPage() {
           {saved.contractors.length > 0 && (
             <section>
               <h2 className="text-h3 font-bold">المقاولون</h2>
-              <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
+              <Row count={saved.contractors.length} wide>
                 {saved.contractors.map((card, i) => (
                   <ContractorCard key={card.href} worker={card} index={i} />
                 ))}
-              </ul>
+              </Row>
             </section>
           )}
 
           {saved.properties.length > 0 && (
             <section className="mt-12">
               <h2 className="text-h3 font-bold">العقارات</h2>
-              <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
+              <Row count={saved.properties.length}>
                 {saved.properties.map((card, i) => (
                   <PropertyCard key={card.href} property={card} index={i} />
                 ))}
-              </ul>
+              </Row>
             </section>
           )}
 
           {saved.listings.length > 0 && (
             <section className="mt-12">
               <h2 className="text-h3 font-bold">إعلانات السوق</h2>
-              <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
+              <Row count={saved.listings.length}>
                 {saved.listings.map((card, i) => (
                   <ListingCard key={card.href} listing={card} index={i} />
                 ))}
-              </ul>
+              </Row>
             </section>
           )}
 
           {saved.requests.length > 0 && (
             <section className="mt-12">
               <h2 className="text-h3 font-bold">المشاريع</h2>
-              <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2">
+              <Row count={saved.requests.length} wide>
                 {saved.requests.map((card, i) => (
                   <RequestCard key={card.href} request={card} index={i} />
                 ))}
-              </ul>
+              </Row>
             </section>
           )}
         </>

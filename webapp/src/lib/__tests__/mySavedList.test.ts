@@ -295,3 +295,25 @@ describe("a Firebase build reads as before", () => {
     expect(server.pub).toEqual([]);
   });
 });
+
+describe("on a phone a list of more than one card is one row that scrolls sideways (worker V12, 19 Nov 2026)", () => {
+  it("each section's list: a snap row from two cards, a lone card at the row's width, two columns from sm, never grid-cols-1", async () => {
+    server.ids = { contractor: [C(1), C(2), C(3)], property: [P(1)], request: [R(1), R(2)], listing: [L(1), L(2)] };
+    hold(contractorRow(1), contractorRow(2), contractorRow(3), propertyRow(1), requestRow(1), requestRow(2), listingRow(1), listingRow(2));
+    const tree = await page();
+    const rows = named(tree, "Row") as ReactElement<{ count: number; wide?: boolean; children?: unknown }>[];
+    // In the page's order: the contractors, the properties, the market's listings, the projects; the cards in each.
+    expect(rows.map((r) => [r.props.count, r.props.wide ?? false])).toEqual([[3, true], [1, false], [2, false], [2, true]]);
+    expect(rows.map((r) => elements(r.props.children).map((e) => (e.type as { name?: string }).name)))
+      .toEqual([["ContractorCard", "ContractorCard", "ContractorCard"], ["PropertyCard"], ["ListingCard", "ListingCard"], ["RequestCard", "RequestCard"]]);
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const drawn = rows.map((r) => renderToStaticMarkup(createElement(r.type as never, { ...r.props, children: createElement("li", null, "x") })));
+    expect(drawn).toEqual([
+      '<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2" style="--snap-item:88%"><li>x</li></ul>',
+      '<ul class="mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2"><li>x</li></ul>',
+      '<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2"><li>x</li></ul>',
+      '<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2" style="--snap-item:88%"><li>x</li></ul>',
+    ]);
+  });
+});
