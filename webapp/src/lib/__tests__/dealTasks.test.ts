@@ -364,7 +364,8 @@ describe("what the banner draws (deal_tasks_banner.dart)", () => {
         expect(html).toContain("<h2>قيّم ناشر «شقة»</h2>");
         expect(html).toContain(M.DEAL_REVIEW_HINT);
         expect(html).toContain(M.DEAL_REVIEW_NOTE);
-        expect(html).toMatch(/disabled=""[^>]*>أرسل التقييم<\/button>/);
+        // The send is the site's MorphButton, at rest and off until a star is chosen: «أرسل التقييم» beside the send arrow.
+        expect(html).toMatch(/<button data-deal-review-send="" type="button" disabled="" data-state="idle" class="btn btn-primary [^"]*"><span class="grid"><span class="col-start-1 row-start-1 [^"]*"><svg [^>]*><path d="M2\.01 21 23 12 2\.01 3 2 10l15 2-15 2z"><\/path><\/svg>أرسل التقييم<\/span>/);
         expect((html.match(/<button[^>]*data-autofocus=""[^>]*>/g) ?? []).map((b) => /aria-label="1 من ٥"/.test(b))).toEqual([true]);
       }
     } finally {
@@ -373,6 +374,30 @@ describe("what the banner draws (deal_tasks_banner.dart)", () => {
       vi.doUnmock("@/components/ui/Dialog");
       vi.resetModules();
     }
+  });
+
+  it("the box's send while it is out: the spinner and «جارٍ الإرسال…» on its face (the app's sendingFace), its colour and focus kept; a failure back at rest, said above it", async () => {
+    const { DealReviewFormView } = await import("@/components/deals/DealTasksBanner");
+    const noop = () => {};
+    const view = (over: Partial<{ stars: number; sending: boolean; failure: string | null }>) =>
+      renderToStaticMarkup(createElement(DealReviewFormView, { stars: 4, words: "", sending: false, failure: null, onStar: noop, onWords: noop, onSend: noop, ...over }));
+    const send = (html: string) => /<button data-deal-review-send=""[^>]*>[^]*?<\/button>/.exec(html)?.[0] ?? "";
+    // The faces of the one cell, in order: rest, busy, ✓.
+    const faces = (button: string) => [...button.matchAll(/<span (?:aria-hidden="true" )?class="col-start-1 row-start-1 ([^"]*)">/g)].map((m) => !/opacity-0/.test(m[1]));
+    const busy = send(view({ sending: true }));
+    expect(busy).toMatch(/^<button data-deal-review-send="" type="button" data-state="busy" aria-disabled="true" aria-busy="true" class="btn btn-primary /);
+    expect(busy, "busy is not disabled: its colour and the focus stay").not.toContain('disabled=""');
+    expect(faces(busy)).toEqual([false, true, false]);
+    expect(busy).toMatch(/animate-spin[^"]*"><\/span>جارٍ الإرسال…<\/span>/);
+    expect(busy).toContain('<span class="sr-only" aria-live="polite">جارٍ الإرسال…</span>');
+    const rest = view({ failure: "تعذر الاتصال بالإنترنت، حاول مرة أخرى" });
+    expect(faces(send(rest))).toEqual([true, false, false]);
+    expect(send(rest)).toMatch(/^<button data-deal-review-send="" type="button" data-state="idle" class=/);
+    expect(rest.indexOf('role="alert"'), "the failure above the button").toBeLessThan(rest.indexOf("data-deal-review-send"));
+    expect(rest).toContain(">تعذر الاتصال بالإنترنت، حاول مرة أخرى</p>");
+    expect(send(view({ stars: 0 }))).toContain('disabled=""');
+    // No ✓ words: the toast says what the send came to.
+    expect(busy).not.toContain(M.DEAL_RATE_THANKS);
   });
 
   it("what it says goes out as the site's toast (the layout's <Toaster />) for the app's four seconds: a rating taken thanked, a refusal an error", async () => {

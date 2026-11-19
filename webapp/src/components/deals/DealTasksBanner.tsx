@@ -21,6 +21,7 @@ import { STAR_PATH } from "@/components/Stars";
 import { scoreLabel } from "@/lib/models/reviewCompose";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { Dialog } from "@/components/ui/Dialog";
+import { MorphButton } from "@/components/ui/MorphButton";
 import { Sheet } from "@/components/ui/Sheet";
 import { toast, type ToastTone } from "@/components/ui/toastStore";
 import { useMediaQuery, WIDE } from "@/components/ui/useMedia";
@@ -292,7 +293,6 @@ export function DealReviewBox({ open, dealId, name, onClose, onSend }: {
  * counted and cut in code points, the route's unit.
  */
 export function DealReviewForm({ onClose, onSend }: { onClose: () => void; onSend: (rate: number, body: string) => Promise<string | null> }) {
-  const reduce = useReducedMotion();
   const [stars, setStars] = useState(0);
   const [words, setWords] = useState("");
   const [sending, setSending] = useState(false);
@@ -321,6 +321,37 @@ export function DealReviewForm({ onClose, onSend }: { onClose: () => void; onSen
   }
 
   return (
+    <DealReviewFormView
+      stars={stars}
+      words={words}
+      sending={sending}
+      failure={failure}
+      onStar={setStars}
+      onWords={(typed) => setWords(cutReviewWords(typed))}
+      onSend={() => void send()}
+    />
+  );
+}
+
+/**
+ * What the box draws for where it stands. Its send is the site's MorphButton (`ui/`): «أرسل التقييم» beside the app's send
+ * arrow at rest, off until a star is chosen; while the send is out, the spinner and the app's own words «جارٍ الإرسال…» beside
+ * it (`showBusyLabel`, review_widgets.dart `sendingFace`), in its colour (the app's `disabledBackgroundColor: sending ? accent`),
+ * focus kept on it and a second press no second send; a failure brings it back to rest with the sentence above it. It shows no
+ * ✓: the box closes on its answer, and the banner's toast says what the send came to — a rating taken or why not, which a
+ * button that cannot tell the two apart must not.
+ */
+export function DealReviewFormView({ stars, words, sending, failure, onStar, onWords, onSend }: {
+  stars: number;
+  words: string;
+  sending: boolean;
+  failure: string | null;
+  onStar: (stars: number) => void;
+  onWords: (typed: string) => void;
+  onSend: () => void;
+}) {
+  const reduce = useReducedMotion();
+  return (
     <div>
       <div className="flex items-center justify-center gap-1.5" dir="rtl">
         {[1, 2, 3, 4, 5].map((n) => (
@@ -330,7 +361,7 @@ export function DealReviewForm({ onClose, onSend }: { onClose: () => void; onSen
             type="button"
             aria-label={`${n} من ٥`}
             aria-pressed={stars === n}
-            onClick={() => setStars(n)}
+            onClick={() => onStar(n)}
             whileTap={reduce ? undefined : { scale: 0.85 }}
             animate={reduce ? undefined : { scale: n <= stars ? 1.08 : 1 }}
             transition={{ duration: seconds(FAST), ease: EASE.pop }}
@@ -344,7 +375,7 @@ export function DealReviewForm({ onClose, onSend }: { onClose: () => void; onSen
       <p aria-live="polite" className="mt-1.5 min-h-5 text-center text-[13px] font-bold text-accent">{scoreLabel(stars)}</p>
       <textarea
         value={words}
-        onChange={(e) => setWords(cutReviewWords(e.target.value))}
+        onChange={(e) => onWords(e.target.value)}
         rows={4}
         placeholder={DEAL_REVIEW_HINT}
         aria-label={DEAL_REVIEW_HINT}
@@ -357,15 +388,28 @@ export function DealReviewForm({ onClose, onSend }: { onClose: () => void; onSen
       {failure !== null && (
         <p role="alert" className="rise-in mt-2 text-center text-xs font-semibold leading-relaxed" style={{ color: FAILURE_RED }}>{failure}</p>
       )}
-      <button
-        type="button"
-        onClick={() => void send()}
-        disabled={stars < 1 || sending}
-        aria-busy={sending}
-        className={`btn btn-primary mt-4 w-full ${sending ? "" : "disabled:opacity-50 disabled:shadow-none"}`}
+      <MorphButton
+        data-deal-review-send=""
+        state={sending ? "busy" : "idle"}
+        busyLabel={BOX_SENDING}
+        showBusyLabel
+        doneLabel=""
+        disabled={stars < 1}
+        onClick={onSend}
+        className="mt-4 w-full disabled:opacity-50 disabled:shadow-none"
       >
-        {sending ? BOX_SENDING : DEAL_REVIEW_SEND}
-      </button>
+        <SendIcon />
+        {DEAL_REVIEW_SEND}
+      </MorphButton>
     </div>
+  );
+}
+
+/** Material's `Icons.send`, which Flutter turns to point along the reading direction: leftward in this right-to-left page. */
+function SendIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-[17px] shrink-0 rtl:-scale-x-100" fill="currentColor" aria-hidden="true">
+      <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+    </svg>
   );
 }
