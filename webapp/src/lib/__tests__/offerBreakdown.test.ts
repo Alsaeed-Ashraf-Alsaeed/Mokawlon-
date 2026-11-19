@@ -1,7 +1,8 @@
-// منصة مقاولون — the contractor's offer form asks once before an offer whose cost lines do not add up to its price goes
+// منصة مقاولون — the contractor's quote sheet asks once before an offer whose cost lines do not add up to its price goes
 // (phone's batch B6): «مجموع البنود لا يساوي المبلغ المعلن», «إرسال كما هو» files it, «تعديل» files nothing. One rule
-// for the red line and the question, the app's breakdownDisagrees, and the words held to quote_form.dart. The form runs
-// as a function, its state held by stand-ins for React's hooks, so a press is the handler the browser calls.
+// for the red line and the question, the app's breakdownDisagrees, and the words held to quote_form.dart. The sheet
+// (components/quote/QuoteSheet.tsx, opened by «تعديل عرضك» since 243870b0 moved the quote off the project page) runs as
+// a function, its state held by stand-ins for React's hooks, so a press is the handler the browser calls.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
@@ -24,14 +25,6 @@ vi.mock("react", async (original) => ({
   useEffect: (fn: () => void) => { const k = hooks.e++; if (!hooks.effects.has(k)) { hooks.effects.add(k); fn(); } },
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
 }));
-const router = vi.hoisted(() => ({ refresh: vi.fn() }));
-vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => router }));
-const engine = vi.hoisted(() => ({
-  opened: null as null | { me: string; existing: unknown },
-  filed: { ok: true, isNew: true, quote: null } as Record<string, unknown>,
-  open: vi.fn(), file: vi.fn(), withdraw: vi.fn(), respond: vi.fn(),
-}));
-vi.mock("@/components/offers/quoteChoice", () => ({ loadQuoteEngine: async () => engine }));
 
 const ROOT = join(__dirname, "../../../..");
 const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
@@ -47,9 +40,8 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
 }
 const text = (node: unknown): string =>
   Array.isArray(node) ? node.map(text).join("") : typeof node === "string" || typeof node === "number" ? String(node) : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
-const settle = () => new Promise((r) => setTimeout(r, 0));
+const named = (tree: unknown, name: string) => all(tree, (e) => (e.type as { name?: string })?.name === name);
 
-const P = "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
 const QUOTE = (extra: Record<string, unknown> = {}) => ({
   apiId: "q1", contractorPhone: "", contractorName: "", contractorImageUrl: "", message: "نستطيع البدء خلال أسبوع", date: "",
   status: "pending", price: 950000, durationDays: 10, validDays: 14, materials: "included", vat: "excluded", vatRate: 0,
@@ -57,38 +49,34 @@ const QUOTE = (extra: Record<string, unknown> = {}) => ({
   visitAt: "", visitStatus: "none", visitProposedBy: "", visitProposedByMe: false, ...extra,
 });
 const focused: string[] = [];
+const sent: unknown[] = [];
 
 beforeEach(() => {
-  hooks.states = []; hooks.effects.clear(); router.refresh.mockClear(); focused.length = 0;
-  engine.filed = { ok: true, isNew: false, quote: QUOTE() };
-  engine.open.mockReset().mockImplementation(async () => engine.opened);
-  engine.file.mockReset().mockImplementation(async () => engine.filed);
+  hooks.states = []; hooks.effects.clear(); focused.length = 0; sent.length = 0;
   vi.stubGlobal("document", { cookie: "", getElementById: (id: string) => ({ focus: () => focused.push(id) }) });
   vi.stubGlobal("window", { confirm: () => { throw new Error("the browser's confirm box was asked"); } });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
-const PROPS = { customerPhone: "", serviceDate: P, customerName: "", projectSummary: "ترميم حمامين", projectLocation: "الرياض" };
-/** The form, open on an offer whose lines are the given ones, under a price of 950,000. */
+/** The sheet, open on an offer whose lines are the given ones, under a price of 950,000 (as «تعديل عرضك» opens it). */
 async function form(lines: { costLabour?: number; costMaterials?: number; costEquipment?: number; costOther?: number }, price = 950000) {
-  engine.opened = { me: "", existing: QUOTE({ price, ...lines }) };
-  const { OfferFormLive } = await import("@/components/OfferFormLive");
-  const draw = () => { hooks.i = 0; hooks.e = 0; return OfferFormLive(PROPS as never); };
-  draw();
-  await settle(); await settle();
+  const { QuoteSheetBody } = await import("@/components/quote/QuoteSheet");
+  const { fieldsFor } = await import("@/components/quote/quoteSheetModel");
+  const mine = QUOTE({ price, ...lines });
+  const props = {
+    editing: true, mine, initial: fieldsFor(mine as never, { message: "", materials: "unspecified" }),
+    send: async (d: unknown) => { sent.push(d); return { ok: true }; }, onSent: () => {}, onClose: () => {},
+  };
+  const draw = () => { hooks.i = 0; hooks.e = 0; return QuoteSheetBody(props as never); };
   return draw;
 }
-const submit = (tree: unknown) =>
-  (all(tree, (e) => e.type === "form")[0].props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
+const submit = (tree: unknown) => (named(tree, "SendButton")[0].props.onPress as () => Promise<void>)();
 const button = (tree: unknown, words: string) => all(tree, (e) => e.type === "button" && text(e.props.children) === words)[0];
 const question = (tree: unknown) => all(tree, (e) => e.props.role === "alertdialog")[0];
-const redLine = (tree: unknown) => all(tree, (e) => e.type === "p" && /^مجموع البنود/.test(text(e.props.children)))[0];
-/** One cost line's box, by its label (the label that holds a box: «المواد» also names the materials choice). */
-const costField = (tree: unknown, label: string) =>
-  all(tree, (e) => e.type === "label" && text(e.props.children) === label)
-    .map((l) => all(l, (e) => e.type === "input")[0])
-    .filter(Boolean)[0];
-const type = (el: El, value: string) => (el.props.onChange as (e: unknown) => void)({ target: { value } });
+const redLine = (tree: unknown) => all(tree, (e) => e.props["data-breakdown"] !== undefined)[0];
+/** One cost line's box, by its hint («المواد» also names the materials choice, which is no box). */
+const costField = (tree: unknown, hint: string) => named(tree, "NumberBox").find((e) => e.props.hint === hint)!;
+const type = (el: El, value: string) => (el.props.onChange as (v: string) => void)(value);
 
 describe("the words and the rule are the app's", () => {
   it("held to quote_form.dart", () => {
@@ -133,12 +121,12 @@ describe("the words and the rule are the app's", () => {
   });
 });
 
-describe("the form asks before lines that do not add up go", () => {
+describe("the sheet asks before lines that do not add up go", () => {
   it("«إرسال العرض» asks, in the app's words, and nothing is sent; the browser's confirm box is not used", async () => {
     const draw = await form({ costLabour: 600000, costMaterials: 310000 });
     expect(question(draw())).toBeUndefined();
     await submit(draw());
-    expect(engine.file).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
     const q = question(draw());
     expect(q).toBeDefined();
     expect(all(q, (e) => e.props.id === "offer-breakdown-title").map((e) => text(e.props.children))).toEqual([BREAKDOWN_MISMATCH_TITLE]);
@@ -147,75 +135,80 @@ describe("the form asks before lines that do not add up go", () => {
     ]);
     expect(q.props["aria-labelledby"]).toBe("offer-breakdown-title");
     expect(q.props["aria-describedby"]).toBe("offer-breakdown-body");
-    // In place of the send row, «تعديل» focused on arrival.
-    expect(all(draw(), (e) => e.type === "button" && e.props.type === "submit")).toEqual([]);
+    // In place of the send, «تعديل» focused on arrival.
+    expect(named(draw(), "SendButton")).toEqual([]);
     expect(all(q, (e) => e.type === "button").map((e) => [text(e.props.children), Boolean(e.props.autoFocus)])).toEqual([
       [BREAKDOWN_SEND_ANYWAY, false], [BREAKDOWN_EDIT, true],
     ]);
   });
 
-  it("«إرسال كما هو» sends the offer as written, once, and says so", async () => {
+  it("«إرسال كما هو» sends the offer as written, once", async () => {
     const draw = await form({ costLabour: 600000, costMaterials: 310000 });
     await submit(draw());
     await (button(question(draw()), BREAKDOWN_SEND_ANYWAY).props.onClick as () => Promise<void>)();
-    expect(engine.file).toHaveBeenCalledTimes(1);
-    expect(engine.file.mock.calls[0][2]).toMatchObject({ price: 950000, costLabour: 600000, costMaterials: 310000 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ price: 950000, costLabour: 600000, costMaterials: 310000 });
     expect(question(draw())).toBeUndefined();
-    expect(text(draw())).toContain("تم تحديث عرضك");
+    expect(named(draw(), "SendButton")[0].props.phase).toBe("sent");
   });
 
   it("«تعديل» sends nothing, puts the question away and the price in hand; Escape is «تعديل»", async () => {
     const draw = await form({ costLabour: 600000, costMaterials: 310000 });
     await submit(draw());
     (button(question(draw()), BREAKDOWN_EDIT).props.onClick as () => void)();
-    expect(engine.file).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
     expect(question(draw())).toBeUndefined();
     expect(focused).toEqual(["offer-price"]);
-    expect(all(draw(), (e) => e.type === "button" && e.props.type === "submit")).toHaveLength(1);
+    expect(named(draw(), "SendButton")).toHaveLength(1);
     await submit(draw());
-    (question(draw()).props.onKeyDown as (e: unknown) => void)({ key: "Escape" });
+    (question(draw()).props.onKeyDown as (e: unknown) => void)({ key: "Escape", stopPropagation: () => {} });
     expect(question(draw())).toBeUndefined();
-    expect(engine.file).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
   });
 
   it("lines that add up go without a question; so do no lines, and no price", async () => {
     let draw = await form({ costLabour: 600000, costMaterials: 350000 });
     await submit(draw());
     expect(question(draw())).toBeUndefined();
-    expect(engine.file).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(1);
     for (const [lines, price] of [[{ costLabour: 949999 }, 950000], [{}, 950000], [{ costLabour: 910000 }, 0]] as const) {
-      hooks.states = []; hooks.effects.clear(); engine.file.mockClear();
+      hooks.states = []; hooks.effects.clear(); sent.length = 0;
       draw = await form(lines, price);
       await submit(draw());
       expect(question(draw())).toBeUndefined();
-      expect(engine.file).toHaveBeenCalledTimes(1);
+      expect(sent).toHaveLength(1);
     }
   });
 
   it("the question stands for the numbers it asked about: a line changed puts it away, and the next press asks again", async () => {
     const draw = await form({ costLabour: 600000, costMaterials: 310000 });
     await submit(draw());
+    // A line typed fills the total with the lines' sum (969f2cee), so the two agree and nothing is asked.
     type(costField(draw(), "المواد"), "350000");
     expect(question(draw())).toBeUndefined();
     await submit(draw());
     expect(question(draw())).toBeUndefined();
-    expect(engine.file).toHaveBeenCalledTimes(1);
-    hooks.states = []; hooks.effects.clear(); engine.file.mockClear();
+    expect(sent).toHaveLength(1);
+    hooks.states = []; hooks.effects.clear(); sent.length = 0;
     const again = await form({ costLabour: 600000, costMaterials: 310000 });
     await submit(again());
     type(costField(again(), "المواد"), "300000");
+    // The total took the lines (900,000); rounded back by hand, the next press asks about the new numbers.
+    type(costField(again(), "اتركه فارغًا إذا كان السعر بعد المعاينة"), "950000");
     expect(question(again())).toBeUndefined();
     await submit(again());
     expect(text(all(question(again()), (e) => e.props.id === "offer-breakdown-body")[0].props.children)).toContain("مجموع البنود 900,000 ريال");
-    expect(engine.file).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
   });
 
   it("one rule for the red line and the question", async () => {
     const draw = await form({ costLabour: 951 }, 950);
-    expect(redLine(draw()).props.className).not.toContain("text-red-700");
+    expect(redLine(draw()).props["data-breakdown"]).toBe("agrees");
     expect(text(redLine(draw()).props.children)).toBe("مجموع البنود 951 ريال");
     type(costField(draw(), "المصنعية"), "952");
-    expect(redLine(draw()).props.className).toContain("text-red-700");
+    // The total follows the line; the price rounded back by hand is what the red line and the question weigh.
+    type(costField(draw(), "اتركه فارغًا إذا كان السعر بعد المعاينة"), "950");
+    expect(redLine(draw()).props["data-breakdown"]).toBe("disagrees");
     expect(text(redLine(draw()).props.children)).toBe("مجموع البنود 952 ريال، والمبلغ المعلن 950 ريال");
     await submit(draw());
     expect(question(draw())).toBeDefined();

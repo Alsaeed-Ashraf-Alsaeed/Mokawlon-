@@ -1,8 +1,10 @@
-// منصة مقاولون — the contractor's offer form on a project's public page, in a build for the new backend (W-2s): the gate
-// reading the API's sign-in mark, the form asking only its engine — what it sends, what it says, what it refuses before
-// sending — the round actions' answers, and the page handing the form the project's id there and Firebase's key
-// otherwise. The components run as functions, their state held by stand-ins for React's hooks, so a press is the handler
-// the browser calls.
+// منصة مقاولون — the contractor's door on a project's public page, in a build for the new backend (W-2s; 243870b0): the
+// gate reading the API's sign-in mark; the quote bar asking only its engine — a quote filed says how it stands and opens
+// «عرضي على هذا المشروع» («تفاصيل عرضك»), with no quote card, price talk, visit or withdrawal left on the page; none
+// filed opens the quote sheet («تقديم عرض سعر») and files what it holds; the bar read again when the tab comes back —
+// the round actions' answers, and the page handing the form the project's id there and Firebase's key otherwise. The
+// components run as functions, their state held by stand-ins for React's hooks, so a press is the handler the browser
+// calls.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, effects: new Set<number>(), e: 0 }));
@@ -105,7 +107,9 @@ describe("the gate in front of the form (OfferForm)", () => {
   });
 });
 
-describe("the form asks only its engine", () => {
+describe("the project page's quote bar asks only its engine (243870b0: the quote LEFT the page)", () => {
+  const named = (tree: unknown, name: string) => all(tree, (e) => (e.type as { name?: string })?.name === name);
+  const sheet = (tree: unknown) => named(tree, "QuoteSheet")[0];
   it("opens the project by its id; nobody signed in draws nothing; Firebase's own project draws nothing", async () => {
     await form();
     expect(engine.open.mock.calls[0][0]).toMatchObject({ customerPhone: "", id: P });
@@ -117,59 +121,78 @@ describe("the form asks only its engine", () => {
     expect((await form({ customerPhone: "+966590008020" }))()).toBeNull();
   });
 
-  it("a quote on file opens as an edit; the terms sent as the form holds them, clamped; the server's isNew says which sentence", async () => {
-    engine.opened = { me: "", existing: QUOTE({ message: "عرض سابق للمشروع" }) };
+  it("a quote on file: how it stands, its price and «تفاصيل عرضك» to its own page — no card, no talk, no visit, no withdrawal here", async () => {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    engine.opened = { me: "", existing: QUOTE({ negotiation: "countered", rounds: [{ by: "customer", kind: "counter", price: 13000, durationDays: 0, note: "أقل", at: "" }] }) };
+    const tree = (await form())();
+    expect(all(tree, (e) => e.props["data-standing"] !== undefined).map((e) => [e.props["data-standing"], text(e.props.children)])).toEqual([["waiting", "عرضك قيد المراجعة"]]);
+    expect(text(tree)).toContain("15,000 ريال");
+    const details = all(tree, (e) => e.props.href !== undefined);
+    expect(details.map((e) => [e.props.href, text(e.props.children)])).toEqual([[`/me/offers/${P}`, "تفاصيل عرضك"]]);
+    const { NegotiationThread } = await import("@/components/offers/NegotiationThread");
+    const { ContractorRoundActions } = await import("@/components/offers/ContractorRoundActions");
+    const { SiteVisitCard } = await import("@/components/offers/SiteVisitCard");
+    for (const gone of [NegotiationThread, ContractorRoundActions, SiteVisitCard]) expect(all(tree, (e) => e.type === gone)).toEqual([]);
+    for (const words of ["سحب العرض", "تحديث العرض", "تقديم عرض سعر", "إرسال العرض"]) expect(text(tree)).not.toContain(words);
+    expect(sheet(tree).props.open).toBe(false);
+    // The bar's other standings, by the quote's state.
+    for (const [extra, tone, words] of [
+      [{ status: "approved" }, "accepted", "تم قبول عرضك"], [{ status: "withdrawn" }, "withdrawn", "سحبت هذا العرض"],
+      [{ status: "rejected" }, "refused", "لم يتم قبول عرضك"], [{ status: "rejected", lostToHire: true }, "notPicked", "لم يتم اختيار عرضك"],
+    ] as const) {
+      hooks.states = []; hooks.effects.clear();
+      engine.opened = { me: "", existing: QUOTE(extra) };
+      const t = (await form())();
+      expect(all(t, (e) => e.props["data-standing"] !== undefined).map((e) => [e.props["data-standing"], text(e.props.children)])).toEqual([[tone, words]]);
+    }
+    // An unpriced quote shows no price.
+    hooks.states = []; hooks.effects.clear();
+    engine.opened = { me: "", existing: QUOTE({ price: 0 }) };
+    expect(text((await form())())).not.toContain("ريال");
+  });
+
+  it("no quote: «تقديم عرض سعر» opens the sheet on the standing answers; the terms filed as the sheet holds them; «تم إرسال عرضك للعميل» after it closes", async () => {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
     const draw = await form();
-    let tree = draw();
-    expect(field(tree, "offer-message").props.value).toBe("عرض سابق للمشروع");
-    (field(tree, "offer-price").props.onChange as (e: unknown) => void)({ target: { value: "12500" } });
-    tree = draw();
-    await (all(tree, (e) => e.type === "form")[0].props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
+    const apply = all(draw(), (e) => e.type !== "a" && e.props.onClick !== undefined && text(e.props.children).includes("تقديم عرض سعر"))[0];
+    expect(apply).toBeDefined();
+    (apply.props.onClick as () => void)();
+    expect(sheet(draw()).props).toMatchObject({ open: true, editing: false, mine: null, opening: 1 });
+    const { checkQuote, fieldsFor } = await import("@/components/quote/quoteSheetModel");
+    const c = checkQuote({ ...fieldsFor(null, { message: "", materials: "unspecified" }), message: "نستطيع البدء خلال أسبوع", price: "12500", duration: "10" }, null);
+    if (!c.ok) throw new Error(c.problem);
+    expect(await (sheet(draw()).props.send as (d: unknown) => Promise<unknown>)(c.draft)).toEqual({ ok: true });
     const [project, me, draft, existing] = engine.file.mock.calls[0];
     expect(project).toMatchObject({ id: P, projectSummary: "ترميم حمامين", projectLocation: "الرياض" });
     expect(me).toBe("");
-    expect(draft).toMatchObject({ message: "عرض سابق للمشروع", price: 12500, durationDays: 10, validDays: 14, materials: "included", vat: "excluded", proposedStages: [] });
-    expect(existing).toMatchObject({ apiId: "q1" });
-    expect(text(draw())).toContain("تم إرسال عرضك");
+    expect(existing).toBeNull();
+    expect(draft).toMatchObject({ message: "نستطيع البدء خلال أسبوع", price: 12500, durationDays: 10, validDays: 0, vat: "unspecified", proposedStages: [] });
+    (sheet(draw()).props.onSent as () => void)();
     expect(router.refresh).toHaveBeenCalledTimes(1);
-    engine.filed = { ok: true, isNew: false, quote: QUOTE() };
-    await (all(draw(), (e) => e.type === "form")[0].props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
-    expect(text(draw())).toContain("تم تحديث عرضك");
+    // The bar is the quote's standing now; the line waits for the sheet to close.
+    expect(text(draw())).toContain("عرضك قيد المراجعة");
+    expect(all(draw(), (e) => (e.type as { name?: string })?.name === "SentNote")).toEqual([]);
+    (sheet(draw()).props.onClose as () => void)();
+    expect(all(draw(), (e) => (e.type as { name?: string })?.name === "SentNote")).toHaveLength(1);
   });
 
   it("a refusal said in the engine's words, the page not read again", async () => {
-    engine.opened = { me: "", existing: QUOTE() };
     engine.filed = { ok: false, message: "لا يمكنك تقديم عرض على مشروعك" };
     const draw = await form();
-    await (all(draw(), (e) => e.type === "form")[0].props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
-    expect(all(draw(), (e) => e.props.role === "alert").map((e) => text(e.props.children))).toEqual(["لا يمكنك تقديم عرض على مشروعك"]);
+    (all(draw(), (e) => e.props.onClick !== undefined && text(e.props.children).includes("تقديم عرض سعر"))[0].props.onClick as () => void)();
+    expect(await (sheet(draw()).props.send as (d: unknown) => Promise<unknown>)({})).toEqual({ ok: false, message: "لا يمكنك تقديم عرض على مشروعك" });
     expect(router.refresh).not.toHaveBeenCalled();
   });
 
-  it("a milestone with no name refused before a byte, in the app's sentence", async () => {
-    engine.opened = { me: "", existing: QUOTE({ proposedStages: [{ id: "p1", title: "  ", amount: 5000, durationDays: 3, note: "" }] }) };
-    const draw = await form();
-    const tree = draw();
-    expect(text(tree)).toContain("اكتب اسمًا لكل مرحلة في عرضك");
-    expect(all(tree, (e) => e.type === "button" && e.props.type === "submit")[0].props.disabled).toBe(true);
-    await (all(tree, (e) => e.type === "form")[0].props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
-    expect(engine.file).not.toHaveBeenCalled();
-  });
-
-  it("withdraws through the engine once asked, and says so; a refusal in its words; the visit card asks by the API's word, no phone", async () => {
+  it("reads the quote again when the tab comes back: a quote withdrawn on its own page shows on the bar", async () => {
     engine.opened = { me: "", existing: QUOTE() };
     const draw = await form();
-    const { SiteVisitCard } = await import("@/components/offers/SiteVisitCard");
-    expect(all(draw(), (e) => e.type === SiteVisitCard)[0].props).toMatchObject({ myPhone: "", serviceDate: P, customerPhone: "" });
-    vi.stubGlobal("window", { confirm: () => false });
-    await (button(draw(), "سحب العرض").props.onClick as () => Promise<void>)();
-    expect(engine.withdraw).not.toHaveBeenCalled();
-    vi.stubGlobal("window", { confirm: () => true });
-    await (button(draw(), "سحب العرض").props.onClick as () => Promise<void>)();
-    expect(engine.withdraw.mock.calls[0][0]).toMatchObject({ id: P });
-    expect(text(draw())).toContain("تم سحب عرضك");
-    // A withdrawn quote holds no visit to arrange: the app's rule (isActionableAt) takes the card away with it.
-    expect(all(draw(), (e) => e.type === SiteVisitCard)).toHaveLength(0);
+    expect(text(draw())).toContain("عرضك قيد المراجعة");
+    engine.opened = { me: "", existing: QUOTE({ status: "withdrawn" }) };
+    (all(draw(), (e) => (e.type as { name?: string })?.name === "ReadsAgainOnReturn")[0].props.onReturn as () => void)();
+    await settle(); await settle();
+    expect(engine.open).toHaveBeenCalledTimes(2);
+    expect(text(draw())).toContain("سحبت هذا العرض");
   });
 });
 

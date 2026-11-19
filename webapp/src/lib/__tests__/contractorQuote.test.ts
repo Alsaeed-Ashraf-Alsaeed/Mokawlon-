@@ -175,13 +175,17 @@ describe("the new backend's engine, as the app's API build sends each", () => {
     } });
   });
 
-  it("D13's refusals in the app's words — the offer's twelve, never the plan's thirty — and D14's", async () => {
+  it("D13's refusals in the app's words — the offer's, never the plan's thirty — and D14's", async () => {
     const { apiQuoteEngine } = await import("@/components/offers/apiQuoteEngine");
     const cases: Array<[{ status: number; body: unknown }, string]> = [
       [refusal(409, "conflict", "not_open"), "لم يعد هذا الطلب يستقبل عروضًا"],
       [refusal(409, "conflict", "own_project"), "لا يمكنك تقديم عرض على مشروعك"],
       [refusal(409, "conflict", "not_a_contractor"), "هذه الخدمة للمقاولين فقط"],
       [refusal(409, "conflict", "already_approved"), "قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله"],
+      // 0489's D13: an agreed price stands, and a staged offer's milestones add up to it (7ae3a4f6's sentences).
+      [refusal(409, "conflict", "already_agreed"), "تم الاتفاق على السعر، ولا يمكن تغييره"],
+      [refusal(409, "conflict", "stages_mismatch"), "مبالغ المراحل لا تساوي السعر، عدّلها أولًا"],
+      [refusal(409, "conflict", "not_picked"), "اختار العميل عرضًا آخر، ولا يمكن تعديل هذا العرض"],
       [refusal(422, "duplicate_stage"), "تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى"],
       [refusal(422, "too_many_stages"), "يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى"],
       [refusal(404, "not_found"), "العنصر غير موجود"],
@@ -322,15 +326,22 @@ describe("the quote's engine is the build's", () => {
     for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/offers/quoteChoice.ts"])), engine).not.toContain(engine);
   });
 
-  it("the form, its gate and the round actions ask only the engines, and reach no Firebase package in a build for the new backend", () => {
-    for (const f of ["components/OfferFormLive.tsx", "components/OfferForm.tsx", "components/offers/ContractorRoundActions.tsx"]) {
+  it("the form, its gate, the sheet and the round actions ask only the engines, and reach no Firebase package in a build for the new backend", () => {
+    for (const f of ["components/OfferFormLive.tsx", "components/OfferForm.tsx", "components/quote/QuoteSheet.tsx", "components/quote/EditMyOffer.tsx", "components/offers/ContractorRoundActions.tsx"]) {
       expect(read(f), f).not.toMatch(/firebase\/|@\/lib\/firebase\/client|@\/lib\/notifications\/send|useSession|setDoc|getDoc/);
     }
-    const { packages, files } = staticReach(SRC, ["components/OfferForm.tsx"], ON_DEMAND, "api");
-    expect([...packages.keys()].filter(isFirebase)).toEqual([]);
-    // CONTROL: the walk went through the form to its engine and the round actions.
-    expect(files).toEqual(expect.arrayContaining(["components/OfferFormLive.tsx", "components/offers/ContractorRoundActions.tsx", "components/offers/apiQuoteEngine.ts"]));
-    // And with its loaders undeclared the same walk reaches Firestore, through the engine Firebase's build loads.
-    expect([...staticReach(SRC, ["components/OfferForm.tsx"]).packages.keys()].filter(isFirebase)).toContain("firebase/firestore");
+    for (const entry of ["components/OfferForm.tsx", "components/quote/EditMyOffer.tsx"]) {
+      const { packages, files } = staticReach(SRC, [entry], ON_DEMAND, "api");
+      expect([...packages.keys()].filter(isFirebase), entry).toEqual([]);
+      // CONTROL: the walk went through the door to the quote sheet and its engine.
+      expect(files, entry).toEqual(expect.arrayContaining(["components/quote/QuoteSheet.tsx", "components/quote/quoteSheetModel.ts", "components/offers/apiQuoteEngine.ts"]));
+      // The quote LEFT the project page (243870b0): no price talk and no visit reached from its bar, nor from the sheet.
+      for (const gone of ["components/offers/ContractorRoundActions.tsx", "components/offers/NegotiationThread.tsx", "components/offers/SiteVisitCard.tsx"]) {
+        expect(files, `${entry} → ${gone}`).not.toContain(gone);
+      }
+      // And with its loaders undeclared the same walk reaches Firestore, through the engine Firebase's build loads.
+      expect([...staticReach(SRC, [entry]).packages.keys()].filter(isFirebase), entry).toContain("firebase/firestore");
+    }
+    expect(staticReach(SRC, ["components/OfferForm.tsx"], ON_DEMAND, "api").files).toContain("components/OfferFormLive.tsx");
   });
 });

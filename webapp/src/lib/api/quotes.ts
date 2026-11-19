@@ -16,9 +16,10 @@ const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter((x): x is Json
  * visit are filed by), the terms, the standing and the cost lines, filedAt as the date, a visit with no moment as none,
  * whether the reader proposed the visit (`visitProposedByMe`, relative to the caller: the API sends no proposer), the
  * negotiation in order with each round's side by its role, and the staged bid with each `stageKey` as the milestone's
- * id. No phone: the API sends none, and the quote is the caller's own.
+ * id; and `lostToHire` (0479: a hire of another quote turned it out — the bar's «لم يتم اختيار عرضك»), only when it is
+ * so. No phone: the API sends none, and the quote is the caller's own.
  */
-export function applicationFromMine(q: Json): Application {
+export function applicationFromMine(q: Json): Application & { lostToHire?: boolean } {
   return {
     ...applicationFromJson({
       contractorPhone: "",
@@ -31,6 +32,7 @@ export function applicationFromMine(q: Json): Application {
     }),
     apiId: typeof q.id === "string" ? q.id : "",
     ...(typeof q.visitProposedByMe === "boolean" ? { visitProposedByMe: q.visitProposedByMe } : {}),
+    ...(q.lostToHire === true ? { lostToHire: true } : {}),
   };
 }
 
