@@ -45,7 +45,12 @@ const coreDetail = (over: Partial<ListingDetail> = {}): ListingDetail => ({
   deliveryScope: "city", deliveryAvailable: true, dealStatus: "available",
   locationUrl: "https://maps.example/LOCATION-URL-SENTINEL", specs: { grade: "مقاوم" },
   images: ["https://x/a.webp", "https://x/b.webp"], postedAt: "2026-03-04T09:00:00.000Z", views: 0,
-  sellerName: "", sellerImageUrl: null, ...over,
+  sellerName: "", sellerImageUrl: null,
+  // The seller's ratings, the card their public profile shows (10ab24f4's server half); none yet.
+  sellerRatings: {
+    overall: { count: 0, avg: null }, project: { count: 0, avg: null }, property: { count: 0, avg: null }, good: { count: 0, avg: null },
+  },
+  ...over,
 });
 
 describe("the page's shape, from either database", () => {
