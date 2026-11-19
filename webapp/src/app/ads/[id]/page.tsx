@@ -17,6 +17,7 @@ import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
+import { AdOwnerLineBox, LiveAdOwnerLine } from "@/components/AdOwnerLine";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
@@ -114,15 +115,7 @@ export default async function AdPage({ params }: Params) {
           <div className="rise-in min-w-0 rounded-[var(--radius-hero)] border border-card-edge bg-card p-6 shadow-[var(--shadow-inset-light),var(--shadow-raised)] [--i:1] sm:p-7 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             {/* Its owner's own page of an advert off the board says why nobody else sees it (sponsored_ad_page.dart's
                 _ownerStatusLine): read by its id, as its owner, with no door on it (`ownAdDetail`). */}
-            {ad.ownerLine && (
-              <p data-owner-line="" className="mb-5 flex items-start gap-2 rounded-xl border border-line bg-ground px-4 py-3 text-sm leading-relaxed text-ink-muted">
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0 text-ink-faint">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 11v5M12 8h.01" />
-                </svg>
-                <span className="min-w-0">{ad.ownerLine}</span>
-              </p>
-            )}
+            {ad.ownerLine && <AdOwnerLineBox line={ad.ownerLine} className="mb-5" />}
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-deep px-3 py-1 text-xs font-bold text-white shadow-soft">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-tint" />
@@ -169,20 +162,24 @@ export default async function AdPage({ params }: Params) {
                 conversation by the advert — the server finds its publisher (J2, `sponsoredAdId`) — about its title. No call
                 and no WhatsApp: contact is through the app only (the owner, 10 Nov 2026), so no number is drawn on either
                 build. Not to the advert's own publisher (PRE-2): the visitor's browser asks whether it is theirs, by its id.
-                On the new backend only: the page shows a live advert alone, as the app opens one. */}
+                On the new backend only: the page shows a live advert alone, as the app opens one. In its place, to the
+                advert's owner alone, the owner's line (the app's `_ownerNote`), on the same answer, in their browser. */}
             {signInFrom(process.env) === "api" && ad.advertKey && (
-              <HiddenFromOwner owned={{ adId: ad.advertKey }}>
-                <div className="mt-8">
-                  <StartChatApi
-                    to={{ sponsoredAdId: ad.advertKey }}
-                    projectSummary={ad.title}
-                    back={ad.canonicalPath}
-                    className="btn btn-primary w-full"
-                  >
-                    مراسلة
-                  </StartChatApi>
-                </div>
-              </HiddenFromOwner>
+              <>
+                <HiddenFromOwner owned={{ adId: ad.advertKey }}>
+                  <div className="mt-8">
+                    <StartChatApi
+                      to={{ sponsoredAdId: ad.advertKey }}
+                      projectSummary={ad.title}
+                      back={ad.canonicalPath}
+                      className="btn btn-primary w-full"
+                    >
+                      مراسلة
+                    </StartChatApi>
+                  </div>
+                </HiddenFromOwner>
+                <LiveAdOwnerLine adId={ad.advertKey} />
+              </>
             )}
 
             {publisher && (

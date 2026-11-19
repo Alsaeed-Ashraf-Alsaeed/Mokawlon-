@@ -1,0 +1,51 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+/**
+ * The owner's line on an advert's page, sponsored_ad_page.dart's `_ownerNote`: which state the advert is in, «the thing
+ * its author actually came to check», in `_ownerStatusLine`'s words (`ownerAdLine`).
+ *
+ * Two ways onto the page. Its owner's own page of an advert off the board is drawn for them alone, so the server draws
+ * the line there (`ownAdDetail`). A LIVE advert's page is one cached page for every visitor (ISR), so who is looking is
+ * decided after hydration, the way HiddenFromOwner decides it and with its helpers: a guest is asked nothing and sees
+ * nothing; a signed-in visitor's browser asks the advert's owner-only read (`askIfMine`, one read shared with the
+ * page's HiddenFromOwner while in flight), again each time the tab comes back into view, and only the owner's 200 draws
+ * the line — in «مراسلة»'s place, which HiddenFromOwner takes away on the same answer, as the app's note sits where the
+ * contact buttons would be. No read on the server, and nothing about the owner in the cached page.
+ */
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { askAndReadOnReturn, subscribeHere } from "@/components/HiddenFromOwner";
+import { holdsSignIn } from "@/lib/auth/signedInMark";
+import { ownerLineOfRead } from "@/lib/models/adDetail";
+
+/** The line in its box: an info mark, then the words. */
+export function AdOwnerLineBox({ line, className = "" }: { line: string; className?: string }) {
+  return (
+    <p
+      data-owner-line=""
+      className={`flex items-start gap-2 rounded-xl border border-line bg-ground px-4 py-3 text-sm leading-relaxed text-ink-muted ${className}`}
+    >
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0 text-ink-faint">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5M12 8h.01" />
+      </svg>
+      <span className="min-w-0">{line}</span>
+    </p>
+  );
+}
+
+/** A live advert's page: the line, to its owner alone, once their browser hears the advert is theirs. */
+export function LiveAdOwnerLine({ adId }: { adId: string }) {
+  const marked = useSyncExternalStore(subscribeHere, () => holdsSignIn(document.cookie), () => false);
+  // Mounted only while the mark is held, so a sign-out takes the answer with it and a sign-in asks afresh.
+  return marked ? <AskedForTheOwner key={adId} adId={adId} /> : null;
+}
+
+function AskedForTheOwner({ adId }: { adId: string }) {
+  const [line, setLine] = useState<string | null>(null);
+  useEffect(() => askAndReadOnReturn({ adId }, (r) => ownerLineOfRead(r), setLine), [adId]);
+  // It arrives after first paint: it rises in where «مراسلة» was, transform and opacity only.
+  return line ? <AdOwnerLineBox line={line} className="rise-in mt-8" /> : null;
+}

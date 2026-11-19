@@ -45,6 +45,7 @@
 import { AD_KIND_LABEL, type SponsoredAd } from "./sponsoredAd";
 import { parseStamp } from "./askedService";
 import type { UserModel } from "./user";
+import type { ApiResult } from "@/lib/api/client";
 import { adPriceOf, kindLabelOf, stampOf } from "./adCard";
 import type { AdDetail as CoreDetail } from "../../../../backend/core/src/ads.ts";
 import type { MyAd } from "../../../../backend/core/src/ad-write.ts";
@@ -152,6 +153,26 @@ export function ownerAdLine(
   const hours = Math.trunc((expires.getTime() - now) / 3_600_000);
   const days = hours <= 0 ? 1 : Math.ceil(hours / 24);
   return `هذا إعلانك، وهو معروض الآن. متبقٍ ${days} يومًا.`;
+}
+
+/**
+ * The owner's line on a LIVE advert's public page, from what the visitor's browser heard (`askIfMine`): the owner-only
+ * read of the advert (GET /me/ads/:id, core's myAd_ — the read `ownAdDetail` makes in-process) answers 200 with the
+ * advert for its owner alone, and 404 for anybody else's, the same as for an advert that never existed. The page is one
+ * cached page for every visitor, so the line is drawn in the browser on that answer, as the app's page draws its
+ * `_ownerNote` once the server's word says the advert is the viewer's. Anything but the owner's 200 with an advert's
+ * standing in it is no line.
+ */
+export function ownerLineOfRead(r: ApiResult<unknown>, now = Date.now()): string | null {
+  if (!r.ok || r.status !== 200 || !r.data || typeof r.data !== "object") return null;
+  const a = r.data as Record<string, unknown>;
+  if (typeof a.status !== "string" || typeof a.isActive !== "boolean") return null;
+  return ownerAdLine({
+    status: a.status,
+    reviewNote: typeof a.reviewNote === "string" ? a.reviewNote : "",
+    isActive: a.isActive,
+    expiresAt: typeof a.expiresAt === "string" ? a.expiresAt : null,
+  }, now);
 }
 
 /**

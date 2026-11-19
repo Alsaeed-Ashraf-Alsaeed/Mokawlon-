@@ -132,7 +132,8 @@ describe("the owner's line: sponsored_ad_page.dart's _ownerStatusLine, in its wo
   it("the page draws the line, is never indexed for it, and its doors stay keyed to a public advert", () => {
     const page = readFileSync(join(__dirname, "..", "..", "app/ads/[id]/page.tsx"), "utf8");
     expect(page).toContain("if (ad.ownerLine) return { title: ad.title, robots: { index: false } };");
-    expect(page).toMatch(/\{ad\.ownerLine && \(\n\s*<p data-owner-line=""[^>]*>[\s\S]*?\{ad\.ownerLine\}/);
+    // In its box (AdOwnerLineBox, the live page's too: adLiveOwnerLine.test.ts), at the head of the card.
+    expect(page).toContain(`{ad.ownerLine && <AdOwnerLineBox line={ad.ownerLine} className="mb-5" />}`);
     // Every door of the page needs the public advert's key, which the owner's own view never carries.
     for (const door of ["<BumpAdvertViews", "<StartChatApi", "<ReportOrBlock", "<ModeratorTakedown"]) {
       const at = page.indexOf(door);
