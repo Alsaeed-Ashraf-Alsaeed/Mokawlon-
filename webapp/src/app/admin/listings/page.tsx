@@ -12,6 +12,7 @@ import { ListingQueue } from "@/components/admin/ListingQueue";
 import { ListingQueueApi } from "@/components/admin/ListingQueueApi";
 import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { listingQueuePostgres, LISTING_PAGE } from "@/lib/data/listingQueuePostgres";
+import { offersCountLabel } from "@/lib/models/projectOffers";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,14 @@ export const metadata: Metadata = {
 };
 
 const QUEUE_LIMIT = 100;
+
+/**
+ * The word a full page is counted with: the app's listingQueueTruncated says «يعرض هذا الجدول ${offersCountLabel(shown)}
+ * فقط، …» (listing_queue_api_page.dart), «50 عرضًا», and «100 عرض» at the Firebase half's hundred, through arabicCount.
+ * AdminShell writes the number before the word, so this is that phrase less its number — for the page sizes only: one
+ * and two are said without a number.
+ */
+const shownUnit = (shown: number): string => offersCountLabel(shown).slice(`${shown} `.length);
 
 /** What an approval vouches for, said above the queue on either build. */
 const LEDE = "قبل الاعتماد: الصور تطابق الوصف، الكمية والوحدة متسقتان، السعر معقول، والمعروض مادة أو معدة بناء وليس إعلاناً عن خدمة. الرفض يصل صاحبه بسببه.";
@@ -63,7 +72,7 @@ export default async function AdminListingsPage({ searchParams }: { searchParams
     if (!rows) redirect("/login?next=%2Fadmin%2Flistings");
     // Unpaged at fifty (H10, 0327): a full page says there may be more, as the Firebase half's does at its hundred.
     return (
-      <AdminShell title="مراجعة السوق" lede={LEDE} truncatedAt={rows.length >= LISTING_PAGE ? LISTING_PAGE : undefined} unit="عرضاً">
+      <AdminShell title="مراجعة السوق" lede={LEDE} truncatedAt={rows.length >= LISTING_PAGE ? LISTING_PAGE : undefined} unit={shownUnit(LISTING_PAGE)}>
         <QueueTabs kind="listing" active="pending" />
         <ListingQueueApi initial={rows} />
       </AdminShell>
@@ -77,7 +86,7 @@ export default async function AdminListingsPage({ searchParams }: { searchParams
       title="مراجعة السوق"
       lede={LEDE}
       truncatedAt={pending.length >= QUEUE_LIMIT ? QUEUE_LIMIT : undefined}
-      unit="عرضاً"
+      unit={shownUnit(QUEUE_LIMIT)}
     >
       <ListingQueue initial={pending} />
     </AdminShell>
