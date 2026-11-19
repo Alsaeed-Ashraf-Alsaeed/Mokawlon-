@@ -157,6 +157,8 @@ export function OffersList({
   // The hire's question in V's Dialog: which offer, which of the two questions, and whether it is open (kept while it
   // closes, so its words stay through the exit).
   const [asking, setAsking] = useState<Asking | null>(null);
+  // «رفض العرض»'s question, the same way: which offer, and whether it is open.
+  const [refusing, setRefusing] = useState<{ offer: ProjectOffer; open: boolean } | null>(null);
 
   // One page of more is not the project: its cheapest is the page's. The order and the marks are drawn only on the whole
   // list (D11-PAGE, rev11's FR16), and only where two live offers rank (canSort).
@@ -256,9 +258,40 @@ export function OffersList({
     }
   }
 
-  // «رفض»: this offer alone, after the customer agrees, in the app's words (applications_section.dart's `_reject`).
-  async function reject(offer: ProjectOffer) {
-    if (!window.confirm(`${OFFER_REJECT_COPY.title}\n\n${confirmReject(offer.contractorName)}`)) return;
+  // «رفض»: this offer alone, after the customer agrees, in the app's words (applications_section.dart's `_reject`): its
+  // AlertDialog «رفض العرض», the contractor named, «رفض» in red and «إلغاء» — V's Dialog, never the browser's own box.
+  function reject(offer: ProjectOffer) {
+    setRefusing({ offer, open: true });
+  }
+  const closeRefusal = () => setRefusing((r) => (r ? { ...r, open: false } : r));
+  const refusal = (
+    <Dialog
+      open={refusing?.open === true}
+      onClose={closeRefusal}
+      role="alertdialog"
+      title={OFFER_REJECT_COPY.title}
+      description={refusing ? confirmReject(refusing.offer.contractorName) : undefined}
+      actions={refusing && (
+        <>
+          <button
+            type="button"
+            className="btn min-h-11 rounded-full bg-danger px-6 text-sm font-extrabold text-white transition-[filter,transform] duration-fast hover:brightness-110 active:scale-[0.97]"
+            onClick={() => {
+              closeRefusal();
+              void sendReject(refusing.offer);
+            }}
+          >
+            {OFFER_REJECT_COPY.action}
+          </button>
+          <button type="button" className="btn btn-outline min-h-11 rounded-full px-6 text-sm font-bold" onClick={closeRefusal}>
+            {OFFER_CARD.cancel}
+          </button>
+        </>
+      )}
+    />
+  );
+
+  async function sendReject(offer: ProjectOffer) {
     setBusy({ key: offerKey(offer), act: "reject" });
     setError(null);
     setNotice(null);
@@ -379,6 +412,7 @@ export function OffersList({
         </div>
         {said}
         {question}
+        {refusal}
         {focusContractorId !== "" && <FocusOnce id={`offer-${focusContractorId}`} />}
         <ul className="flex flex-col gap-4">
           {ordered.map((o, i) => (

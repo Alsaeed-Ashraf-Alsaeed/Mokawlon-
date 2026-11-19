@@ -34,6 +34,7 @@ vi.mock("@/components/offers/offersChoice", () => ({
 
 import { OfferCard, OffersList } from "@/components/me/OffersList";
 import { MorphButton } from "@/components/ui/MorphButton";
+import { Dialog } from "@/components/ui/Dialog";
 import { applicationFromJson } from "@/lib/models/application";
 
 type El = { type: unknown; props: Record<string, unknown> };
@@ -46,6 +47,8 @@ function all(node: unknown, type: unknown, out: El[] = []): El[] {
   if (drawn(el)) return all((el.type as (p: unknown) => unknown)(el.props), type, out);
   if (el.type === type) out.push(el);
   all(el.props.children, type, out);
+  // The Dialog's answers are a prop of its own, not its children.
+  if (el.props.actions) all(el.props.actions, type, out);
   return out;
 }
 const text = (node: unknown): string => {
@@ -54,10 +57,20 @@ const text = (node: unknown): string => {
   return node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
 };
 const settle = async () => { for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0)); };
-function confirmer(yes: boolean) {
-  const asked: string[] = [];
-  vi.stubGlobal("window", { confirm: (q: string) => (asked.push(q), yes) });
-  return asked;
+/** The question «رفض» asks, in V's Dialog as React would draw it: open or not, its title, its body, its answers' words. */
+const question = () => {
+  const d = all(draw(), Dialog).find((x) => x.props.title === "رفض العرض");
+  expect(d, "«رفض العرض»").toBeDefined();
+  return { open: d!.props.open, title: d!.props.title, body: d!.props.description, answers: all(d!.props.actions, "button").map(text) };
+};
+/** «رفض» pressed, then the question answered: «رفض» to go on, «إلغاء» to leave it. */
+async function confirmer(yes: boolean) {
+  await tapReject();
+  const d = all(draw(), Dialog).find((x) => x.props.title === "رفض العرض")!;
+  const b = all(d.props.actions, "button").find((x) => text(x) === (yes ? "رفض" : "إلغاء"));
+  expect(b).toBeDefined();
+  (b!.props.onClick as () => void)();
+  await settle();
 }
 
 // Addressed by the API's quote id: «رفض» is drawn only on a quote the API can name (the app's `_canReject`,
@@ -83,27 +96,32 @@ beforeEach(() => { Object.assign(hooks, { states: [], i: 0, refreshed: 0 }); Obj
 afterEach(() => vi.unstubAllGlobals());
 
 describe("«رفض» on one offer, as the app's", () => {
-  it("asked first, the contractor named, in the app's words; declined, nothing sent and nothing said", async () => {
-    const asked = confirmer(false);
+  it("asked first, the contractor named, in the app's words and V's Dialog (never the browser's box); «إلغاء», nothing sent and nothing said", async () => {
+    vi.stubGlobal("window", { confirm: () => { throw new Error("the browser's confirm box was asked"); } });
+    expect(question().open).toBe(false);
     await tapReject();
-    expect(asked).toEqual(["رفض العرض\n\nسيتم رفض عرض مؤسسة السباكة وإبلاغه بذلك، ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟"]);
-    expect([engine.asked, hooks.refreshed, said()]).toEqual([[], 0, []]);
+    expect(question()).toEqual({
+      open: true, title: "رفض العرض", answers: ["رفض", "إلغاء"],
+      body: "سيتم رفض عرض مؤسسة السباكة وإبلاغه بذلك، ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟",
+    });
+    expect(engine.asked).toEqual([]);
+    Object.assign(hooks, { states: [], i: 0 });
+    await confirmer(false);
+    expect([question().open, engine.asked, hooks.refreshed, said()]).toEqual([false, [], 0, []]);
   });
 
   it("accepted: the engine's refusal, the list read again, and «تم رفض العرض» said as a status", async () => {
-    confirmer(true);
-    await tapReject();
+    await confirmer(true);
     expect([engine.asked, hooks.refreshed, said()]).toEqual([["reject مؤسسة السباكة"], 1, ["status: تم رفض العرض"]]);
   });
 
   it("a refusal by name is the API's sentence and the list read again; a failure the app's «تعذر رفض العرض»", async () => {
-    confirmer(true);
     engine.answer = { ok: false, message: "انسحب المقاول من هذا العرض" };
-    await tapReject();
+    await confirmer(true);
     expect([hooks.refreshed, said()]).toEqual([1, ["alert: انسحب المقاول من هذا العرض"]]);
     Object.assign(hooks, { states: [], refreshed: 0 });
     engine.throws = true;
-    await tapReject();
+    await confirmer(true);
     expect([hooks.refreshed, said()]).toEqual([0, ["alert: تعذر رفض العرض"]]);
   });
 
@@ -126,11 +144,10 @@ describe("each decision morphs its own button (V's MorphButton)", () => {
   ]);
 
   it("«رفض» out: its door turns and «قبول» waits at rest; landed: ✓ «تم رفض العرض» on the door, never «تم قبول العرض»", async () => {
-    confirmer(true);
     expect(faces()).toEqual([["accept", "idle", "تم قبول العرض", false], ["reject", "idle", "تم رفض العرض", false]]);
     let release: (v: unknown) => void = () => {};
     engine.answer = new Promise((r) => { release = r; });
-    await tapReject();
+    await confirmer(true);
     expect(faces()).toEqual([["accept", "idle", "تم قبول العرض", true], ["reject", "busy", "تم رفض العرض", false]]);
     release({ ok: true });
     await settle();
