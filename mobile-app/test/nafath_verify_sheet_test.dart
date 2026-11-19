@@ -29,14 +29,17 @@ String _withCheck(String nine) {
 final String _id = _withCheck('100000012');
 
 class _Fake extends NafathMfa {
-  _Fake({this.startFails});
+  _Fake({this.startFails, this.pastDue = false});
   final String? startFails;
+
+  /// The attempt's time ran out five minutes ago (Nafath approved late, or the server's binding was slow).
+  final bool pastDue;
   final List<String> started = <String>[];
   final List<String> polled = <String>[];
   final List<String> answers = <String>[];
 
   NafathAttempt _a(String status) =>
-      NafathAttempt(id: 'a1', random: '47', expiresAt: DateTime.now().add(const Duration(minutes: 3)), status: status);
+      NafathAttempt(id: 'a1', random: '47', expiresAt: DateTime.now().add(Duration(minutes: pastDue ? -5 : 3)), status: status);
 
   @override
   Future<NafathAttempt?> current() async => null;
@@ -131,6 +134,38 @@ void main() {
     final int asked = fake.polled.length;
     await tester.pump(const Duration(seconds: 9));
     expect(fake.polled.length, asked, reason: 'a closed attempt was asked again');
+  });
+
+  testWidgets('approved («binding») past the attempt\'s time is never told it expired: it waits for the server, then verifies '
+      '(the owner, 19 Nov 2026: «the sheet does not go»)', (WidgetTester tester) async {
+    final _Fake fake = _Fake(pastDue: true);
+    NafathMfa.debugOverride = fake;
+    int verified = 0;
+    await tester.pumpWidget(_host(NafathVerifySheet(onVerified: () async => verified++, pollEvery: const Duration(seconds: 3))));
+    await tester.enterText(_key('nafathId'), _id);
+    await tester.tap(_key('nafathSend'));
+    await tester.pump();
+    fake.answers.addAll(<String>['binding', 'binding', 'verified']);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 3));
+    expect(_key('nafathFailed'), findsNothing, reason: 'an approval was told it expired');
+    expect(find.text('تمت الموافقة، جارٍ إكمال التوثيق…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(_key('nafathDone'), findsOneWidget);
+    expect(verified, 1);
+  });
+
+  testWidgets('still WAITING past the attempt\'s time: said as expired (CONTROL of the case above)', (WidgetTester tester) async {
+    final _Fake fake = _Fake(pastDue: true);
+    NafathMfa.debugOverride = fake;
+    await tester.pumpWidget(_host(const NafathVerifySheet(pollEvery: Duration(seconds: 3))));
+    await tester.enterText(_key('nafathId'), _id);
+    await tester.tap(_key('nafathSend'));
+    await tester.pump();
+    fake.answers.add('waiting');
+    await tester.pump(const Duration(seconds: 3));
+    expect(_key('nafathFailed'), findsOneWidget);
+    expect(find.text(nafathMfaMessage('expired')), findsOneWidget);
   });
 
   for (final String word in <String>['rejected', 'expired', 'identity_taken']) {

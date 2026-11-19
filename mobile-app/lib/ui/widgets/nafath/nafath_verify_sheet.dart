@@ -124,8 +124,12 @@ class _NafathVerifySheetState extends State<NafathVerifySheet> with WidgetsBindi
       unawaited(widget.onVerified?.call());
     } else if (next.open) {
       setState(() => _attempt = next);
-      // Well past its time with no word: said as expired here too (the server closes it as well).
-      if (DateTime.now().isAfter(next.expiresAt.add(const Duration(seconds: 90)))) _end(_Phase.failed, 'expired');
+      // Well past its time with no word: said as expired here too (the server closes it as well). Only while it waits for
+      // the person: once Nafath approved (`binding`), the person is done and the server finishes on its own clock, so an
+      // approval is never told it expired (the owner, 19 Nov 2026: «the sheet does not go»).
+      if (next.status == 'waiting' && DateTime.now().isAfter(next.expiresAt.add(const Duration(seconds: 90)))) {
+        _end(_Phase.failed, 'expired');
+      }
     } else {
       _end(_Phase.failed, next.status);
     }
