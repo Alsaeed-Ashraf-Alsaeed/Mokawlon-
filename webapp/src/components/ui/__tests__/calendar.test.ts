@@ -295,3 +295,12 @@ describe("markup the server draws", () => {
     expect(html).toContain(">تاريخ النهاية</p>");
   });
 });
+
+describe("the calendar's type is the site's ramp (worker V13, 19 Nov 2026)", () => {
+  it("no rem-sized text of its own: weekday heads and the field's label text-xs, the month text-[15px], the days and the value text-sm", () => {
+    const src = readFileSync(join(__dirname, "..", "CalendarPopover.tsx"), "utf8");
+    expect(src.match(/text-\[[\d.]+rem\]/g)).toBeNull();
+    const sizes = (src.match(/\btext-(?:xs|sm|base|lg|\[\d+px\])(?=[\s"`])/g) ?? []).sort();
+    expect(sizes).toEqual(["text-[15px]", "text-sm", "text-sm", "text-xs", "text-xs", "text-xs"]);
+  });
+});

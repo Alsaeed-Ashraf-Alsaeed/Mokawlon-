@@ -109,9 +109,9 @@ export function Calendar({ value, today, initial, min, max, onChoose, onEscape, 
 
   return (
     <div className="select-none">
-      {heading && <p className="px-1.5 text-[0.72rem] font-bold text-ink-muted">{heading}</p>}
+      {heading && <p className="px-1.5 text-xs font-bold text-ink-muted">{heading}</p>}
       <div className="mt-1 flex items-center justify-between gap-2 ps-1.5">
-        <p id={titleId} aria-live="polite" className="text-[0.98rem] font-extrabold text-ink">
+        <p id={titleId} aria-live="polite" className="text-[15px] font-extrabold text-ink">
           {monthLabel(month)}
         </p>
         <div className="flex items-center gap-0.5">
@@ -122,7 +122,7 @@ export function Calendar({ value, today, initial, min, max, onChoose, onEscape, 
       <div ref={grid} role="grid" aria-labelledby={titleId} onKeyDown={onKeyDown} className="mt-2">
         <div role="row" className="grid grid-cols-7">
           {weekHeader().map((h) => (
-            <div key={h.weekday} role="columnheader" aria-label={h.name} className="grid h-8 place-items-center text-[0.72rem] font-bold text-ink-faint">
+            <div key={h.weekday} role="columnheader" aria-label={h.name} className="grid h-8 place-items-center text-xs font-bold text-ink-faint">
               <span aria-hidden="true">{h.letter}</span>
             </div>
           ))}
@@ -211,7 +211,7 @@ function MonthRows({
 /** A day's look: picked on the brand's green, today ringed, the rest tinted under the pointer; out of range, faded. */
 export function dayClass(picked: boolean, today: boolean): string {
   const base =
-    "focus-ring grid size-10 place-items-center rounded-full text-[0.92rem] tabular-nums transition-[background-color,color,box-shadow,transform] duration-fast active:scale-90 disabled:cursor-not-allowed disabled:text-ink-faint/45 disabled:active:scale-100";
+    "focus-ring grid size-10 place-items-center rounded-full text-sm tabular-nums transition-[background-color,color,box-shadow,transform] duration-fast active:scale-90 disabled:cursor-not-allowed disabled:text-ink-faint/45 disabled:active:scale-100";
   if (picked) return `${base} bg-accent font-extrabold text-white shadow-glow`;
   if (today) return `${base} font-extrabold text-accent ring-1 ring-inset ring-accent/55 hover:bg-accent-soft disabled:ring-0`;
   return `${base} text-ink hover:bg-accent-soft hover:text-accent disabled:hover:bg-transparent`;
@@ -337,14 +337,14 @@ export function CalendarPopover({
         ].join(" ")}
       >
         {/* The glyph rides on the label's line, so the day below has the whole width («23 نوفمبر 2026» whole at 390). */}
-        <span className="flex items-center justify-between gap-2 text-[0.72rem] text-ink-muted">
+        <span className="flex items-center justify-between gap-2 text-xs text-ink-muted">
           {label}
           <svg aria-hidden="true" className={`shrink-0 transition-colors duration-fast ${open ? "text-accent" : "text-ink-faint"}`} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
             <path d="M3.5 10h17M8 3v4M16 3v4" />
           </svg>
         </span>
-        <span className={`mt-0.5 block truncate text-[0.9rem] font-bold ${picked ? "text-ink" : "text-ink-faint"}`}>
+        <span className={`mt-0.5 block truncate text-sm font-bold ${picked ? "text-ink" : "text-ink-faint"}`}>
           {picked ? format(picked) : placeholder}
         </span>
       </button>
