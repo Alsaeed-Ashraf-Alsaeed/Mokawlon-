@@ -320,60 +320,10 @@ export default async function ContractorPage({ params }: Params) {
           reason a profile page is two columns.
       --------------------------------------------------------------- */}
       <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_21rem]">
-        <div className="min-w-0 space-y-8">
-          {/* «اكتب تقييمًا», for a customer who hired this contractor: right under the card, as the app has it. Client-gated
-              on the sign-in mark, so this page stays one shared render (see `ReviewForm`). */}
-          {actions.review && reviewSubject && (
-            <ReviewForm subject={reviewSubject} subjectName={worker.name} />
-          )}
-          {worker.aboutMe && (
-            <Section title="نبذة">
-              <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">
-                {worker.aboutMe}
-              </p>
-            </Section>
-          )}
-
-          {worker.trades.length > 0 && (
-            <Section title="الخدمات">
-              <ul className="flex flex-wrap gap-2">
-                {worker.trades.map((s) => (
-                  <li
-                    key={s}
-                    className="rounded-full bg-accent-soft px-3.5 py-1.5 text-sm font-medium text-accent"
-                  >
-                    {s}
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
-
-          {/* Always drawn, as the app's _projectsSection: the count and the shelf, then «عرض كل الأعمال (N)» when the
-              shelf holds fewer than there are (B2); none yet, the app's words. */}
-          {portfolio.length === 0 ? (
-            <Section title={WORKS_TITLE}>
-              <p className="text-sm text-ink-faint">{NO_WORKS}</p>
-            </Section>
-          ) : (
-            <Section title={worksTitle(worker.portfolioTotal, portfolio.length)}>
-              <ul className={WORKS_GRID}>
-                {portfolio.map((w, i) => (
-                  <WorkTile key={`${w.imageUrl}-${i}`} work={w} />
-                ))}
-              </ul>
-              {worker.allWorks && <SeeAll href={worker.allWorks.href} label={worker.allWorks.label} />}
-            </Section>
-          )}
-
-          {/* «إعلانات المقاول» under the works, as the app draws them (each_worker_page.dart, f753d180): for a contractor with a
-              slug only, read in the browser as the visitor (this page is one cached render; see ContractorLists). */}
-          {worker.listsKey && <ContractorLists slug={worker.listsKey} />}
-
-        </div>
-
-        {/* The contact rail. */}
-        <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+        {/* The contact rail, first in the DOM: below lg the page is one column in DOM order, so «مراسلة» is on the first
+            screen at 390 rather than after the about, the services and every work (V8); at lg it takes the second column of
+            the first row, beside the content, as the advert's page has it (0bdfcf28). */}
+        <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:col-start-2 lg:row-start-1 lg:self-start">
           <div className="panel p-6 shadow-lift">
 
             {/* The one way to reach the contractor: «مراسلة», as the app's profile has it (each_worker_page.dart,
@@ -463,6 +413,58 @@ export default async function ContractorPage({ params }: Params) {
             ))}
 
         </aside>
+
+        <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-1">
+          {/* «اكتب تقييمًا», for a customer who hired this contractor: right under the card, as the app has it. Client-gated
+              on the sign-in mark, so this page stays one shared render (see `ReviewForm`). */}
+          {actions.review && reviewSubject && (
+            <ReviewForm subject={reviewSubject} subjectName={worker.name} />
+          )}
+          {worker.aboutMe && (
+            <Section title="نبذة">
+              <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">
+                {worker.aboutMe}
+              </p>
+            </Section>
+          )}
+
+          {worker.trades.length > 0 && (
+            <Section title="الخدمات">
+              <ul className="flex flex-wrap gap-2">
+                {worker.trades.map((s) => (
+                  <li
+                    key={s}
+                    className="rounded-full bg-accent-soft px-3.5 py-1.5 text-sm font-medium text-accent"
+                  >
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {/* Always drawn, as the app's _projectsSection: the count and the shelf, then «عرض كل الأعمال (N)» when the
+              shelf holds fewer than there are (B2); none yet, the app's words. */}
+          {portfolio.length === 0 ? (
+            <Section title={WORKS_TITLE}>
+              <p className="text-sm text-ink-faint">{NO_WORKS}</p>
+            </Section>
+          ) : (
+            <Section title={worksTitle(worker.portfolioTotal, portfolio.length)}>
+              <ul className={WORKS_GRID}>
+                {portfolio.map((w, i) => (
+                  <WorkTile key={`${w.imageUrl}-${i}`} work={w} />
+                ))}
+              </ul>
+              {worker.allWorks && <SeeAll href={worker.allWorks.href} label={worker.allWorks.label} />}
+            </Section>
+          )}
+
+          {/* «إعلانات المقاول» under the works, as the app draws them (each_worker_page.dart, f753d180): for a contractor with a
+              slug only, read in the browser as the visitor (this page is one cached render; see ContractorLists). */}
+          {worker.listsKey && <ContractorLists slug={worker.listsKey} />}
+
+        </div>
       </Container>
 
       {similar.length > 0 && (

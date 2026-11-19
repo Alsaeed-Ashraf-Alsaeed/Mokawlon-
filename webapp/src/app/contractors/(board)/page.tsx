@@ -237,7 +237,8 @@ export default async function ContractorsPage({
             }
           >
             <span className="hidden text-sm font-semibold text-ink-faint sm:inline">تصفية:</span>
-            <div className="min-w-0 flex-1 sm:max-w-xl">
+            {/* Six controls at 1440: room for each whole («كل», «انضم في أي وقت»), not 576px (V8). */}
+            <div className="min-w-0 flex-1 sm:max-w-4xl">
               <ContractorFilters
                 service={service}
                 city={city}

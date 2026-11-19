@@ -90,7 +90,7 @@ describe("the page mounts the lists for a contractor with a slug, under the work
     const tree = await page();
     expect(find(tree, (e) => e.type === ContractorLists).map((e) => e.props.slug)).toEqual(["contractor-lists-a8"]);
     // In the content column, after the works (each_worker_page.dart: the lists come after _projectsSection).
-    const [column] = find(tree, (e) => e.type === "div" && e.props.className === "min-w-0 space-y-8");
+    const [column] = find(tree, (e) => e.type === "div" && String(e.props.className ?? "").startsWith("min-w-0 space-y-8"));
     const kids = ([] as unknown[]).concat(column.props.children as unknown[]);
     const at = (pick: (e: El) => boolean) => kids.findIndex((k) => isEl(k) && pick(k));
     expect(at((e) => e.props.title === WORKS_TITLE)).toBeGreaterThan(-1);
