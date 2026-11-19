@@ -51,6 +51,8 @@ vi.mock("@/lib/api/chat", () => ({
 }));
 
 import { ChatRoomApi, PHOTO_FAILED } from "@/components/chat/ChatRoomApi";
+import { toasts } from "@/components/ui/toastStore";
+import { rejectionReason } from "@/lib/moderation/contentFilter";
 
 type El = { type: unknown; props: Record<string, unknown> };
 function all(node: unknown, type: unknown, out: El[] = []): El[] {
@@ -86,8 +88,11 @@ const waiting = () => all(draw(), "img").find((x) => x.props.alt === "الصور
 const submit = async () => { (all(draw(), "form")[0].props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); await settle(); };
 const box = () => all(draw(), "textarea")[0].props.value;
 const alertSaid = () => all(draw(), "p").filter((x) => x.props.role === "alert").map(words).join(" | ");
+/** What the room said in the site's toast (the app's `_say`: a SnackBar for a failed send), and how. */
+const toldInToast = () => toasts.snapshot().map((t) => ({ message: t.message, tone: t.tone, duration: t.duration }));
 
 beforeEach(() => {
+  for (const t of toasts.snapshot()) toasts.dismiss(t.id);
   hooks.states = []; hooks.refs = []; api.calls = []; taken.length = 0; api.gate = null;
   api.shrink = { ok: true, contentType: "image/webp", full: "FULL" };
   api.upload = { ok: true, data: { id: "up-1" } };
@@ -149,12 +154,17 @@ describe("a picked photo waits in the box until «إرسال»", () => {
     await submit();
     expect(waiting()?.props.src).toBe("blob:a.jpg");
     expect(box()).toBe("صورة");
-    expect(alertSaid()).not.toBe("");
+    // Said in the toast, as the app's SnackBar, for its four seconds; nothing stays drawn under the conversation.
+    expect(toldInToast()).toHaveLength(1);
+    expect(toldInToast()[0]).toMatchObject({ tone: "error", duration: 4000 });
+    expect(toldInToast()[0].message).not.toBe("");
+    expect(alertSaid()).toBe("");
     expect(taken).toEqual([]);
     api.send = { ok: false, error: { code: "conflict", reason: "unknown_photo" } };
     api.upload = { ok: true, data: { id: "up-2" } };
     await submit();
-    expect(alertSaid()).toBe(PHOTO_FAILED);
+    expect(toldInToast().at(-1)).toEqual({ message: PHOTO_FAILED, tone: "error", duration: 4000 });
+    expect(alertSaid()).toBe("");
     expect(waiting()?.props.src).toBe("blob:a.jpg");
     expect(box()).toBe("صورة");
   });
@@ -167,6 +177,7 @@ describe("a picked photo waits in the box until «إرسال»", () => {
     expect(waiting()).toBeUndefined();
     expect(box()).toBe("");
     expect(alertSaid()).toBe("");
+    expect(toldInToast()).toEqual([]);
   });
 
   it("words typed while the photograph goes up are kept, sent or not (REVIEW-CP, finding 4)", async () => {
@@ -207,12 +218,20 @@ describe("a picked photo waits in the box until «إرسال»", () => {
     await submit();
     expect(api.calls).toEqual([]);
     expect(waiting()?.props.src).toBe("blob:a.jpg");
-    expect(alertSaid()).not.toBe("");
+    expect(toldInToast()).toEqual([{ message: rejectionReason("this is shit"), tone: "error", duration: 4000 }]);
+    expect(alertSaid()).toBe("");
   });
 });
 
 describe("the room's words are the app's", () => {
   const dart = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/chat_room_page.dart"), "utf8");
+
+  it("a failed action is the app's `_say`: one SnackBar of the cubit's error, nothing kept drawn (so the site's toast, 4 s)", () => {
+    const say = dart.slice(dart.indexOf("void _say(BuildContext context, ChatStates state) {"), dart.indexOf("bool _isMine(ChatStates state)"));
+    expect(say).toContain("final String? error = (state as ChatRoomState).error;");
+    expect(say).toContain("ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));");
+    expect(say).not.toContain("duration:");
+  });
 
   it("«إرفاق صورة» and «إزالة الصورة», as the app's tooltips", () => {
     const tree = draw();

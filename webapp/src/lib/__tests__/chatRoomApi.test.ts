@@ -700,7 +700,9 @@ describe("the oldest end (J4's older pages; chat_room_page.dart's ListEndFooter)
   });
 
   it("the room keeps the failure until a page comes, and draws it with «إعادة المحاولة» asking the same page again", () => {
-    expect(site).toMatch(/if \(!r\.ok\) \{\s+setOlderFailed\(true\);\s+setError\(apiMessage\(r\.error\)\);\s+return;\s+\}\s+setOlderFailed\(false\);/);
+    // The failure is said once in the toast too, as the app's `_say` says the cubit's error (a SnackBar), and the end keeps its line.
+    expect(site).toMatch(/if \(!r\.ok\) \{\s+setOlderFailed\(true\);\s+sayFailed\(apiMessage\(r\.error\)\);\s+return;\s+\}\s+setOlderFailed\(false\);/);
+    expect(site).toContain('const sayFailed = (sentence: string) => toast(sentence, { tone: "error", duration: STEP_SAID_MS });');
     expect(site).toContain("olderEnd({ more: older, empty: view.messages.length === 0, busy: olderBusy, failed: olderFailed })");
     expect(site).toMatch(/<p className="text-\[13px\] text-red-700">\{OLDER_FAILED\}<\/p>\s+<button type="button" onClick=\{loadOlder\}[^>]*>\s+\{OLDER_RETRY\}/);
   });

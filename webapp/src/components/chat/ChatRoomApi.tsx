@@ -158,7 +158,10 @@ export function ChatRoomApi({
   const room = useRef<LiveRoom | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // What one action failed with — a send, the words' filter, a photograph, an older page — said once, in the site's toast, and gone
+  // by itself: the app's `_say`, a SnackBar for each (chat_room_page.dart). The room's own state (an outage, a room the server
+  // ended) stays a line: `view.notice`.
+  const sayFailed = (sentence: string) => toast(sentence, { tone: "error", duration: STEP_SAID_MS });
   const [older, setOlder] = useState(hasOlder);
   const [olderBusy, setOlderBusy] = useState(false);
   // The last older page failed (the app's `olderFailed`): the oldest end says so, with «إعادة المحاولة», until one comes.
@@ -336,11 +339,10 @@ export function ChatRoomApi({
     // or uploaded.
     const refused = body ? rejectionReason(body) : null;
     if (refused) {
-      setError(refused);
+      sayFailed(refused);
       return;
     }
     setBusy(true);
-    setError(null);
     setText("");
     setPending(null);
     setSendingPhoto(photo !== null);
@@ -367,7 +369,7 @@ export function ChatRoomApi({
     // that keeps them gives way to the notice.
     if (isAdvertClosed(r.error)) closer.current?.refused(body);
     else if (r.error.code === "not_found" || r.error.code === "blocked") room.current?.end(apiMessage(r.error));
-    else setError(apiMessage(r.error));
+    else sayFailed(apiMessage(r.error));
     return false;
   }
 
@@ -376,12 +378,12 @@ export function ChatRoomApi({
     try {
       const photo = await fullOnlyPhoto(file);
       if (!photo.ok) {
-        setError(photoMessage({ code: photo.code }));
+        sayFailed(photoMessage({ code: photo.code }));
         return false;
       }
       const up = await uploadChatPhoto({ contentType: photo.contentType, full: photo.full });
       if (!up.ok) {
-        setError(photoMessage(up.error));
+        sayFailed(photoMessage(up.error));
         return false;
       }
       const r = await sendChatPhoto(chatId, up.data.id, body);
@@ -399,13 +401,13 @@ export function ChatRoomApi({
         // for a retry the door below it made (apiRequest after a refresh). The stream brings the message.
         return true;
       } else if (r.error.code === "conflict" && r.error.reason === "unknown_photo") {
-        setError(PHOTO_FAILED);
+        sayFailed(PHOTO_FAILED);
       } else {
-        setError(apiMessage(r.error));
+        sayFailed(apiMessage(r.error));
       }
       return false;
     } catch {
-      setError(PHOTO_FAILED);
+      sayFailed(PHOTO_FAILED);
       return false;
     }
   }
@@ -414,12 +416,11 @@ export function ChatRoomApi({
     const oldest = view.messages[0];
     if (olderBusy || !oldest) return;
     setOlderBusy(true);
-    setError(null);
     try {
       const r = await olderChatMessages(chatId, oldest.id);
       if (!r.ok) {
         setOlderFailed(true);
-        setError(apiMessage(r.error));
+        sayFailed(apiMessage(r.error));
         return;
       }
       setOlderFailed(false);
@@ -437,7 +438,7 @@ export function ChatRoomApi({
     closer.current?.dismiss();
   }
 
-  const said = view.notice ?? error;
+  const said = view.notice;
   const oldestEnd = olderEnd({ more: older, empty: view.messages.length === 0, busy: olderBusy, failed: olderFailed });
   // R3's card is drawn while it is offered and the other account is here (the app's `_rateOn != null && !_otherGone`); an empty room
   // draws it in its list, in place of the invitation.

@@ -123,6 +123,7 @@ import {
   type ClosingView, type RoomClosure,
 } from "@/components/chat/roomClosure";
 import { SIGN_IN_CONFLICTS, apiMessage } from "@/lib/api/messages";
+import { toasts } from "@/components/ui/toastStore";
 
 const T = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77";
 const DRAFT = "هل ما زالت الفيلا متاحة للبيع؟";
@@ -213,6 +214,7 @@ async function answer(thread: unknown, n = 0) {
 }
 
 beforeEach(() => {
+  for (const t of toasts.snapshot()) toasts.dismiss(t.id);
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.queued = [];
   api.calls = []; api.words = SENT; api.photo = SENT; api.stream = null; api.reads = []; api.opens = [];
   tab.visibility = "visible"; tab.listeners = []; tab.copied = [];
@@ -689,7 +691,9 @@ describe("the room: A SEND REFUSED BECAUSE THE ADVERT CLOSED (0448: 409 advert_c
     expect(textarea().props.value).toBe(DRAFT);
     expect(notices()).toEqual([]);
     expect(bar()).toBeUndefined();
-    expect(alertSaid()).not.toBe("");
+    // Any other refusal is said in the toast (the app's `_say`), and the room stays open with the words in the box.
+    expect(toasts.snapshot().at(-1)).toMatchObject({ message: apiMessage({ code: "conflict", reason: "other_gone" }), tone: "error", duration: 4000 });
+    expect(alertSaid()).toBe("");
   });
 });
 
