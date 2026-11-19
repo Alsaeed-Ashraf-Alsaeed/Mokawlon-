@@ -7,6 +7,9 @@ import { Fragment, useEffect, useState, useTransition, type ReactNode } from "re
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Spinner } from "@/components/Busy";
 import { beginNav, endNav } from "@/lib/navProgress";
+import { AppendWalk, type LoadMore } from "./appendWalk";
+
+export type { MorePage } from "./appendWalk";
 
 /**
  * A cursor-paged grid whose «عرض المزيد» **adds** to what is on screen.
@@ -33,21 +36,23 @@ import { beginNav, endNav } from "@/lib/navProgress";
  * ## What it costs
  *
  * One page of documents per press — the same query, the same limit, the same
- * cursor the link would have carried. Nothing is re-read: the rows already on
- * screen stay on screen as the server rendered them, and the action returns
- * only the new ones. Pressing it four times costs what following the link four
- * times costs, minus the four full page renders.
+ * cursor the link would have carried. The rows already on screen stay on screen
+ * as the server rendered them, and the action returns only the new ones.
+ * Pressing it four times costs what following the link four times costs, minus
+ * the four full page renders.
+ *
+ * ## When the server draws the first page again, the pages under it are read again
+ *
+ * A read again when shown (`<ReadsAgainWhenShown />`) or the visitor's own action
+ * (`router.refresh()`) hands this list a new first page, ending at a new cursor.
+ * The pages added under it are then read again from that cursor, as deep as they
+ * went and at most nine, quietly: what is drawn stays until they come, and a
+ * page that fails keeps what came (`appendWalk.ts`; the app's c681900d, «a quiet
+ * read again reads back as deep as it was»). Before, they stayed as they were,
+ * after the old cursor, and a row that came in at the top pushed the first
+ * page's last row out of every page. Cost: one page read per page added, per
+ * read again of the page; none for a list nobody went down.
  */
-export interface MorePage {
-  /** The next page's rows, already rendered — `<li>` elements for this list. */
-  rows: ReactNode;
-  /** The cursor after them, or `null` at the end of the collection. */
-  next: string | null;
-  /** The crawlable URL for that cursor, so the link stays honest as it moves. */
-  href: string | null;
-  /** The page could not be read, in these words: nothing is added and the control stays, as after a failure. */
-  failed?: string;
-}
 
 export function AppendList({
   children,
@@ -67,7 +72,7 @@ export function AppendList({
   /** Fetches one more page. A Server Function bound on the page, closing over
    *  the filters it already parsed — so the query cannot drift from the one
    *  that produced the rows above it. */
-  load: (cursor: string) => Promise<MorePage>;
+  load: LoadMore;
   label?: string;
   /** Said once, when the collection runs out under the reader rather than
    *  above them. Omitted for a list where "that is all" is obvious. */
@@ -75,19 +80,25 @@ export function AppendList({
   /** Said when a page did not come. A list that mirrors one of the app's says it in the app's words. */
   failedLabel?: string;
 }) {
-  const [pages, setPages] = useState<ReactNode[]>([]);
-  const [cursor, setCursor] = useState(initialNext);
-  const [href, setHref] = useState(initialHref);
-  // What to say about the last press, when it brought nothing: `failedLabel`, or the page's own words.
-  const [failed, setFailed] = useState<string | null>(null);
+  // The walk is this list's alone and outlives its renders; each change it makes draws the list again, read as it stands.
+  const [walk] = useState(() => new AppendWalk({ next: initialNext, href: initialHref }, children));
+  const [, heard] = useState(0);
+  useEffect(() => walk.subscribe(() => heard((n) => n + 1)), [walk]);
+  // `failed`: what to say about the last press, when it brought nothing — `failedLabel`, or the page's own words.
+  const { pages, next: cursor, href, exhausted, failed } = walk.snapshot();
   const [pending, startTransition] = useTransition();
-  const [exhausted, setExhausted] = useState(false);
 
   useEffect(() => {
     if (!pending) return;
     beginNav();
     return endNav;
   }, [pending]);
+
+  // The server drew the first page again: its render is the only thing that hands this list new children, so new children
+  // are a new first page, and the pages under it are read again from its cursor (appendWalk.ts).
+  useEffect(() => {
+    void walk.firstPage(children, { next: initialNext, href: initialHref }, load);
+  }, [walk, children, initialNext, initialHref, load]);
 
   function more(e: React.MouseEvent) {
     // Modified clicks belong to the browser: ⌘-click opens the next page in a
@@ -96,24 +107,9 @@ export function AppendList({
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     if (!cursor || pending) return;
     e.preventDefault();
-    setFailed(null);
-    startTransition(async () => {
-      try {
-        const page = await load(cursor);
-        if (page.failed) {
-          setFailed(page.failed);
-          return;
-        }
-        setPages((prev) => [...prev, page.rows]);
-        setCursor(page.next);
-        setHref(page.href);
-        if (!page.next) setExhausted(true);
-      } catch {
-        // The link underneath still works. Saying so is more useful than a
-        // spinner that stopped for no stated reason.
-        setFailed(failedLabel);
-      }
-    });
+    // A failure says so: the link underneath still works, and saying so is more
+    // useful than a spinner that stopped for no stated reason.
+    startTransition(() => walk.more(load, failedLabel));
   }
 
   return (
