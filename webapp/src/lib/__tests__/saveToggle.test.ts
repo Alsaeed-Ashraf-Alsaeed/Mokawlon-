@@ -382,11 +382,11 @@ describe("the four pages hand the toggle the build's key", () => {
     ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
     trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
     portfolio: [], portfolioTotal: 0, jobsDoneCount: 0,
-  } as never, [], { trades: ["سباك"], city: "الرياض" });
+  } as never, { trades: ["سباك"], city: "الرياض" });
   const firestoreContractor = async () => {
     const { detailFromUser } = await import("@/lib/models/contractorDetail");
     const { userFromJson } = await import("@/lib/models/user");
-    return detailFromUser(userFromJson({ name: "مؤسسة البناء", services: ["سباك"], location: "الرياض" }, "+966590008012"), []);
+    return detailFromUser(userFromJson({ name: "مؤسسة البناء", services: ["سباك"], location: "الرياض" }, "+966590008012"));
   };
 
   it("the project page, in a build for the new backend: the project's id, on an open project and on a closed one; none on a Firestore page", async () => {

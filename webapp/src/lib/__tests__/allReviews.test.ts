@@ -196,7 +196,7 @@ describe("the contractor's page: one rating", () => {
   };
 
   it("the card with the overall, «عرض كل التقييمات» to every rating (or the contractor's own), the rule; no reviews, no list", async () => {
-    const tree = await render(contractorDetailFromCore(core(), [], names));
+    const tree = await render(contractorDetailFromCore(core(), names));
     const [card] = all(tree, (e) => e.type === RatingsOverallCard);
     expect(card.props.rating).toEqual({ count: 39, avg: 4.5 });
     const [open] = all(card.props.footer, (e) => e.type === OwnRatingsLink);
@@ -208,9 +208,9 @@ describe("the contractor's page: one rating", () => {
   });
 
   it("no card where there is no door to every rating (no slug), and nobody's own page in a Firebase build", async () => {
-    expect(all(await render(contractorDetailFromCore(core({ slug: null }), [], names)), (e) => e.type === RatingsOverallCard)).toEqual([]);
+    expect(all(await render(contractorDetailFromCore(core({ slug: null }), names)), (e) => e.type === RatingsOverallCard)).toEqual([]);
     reads.mode = "firebase";
-    const [card] = all(await render(contractorDetailFromCore(core(), [], names)), (e) => e.type === RatingsOverallCard);
+    const [card] = all(await render(contractorDetailFromCore(core(), names)), (e) => e.type === RatingsOverallCard);
     expect(all(card.props.footer, (e) => e.type === OwnRatingsLink)[0].props.owned).toBeNull();
   });
 

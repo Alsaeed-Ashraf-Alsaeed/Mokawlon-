@@ -148,13 +148,13 @@ describe("the words and the rule are the app's", () => {
 
 describe("the profile: the count, the shelf, then the link", () => {
   it("from Postgres: twelve of twenty-three, and the link to the list; twelve of twelve, none", () => {
-    expect(contractorDetailFromCore(core(), [], names).allWorks).toEqual({ href: `${PROFILE}/works`, label: "عرض كل الأعمال (23)" });
-    expect(contractorDetailFromCore(core({ portfolioTotal: 12 }), [], names).allWorks).toBeNull();
+    expect(contractorDetailFromCore(core(), names).allWorks).toEqual({ href: `${PROFILE}/works`, label: "عرض كل الأعمال (23)" });
+    expect(contractorDetailFromCore(core({ portfolioTotal: 12 }), names).allWorks).toBeNull();
   });
 
   it("from Firestore: every work it reads, and no link (that build goes whole)", () => {
     const u = userFromJson({ phone: PHONE, name: "x", type: "worker", projects: [{ name: "a", imageUrl: "https://x/a.jpg" }] });
-    expect(detailFromUser(u, []).allWorks).toBeNull();
+    expect(detailFromUser(u).allWorks).toBeNull();
   });
 
   const draw = async (view: unknown) => {
@@ -166,7 +166,7 @@ describe("the profile: the count, the shelf, then the link", () => {
     all(tree, (e) => typeof e.type === "function" && (e.type as { name: string }).name === "Section" && e.props.title === title);
 
   it("draws «الأعمال السابقة (23)», the twelve, and «عرض كل الأعمال (23)» under them", async () => {
-    const tree = await draw(contractorDetailFromCore(core(), [], names));
+    const tree = await draw(contractorDetailFromCore(core(), names));
     const [s] = section(tree, "الأعمال السابقة (23)");
     expect(all(s, (e) => e.type === "ul")[0].props.className).toBe(WORKS_GRID);
     expect(all(s, (e) => e.type === WorkTile)).toHaveLength(12);
@@ -177,12 +177,12 @@ describe("the profile: the count, the shelf, then the link", () => {
   });
 
   it("all of them in hand: the count, no link; none: the section and the app's words", async () => {
-    const all12 = await draw(contractorDetailFromCore(core({ portfolioTotal: 12 }), [], names));
+    const all12 = await draw(contractorDetailFromCore(core({ portfolioTotal: 12 }), names));
     const [s] = section(all12, "الأعمال السابقة (12)");
     expect(all(s, (e) => e.type === SeeAll)).toEqual([]);
     // A served count below the shelf: the shelf's, as the app writes it.
-    expect(section(await draw(contractorDetailFromCore(core({ portfolioTotal: 0 }), [], names)), "الأعمال السابقة (12)")).toHaveLength(1);
-    const none = await draw(contractorDetailFromCore(core({ portfolio: [], portfolioTotal: 0 }), [], names));
+    expect(section(await draw(contractorDetailFromCore(core({ portfolioTotal: 0 }), names)), "الأعمال السابقة (12)")).toHaveLength(1);
+    const none = await draw(contractorDetailFromCore(core({ portfolio: [], portfolioTotal: 0 }), names));
     const [empty] = section(none, "الأعمال السابقة");
     expect(all(empty, (e) => e.type === "p").map(words)).toEqual(["لم يضف المقاول أعمالاً بعد"]);
     expect(all(empty, (e) => e.type === WorkTile)).toEqual([]);

@@ -70,7 +70,7 @@ async function contractor(mode: "api" | "firebase"): Promise<string> {
     ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
     trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
     portfolio: [], portfolioTotal: 0, jobsDoneCount: 0,
-  } as never, [], { trades: ["سباك"], city: "الرياض" });
+  } as never, { trades: ["سباك"], city: "الرياض" });
   // The worst case: a view that names the contractor's numbers, as a server before 10 Nov sent them. On Firebase the page
   // writes by its own key, which is not a contact and is the build's address (`writeKey`), so it is left as the view has it.
   state.found = { kind: "page", similar: [], view: { ...view, phone: NUMBER, whatsapp: WHATSAPP, writeKey: mode === "firebase" ? { phone: "x" } : null } };

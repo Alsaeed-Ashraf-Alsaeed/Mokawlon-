@@ -131,7 +131,7 @@ const PAGES = {
       ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
       trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
       portfolio: [], portfolioTotal: 0, jobsDoneCount: 0,
-    } as never, [], { trades: ["سباك"], city: "الرياض" }) };
+    } as never, { trades: ["سباك"], city: "الرياض" }) };
     return (await import("@/app/contractor/[address]/page")).default({ params: Promise.resolve({ address: "moassasat-albinaa-7h3k" }) } as never);
   },
 };

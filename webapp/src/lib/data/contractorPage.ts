@@ -31,7 +31,7 @@ export async function loadContractorPage(segment: string): Promise<ContractorPag
   const worker = await getContractor(phone);
   if (!worker) return { kind: "missing" };
   // No reviews read: the page draws none (its one rating is the card, which a Firestore contractor does not have).
-  return { kind: "page", view: detailFromUser(worker, []) };
+  return { kind: "page", view: detailFromUser(worker) };
 }
 
 /** Whose ratings `/contractor/<slug>/reviews` shows (the public ratings page, S-C1), from Postgres only. */

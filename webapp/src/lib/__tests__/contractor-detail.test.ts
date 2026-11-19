@@ -8,7 +8,6 @@ import {
   contractorDetailFromCore, detailFromUser, pageActions, tradeOrder, type ContractorDetailView,
 } from "@/lib/models/contractorDetail";
 import { userFromJson, type UserModel } from "@/lib/models/user";
-import type { Review } from "@/lib/models/review";
 import type { ContractorCardView } from "@/lib/models/contractorCard";
 import { relatedFrom } from "@/lib/data/contractorRelated";
 import {
@@ -17,22 +16,19 @@ import {
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
-import type { Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
 import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE CONTRACTOR PAGE'S PUBLIC SURFACE (8c), written out: editing it changes what the page publishes. */
 const DETAIL_KEYS = [
-  "aboutMe", "allReviews", "allWorks", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "listsKey",
+  "aboutMe", "allWorks", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "listsKey",
   "nafathVerified", "name",
-  "overall", "phone", "portfolio", "portfolioTotal", "rating", "ratingsPath", "respondsFast", "response", "reviews",
+  "overall", "phone", "portfolio", "portfolioTotal", "rating", "ratingsPath", "respondsFast", "response",
   "saveKey", "trades", "verificationLine", "verified", "whatsapp", "writeKey",
 ];
-const REVIEW_KEYS = ["body", "id", "rate", "raterImageUrl", "raterKey", "raterName", "reply", "when"];
 const PORTFOLIO_KEYS = ["href", "imageUrl", "note", "photoCount", "title", "when"];
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const PHONE = "+966552170006";
-const RATER = "+966552170007";
 const PROVED_WA = "+966552170042";
 
 const user = (over: Record<string, unknown> = {}): UserModel => userFromJson({
@@ -42,11 +38,6 @@ const user = (over: Record<string, unknown> = {}): UserModel => userFromJson({
   jobsDone: ["a", "b"], hourlyRate: " 200 ريال ", quoteResponses: 4, quoteResponseMinutes: 170,
   date: "2025-01-02 06:04:05.000", wasCustomer: false, ...over,
 }, PHONE);
-
-const fsReview: Review = {
-  id: "r1", raterPhone: RATER, raterName: "عميل", raterImageUrl: "", rate: 5, body: "ممتاز",
-  date: "2025-02-02 10:00:00.000", reply: "", replyDate: "",
-};
 
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "moassasat-albinaa-7h3k", matchedBy: "slug",
@@ -60,17 +51,12 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
     tradeIds: [7], cityId: 1, completedOn: "2025-03-04" }],
   portfolioTotal: 14, jobsDoneCount: 2, overall: { count: 0, avg: null }, ...over,
 });
-const coreReview: CoreReview = {
-  id: "r1", rate: 5, body: "ممتاز", reply: null, repliedAt: null, writtenAt: "2025-02-02T07:00:00.000Z",
-  raterName: "عميل", legacy: false, criteria: { workmanship: 5 },
-};
 const names = { trades: ["سباك", "كهربائي"], city: "الرياض" };
 
 describe("the contractor page's view is the whole of what the page reads (8c)", () => {
-  it("both databases give exactly the pinned keys, and a review and a work theirs", () => {
-    for (const v of [detailFromUser(user(), [fsReview]), contractorDetailFromCore(core(), [coreReview], names)]) {
+  it("both databases give exactly the pinned keys, and a work theirs; neither a review (the app's 15 Nov header, c681900d)", () => {
+    for (const v of [detailFromUser(user()), contractorDetailFromCore(core(), names)]) {
       expect(Object.keys(v).sort()).toEqual(DETAIL_KEYS);
-      expect(Object.keys(v.reviews[0]).sort()).toEqual(REVIEW_KEYS);
       expect(Object.keys(v.portfolio[0]).sort()).toEqual(PORTFOLIO_KEYS);
     }
   });
@@ -78,34 +64,33 @@ describe("the contractor page's view is the whole of what the page reads (8c)", 
 
 describe("a Firestore contractor's page says what the live page said", () => {
   it("its address, heading fallback, verification state, and the keys its widgets write by", () => {
-    const v = detailFromUser(user({ name: "" }), [fsReview]);
+    const v = detailFromUser(user({ name: "" }));
     expect(v.canonicalPath).toBe(`/contractor/${encodeURIComponent(PHONE)}`);
     expect(v.name).toBe(PHONE);
     expect(v.verificationLine).toBe("حالة التوثيق: قيد المراجعة");
     expect(v.writeKey).toEqual({ phone: PHONE });
-    expect(v.reviews[0].raterKey).toBe(RATER);
     expect([v.jobsDone, v.portfolioTotal, v.hourlyRate]).toEqual([2, 1, "200 ريال"]);
     expect(v.saveKey).toBeNull();
     expect(pageActions(v, "firebase")).toEqual({ review: true, reply: true, leadCounter: true, chat: true, save: true, report: true, invite: false });
   });
 
   it("in a build for the new backend it has no id to save by, so no save (W-2u)", () => {
-    const fsInApi = pageActions(detailFromUser(user({}), [fsReview]), "api");
+    const fsInApi = pageActions(detailFromUser(user({})), "api");
     expect([fsInApi.save, fsInApi.review, fsInApi.reply, fsInApi.invite]).toEqual([false, false, false, false]);
   });
 });
 
 describe("a past project holds its pictures (PORTFOLIO-GALLERY, 0365)", () => {
   it("a Postgres project's tile counts its pictures and links its own page, where the album is drawn", () => {
-    const [w] = contractorDetailFromCore(core(), [], names).portfolio;
+    const [w] = contractorDetailFromCore(core(), names).portfolio;
     expect([w.imageUrl, w.photoCount, w.href]).toEqual(["https://x/p.webp", 3, "/ideas/p1"]);
     // One picture is one: no badge is drawn under two.
-    const one = contractorDetailFromCore(core({ portfolio: [{ ...core().portfolio[0], photos: ["https://x/p.webp"] }] }), [], names);
+    const one = contractorDetailFromCore(core({ portfolio: [{ ...core().portfolio[0], photos: ["https://x/p.webp"] }] }), names);
     expect(one.portfolio[0].photoCount).toBe(1);
   });
 
   it("a Firestore project is one picture with no page of its own", () => {
-    const fs = detailFromUser(user(), [fsReview]).portfolio;
+    const fs = detailFromUser(user()).portfolio;
     expect(fs.every((w) => w.photoCount === 1 && w.href === null)).toBe(true);
   });
 
@@ -118,19 +103,18 @@ describe("a past project holds its pictures (PORTFOLIO-GALLERY, 0365)", () => {
 });
 
 describe("a Postgres contractor's page carries one number, in one field", () => {
-  const v = contractorDetailFromCore(core(), [coreReview], names);
+  const v = contractorDetailFromCore(core(), names);
 
   it("links by the slug, and the id only when there is none", () => {
     expect(v.canonicalPath).toBe("/contractor/moassasat-albinaa-7h3k");
-    expect(contractorDetailFromCore(core({ slug: null }), [], names).canonicalPath)
+    expect(contractorDetailFromCore(core({ slug: null }), names).canonicalPath)
       .toBe("/contractor/01890a5d-ac96-774b-bcce-b302099d0001");
   });
 
-  it("a Postgres page carries NO contact number (owner, 10 Nov), and no write key, no reviewer key", () => {
+  it("a Postgres page carries NO contact number (owner, 10 Nov), and no write key", () => {
     expect(v.phone).toBe("");
     expect(v.whatsapp).toBe("");
     expect(v.writeKey).toBeNull();
-    expect(v.reviews[0].raterKey).toBeNull();
     expect(JSON.stringify(v)).not.toContain("552170006");
     expect(pageActions(v, "firebase")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false, invite: false });
   });
@@ -150,44 +134,37 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
   });
 
   it("a body that STILL carries numbers (an older server) is not read: the page gets none", () => {
-    const w = contractorDetailFromCore(core({ phone: PHONE, whatsapp: PROVED_WA } as unknown as Partial<CoreDetail>), [], names);
+    const w = contractorDetailFromCore(core({ phone: PHONE, whatsapp: PROVED_WA } as unknown as Partial<CoreDetail>), names);
     expect([w.phone, w.whatsapp]).toEqual(["", ""]);
     expect(JSON.stringify(w)).not.toContain(PROVED_WA);
   });
 
   it("a nameless contractor reads «مقاول», never a number", () => {
-    expect(contractorDetailFromCore(core({ name: "  " }), [], names).name).toBe("مقاول");
+    expect(contractorDetailFromCore(core({ name: "  " }), names).name).toBe("مقاول");
   });
 
   it("verification is the badge or «غير موثق», never an in-between state", () => {
     expect(v.verificationLine).toBe("حالة التوثيق: غير موثق");
-    expect(contractorDetailFromCore(core({ verified: true }), [], names).verificationLine)
+    expect(contractorDetailFromCore(core({ verified: true }), names).verificationLine)
       .toBe("حساب موثّق — تم التحقق من هويته.");
   });
 
   it("the card's wording and floor for the response, the Riyadh day for the join date", () => {
     expect([v.response, v.respondsFast]).toEqual(["خلال ساعة", true]);
-    expect(contractorDetailFromCore(core({ avgResponseMinutes: null }), [], names).response).toBeNull();
+    expect(contractorDetailFromCore(core({ avgResponseMinutes: null }), names).response).toBeNull();
     expect(v.joinedAt?.toISOString()).toBe("2025-01-01T21:00:00.000Z");
   });
 
   it("the works strip and the total are different numbers, and the total is the heading's", () => {
     expect([v.portfolio.length, v.portfolioTotal, v.jobsDone, v.hourlyRate]).toEqual([1, 14, 2, "200 ريال"]);
     expect(v.portfolio[0].when?.toISOString()).toBe("2025-03-03T21:00:00.000Z");
-    expect(contractorDetailFromCore(core({ portfolio: [{ ...core().portfolio[0], completedOn: null }] }), [], names)
+    expect(contractorDetailFromCore(core({ portfolio: [{ ...core().portfolio[0], completedOn: null }] }), names)
       .portfolio[0].when).toBeNull();
   });
 
   it("a rating needs a review and a positive average", () => {
     expect(v.rating).toEqual({ value: 4.5, count: 4 });
-    expect(contractorDetailFromCore(core({ ratingCount: 0, ratingAvg: 4 }), [], names).rating).toBeNull();
-  });
-
-  it("a review's reply and its time", () => {
-    expect(v.reviews[0].reply).toBeNull();
-    expect(v.reviews[0].when?.toISOString()).toBe("2025-02-02T07:00:00.000Z");
-    expect(contractorDetailFromCore(core(), [{ ...coreReview, reply: "شكرا", writtenAt: "garbage" }], names)
-      .reviews[0]).toMatchObject({ reply: "شكرا", when: null });
+    expect(contractorDetailFromCore(core({ ratingCount: 0, ratingAvg: 4 }), names).rating).toBeNull();
   });
 
   it("trades are listed primary first, then by ordinal", () => {
@@ -198,7 +175,7 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
 describe("the related rail", () => {
   const card = (href: string) => ({ href }) as ContractorCardView;
   const view = (over: Partial<ContractorDetailView> = {}) =>
-    ({ ...contractorDetailFromCore(core(), [], names), ...over }) as ContractorDetailView;
+    ({ ...contractorDetailFromCore(core(), names), ...over }) as ContractorDetailView;
 
   it("asks for the primary trade in the contractor's city, and never shows the page's own card", async () => {
     const asked: unknown[] = [];
@@ -304,13 +281,13 @@ describe("the sitemap's contractor pages from Postgres (8d)", () => {
 
 describe("the ratings card's numbers and where it goes (each_worker_page.dart's PublicRatingsCard, phase 2)", () => {
   it("the overall as served, read by the app's rules; the door's address by the slug, none without one; nothing off Postgres", () => {
-    const v = contractorDetailFromCore(core({ overall: { count: 7, avg: 4.3 } }), [], names);
+    const v = contractorDetailFromCore(core({ overall: { count: 7, avg: 4.3 } }), names);
     expect(v.overall).toEqual({ count: 7, avg: 4.3 });
     expect(v.ratingsPath).toBe(`/contractor/${encodeURIComponent(core().slug ?? "")}/reviews`);
     // An average outside one to five is no number to draw, and a zero count no rating (ratings.ts's tally).
-    expect(contractorDetailFromCore(core({ overall: { count: 0, avg: 4 } }), [], names).overall).toEqual({ count: 0, avg: null });
-    expect(contractorDetailFromCore(core({ slug: null }), [], names).ratingsPath).toBeNull();
-    const fs = detailFromUser(user(), [fsReview]);
+    expect(contractorDetailFromCore(core({ overall: { count: 0, avg: 4 } }), names).overall).toEqual({ count: 0, avg: null });
+    expect(contractorDetailFromCore(core({ slug: null }), names).ratingsPath).toBeNull();
+    const fs = detailFromUser(user());
     expect([fs.overall, fs.ratingsPath]).toEqual([null, null]);
   });
 });

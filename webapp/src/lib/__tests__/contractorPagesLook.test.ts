@@ -36,7 +36,7 @@ const page = async () =>
 
 describe("a contractor's page puts the way to reach them first", () => {
   it("the rail first in the DOM, before the about; at lg the rail in the second column of the first row, the content the first", async () => {
-    state.found = { kind: "page", view: contractorDetailFromCore(core(), [], { trades: ["سباكة"], city: "الرياض" }) };
+    state.found = { kind: "page", view: contractorDetailFromCore(core(), { trades: ["سباكة"], city: "الرياض" }) };
     const all = walk(await page());
     const body = all.find((e) => e.type === Container && cls(e).includes("lg:grid-cols-[minmax(0,1fr)_21rem]"))!;
     const kids = [body.props.children].flat().filter(isEl);

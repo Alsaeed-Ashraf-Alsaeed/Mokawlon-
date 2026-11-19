@@ -42,19 +42,19 @@ describe("«نفاذ» under a contractor's name", () => {
   });
 
   it("both databases carry the mark into the view", () => {
-    expect(contractorDetailFromCore(core({ nafathVerified: true }), [], names).nafathVerified).toBe(true);
-    expect(contractorDetailFromCore(core(), [], names).nafathVerified).toBe(false);
-    expect(detailFromUser(userFromJson({ name: "م", nafathVerified: true }, "+966552170006"), []).nafathVerified).toBe(true);
-    expect(detailFromUser(userFromJson({ name: "م" }, "+966552170006"), []).nafathVerified).toBe(false);
+    expect(contractorDetailFromCore(core({ nafathVerified: true }), names).nafathVerified).toBe(true);
+    expect(contractorDetailFromCore(core(), names).nafathVerified).toBe(false);
+    expect(detailFromUser(userFromJson({ name: "م", nafathVerified: true }, "+966552170006")).nafathVerified).toBe(true);
+    expect(detailFromUser(userFromJson({ name: "م" }, "+966552170006")).nafathVerified).toBe(false);
   });
 
   it("the page draws the badge, at the Dart's default side and labelled, only for a verified contractor", async () => {
-    state.found = { kind: "page", view: contractorDetailFromCore(core({ nafathVerified: true }), [], names) };
+    state.found = { kind: "page", view: contractorDetailFromCore(core({ nafathVerified: true }), names) };
     expect(badges(await page()).map((b) => [b.props.mark, b.props.size ?? 20, b.props.labelled ?? true])).toEqual([["nafath", 20, true]]);
     // A contractor verified by the platform («موثّق») but not through Nafath: the page's own chip, and no «نفاذ».
-    state.found = { kind: "page", view: contractorDetailFromCore(core({ verified: true }), [], names) };
+    state.found = { kind: "page", view: contractorDetailFromCore(core({ verified: true }), names) };
     expect(badges(await page())).toEqual([]);
-    state.found = { kind: "page", view: contractorDetailFromCore(core(), [], names) };
+    state.found = { kind: "page", view: contractorDetailFromCore(core(), names) };
     const tree = await page();
     expect(badges(tree)).toEqual([]);
     expect(JSON.stringify(tree), "CONTROL: the page is drawn").toContain("مقاول الاختبار");

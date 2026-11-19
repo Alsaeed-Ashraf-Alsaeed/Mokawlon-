@@ -603,11 +603,11 @@ describe("the contractor page hands the form who is reviewed, by the build's id"
     ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
     trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
     portfolio: [], portfolioTotal: 0, jobsDoneCount: 0,
-  } as never, [], { trades: ["سباك"], city: "الرياض" });
+  } as never, { trades: ["سباك"], city: "الرياض" });
   const firestoreContractor = async () => {
     const { detailFromUser } = await import("@/lib/models/contractorDetail");
     const { userFromJson } = await import("@/lib/models/user");
-    return detailFromUser(userFromJson({ name: "مؤسسة البناء", services: ["سباك"], location: "الرياض" }, HIM), []);
+    return detailFromUser(userFromJson({ name: "مؤسسة البناء", services: ["سباك"], location: "الرياض" }, HIM));
   };
 
   it("the account on a Postgres page in a build for the new backend, the phone on a Firestore page in a Firebase build; none crosswise", async () => {

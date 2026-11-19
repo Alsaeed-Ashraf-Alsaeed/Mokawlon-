@@ -80,13 +80,13 @@ describe("the app's «إعلانات المقاول», held to the Dart", () => 
 
 describe("the page mounts the lists for a contractor with a slug, under the works", () => {
   it("the view carries the slug as the lists' key on Postgres; none without a slug, none on Firebase", () => {
-    expect(contractorDetailFromCore(core(), [], names).listsKey).toBe("contractor-lists-a8");
-    expect(contractorDetailFromCore(core({ slug: null }), [], names).listsKey).toBeNull();
-    expect(detailFromUser(userFromJson({ name: "م" }, "+966552170006"), []).listsKey).toBeNull();
+    expect(contractorDetailFromCore(core(), names).listsKey).toBe("contractor-lists-a8");
+    expect(contractorDetailFromCore(core({ slug: null }), names).listsKey).toBeNull();
+    expect(detailFromUser(userFromJson({ name: "م" }, "+966552170006")).listsKey).toBeNull();
   });
 
   it("ContractorLists by that key, after the works section; no lists without one", async () => {
-    state.found = { kind: "page", view: contractorDetailFromCore(core(), [], names) };
+    state.found = { kind: "page", view: contractorDetailFromCore(core(), names) };
     const tree = await page();
     expect(find(tree, (e) => e.type === ContractorLists).map((e) => e.props.slug)).toEqual(["contractor-lists-a8"]);
     // In the content column, after the works (each_worker_page.dart: the lists come after _projectsSection).
@@ -95,7 +95,7 @@ describe("the page mounts the lists for a contractor with a slug, under the work
     const at = (pick: (e: El) => boolean) => kids.findIndex((k) => isEl(k) && pick(k));
     expect(at((e) => e.props.title === WORKS_TITLE)).toBeGreaterThan(-1);
     expect(at((e) => e.type === ContractorLists)).toBeGreaterThan(at((e) => e.props.title === WORKS_TITLE));
-    state.found = { kind: "page", view: contractorDetailFromCore(core({ slug: null }), [], names) };
+    state.found = { kind: "page", view: contractorDetailFromCore(core({ slug: null }), names) };
     const none = await page();
     expect(find(none, (e) => e.type === ContractorLists)).toEqual([]);
     expect(JSON.stringify(none), "CONTROL: the page is drawn").toContain("مقاول الاختبار");

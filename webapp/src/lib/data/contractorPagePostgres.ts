@@ -46,7 +46,7 @@ export async function contractorPageFromPostgres(
     tr.tradeNames(tradeOrder(detail.trades)),
     pl.cardPlaceNames({ cityId: detail.cityId, districtId: null }),
   ]);
-  return { kind: "page", view: contractorDetailFromCore(detail, [], { trades, city: place.city }) };
+  return { kind: "page", view: contractorDetailFromCore(detail, { trades, city: place.city }) };
 }
 
 /** Whose ratings `/contractor/<slug>/reviews` shows: the contractor behind an address, by its canonical slug (anything else is

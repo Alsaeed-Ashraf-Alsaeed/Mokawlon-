@@ -51,7 +51,8 @@ describe("the doors", () => {
   it("a Firestore contractor's page reads the contractor and no reviews, which it no longer draws", async () => {
     state.mode = "firestore";
     const page = await loadContractorPage("%2B966500000000");
-    expect(page.kind === "page" && page.view.reviews).toEqual([]);
+    if (page.kind !== "page") throw new Error(page.kind);
+    expect(Object.keys(page.view)).not.toContain("reviews");
     expect(state.asked).toEqual([["contractor", "+966500000000"]]);
   });
 });

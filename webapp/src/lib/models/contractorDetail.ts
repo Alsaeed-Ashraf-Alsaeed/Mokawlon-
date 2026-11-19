@@ -35,9 +35,6 @@
  *
  *  - `writeKey`: the phone the six widgets are keyed by. `null` on Postgres, and
  *    `pageActions` below is where the page asks which widgets a view can support.
- *  - `ReviewView.raterKey`: the reviewer's phone, for the reply widget. The live page
- *    publishes it and is not changed: only the new version matters (owner, 17 September).
- *    Postgres has no reviewer phone to publish.
  *  - `verificationLine`'s in-between states, «قيد المراجعة» and «مرفوض». Core publishes only
  *    whether a contractor is verified: pending is between them and the platform.
  *
@@ -48,20 +45,19 @@
  *    there (W-6a: B7 and F1), and whose reply widget it is (W-6b: B1 and F3). The directory's API answers it
  *    to anybody, and the page's own address falls back to it when there is no slug. `null` on
  *    Firestore.
- *  - `allReviews`: the link to every review (B2), when there are more than the six the page draws. On Firestore the
- *    page keeps drawing the twelve it reads, with no link: that build goes whole (owner, 9 November 2026), and its
- *    list would be a second reader of a collection nothing else will read.
+ *
+ * No page carries a review, on either database: the one rating a page draws is the card (`overall`, Postgres only; the
+ * app's 15 Nov header), and every rating is the ratings page (`ratingsPath`). The six reviews and their list are gone, as
+ * c681900d removed the app's.
  */
 import {
   earnedRating, isVerified, respondsFast, responseLabel, VERIFICATION_LABEL, type UserModel,
 } from "./user";
 import { parseStamp } from "./askedService";
 import { portfolioOf } from "./project";
-import type { Review } from "./review";
 import { cardStarsOf, cardStarsShareLine, fastResponse, labelOf, riyadhDay } from "./contractorCard";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
-import type { PortfolioItem as CoreWork, Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
-import { allReviewsLink, REVIEWS_ON_PROFILE } from "./allReviews";
+import type { PortfolioItem as CoreWork } from "../../../../backend/core/src/contractor-reviews.ts";
 import { tally, type RatingTally } from "./ratings";
 import { allWorksLink } from "./allWorks";
 
@@ -107,9 +103,6 @@ export interface ContractorDetailView {
   jobsDone: number;
   /** The rate as the contractor wrote it, `''` when none. */
   hourlyRate: string;
-  reviews: ReviewView[];
-  /** Postgres only: «عرض كل التقييمات (N)» and where it goes, when there are reviews past the ones drawn (B2). */
-  allReviews: { href: string; label: string } | null;
   /** Firestore only: the phone the page's six Firestore-writing widgets are keyed by. */
   writeKey: { phone: string } | null;
   /** Postgres only: the contractor's account id, what the save toggle saves on the new backend (W-2u). */
@@ -126,18 +119,6 @@ export interface PortfolioView {
   /** Postgres only: the project's own page (C8, `/ideas/<id>`), which draws its album. Firestore's projects have no
    *  id to address one by. */
   href: string | null;
-}
-
-export interface ReviewView {
-  id: string;
-  raterName: string;
-  raterImageUrl: string;
-  rate: number;
-  body: string;
-  when: Date | null;
-  reply: string | null;
-  /** Firestore only: the reviewer's phone, which the reply widget is keyed by. */
-  raterKey: string | null;
 }
 
 /** Which of the page's Firestore-writing widgets a view can support. */
@@ -201,7 +182,7 @@ export function contractorShareText(
 }
 
 /** A Firestore contractor, as their page: the live page's content, keys and all. */
-export function detailFromUser(u: UserModel, reviews: readonly Review[]): ContractorDetailView {
+export function detailFromUser(u: UserModel): ContractorDetailView {
   return {
     canonicalPath: `/contractor/${encodeURIComponent(u.phone)}`,
     // The live page's own fallback, kept on the live path.
@@ -231,28 +212,20 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
     allWorks: null,
     jobsDone: u.jobsDone.length,
     hourlyRate: u.hourlyRate.trim(),
-    reviews: reviews.map((r) => ({
-      id: r.id, raterName: r.raterName, raterImageUrl: r.raterImageUrl, rate: r.rate, body: r.body,
-      when: parseStamp(r.date), reply: r.reply ? r.reply : null, raterKey: r.raterPhone,
-    })),
-    allReviews: null,
     writeKey: { phone: u.phone },
     saveKey: null,
   };
 }
 
 /**
- * A Postgres contractor (core's C2) with their reviews (C3), as their page: with the trade
- * labels, primary first, and the city's name. The page draws the first six reviews of the C3 page it holds, and links
- * to the rest when it holds more or C3 has another page (`reviewsNext`, its cursor), as the app's profile does.
+ * A Postgres contractor (core's C2), as their page: with the trade labels, primary first, and the city's name.
  *
  * Reads only what the page shows. C2 also carries the ids, the region, the service areas,
  * the rate in halalas, and each work's trades and city; none is copied. Its Nafath flag is,
  * since the page draws the official «نفاذ» under the name (a6d676a3). The link is the SLUG, the id when a row has none.
  */
 export function contractorDetailFromCore(
-  d: CoreDetail, reviews: readonly CoreReview[], names: { trades: string[]; city: string | null },
-  reviewsNext: string | null = null,
+  d: CoreDetail, names: { trades: string[]; city: string | null },
 ): ContractorDetailView {
   const minutes = d.avgResponseMinutes;
   const canonicalPath = `/contractor/${encodeURIComponent(d.slug ?? d.id)}`;
@@ -286,8 +259,6 @@ export function contractorDetailFromCore(
     allWorks: allWorksLink(canonicalPath, d.portfolioTotal, d.portfolio.length),
     jobsDone: d.jobsDoneCount,
     hourlyRate: d.hourlyRateText.trim(),
-    reviews: reviews.slice(0, REVIEWS_ON_PROFILE).map(reviewFromCore),
-    allReviews: allReviewsLink(canonicalPath, d.ratingCount, reviews.length, reviewsNext),
     writeKey: null,
     saveKey: d.id,
   };
@@ -302,28 +273,6 @@ export function workFromCore(p: Pick<CoreWork, "id" | "imageUrl" | "title" | "no
     imageUrl: p.imageUrl, title: p.title, note: p.note, when: riyadhDay(p.completedOn ?? ""),
     photoCount: Math.max(1, p.photos?.length ?? 1), href: `/ideas/${encodeURIComponent(p.id)}`,
   };
-}
-
-/** One of core's reviews (C3), as the page draws it: on the profile, and on the list of every review. */
-export function reviewFromCore(r: CoreReview): ReviewView {
-  return {
-    id: r.id,
-    raterName: r.raterName,
-    // Core publishes no reviewer photo: the placeholder, as for a Firestore review without one.
-    raterImageUrl: "",
-    rate: r.rate,
-    body: r.body,
-    when: stamp(r.writtenAt),
-    reply: r.reply,
-    raterKey: null,
-  };
-}
-
-/** A `timestamptz` as core sends it (ISO, or Postgres's own spelling), or null. */
-function stamp(raw: string): Date | null {
-  if (!raw) return null;
-  const d = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
-  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 /** Trade ids in the order the page lists them: the primary first, then by ordinal. */
