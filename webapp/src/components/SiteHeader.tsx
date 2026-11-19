@@ -6,9 +6,10 @@
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
+import { EASE, FAST, MEDIUM, SPRING, STAGGER, seconds } from "@/lib/motion";
+import { Sheet } from "@/components/ui/Sheet";
+import { Magnetic } from "@/components/ui/Magnetic";
 import { AccountMenu, SignInLink, useSignedIn } from "@/components/auth/AccountMenu";
 import { SIGN_IN, headerCta, type HeaderCta } from "@/lib/headerCta";
 import { AppLink, AppLink as Link } from "@/components/nav/AppLink";
@@ -120,7 +121,7 @@ const Wordmark = ({ size = 32 }: { size?: number }) => (
       width={size}
       height={size}
       priority
-      className="rounded-xl object-contain"
+      className="rounded-xl object-contain shadow-[0_4px_14px_-4px_rgba(16,40,27,0.35)] transition-transform duration-medium ease-[var(--ease-glide)] group-data-scrolled/header:scale-90"
       style={{ width: size, height: size }}
     />
     <span className="text-[17px] font-extrabold tracking-tight">مقاولون</span>
@@ -147,27 +148,28 @@ const Chevron = ({ open }: { open: boolean }) => (
 /**
  * The sticky header.
  *
- * Two changes from the bar this replaces, both of them the difference between
- * chrome and a header:
+ * At rest it is no surface at all: the logo, the nav and the actions sit on the
+ * top of the page, and the page's own ground runs up behind them. Once the page
+ * moves, a floating island of glass fades in behind the row — blurred, lit along
+ * its top edge, inset from the window's edges — and the logo draws in a little.
+ * That is the 2026 shape of a site header, and all of it is opacity and
+ * transform on one layer: the header's box keeps its height, so nothing under it
+ * moves, and the sticky bars that sit at `--header-h` still meet it.
  *
- * 1. **Height.** It was `h-14` — 56px, which is Material's `AppBar` height and
- *    the exact measurement a phone uses because a phone cannot spare more. A
- *    web header is 68–72px, and the extra 16px is most of what makes the top of
- *    the page stop looking like a running app.
- * 2. **It reacts to the scroll.** At rest it is nearly transparent, so the hero
- *    band runs up under it and the page starts at the top of the viewport
- *    rather than 56px down. Once the page moves it takes on its ground, its
- *    hairline and a shadow. Both states are one class swap on a `data-`
- *    attribute, driven by a passive scroll listener that only ever writes when
- *    the boolean actually flips.
+ * The glass is a child layer rather than the header itself, which carries no
+ * filter, opacity or name of its own: any of those would make the header a
+ * backdrop root and leave the island blurring nothing. The view-transition name
+ * the route change needs is given only while one runs (globals.css).
+ *
+ * `scrolled` is written by a passive scroll listener only when it flips.
  */
 export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const reduced = useReducedMotion();
-  const panelRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const closeTimer = useRef<number | null>(null);
 
@@ -191,26 +193,6 @@ export function SiteHeader() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
-
-  // A drawer covers the page, so the page behind it must not scroll.
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    panelRef.current?.focus();
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
 
   // The desktop dropdown closes on Escape and on any click that lands outside
   // the nav — a menu that can only be dismissed by re-clicking its own trigger
@@ -255,12 +237,22 @@ export function SiteHeader() {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
   };
 
-  const header = (
+  const item = (active: boolean) =>
+    `relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 font-medium transition-colors duration-fast ${
+      active ? "text-accent" : "text-ink-muted hover:text-ink"
+    }`;
+
+  return (
     <header
       data-scrolled={scrolled ? "" : undefined}
-      className="sticky top-0 z-50 border-b border-transparent bg-surface/70 backdrop-blur-xl transition-[background-color,border-color,box-shadow] duration-medium data-scrolled:border-line/70 data-scrolled:bg-surface/95 data-scrolled:shadow-soft"
+      className="site-header group/header sticky top-0 z-50 h-[var(--header-h)]"
     >
-      <div className="mx-auto flex h-[var(--header-h)] max-w-wide items-center gap-3 px-5 sm:px-8 lg:px-10">
+      {/* The island. Inset from the window, as wide as the content row. */}
+      <div
+        aria-hidden="true"
+        className="glass pointer-events-none absolute inset-x-2 inset-y-1.5 mx-auto max-w-[calc(var(--container-wide)+1rem)] scale-[0.985] rounded-[var(--radius-island)] opacity-0 transition-[opacity,transform] duration-medium ease-[var(--ease-glide)] group-data-scrolled/header:scale-100 group-data-scrolled/header:opacity-100 sm:inset-x-4"
+      />
+      <div className="relative mx-auto flex h-full max-w-wide items-center gap-3 px-5 sm:px-8 lg:px-10">
         <Link
           href="/"
           spinner={false}
@@ -274,62 +266,88 @@ export function SiteHeader() {
           ref={navRef}
           className="ms-6 hidden items-center gap-0.5 text-[15px] lg:flex"
           aria-label="التنقل"
+          onMouseLeave={() => setHovered(null)}
         >
-          {NAV.map((item) =>
-            item.children ? (
-              <div
-                key={item.href}
-                className="relative"
-                onMouseEnter={() => {
-                  cancelClose();
-                  setMenu(item.href);
-                }}
-                onMouseLeave={scheduleClose}
-              >
+          {NAV.map((entry) => (
+            <div
+              key={entry.href}
+              className="relative"
+              onMouseEnter={() => {
+                setHovered(entry.href);
+                if (!entry.children) return;
+                cancelClose();
+                setMenu(entry.href);
+              }}
+              onMouseLeave={entry.children ? scheduleClose : undefined}
+            >
+              {/* The hover pill: one element that follows the pointer from item
+                  to item rather than each item lighting up on its own. */}
+              {hovered === entry.href && (
+                <motion.span
+                  layoutId={reduced ? undefined : "nav-hover"}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-full bg-ink/[0.05]"
+                  transition={SPRING.snappy}
+                />
+              )}
+              {entry.children ? (
                 <button
                   type="button"
-                  aria-expanded={menu === item.href}
+                  aria-expanded={menu === entry.href}
                   aria-haspopup="true"
-                  onClick={() => setMenu((m) => (m === item.href ? null : item.href))}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-medium transition-colors duration-fast ${
-                    isActive(item.href) || menu === item.href
-                      ? "text-accent"
-                      : "text-ink-muted hover:text-ink"
-                  }`}
+                  onClick={() => setMenu((m) => (m === entry.href ? null : entry.href))}
+                  className={item(isActive(entry.href) || menu === entry.href)}
                 >
-                  {item.label}
-                  <Chevron open={menu === item.href} />
-                  {isActive(item.href) && <ActiveRule reduced={!!reduced} />}
+                  {entry.label}
+                  <Chevron open={menu === entry.href} />
+                  {isActive(entry.href) && <ActiveRule reduced={!!reduced} />}
                 </button>
+              ) : (
+                <AppLink
+                  href={entry.href}
+                  spinner={false}
+                  aria-current={isActive(entry.href) ? "page" : undefined}
+                  className={`${item(isActive(entry.href))} group-has-[[data-pending]]:text-accent`}
+                >
+                  {entry.label}
+                  {isActive(entry.href) && <ActiveRule reduced={!!reduced} />}
+                </AppLink>
+              )}
 
+              {entry.children && (
                 <AnimatePresence>
-                  {menu === item.href && (
+                  {menu === entry.href && (
                     <motion.div
-                      initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                      transition={{ duration: seconds(FAST), ease: EASE.enter }}
-                      className="absolute end-0 top-full z-50 w-[19rem] pt-2"
+                      initial={reduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98 }}
+                      transition={reduced ? { duration: seconds(FAST) } : SPRING.snappy}
+                      style={{ transformOrigin: "top right" }}
+                      className="absolute end-0 top-full z-50 w-[20rem] pt-3"
                       onMouseEnter={cancelClose}
                       onMouseLeave={scheduleClose}
                     >
-                      <ul className="panel overflow-hidden p-2 shadow-float">
-                        {item.children.map((child) => (
-                          <li key={child.href + child.label}>
+                      <ul className="glass overflow-hidden rounded-[var(--radius-island)] p-2 shadow-overlay">
+                        {entry.children.map((child, i) => (
+                          <li
+                            key={child.href + child.label}
+                            style={reduced ? undefined : { animation: `rise-in ${MEDIUM}ms var(--ease-enter) ${i * STAGGER * 0.6}ms both` }}
+                          >
                             <AppLink
                               href={child.href}
                               spinner={false}
                               onClick={() => setMenu(null)}
-                              className="block rounded-2xl px-3.5 py-2.5 transition-colors duration-fast hover:bg-accent-soft"
+                              className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5 transition-colors duration-fast hover:bg-accent-soft/80"
                             >
-                              <span className="block text-[15px] font-semibold text-ink">
-                                {child.label}
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[15px] font-semibold text-ink">{child.label}</span>
+                                {child.hint && (
+                                  <span className="mt-0.5 block text-[13px] leading-snug text-ink-faint">{child.hint}</span>
+                                )}
                               </span>
-                              {child.hint && (
-                                <span className="mt-0.5 block text-[13px] leading-snug text-ink-faint">
-                                  {child.hint}
-                                </span>
-                              )}
+                              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 translate-x-1 text-accent opacity-0 transition-[opacity,transform] duration-fast group-hover:translate-x-0 group-hover:opacity-100">
+                                <path d="M15 6l-6 6 6 6" />
+                              </svg>
                             </AppLink>
                           </li>
                         ))}
@@ -337,22 +355,9 @@ export function SiteHeader() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-              </div>
-            ) : (
-              <AppLink
-                key={item.href}
-                href={item.href}
-                spinner={false}
-                aria-current={isActive(item.href) ? "page" : undefined}
-                className={`relative inline-flex items-center rounded-xl px-3.5 py-2 font-medium transition-colors duration-fast group-has-[[data-pending]]:text-accent ${
-                  isActive(item.href) ? "text-accent" : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                {item.label}
-                {isActive(item.href) && <ActiveRule reduced={!!reduced} />}
-              </AppLink>
-            ),
-          )}
+              )}
+            </div>
+          ))}
         </nav>
 
         <div className="ms-auto hidden shrink-0 items-center gap-2 lg:flex">
@@ -360,14 +365,16 @@ export function SiteHeader() {
           <AppLink
             href={CTA_SECOND.href}
             spinner={false}
-            className="rounded-xl px-3 py-2 text-[15px] font-medium text-ink-muted transition-colors duration-fast hover:text-accent"
+            className="rounded-full px-3.5 py-2 text-[15px] font-medium text-ink-muted transition-colors duration-fast hover:bg-ink/[0.05] hover:text-accent"
           >
             {CTA_SECOND.label}
           </AppLink>
-          <CtaLink cta={CTA} ready={mounted} className="btn btn-primary px-5 py-2.5 text-sm" />
+          <Magnetic>
+            <CtaLink cta={CTA} ready={mounted} className="btn btn-primary px-5 py-2.5 text-sm" />
+          </Magnetic>
         </div>
 
-        <div className="ms-auto flex items-center gap-1 lg:hidden">
+        <div className="ms-auto flex items-center gap-1.5 lg:hidden">
           <CtaLink cta={CTA} ready={mounted} className="btn btn-primary hidden px-4 py-2 text-[13px] sm:inline-flex" />
           <button
             type="button"
@@ -375,148 +382,101 @@ export function SiteHeader() {
             aria-expanded={open}
             aria-controls="mobile-nav"
             aria-label={open ? "إغلاق القائمة" : "فتح القائمة"}
-            className="grid size-10 place-items-center rounded-xl text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
+            className="focus-ring group/burger grid size-11 place-items-center rounded-full text-ink transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
           >
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              {open ? (
-                <>
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                </>
-              ) : (
-                <>
-                  <line x1="3" y1="7" x2="21" y2="7" />
-                  <line x1="3" y1="12" x2="21" y2="12" />
-                  <line x1="3" y1="17" x2="21" y2="17" />
-                </>
-              )}
-            </svg>
+            <Burger open={open} />
           </button>
         </div>
       </div>
-    </header>
-  );
 
-  return (
-    <>
-      {header}
-      {/* The drawer is portalled to <body>, and that is not tidiness — it is the
-          only thing that makes it full height. The header sets `backdrop-blur`,
-          and `backdrop-filter` makes an element a containing block for
-          fixed-position descendants: rendered inside the header, `inset-y-0`
-          resolved against the header's own height and the drawer opened as a
-          sliver with every link clipped out of it. */}
-      {mounted &&
-        createPortal(
-          <AnimatePresence>
-            {open && (
-              <motion.div
-                key="scrim"
-                onClick={() => setOpen(false)}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: seconds(FAST) }}
-                className="fixed inset-0 z-70 bg-deep/45 backdrop-blur-[2px] lg:hidden"
-                aria-hidden="true"
-              />
-            )}
-            {open && (
-              <motion.div
-                key="panel"
-                ref={panelRef}
-                id="mobile-nav"
-                role="dialog"
-                aria-modal="true"
-                aria-label="القائمة"
-                tabIndex={-1}
-                initial={reduced ? { opacity: 0 } : { x: "100%" }}
-                animate={reduced ? { opacity: 1 } : { x: 0 }}
-                exit={reduced ? { opacity: 0 } : { x: "100%" }}
-                transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
-                className="fixed inset-y-0 right-0 z-71 flex w-[min(22rem,88vw)] flex-col bg-surface shadow-float outline-none lg:hidden"
+      {/* The menu, as a sheet: a bottom sheet a thumb can reach on a phone,
+          a side sheet from the reading-start edge on a tablet. `Sheet` portals
+          itself to <body> — rendered inside this header it would be sized to
+          the header — and owns the scroll lock, the focus and Escape. */}
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        id="mobile-nav"
+        label="القائمة"
+        size="sm"
+        title={
+          <span className="flex items-center gap-2.5">
+            <Wordmark size={30} />
+          </span>
+        }
+        footer={
+          <div className="space-y-2.5">
+            <div className="pb-1">
+              <AccountSlot />
+            </div>
+            <CtaLink cta={CTA} ready={mounted} onClick={() => setOpen(false)} className="btn btn-primary w-full" />
+            <AppLink
+              href={CTA_SECOND.href}
+              spinner={false}
+              onClick={() => setOpen(false)}
+              className="btn btn-outline w-full"
+            >
+              {CTA_SECOND.label}
+            </AppLink>
+          </div>
+        }
+      >
+        <nav aria-label="التنقل" className="-mx-2">
+          <ul className="flex flex-col gap-1">
+            {NAV.map((entry, i) => (
+              <li
+                key={entry.href}
+                style={reduced ? undefined : { animation: `rise-in ${MEDIUM}ms var(--ease-enter) ${80 + i * STAGGER}ms both` }}
               >
-                <div className="flex h-[var(--header-h)] shrink-0 items-center gap-2.5 border-b border-line/70 px-5">
-                  <Wordmark size={30} />
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    aria-label="إغلاق القائمة"
-                    className="ms-auto grid size-10 place-items-center rounded-xl text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                    </svg>
-                  </button>
-                </div>
+                <AppLink
+                  href={entry.href}
+                  spinner={false}
+                  onClick={() => setOpen(false)}
+                  aria-current={isActive(entry.href) ? "page" : undefined}
+                  className={`flex items-center justify-between rounded-2xl px-4 py-3.5 text-[17px] font-bold transition-colors ${
+                    isActive(entry.href) ? "bg-accent-soft text-accent" : "text-ink hover:bg-ground"
+                  }`}
+                >
+                  {entry.label}
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="text-ink-faint">
+                    <path d="M15 6l-6 6 6 6" />
+                  </svg>
+                </AppLink>
 
-                <nav aria-label="التنقل" className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
-                  <ul className="flex flex-col gap-1">
-                    {NAV.map((item, i) => (
-                      <li
-                        key={item.href}
-                        style={
-                          reduced
-                            ? undefined
-                            : { animation: `rise-in ${MEDIUM}ms var(--ease-enter) ${i * 40}ms both` }
-                        }
-                      >
+                {entry.children && (
+                  <ul className="mb-1.5 mt-0.5 grid grid-cols-2 gap-1 px-2">
+                    {entry.children.slice(1).map((child) => (
+                      <li key={child.href + child.label}>
                         <AppLink
-                          href={item.href}
+                          href={child.href}
                           spinner={false}
                           onClick={() => setOpen(false)}
-                          aria-current={isActive(item.href) ? "page" : undefined}
-                          className={`flex items-center rounded-2xl px-4 py-3 text-[15px] font-semibold transition-colors ${
-                            isActive(item.href)
-                              ? "bg-accent-soft text-accent"
-                              : "text-ink hover:bg-ground"
-                          }`}
+                          className="block rounded-xl bg-ground/70 px-3 py-2.5 text-sm font-medium text-ink-muted transition-colors hover:bg-accent-soft hover:text-accent"
                         >
-                          {item.label}
+                          {child.label}
                         </AppLink>
-
-                        {item.children && (
-                          <ul className="mb-1 mt-0.5 flex flex-col border-s-2 border-line/70 ps-3 ms-4">
-                            {item.children.slice(1).map((child) => (
-                              <li key={child.href + child.label}>
-                                <AppLink
-                                  href={child.href}
-                                  spinner={false}
-                                  onClick={() => setOpen(false)}
-                                  className="block rounded-xl px-3 py-2 text-sm text-ink-muted transition-colors hover:text-accent"
-                                >
-                                  {child.label}
-                                </AppLink>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
                       </li>
                     ))}
                   </ul>
-                </nav>
+                )}
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </Sheet>
+    </header>
+  );
+}
 
-                <div className="shrink-0 space-y-2.5 border-t border-line/70 px-4 py-4">
-                  <div className="pb-1">
-                    <AccountSlot />
-                  </div>
-                  <CtaLink cta={CTA} ready={mounted} onClick={() => setOpen(false)} className="btn btn-primary w-full" />
-                  <AppLink
-                    href={CTA_SECOND.href}
-                    spinner={false}
-                    onClick={() => setOpen(false)}
-                    className="btn btn-outline w-full"
-                  >
-                    {CTA_SECOND.label}
-                  </AppLink>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>,
-          document.body,
-        )}
-    </>
+/** Three lines that fold into a cross: two rotate, the middle one fades. */
+function Burger({ open }: { open: boolean }) {
+  const line = "absolute inset-x-0 h-[2px] rounded-full bg-current transition-[transform,opacity] duration-medium ease-[var(--ease-glide)]";
+  return (
+    <span aria-hidden="true" className="relative block h-3.5 w-5">
+      <span className={`${line} top-0 ${open ? "translate-y-[6px] rotate-45" : ""}`} />
+      <span className={`${line} top-[6px] ${open ? "scale-x-0 opacity-0" : ""}`} />
+      <span className={`${line} top-[12px] ${open ? "-translate-y-[6px] -rotate-45" : ""}`} />
+    </span>
   );
 }
 
@@ -527,12 +487,12 @@ export function SiteHeader() {
  */
 function ActiveRule({ reduced }: { reduced: boolean }) {
   if (reduced) {
-    return <span className="absolute inset-x-3.5 bottom-1 h-[2.5px] rounded-full bg-accent" />;
+    return <span className="absolute inset-x-4 bottom-0.5 h-[2.5px] rounded-full bg-accent" />;
   }
   return (
     <motion.span
       layoutId="nav-underline"
-      className="absolute inset-x-3.5 bottom-1 h-[2.5px] rounded-full bg-accent"
+      className="absolute inset-x-4 bottom-0.5 h-[2.5px] rounded-full bg-accent shadow-[0_0_10px_rgba(13,133,77,0.55)]"
       transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
     />
   );

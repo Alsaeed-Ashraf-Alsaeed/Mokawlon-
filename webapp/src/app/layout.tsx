@@ -10,6 +10,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SignInEnded } from "@/components/auth/SignInEnded";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SbcSeal } from "@/components/SbcSeal";
+import { Toaster } from "@/components/ui/Toaster";
 import "./globals.css";
 
 /**
@@ -85,11 +86,8 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: jsonLdScript(organizationJsonLd()) }}
         />
         <script
-
           type="application/ld+json"
-
           dangerouslySetInnerHTML={{ __html: jsonLdScript(webSiteJsonLd()) }}
-
         />
         {/* Skip link: the header is sticky and the nav is the first thing in
             the tab order, so a keyboard user needs a way past it. */}
@@ -117,6 +115,8 @@ export default function RootLayout({
           <PageTransition>{children}</PageTransition>
         </div>
         <SiteFooter />
+        {/* Where `toast()` from `@/components/ui/toastStore` appears, on every page. */}
+        <Toaster />
         {/* The Saudi Business Center's «متجر موثّق» seal, which the owner must show (13 October 2026):
             fixed bottom-left, as the centre's embed places it, on every page but the two
             SBC_SEAL_HIDDEN_ON names; the footer keeps the end of each page clear of it. */}

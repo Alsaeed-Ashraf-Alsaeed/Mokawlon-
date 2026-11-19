@@ -35,8 +35,9 @@ export function footerPrefetch(href: string): false | undefined {
  * most of how those pages get crawled at all. The sitemap already lists them;
  * a link from every page is what gives them weight.
  *
- * Four columns, then the city and trade strips, then the legal row on the dark
- * ground so the page has a visible end.
+ * Four columns, then the city and trade strips, then the brand's name set
+ * large and fading into the ground, then the legal row — on the deep mesh with
+ * a grain, so the page has a visible, lit end rather than a dark rectangle.
  */
 
 const SUPPORT_PHONE = "+966559020008";
@@ -96,10 +97,11 @@ export function SiteFooter() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="band-deep relative isolate mt-auto overflow-hidden">
+    <footer className="mesh-deep grain relative isolate mt-auto overflow-hidden">
+      {/* A hairline of light along the top edge, where the page meets the ground. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-48 start-[-8%] -z-10 size-[30rem] rounded-full bg-[color-mix(in_srgb,var(--color-tint)_22%,transparent)] blur-[120px]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-[linear-gradient(90deg,transparent,rgb(187_222_192/0.45),transparent)]"
       />
 
       <Container width="wide" className="pb-10 pt-[var(--section-y-tight)]">
@@ -112,7 +114,7 @@ export function SiteFooter() {
                 alt=""
                 width={38}
                 height={38}
-                className="size-9 rounded-xl bg-white/10 object-contain p-1"
+                className="size-9 rounded-xl bg-white/10 object-contain p-1 ring-1 ring-white/15"
               />
               <span className="text-lg font-extrabold text-white">مقاولون</span>
             </div>
@@ -122,7 +124,7 @@ export function SiteFooter() {
               مقاولين في مدينتك.
             </p>
 
-            <dl className="mt-7 space-y-2.5 text-sm">
+            <dl className="glass-deep mt-7 space-y-2.5 rounded-2xl p-4 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <dt className="text-white/45">الدعم:</dt>
                 <dd>
@@ -146,7 +148,7 @@ export function SiteFooter() {
             <a
               href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
               rel="noreferrer"
-              className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/20 px-4 py-2 text-sm font-semibold text-white transition-colors hover:border-white/50 hover:bg-white/10"
+              className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.04] px-4 py-2 text-sm font-semibold text-white transition-[background-color,border-color,transform] duration-fast hover:-translate-y-0.5 hover:border-white/50 hover:bg-white/10"
             >
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12.04 2c-5.5 0-9.96 4.46-9.96 9.96 0 1.76.46 3.45 1.32 4.95L2 22l5.22-1.37a9.9 9.9 0 0 0 4.82 1.23h.01c5.5 0 9.96-4.46 9.96-9.96 0-2.66-1.04-5.16-2.92-7.04A9.88 9.88 0 0 0 12.04 2zm0 1.82c2.18 0 4.23.85 5.77 2.39a8.1 8.1 0 0 1 2.39 5.77c0 4.5-3.66 8.15-8.16 8.15a8.15 8.15 0 0 1-4.15-1.14l-.3-.18-3.1.81.83-3.02-.19-.31a8.11 8.11 0 0 1-1.25-4.32c0-4.5 3.66-8.15 8.16-8.15zm-2.4 4.1c-.16 0-.42.06-.64.3-.22.24-.85.83-.85 2.02 0 1.19.87 2.34.99 2.5.12.16 1.7 2.6 4.13 3.64.58.25 1.03.4 1.38.51.58.19 1.11.16 1.53.1.47-.07 1.43-.58 1.63-1.15.2-.57.2-1.05.14-1.15-.06-.1-.22-.16-.46-.28-.24-.12-1.43-.71-1.65-.79-.22-.08-.38-.12-.54.12-.16.24-.62.79-.76.95-.14.16-.28.18-.52.06-.24-.12-1.02-.38-1.94-1.2-.72-.64-1.2-1.43-1.34-1.67-.14-.24-.02-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.53-1.31-.74-1.79-.19-.46-.39-.4-.53-.41h-.5z" />
@@ -159,7 +161,8 @@ export function SiteFooter() {
           <nav aria-label="خريطة الموقع" className="grid grid-cols-2 gap-x-6 gap-y-9 sm:grid-cols-4">
             {COLUMNS.map((col) => (
               <div key={col.title}>
-                <h2 className="text-[13px] font-bold uppercase tracking-wider text-tint">
+                <h2 className="flex items-center gap-2 text-[13px] font-bold uppercase tracking-wider text-tint">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-tint shadow-[0_0_10px_rgba(187,222,192,0.8)]" />
                   {col.title}
                 </h2>
                 <ul className="mt-4 space-y-2.5 text-sm">
@@ -169,7 +172,7 @@ export function SiteFooter() {
                         href={l.href}
                         prefetch={footerPrefetch(l.href)}
                         spinner={false}
-                        className="text-white/65 transition-colors duration-fast hover:text-white"
+                        className="inline-block text-white/65 transition-[color,transform] duration-fast hover:-translate-x-0.5 hover:text-white"
                       >
                         {l.label}
                       </Link>
@@ -201,6 +204,14 @@ export function SiteFooter() {
             }))}
           />
         </div>
+        {/* The name, set large and fading into the ground: decoration, the
+            brand's own word, read once already in the column above. */}
+        <p
+          aria-hidden="true"
+          className="pointer-events-none mt-14 select-none bg-[linear-gradient(180deg,rgb(255_255_255/0.2),rgb(255_255_255/0.02)_78%)] bg-clip-text text-center text-[clamp(4.5rem,17vw,14rem)] font-extrabold leading-[0.95] tracking-tight text-transparent"
+        >
+          مقاولون
+        </p>
       </Container>
 
       {/* The last row of every page, and the Saudi Business Center's badge is fixed over its corner: the
@@ -249,7 +260,7 @@ function LinkStrip({
             <Link
               href={l.href}
               spinner={false}
-              className="inline-block rounded-full px-2.5 py-1 text-[13px] text-white/55 transition-colors duration-fast hover:bg-white/10 hover:text-white"
+              className="inline-block rounded-full border border-transparent px-2.5 py-1 text-[13px] text-white/55 transition-colors duration-fast hover:border-white/15 hover:bg-white/10 hover:text-white"
             >
               {l.label}
             </Link>

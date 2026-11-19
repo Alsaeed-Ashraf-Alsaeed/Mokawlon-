@@ -36,6 +36,7 @@ export function Sheet({
   placement = "auto",
   size = "md",
   id,
+  label,
 }: {
   open: boolean;
   onClose: () => void;
@@ -49,6 +50,8 @@ export function Sheet({
   /** The side sheet's width on a desktop. */
   size?: "sm" | "md" | "lg";
   id?: string;
+  /** The name to announce when the visible title is not words (a logo): «القائمة». */
+  label?: string;
 }) {
   const mounted = useHydrated();
   const reduced = !!useReducedMotion();
@@ -82,7 +85,8 @@ export function Sheet({
             id={id}
             role="dialog"
             aria-modal="true"
-            aria-labelledby={titleId}
+            aria-label={label}
+            aria-labelledby={label ? undefined : titleId}
             aria-describedby={description ? descId : undefined}
             tabIndex={-1}
             {...m}
@@ -111,9 +115,9 @@ export function Sheet({
             )}
             <div className={`flex shrink-0 items-start gap-3 border-b border-line/70 px-5 ${place === "bottom" ? "pb-4 pt-1" : "py-5"}`}>
               <div className="min-w-0 flex-1">
-                <h2 id={titleId} className="text-h3 font-bold text-ink">
+                <div id={titleId} role={label ? undefined : "heading"} aria-level={label ? undefined : 2} className="text-h3 font-bold text-ink">
                   {title}
-                </h2>
+                </div>
                 {description && (
                   <p id={descId} className="mt-1 text-sm leading-relaxed text-ink-muted">
                     {description}
