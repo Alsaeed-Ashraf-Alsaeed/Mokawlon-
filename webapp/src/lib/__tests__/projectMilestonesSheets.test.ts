@@ -125,14 +125,19 @@ describe("THE REASON SHEET and THE QUESTIONS, as drawn", () => {
 });
 
 describe("the sheets' own words are the app's", () => {
-  it("every Arabic word a sheet's component says is in the app's sheets or page", () => {
+  it("every Arabic word the milestones' components and page say is in the app's sheets or page", () => {
     const SRC = join(__dirname, "..", "..");
     const APP = join(SRC, "..", "..", "mobile-app", "lib");
     const app = ["ui/widgets/milestones/milestone_sheets.dart", "ui/pages/project_milestones_page.dart"]
       .map((p) => readFileSync(join(APP, p), "utf8")).join("\n");
     const said: string[] = [];
-    for (const f of ["MilestoneDialog", "MilestoneButton", "MilestoneSheet", "ReasonSheet", "ConfirmStep"]) {
-      const file = ts.createSourceFile(f, readFileSync(join(SRC, `components/milestones/${f}.tsx`), "utf8"), ts.ScriptTarget.Latest, true);
+    const files = [
+      ...["MilestoneDialog", "MilestoneButton", "MilestoneSheet", "ReasonSheet", "ConfirmStep", "MilestonesTimeline", "MilestonesBoard",
+        "MilestonesPageView", "MilestonesSkeleton"].map((f) => `components/milestones/${f}.tsx`),
+      "components/milestones/MilestonesPageEngine.ts", "app/me/chats/[id]/milestones/page.tsx",
+    ];
+    for (const f of files) {
+      const file = ts.createSourceFile(f, readFileSync(join(SRC, f), "utf8"), ts.ScriptTarget.Latest, true);
       const walk = (n: ts.Node): void => {
         if ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isJsxText(n)) && /[ء-ي]/.test(n.text)) said.push(n.text.trim());
         ts.forEachChild(n, walk);

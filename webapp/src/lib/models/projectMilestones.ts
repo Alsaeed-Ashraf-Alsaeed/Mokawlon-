@@ -621,19 +621,38 @@ export function milestoneCardView(page: MilestonesPage, m: ProjectMilestone, c: 
   };
 }
 
-/** The foot: money, not a count — the agreed milestones' sum and the price the customer accepted. Null while none is agreed. */
-export interface MoneyView { line: string; sum: number; price: number | null }
+/** The foot: money, not a count — the agreed milestones' sum and the price the customer accepted. Null while none is agreed.
+ *  `sumText` and `priceText` are the two figures as the line writes them, for the foot to set them in bold. */
+export interface MoneyView { line: string; sum: number; price: number | null; sumText: string; priceText: string | null }
 export function moneyView(page: MilestonesPage, agreedPrice: number | null): MoneyView | null {
   const agreed = page.milestones.filter((m) => m.state !== "proposed");
   if (agreed.length === 0) return null;
   const sum = agreed.reduce((s, m) => s + m.values.amount, 0);
+  const sumText = formatRiyals(sum), priceText = agreedPrice === null ? null : formatRiyals(agreedPrice);
   return {
-    line: agreedPrice === null
-      ? `مجموع المراحل المتفق عليها ${formatRiyals(sum)}`
-      : `مجموع المراحل المتفق عليها ${formatRiyals(sum)} من السعر المتفق عليه ${formatRiyals(agreedPrice)}`,
+    line: priceText === null
+      ? `مجموع المراحل المتفق عليها ${sumText}`
+      : `مجموع المراحل المتفق عليها ${sumText} من السعر المتفق عليه ${priceText}`,
     sum,
     price: agreedPrice,
+    sumText,
+    priceText,
   };
+}
+
+/** `line` cut around its `figures` (each found once, in order), so a figure can be set apart: the words stay the line's. */
+export function lineParts(line: string, figures: readonly string[]): { text: string; figure: boolean }[] {
+  const parts: { text: string; figure: boolean }[] = [];
+  let rest = line;
+  for (const f of figures) {
+    const at = f === "" ? -1 : rest.indexOf(f);
+    if (at < 0) continue;
+    if (at > 0) parts.push({ text: rest.slice(0, at), figure: false });
+    parts.push({ text: f, figure: true });
+    rest = rest.slice(at + f.length);
+  }
+  if (rest !== "") parts.push({ text: rest, figure: false });
+  return parts;
 }
 
 /** The whole page, as drawn: everything the board shows, read from the page and the chat's names. */

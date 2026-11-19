@@ -423,7 +423,10 @@ describe("the close, the history, the empty page and the foot", () => {
         wireMilestone(M1, { state: "done", amount: 8000.5 }),
       ],
     });
-    expect(moneyView(p, 50000)).toEqual({ line: "مجموع المراحل المتفق عليها 20,001 ريال من السعر المتفق عليه 50,000 ريال", sum: 20000.5, price: 50000 });
+    expect(moneyView(p, 50000)).toEqual({
+      line: "مجموع المراحل المتفق عليها 20,001 ريال من السعر المتفق عليه 50,000 ريال", sum: 20000.5, price: 50000,
+      sumText: "20,001 ريال", priceText: "50,000 ريال",
+    });
     expect(moneyView(p, null)?.line).toBe("مجموع المراحل المتفق عليها 20,001 ريال");
     expect(moneyView(page({ milestones: [wireMilestone(M1, { state: "proposed" })] }), 50000)).toBeNull();
     expect(moneyView(page({ milestones: [] }), 50000)).toBeNull();
