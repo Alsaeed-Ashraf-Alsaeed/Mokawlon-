@@ -1,8 +1,8 @@
 // منصة مقاولون — the contractor's door on a project's public page, in a build for the new backend (W-2s; 243870b0): the
 // gate reading the API's sign-in mark; the quote bar asking only its engine — a quote filed says how it stands and opens
 // «عرضي على هذا المشروع» («تفاصيل عرضك»), with no quote card, price talk, visit or withdrawal left on the page; none
-// filed opens the quote sheet («تقديم عرض سعر») and files what it holds; the bar read again when the tab comes back —
-// the round actions' answers, and the page handing the form the project's id there and Firebase's key otherwise. The
+// filed opens the quote sheet («تقديم عرض سعر») and files what it holds; the bar read again when the tab comes back;
+// and the page handing the form the project's id there and Firebase's key otherwise. The
 // components run as functions, their state held by stand-ins for React's hooks, so a press is the handler the browser
 // calls.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
@@ -196,46 +196,10 @@ describe("the project page's quote bar asks only its engine (243870b0: the quote
   });
 });
 
-describe("the contractor's answer to a counter (ContractorRoundActions)", () => {
-  async function actions() {
-    const { ContractorRoundActions } = await import("@/components/offers/ContractorRoundActions");
-    const offer = QUOTE({ negotiation: "countered", rounds: [{ by: "customer", kind: "counter", price: 13000, durationDays: 0, note: "", at: "" }] });
-    const onDone = vi.fn();
-    const draw = () => { hooks.i = 0; return ContractorRoundActions({ customerPhone: "", serviceDate: P, offer: offer as never, onDone }); };
-    return { draw, onDone };
-  }
-  it("takes the standing price through the engine by the project's id", async () => {
-    const { draw, onDone } = await actions();
-    await (button(draw(), "أوافق على").props.onClick as () => Promise<void>)();
-    await settle();
-    expect(engine.respond.mock.calls[0][0]).toMatchObject({ id: P });
-    expect(engine.respond.mock.calls[0][2]).toEqual({ kind: "accepted", price: 13000, durationDays: 0, note: "" });
-    expect(onDone).toHaveBeenCalledTimes(1);
-  });
-  it("a counter's days held to D15's bound in the sheet's words, nothing sent; a counter within it sent with its days", async () => {
-    const { draw } = await actions();
-    (button(draw(), "اقترح سعراً آخر").props.onClick as () => void)();
-    const inputs = () => all(draw(), (e) => e.type === "input");
-    (inputs()[0].props.onChange as (e: unknown) => void)({ target: { value: "14000" } });
-    (inputs()[1].props.onChange as (e: unknown) => void)({ target: { value: "5000" } });
-    (button(draw(), "إرسال").props.onClick as () => void)();
-    await settle();
-    expect(engine.respond).not.toHaveBeenCalled();
-    expect(text(draw())).toContain("اكتب مدة صحيحة بالأيام");
-    (inputs()[1].props.onChange as (e: unknown) => void)({ target: { value: "12" } });
-    (button(draw(), "إرسال").props.onClick as () => void)();
-    await settle();
-    expect(engine.respond.mock.calls[0][2]).toEqual({ kind: "counter", price: 14000, durationDays: 12, note: "" });
-  });
-  it("a refusal said in the engine's words", async () => {
-    engine.step = { ok: false, message: "بلغ التفاوض على هذا العرض حدّه من الجولات" };
-    const { draw, onDone } = await actions();
-    await (button(draw(), "لا أستطيع").props.onClick as () => Promise<void>)();
-    await settle();
-    expect(text(draw())).toContain("بلغ التفاوض على هذا العرض حدّه من الجولات");
-    expect(onDone).not.toHaveBeenCalled();
-  });
-});
+// The contractor's answer to the customer's price (ContractorRoundActions) is no longer on this page (243870b0) and no
+// longer in the pre-0489 words this file held («أوافق على …», «اقترح سعراً آخر», «لا أستطيع»): 7ae3a4f6 replaced them with
+// «قبول السعر X ريال», «رفض السعر», «سعر آخر» and «سعر جديد», pinned with the round actions themselves in
+// priceTalkActions.test.ts («the two older doors» and the «سعر جديد» describe).
 
 describe("the public page hands the form its key", () => {
   async function run(mode: "api" | "firebase", view: unknown) {
