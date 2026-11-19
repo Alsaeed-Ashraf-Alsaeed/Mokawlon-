@@ -3,12 +3,14 @@
 // contact bar for its owner (listing_page.dart and property_page.dart, `_isMine`) — and a banner that names who sees
 // it as the build lets them: the seller alone on the new backend's sign-in, the seller or a moderator on Firebase's.
 // Each page is called with its loader stood in, and what it returns is walked unrendered: every string it carries, in a
-// prop or as text. On the property's page the control puts the number back and the walk finds the link. The listing's page
-// draws no call or WhatsApp to anyone since the owner's 10 Nov 2026 rule («contact through the app only»), and its view has
-// no field for a number at all: its arm builds the owner's view from a row that carries the seller's number, finds it
-// nowhere in the view, then rides it on the view under the name the page once drew, and the walk STILL finds none: the
-// control that shows the walk can find a link is the property's.
+// prop or as text. The control puts the number back and the walk finds the link. Neither page draws a call or WhatsApp
+// to anyone since the owner's 10 Nov 2026 rule («contact through the app only»), so the property's control is synthetic:
+// its own tree, a call link put back where the buttons stood. The listing's view has no field for a number at all: its arm
+// builds the owner's view from a row that carries the seller's number, finds it nowhere in the view, then rides it on the
+// view under the name the page once drew, and the walk STILL finds none: the control that shows the walk can find a link
+// is the property's.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 
 const state = vi.hoisted(() => ({ found: null as unknown, signIn: "api" as "api" | "firebase" }));
 vi.mock("@/lib/data/listingPage", () => ({ loadListingPage: async () => state.found }));
@@ -28,6 +30,22 @@ function strings(node: unknown, out: string[] = []): string[] {
   return out;
 }
 const links = (tree: unknown) => strings(tree).filter((s) => s.startsWith("tel:") || s.includes("wa.me/"));
+
+/** The tree with `add` drawn last inside the first element `pick` finds, as a page that drew it there would return it. */
+function withChild(node: ReactNode, pick: (el: ReactElement) => boolean, add: ReactNode): { tree: ReactNode; added: boolean } {
+  let added = false;
+  const walk = (n: ReactNode): ReactNode => {
+    if (Array.isArray(n)) return n.map(walk);
+    if (!isValidElement(n)) return n;
+    const el = n as ReactElement<{ children?: ReactNode }>;
+    const kids = el.props.children;
+    const list = Array.isArray(kids) ? kids : kids === undefined ? [] : [kids];
+    if (!added && pick(el)) { added = true; return cloneElement(el, {}, ...list, add); }
+    return kids === undefined ? el : cloneElement(el, {}, ...list.map(walk));
+  };
+  return { tree: walk(node), added };
+}
+const named = (name: string) => (el: ReactElement) => typeof el.type === "function" && el.type.name === name;
 
 const NUMBER = "+966500000000";
 const place = { city: "الرياض", district: null };
@@ -76,12 +94,22 @@ describe("the owner's own page", () => {
     }
   });
 
-  it("the property's: hidden, and no call or WhatsApp to the owner's number — the control finds them", async () => {
+  it("the property's: hidden, and no call or WhatsApp to the owner's number, nor to any number — the control puts one back", async () => {
     expect(PROPERTY.hidden?.status).toBe("paused");
     state.found = { kind: "page", view: PROPERTY, similar: [] };
-    expect(links(await propertyPage())).toEqual([]);
+    const tree = await propertyPage();
+    expect(links(tree)).toEqual([]);
+    // A number in the view draws nothing either: «مراسلة» is the advert's one door (property_page.dart's `_contactBar`).
     state.found = { kind: "page", view: { ...PROPERTY, contactPhone: NUMBER }, similar: [] };
-    expect(links(await propertyPage()).length).toBeGreaterThan(0);
+    expect(links(await propertyPage())).toEqual([]);
+    // The synthetic control: the page's own tree with a call and a WhatsApp link drawn back in the rail's HiddenFromOwner,
+    // where «واتساب المعلن» and «اتصال» stood, fails the walk.
+    const back = withChild(tree, named("HiddenFromOwner"), [
+      createElement("a", { key: "wa", href: `https://wa.me/${NUMBER.replace(/\D/g, "")}` }, "واتساب المعلن"),
+      createElement("a", { key: "tel", href: `tel:${NUMBER}` }, "اتصال"),
+    ]);
+    expect(back.added).toBe(true);
+    expect(links(back.tree)).toEqual([`https://wa.me/${NUMBER.replace(/\D/g, "")}`, `tel:${NUMBER}`]);
   });
 
   it("the listing's banner names who sees it as the build lets them", async () => {

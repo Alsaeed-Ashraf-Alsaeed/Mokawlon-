@@ -293,12 +293,14 @@ describe("where the pages open one, as the app's API build does", () => {
     expect(app).toContain("accountId: eachWorker!.apiId,");
   });
 
-  it("a property's page: by the advert, about its title, primary when there is no number to dial", () => {
+  it("a property's page: by the advert, about its title, the page's one door and so its primary button", () => {
     const page = read("app/properties/[id]/page.tsx");
     expect(page).toContain("{widgets.chat && p.saveKey && (");
     expect(page).toContain("to={{ propertyId: p.saveKey }}");
     expect(page).toContain("projectSummary={p.title}");
-    expect(page).toContain('className={contact ? "btn btn-quiet w-full" : "btn btn-primary w-full"}');
+    // No call and no WhatsApp beside it (the owner, 10 Nov 2026: contact through the app only), as the app's contact bar.
+    expect([...page.matchAll(/<StartChatApi\b[^>]*?className=("[^"]*"|\{[^}]*\})/g)].map((m) => m[1])).toEqual(['"btn btn-primary w-full"']);
+    expect([...page.matchAll(/>\s*(مراسلة[^<]*?)\s*</g)].map((m) => m[1])).toEqual(["مراسلة"]);
     const app = dart("ui/pages/property_page.dart");
     expect(app).toContain("projectSummary: property.title,");
     expect(app).toContain("'مراسلة',");
