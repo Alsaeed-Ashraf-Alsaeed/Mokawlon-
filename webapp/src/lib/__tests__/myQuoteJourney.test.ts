@@ -64,8 +64,6 @@ describe("the words are the app's", () => {
     const j = dart("ui/widgets/quotes/quote_journey.dart");
     for (const w of [
       "title: 'أرسلت عرضك'", "if (others > 1) 'بين ${offersCountLabel(others)}'",
-      // The talk's moves are the card's sentences (74970d0a), the contractor's words.
-      "final String title = talkRoundSentence(q.rounds, i, viewerIsCustomer: false);",
       "'زيارة الموقع مؤكدة'", "mine ? 'اقترحت زيارة الموقع' : 'العميل اقترح زيارة الموقع'", "_ => 'زيارة الموقع'",
       "'${quoteDateWord(at)} — ${mine ? 'بانتظار رد العميل' : 'بانتظار تأكيدك'}'", "_ => 'اقترح موعدًا لترى الموقع قبل التنفيذ'",
       "title: 'قرار العميل',", "sub: 'يقبل العرض أو يختار غيره',", "title: 'العميل قبل عرضك',",
@@ -80,6 +78,15 @@ describe("the words are the app's", () => {
     ]) expect(j, w).toContain(w);
     expect(JOURNEY_TITLES).toEqual({ path: "مسار عرضك", sent: "العرض كما أرسلته", stages: "المراحل", message: "رسالتك" });
     expect(WAITS_ON_YOU).toBe("بانتظار ردك");
+  });
+
+  it("at 74970d0a: the path's moves are the price talk's sentences, and the page's answers are the app's own condition", () => {
+    // Red at the base (e7a27cde), whose quote_journey.dart and applications_section.dart predate 74970d0a and 7ae3a4f6.
+    expect(dart("ui/widgets/quotes/quote_journey.dart")).toContain(
+      "final String title = talkRoundSentence(q.rounds, i, viewerIsCustomer: false);");
+    const section = dart("ui/widgets/applications_section.dart");
+    expect(section).toContain("answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canCounter");
+    expect(section).toContain(": _mine!.canCounterAs(RoundBy.contractor) && _mine!.latestRound?.kind == RoundKind.declined");
   });
 
   it("the closed offer's two lines, the commission and the materials' word are the app's", () => {
@@ -216,10 +223,6 @@ describe("the price talk's answers on this page", () => {
     const twenty = Array.from({ length: 20 }, (_, i) => (i % 2 ? move("contractor", "counter", 34000 + i) : ask(32000 + i)));
     expect(answersShown(quote({ rounds: twenty }))).toBe(false);
     expect(answersShown(quote({ rounds: twenty.slice(0, 19) }))).toBe(true);
-    // The app's own reading of who answers on this page.
-    const section = dart("ui/widgets/applications_section.dart");
-    expect(section).toContain("answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canCounter");
-    expect(section).toContain(": _mine!.canCounterAs(RoundBy.contractor) && _mine!.latestRound?.kind == RoundKind.declined");
   });
 });
 
