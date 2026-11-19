@@ -269,3 +269,14 @@ describe("AppendWalk: a press waits for the newest read again", () => {
     expect(walk.snapshot().pages).toEqual([range(4, 6), range(7, 9)]);
   });
 });
+
+describe("AppendWalk: a read again answers for the press before it", () => {
+  it("a press's failure words go when the page has read again, its pages with them", async () => {
+    const s = server(range(1, 12));
+    const walk = new AppendWalk(s.first());
+    await walk.more(async () => { throw new Error("offline"); }, "تعذر تحميل المزيد");
+    expect(walk.snapshot().failed).toBe("تعذر تحميل المزيد");
+    await walk.drawnAgain(s.first(), s.load);
+    expect(walk.snapshot()).toMatchObject({ failed: null, next: "r3", pages: [] });
+  });
+});
