@@ -23,7 +23,8 @@ enum OfficialMark {
   final String meaning;
 
   /// The organisation's own mark, as the owner supplied it (19 Nov 2026): Nafath's square, the F of «فال السعودية»'s
-  /// logo, and REGA's emblem cut from its vector logo, each 128 px (the badge draws it at most about 35 px). None is
+  /// logo redrawn as clean shapes from the sent 229x51 logo (the owner, 19 Nov 2026: «read the image I sent, make a
+  /// better version and use it»; its frame left out, the badge's circle is the frame), and REGA's emblem cut from its vector logo, each 128 px (the badge draws it at most about 35 px). None is
   /// drawn here by hand. [stand] holds its place only if the file cannot be read.
   final String asset;
   final IconData stand;
@@ -33,13 +34,17 @@ enum OfficialMark {
 /// verification icon with the true sign inside it, you have to make the same but instead of the true sign you put
 /// nafath official icon and beside it nafath»), and [OfficialMark.label] beside it unless [labelled] is false.
 class OfficialBadge extends StatelessWidget {
-  const OfficialBadge(this.mark, {super.key, this.size, this.labelled = true});
+  const OfficialBadge(this.mark, {super.key, this.size, this.labelled = true, this.text});
 
   final OfficialMark mark;
 
   /// The badge's side; 20 logical pixels at the 400-wide design when null.
   final double? size;
   final bool labelled;
+
+  /// The words beside the badge in place of [OfficialMark.label], where the place calls for a sentence: «موثّق من الهيئة
+  /// العامة للعقار» beside an advert's «للبيع» (the owner, 19 Nov 2026).
+  final String? text;
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +86,8 @@ class OfficialBadge extends StatelessWidget {
             badge,
             if (labelled) ...<Widget>[
               SizedBox(width: 4.w),
-              Text(mark.label, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: ink)),
+              // Flexible, so a long [text] at a large text size wraps inside its line instead of running past it.
+              Flexible(child: Text(text ?? mark.label, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: ink))),
             ],
           ],
         ),

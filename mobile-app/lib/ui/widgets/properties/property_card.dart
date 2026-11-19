@@ -17,6 +17,9 @@ import '../home/remote_image.dart';
 /// owner: «licence number should be seen in the properties … as REGA said»); every other licence stays a badge.
 const String kVerifiedAd = 'إعلان موثّق';
 
+/// Beside «للبيع»/«للإيجار» on an advert whose ad licence is live, with REGA's mark (the owner, 19 Nov 2026).
+const String kVerifiedByRega = 'موثّق من الهيئة العامة للعقار';
+
 /// The card's licence line: [kVerifiedAd] and the ad licence's number (REGA).
 String verifiedAdLine(String number) => '$kVerifiedAd · ترخيص $number';
 

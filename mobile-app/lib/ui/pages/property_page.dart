@@ -347,6 +347,14 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
 
   // ------------------------------------------------------------------ header
 
+  /// An offer whose ad licence is live, read by anyone but a moderator (who reads the number instead): «إعلان موثّق» and
+  /// REGA's mark beside «للبيع»/«للإيجار» both stand on it.
+  bool get _adLicenceLive =>
+      !_moderating &&
+      property.offerGroup != PropertyOfferGroup.wanted &&
+      property.adLicenseNumber.trim().isNotEmpty &&
+      !property.isLicenceExpired;
+
   Widget _headline() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,8 +362,15 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         Wrap(
           spacing: 6.w,
           runSpacing: 6.h,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
             PropertyOfferChip(offerType: property.offerType),
+            // REGA's mark and «موثّق من الهيئة العامة للعقار» beside «للبيع»/«للإيجار», on the same rule as «إعلان موثّق»:
+            // an offer whose ad licence is live, to anyone but a moderator (the owner, 19 Nov 2026: «the verification icon
+            // should be also beside the for sale or rent below the image … to the left of the icon verified by REGA»).
+            if (_adLicenceLive)
+              OfficialBadge(OfficialMark.rega,
+                  key: const ValueKey<String>('propertyOfferRega'), size: 20.r, text: kVerifiedByRega),
             if (_isMine) PropertyStatusPill(property: property),
             if (property.dealStatus == PropertyDealStatus.reserved && !_isMine)
               Container(
@@ -551,7 +566,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         ? property.offerType.extraLicenceBadge ?? kLicensed
         : null;
     final List<Widget> badges = <Widget>[
-      if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired)
+      if (_adLicenceLive)
         const AppChip(key: ValueKey<String>('propertyVerifiedAd'), label: kVerifiedAd, icon: Icons.verified),
       if (!moderating && extraBadge != null)
         AppChip(

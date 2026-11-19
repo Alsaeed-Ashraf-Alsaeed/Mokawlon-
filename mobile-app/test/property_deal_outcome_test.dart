@@ -37,7 +37,7 @@ import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/widgets/properties/deal_outcome.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart'
-    show kFalLicensed, kLicensed, kVerifiedAd, propertyPriceLabel;
+    show PropertyOfferChip, kFalLicensed, kLicensed, kVerifiedAd, kVerifiedByRega, propertyPriceLabel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -500,7 +500,13 @@ void main() {
         expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: '$offer: the FAL badge');
         expect(find.descendant(of: find.byKey(const ValueKey<String>('propertyAdLicenceRega')),
             matching: find.byKey(const ValueKey<String>('officialBadge-rega'))), findsOneWidget, reason: '$offer: REGA\'s mark beside the number');
-        expect(find.bySemanticsLabel(OfficialMark.rega.meaning), findsOneWidget, reason: '$offer: read aloud as REGA\'s');
+        // And beside «للبيع»/«للإيجار» under the photos, with its sentence to the mark's left (placement: the next test).
+        final Finder offerRega = find.byKey(const ValueKey<String>('propertyOfferRega'));
+        final Finder offerLogo = find.descendant(of: offerRega, matching: find.byKey(const ValueKey<String>('officialBadgeLogo-rega')));
+        final Finder offerWords = find.descendant(of: offerRega, matching: find.text(kVerifiedByRega));
+        expect(<int>[offerLogo.evaluate().length, offerWords.evaluate().length], <int>[1, 1], reason: '$offer: REGA beside the offer');
+        expect(tester.getRect(offerWords).right, lessThanOrEqualTo(tester.getRect(offerLogo).left), reason: '$offer: the words left of the mark');
+        expect(find.bySemanticsLabel(OfficialMark.rega.meaning), findsNWidgets(2), reason: '$offer: both read aloud as REGA\'s');
         expect(find.text('L-77'), findsOneWidget, reason: '$offer: the ad licence\'s number, shown');
         expect(find.textContaining('رقم ترخيص الإعلان', findRichText: true), findsOneWidget);
         for (final String hidden in <String>['F-55', 'X-99', '2027-05-01', 'رخصة فال', 'ينتهي في']) {
@@ -518,6 +524,24 @@ void main() {
       }
     });
 
+    // The owner, 19 Nov 2026: «the verification icon should be also beside the for sale or rent below the image; show the icon
+    // to the left of the word and to the left of the icon verified by REGA». On a line wide enough for the test font's square
+    // letters (each as wide as it is tall, so «موثّق من الهيئة العامة للعقار» takes 336 px where a phone's Arabic takes about half).
+    testWidgets('REGA beside «للبيع»: the word, the mark on its left on the same line, then «موثّق من الهيئة العامة للعقار»',
+        (WidgetTester tester) async {
+      for (final PropertyOfferType offer in <PropertyOfferType>[PropertyOfferType.sale, PropertyOfferType.monthlyRent]) {
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: offer), profiles: _Profiles(null)), const <Property>[],
+            width: 900);
+        final Finder offerRega = find.byKey(const ValueKey<String>('propertyOfferRega'));
+        final Finder logo = find.descendant(of: offerRega, matching: find.byKey(const ValueKey<String>('officialBadgeLogo-rega')));
+        final Finder words = find.descendant(of: offerRega, matching: find.text(kVerifiedByRega));
+        final Finder word = find.byType(PropertyOfferChip);
+        expect(tester.getRect(logo).right, lessThanOrEqualTo(tester.getRect(word).left), reason: '$offer: the mark left of the word');
+        expect(tester.getRect(words).right, lessThanOrEqualTo(tester.getRect(logo).left), reason: '$offer: the words left of the mark');
+        expect((tester.getCenter(logo).dy - tester.getCenter(word).dy).abs(), lessThan(4), reason: '$offer: on the word\'s line');
+      }
+    });
+
     testWidgets("0484: the FAL and extra badges are the server's marks, not a number the row happens to hold; a lapsed ad "
         "licence shows neither its badge nor its number", (WidgetTester tester) async {
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(fal: 'F-55'), profiles: _Profiles(null)), const <Property>[]);
@@ -531,6 +555,14 @@ void main() {
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(expiry: '2020-01-01'), profiles: _Profiles(null)), const <Property>[]);
       expect(<int>[find.text('L-77').evaluate().length, find.text(kVerifiedAd).evaluate().length], <int>[0, 0]);
       expect(find.byKey(const ValueKey<String>('propertyAdLicenceRega')), findsNothing, reason: 'REGA\'s mark on a lapsed licence');
+      expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsNothing, reason: 'REGA beside the offer, on a lapsed licence');
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(licence: ''), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsNothing, reason: 'REGA beside the offer, with no licence');
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.wantedBuy), profiles: _Profiles(null)),
+          const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsNothing, reason: 'REGA beside a wanted post');
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsOneWidget, reason: 'the control: a live licence');
     });
 
     testWidgets('a moderator, who checks them, reads every number and the ad\'s expiry in the badges\' place: on the review '
@@ -550,6 +582,7 @@ void main() {
           expect(find.text(badge), findsNothing, reason: '$how: the number, not the badge «$badge»');
         }
         expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsNothing, reason: '$how: the FAL number, not its badge');
+        expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsNothing, reason: '$how: the number, not REGA beside the offer');
       }
     });
 
