@@ -174,6 +174,9 @@ export const MY_OFFERS_MORE = "عرض المزيد";
 export const MY_OFFERS_END = "لا توجد عروض أخرى";
 /** The foot's words when the next page did not come (my_offers_page.dart's ListEndFooter `error`). */
 export const MY_OFFERS_MORE_FAILED = "تعذر تحميل المزيد من العروض";
+/** The foot's control once a page did not come: ListEndFooter's own «إعادة المحاولة» (list_footer.dart), which
+ *  my_offers_page.dart draws by handing it `onRetry`. */
+export const MY_OFFERS_RETRY = "إعادة المحاولة";
 
 /** How many offers one read of «عروضي» asks for, the first page and each one added under it: the app's
  *  `QuotesApi.pageSize` (quotes_api.dart), the page the app's list grows by as it is scrolled. */

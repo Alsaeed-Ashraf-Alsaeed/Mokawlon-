@@ -12,9 +12,10 @@
  * ONE list that grows, fifteen at a time, as the app's does (my_offers_page.dart: `_onScroll` asks for the next page once
  * the list's end is within a screen, and its ListEndFooter keeps «عرض المزيد» for a list too short to scroll): V's
  * `AppendList` with `auto`, its next page read by the page's own Server Function under the same chip and order
- * (`load`), and added under the rest. A page that does not come says «تعذر تحميل المزيد من العروض», and the list asks
- * no more by itself until «عرض المزيد» is pressed (the app's `_error`). Under the control is a real `?cursor=` link, so a
- * reader with no script, and a crawler, still reach the next page as a page of its own.
+ * (`load`), and added under the rest. A page that does not come says «تعذر تحميل المزيد من العروض», its control says
+ * «إعادة المحاولة», and the list asks no more by itself until that is pressed (the app's `_error` and `onRetry`).
+ * Under the control is a real `?cursor=` link, so a reader with no script, and a crawler, still reach the next page as
+ * a page of its own.
  *
  * A chip or an order is a LINK the server answers (`?chip=` `?sort=`): the page works with no script, a chip opens in a
  * tab of its own, and the address says what is shown. With the script, a press is a navigation in a transition: the
@@ -33,7 +34,8 @@ import { EASE, FAST, seconds } from "@/lib/motion";
 import { AppendList } from "@/components/layout/AppendList";
 import type { LoadMore } from "@/components/layout/appendWalk";
 import {
-  MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_MORE_FAILED, MY_OFFERS_VIEW_COOKIE, filterWords,
+  MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_MORE_FAILED, MY_OFFERS_RETRY, MY_OFFERS_VIEW_COOKIE,
+  filterWords,
   myOffersHref, myOffersViewValue, type OfferCounts, type OfferFilter, type OfferSort,
 } from "@/lib/models/myOffers";
 import { OfferChips, type GoTo } from "./OfferChips";
@@ -168,6 +170,8 @@ export function OffersBoard({
                 // Said by the list when it runs out under the reader; a first page that is the last says it below.
                 endLabel={cursor ? MY_OFFERS_END : undefined}
                 failedLabel={MY_OFFERS_MORE_FAILED}
+                // The app's foot under a page that did not come: its sentence, and «إعادة المحاولة» on the control.
+                retryLabel={MY_OFFERS_RETRY}
               >
                 {firstPage}
               </AppendList>

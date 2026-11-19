@@ -99,6 +99,7 @@ describe("«عروضي» grows by itself, fifteen at a time", () => {
       label: "عرض المزيد",
       endLabel: "لا توجد عروض أخرى",
       failedLabel: "تعذر تحميل المزيد من العروض",
+      retryLabel: "إعادة المحاولة",
     });
     expect(list.props.load).toBe(load);
     // The app's: the next page asked from the scroll, and «عرض المزيد» kept under the list for one too short to scroll.
@@ -106,6 +107,9 @@ describe("«عروضي» grows by itself, fifteen at a time", () => {
     expect(page).toContain("_scrollController.addListener(_onScroll);");
     expect(page).toContain("onLoadMore: () => _loadMore(),");
     expect(page).toContain("endLabel: 'لا توجد عروض أخرى',");
+    // A page that did not come: the foot's sentence, and the foot's own «إعادة المحاولة», drawn because the page hands it onRetry.
+    expect(page).toContain(": 'تعذر تحميل المزيد من العروض',\n                              onRetry: () => _loadMore(),");
+    expect(dart("ui/widgets/list_footer.dart")).toContain("if (onRetry != null)\n              TextButton(\n                onPressed: onRetry,\n                child: Text(\n                  'إعادة المحاولة',");
   });
 
   it("A LIST OF ITS OWN PER CHIP AND ORDER: a chip or an order starts again from its first page (the app's _reloadFromTop), the same chip and order drawn again keeps its list (and how deep it went)", () => {
