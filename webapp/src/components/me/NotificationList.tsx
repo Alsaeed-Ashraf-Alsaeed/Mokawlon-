@@ -5,7 +5,7 @@
 
 import { useRef, useState, useSyncExternalStore } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { NOTICE_GONE, NOTICE_OPENS, NOTICE_REPLY, noticeTone, type NotificationView } from "@/lib/models/notification";
+import { NOTICE_GONE, NOTICE_OPENS, NOTICE_READ, NOTICE_REPLY, NOTICE_UNREAD, noticeTone, type NotificationView } from "@/lib/models/notification";
 import { loadNotificationEngine } from "./notifications/notificationChoice";
 import { Reveal } from "@/components/motion/Reveal";
 import { NoticeIcon, NoticeMotion } from "./notifications/NoticeIcon";
@@ -286,6 +286,8 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
                   its row rises. */}
               <NoticeIcon type={n.type} read={n.read} />
               <div className="min-w-0 flex-1 pe-8">
+                {/* The tile's Semantics: a screen reader hears the row's state first, as the app's says it. */}
+                <span className="sr-only">{n.read ? NOTICE_READ : NOTICE_UNREAD}</span>
                 <p className={`line-clamp-2 transition-colors duration-medium ${n.read ? "font-medium text-ink-muted" : "font-bold"}`}>{n.title}</p>
                 {n.body && <p className="mt-1 line-clamp-3 text-sm leading-relaxed text-ink-muted">{n.body}</p>}
                 {goneAt === n.id && (
@@ -299,8 +301,13 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
                       dateTime={new Date(n.createdAtMs).toISOString()}
                       title={NOTIFICATION_TIME.format(new Date(n.createdAtMs))}
                       suppressHydrationWarning
-                      className="block text-xs text-ink-faint"
+                      className="inline-flex items-center gap-1 text-xs text-ink-faint"
                     >
+                      {/* Material's schedule clock, as the app's tile draws it before the time. */}
+                      <svg viewBox="0 0 24 24" aria-hidden="true" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 7v5l3 2" />
+                      </svg>
                       {arabicRelativeTime(new Date(n.createdAtMs))}
                     </time>
                   )}
@@ -328,7 +335,6 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
                   n.read ? "scale-0 opacity-0" : "scale-100 opacity-100"
                 }`}
               >
-                {!n.read && <span className="sr-only">غير مقروء</span>}
               </span>
             </div>
           </div>

@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  NOTICE_GONE, NOTICE_OPENS, NOTICE_REPLY, NOTICE_TONE, PLACE_MINE, apiNotificationHref, asksForQuote, namesARating, namesATarget,
+  NOTICE_GONE, NOTICE_OPENS, NOTICE_READ, NOTICE_REPLY, NOTICE_TONE, NOTICE_UNREAD, PLACE_MINE, apiNotificationHref, asksForQuote, namesARating, namesATarget,
   noticeTone, projectNoticeDoor, projectNoticeHref, viewFromCore,
 } from "@/lib/models/notification";
 import { CHANNEL_OF } from "@/lib/prefs";
@@ -131,6 +131,9 @@ describe("what a row offers and says (notification_tile.dart)", () => {
     const tile = dart("ui/widgets/notifications/notification_tile.dart");
     expect(tile).toContain(`const String kNoticeReply = '${NOTICE_REPLY}';`);
     expect(tile).toContain(`'${NOTICE_OPENS}',`);
+    // Its Semantics: the row's read state, first.
+    expect(tile).toContain(`label: unread ? '${NOTICE_UNREAD}' : '${NOTICE_READ}',`);
+    expect(tile).toMatch(/Icons\.schedule,[\s\S]{0,400}arabicRelativeTime\(notification\.createdAt\)/);
     expect(PAGE).toContain(`const String notificationGoneMessage = '${NOTICE_GONE}';`);
     expect(namesARating({ targetType: "ratings", targetId: ID })).toBe(true);
     expect(namesARating({ targetType: "ratings", targetId: null })).toBe(false);

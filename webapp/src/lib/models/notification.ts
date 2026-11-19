@@ -178,6 +178,10 @@ export const NOTICE_GONE = "لم يعد هذا العنصر متاحا";
 export const NOTICE_REPLY = "رد";
 export const NOTICE_OPENS = "اضغط للعرض";
 
+/** What a screen reader hears of each row before its words (notification_tile.dart's Semantics `label`): its read state. */
+export const NOTICE_UNREAD = "إشعار غير مقروء";
+export const NOTICE_READ = "إشعار مقروء";
+
 /**
  * Where a notice about a project opens, once what it is about has been read (the app's request branch of
  * `resolveNotificationTarget`: the reader's own project first, D10, then the board, D2, for whoever is shown it):

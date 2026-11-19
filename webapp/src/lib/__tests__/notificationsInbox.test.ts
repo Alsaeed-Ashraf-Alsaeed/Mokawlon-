@@ -726,6 +726,15 @@ describe("what a row offers, and the rows the page reads again (the app's f423c1
   const words = (tree: unknown) => all(tree, (e) => e.type === "span").map((e) => text(e.props.children));
   const said = (tree: unknown) => all(tree, (e) => e.props.role === "status").map((e) => text(e.props.children));
 
+  it("each row tells a screen reader its state first, in the app's words, and its time wears the app's clock", async () => {
+    const draw = await drawer([view(1, { createdAtMs: Date.UTC(2026, 10, 19, 9) }), view(2, { read: true })]);
+    const rows = all(draw(), (e) => e.type === "li" && !("data-day-header" in e.props));
+    expect(rows.map((r) => all(r, (e) => e.type === "span" && e.props.className === "sr-only").map((e) => text(e.props.children))))
+      .toEqual([["إشعار غير مقروء"], ["إشعار مقروء"]]);
+    const time = all(rows[0], (e) => e.type === "time")[0];
+    expect(all(time, (e) => e.type === "svg")).toHaveLength(1);
+  });
+
   it("«رد» on a notice of one rating, «اضغط للعرض» on another that opens, neither on a row that opens nothing", async () => {
     const draw = await drawer([view(1, { href: `/me/ratings?rating=${ID(9)}`, opens: true, reply: true }),
       view(2, { href: `/properties/${ID(8)}`, opens: true }), view(3)]);
