@@ -10,7 +10,7 @@ export interface MyPropertyRow {
   status: PropertyStatus;
   isActive: boolean;
   dealStatus: PropertyDealStatus;
-  /** Firebase's count; null in a build for the new backend, whose owner's list does not carry one. */
+  /** The ad's view count, which the card draws; null where none was read. */
   views: number | null;
   /**
    * Approved, and its licence has lapsed or its run is over, closed or not: switching it back on cures neither (the API
@@ -19,6 +19,10 @@ export interface MyPropertyRow {
    * PILL-SIBLINGS: a closed ad past its run or its licence kept a switch that did nothing).
    */
   runOver: boolean;
+  /** 0484: hidden by its broker's FAL ending — no switch (the server refuses it, `fal_hidden`) until the renewal. */
+  falHidden: boolean;
+  /** «تعديل», or «تعديل وإعادة الإرسال» over a refusal or a lapsed licence (`editLabelOf`). */
+  editLabel: string;
 }
 
 /** `reload`: the ad's run ended or its licence lapsed under the page (`run_ended`, `licence_expired`), so the list is
