@@ -6,6 +6,8 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { AppStoreBadges } from "@/components/AppStoreBadges";
+import { Magnetic } from "@/components/ui/Magnetic";
+import { TiltCard } from "@/components/ui/TiltCard";
 
 /// The page App Store Connect's "Support URL" points at.
 ///
@@ -31,7 +33,8 @@ const SUPPORT_PHONE_DISPLAY = "‎+966 55 902 0008";
 /** One support topic. A card with an icon plate, not a bordered rectangle:
  *  this page is what App Store Connect's "Support URL" points at, and a
  *  reviewer landing on a column of grey boxes learns nothing about whether the
- *  support is real. */
+ *  support is real. The wrapper is what arrives as the grid's wave; the tile
+ *  inside answers a mouse, so the two transforms never fight. */
 function Row({
   title,
   icon,
@@ -42,16 +45,20 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <section className="panel lift in-view p-7">
-      <span
-        aria-hidden="true"
-        className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent"
-      >
-        {icon}
-      </span>
-      <h2 className="mt-5 text-h3 font-bold">{title}</h2>
-      <div className="mt-3 leading-relaxed text-ink-muted">{children}</div>
-    </section>
+    <div>
+      <TiltCard max={3} className="tile group h-full bg-card">
+        <section className="p-7">
+          <span
+            aria-hidden="true"
+            className="grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent shadow-[0_0_0_6px_color-mix(in_srgb,var(--color-accent-soft)_50%,transparent)] transition-colors duration-medium group-hover:bg-accent group-hover:text-white"
+          >
+            {icon}
+          </span>
+          <h2 className="mt-5 text-h3 font-bold">{title}</h2>
+          <div className="mt-3 leading-relaxed text-ink-muted">{children}</div>
+        </section>
+      </TiltCard>
+    </div>
   );
 }
 
@@ -64,26 +71,36 @@ export default function SupportPage() {
         title="الدعم والمساعدة"
         lede="فريق مقاولون متاح للرد على استفساراتك. نرد عادةً خلال يوم عمل واحد، والبلاغات عن المحتوى تُراجَع خلال 24 ساعة. أما الشكاوى الرسمية فتُقدَّم عبر نموذج الشكاوى ليصدر لها رقم قيد وتُعالَج وفق الإجراءات المعلنة."
         action={
-          <a
-            href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
-            rel="noreferrer"
-            className="btn btn-primary"
-          >
-            راسلنا على واتساب
-          </a>
+          <Magnetic>
+            <a
+              href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
+              rel="noreferrer"
+              className="btn btn-primary"
+            >
+              راسلنا على واتساب
+            </a>
+          </Magnetic>
         }
       />
 
       <Container className="pb-[var(--section-y)] pt-11">
         {/* The contact block leads, on the dark ground, because it is the only
             thing on this page somebody in trouble is looking for. */}
-        <div className="panel band-deep grid gap-8 p-8 sm:p-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+        <div className="mesh-deep grain in-view-scale relative grid gap-8 overflow-hidden rounded-[var(--radius-hero)] p-8 shadow-overlay sm:p-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center lg:p-12">
+          <div aria-hidden="true" className="dot-grid absolute inset-0 -z-10 opacity-40" />
           <div>
-            <p className="eyebrow mb-3 text-tint">التواصل المباشر</p>
+            <p className="eyebrow mb-3 text-tint before:hidden">
+              {/* A live mark in place of the eyebrow's rule: somebody answers this number. */}
+              <span aria-hidden="true" className="relative grid size-2.5 place-items-center">
+                <span className="absolute inset-0 rounded-full bg-tint motion-safe:animate-ping" />
+                <span className="relative size-2.5 rounded-full bg-tint" />
+              </span>
+              التواصل المباشر
+            </p>
             <a
               href={`tel:${SUPPORT_PHONE}`}
               dir="ltr"
-              className="block text-h2 font-extrabold text-white transition-colors hover:text-tint"
+              className="block text-end text-h2 font-extrabold tracking-tight text-white transition-colors hover:text-tint sm:text-h1"
             >
               {SUPPORT_PHONE_DISPLAY}
             </a>
@@ -93,19 +110,23 @@ export default function SupportPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-3 lg:justify-end">
-            <a
-              href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
-              rel="noreferrer"
-              className="btn bg-white text-accent-strong hover:bg-tint"
-            >
-              واتساب
-            </a>
-            <a
-              href={`tel:${SUPPORT_PHONE}`}
-              className="btn border border-white/25 text-white hover:border-white/60 hover:bg-white/10"
-            >
-              اتصال
-            </a>
+            <Magnetic>
+              <a
+                href={`https://wa.me/${SUPPORT_PHONE.replace("+", "")}`}
+                rel="noreferrer"
+                className="btn bg-white text-accent-strong shadow-glow hover:bg-tint"
+              >
+                واتساب
+              </a>
+            </Magnetic>
+            <Magnetic>
+              <a
+                href={`tel:${SUPPORT_PHONE}`}
+                className="btn glass-deep text-white hover:border-white/50"
+              >
+                اتصال
+              </a>
+            </Magnetic>
           </div>
         </div>
 
@@ -114,7 +135,7 @@ export default function SupportPage() {
             one is answered, the other is *registered*, with a case number, a
             date and a published procedure — and this page previously offered
             only the second. See webapp/src/app/complaints/page.tsx. */}
-        <div className="mt-8 panel p-8 sm:p-10">
+        <div className="tile mesh in-view-scale mt-8 p-8 sm:p-10">
           <div className="flex flex-wrap items-start justify-between gap-5">
             <div className="max-w-2xl">
               <p className="eyebrow mb-3">سجل الشكاوى</p>
@@ -136,7 +157,7 @@ export default function SupportPage() {
           </div>
         </div>
 
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
+        <div className="reveal-stagger mt-8 grid gap-6 md:grid-cols-2">
           <Row
             title="الإبلاغ عن محتوى أو حساب"
             icon={
@@ -223,9 +244,9 @@ export default function SupportPage() {
           </Row>
         </div>
 
-        <div className="mt-12">
+        <div className="glass in-view mt-12 flex flex-wrap items-center justify-between gap-x-8 gap-y-4 rounded-[var(--radius-panel)] px-6 py-5 sm:px-8">
           <p className="text-sm font-bold text-ink-faint">حمّل التطبيق</p>
-          <AppStoreBadges className="mt-4" />
+          <AppStoreBadges />
         </div>
       </Container>
     </main>
