@@ -394,7 +394,8 @@ describe("once the hire has ended, and the review of the contractor (the app's _
       expect(steps(offered)).toEqual(["review"]);
       expect(offered).toContain(m.RATE_CONTRACTOR);
       expect(offered).not.toContain("data-cancel");
-      for (const r of [{ ...written, account: null }, { ...takenDown, account: null }, null]) {
+      // The account still held but the standing written (a review filed here, before the page is read again): no button.
+      for (const r of [{ ...written, account: null }, { ...takenDown, account: null }, null, { ...written, account: "acc-1" }]) {
         const html = draw(ended, r);
         expect(steps(html), JSON.stringify(r)).toEqual([]);
         expect(html).toContain(m.hireEndedLine(ended, NAME, r));
