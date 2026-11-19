@@ -4,18 +4,21 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fieldsFor, MAX_SPEC_ENTRIES, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
+import { MAX_SPEC_ENTRIES, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
+import { askedFields } from "@/lib/models/propertyAsked";
 import { validatePropertySpecs } from "@/lib/models/propertySpecs";
 
 // The property form's step 3 is checked as property_form_page.dart's `_validateStep` checks it: `validateSpecs`, the
-// ceiling first, then every question through `validateSpecField` with «أخرى» allowed, as the form offers it.
+// ceiling first, then every question the form asks (`askedFields`, the app's 1a511bdf) through `validateSpecField` with
+// «أخرى» allowed, as the form offers it; a «مطلوب» ad's unanswered questions are passed over.
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SCHEMA = readFileSync(join(ROOT, "mobile-app/lib/data/properties/property_schema.dart"), "utf8");
 const FORM = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_form_page.dart"), "utf8");
 const SITE = readFileSync(join(__dirname, "..", "..", "components/properties/PropertyForm.tsx"), "utf8");
 
 const villa = typeSpec("villa")!;
-const fields = fieldsFor(villa, "sale");
+// What a villa for sale is asked before anything is answered.
+const fields = askedFields(villa, "sale", {});
 const field = (pick: (f: SpecField) => boolean) => {
   const f = fields.find(pick);
   if (!f) throw new Error("the villa asks no such question");
@@ -39,10 +42,12 @@ describe("the app's validateSpecs, on the site's form", () => {
   it("the Dart: the ceiling before the questions, every question with «أخرى» allowed, and the form offers it", () => {
     const body = SCHEMA.slice(SCHEMA.indexOf("String? validateSpecs("), SCHEMA.indexOf("const List<String> kPropertyRejectReasons"));
     expect(body.indexOf("specs.length > kMaxSpecEntries")).toBeGreaterThan(-1);
-    expect(body.indexOf("specs.length > kMaxSpecEntries")).toBeLessThan(body.indexOf("for (final SpecField field in fieldsFor(spec, offer))"));
+    expect(body.indexOf("specs.length > kMaxSpecEntries")).toBeLessThan(body.indexOf("for (final SpecField field in askedFields(spec, offer, specs))"));
+    expect(body).toContain("if (wanted && specAnswerMissing(specs[field.key])) continue;");
     expect(body).toContain("validateSpecField(field, specs[field.key], allowOther: true)");
     expect(body).toContain("'عدد المواصفات أكبر من المسموح'");
-    expect(FORM).toContain("return validateSpecs(spec, _offer!, _specs);");
+    // In the order the step draws them: the area first, then only the answers the form asked.
+    expect(FORM).toContain("return _areaProblem() ?? validateSpecs(spec, _offer!, _askedSpecs);");
     const input = FORM.slice(FORM.indexOf("SpecFieldInput("), FORM.indexOf("onChanged:", FORM.indexOf("SpecFieldInput(")));
     expect(input).toContain("allowOther: true,");
     // The site's step 3 is this function, and nothing of its own.

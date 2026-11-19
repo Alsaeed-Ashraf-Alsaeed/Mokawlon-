@@ -10,12 +10,15 @@
  * Here rather than inside PropertyForm, so the rule is a function a test can call (propertySpecs.test.ts holds it to
  * the Dart).
  */
-import { fieldsFor, MAX_SPEC_ENTRIES, type PropertyTypeSpec } from "@/lib/generated/propertySchema";
-import { validateSpecField } from "@/lib/models/projectBrief";
+import { MAX_SPEC_ENTRIES, offerInfo, type PropertyTypeSpec } from "@/lib/generated/propertySchema";
+import { answerMissing, validateSpecField } from "@/lib/models/projectBrief";
+import { askedFields } from "@/lib/models/propertyAsked";
 
 /**
  * The first thing wrong with these answers, or null: the map's ceiling first (`kMaxSpecEntries`), then every question
- * of the type under the offer in the order the form asks them, one message, like every form here.
+ * the form asks the type under the offer given these answers (`askedFields`), in the order it asks them, one message,
+ * like every form here. A «مطلوب» ad states what matters to the seeker: nothing in it is required, and what it does
+ * answer is still checked.
  */
 export function validatePropertySpecs(
   spec: PropertyTypeSpec,
@@ -23,7 +26,9 @@ export function validatePropertySpecs(
   specs: Readonly<Record<string, unknown>>,
 ): string | null {
   if (Object.keys(specs).length > MAX_SPEC_ENTRIES) return "عدد المواصفات أكبر من المسموح";
-  for (const field of fieldsFor(spec, offerKey)) {
+  const wanted = offerInfo(offerKey)?.group === "wanted";
+  for (const field of askedFields(spec, offerKey, specs)) {
+    if (wanted && answerMissing(specs[field.key])) continue;
     const problem = validateSpecField(field, specs[field.key], { allowOther: true });
     if (problem !== null) return problem;
   }
