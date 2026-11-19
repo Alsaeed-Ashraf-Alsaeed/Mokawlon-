@@ -39,6 +39,8 @@ vi.mock("@/components/nav/AppLink", () => ({
     return createElement("a", { href: p.href, "aria-current": p["aria-current"] }, p.children);
   },
 }));
+// The hub reads again when shown (its own pin: gReadsAgain.test.ts); drawn as nothing here, with no router to mount.
+vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ ReadsAgainWhenShown: function ReadsAgainWhenShown() { return null; } }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<object>()),
   usePathname: () => "/me",

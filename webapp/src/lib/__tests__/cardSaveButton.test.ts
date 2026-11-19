@@ -60,6 +60,52 @@ describe("the card's save button", () => {
     offs.forEach((off) => off());
   });
 
+  it("reads the copy again when the page is shown again — the tab back in view, a back-forward restore — once per return", async () => {
+    const target = () => {
+      const heard = new Map<string, Set<(e: Event) => void>>();
+      return {
+        visibilityState: "visible" as DocumentVisibilityState,
+        addEventListener: (t: string, l: (e: Event) => void) => void (heard.get(t) ?? heard.set(t, new Set()).get(t)!).add(l),
+        removeEventListener: (t: string, l: (e: Event) => void) => void heard.get(t)?.delete(l),
+        fire: (t: string, e: object = {}) => heard.get(t)?.forEach((l) => l(e as Event)),
+        count: () => [...heard.values()].reduce((n, set) => n + set.size, 0),
+      };
+    };
+    const doc = target();
+    const win = target();
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("window", win);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const offs = [savedProjects.subscribe(() => {}), savedProjects.subscribe(() => {})];
+      await vi.waitFor(() => expect(savedProjects.snapshot()).not.toBeNull());
+      expect(api.reads).toBe(1);
+      // One watch for the page, however many cards.
+      expect(doc.count() + win.count()).toBe(2);
+      vi.setSystemTime(Date.now() + 5_000);
+      doc.fire("visibilitychange");
+      await vi.waitFor(() => expect(api.reads).toBe(2));
+      // The same return heard twice is one read.
+      win.fire("pageshow", { persisted: true });
+      expect(api.reads).toBe(2);
+      vi.setSystemTime(Date.now() + 5_000);
+      win.fire("pageshow", { persisted: true });
+      await vi.waitFor(() => expect(api.reads).toBe(3));
+      // A tab hidden, or an ordinary page show, reads nothing.
+      vi.setSystemTime(Date.now() + 5_000);
+      doc.visibilityState = "hidden";
+      doc.fire("visibilitychange");
+      win.fire("pageshow", { persisted: false });
+      expect(api.reads).toBe(3);
+      offs.forEach((off) => off());
+      savedProjects.reset();
+      expect(doc.count() + win.count()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("the visitor's own toggle is kept in the page's copy at once, so every card of the project agrees", async () => {
     savedProjects.subscribe(() => {});
     await vi.waitFor(() => expect(savedProjects.snapshot()).not.toBeNull());

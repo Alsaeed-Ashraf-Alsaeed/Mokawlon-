@@ -8,6 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
+import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 import { browserStorage, GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, toggledGuest, writeGuestSaved } from "@/lib/guestSaved";
@@ -41,7 +42,7 @@ type Ids = ReadonlySet<string> | null;
 export const savedProjects = (() => {
   let ids: Ids = null;
   let inflight: Promise<void> | null = null;
-  let watching = false;
+  let unwatch: (() => void) | null = null;
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
   const load = (): Promise<void> => {
@@ -59,15 +60,13 @@ export const savedProjects = (() => {
       });
     return inflight;
   };
-  const shown = () => {
-    if (document.visibilityState === "visible") void load();
-  };
   return {
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
-      if (!watching && typeof document !== "undefined") {
-        watching = true;
-        document.addEventListener("visibilitychange", shown);
+      // Read again whenever the page is shown again — back on the tab, or restored from the back-forward cache — by
+      // the same watch as the page's own read (D's ReadsAgainWhenShown): one read per return, however many cards.
+      if (!unwatch && typeof document !== "undefined" && typeof window !== "undefined") {
+        unwatch = watchShown(() => void load(), document, window);
       }
       if (ids === null) void load();
       return () => {
@@ -87,6 +86,8 @@ export const savedProjects = (() => {
     reset() {
       ids = null;
       inflight = null;
+      unwatch?.();
+      unwatch = null;
     },
   };
 })();

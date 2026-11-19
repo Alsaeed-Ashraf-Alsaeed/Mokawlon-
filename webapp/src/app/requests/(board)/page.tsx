@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/layout/EmptyState";
 import { AppendList, type MorePage } from "@/components/layout/AppendList";
 import { withCursor } from "@/lib/cursorUrl";
 import { CtaBand } from "@/components/layout/CtaBand";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 /**
  * The project-requests board.
@@ -292,6 +293,8 @@ export default async function RequestsPage({
         primary={{ href: "/join", label: "سجّل كمقاول" }}
         secondary={{ href: "/trades", label: "تصفح التخصصات" }}
       />
+      {/* The board read again, quietly, when the page is shown again (the app's AskedServicesPage is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
     </main>
   );
 }

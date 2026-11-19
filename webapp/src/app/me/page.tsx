@@ -10,6 +10,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { isModerator } from "@/lib/auth/moderators";
 import { getContractor } from "@/lib/data/contractors";
 import { MeShell } from "@/components/me/MeShell";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { MeNavIcon } from "@/components/me/MeNavIcon";
 import {
   HUB_GROUP_ORDER,
@@ -209,6 +210,8 @@ export default async function MePage() {
           </svg>
         </Link>
       )}
+      {/* The hub read again, quietly, when the page is shown again (the app's ProfilePage is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
     </MeShell>
   );
 }

@@ -13,6 +13,7 @@ import { readMe } from "../../../../../backend/core/src/me.ts";
 import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../../backend/core/src/places.ts";
 import { BadCursorError, myRequests as myOwnRequests } from "../../../../../backend/core/src/request-write.ts";
 import { MeShell } from "@/components/me/MeShell";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import type { AskedServiceStatus } from "@/lib/models/askedService";
 import { MyRequestActions } from "@/components/me/MyRequestActions";
 import { MyProjectsFilter } from "@/components/me/MyProjectsFilter";
@@ -137,6 +138,8 @@ export default async function MyRequestsPage({ searchParams }: { searchParams: P
         </div>
       )}
       <AddProjectFab />
+      {/* The list read again, quietly, when the page is shown again (the app's MyRequestsPage is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
     </MeShell>
   );
 }

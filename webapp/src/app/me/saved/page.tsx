@@ -25,6 +25,7 @@ import { ContractorCard } from "@/components/ContractorCard";
 import { cardFromUser } from "@/lib/models/contractorCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { GuestSavedHandover } from "@/components/me/GuestSavedHandover";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { blockedAccounts, savedIds } from "../../../../../backend/core/src/social.ts";
 
 export const dynamic = "force-dynamic";
@@ -179,6 +180,9 @@ export default async function SavedPage() {
           )}
         </>
       )}
+      {/* Every list read again, quietly, when the page is shown again (the app's SavedPage and its tabs,
+          SavedRequestsPage and SavedContractorsPage, are each ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
     </MeShell>
   );
 }
