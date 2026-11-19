@@ -218,3 +218,17 @@ describe("the goods form waits for its photos (listing_form_page.dart, 10875792)
     expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.listing}</UploadWaitLine>");
   });
 });
+
+describe("the sponsored-ad form waits for its photos (sponsored_ad_form_page.dart, 10875792)", () => {
+  const form = site("components/me/AdForm.tsx");
+
+  it("tells the wait how many are on their way and when none is, holds the send, and says its own line", () => {
+    expect(form).toMatch(/setUploading\(true\);\n\s*uploadingNow\(picked\.length\);/);
+    expect(form).toMatch(/setUploading\(false\);\n\s*uploadingNow\(0\);/);
+    expect(form).toMatch(/if \(busy\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*void publish\(\);/);
+    // Never disabled for a photo: the tap is what says to wait.
+    expect(form).toMatch(/type="submit"\n\s*disabled=\{busy\}\n/);
+    expect(form).toContain('{wait.label("نشر الإعلان")}');
+    expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.advert}</UploadWaitLine>");
+  });
+});

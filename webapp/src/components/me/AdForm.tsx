@@ -21,6 +21,8 @@ import {
 import { ACCEPTED } from "@/lib/imageAccept";
 import { UploadRefused } from "@/lib/uploadRefused";
 import { BusyLabel } from "@/components/Busy";
+import { UploadWaitLine } from "@/components/UploadWaitLine";
+import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { CONTACT_HINT_NEW_BACKEND } from "@/lib/contactHint";
 import { loadAdFormEngine } from "./adFormChoice";
@@ -94,6 +96,9 @@ export function AdForm({
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Photos still uploading (the app's 10875792): the send reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
+  const wait = useUploadWait();
+  const uploadingNow = wait.reporter("photos");
 
   async function addImages(files: FileList | null) {
     if (!files?.length) return;
@@ -106,6 +111,7 @@ export function AdForm({
     // handed is the live one, so read after an await it is empty and nothing is sent.
     const picked = Array.from(files).slice(0, room);
     setUploading(true);
+    uploadingNow(picked.length);
     setError(null);
     try {
       const engine = await loadAdFormEngine();
@@ -115,6 +121,7 @@ export function AdForm({
       setError(e instanceof UploadRefused ? e.message : UPLOAD_FAILED);
     } finally {
       setUploading(false);
+      uploadingNow(0);
     }
   }
 
@@ -170,7 +177,10 @@ export function AdForm({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy || uploading) return;
+        if (busy) return;
+        // A photo joins the ad only once its upload is done, so a send now would go without it
+        // (sponsored_ad_form_page.dart's _submit): nothing is sent, and the line under the send says to wait.
+        if (wait.holds()) return;
         void publish();
       }}
       className="flex flex-col gap-5"
@@ -356,11 +366,12 @@ export function AdForm({
 
       <button
         type="submit"
-        disabled={busy || uploading}
+        disabled={busy}
         className="btn btn-primary disabled:opacity-60"
       >
-        <BusyLabel busy={busy} busyText="جارٍ النشر…">نشر الإعلان</BusyLabel>
+        <BusyLabel busy={busy} busyText="جارٍ النشر…">{wait.label("نشر الإعلان")}</BusyLabel>
       </button>
+      <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.advert}</UploadWaitLine>
     </form>
   );
 }
