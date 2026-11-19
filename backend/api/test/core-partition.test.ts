@@ -170,9 +170,15 @@ describe('each module sits where the partition rule puts it', () => {
     assert.equal(runsSql('// db.query(`SELECT 1`) was the old shape'), false, 'a comment is not SQL');
     // The website half: its population, and both import spellings resolved.
     assert.ok(web.length >= 200, `only ${web.length} website source files`);
-    const page = join(WEB_SRC, 'app/properties/(board)/page.tsx');
-    assert.ok([...webImportsOf(page)].some((f) => f.endsWith('lib/data/properties.ts')),
-      'the properties page imports @/lib/data/properties and the alias was not resolved');
+    // Every website module that spells the alias import has it resolved. (The property board's page was the one
+    // example until the site's board rework moved it to @/lib/data/propertyCards, 19 Nov 2026, and this control went
+    // red on its premise rather than on the rule; a set cannot move away the way one named page did.)
+    const aliased = web.filter((f) => /\bfrom\s+["']@\/lib\/data\/properties["']/.test(code(readFileSync(f, 'utf8'))));
+    assert.ok(aliased.length >= 1, 'no website module imports @/lib/data/properties by the alias, so this control reads nothing');
+    for (const f of aliased) {
+      assert.ok([...webImportsOf(f)].some((g) => g.endsWith('lib/data/properties.ts')),
+        `${f.split('/webapp/')[1]} imports @/lib/data/properties and the alias was not resolved`);
+    }
     assert.ok([...webImportsOf(join(WEB_SRC, 'lib/postgres/reader.ts'))].includes(join(CORE, 'connection.ts')),
       'webapp/src/lib/postgres/reader.ts imports core connection.ts relatively and it was not resolved');
     assert.ok(webServers.length >= 50 && webServers.length < web.length,
