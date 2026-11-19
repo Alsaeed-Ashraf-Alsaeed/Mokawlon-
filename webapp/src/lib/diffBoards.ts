@@ -119,20 +119,20 @@ export const PROPERTY_BOARD: Board = {
 };
 
 /**
- * The requests board. It has no price and no offer chip, so those fields read as empty on
- * every card of both sites and compare equal; what a request card SAYS is its brief (the
- * meta line), its place line and its «عاجل»/status chip.
+ * The requests board. It has no offer chip, so that field reads as empty on every card of both sites and compares
+ * equal; what a request card SAYS is its price box, its brief, its place line and its status chip. Design B
+ * (ae8844b0, 2a7b8054) marks each of them with a `data-card-*` attribute, so this reads the card's parts by what they
+ * are, not by the classes that style them.
  */
 export const REQUESTS_BOARD: Board = {
   base: "requests",
-  // A request's «price» is its budget, which is the one accented span in the footer.
-  price: /<span class="font-medium text-accent"[^>]*>([\s\S]*?)<\/span>/,
-  meta: /<p class="mt-2\.5 line-clamp-2[^"]*"[^>]*>([\s\S]*?)<\/p>/,
-  // The first span of the footer row: the city, «مدينة غير محددة» when none is known.
-  place: /<div class="mt-auto flex flex-wrap[^"]*"[^>]*><span>([\s\S]*?)<\/span>/,
-  // «عاجل», «مغلق» and «جاهز للتسعير» all sit in the heading row; the status chip is the
-  // one that says what the board is showing.
-  badge: /<span class="shrink-0 rounded-full bg-black\/5[^"]*"[^>]*>([\s\S]*?)<\/span>/,
+  // The price box: «من 5,000 / إلى 9,000 ريال», or «بدون / ميزانية».
+  price: /<p data-card-price=""[^>]*>([\s\S]*?)<\/p>/,
+  meta: /<p data-card-brief=""[^>]*>([\s\S]*?)<\/p>/,
+  // The line under the title: «scope · city، district», «مدينة غير محددة» when no city is known.
+  place: /<p data-card-place=""[^>]*>([\s\S]*?)<\/p>/,
+  // «عاجل» has its own mark; the status chip is the one that says what the board is showing.
+  badge: /<span data-card-status=""[^>]*>([\s\S]*?)<\/span>/,
 };
 
 export const MARKETPLACE_BOARD: Board = {

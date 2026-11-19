@@ -310,9 +310,9 @@ const requestPage = (cards: Partial<RequestCardView>[]) =>
       key: i,
       request: {
         href: `/requests/${o.href ?? "sabaka-riyadh-7h3k9q"}`, title: "سباك", details: "ترميم دورة مياه",
-        place: "الرياض", budget: "5,000 – 9,000 ريال", postedAt: new Date("2026-07-15T16:33:00Z"),
-        status: "open", isUrgent: false, applicationsCount: 2, views: 11, photoCount: 1,
-        readiness: null, ...o,
+        placeLine: "الرياض", price: [{ word: "من", figure: "5,000" }, { word: "إلى", figure: "9,000" }], cover: null,
+        trades: [], postedAt: new Date("2026-07-15T16:33:00Z"), status: "open", isUrgent: false,
+        applicationsCount: 2, views: 11, photoCount: 1, start: null, saveId: null, ...o,
       } as RequestCardView,
       index: i,
     }),
@@ -326,8 +326,9 @@ describe("reading cards from a rendered REQUESTS board", () => {
     expect(c.meta).toBe("ترميم دورة مياه");
     expect(c.place).toBe("الرياض");
     expect(c.price).toContain("5,000");
-    // A requests card has no offer chip and no cover, so both read empty on either site.
+    // A requests card has no offer chip, and this one no cover photo, so both read empty on either site.
     expect([c.offer, c.type, c.cover]).toEqual(["", "", "no"]);
+    expect(parseCards(requestPage([{ cover: "https://files.mokawlon.com/public/a.webp" }]), REQUESTS_BOARD)[0].cover).toBe("yes");
   });
 
   it("the status chip is the badge, and «عاجل» is not mistaken for it", () => {
