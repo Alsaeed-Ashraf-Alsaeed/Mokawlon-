@@ -108,7 +108,7 @@ class RequestsOwnerApi implements RequestsOwnerReads {
 ///   an id it does not know is dropped) · status as is, isOpen derived from it
 ///   · sitePhotos / inspirationPhotos → images / inspirationImages and the
 ///   uploads beside them · projectTypeKey → projectType · the rest by name ·
-///   cancelledAt as is, '' for null ·
+///   cancelledAt as is, '' for null · hireChatId (D10's alone) as is, '' for null ·
 ///   customer* : the bearer's own, withheld by the API — [phone] here, names
 ///   '' · views: as served (D10/D9, VIEW-COUNTS, 6 Nov 2026: the board's count), 0 when absent.
 Map<String, dynamic> requestJsonFromMine(
@@ -148,6 +148,8 @@ Map<String, dynamic> requestJsonFromMine(
     'completedAt': a['completedAt'] ?? '',
     // «إلغاء المشروع» (0390): null on every project its customer did not cancel.
     'cancelledAt': a['cancelledAt'] ?? '',
+    // A-a: D10's chat for the hire, '' when none (or on D9's rows, which carry none).
+    'hireChatId': a['hireChatId'] is String ? a['hireChatId'] : '',
     'reviewNote': a['reviewNote'] ?? '',
     // TAKEDOWN READ-ONLY (0384): only a true is one; a list from before it names none.
     'takenDown': a['takenDown'] == true,

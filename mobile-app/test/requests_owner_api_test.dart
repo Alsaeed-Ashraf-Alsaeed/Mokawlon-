@@ -163,10 +163,20 @@ void main() {
     expect(read(<String, dynamic>{..._row(id: 'x4', status: 'inProgress'), 'cancelledAt': '2026-11-09T10:00:00.000Z'}).statusLabel, 'قيد التنفيذ');
   });
 
+  test('A-a (the owner, 19 Nov 2026): D10 names the chat the project\'s close is asked in, taken as hireChatId; null, and D9\'s rows, '
+      'which carry none, are \'\'', () {
+    AskedService read(Map<String, dynamic> row) => AskedService.fromJson(
+        requestJsonFromMine(row, PlaceNames.fromJson(_places), TradeNames.fromJson(_trades), phone: _customer));
+    const String chat = '01a0c1d2-0000-7000-8000-0000000c4a71';
+    expect(read(<String, dynamic>{..._row(id: 'h1', status: 'inProgress'), 'hireChatId': chat}).hireChatId, chat);
+    expect(read(<String, dynamic>{..._row(id: 'h2', status: 'inProgress'), 'hireChatId': null}).hireChatId, '');
+    expect(read(_row(id: 'h3', status: 'inProgress')).hireChatId, '', reason: 'a list row names none');
+  });
+
   test('the API-only fields never reach a Firestore write: toJson carries none of them', () {
     final AskedService whole = AskedService.fromJson(requestJsonFromMine(_detail(), PlaceNames.fromJson(_places), TradeNames.fromJson(_trades), phone: _customer));
     final Map<String, dynamic> written = whole.toJson();
-    for (final String k in <String>['apiId', 'districtId', 'lat', 'lng', 'siteUploadIds', 'inspirationUploadIds']) {
+    for (final String k in <String>['apiId', 'districtId', 'lat', 'lng', 'siteUploadIds', 'inspirationUploadIds', 'hireChatId']) {
       expect(written.containsKey(k), isFalse, reason: '$k would be written to Firestore, whose rules list the fields');
     }
   });

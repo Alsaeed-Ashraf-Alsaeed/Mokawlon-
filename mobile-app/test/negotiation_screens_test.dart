@@ -19,10 +19,12 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/milestones_api.dart' show MilestoneStore;
 import 'package:real_state/data/api/quote_negotiation.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/models/project_milestones.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -109,6 +111,20 @@ class _Completing extends _Cubit {
   }
 }
 
+/// A-a (owner 19 Nov): the hire's page as its chat answers it, for a contractor who can no longer answer (Q2's (a): left or
+/// suspended): the card's «تم إنجاز المشروع» then finishes the project alone (D6), the one way it still does.
+class _GonePlans implements MilestoneStore {
+  final List<String> pages = <String>[];
+  @override
+  Future<ProjectMilestones> page(String chatId) async {
+    pages.add(chatId);
+    return const ProjectMilestones(requestId: _p1, role: ProjectRole.customer, hire: ProjectHire.hired, otherGone: true);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 String _hoursAgo(int h) => DateTime.now().subtract(Duration(hours: h)).toIso8601String();
 String get _tomorrow => DateTime.now().add(const Duration(days: 1)).toUtc().toIso8601String();
 
@@ -133,7 +149,7 @@ ServiceApplication _listed(String id,
       'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds,
     });
 
-Future<void> _pump(WidgetTester tester, AskedService row, UsersCubit cubit) async {
+Future<void> _pump(WidgetTester tester, AskedService row, UsersCubit cubit, {MilestoneStore? milestones}) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -145,7 +161,7 @@ Future<void> _pump(WidgetTester tester, AskedService row, UsersCubit cubit) asyn
           child: BlocProvider<ChatCubit>(
             // What the app provides above every page; its store is this build's (Firestore's here).
             create: (_) => ChatCubit(),
-            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row, milestones: milestones))),
           ),
         ),
       ),
@@ -497,13 +513,17 @@ void main() {
       'apiId': 'q1', 'contractorId': 'c-q1', 'contractorName': 'مقاول q1', 'contractorPhone': '', 'status': 'approved',
       'message': 'عرض q1', 'price': 40000, 'date': _hoursAgo(2),
     });
+    // A-a (owner 19 Nov): the project's own completion (D6) is the card's state 4 alone, a contractor who can no longer
+    // answer: the row names the hire's chat (as D10 does), whose page says so.
     final AskedService row = AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': 'inProgress', 'isOpen': false, 'services': <String>['سباكة'],
+      'status': 'inProgress', 'isOpen': false, 'services': <String>['سباكة'], 'hireChatId': 'chat-1',
     });
     final _Completing cubit = _Completing(_Store(rows: <ServiceApplication>[hired]), _customer);
-    await _pump(tester, row, cubit);
+    final _GonePlans plans = _GonePlans();
+    await _pump(tester, row, cubit, milestones: plans);
     expect(cubit.reads, 0, reason: 'nothing read before either moment');
+    expect(plans.pages, <String>['chat-1'], reason: 'A-a: where the hire\'s close stands, read from its chat');
 
     await tester.ensureVisible(find.text('تم إنجاز المشروع'));
     await tester.tap(find.text('تم إنجاز المشروع'));

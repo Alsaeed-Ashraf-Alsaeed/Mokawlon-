@@ -8,20 +8,29 @@
 // project is «ملغي», offers neither exit nor a reopen, and the review is offered where the store
 // opens it. The contractor is offered no cancel. The old payment plan's door is drawn on no side:
 // the milestones replace it (the owner, 18 Nov 2026).
+//
+// A-a (the owner, 19 Nov 2026, first-hand: «A-a»; phone/PLAN-audit-decisions.md, «1-yes 2 a»): the card's «تم إنجاز المشروع»
+// sends the close request the contractor accepts, in the hire's chat (D10's hireChatId, else the pair's project chat opened then),
+// and never finishes the project alone while they can answer; the card follows where the close stands — mine waiting («سحب
+// الطلب»), theirs waiting («تأكيد الإغلاق», C-a's warning, the answer naming the close's revision; «فتح المحادثة») — and only a
+// contractor who can no longer answer (left or suspended) lets it finish alone (D6), after its own warning.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966552160053, +966552160052).
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/milestones_api.dart' show MilestoneStore;
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/project_milestones.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -30,6 +39,8 @@ import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
+import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart' show closeAskWarning;
+import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart' show closeAnswerWarning;
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
 
@@ -80,6 +91,10 @@ class _Writes implements RequestsWrites {
     if (refuse != null) throw refuse!;
     cancelled.add(request.apiId);
   }
+  /// D6, the one-sided finish (A-a: the card's state 4 alone).
+  final List<String> completed = <String>[];
+  @override
+  Future<void> complete(AskedService request, {required String completedAt, String? title}) async => completed.add(request.apiId);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -94,6 +109,93 @@ class _Mine implements RequestsOwnerReads {
     reads++;
     return detail;
   }
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A-a: the hire's chat, where the project's close is asked.
+const String _chat = '01a0c1d2-0000-7000-8000-0000000c4a71';
+
+/// The hire's page as its chat answers it (core's threadMilestones): one milestone agreed and not done, «التبليط», so C1's and
+/// C-a's warnings name it.
+ProjectMilestones _hirePage({Map<String, dynamic>? closing, bool otherGone = false, String hire = 'hired'}) =>
+    ProjectMilestones.tryParse(<String, dynamic>{
+      'requestId': _p1, 'role': 'customer', 'hire': hire, 'otherGone': otherGone, 'closing': closing, 'canReview': false,
+      'milestones': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'm-1', 'title': 'التبليط', 'details': '', 'startsOn': '2026-11-20', 'endsOn': '2026-11-30', 'amount': 5000,
+          'state': 'active', 'mine': false, 'fromOffer': true, 'createdAt': '2026-11-19T08:00:00.000Z', 'ask': null,
+        },
+      ],
+    })!;
+
+/// A close waiting: the customer's own ([mine]) or the contractor's, at its third revision.
+Map<String, dynamic> _close({required bool mine}) => <String, dynamic>{
+      'id': 'k-close', 'kind': 'close', 'mine': mine, 'askedAt': '2026-11-19T09:00:00.000Z', 'change': null, 'revision': 3,
+    };
+
+/// The hire's milestones: its page, read from [now] (moved by the test as the server's would), and the close's three steps, each
+/// recorded in order.
+class _Plans implements MilestoneStore {
+  _Plans(this.now);
+  ProjectMilestones now;
+  final List<String> calls = <String>[];
+  ApiException? refusePage;
+  ApiException? refuseClose;
+  ProjectMilestones? afterRefusal;
+  @override
+  Future<ProjectMilestones> page(String chatId) async {
+    calls.add('page $chatId');
+    if (refusePage != null) throw refusePage!;
+    return now;
+  }
+
+  @override
+  Future<ProjectMilestones> askClose(String chatId) async {
+    calls.add('close $chatId');
+    if (refuseClose != null) {
+      if (afterRefusal != null) now = afterRefusal!;
+      throw refuseClose!;
+    }
+    return now = _hirePage(closing: _close(mine: true));
+  }
+
+  @override
+  Future<ProjectMilestones> withdraw(String askId) async {
+    calls.add('withdraw $askId');
+    return now = _hirePage();
+  }
+
+  @override
+  Future<ProjectMilestones> answer(String askId, {required bool accept, String reason = '', int? revision}) async {
+    calls.add('answer $askId ${accept ? 'yes' : 'no'} r$revision');
+    return now = _hirePage(hire: 'done');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// J2: the pair's project chat opened (or found), recorded; [refuse] is what it answers instead.
+class _Chats implements ChatStore {
+  _Chats({this.refuse});
+  final ApiException? refuse;
+  final List<String> opened = <String>[];
+  @override
+  bool canOpen(ChatParty other) => true;
+  @override
+  Future<ChatOpened> open({
+    required String myPhone,
+    required String myName,
+    required ChatParty other,
+    String projectSummary = '',
+    String requestId = '',
+  }) async {
+    opened.add('${other.accountId} about $requestId');
+    if (refuse != null) throw refuse!;
+    return const ChatOpened(chatId: _chat, otherKey: 'c-1');
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -138,7 +240,8 @@ class _PageCubit extends _Cubit {
   }
 }
 
-Future<void> _pump(WidgetTester tester, UsersCubit cubit, AskedService project) async {
+Future<void> _pump(WidgetTester tester, UsersCubit cubit, AskedService project,
+    {MilestoneStore? milestones, ChatStore? chats, Listenable? readsAgain}) async {
   tester.view.physicalSize = const Size(400, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -151,8 +254,12 @@ Future<void> _pump(WidgetTester tester, UsersCubit cubit, AskedService project) 
         child: BlocProvider<UsersCubit>.value(
           value: cubit,
           child: BlocProvider<ChatCubit>(
-            create: (_) => ChatCubit(),
-            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: project))),
+            create: (_) => ChatCubit(store: chats),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: ApplicationsSection(askedService: project, milestones: milestones, readsAgain: readsAgain),
+              ),
+            ),
           ),
         ),
       ),
@@ -174,6 +281,25 @@ Future<void> _tap(WidgetTester tester, String text) async {
 }
 
 Finder _snack(String text) => find.descendant(of: find.byType(SnackBar), matching: find.text(text));
+
+/// A-a: the card's line under its heading, as drawn.
+String _line(WidgetTester tester) => tester.widget<Text>(find.byKey(const ValueKey<String>('hireCloseLine'))).data!;
+
+Finder _key(String key) => find.byKey(ValueKey<String>(key));
+
+Future<void> _tapKey(WidgetTester tester, String key) async {
+  await tester.ensureVisible(_key(key));
+  await tester.tap(_key(key));
+  await _settle(tester);
+}
+
+/// The top toast's four seconds, waited out before the test ends (its timer would outlive the tree).
+Future<void> _toastGone(WidgetTester tester) => tester.pump(const Duration(seconds: 5));
+
+/// The card's close buttons, counted in one order: asked, taken back, confirmed, the chat, finished alone.
+List<int> _closeButtons() => <String>['hireCloseAsk', 'hireCloseWithdraw', 'hireCloseAccept', 'hireCloseChat', 'hireFinishAlone']
+    .map((String k) => _key(k).evaluate().length)
+    .toList();
 
 /// «إلغاء المشروع», then yes at both steps.
 Future<void> _cancelBothSteps(WidgetTester tester) async {
@@ -261,11 +387,13 @@ void main() {
             _Writes(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_cancellable'})), mine,
             customer: true),
         project);
+    // A-a (owner 19 Nov): the card asks D10 once on opening, for the chat the project's close is asked in.
+    expect(mine.reads, 1, reason: 'the opening read of the hire\'s chat');
     await _cancelBothSteps(tester);
     expect(_snack('لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن'), findsOneWidget);
     expect(<Object>[project.status, project.isCancelled], <Object>[AskedServiceStatus.inProgress, false]);
     expect(find.text(kCancelProjectButton), findsOneWidget);
-    expect(mine.reads, 1, reason: 'the page\'s copy may be the stale one: it is read again');
+    expect(mine.reads, 2, reason: 'the page\'s copy may be the stale one: it is read again');
 
     await _pump(
         tester,
@@ -391,5 +519,198 @@ void main() {
     expect(cancelProjectWarning('  خالد  '),
         'انتبه: قبلت عرض خالد. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، ولا يمكن إعادة فتح المشروع.');
     expect(cancelProjectWarning(' '), startsWith('انتبه: قبلت عرض المقاول. '));
+  });
+
+  group('A-a: «تم إنجاز المشروع» sends the close request the contractor accepts', () {
+    UsersCubit cubit(_Writes writes, _Mine mine) =>
+        _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), writes, mine, customer: true);
+    const String nothingAsked = 'عندما ينتهي مقاول من العمل، اضغط «تم إنجاز المشروع» ليصله طلب الإغلاق. '
+        'يُغلق المشروع بعد موافقته ويُضاف إلى أعماله المنجزة.';
+
+    testWidgets('NOTHING ASKED YET: D10 is asked once on opening for the hire\'s chat (taken though the state did not move) and '
+        'its page read; the button reads the page again, warns with C1\'s line, asks the close there, says so at the top, and '
+        'the card shows it waiting on the contractor — never D6; «تراجع» asks nothing', (WidgetTester tester) async {
+      final _Writes writes = _Writes();
+      final _Mine mine = _Mine(_project('inProgress')..hireChatId = _chat);
+      final _Plans plans = _Plans(_hirePage());
+      final AskedService project = _project('inProgress');
+      await _pump(tester, cubit(writes, mine), project, milestones: plans);
+      expect(<Object>[mine.reads, project.hireChatId], <Object>[1, _chat]);
+      expect(plans.calls, <String>['page $_chat']);
+      expect(_line(tester), nothingAsked);
+      expect(_closeButtons(), <int>[1, 0, 0, 0, 0]);
+      expect(find.text('تم إنجاز المشروع'), findsOneWidget);
+      expect(find.text(kCancelProjectButton), findsOneWidget, reason: 'the other exit stays');
+
+      await _tapKey(tester, 'hireCloseAsk');
+      expect(find.text('إرسال طلب إغلاق المشروع؟'), findsOneWidget);
+      expect(find.text(closeAskWarning(_hirePage(), otherName: 'مقاول')), findsOneWidget, reason: 'C1 names the milestone not done');
+      await _tapKey(tester, 'milestoneConfirmNo');
+      expect(plans.calls, <String>['page $_chat', 'page $_chat'], reason: 'read again before the warning; «تراجع» asked nothing');
+
+      await _tapKey(tester, 'hireCloseAsk');
+      await _tapKey(tester, 'milestoneConfirmYes');
+      expect(plans.calls, <String>['page $_chat', 'page $_chat', 'page $_chat', 'close $_chat']);
+      expect(find.text('تم إرسال طلب الإغلاق إلى مقاول'), findsOneWidget);
+      expect(_line(tester), 'طلبت إغلاق المشروع، وهو بانتظار رد مقاول');
+      expect(_closeButtons(), <int>[0, 1, 0, 0, 0]);
+      expect(writes.completed, isEmpty, reason: 'never finished alone while the contractor can answer');
+      expect(project.status, AskedServiceStatus.inProgress, reason: 'it closes when they accept');
+      await _toastGone(tester);
+    });
+
+    testWidgets('MY CLOSE WAITING: the card says so, offers «سحب الطلب» and no second ask; taken back, the button is back',
+        (WidgetTester tester) async {
+      final _Mine mine = _Mine(null);
+      final _Plans plans = _Plans(_hirePage(closing: _close(mine: true)));
+      await _pump(tester, cubit(_Writes(), mine), _project('inProgress')..hireChatId = _chat, milestones: plans);
+      expect(mine.reads, 0, reason: 'the page\'s copy names the hire\'s chat already');
+      expect(_line(tester), 'طلبت إغلاق المشروع، وهو بانتظار رد مقاول');
+      expect(_closeButtons(), <int>[0, 1, 0, 0, 0]);
+      expect(find.text(kCancelProjectButton), findsOneWidget);
+
+      await _tapKey(tester, 'hireCloseWithdraw');
+      expect(plans.calls, <String>['page $_chat', 'withdraw k-close']);
+      expect(find.text('تم سحب طلب الإغلاق'), findsOneWidget);
+      expect(_line(tester), nothingAsked);
+      expect(_closeButtons(), <int>[1, 0, 0, 0, 0]);
+      await _toastGone(tester);
+    });
+
+    testWidgets('THEIR CLOSE WAITING: «طلب مقاول إغلاق المشروع» with «تأكيد الإغلاق» and «فتح المحادثة»; the confirm reads the page '
+        'first, warns with C-a\'s line, and answers the close at the revision read; then the project is completed — not by D6; '
+        '«تراجع» answers nothing', (WidgetTester tester) async {
+      final _Writes writes = _Writes();
+      final _Plans plans = _Plans(_hirePage(closing: _close(mine: false)));
+      final AskedService project = _project('inProgress')..hireChatId = _chat;
+      await _pump(tester, cubit(writes, _Mine(null)), project, milestones: plans);
+      expect(_line(tester), 'طلب مقاول إغلاق المشروع');
+      expect(_closeButtons(), <int>[0, 0, 1, 1, 0]);
+      expect(find.text('فتح المحادثة'), findsOneWidget);
+      expect(find.text(kCancelProjectButton), findsOneWidget);
+
+      await _tapKey(tester, 'hireCloseAccept');
+      expect(find.text(closeAnswerWarning(_hirePage())), findsOneWidget, reason: 'C-a names the milestone not done');
+      await _tapKey(tester, 'milestoneConfirmNo');
+      expect(plans.calls, <String>['page $_chat', 'page $_chat'], reason: 'read first; «تراجع» answered nothing');
+
+      await _tapKey(tester, 'hireCloseAccept');
+      await _tapKey(tester, 'milestoneConfirmYes');
+      expect(plans.calls, <String>['page $_chat', 'page $_chat', 'page $_chat', 'answer k-close yes r3']);
+      expect(<Object>[project.isCompleted, project.statusLabel], <Object>[true, 'مكتمل']);
+      expect(find.text('اكتمل المشروع'), findsOneWidget);
+      expect(_closeButtons(), <int>[0, 0, 0, 0, 0]);
+      expect(find.text(kCancelProjectButton), findsNothing);
+      expect(writes.completed, isEmpty, reason: 'the close the contractor asked completes it, not D6');
+    });
+
+    testWidgets('A CONTRACTOR WHO CAN NO LONGER ANSWER (left or suspended, a close waiting on them included): the button '
+        'finishes the project alone after its own warning (D6) and asks them nothing; «ليس بعد» sends nothing',
+        (WidgetTester tester) async {
+      final _Writes writes = _Writes();
+      final _Plans plans = _Plans(_hirePage(otherGone: true, closing: _close(mine: true)));
+      final AskedService project = _project('inProgress')..hireChatId = _chat;
+      await _pump(tester, cubit(writes, _Mine(null)), project, milestones: plans);
+      expect(_line(tester), 'عندما ينتهي مقاول من العمل، أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.');
+      expect(_closeButtons(), <int>[0, 0, 0, 0, 1]);
+
+      await _tapKey(tester, 'hireFinishAlone');
+      expect(find.text(kFinishAloneWarning), findsOneWidget);
+      await _tap(tester, 'ليس بعد');
+      expect(writes.completed, isEmpty);
+
+      await _tapKey(tester, 'hireFinishAlone');
+      await _tap(tester, 'نعم، اكتمل');
+      expect(writes.completed, <String>[_p1]);
+      expect(plans.calls, <String>['page $_chat'], reason: 'nothing is asked of a contractor who is gone');
+      expect(<Object>[project.isCompleted, find.text('اكتمل المشروع').evaluate().length], <Object>[true, 1]);
+    });
+
+    testWidgets('NO CHAT ABOUT THE PROJECT YET: the tap opens the pair\'s project chat, reads its page there and asks the close; '
+        'a contractor whose account is gone (J2\'s 404 naming no field) is finished alone after its warning; a block is said as '
+        'a block; a project J2 does not hold (404 naming requestId) is not taken for a contractor gone', (WidgetTester tester) async {
+      final _Plans plans = _Plans(_hirePage());
+      final _Chats chats = _Chats();
+      final AskedService project = _project('inProgress');
+      await _pump(tester, cubit(_Writes(), _Mine(_project('inProgress'))), project, milestones: plans, chats: chats);
+      expect(plans.calls, isEmpty, reason: 'no chat named: no page to read');
+      expect(_closeButtons(), <int>[1, 0, 0, 0, 0]);
+      await _tapKey(tester, 'hireCloseAsk');
+      expect(chats.opened, <String>['c-1 about $_p1'], reason: 'the contractor\'s account, about this project');
+      expect(project.hireChatId, _chat);
+      await _tapKey(tester, 'milestoneConfirmYes');
+      expect(plans.calls, <String>['page $_chat', 'close $_chat']);
+      await _toastGone(tester);
+
+      final _Writes gone = _Writes();
+      final _Plans none = _Plans(_hirePage());
+      await _pump(tester, cubit(gone, _Mine(null)), _project('inProgress'),
+          milestones: none, chats: _Chats(refuse: const ApiException(404, 'not_found')));
+      await _tapKey(tester, 'hireCloseAsk');
+      expect(find.text(kFinishAloneWarning), findsOneWidget);
+      await _tap(tester, 'نعم، اكتمل');
+      expect(<Object>[gone.completed, none.calls], <Object>[<String>[_p1], <String>[]]);
+
+      for (final ApiException refusal in <ApiException>[
+        const ApiException(403, 'blocked'),
+        const ApiException(404, 'not_found', extra: <String, dynamic>{'field': 'requestId'}),
+      ]) {
+        final _Writes writes = _Writes();
+        final _Plans untouched = _Plans(_hirePage());
+        await _pump(tester, cubit(writes, _Mine(null)), _project('inProgress'), milestones: untouched, chats: _Chats(refuse: refusal));
+        await _tapKey(tester, 'hireCloseAsk');
+        expect(find.text(kFinishAloneWarning), findsNothing, reason: '${refusal.status}: not a contractor gone');
+        expect(<Object>[writes.completed, untouched.calls], <Object>[<String>[], <String>[]]);
+        if (refusal.status == 403) expect(_snack('لا يمكن التواصل مع هذا الحساب'), findsOneWidget);
+      }
+    });
+
+    testWidgets('A PUSH HEARD (the page reads again): the hire\'s page is read again, and a close the contractor asked since shows '
+        'with its buttons', (WidgetTester tester) async {
+      final ValueNotifier<int> again = ValueNotifier<int>(0);
+      addTearDown(again.dispose);
+      final _Plans plans = _Plans(_hirePage());
+      await _pump(tester, cubit(_Writes(), _Mine(null)), _project('inProgress')..hireChatId = _chat,
+          milestones: plans, readsAgain: again);
+      expect(_closeButtons(), <int>[1, 0, 0, 0, 0]);
+      plans.now = _hirePage(closing: _close(mine: false));
+      again.value++;
+      await _settle(tester);
+      expect(plans.calls, <String>['page $_chat', 'page $_chat']);
+      expect(_line(tester), 'طلب مقاول إغلاق المشروع');
+      expect(_closeButtons(), <int>[0, 0, 1, 1, 0]);
+    });
+
+    testWidgets('A CLOSED HIRE ON THE PAGE READ (accepted in the chat meanwhile): the project is read again and drawn finished',
+        (WidgetTester tester) async {
+      final _Mine mine = _Mine(_project('completed')..hireChatId = _chat);
+      final AskedService project = _project('inProgress')..hireChatId = _chat;
+      await _pump(tester, cubit(_Writes(), mine), project, milestones: _Plans(_hirePage(hire: 'done')));
+      expect(mine.reads, 1, reason: 'the page said the hire is over');
+      expect(<Object>[project.isCompleted, find.text('اكتمل المشروع').evaluate().length], <Object>[true, 1]);
+      expect(_closeButtons(), <int>[0, 0, 0, 0, 0]);
+    });
+
+    testWidgets('A REFUSED CLOSE is said in its own words and the page read again: the contractor gone meanwhile (other_gone) '
+        'turns the card to finishing alone; a page the hire\'s chat no longer serves (a block closed it: 404) is said as a block, '
+        'and nothing is asked', (WidgetTester tester) async {
+      final _Plans plans = _Plans(_hirePage())
+        ..refuseClose = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'other_gone'})
+        ..afterRefusal = _hirePage(otherGone: true);
+      await _pump(tester, cubit(_Writes(), _Mine(null)), _project('inProgress')..hireChatId = _chat, milestones: plans);
+      await _tapKey(tester, 'hireCloseAsk');
+      await _tapKey(tester, 'milestoneConfirmYes');
+      expect(_snack('حساب الطرف الآخر لم يعد متاحًا، فلا يمكن إرسال طلبات إليه'), findsOneWidget);
+      expect(plans.calls, <String>['page $_chat', 'page $_chat', 'close $_chat', 'page $_chat']);
+      expect(_closeButtons(), <int>[0, 0, 0, 0, 1]);
+
+      final _Plans shut = _Plans(_hirePage());
+      await _pump(tester, cubit(_Writes(), _Mine(null)), _project('inProgress')..hireChatId = _chat, milestones: shut);
+      shut.refusePage = const ApiException(404, 'not_found');
+      await _tapKey(tester, 'hireCloseAsk');
+      expect(_snack('لا يمكن التواصل مع هذا الحساب'), findsOneWidget);
+      expect(find.text('إرسال طلب إغلاق المشروع؟'), findsNothing);
+      expect(shut.calls, <String>['page $_chat', 'page $_chat']);
+    });
   });
 }

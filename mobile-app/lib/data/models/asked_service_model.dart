@@ -345,6 +345,12 @@ class AskedService {
   /// that names none. Read by `fromJson`, never written by [toJson].
   String apiId;
 
+  /// The chat the project's close is asked in (A-a; the owner, 19 Nov 2026: «تم إنجاز المشروع» sends the close request the
+  /// contractor accepts): the customer's own read of the project (D10's `hireChatId`) names it while a hire stands; `''` until
+  /// that read, on every other read, and while the pair has no chat about the project. Read by `fromJson`, never written by
+  /// [toJson].
+  String hireChatId;
+
   /// Whether [other] is this same project, held in another list: by its
   /// address on the API. `(customerPhone, date)` was Firestore's key, and on the
   /// API two requests posted in one transaction share both — accepting a quote
@@ -441,6 +447,7 @@ class AskedService {
     this.contractScope = '',
     Map<String, dynamic>? specs,
     this.apiId = '',
+    this.hireChatId = '',
     this.districtId,
     this.districtName = '',
     this.coverPhoto = '',
@@ -721,6 +728,7 @@ class AskedService {
       // The API's own fields (H4g-2): where a row has none, each reads as '',
       // null, and no uploads.
       apiId: asString(e['apiId']),
+      hireChatId: asString(e['hireChatId']),
       districtId: e['districtId'] is num ? (e['districtId'] as num).toInt() : null,
       districtName: asString(e['districtName']).trim(),
       coverPhoto: asString(e['coverPhoto']).trim(),

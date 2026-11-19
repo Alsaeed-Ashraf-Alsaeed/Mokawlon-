@@ -211,12 +211,14 @@ void main() {
       await _pump(tester, cubit, FullAskedServcePoge(askedService: _mine('inProgress')));
       expect(<int>[find.text(_complete).evaluate().length, find.text(_cancel).evaluate().length], <int>[1, 1],
           reason: 'under way when opened');
-      expect(server.reads, 0, reason: 'the opening read is the row «مشاريعي» handed over');
+      // A-a (owner 19 Nov): the project's state is the row «مشاريعي» handed over; D10 is asked once on opening, by the hire's
+      // card, for the chat the project's close is asked in (the list does not carry it).
+      expect(server.reads, 1, reason: 'the opening read of the hire\'s chat');
 
       // A push while the state has not moved: read, and nothing redrawn as finished.
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(server.reads, 1);
+      expect(server.reads, 2);
       expect(<int>[find.text(_complete).evaluate().length, find.text(_finished).evaluate().length], <int>[1, 0]);
 
       // The contractor accepts the close in the chat: the server holds the project completed, the rating open.
@@ -224,7 +226,7 @@ void main() {
       reviews.mayWrite = true;
       ShownPageNudge.pushHeard();
       await _frames(tester);
-      expect(server.reads, 2);
+      expect(server.reads, 3);
       expect(find.text(_complete), findsNothing);
       expect(find.text(_cancel), findsNothing);
       expect(find.text(_finished), findsOneWidget);

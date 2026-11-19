@@ -2,10 +2,12 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../../data/api/api_messages.dart';
+import '../../data/api/api_client.dart' show ApiException;
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../data/api/customer_quotes.dart' show QuotesOnPage;
 import '../../data/api/page.dart' show PageCursor;
 import '../../data/api/project_reviews.dart';
+import '../../data/api/milestones_api.dart' show MilestoneStore, MilestonesApi, milestoneFailureText;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -16,6 +18,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/my_offer.dart';
+import '../../data/models/project_milestones.dart';
 import '../../data/models/quote_comparison.dart';
 import '../../data/models/rate__model.dart';
 import '../../data/models/service_application_model.dart';
@@ -36,6 +39,8 @@ import 'home/animations.dart';
 import 'home/home_dialogs.dart' show showConfirmDialog;
 import 'home/remote_image.dart';
 import 'list_footer.dart';
+import 'milestones/milestone_chat_cards.dart' show closeWaitsLine, confirmCloseAsk;
+import 'milestones/milestone_sheets.dart' show confirmCloseAnswer;
 import 'project_plan/plan_widgets.dart';
 import 'quotes/quote_form.dart';
 import 'reviews/review_widgets.dart';
@@ -242,6 +247,18 @@ String? offerStandingWord(ServiceApplication application, AskedService project) 
   return null;
 }
 
+/// A-a's state 4 (the owner, 19 Nov 2026; Q2's (a)): the contractor's account is not live any more, deleted or suspended — never
+/// said apart — so nothing can be asked of them, and «تم إنجاز المشروع» finishes the project alone after this warning.
+const String kFinishAloneWarning = 'لم يعد حساب المقاول متاحًا، فلا يمكنه الرد على طلب الإغلاق. هل انتهى العمل؟ '
+    'سيُسجَّل المشروع كمنجز، ولا يمكن التراجع عن ذلك.';
+
+/// A-a: what «تم إنجاز المشروع» sent, said at the top once the close request is on its way.
+String closeSentLine(String contractorName) => 'تم إرسال طلب الإغلاق إلى $contractorName';
+
+/// Where the hire's close stands, as the completion card draws it (A-a): nothing asked; my close waiting; theirs waiting; and a
+/// contractor who can no longer answer one.
+enum HireCloseStands { none, mine, theirs, gone }
+
 class ApplicationsSection extends StatefulWidget {
   const ApplicationsSection({
     Key? key,
@@ -255,7 +272,12 @@ class ApplicationsSection extends StatefulWidget {
     this.drawsHire = true,
     this.hiredOnly = false,
     this.focusContractorId = '',
+    this.milestones,
   }) : super(key: key);
+
+  /// The hire's milestones, where the completion card reads where the project's close stands and asks it (A-a): the API's,
+  /// unless a test hands its own.
+  final MilestoneStore? milestones;
 
   /// «العروض على هذا المشروع» opened from a conversation's «عرض المقاول» (the chat's offer row; the owner, 17 Nov 2026,
   /// first-hand: «… should navigate to the contractor offer card»): the offer of this contractor (by account) is scrolled into
@@ -390,6 +412,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// «إلغاء المشروع» under way: both of the card's exits wait for it.
   bool _cancelling = false;
+
+  /// One of the card's close steps in flight (A-a): asked, taken back, or confirmed. Every exit waits for it.
+  bool _closing = false;
+
+  bool get _hireBusy => _completing || _cancelling || _closing;
+
+  /// A-a (the owner, 19 Nov 2026: «تم إنجاز المشروع» sends the close request the contractor accepts): the hire's page, read from
+  /// the chat its close is asked in while the work is under way — whether a close waits, whose, and whether the contractor can
+  /// still answer one. Null until read, and while there is no chat to read it from.
+  ProjectMilestones? _hirePage;
+
+  /// D10 was asked once for the hire's chat in this section's life; the page's own reads take it after that.
+  bool _hireChatAsked = false;
+
+  late final MilestoneStore _plans = widget.milestones ?? MilestonesApi.fromEnvironment();
 
   /// Where the owner stands on reviewing the hired contractor for THIS project:
   /// written (thank them), may write (offer the composer), or neither — a review
@@ -557,6 +594,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         if (hired != null && _canReview(hired)) {
           await _askReviewStanding(hired);
         }
+        // And where the hire's close stands (A-a), on this read and on every read again: a close the contractor asked shows here.
+        if (hired != null) await _readHirePage();
       } else if (_isContractor) {
         final mine = await _usersCubit.loadMyApplication(widget.askedService);
         if (!mounted) return;
@@ -1505,11 +1544,23 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// Beside it, «إلغاء المشروع» (0390; owner, 9 Nov, item 14), the customer's other exit. A
   /// cancelled project keeps the card for the review, which the store opens once the hire has
   /// ended, and offers neither exit: the hire is over, and nothing reopens it.
+  ///
+  /// A-a (the owner, 19 Nov 2026, first-hand: «A-a»; phone/PLAN-audit-decisions.md, «1-yes 2 a»): «تم إنجاز المشروع» no longer
+  /// finishes the project alone while the contractor can answer. It sends the close request they accept, in the chat the close is
+  /// asked in, as the chat's «إغلاق المشروع» does, and the card follows where that close stands ([_hirePage]): nothing asked; mine
+  /// waiting («سحب الطلب»); theirs waiting («تأكيد الإغلاق» with C-a's warning, and «فتح المحادثة» to refuse it with a reason or
+  /// talk first); and a contractor who can no longer answer (left or suspended, never said apart: Q2's (a)), when the button
+  /// finishes alone after its own warning, as before.
   Widget _completionCard(ServiceApplication approved) {
     final bool completed = widget.askedService.isCompleted;
     final bool cancelled = widget.askedService.isCancelled;
     final bool ended = completed || cancelled;
-    final bool busy = _completing || _cancelling;
+    final bool busy = _hireBusy;
+    final HireCloseStands stands = ended ? HireCloseStands.none : _closeStands;
+    final OpenAsk? closing = _hirePage?.closing;
+    final String name = approved.contractorName;
+    final String review =
+        (_review?.written ?? false) ? ' شكرًا، تم تسجيل تقييمك له.' : _mayReview(approved) ? ' ويمكنك تقييمه الآن.' : '';
 
     return Container(
       margin: EdgeInsets.only(top: 14.h),
@@ -1547,50 +1598,50 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           Text(
             ended
                 ? (_review?.written ?? false)
-                    ? 'شكرًا، تم تسجيل تقييمك لـ ${approved.contractorName}.'
+                    ? 'شكرًا، تم تسجيل تقييمك لـ $name.'
                     : _mayReview(approved)
-                        ? 'كيف كان أداء ${approved.contractorName}؟ '
+                        ? 'كيف كان أداء $name؟ '
                             'تقييمك يساعد غيرك على الاختيار.'
                         : completed
-                            ? 'تم تسجيل إنجاز المشروع مع ${approved.contractorName}.'
-                            : 'أُلغي المشروع مع ${approved.contractorName}.'
-                : 'عندما ينتهي ${approved.contractorName} من العمل، '
-                    'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.'
-                    '${(_review?.written ?? false) ? ' شكرًا، تم تسجيل تقييمك له.' : _mayReview(approved) ? ' ويمكنك تقييمه الآن.' : ''}',
+                            ? 'تم تسجيل إنجاز المشروع مع $name.'
+                            : 'أُلغي المشروع مع $name.'
+                : switch (stands) {
+                    // A-a: the close is the contractor's to accept.
+                    HireCloseStands.none => 'عندما ينتهي $name من العمل، اضغط «تم إنجاز المشروع» ليصله طلب الإغلاق. '
+                        'يُغلق المشروع بعد موافقته ويُضاف إلى أعماله المنجزة.$review',
+                    HireCloseStands.mine => closeWaitsLine(closing!, otherName: name),
+                    HireCloseStands.theirs => 'طلب $name إغلاق المشروع',
+                    // Nothing can be asked of them: the customer confirms alone, as before A-a.
+                    HireCloseStands.gone => 'عندما ينتهي $name من العمل، أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.$review',
+                  },
+            key: const ValueKey<String>('hireCloseLine'),
             textAlign: TextAlign.right,
             style: AppTheme.caption.copyWith(height: 1.6),
           ),
           if (!ended) ...<Widget>[
             SizedBox(height: 12.h),
-            SizedBox(
-              height: 42.h,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.accent,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.r),
-                  ),
-                ),
-                onPressed: busy ? null : _confirmComplete,
-                icon: _completing
-                    ? SizedBox(
-                        width: 15.r,
-                        height: 15.r,
-                        child: const CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : Icon(Icons.check_circle_outline, size: 17.r),
-                label: Text(
-                  'تم إنجاز المشروع',
-                  style: TextStyle(
-                      fontSize: 13.r,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white),
-                ),
-              ),
-            ),
+            ...switch (stands) {
+              HireCloseStands.none => <Widget>[
+                  _hireButton('hireCloseAsk', 'تم إنجاز المشروع', Icons.check_circle_outline,
+                      busy: _closing, onPressed: busy ? null : () => unawaited(_askCloseFromCard(approved))),
+                ],
+              HireCloseStands.mine => <Widget>[
+                  _hireButton('hireCloseWithdraw', 'سحب الطلب', Icons.undo_rounded,
+                      outlined: true, busy: _closing, onPressed: busy ? null : () => unawaited(_withdrawCloseFromCard(closing!))),
+                ],
+              HireCloseStands.theirs => <Widget>[
+                  _hireButton('hireCloseAccept', 'تأكيد الإغلاق', Icons.check_circle_outline,
+                      busy: _closing, onPressed: busy ? null : () => unawaited(_acceptCloseFromCard(approved))),
+                  SizedBox(height: 8.h),
+                  // To refuse it with a reason, or talk first: the refusal's sheet is the chat's.
+                  _hireButton('hireCloseChat', 'فتح المحادثة', Icons.chat_bubble_outline_rounded,
+                      outlined: true, onPressed: busy ? null : () => unawaited(_message(approved))),
+                ],
+              HireCloseStands.gone => <Widget>[
+                  _hireButton('hireFinishAlone', 'تم إنجاز المشروع', Icons.check_circle_outline,
+                      busy: _completing, onPressed: busy ? null : () => unawaited(_finishAlone(approved))),
+                ],
+            },
             // The customer's alone: this card is drawn on the owner's view only, and the server
             // has no cancel for the contractor.
             SizedBox(height: 8.h),
@@ -1646,14 +1697,255 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
   }
 
+  /// One of the completion card's buttons: filled in the accent, or outlined; a spinner where its icon is while its step runs.
+  Widget _hireButton(String key, String label, IconData icon,
+      {required VoidCallback? onPressed, bool outlined = false, bool busy = false}) {
+    final Widget mark = busy
+        ? SizedBox(
+            width: 15.r,
+            height: 15.r,
+            child: CircularProgressIndicator(strokeWidth: 2, color: outlined ? AppTheme.accent : Colors.white),
+          )
+        : Icon(icon, size: 17.r);
+    final OutlinedBorder shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r));
+    final Text text =
+        Text(label, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: outlined ? null : Colors.white));
+    return SizedBox(
+      height: 42.h,
+      child: outlined
+          ? OutlinedButton.icon(
+              key: ValueKey<String>(key),
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.accent, side: BorderSide(color: AppTheme.accent), shape: shape),
+              onPressed: onPressed,
+              icon: mark,
+              label: text,
+            )
+          : ElevatedButton.icon(
+              key: ValueKey<String>(key),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.accent, foregroundColor: Colors.white, elevation: 0, shape: shape),
+              onPressed: onPressed,
+              icon: mark,
+              label: text,
+            ),
+    );
+  }
+
+  /// Where the hire's close stands on the page last read (A-a): a contractor who can no longer answer first — nothing can be
+  /// asked of them, a close waiting included — then a close waiting, and whose; nothing while no page was read, or the page says
+  /// the hire is over (the project is read again then: [_readHirePage]).
+  HireCloseStands get _closeStands {
+    final ProjectMilestones? page = _hirePage;
+    if (page == null || page.hire != ProjectHire.hired) return HireCloseStands.none;
+    if (page.otherGone) return HireCloseStands.gone;
+    final OpenAsk? closing = page.closing;
+    if (closing == null) return HireCloseStands.none;
+    return closing.mine ? HireCloseStands.mine : HireCloseStands.theirs;
+  }
+
   /// The project's own state, read again where the page's copy is known to lag (O-5).
   Future<void> _refreshProject() async {
     if (await _usersCubit.refreshMyProjectState(widget.askedService) && mounted) setState(() {});
   }
 
-  Future<void> _confirmComplete() async {
-    final ServiceApplication? approved = _approvedApplication;
-    if (approved == null || _completing) return;
+  /// A-a: where the hire's close stands, for the card, on the section's read and every read again (a push heard, the page shown
+  /// again). The chat it is asked in comes first: the page's copy names it once the customer's own read of the project has (D10's
+  /// [AskedService.hireChatId]), and D10 is asked here once when it does not yet. Then that chat's page. Only on the customer's own
+  /// page while the work is under way; a read that fails keeps what the card last drew, and its buttons read again before they act.
+  Future<void> _readHirePage() async {
+    if (!widget.drawsHire || !_isOwner || !widget.askedService.isInProgress) return;
+    if (widget.askedService.hireChatId.isEmpty && !_hireChatAsked) {
+      _hireChatAsked = true;
+      final bool moved = await _usersCubit.refreshMyProjectState(widget.askedService);
+      if (!mounted) return;
+      if (moved) {
+        setState(() {});
+        widget.onLifecycleChanged?.call();
+        if (!widget.askedService.isInProgress) return;
+      }
+    }
+    final String chat = widget.askedService.hireChatId;
+    if (chat.isEmpty) return;
+    final ProjectMilestones page;
+    try {
+      page = await _plans.page(chat);
+    } catch (e) {
+      debugPrint('applications_section: the hire\'s page could not be read: $e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _hirePage = page);
+    // The hire ended elsewhere (closed in the chat, cancelled on another phone): the project as it now stands.
+    if (page.hire != ProjectHire.hired) await _refreshProject();
+  }
+
+  void _say(String line) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(line)));
+
+  /// The hire's page could not be read for a step. The hire's own chat answers 404 only once a block has closed it (the page is
+  /// the hire's two people's, and the chat is the pair's about this project): said as a block is, which names neither side.
+  static String _hireReadFailure(Object error) =>
+      error is ApiException && error.status == 404 ? apiMessage(const ApiException(403, 'blocked')) : milestoneFailureText(error);
+
+  /// The chat could not be opened because the contractor's account is not there any more: J2 by account answers 404 naming no
+  /// field for exactly that (`conversation_other`); a project it does not hold names `requestId`.
+  static bool _contractorLeft(Object error) =>
+      error is ApiException && error.status == 404 && error.code == 'not_found' && error.extra['field'] == null;
+
+  /// A close step the server refused: its sentence, then the hire's page read again (the close may have moved since the card was
+  /// drawn: answered, taken back, the contractor gone), and the project too once the hire is over (`not_live`).
+  Future<void> _closeRefused(Object error, String chat) async {
+    _say(milestoneFailureText(error));
+    if (error is ApiException && error.reason == 'not_live') await _refreshProject();
+    if (!mounted) return;
+    try {
+      final ProjectMilestones page = await _plans.page(chat);
+      if (mounted) setState(() => _hirePage = page);
+    } catch (e) {
+      debugPrint('applications_section: the hire\'s page could not be read again: $e');
+    }
+  }
+
+  /// State 1's «تم إنجاز المشروع» (A-a): the close is asked of the contractor, as the chat's «إغلاق المشروع» asks it; the project
+  /// is never finished alone while they can answer. The chat it is asked in: the hire's (D10's), else the pair's project chat
+  /// opened now — one per pair and project (0436), so a deliberate tap may create it, and the close's card is written into it at
+  /// once. The hire's page is read first: a close may wait already (the card then shows it, and says whose), or the contractor
+  /// may have left (state 4: finished alone after its own warning); and C1's warning names a milestone not done as it stands now.
+  Future<void> _askCloseFromCard(ServiceApplication approved) async {
+    if (_hireBusy) return;
+    setState(() => _closing = true);
+    bool alone = false;
+    try {
+      alone = await _askCloseSteps(approved);
+    } finally {
+      if (mounted) setState(() => _closing = false);
+    }
+    if (alone && mounted) await _finishAlone(approved);
+  }
+
+  /// [_askCloseFromCard]'s steps; true when the contractor can no longer answer, so the project is finished alone instead.
+  Future<bool> _askCloseSteps(ServiceApplication approved) async {
+    String chat = widget.askedService.hireChatId;
+    if (chat.isEmpty) {
+      final ChatCubit chats = BlocProvider.of<ChatCubit>(context);
+      final ChatOpened opened;
+      try {
+        opened = await chats.open(
+          myPhone: userPhone ?? '',
+          myName: _usersCubit.currentUserModel?.name ?? 'عميل',
+          other: _chatParty(approved),
+          projectSummary: _projectLabel,
+          requestId: widget.askedService.apiId,
+        );
+      } catch (error) {
+        if (!mounted) return false;
+        if (_contractorLeft(error)) return true;
+        _say(ChatCubit.openFailure(error));
+        return false;
+      }
+      chat = opened.chatId;
+      widget.askedService.hireChatId = chat;
+    }
+    final ProjectMilestones page;
+    try {
+      page = await _plans.page(chat);
+    } catch (error) {
+      if (mounted) _say(_hireReadFailure(error));
+      return false;
+    }
+    if (!mounted) return false;
+    setState(() => _hirePage = page);
+    if (page.hire != ProjectHire.hired) {
+      await _refreshProject();
+      return false;
+    }
+    if (page.otherGone) return true;
+    final OpenAsk? waiting = page.closing;
+    if (waiting != null) {
+      _say(closeWaitsLine(waiting, otherName: approved.contractorName));
+      return false;
+    }
+    if (!await confirmCloseAsk(context, page: page, otherName: approved.contractorName) || !mounted) return false;
+    try {
+      final ProjectMilestones asked = await _plans.askClose(chat);
+      if (!mounted) return false;
+      setState(() => _hirePage = asked);
+      showDoneToast(closeSentLine(approved.contractorName), context);
+    } catch (error) {
+      if (mounted) await _closeRefused(error, chat);
+    }
+    return false;
+  }
+
+  /// State 2's «سحب الطلب»: my close, taken back (the contractor is told, 0481).
+  Future<void> _withdrawCloseFromCard(OpenAsk closing) async {
+    final String chat = widget.askedService.hireChatId;
+    if (_hireBusy || chat.isEmpty) return;
+    setState(() => _closing = true);
+    try {
+      final ProjectMilestones page = await _plans.withdraw(closing.id);
+      if (!mounted) return;
+      setState(() => _hirePage = page);
+      showDoneToast('تم سحب طلب الإغلاق', context);
+    } catch (error) {
+      if (mounted) await _closeRefused(error, chat);
+    } finally {
+      if (mounted) setState(() => _closing = false);
+    }
+  }
+
+  /// State 3's «تأكيد الإغلاق»: the contractor's close, accepted. The page is read first (C-a, as the chat's «قبول» reads it), so
+  /// the milestone not done that the warning names is the one not done now, and the answer names the version of the close it saw
+  /// (0487). Accepted, the project is completed (0487 did request_complete's writes and told the contractor), and the review is
+  /// offered as a completion here offers it.
+  Future<void> _acceptCloseFromCard(ServiceApplication approved) async {
+    final String chat = widget.askedService.hireChatId;
+    if (_hireBusy || chat.isEmpty) return;
+    setState(() => _closing = true);
+    bool closed = false;
+    try {
+      final ProjectMilestones page;
+      try {
+        page = await _plans.page(chat);
+      } catch (error) {
+        if (mounted) _say(_hireReadFailure(error));
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _hirePage = page);
+      if (page.hire != ProjectHire.hired) {
+        await _refreshProject();
+        return;
+      }
+      final OpenAsk? closing = page.closing;
+      // Taken back, or the contractor gone, since the card was drawn: it now shows what stands.
+      if (closing == null || closing.mine || page.otherGone) return;
+      if (!await confirmCloseAnswer(context, page: page) || !mounted) return;
+      try {
+        final ProjectMilestones done = await _plans.answer(closing.id, accept: true, revision: closing.revision);
+        if (!mounted) return;
+        setState(() => _hirePage = done);
+        closed = done.hire == ProjectHire.done;
+        if (!closed) await _refreshProject();
+      } catch (error) {
+        if (mounted) await _closeRefused(error, chat);
+      }
+    } finally {
+      if (mounted) setState(() => _closing = false);
+    }
+    if (!closed || !mounted) return;
+    _usersCubit.projectClosedHere(widget.askedService);
+    setState(() {});
+    widget.onLifecycleChanged?.call();
+    if (_canReview(approved)) await _askReviewStanding(approved);
+    await _openReviewComposer(approved);
+  }
+
+  /// State 4 (A-a, Q2's (a)): the contractor's account is not live any more, so nothing can be asked of them, and «تم إنجاز
+  /// المشروع» finishes the project alone (D6) after its own warning, as it did before A-a. A refusal is said by its reason, and the
+  /// project is read again.
+  Future<void> _finishAlone(ServiceApplication approved) async {
+    if (_hireBusy) return;
 
     final bool? confirmed = await showDialog<bool>(
       context: context,
@@ -1664,8 +1956,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               style: MyStyles.textsmall
                   .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
           content: Text(
-            'هل انتهى ${approved.contractorName} من العمل؟ '
-            'سيُسجل المشروع كمنجز ويُضاف إلى أعماله، ولا يمكن التراجع عن ذلك.',
+            kFinishAloneWarning,
             style: MyStyles.textsmall.copyWith(color: Colors.black87),
           ),
           actions: <Widget>[
@@ -1717,7 +2008,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// copy may be the stale one (a cancel or a completion made elsewhere).
   Future<void> _confirmCancel() async {
     final ServiceApplication? approved = _approvedApplication;
-    if (approved == null || _cancelling || _completing) return;
+    if (approved == null || _hireBusy) return;
     final bool confirmed = await confirmCancelProject(context, contractorName: approved.contractorName);
     if (!confirmed || !mounted) return;
 

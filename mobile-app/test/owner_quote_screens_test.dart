@@ -20,6 +20,7 @@ import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/milestones_api.dart' show MilestoneStore;
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
@@ -30,6 +31,7 @@ import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/models/project_milestones.dart';
 import 'package:real_state/data/models/quote_comparison.dart' show QuoteSort;
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
@@ -209,10 +211,24 @@ class _PushSpy extends NavigatorObserver {
 }
 
 /// The customer's own project as «طلباتي» holds it on an API build: its address and their phone.
-AskedService _ownApiRow({String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
+AskedService _ownApiRow({String status = 'open', String hireChatId = ''}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'],
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'], 'hireChatId': hireChatId,
     });
+
+/// A-a (owner 19 Nov): the hire's page as its chat answers it, for a contractor who can no longer answer (Q2's (a): left or
+/// suspended): the card's «تم إنجاز المشروع» then finishes the project alone (D6), the one way it still does.
+class _GonePlans implements MilestoneStore {
+  final List<String> pages = <String>[];
+  @override
+  Future<ProjectMilestones> page(String chatId) async {
+    pages.add(chatId);
+    return const ProjectMilestones(requestId: _p1, role: ProjectRole.customer, hire: ProjectHire.hired, otherGone: true);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 String _hoursAgo(int h) => DateTime.now().subtract(Duration(hours: h)).toIso8601String();
 
@@ -257,7 +273,7 @@ ServiceApplication _priced(String id, num price, {int hoursAgo = 1, String vat =
 /// The customer's own project whose row counts [count] quotes (applicationsCount, D9's).
 AskedService _countedRow(int count) => _ownApiRow()..applicationsCount = count;
 
-Future<_PushSpy> _pump(WidgetTester tester, AskedService row, UsersCubit cubit, {ChatCubit? chat}) async {
+Future<_PushSpy> _pump(WidgetTester tester, AskedService row, UsersCubit cubit, {ChatCubit? chat, MilestoneStore? milestones}) async {
   final _PushSpy spy = _PushSpy();
   // Unmounted first: the same widget types pumped again would keep the section's State — its
   // cubit and its load — from the pump before.
@@ -277,11 +293,11 @@ Future<_PushSpy> _pump(WidgetTester tester, AskedService row, UsersCubit cubit, 
             child: chat == null
                 ? BlocProvider<ChatCubit>(
                     create: (_) => ChatCubit(),
-                    child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+                    child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row, milestones: milestones))),
                   )
                 : BlocProvider<ChatCubit>.value(
                     value: chat,
-                    child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+                    child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row, milestones: milestones))),
                   ),
           ),
         ),
@@ -540,8 +556,9 @@ void main() {
       await _settle(tester);
     }
 
-    await _pump(tester, _ownApiRow(status: 'inProgress'),
-        _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a', status: 'approved')])));
+    // A-a (owner 19 Nov): the project's own completion (D6) is the card's state 4 alone, a contractor who can no longer answer.
+    await _pump(tester, _ownApiRow(status: 'inProgress', hireChatId: 'chat-1'),
+        _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a', status: 'approved')])), milestones: _GonePlans());
     await complete();
     expect(find.text('تم تسجيل إنجاز المشروع مع مقاول a.'), findsOneWidget, reason: 'the completion landed');
     expect(find.byType(ReviewComposerSheet), findsNothing);

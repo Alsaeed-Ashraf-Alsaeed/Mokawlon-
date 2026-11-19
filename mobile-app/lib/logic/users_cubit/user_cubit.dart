@@ -2223,6 +2223,14 @@ class UsersCubit extends Cubit<UserStates> {
     return true;
   }
 
+  /// A-a: the close the contractor asked, accepted on the project's page (0487's project_ask_answer did request_complete's three
+  /// writes and told them): the project is completed, in the page's copy and in every list, as a completion made here is.
+  void projectClosedHere(AskedService askedService) {
+    askedService.status = AskedServiceStatus.completed;
+    askedService.completedAt = DateTime.now().toString();
+    _mirrorAskedServiceStatus(askedService);
+  }
+
   /// The customer's «إلغاء المشروع» (0390; owner, 9 Nov, item 14): every live hire on the project
   /// ends, the project closes for good, and the door tells each hired contractor. Returns `true`
   /// only when the cancel landed; a refusal leaves the project as it was, its token in
@@ -2252,7 +2260,11 @@ class UsersCubit extends Cubit<UserStates> {
   Future<bool> refreshMyProjectState(AskedService askedService) async {
     if (askedService.apiId.isEmpty) return false;
     final AskedService? now = await mineDetailById(askedService.apiId);
-    if (now == null || (now.status == askedService.status && now.cancelledAt == askedService.cancelledAt)) return false;
+    if (now == null) return false;
+    // A-a: the chat the close is asked in, taken from every read that names one, the state moved or not (a chat opened since is
+    // how the project page learns a close waits there). A read that names none takes nothing away: a hire's chat never moves.
+    if (now.hireChatId.isNotEmpty) askedService.hireChatId = now.hireChatId;
+    if (now.status == askedService.status && now.cancelledAt == askedService.cancelledAt) return false;
     askedService
       ..status = now.status
       ..completedAt = now.completedAt
