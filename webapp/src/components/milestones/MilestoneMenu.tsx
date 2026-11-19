@@ -7,7 +7,8 @@
  * THE «+» BESIDE THE CAMERA (P1; the app's chatPlanPlus and showChatPlanSheet, milestone_chat_cards.dart): on a project's chat whose
  * hire is under way only (the room's `plansLive`). A press reads the hire's page first (RoomSteps.plus); while a close is asked the
  * room says whose close waits and nothing opens; else this popover rises with a soft spring: the project's title, «إضافة مرحلة»,
- * «إغلاق المشروع» in red, and «تراجع». Escape and a press outside close it. Transform and opacity only; a fade under reduced motion.
+ * «إغلاق المشروع» in red, and «تراجع». Escape, the «+» again (turned to ×) and a press outside close it; a press outside closes it and
+ * nothing else, as the app's sheet's barrier takes that tap (`swallowTap`). Transform and opacity only; a fade under reduced motion.
  */
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -15,6 +16,7 @@ import { EASE, FAST, SLOW, seconds } from "@/lib/motion";
 import { PLAN_ADD, PLAN_CLOSE, PLAN_PLUS_TIP, planAddSub, planCloseSub } from "@/lib/models/chatAbout";
 import { BACK_LABEL } from "@/lib/models/projectMilestones";
 import { MILESTONE_RED } from "./MilestoneButton";
+import { swallowTap } from "./swallowTap";
 
 export interface MilestoneMenuProps {
   /** The menu is open (the page was read and no close waits). */
@@ -34,11 +36,19 @@ export function MilestoneMenu({ open, reading, waiting, otherName, projectTitle,
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const away = (e: Event) => { if (box.current && !box.current.contains(e.target as Node)) onChoose(null); };
+    // Heard first (capture), so nothing under the press can keep it from closing the menu; the press's own click is then taken.
+    const away = (e: PointerEvent) => {
+      if (!box.current || box.current.contains(e.target as Node)) return;
+      if (e.button === 0) {
+        e.preventDefault();
+        swallowTap(document);
+      }
+      onChoose(null);
+    };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onChoose(null); };
-    document.addEventListener("pointerdown", away);
+    document.addEventListener("pointerdown", away, true);
     document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+    return () => { document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
   }, [open, onChoose]);
   const row = "flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-start transition-colors duration-[var(--duration-fast)]";
   return (
@@ -52,7 +62,8 @@ export function MilestoneMenu({ open, reading, waiting, otherName, projectTitle,
         aria-expanded={open}
         aria-busy={reading || undefined}
         disabled={waiting}
-        onClick={onPlus}
+        // Open, the «+» is the menu's ×: it closes, and reads nothing.
+        onClick={open ? () => onChoose(null) : onPlus}
         className="grid size-11 place-items-center rounded-full bg-accent-soft text-accent transition-[transform,scale,background-color] duration-[var(--duration-fast)] hover:bg-tint active:scale-95 disabled:opacity-50"
       >
         {reading ? (
