@@ -10,9 +10,10 @@ import { viewFromCore, viewFromFirestoreRow, type NotificationView } from "@/lib
 import type { NoticePage } from "@/lib/models/noticePages";
 import { NotificationList } from "@/components/me/NotificationList";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
-import { MeShell, Empty } from "@/components/me/MeShell";
-import { BadCursorError, myNotifications as inbox, standingOf, targetStandings } from "../../../../../backend/core/src/notifications.ts";
-import { moderatorStanding } from "../../../../../backend/core/src/me.ts";
+import { InboxMessage } from "@/components/me/notifications/InboxMessage";
+import { NOTICE_COPY } from "@/lib/models/noticeActions";
+import { BadCursorError, myNotifications as inbox, standingOf, targetStandings } from "../../../../../../backend/core/src/notifications.ts";
+import { moderatorStanding } from "../../../../../../backend/core/src/me.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -87,17 +88,21 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   if (!listed || listed === "bad_cursor") redirect("/login?next=%2Fme%2Fnotifications");
   const { rows, next } = listed;
 
+  // Inside the inbox's shell, which its group's layout draws, so the skeleton before this page (loading.tsx) and a first page
+  // that failed (error.tsx) sit under the same header as the rows.
   return (
-    <MeShell title="الإشعارات">
+    <>
       {/* Read again, quietly, when the page is shown again: the tab back in view, a back-forward return, a return inside the
           site (the app's notifications page is ReadsAgainWhenShown). Its server read runs again, and the list takes its rows
           and pages on from its cursor. */}
       <ReadsAgainWhenShown />
       {rows.length === 0 ? (
-        <Empty text="لا توجد إشعارات" />
+        // notifications_page.dart: nothing received is `_NotificationsMessage(icon: Icons.notifications_off_outlined,
+        // message: 'لا توجد إشعارات')`, with no retry: the placeholder's neutral tone.
+        <InboxMessage glyph="notifications_off_outlined" message={NOTICE_COPY.empty} />
       ) : (
         <NotificationList initial={rows} gone={gone} next={next} {...(api ? { more: olderNotices } : {})} />
       )}
-    </MeShell>
+    </>
   );
 }

@@ -40,8 +40,11 @@ const THROWS = ["notFound", "redirect", "permanentRedirect", "forbidden", "unaut
  *  both, every response there is private, and no crawler or shared cache reads the status
  *  line — the not-found page and the client-side redirect render either way. A page in
  *  them may have a skeleton of its own for the same reason: «مراحل المشروع»'s, so its
- *  press draws the timeline's skeleton rather than /me's list rows first. */
-const PRIVATE_BOUNDARIES = ["app/admin/loading.tsx", "app/me/loading.tsx", "app/me/chats/[id]/milestones/loading.tsx"];
+ *  press draws the timeline's skeleton rather than /me's list rows first, and the inbox's, its notices' shapes (in a
+ *  group, so the project door beside it is under none of it). */
+const PRIVATE_BOUNDARIES = [
+  "app/admin/loading.tsx", "app/me/loading.tsx", "app/me/chats/[id]/milestones/loading.tsx", "app/me/notifications/(inbox)/loading.tsx",
+];
 
 const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
@@ -123,6 +126,7 @@ describe("a loading boundary wraps no public page that answers 404 or redirects 
       "app/marketplace/(board)/loading.tsx",
       "app/me/chats/[id]/milestones/loading.tsx",
       "app/me/loading.tsx",
+      "app/me/notifications/(inbox)/loading.tsx",
       "app/properties/(board)/loading.tsx",
       // The map's own skeleton (the whole screen, not the list's cards), under the same group: it wraps the map only.
       "app/properties/(board)/map/loading.tsx",

@@ -215,7 +215,7 @@ describe("a target not shown to everyone opens the page that will answer (NOTIFI
   it("the inbox reads the standings in its own transaction, once for the page, with the moderator's listing", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
-    const page = readFileSync(join(__dirname, "..", "..", "app/me/notifications/page.tsx"), "utf8");
+    const page = readFileSync(join(__dirname, "..", "..", "app/me/notifications/(inbox)/page.tsx"), "utf8");
     expect(page).toContain("standings: await targetStandings(tx, page.items), moderator: (await moderatorStanding(tx)) !== \"none\"");
     expect(page).toContain("viewFromCore(n, { standing: standingOf(standings, n), moderator })");
   });

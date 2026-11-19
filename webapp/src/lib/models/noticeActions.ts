@@ -16,7 +16,16 @@ export const NOTICE_COPY = {
   remove: "حذف الإشعار",
   /** Under a page that did not come, beside its failure (`_ListFooter`), and in the empty and error states. */
   retry: "إعادة المحاولة",
+  /** Nothing received: the first page's empty state (`_NotificationsMessage`, `pageError == null`). */
+  empty: "لا توجد إشعارات",
 } as const;
+
+/**
+ * The code the first page's failure is worded by. The read is the site's own server's, and what failed there never reaches
+ * the browser (Next hands the boundary a digest), so it is the app's word for a failure it has no name for:
+ * `arabicNotificationsError`'s default, «حدث خطأ، حاول مرة أخرى» — the API's 500 as the cubit's `_describeError` passes it on.
+ */
+export const FIRST_PAGE_FAILED = "internal";
 
 /** The app's SnackBar holds its «تراجع» for four seconds before the delete goes out. */
 export const UNDO_MS = 4000;

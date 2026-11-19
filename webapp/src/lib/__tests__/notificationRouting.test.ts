@@ -188,7 +188,7 @@ describe("what a row offers and says (notification_tile.dart)", () => {
 
 describe("the inbox reads again when it is shown again", () => {
   it("the page draws D's ReadsAgainWhenShown, the site's one helper for it (the app's page is ReadsAgainWhenShown); the inbox's own stand-in is gone", () => {
-    const page = readFileSync(join(__dirname, "..", "..", "app/me/notifications/page.tsx"), "utf8");
+    const page = readFileSync(join(__dirname, "..", "..", "app/me/notifications/(inbox)/page.tsx"), "utf8");
     expect(page).toContain('import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";');
     expect(page.match(/<ReadsAgainWhenShown \/>/g)).toHaveLength(1);
     expect(existsSync(join(__dirname, "..", "..", "components/me/notifications/NoticesReadAgain.tsx"))).toBe(false);

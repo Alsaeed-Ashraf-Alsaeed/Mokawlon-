@@ -91,6 +91,8 @@ vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
 
 const SRC = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+/** The app's inbox page, which the site's states are held to. */
+const PAGE = readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/pages/notifications_page.dart"), "utf8");
 const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
 const ON_DEMAND: Record<string, string[]> = { "components/me/notifications/notificationChoice.ts": ["loadNotificationEngine"] };
 
@@ -127,7 +129,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
 async function page(asked: Record<string, string> = {}) {
-  const { default: NotificationsPage } = await import("@/app/me/notifications/page");
+  const { default: NotificationsPage } = await import("@/app/me/notifications/(inbox)/page");
   return NotificationsPage({ searchParams: Promise.resolve(asked) });
 }
 const listOf = (tree: unknown) => all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "NotificationList");
@@ -182,10 +184,14 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     expect(server.tx).toEqual([]);
   });
 
-  it("nothing received draws the empty state", async () => {
+  it("nothing received draws the empty state: the app's placeholder, its bell silenced, «لا توجد إشعارات», and no retry", async () => {
     const tree = await page();
-    expect(all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "Empty")).toHaveLength(1);
+    const { InboxMessage } = await import("@/components/me/notifications/InboxMessage");
+    const shown = all(tree, (e) => e.type === InboxMessage);
+    expect(shown.map((e) => e.props)).toEqual([{ glyph: "notifications_off_outlined", message: "لا توجد إشعارات" }]);
     expect(listOf(tree)).toEqual([]);
+    // notifications_page.dart: an empty first page with no failure is this, word for word, with no `onRetry`.
+    expect(PAGE).toMatch(/icon: Icons\.notifications_off_outlined,\s*message: pageError == null\s*\? 'لا توجد إشعارات'\s*: arabicNotificationsError\(pageError\),\s*onRetry: pageError == null \? null : onRefresh,/);
   });
 
   it("MINE-SET, the app's way: the first fifty, K1's cursor handed to the list as `next` and the page's own read as `more`; no link to another page, and no cursor read from the address", async () => {

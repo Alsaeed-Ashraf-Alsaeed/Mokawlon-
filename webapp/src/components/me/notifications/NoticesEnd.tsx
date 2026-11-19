@@ -3,8 +3,8 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { useEffect, useRef } from "react";
+import { NoticeSkeletons } from "./NoticeSkeletons";
 import { NEAR_END_PX } from "@/lib/models/noticePages";
 import { NOTICE_COPY, noticeErrorText } from "@/lib/models/noticeActions";
 
@@ -56,21 +56,7 @@ export function NoticesEnd({ armed, busy, failed, onNear, onRetry }: {
   return (
     <div data-notices-end="">
       <div ref={end} aria-hidden="true" className="h-px" />
-      {busy && (
-        <div role="status" className="mt-3 flex flex-col gap-3">
-          <span className="sr-only">جارٍ التحميل…</span>
-          {[0, 1].map((i) => (
-            <div key={i} aria-hidden="true" className="rise-in card flex items-start gap-3 p-5 ps-6" style={{ "--i": i } as CSSProperties}>
-              <Skeleton className="mt-0.5 size-10 shrink-0 rounded-[11px]" />
-              <span className="flex min-w-0 flex-1 flex-col gap-2.5 pt-1">
-                <Skeleton shape="line" className="w-3/5" />
-                <Skeleton shape="line" className="h-3 w-4/5" />
-                <Skeleton shape="line" className="h-2.5 w-1/4" />
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      {busy && <NoticeSkeletons count={2} className="mt-3" />}
       {failed !== null && !busy && (
         <div className="rise-in mt-4 flex flex-col items-center gap-1.5 py-2 text-center">
           <p role="alert" className="text-sm text-ink-muted">
