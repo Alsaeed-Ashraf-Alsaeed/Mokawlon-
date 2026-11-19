@@ -5,7 +5,7 @@
 
 /**
  * The gate in front of the lead counter's two halves — the same split as
- * `ReviewReply`: `ContactLeadLive` on a Firebase build, by the uid cookie, and
+ * `ReviewForm`: `ContactLeadLive` on a Firebase build, by the uid cookie, and
  * `ContactLeadApi` on a build for the new backend, by the API's sign-in mark.
  *
  * A signed-out visitor (every crawler and most first visits) renders the

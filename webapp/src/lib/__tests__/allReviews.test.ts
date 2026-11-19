@@ -74,7 +74,6 @@ import { AppendList } from "@/components/layout/AppendList";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { AppLink } from "@/components/nav/AppLink";
 import { SeeAll } from "@/components/SeeAll";
-import { Reviews } from "@/components/Reviews";
 import { RATINGS_LIST, RatingsBoard, moreHref, ratingRows, tabHref } from "@/components/ratings/RatingsBoard";
 import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
 import { RatingsTabs } from "@/components/ratings/RatingsTabs";
@@ -164,9 +163,16 @@ describe("the words and the rules are the app's", () => {
     const worker = dart("ui/pages/each_worker_page.dart");
     expect(worker).toContain("PublicRatingsCard(door: ProfileDoor.contractor, thing: eachWorker!.slug, name: eachWorker!.name,");
     expect(worker).toContain("onOpen: isViewingSelf");
+    // There, on «تقييماتي», he answers them, with his photo beside each answer: the page itself answers none (c681900d).
+    expect(worker).toContain("RatingsPage(seed: seed, replierImageUrl: eachWorker!.imageUrl)");
+    expect(worker).not.toContain("ReviewReplySheet");
     expect(joined(worker)).toContain(`'${REVIEW_RULE}',`);
     // The six reviews and their list are gone from the app; «عرض المزيد» and its failure now live on the works' list.
     expect(existsSync(join(ROOT, "mobile-app/lib/ui/pages/contractor_reviews_page.dart"))).toBe(false);
+    // And from here: the review list and the reply under each review, which no page drew since that header.
+    for (const gone of ["Reviews.tsx", "ReviewReply.tsx", "ReviewReplyLive.tsx", "ContractorReply.tsx", "reviewReply"]) {
+      expect(existsSync(join(ROOT, "webapp/src/components", gone)), gone).toBe(false);
+    }
     expect(worker).not.toContain("kReviewsOnProfile");
     const works = dart("ui/pages/contractor_works_page.dart");
     expect(works).toContain(`const String kLoadMore = '${LOAD_MORE}';`);
@@ -197,7 +203,7 @@ describe("the contractor's page: one rating", () => {
     expect(open.props).toMatchObject({ href: BASE, owned: { accountId: ACCOUNT } });
     expect(words(open)).toBe(RATINGS_OPEN);
     expect(all(tree, (e) => e.type === "p").map(words)).toContain(REVIEW_RULE);
-    expect(all(tree, (e) => e.type === Reviews)).toEqual([]);
+    expect(all(tree, (e) => e.type === RatingTile || e.type === AnswerableRatingTile), "no rating drawn, nor answered, on the page").toEqual([]);
     expect(all(tree, (e) => e.type === SeeAll && String(e.props.href).endsWith("/reviews"))).toEqual([]);
   });
 
