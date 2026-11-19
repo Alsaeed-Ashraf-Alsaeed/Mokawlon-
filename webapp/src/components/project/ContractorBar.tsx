@@ -50,7 +50,8 @@ export function ContractorBar({
           {words && (
             <motion.div
               key={words.kind}
-              className="min-w-0 flex-1"
+              // Below sm the words take their own row over the button, so a budget is never cut to «من …000».
+              className="min-w-0 basis-full sm:basis-0 sm:flex-1"
               initial={{ opacity: 0, y: move }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -move }}
@@ -74,7 +75,7 @@ export function ContractorBar({
             </motion.div>
           )}
         </AnimatePresence>
-        <div className={words ? "flex shrink-0 justify-end" : "flex min-w-0 flex-1"}>{children}</div>
+        <div className={words ? "flex w-full shrink-0 justify-end sm:w-auto" : "flex min-w-0 flex-1"}>{children}</div>
       </div>
     </GlassBar>
   );

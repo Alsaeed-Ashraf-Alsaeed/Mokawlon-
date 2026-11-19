@@ -80,7 +80,9 @@ export function ProjectGallery({ photos, alt, children }: { photos: string[]; al
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent from-30% to-black/80" />
       {n > 1 && (
         <>
-          <div className="pointer-events-none absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-between">
+          {/* On a phone the arrows sit together in the top corner, clear of the words over the photo's lower half and of
+              the owner's actions in the other corner; from sm, at the middle of each side. */}
+          <div className="pointer-events-none absolute start-3 top-3 flex gap-2 sm:inset-x-3 sm:top-1/2 sm:-translate-y-1/2 sm:justify-between">
             <button type="button" aria-label="الصورة السابقة" className={ROUND} onClick={() => go(-1)}>
               <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
                 <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
