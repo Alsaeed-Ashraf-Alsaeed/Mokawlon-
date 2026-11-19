@@ -79,9 +79,10 @@ describe("the privacy policy says what the site does", () => {
       .filter((f) => /\.[jt]sx?$/.test(f) && /navigator\.geolocation\.(?:getCurrentPosition|watchPosition)/.test(readFileSync(f, "utf8")))
       .map((f) => relative(SRC, f))
       .sort();
+    // The property map's own «موقعي الحالي» went with its phase-2 port (the app's map has none, 3eb0ef22): the
+    // location picker is the one reader left, and the policy's sentence stays true of it.
     expect(callers, "a new reader of the device's location: tell the policy first").toEqual([
       "components/map/LocationPicker.tsx",
-      "components/map/PropertiesMap.tsx",
     ]);
     for (const caller of callers) expect(read(join("src", caller)), caller).toContain("موقعي الحالي");
     expect(PRIVACY).toContain("إلا حين تضغط زر «موقعي الحالي» على الخريطة وتأذن بذلك في متصفحك");
