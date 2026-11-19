@@ -28,6 +28,9 @@ export interface MyAdEngine {
 
 /** The controls' lines for a failure their engine does not name: the ones they always drew. */
 export const UPDATE_FAILED = "تعذر تحديث الإعلان";
+/** The switch's («إيقاف مؤقت» / «تشغيل») for a failure nothing names, in the app's toast: my_sponsored_ads_page.dart's
+ *  `_togglePause`, `writeFailureText(…, otherwise: 'تعذر تنفيذ الإجراء')`. */
+export const TOGGLE_FAILED = "تعذر تنفيذ الإجراء";
 export const DELETE_FAILED = "تعذر حذف الإعلان";
 /** The renewal's, as the app's «إعلاناتي» words them (my_sponsored_ads_page.dart's _renew, and SponsoredCubit.renew). */
 export const RENEW_FAILED = "تعذر إعادة النشر، حاول مرة أخرى";

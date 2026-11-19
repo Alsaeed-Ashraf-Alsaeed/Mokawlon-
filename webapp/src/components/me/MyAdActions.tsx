@@ -46,29 +46,28 @@ import { askFirst } from "@/components/askFirst";
 import { sayAlert, sayDone } from "@/components/properties/sayToast";
 import { loadMyAdEngine } from "./myAdChoice";
 import {
-  DELETE_FAILED, MY_AD_DELETE, MY_AD_RENEW, RENEW_FAILED, UPDATE_FAILED, type MyAdRow,
+  DELETE_FAILED, MY_AD_DELETE, MY_AD_RENEW, RENEW_FAILED, TOGGLE_FAILED, type MyAdRow,
 } from "./myAdEngine";
 
 export function MyAdActions({ ad }: { ad: MyAdRow }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   /** Which question is open: «حذف»'s, «إعادة النشر»'s, or none. */
   const [asking, setAsking] = useState<"delete" | "renew" | null>(null);
   const close = () => setAsking(null);
 
   async function setActive(isActive: boolean) {
     setBusy(true);
-    setError(null);
     try {
+      // A refusal in the app's alert toast, as its `_togglePause` answers one (showAlertToast), never a line under the row.
       const done = await (await loadMyAdEngine()).setActive(ad.id, isActive);
       if (done.ok) router.refresh();
       else {
-        setError(done.message);
+        sayAlert(done.message);
         if (done.reload) router.refresh();
       }
     } catch {
-      setError(UPDATE_FAILED);
+      sayAlert(TOGGLE_FAILED);
     } finally {
       setBusy(false);
     }
@@ -76,7 +75,6 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
 
   async function renew() {
     setBusy(true);
-    setError(null);
     try {
       const engine = await loadMyAdEngine();
       const done = engine.renew ? await engine.renew(ad.id) : { ok: false as const, message: RENEW_FAILED };
@@ -96,7 +94,6 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
 
   async function remove() {
     setBusy(true);
-    setError(null);
     try {
       const done = await (await loadMyAdEngine()).remove(ad.id);
       if (done.ok) {
@@ -147,12 +144,6 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
       >
         حذف
       </button>
-
-      {error && (
-        <span role="alert" className="text-sm text-red-600">
-          {error}
-        </span>
-      )}
 
       {askFirst({ open: asking === "delete", words: MY_AD_DELETE, onConfirm: () => void remove(), onClose: close })}
       {ad.approved && ad.ended && ad.renewable &&

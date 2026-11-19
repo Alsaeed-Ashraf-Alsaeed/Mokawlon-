@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { COMPUTED, specifiers, staticReach, staticSpecifiers } from "./codeScan";
+import { TOGGLE_FAILED } from "@/components/me/myAdEngine";
 
 // Firebase's engine writes the ad's document; it is tested against these stand-ins.
 const store = vi.hoisted(() => ({ doc: vi.fn((...path: unknown[]) => path.slice(1).join("/")), updateDoc: vi.fn(), deleteDoc: vi.fn() }));
@@ -56,6 +57,7 @@ vi.mock("next/navigation", async (original) => ({
 
 const SRC = join(__dirname, "..", "..");
 const webapp = (p: string) => readFileSync(join(SRC, "..", p), "utf8");
+const dart = (p: string) => readFileSync(join(SRC, "..", "..", "mobile-app/lib", p), "utf8");
 const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
 /** The function whose import()s run only when asked (codeScan's walk, W-1g): the controls' fetch of their engine. */
 const ON_DEMAND: Record<string, string[]> = { "components/me/myAdChoice.ts": ["loadMyAdEngine"] };
@@ -205,14 +207,18 @@ describe("the controls' engine is the build's", () => {
 describe("the controls", () => {
   const controls = webapp("src/components/me/MyAdActions.tsx");
 
-  it("ask only their engine, by the ad's id, and refresh the page only when it is done; the switch's failure in its line, a deletion's in the app's toast", () => {
+  it("ask only their engine, by the ad's id, and refresh the page only when it is done; the switch's failure and a deletion's in the app's toast", () => {
     expect(controls).toContain("export function MyAdActions({ ad }: { ad: MyAdRow }) {");
     expect(controls).toContain("const done = await (await loadMyAdEngine()).setActive(ad.id, isActive);");
     expect(controls).toContain("const done = await (await loadMyAdEngine()).remove(ad.id);");
     expect(controls).toMatch(/remove\(ad\.id\);\s+if \(done\.ok\) \{\s+sayDone\(MY_AD_DELETE\.done\);\s+router\.refresh\(\);\s+\} else sayAlert\(done\.message\);/);
     // The switch's refusal reads the list again when its engine says the ad moved (its run ended under the page).
-    expect(controls).toMatch(/setActive\(ad\.id, isActive\);\s+if \(done\.ok\) router\.refresh\(\);\s+else \{\s+setError\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
-    expect(controls).toMatch(/catch \{\s+setError\(UPDATE_FAILED\);/);
+    expect(controls).toMatch(/setActive\(ad\.id, isActive\);\s+if \(done\.ok\) router\.refresh\(\);\s+else \{\s+sayAlert\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
+    // The app's `_togglePause`: showAlertToast(writeFailureText(…, otherwise: 'تعذر تنفيذ الإجراء')), never «عقاراتي»'s word.
+    expect(dart("ui/pages/my_sponsored_ads_page.dart")).toContain(
+      `if (!ok) showAlertToast(writeFailureText(_failure(cubit), otherwise: '${TOGGLE_FAILED}'), context);`);
+    expect(controls).toMatch(/catch \{\s+sayAlert\(TOGGLE_FAILED\);/);
+    expect(controls).not.toMatch(/setError|role="alert"|UPDATE_FAILED/);
     expect(controls).toMatch(/catch \{\s+sayAlert\(DELETE_FAILED\);/);
     expect(controls).toContain("onClick={() => setActive(!ad.isActive)}");
     expect(controls).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|updateDoc|deleteDoc/);
