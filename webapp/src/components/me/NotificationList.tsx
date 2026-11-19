@@ -353,7 +353,7 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
           <li key={n.id} className="relative">
             <Reveal index={rise}>
               {to ? (
-                // Not prefetched: an inbox draws up to fifty links and a reader opens one. On the new backend each
+                // Not prefetched: an inbox draws twenty links a page and a reader opens one. On the new backend each
                 // points at an id its page redirects to the slug, two to four requests a link while the inbox is
                 // open (W-2n's lesson: keep a link whose target may redirect out of the prefetch).
                 <Link href={to} prefetch={false} onClick={() => !n.read && markRead(n.id)} className="block group rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
