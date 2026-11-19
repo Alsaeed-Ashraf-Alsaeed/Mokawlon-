@@ -123,9 +123,11 @@ describe("the card as drawn", () => {
     expect(buttons()).toEqual(["يناسبني", "لا يناسبني"]);
   });
 
-  it("one button otherwise: «اقترح موعد معاينة» with no moment, «اقترح موعدًا آخر» on one's own or a declined one, «تغيير الموعد» once agreed", () => {
+  it("one button otherwise: «اقترح موعد معاينة» with no moment (whatever the status), «اقترح موعدًا آخر» on one's own or a declined one, «تغيير الموعد» once agreed", () => {
     for (const [extra, label] of [
       [{}, "اقترح موعد معاينة"],
+      // By the moment, not the status: a declined one whose moment will not parse asks for the first one (`at == null`).
+      [{ visitStatus: "declined", visitAt: "" }, "اقترح موعد معاينة"],
       [{ visitStatus: "proposed", visitAt: ahead, own: true }, "اقترح موعدًا آخر"],
       [{ visitStatus: "declined", visitAt: ahead }, "اقترح موعدًا آخر"],
       [{ visitStatus: "confirmed", visitAt: ahead }, "تغيير الموعد"],
@@ -193,10 +195,12 @@ describe("a time picked as the app's `pickSiteVisit` picks it", () => {
 });
 
 describe("«معاينة» at an offer's end, as the app's `_pickVisit`", () => {
+  let shown = offer();
   const list = () => {
     hooks.i = 0;
-    return OffersList({ offers: [offer()], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, projectStatus: "open" }) as unknown;
+    return OffersList({ offers: [shown], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, projectStatus: "open" }) as unknown;
   };
+  beforeEach(() => { shown = offer(); });
   const cards = () => all(list(), (el) => el.type === SiteVisitCard);
 
   it("opens the card on its day's pick at once, and the drawer closes with the pick", async () => {
@@ -209,5 +213,14 @@ describe("«معاينة» at an offer's end, as the app's `_pickVisit`", () => 
     expect(card.props).toMatchObject({ startOpen: true, offer: expect.objectContaining({ contractorName: "مؤسسة السباكة" }) });
     (card.props.onPickerClose as () => void)();
     expect(cards()).toEqual([]);
+  });
+
+  it("once the visit is in play the card above says it: the drawer is not drawn a second time, even still open", () => {
+    (all(list(), (el) => el.props["data-door"] === "visit")[0].props.onClick as () => void)();
+    expect(cards().map((c) => c.props.startOpen)).toEqual([true]);
+    // Sent, and the page read again before the drawer heard: the offer now holds the proposal.
+    shown = offer({ visitStatus: "proposed", visitAt: new Date(Date.now() + 48 * HOUR).toISOString(), visitProposedBy: "+966590008020" });
+    expect(cards().map((c) => c.props.startOpen)).toEqual([undefined]);
+    expect(all(list(), (el) => el.props["data-door"] === "visit")).toEqual([]);
   });
 });
