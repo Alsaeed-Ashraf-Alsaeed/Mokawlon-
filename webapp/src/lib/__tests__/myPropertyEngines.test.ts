@@ -282,7 +282,8 @@ describe("the page, run with its server reads stood in", () => {
     expect(all(page, PropertyCard).map((e) => [(e.props.property as { href: string }).href, (e.props.status as { label: string }).label]))
       .toEqual([
         ["/properties/p-5", "منشور"], ["/properties/p-6", "منتهي الصلاحية"],
-        ["/properties/p-7", "تم البيع / التأجير"], ["/properties/p-8", "متوقف مؤقتًا"], ["/properties/p-9", "منتهي الصلاحية"],
+        // The swept row reads as the sweep's notice says it (the app's kLicenceHiddenStatus, 650525ef / 0484).
+        ["/properties/p-7", "تم البيع / التأجير"], ["/properties/p-8", "متوقف مؤقتًا"], ["/properties/p-9", "مخفي حتى تجديد ترخيص الإعلان"],
         ["/properties/p-10", "تم البيع / التأجير"], ["/properties/p-11", "تم البيع / التأجير"],
       ]);
     // The controls are told when switching it on or off cures nothing: a run that is over, or a lapsed licence — closed

@@ -59,6 +59,8 @@ export interface Property {
   adLicenceChecked: boolean;
   /** 0484: a broker's FAL is current (the account's, checked once). */
   falVerified: boolean;
+  /** 0484: hidden by its broker's FAL ending (`checks.falHidden`), back by itself on the renewal — «عقاراتي» alone reads it. */
+  falHidden: boolean;
   hasDisputes: boolean;
   rightsNotes: string;
   date: string;
@@ -131,6 +133,7 @@ export function propertyFromJson(
     extraLicenseNumber: asString(e.extraLicenseNumber),
     adLicenceChecked: e.adLicenceChecked === true,
     falVerified: e.falVerified === true,
+    falHidden: e.falHidden === true,
     hasDisputes: asBool(e.hasDisputes),
     rightsNotes: asString(e.rightsNotes),
     date: asString(e.date),
@@ -312,10 +315,12 @@ export function metaLine(p: Property): string {
  * own shape carries none of it, because a public board has no business knowing
  * why a listing is not live.
  *
- * The review, the deal, then the licence or the listing's own run — either one
- * over reads «منتهي الصلاحية» — then the author's pause. Each of those takes the
- * listing off the board as `isLive` reads it, so «منشور» is said only of one
- * that `isLive` keeps.
+ * The review, the deal, then an ad its broker's FAL ending hid («مخفي حتى تجديد
+ * رخصة فال»), a lapsed ad licence («مخفي حتى تجديد ترخيص الإعلان»), the
+ * listing's own run («منتهي الصلاحية») — the app's PropertyStatusPill since
+ * 650525ef (0484) — then the author's pause. Each of those takes the listing
+ * off the board as `isLive` reads it, so «منشور» is said only of one that
+ * `isLive` keeps.
  *
  * THE LICENCE AND THE RUN BEFORE THE PAUSE, because `is_active` has two writers
  * on the new backend: the author's pause, and the worker's
@@ -335,16 +340,7 @@ export interface OwnerStatus {
 }
 
 export function ownerStatusOf(p: Property, now = Date.now()): OwnerStatus {
-  const label =
-    p.status !== "approved"
-      ? PROPERTY_STATUS_LABEL[p.status]
-      : p.dealStatus === "closed"
-        ? DEAL_STATUS_LABEL.closed
-        : isLicenceExpired(p, now) || isRunEnded(p, now)
-          ? "منتهي الصلاحية"
-          : !p.isActive
-            ? "متوقف مؤقتًا"
-            : PROPERTY_STATUS_LABEL.approved;
+  const { label } = ownerPillOf(p, now);
   const tone =
     p.status === "approved" && label === PROPERTY_STATUS_LABEL.approved
       ? "live"
@@ -352,6 +348,28 @@ export function ownerStatusOf(p: Property, now = Date.now()): OwnerStatus {
         ? "rejected"
         : "other";
   return { label, tone };
+}
+
+/** «عقاراتي»'s status of an ad hidden by its broker's FAL ending (0484), until the renewal (the app's kFalHiddenStatus). */
+export const FAL_HIDDEN_STATUS = "مخفي حتى تجديد رخصة فال";
+/** «عقاراتي»'s status of an ad whose ad licence ended (0484: the sweep's notice says the same; kLicenceHiddenStatus). */
+export const LICENCE_HIDDEN_STATUS = "مخفي حتى تجديد ترخيص الإعلان";
+
+/** The pill's ink, as the app's PropertyStatusPill inks it: red, amber, grey or the brand's green. */
+export type OwnerInk = "danger" | "pending" | "muted" | "live";
+
+/** The owner's pill: {@link ownerStatusOf}'s label, in the app's order, with the app's ink. */
+export function ownerPillOf(p: Property, now = Date.now()): { label: string; ink: OwnerInk } {
+  if (p.status === "rejected") return { label: PROPERTY_STATUS_LABEL.rejected, ink: "danger" };
+  if (p.status === "pending") return { label: PROPERTY_STATUS_LABEL.pending, ink: "pending" };
+  if (p.dealStatus === "closed") return { label: DEAL_STATUS_LABEL.closed, ink: "muted" };
+  // Hidden by the FAL's end, back by itself on the renewal: before the lapse and the pause, which neither the owner's
+  // switch nor an approval cures (the owner, 18 Nov 2026: «put a status on them hidden till you renew»).
+  if (p.falHidden) return { label: FAL_HIDDEN_STATUS, ink: "danger" };
+  if (isLicenceExpired(p, now)) return { label: LICENCE_HIDDEN_STATUS, ink: "danger" };
+  if (isRunEnded(p, now)) return { label: "منتهي الصلاحية", ink: "danger" };
+  if (!p.isActive) return { label: "متوقف مؤقتًا", ink: "muted" };
+  return { label: PROPERTY_STATUS_LABEL.approved, ink: "live" };
 }
 
 /**

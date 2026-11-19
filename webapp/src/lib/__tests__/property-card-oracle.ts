@@ -150,7 +150,13 @@ export const FIXTURES: Fixture[] = [
   { ...BASE, name: "rejected", overrides: { status: "rejected" }, status: { label: "مرفوض", tone: "rejected" } },
   { ...BASE, name: "closed deal", overrides: { dealStatus: "closed" }, status: { label: "تم البيع / التأجير", tone: "other" } },
   { ...BASE, name: "paused by its author", overrides: { isActive: false }, status: { label: "متوقف مؤقتًا", tone: "other" } },
-  { ...BASE, name: "a lapsed licence", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000" }, status: { label: "منتهي الصلاحية", tone: "other" } },
+  // A lapsed ad licence reads as the sweep's notice says it (the app's kLicenceHiddenStatus, 650525ef / 0484).
+  { ...BASE, name: "a lapsed licence", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000" }, status: { label: "مخفي حتى تجديد ترخيص الإعلان", tone: "other" } },
+  // Hidden by its broker's FAL ending (0484), before the licence, the run and the pause; the review and the deal first.
+  { ...BASE, name: "hidden by the broker FAL ending", overrides: { falHidden: true }, status: { label: "مخفي حتى تجديد رخصة فال", tone: "other" } },
+  { ...BASE, name: "FAL-hidden, its licence lapsed and switched off: the FAL first", overrides: { falHidden: true, adLicenseExpiry: "2020-01-01 00:00:00.000000", isActive: false }, status: { label: "مخفي حتى تجديد رخصة فال", tone: "other" } },
+  { ...BASE, name: "FAL-hidden, closed: the deal first", overrides: { falHidden: true, dealStatus: "closed" }, status: { label: "تم البيع / التأجير", tone: "other" } },
+  { ...BASE, name: "FAL-hidden, in review: the review first", overrides: { falHidden: true, status: "pending" }, status: { label: "قيد المراجعة", tone: "other" } },
   // The listing's own run, which the app's pill reads beside the licence (PROP-RUN-END; it read «منشور» here).
   { ...BASE, name: "a run that ended", overrides: { expiresAt: "2020-01-01 00:00:00.000000" }, status: { label: "منتهي الصلاحية", tone: "other" } },
   { ...BASE, name: "a run that ended, as the new backend sends it", overrides: { expiresAt: "2020-01-01T00:00:00.000Z" }, status: { label: "منتهي الصلاحية", tone: "other" } },
@@ -159,7 +165,7 @@ export const FIXTURES: Fixture[] = [
   // The run and the licence BEFORE the pause (rev11, PILL-SIBLINGS): the worker's sweep switches a lapsed ad off, and
   // «إعادة التشغيل» cures neither.
   { ...BASE, name: "an ended run, paused: the run first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", isActive: false }, status: { label: "منتهي الصلاحية", tone: "other" } },
-  { ...BASE, name: "a lapsed licence, switched off as the sweep leaves it: the licence first", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000", isActive: false }, status: { label: "منتهي الصلاحية", tone: "other" } },
+  { ...BASE, name: "a lapsed licence, switched off as the sweep leaves it: the licence first", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000", isActive: false }, status: { label: "مخفي حتى تجديد ترخيص الإعلان", tone: "other" } },
   { ...BASE, name: "paused, a run end that does not parse: the pause", overrides: { expiresAt: "soon", isActive: false }, status: { label: "متوقف مؤقتًا", tone: "other" } },
   { ...BASE, name: "an ended run, closed: the deal first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", dealStatus: "closed" }, status: { label: "تم البيع / التأجير", tone: "other" } },
   { ...BASE, name: "an ended run, in review: the review first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", status: "pending" }, status: { label: "قيد المراجعة", tone: "other" } },

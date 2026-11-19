@@ -98,7 +98,7 @@ describe("the card model carries what the listing carried (against the written-o
     const tones = new Set(FIXTURES.map((f) => f.status.tone));
     expect([...tones].sort()).toEqual(["live", "other", "rejected"]);
     const labels = new Set(FIXTURES.map((f) => f.status.label));
-    for (const l of ["منشور", "قيد المراجعة", "مرفوض", "تم البيع / التأجير", "متوقف مؤقتًا", "منتهي الصلاحية"]) {
+    for (const l of ["منشور", "قيد المراجعة", "مرفوض", "تم البيع / التأجير", "متوقف مؤقتًا", "منتهي الصلاحية", "مخفي حتى تجديد ترخيص الإعلان", "مخفي حتى تجديد رخصة فال"]) {
       expect(labels, `no fixture reaches "${l}"`).toContain(l);
     }
     const metas = FIXTURES.map((f) => f.meta);
