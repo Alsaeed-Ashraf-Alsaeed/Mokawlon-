@@ -34,9 +34,9 @@ const PILL: Record<PillTone, string> = {
 
 /** The card's edge: amber for a move owed, the accent for work won (both the app's thicker 1.4), the hairline else. */
 const EDGE: Record<CardEdge, string> = {
-  owed: "border-[1.5px] border-[#B07A05]/75 shadow-[0_0_0_4px_rgba(176,122,5,0.09),var(--shadow-soft)]",
-  won: "border-[1.5px] border-accent/70 shadow-[0_0_0_4px_rgba(48,101,67,0.08),var(--shadow-soft)]",
-  plain: "border border-card-edge shadow-soft",
+  owed: "border-[1.5px] border-[#B07A05]/75 shadow-[0_0_0_4px_rgba(176,122,5,0.09),var(--shadow-soft)] hover:shadow-[0_0_0_4px_rgba(176,122,5,0.13),var(--shadow-lift)]",
+  won: "border-[1.5px] border-accent/70 shadow-[0_0_0_4px_rgba(48,101,67,0.08),var(--shadow-soft)] hover:shadow-[0_0_0_4px_rgba(48,101,67,0.12),var(--shadow-lift)]",
+  plain: "border border-card-edge shadow-soft hover:shadow-lift",
 };
 
 export function OfferCard({ card }: { card: MyOfferCard }) {
@@ -45,7 +45,7 @@ export function OfferCard({ card }: { card: MyOfferCard }) {
     <article
       data-offer={card.key}
       data-edge={card.edge}
-      className={`group/card relative flex h-full flex-col gap-4 rounded-[var(--radius-card)] bg-card p-5 transition-[transform,box-shadow] duration-(--duration-medium) ease-emphasized hover:-translate-y-1 hover:shadow-lift motion-reduce:hover:translate-y-0 ${EDGE[card.edge]}`}
+      className={`group/card relative flex h-full flex-col gap-4 rounded-[var(--radius-card)] bg-card p-5 transition-[transform,box-shadow] duration-(--duration-medium) ease-emphasized hover:-translate-y-1 motion-reduce:hover:translate-y-0 ${EDGE[card.edge]}`}
     >
       <div className="flex items-center justify-between gap-3">
         <span data-pill={card.standing} className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${PILL[card.pill]}`}>
