@@ -105,6 +105,14 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
+/** The app's own line for a send that failed with no reason (sponsored_ad_form_page.dart's writeFailureText `otherwise`). */
+const AD_SEND_FAILED = (() => {
+  const dart = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/sponsored_ad_form_page.dart"), "utf8");
+  const line = dart.match(/writeFailureText\(code, otherwise: '([^']+)'\)/);
+  if (!line) throw new Error("the app's otherwise line was not found");
+  return line[1];
+})();
+
 describe("the new backend's composer", () => {
   it("a new ad is I3's body as the app drafts it: the kind's name, the city's id and no district, the words as priceText, the contact in E.164, the trades by id once each, the uploads", async () => {
     const calls = api({ ...CATALOGUES, "POST /api/v1/ads": [200, { id: "a-1", slug: "s", status: "pending" }] });
@@ -146,7 +154,7 @@ describe("the new backend's composer", () => {
     const { forgetCatalogues } = await import("@/lib/api/catalogues");
     forgetCatalogues();
     api({ "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [503, { error: { code: "not_configured" } }] });
-    expect(await apiAdFormEngine.publish(FIELDS, null)).toEqual({ ok: false, message: "تعذر النشر، برجاء المحاولة مرة أخرى" });
+    expect(await apiAdFormEngine.publish(FIELDS, null)).toEqual({ ok: false, message: AD_SEND_FAILED });
   });
 
   it("a refusal reads as the app's sentence for its reason, else its code, else the composer's own line", async () => {
@@ -157,7 +165,7 @@ describe("the new backend's composer", () => {
     api({ ...CATALOGUES, "POST /api/v1/ads": [422, { error: { code: "too_many_trades", field: "tradeIds" } }] });
     expect(await apiAdFormEngine.publish(FIELDS, null)).toEqual({ ok: false, message: SIGN_IN_MESSAGES.too_many_trades });
     api({ ...CATALOGUES, "POST /api/v1/ads": [418, { error: { code: "teapot" } }] });
-    expect(await apiAdFormEngine.publish(FIELDS, null)).toEqual({ ok: false, message: "تعذر النشر، برجاء المحاولة مرة أخرى" });
+    expect(await apiAdFormEngine.publish(FIELDS, null)).toEqual({ ok: false, message: AD_SEND_FAILED });
   });
 
   it("a photo through the store: re-encoded, sent, answered by its address and upload; a refusal in the photo's words", async () => {
@@ -198,7 +206,7 @@ describe("Firebase's composer is the form's write, moved", () => {
     store.fail = { code: "permission-denied" };
     expect(await firebaseAdFormEngine.publish(FIELDS, OWNER)).toEqual({ ok: false, message: "تعذر النشر: تأكد من أنك مسجل الدخول وأن البيانات ضمن الحدود المسموحة" });
     store.fail = { code: "unavailable" };
-    expect(await firebaseAdFormEngine.publish(FIELDS, OWNER)).toEqual({ ok: false, message: "تعذر النشر، برجاء المحاولة مرة أخرى" });
+    expect(await firebaseAdFormEngine.publish(FIELDS, OWNER)).toEqual({ ok: false, message: AD_SEND_FAILED });
     store.fail = null; store.writes.length = 0;
     expect((await firebaseAdFormEngine.publish(FIELDS, null)).ok).toBe(false);
     expect(store.writes).toEqual([]);

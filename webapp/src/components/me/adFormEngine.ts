@@ -46,7 +46,8 @@ export interface AdFormEngine {
 }
 
 /** The composer's lines, as it always drew them: a failure, and a write the store refused. */
-export const PUBLISH_FAILED = "تعذر النشر، برجاء المحاولة مرة أخرى";
+/** A send that failed with no reason of its own: the app's `otherwise` (sponsored_ad_form_page.dart's writeFailureText). */
+export const PUBLISH_FAILED = "تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى";
 export const PUBLISH_REFUSED = "تعذر النشر: تأكد من أنك مسجل الدخول وأن البيانات ضمن الحدود المسموحة";
 /** The form's line for a photo that did not go up, when its engine names none. */
 export const UPLOAD_FAILED = "تعذر رفع الصورة، برجاء المحاولة مرة أخرى";
