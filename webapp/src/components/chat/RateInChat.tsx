@@ -125,6 +125,11 @@ export interface RateInChatProps {
 
 /** The foot of the conversation: the card while it is offered, the thanks once a rating was taken here, and what the room said
  *  once the box closed («already», or a refusal by name). */
+/** The foot's first rise, from below with a little give, as the card's own spring did: plays on first paint, stilled under reduced
+ *  motion with every transition. */
+export const RATE_ENTER =
+  "transition-[opacity,translate,scale] duration-[var(--duration-deliberate)] ease-[var(--ease-spring)] starting:translate-y-[22px] starting:scale-[0.94] starting:opacity-0";
+
 export function RateInChat({ view, offered, otherName, onOpen }: RateInChatProps) {
   const reduced = useReducedMotion() ?? false;
   // The box is up, or its send is out: the card's button waits; with its spinner only while a send the box no longer holds is out.
@@ -133,9 +138,11 @@ export function RateInChat({ view, offered, otherName, onOpen }: RateInChatProps
   return (
     <div data-rate-foot="" className="flex w-full flex-col items-center gap-2.5">
       {/* The card and the thanks share one cell, so one cross-fades into the other in place. The card rises in on the room's first
-          paint too: it is the newest thing in the conversation. */}
-      <div className="grid w-full place-items-center [&>*]:[grid-area:1/1]">
-        <AnimatePresence>
+          paint too: it is the newest thing in the conversation. That first rise is the cell's own CSS entrance (`starting:`), which
+          plays without a script; motion's `initial` was written into the server's HTML as `opacity:0` and left the card blank until
+          the page hydrated (D10, 19 Nov), so it is held back for the first render, and motion keeps the swaps and the exits. */}
+      <div data-rate-cell="" className={`grid w-full place-items-center [&>*]:[grid-area:1/1] ${RATE_ENTER}`}>
+        <AnimatePresence initial={false}>
           {card && (
             <motion.article
               key="card"

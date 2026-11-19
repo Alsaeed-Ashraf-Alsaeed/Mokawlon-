@@ -12,6 +12,11 @@
  * then the buttons give way. An answer or a withdrawal is a LINE across the chat, with a refusal's reason. Words: chatAbout.ts. Each
  * card slides in from its sender's side; the buttons give way softly once the request is answered (transform and opacity only; none
  * under reduced motion).
+ *
+ * The card's and the line's entrances are CSS `@starting-style` transitions (Tailwind's `starting:`), not motion's `initial`: those
+ * were written into the server's HTML as `opacity:0`, so every card and line in a room stood blank until the page's JavaScript
+ * hydrated (D10, 19 Nov). Now the server draws them, the entrance plays on first paint without a script and again for a card that
+ * arrives later, and reduced motion stills it with every other transition.
  */
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
@@ -22,6 +27,13 @@ import {
   formatRiyals, milestoneChangeLines, milestoneRange, type AskState, type MessageAsk,
 } from "@/lib/models/projectMilestones";
 import { MILESTONE_AMBER_GROUND, MILESTONE_AMBER_INK, MILESTONE_RED, MilestoneButton, type StepPhase } from "./MilestoneButton";
+
+/** A card's entrance, from its sender's side: the visitor's own from the right of the Arabic page, the other's from its left. */
+export const cardEnter = (mine: boolean): string =>
+  "transition-[opacity,translate,scale] duration-[var(--duration-medium)] ease-[var(--ease-emphasized)] starting:opacity-0 " +
+  `starting:scale-[0.98] ${mine ? "starting:translate-x-[18px]" : "starting:-translate-x-[18px]"}`;
+/** A line's entrance across the chat: a small pop. */
+export const LINE_ENTER = "transition-[opacity,scale] duration-[var(--duration-medium)] ease-[var(--ease-pop)] starting:opacity-0 starting:scale-[0.94]";
 
 /** The step out on this card, if any: which of its buttons. */
 export type CardBusy = "accept" | "reject" | "withdraw" | null;
@@ -63,13 +75,10 @@ export function MilestoneAskCard(p: MilestoneAskCardProps) {
   // Each button's face: its ✓ once its step landed, its spinner while its step is out, else its words.
   const phase = (kind: Exclude<CardBusy, null>): StepPhase => (p.landed === kind ? "done" : p.busy === kind ? "busy" : "idle");
   return (
-    <motion.article
+    <article
       data-milestone-card={p.messageId}
       // From its sender's side: the visitor's own from the right of the Arabic page, the other's from its left (`sideOf`).
-      initial={reduced ? false : { opacity: 0, x: ask.mine ? 18 : -18, scale: 0.98 }}
-      animate={{ opacity: 1, x: 0, scale: 1 }}
-      transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
-      className={`w-full max-w-[19rem] overflow-hidden rounded-2xl border bg-surface shadow-[0_1px_2px_rgba(16,40,27,0.06),0_10px_28px_rgba(16,40,27,0.08)] ${
+      className={`${cardEnter(ask.mine)} w-full max-w-[19rem] overflow-hidden rounded-2xl border bg-surface shadow-[0_1px_2px_rgba(16,40,27,0.06),0_10px_28px_rgba(16,40,27,0.08)] ${
         close ? "border-[#c62828]/35" : "border-black/[0.08]"
       }`}
     >
@@ -128,24 +137,20 @@ export function MilestoneAskCard(p: MilestoneAskCardProps) {
         </AnimatePresence>
         {p.time !== "" && <time className="self-end text-[10px] text-ink-faint">{p.time}</time>}
       </div>
-    </motion.article>
+    </article>
   );
 }
 
 /** An answer or a withdrawal, across the chat: what came of the request, and a refusal's reason under it. */
 export function MilestoneEndLine({ messageId, ask }: { messageId: string; ask: MessageAsk }) {
-  const reduced = useReducedMotion() ?? false;
   return (
-    <motion.div
+    <div
       data-milestone-line={messageId}
-      initial={reduced ? false : { opacity: 0, scale: 0.94 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: seconds(MEDIUM), ease: EASE.pop }}
-      className="mx-auto max-w-[22rem] rounded-2xl bg-[#eef1ef] px-3.5 py-1.5 text-center"
+      className={`${LINE_ENTER} mx-auto max-w-[22rem] rounded-2xl bg-[#eef1ef] px-3.5 py-1.5 text-center`}
     >
       <p className="text-[12px] font-semibold text-ink">{milestoneEndLine(ask)}</p>
       {/* Only a refusal carries one (0481: a reason exactly when the ask was rejected). */}
       {ask.reason !== "" && <p className="text-[11.5px] text-ink-muted">{`السبب: ${ask.reason}`}</p>}
-    </motion.div>
+    </div>
   );
 }

@@ -648,7 +648,9 @@ export function ChatRoomApi({
               e.preventDefault();
               send();
             }}
-            className="border-t border-line/70 bg-ground/60 p-4"
+            // Tighter below `sm`: with «+» beside the clip, a 390px room left the box 76px inside its padding, and «اكتب رسالتك»
+            // broke over two lines it could not show (D10, 19 Nov). The gaps, the box's own padding and «إرسال»'s give way first.
+            className="border-t border-line/70 bg-ground/60 p-3 sm:p-4"
           >
             {/* The waiting photograph, above the words, with «×» to take it out of the box (the app's
                 _pendingPhotoPreview). */}
@@ -671,7 +673,7 @@ export function ChatRoomApi({
                 </button>
               </div>
             )}
-            <div className="flex items-end gap-2.5">
+            <div data-composer-row="" className="flex items-end gap-2 sm:gap-2.5">
               {/* P1: milestones and the close, on a project's chat whose hire is under way only. */}
               {live && (
                 <MilestoneMenu
@@ -718,13 +720,13 @@ export function ChatRoomApi({
                 disabled={view.ended}
                 placeholder="اكتب رسالتك"
                 aria-label="نص الرسالة"
-                className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-4 py-2.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-50"
+                className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-line bg-surface px-3 py-2.5 outline-none sm:px-4 transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-50"
               />
               <button
                 type="submit"
                 disabled={busy || view.ended || (!text.trim() && !pending)}
                 aria-busy={sendingPhoto}
-                className="btn btn-primary h-11 shrink-0 px-5 disabled:opacity-50"
+                className="btn btn-primary h-11 shrink-0 px-4 disabled:opacity-50 sm:px-5"
               >
                 {sendingPhoto && (
                   <span aria-hidden="true" className="me-2 inline-block size-4 animate-spin rounded-full border-2 border-white/40 border-t-white align-[-3px]" />
