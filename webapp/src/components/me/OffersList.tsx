@@ -542,7 +542,7 @@ export function OfferCard({
   onAccept: () => void;
   onReject: () => void;
 }) {
-  // The drawer under the card: the first visit, once «معاينة» is pressed.
+  // The drawer under the card: the first visit's pick, once «معاينة» is pressed.
   const [drawer, setDrawer] = useState<"visit" | null>(null);
   const stars = offerStars(o);
   const marks = offerMarks(o, summary);
@@ -684,8 +684,10 @@ export function OfferCard({
           <p className="mt-3 rounded-xl bg-tint px-3 py-2 text-xs text-ink">{OFFER_CARD.commission(o.price * 0.01)}</p>
         )}
 
+        {/* «معاينة» opens the app's pickers straight away (`_pickVisit`): the card on its day's pick, closed with it —
+            cancelled, or sent, when the visit is in play and the card above says it. */}
         <AnimatePresence initial={false}>
-          {drawer && (
+          {drawer === "visit" && !visitInPlay && (
             <motion.div
               key={drawer}
               initial={{ opacity: 0, y: -8 }}
@@ -693,7 +695,10 @@ export function OfferCard({
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
             >
-              <SiteVisitCard offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate} />
+              <SiteVisitCard
+                offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate}
+                startOpen onPickerClose={() => setDrawer(null)}
+              />
             </motion.div>
           )}
         </AnimatePresence>

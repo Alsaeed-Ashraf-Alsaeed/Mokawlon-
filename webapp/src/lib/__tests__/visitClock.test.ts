@@ -53,13 +53,20 @@ for (const [zone, offset] of [["America/Los_Angeles", 480], ["Asia/Tokyo", -540]
 describe("the card writes and reads its picker through the Riyadh clock", () => {
   it("no browser-zone reading or writing is left in it", () => {
     const card = readFileSync(join(__dirname, "..", "..", "components/offers/SiteVisitCard.tsx"), "utf8");
+    // The app's two pickers (`pickSiteVisit`): the day, then the hour, each on Riyadh's wall clock, sent as one instant.
     expect(card).toContain("const { tomorrow, maxDay } = visitWindow(now);");
-    expect(card).toContain("riyadhInputValue(valid && at > now ? at : tomorrow),");
-    expect(card).toContain("const picked = fromRiyadhInput(when);");
+    expect(card).toContain("const base = riyadhInputValue(valid && at > now ? at : tomorrow);");
+    expect(card).toContain("const [day, setDay] = useState(base.slice(0, 10));");
+    expect(card).toContain("const [time, setTime] = useState(`${base.slice(11, 13)}:00`);");
+    expect(card).toContain("const picked = fromRiyadhInput(`${day}T${time}`);");
     expect(card).toContain('await write("proposed", picked.toISOString());');
-    expect(card).toContain("min={riyadhInputValue(now)}");
-    expect(card).toContain("max={riyadhInputValue(maxDay)}");
-    expect(card).toContain('timeZone: "Asia/Riyadh",');
-    for (const gone of ["getHours(", "getDate()", "getFullYear()", "new Date(when)", "toInputValue"]) expect(card, gone).not.toContain(gone);
+    expect(card).toContain("min={riyadhInputValue(now).slice(0, 10)}");
+    expect(card).toContain("max={riyadhInputValue(maxDay).slice(0, 10)}");
+    // Said on Riyadh's wall clock, in the app's shape (myOffers.ts's formatVisitMoment over visitWallClock).
+    expect(card).toContain('const wallAt = valid ? visitWallClock(offer.visitAt ?? "") : null;');
+    expect(card).toContain("const moment = wallAt ? formatVisitMoment(wallAt) : \"\";");
+    for (const gone of ["getHours(", "getDate()", "getFullYear()", "new Date(when)", "toInputValue", "Intl.DateTimeFormat"]) {
+      expect(card, gone).not.toContain(gone);
+    }
   });
 });
