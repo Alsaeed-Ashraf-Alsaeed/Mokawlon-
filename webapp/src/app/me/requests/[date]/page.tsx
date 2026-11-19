@@ -44,11 +44,12 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ date: string }> };
 
 // A project awaiting review and one turned down reach this page on the new backend, whose list links every state: in the
-// list's words, never «مغلق» (the W-2o review's N1).
+// list's words, never «مغلق» (the W-2o review's N1). The app's `statusLabel` (AskedServiceStatus.label, «ملغي» once
+// cancelled), the words its badge writes on the photo and «مشاريعي» writes on the card.
 const STATUS_LABEL: Record<string, string> = {
   pending: "قيد المراجعة",
   rejected: "مرفوض",
-  open: "مفتوح للعروض",
+  open: "مفتوح",
   inProgress: "قيد التنفيذ",
   completed: "مكتمل",
   closed: "مغلق",

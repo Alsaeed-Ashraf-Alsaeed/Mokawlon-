@@ -31,7 +31,7 @@ export default async function AcceptedOfferPage({ params }: Params) {
   const found = await readMyProject(serviceDate, "hired", { onNewBackend: signInFrom(process.env) === "api" });
   if (!found) redirect(`/login?next=${encodeURIComponent(here)}`);
   if (found === "none" || found === "again") notFound();
-  const { phone, request, approved } = found;
+  const { phone, request, approved, budget } = found;
 
   return (
     // No lede: the back link names the project already (the app's page has its title alone).
@@ -47,6 +47,8 @@ export default async function AcceptedOfferPage({ params }: Params) {
           requestIsOpen={request.isOpen}
           projectStatus={request.status}
           projectCancelled={request.cancelled ?? false}
+          // The hired card's budget verdict, as the app's `_hiredView` draws it on a project with a budget.
+          budget={budget}
           projectSummary={projectLabelOf(request.serviceDetails)}
           wholeList={false}
           hiredOnly

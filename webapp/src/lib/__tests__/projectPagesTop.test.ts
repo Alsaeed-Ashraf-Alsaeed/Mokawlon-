@@ -15,7 +15,9 @@ import MyRequestPage from "@/app/me/requests/[date]/page";
 import ProjectOffersPage from "@/app/me/requests/[date]/offers/page";
 import AcceptedOfferPage from "@/app/me/requests/[date]/accepted/page";
 import { MeShell } from "@/components/me/MeShell";
+import { OffersList } from "@/components/me/OffersList";
 import { AppLink } from "@/components/nav/AppLink";
+import { HeroWords } from "@/components/project/ProjectSections";
 import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
 import { projectLabelOf } from "@/lib/models/chatOpen";
 
@@ -24,6 +26,7 @@ const DETAILS = "ترميم حمامين في شقة مسكونة مع تغيي�
 const SRC = join(__dirname, "..", "..");
 const site = (p: string) => readFileSync(join(SRC, p), "utf8");
 const dart = (p: string) => readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/pages", p), "utf8");
+const model = readFileSync(join(SRC, "..", "..", "mobile-app/lib/data/models/asked_service_model.dart"), "utf8");
 
 const found = () => ({
   phone: "", next: null, approved: null, offers: [], total: 0, budget: { budgetMin: 10000, budgetMax: 20000 }, hasTrades: true,
@@ -95,5 +98,28 @@ describe("the top of a customer's project pages", () => {
       // and the description is nowhere else at the top either
       expect(JSON.stringify(shell[0].props, (k, v) => (k === "children" ? undefined : v)), name).not.toContain(DETAILS);
     }
+  });
+
+  it("«العرض المقبول» hands the hired card the project's budget, so it says its verdict as the app's `_hiredView` does", async () => {
+    const list = walk(await AcceptedOfferPage(date)).filter((e) => e.type === OffersList);
+    expect(list).toHaveLength(1);
+    expect(list[0].props.hiredOnly).toBe(true);
+    expect(list[0].props.budget).toEqual({ budgetMin: 10000, budgetMax: 20000 });
+  });
+
+  it("the status written on the photo is the app's `statusLabel`, state by state: «مفتوح», never «مفتوح للعروض»", async () => {
+    const labels = [...model.matchAll(/case AskedServiceStatus\.(\w+):\s*return '([^']+)';/g)].map((m) => [m[1], m[2]] as const);
+    expect(labels.map(([k]) => k).sort()).toEqual(["closed", "completed", "inProgress", "open", "pending", "rejected"]);
+    expect(model).toContain("String get statusLabel => isCancelled ? kCancelledProjectLabel : status.label;");
+    expect(model).toContain("const String kCancelledProjectLabel = 'ملغي';");
+    const onPhoto = async (status: string, cancelled = false) => {
+      const f = found();
+      stood.found = { ...f, request: { ...f.request, status, isOpen: status === "open", cancelled } };
+      const hero = walk(await MyRequestPage(date)).filter((e) => e.type === HeroWords);
+      expect(hero, status).toHaveLength(1);
+      return text(hero[0].props.status);
+    };
+    for (const [status, label] of labels) expect(await onPhoto(status), status).toBe(label);
+    expect(await onPhoto("inProgress", true)).toBe("ملغي");
   });
 });
