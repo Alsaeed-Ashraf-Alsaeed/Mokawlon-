@@ -88,8 +88,13 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe("the app's rule, and the site's states it is asked in", () => {
   it("the app's contractor card is drawn under their quote whatever the project's state, by its own rule", () => {
     const dart = repo("mobile-app/lib/ui/widgets/applications_section.dart");
-    expect(dart).toContain("if (_mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!))\n                      SiteVisitCard(");
+    // 243870b0: the card sits in «عرضي على هذا المشروع»'s path, in the visit's step (QuoteJourney's `visit`).
+    expect(dart).toContain("visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)\n                    ? SiteVisitCard(");
     expect(dart).toContain("    if (_isContractor) return _contractorView();");
+    // 6ebdb435: an offer never expires — actionable is live — and the site's page asks the same of its quote.
+    expect(repo("mobile-app/lib/data/models/service_application_model.dart")).toContain("bool isActionableAt(DateTime now) => isLive;");
+    expect(read("components/me/myQuote/myQuotePage.ts")).toContain(
+      "export const visitShown = (quote: MyQuote, status: ShownStatus): boolean => isLive(quote) && !visitsOver(quote, status);");
   });
 
   it("a quote live and in date, on a project where a visit is not past arranging", () => {
@@ -113,15 +118,13 @@ describe("the app's rule, and the site's states it is asked in", () => {
     expect(["approved", "pending"].some((s) => visitableQuote(ok(D12({ status: s })), "completed") !== null)).toBe(false);
   });
 
-  it("the page asks it in the panel that takes no offers, for a Postgres page, on those two states, once", () => {
+  it("«عرضي على هذا المشروع» draws it once, in the visit's step, by the project's id; the project page draws none (243870b0)", () => {
+    const view = read("components/me/myQuote/MyQuoteView.tsx");
+    expect(view.split("visit={view.pieces.visit ? <MyQuoteVisit requestId={view.requestId} offer={q} /> : null}")).toHaveLength(2);
+    expect(read("components/me/myQuote/myQuotePage.ts")).toContain("visit: q !== null && visitShown(q, p.status),");
+    // The project's public page left the contractor's quote, its visit with it: no card, and nothing asked for one.
     const pg = read("app/requests/[slug]/page.tsx");
-    const guard = '{signIn === "api" && request.quoteKey && (request.status === "inProgress" || request.status === "closed") && (\n'
-      + "                    <MyOfferVisit requestId={request.quoteKey} status={request.status} />";
-    expect(pg.split(guard)).toHaveLength(2);
-    const closedBranch = pg.indexOf('"هذا الطلب لم يعد يستقبل عروضاً"');
-    expect(closedBranch).toBeGreaterThan(pg.indexOf("{actions.offer ? ("));
-    expect(pg.indexOf(guard)).toBeGreaterThan(closedBranch);
-    expect(pg.indexOf(guard)).toBeLessThan(pg.indexOf("</ContractorsOnly>"));
+    for (const gone of ["MyOfferVisit", "MyQuoteVisit", "SiteVisitCard"]) expect(pg, gone).not.toContain(gone);
   });
 });
 
@@ -251,48 +254,33 @@ describe("the visit card tells its holder once a write is answered", () => {
   });
 });
 
-describe("the offer form's card, on an open project", () => {
-  const FORM = { customerPhone: "", serviceDate: P, customerName: "", projectSummary: "ترميم", projectLocation: "الرياض" };
+describe("«عرضي على هذا المشروع»'s card (243870b0: the contractor's quote, its visit with it, left the project page)", () => {
   const mine = (extra: Record<string, unknown> = {}) => ({
     ...applicationFromJson({ contractorPhone: "", message: "نستطيع البدء خلال أسبوع", date: filed(HOUR), status: "pending", price: 15000,
       validDays: 14, visitStatus: "none", ...extra }),
-    apiId: "q1", visitProposedByMe: false,
+    apiId: "q1", visitProposedByMe: false, lostToHire: false,
   });
-  async function form() {
-    const { OfferFormLive } = await import("@/components/OfferFormLive");
-    const render = () => { hooks.i = 0; hooks.e = 0; return OfferFormLive(FORM as never); };
-    render();
-    await settle();
-    return render;
-  }
-  const cards = (tree: unknown) => all(tree, (el) => el.type === SiteVisitCard);
 
-  it("drawn under a live quote in date; never under one rejected, withdrawn or past its date — the app's rule", async () => {
-    vi.stubGlobal("window", { confirm: () => true });
+  it("drawn under a live quote, however old (an offer never expires: 6ebdb435); never under one rejected or withdrawn — the app's rule", async () => {
+    const { visitShown } = await import("@/components/me/myQuote/myQuotePage");
     for (const [extra, drawn] of [
-      [{}, 1], [{ status: "approved" }, 1], [{ status: "rejected" }, 0], [{ status: "withdrawn" }, 0],
-      [{ date: filed(40 * 24 * HOUR) }, 0],
-    ] as const) {
-      hooks.states = []; hooks.deps = [];
-      quote.open.mockReset().mockResolvedValue({ me: "", existing: mine(extra) });
-      const render = await form();
-      expect(cards(render()), JSON.stringify(extra)).toHaveLength(drawn);
-    }
+      [{}, true], [{ status: "approved" }, true], [{ status: "rejected" }, false], [{ status: "withdrawn" }, false],
+      [{ date: filed(40 * 24 * HOUR) }, true],
+    ] as const) expect(visitShown(mine(extra), "open"), JSON.stringify(extra)).toBe(drawn);
+    // The form on the project page draws none: the bar and the quote sheet are all of the contractor's there.
+    expect(read("components/OfferFormLive.tsx")).not.toContain("SiteVisitCard");
   });
 
-  it("a write answered: the quote read again and replaced, the fields being typed kept", async () => {
-    vi.stubGlobal("window", { confirm: () => true });
-    quote.open.mockReset()
-      .mockResolvedValueOnce({ me: "", existing: mine() })
-      .mockResolvedValueOnce({ me: "", existing: mine({ visitStatus: "proposed", visitAt: filed(-48 * HOUR) }) });
-    const render = await form();
-    const area = all(render(), (el) => el.type === "textarea");
-    (area[0].props.onChange as (e: unknown) => void)({ target: { value: "رسالة أكتبها الآن" } });
-    (cards(render())[0].props.onWritten as () => Promise<void>)();
-    await settle();
-    const tree = render();
-    expect((cards(tree)[0].props.offer as { visitStatus: string }).visitStatus).toBe("proposed");
-    expect(all(tree, (el) => el.type === "textarea")[0].props.value).toBe("رسالة أكتبها الآن");
-    expect(quote.open).toHaveBeenCalledTimes(2);
+  it("a write answered: the page read again from the server, and the card drawn by what it reads, nothing held in the browser", async () => {
+    const { MyQuoteVisit } = await import("@/components/MyOfferVisit");
+    const offer = mine({ visitStatus: "proposed", visitAt: filed(-48 * HOUR) });
+    const card = MyQuoteVisit({ requestId: P, offer }) as unknown as { type: unknown; props: Record<string, unknown> };
+    // The card is the read's: the quote handed, by the project's id, the caller known to the server; no state of its own
+    // to go stale, so the card's router.refresh() (SiteVisitCard, above) redraws it from the page's next read.
+    expect(card.type).toBe(SiteVisitCard);
+    expect(card.props).toEqual({ offer, myPhone: "", customerPhone: "", serviceDate: P });
+    const page = read("app/me/offers/[id]/page.tsx");
+    expect(page).toContain('export const dynamic = "force-dynamic";');
+    expect(page).toContain("<RefreshWhenShown />");
   });
 });

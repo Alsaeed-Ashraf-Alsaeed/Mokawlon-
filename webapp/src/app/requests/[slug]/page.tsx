@@ -27,7 +27,6 @@ import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { PlanEntry } from "@/components/PlanEntry";
 import { RateCustomerCard } from "@/components/RateCustomerCard";
-import { MyOfferVisit } from "@/components/MyOfferVisit";
 import { DetailSection, RequestDescription } from "@/components/RequestDescription";
 import { PosterReviews } from "@/components/PosterReviews";
 
@@ -349,11 +348,6 @@ export default async function RequestPage({ params }: Params) {
                   <h2 className="text-h3 font-bold text-white">
                     {open ? "قدّم عرضك من التطبيق" : "هذا الطلب لم يعد يستقبل عروضاً"}
                   </h2>
-                  {/* المعاينة under the contractor's own quote once the project takes no offers, as the app keeps it:
-                      a hire under way still has a visit to arrange. Asked in the browser; a guest is asked nothing. */}
-                  {signIn === "api" && request.quoteKey && (request.status === "inProgress" || request.status === "closed") && (
-                    <MyOfferVisit requestId={request.quoteKey} status={request.status} />
-                  )}
                   <p className="mt-3 text-sm leading-relaxed text-white/70">
                     {open
                       ? "العروض تُقدَّم من تطبيق مقاولون في الوقت الحالي."

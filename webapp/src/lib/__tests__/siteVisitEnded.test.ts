@@ -90,9 +90,15 @@ describe("the customer's offers", () => {
     expect(read("lib/models/projectOffers.ts")).toContain("offerLive(a) && !visitsOver(a, project);");
   });
 
-  it("the contractor's own card is on the project page's offer form, drawn only while the project takes offers", () => {
-    expect(read("components/OfferFormLive.tsx").match(/<SiteVisitCard/g)).toHaveLength(1);
-    expect(read("lib/models/requestDetail.ts")).toContain('offer: (signIn === "api" ? v.quoteKey !== null : writable) && v.status === "open",');
-    expect(read("app/requests/[slug]/page.tsx")).toContain("{actions.offer ? (");
+  it("the contractor's own card is on «عرضي على هذا المشروع», in the visit's step, until the project's work has ended (243870b0)", () => {
+    // The quote, its visit with it, left the project page: its bar and quote sheet draw none, nor does the page.
+    expect(read("components/OfferFormLive.tsx")).not.toContain("<SiteVisitCard");
+    expect(read("app/requests/[slug]/page.tsx")).not.toContain("Visit");
+    expect(read("components/me/myQuote/MyQuoteView.tsx").match(/<MyQuoteVisit /g)).toHaveLength(1);
+    expect(read("components/me/myQuote/myQuotePage.ts")).toContain("visit: q !== null && visitShown(q, p.status),");
+    expect(read("components/MyOfferVisit.tsx")).toContain('return <SiteVisitCard offer={offer} myPhone="" customerPhone="" serviceDate={requestId} />;');
+    // The app's: under the contractor's live quote, until the work has ended (_visitsOver), whatever else the project is.
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain(
+      "visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)");
   });
 });
