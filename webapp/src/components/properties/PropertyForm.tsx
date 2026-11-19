@@ -1129,11 +1129,12 @@ export function PropertyForm({
             onChange={(e) => setRightsNotes(e.target.value)}
           />
         )}
-        {/* «معاينة الإعلان» (`_preview()`): the board's card of the draft; the number and «إعلان موثّق» once checked. */}
+        {/* «معاينة الإعلان» (`_preview()`): the board's card of the draft; the number and «إعلان موثّق» once checked. Only
+            what this write sends: the asked answers, and the area typed under the type's own question (none for a bed). */}
         <PropertyPreview
           labelClass={label}
           card={previewCardOf({
-            title, typeKey, offer, city, district, price, area, images, specs,
+            title, typeKey, offer, city, district, price, area: areaQ ? area : "", images, specs: askedSpecs,
             licence: {
               checked: licence.adOk,
               number: adLicense,

@@ -16,11 +16,18 @@ vi.mock("react", async (original) => ({
 vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ replace: () => {}, push: () => {} }) }));
 vi.mock("next/image", () => ({ default: function Image() { return null; } }));
 vi.mock("@/components/properties/propertyChoice", () => ({ loadPropertyEngine: async () => ({}) }));
+// What the form hands the preview, each time it draws it: the card is the real one's.
+const seen = vi.hoisted(() => ({ drafts: [] as unknown[] }));
+vi.mock("@/components/properties/previewCard", async (original) => {
+  const real = await original<typeof import("@/components/properties/previewCard")>();
+  return { ...real, previewCardOf: (d: PreviewDraft, now?: number) => { seen.drafts.push(d); return real.previewCardOf(d, now); } };
+});
 import { PREVIEW_WORDS, previewCardOf, previewLicenceLapsed, type PreviewDraft } from "@/components/properties/previewCard";
 import { checksFrom, propertyFromJson, type CheckedProperty } from "@/lib/models/property";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const FORM = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_form_page.dart"), "utf8");
+const CARD = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/properties/property_card.dart"), "utf8");
 const NOW = Date.parse("2026-11-19T09:00:00+03:00");
 const draft = (over: Partial<PreviewDraft> = {}): PreviewDraft => ({
   title: "", typeKey: "", offer: "", city: "", district: "", price: "", area: "", images: [], specs: {},
@@ -143,5 +150,25 @@ describe("the form mounts it at the last step, after the disputes", () => {
   it("a new ad, nothing checked: «عنوان الإعلان» and no number", async () => {
     const [fresh] = all(await form(), (e) => name(e.type) === "PropertyPreview");
     expect(fresh.props.card).toMatchObject({ title: PREVIEW_WORDS.untitled, adLicenseNumber: null });
+  });
+
+  it("only what the write sends (`_askedSpecs`): the asked answers, and the area typed under the type's own question", async () => {
+    // The app's preview is the board's card of the draft: it draws the counts, which no offer or parent holds back, and no
+    // area of a type the form asks none (property_card.dart's `hasAreaQuestion`). The site's hands its preview only what
+    // the write sends (`_askedSpecs`, `areaToSend`'s question), so its card cannot draw more than the app's.
+    expect(FORM).toContain("return askedAnswers(spec, _offer!, _specs)..removeWhere((String key, dynamic value) => value == null);");
+    expect(CARD).toContain("if (property.area > 0 && property.hasAreaQuestion) {");
+    const last = async (existing: CheckedProperty) => {
+      seen.drafts = [];
+      const [preview] = all(await form({ existing }), (e) => name(e.type) === "PropertyPreview");
+      return { draft: seen.drafts.at(-1) as PreviewDraft, card: preview.props.card as { area: unknown; rooms: unknown } };
+    };
+    // A sale's «مسبح مدفأ» under «مسبح: لا», and its «السكن مخصص لـ», a rental's: kept by the advert, never sent, never drawn.
+    const villa = await last(theirs({ specs: { rooms: 5, pool: false, heatedPool: true, allowedOccupants: "عوائل" } }));
+    expect(villa.draft.specs).toEqual({ rooms: 5, pool: false });
+    expect([villa.draft.area, villa.card.area, villa.card.rooms]).toEqual(["400", 400, 5]);
+    // A bed is asked no area: the one an older advert holds is kept unseen, and the preview's card draws none.
+    const bed = await last(theirs({ propertyType: "bedSpace", offerType: "monthlyRent", offerGroup: "rent", area: 12 }));
+    expect([bed.draft.area, bed.card.area]).toEqual(["", null]);
   });
 });
