@@ -62,6 +62,7 @@ import { fastResponse, labelOf, riyadhDay } from "./contractorCard";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
 import type { PortfolioItem as CoreWork, Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
 import { allReviewsLink, REVIEWS_ON_PROFILE } from "./allReviews";
+import { tally, type RatingTally } from "./ratings";
 import { allWorksLink } from "./allWorks";
 
 export interface ContractorDetailView {
@@ -76,6 +77,11 @@ export interface ContractorDetailView {
   /** The city as a person reads it, or `null` when none is known. */
   city: string | null;
   rating: { value: number; count: number } | null;
+  /** The overall rating and every rating's count (core's ContractorDetail.overall, 0456): the ratings card at the top of the page,
+   *  the one rating the page draws (each_worker_page.dart's PublicRatingsCard; the owner, 15 Nov 2026). Null off Postgres: no card. */
+  overall: RatingTally | null;
+  /** Where the card goes: the contractor's ratings, through the door their slug opens (`by-contractor`); null without one. */
+  ratingsPath: string | null;
   /** «خلال ساعة»…, or `null` below the evidence floor. */
   response: string | null;
   respondsFast: boolean;
@@ -176,6 +182,8 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
       : `حالة التوثيق: ${VERIFICATION_LABEL[u.verificationStatus]}`,
     city: u.location ? u.location : null,
     rating: earnedRating(u),
+    overall: null,
+    ratingsPath: null,
     response: responseLabel(u),
     respondsFast: respondsFast(u),
     joinedAt: parseStamp(u.date),
@@ -226,6 +234,8 @@ export function contractorDetailFromCore(
     city: names.city,
     rating: d.ratingCount > 0 && d.ratingAvg !== null && d.ratingAvg > 0
       ? { value: d.ratingAvg, count: d.ratingCount } : null,
+    overall: tally(d.overall),
+    ratingsPath: d.slug ? `/contractor/${encodeURIComponent(d.slug)}/reviews` : null,
     response: labelOf(minutes),
     respondsFast: fastResponse(minutes),
     joinedAt: riyadhDay(d.joinedAt),

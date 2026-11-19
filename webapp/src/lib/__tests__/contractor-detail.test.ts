@@ -23,7 +23,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 /** THE CONTRACTOR PAGE'S PUBLIC SURFACE (8c), written out: editing it changes what the page publishes. */
 const DETAIL_KEYS = [
   "aboutMe", "allReviews", "allWorks", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "name",
-  "phone", "portfolio", "portfolioTotal", "rating", "respondsFast", "response", "reviews",
+  "overall", "phone", "portfolio", "portfolioTotal", "rating", "ratingsPath", "respondsFast", "response", "reviews",
   "saveKey", "trades", "verificationLine", "verified", "whatsapp", "writeKey",
 ];
 const REVIEW_KEYS = ["body", "id", "rate", "raterImageUrl", "raterKey", "raterName", "reply", "when"];
@@ -304,3 +304,16 @@ describe("the sitemap's contractor pages from Postgres (8d)", () => {
   });
 });
 
+
+describe("the ratings card's numbers and where it goes (each_worker_page.dart's PublicRatingsCard, phase 2)", () => {
+  it("the overall as served, read by the app's rules; the door's address by the slug, none without one; nothing off Postgres", () => {
+    const v = contractorDetailFromCore(core({ overall: { count: 7, avg: 4.3 } }), [], names);
+    expect(v.overall).toEqual({ count: 7, avg: 4.3 });
+    expect(v.ratingsPath).toBe(`/contractor/${encodeURIComponent(core().slug ?? "")}/reviews`);
+    // An average outside one to five is no number to draw, and a zero count no rating (ratings.ts's tally).
+    expect(contractorDetailFromCore(core({ overall: { count: 0, avg: 4 } }), [], names).overall).toEqual({ count: 0, avg: null });
+    expect(contractorDetailFromCore(core({ slug: null }), [], names).ratingsPath).toBeNull();
+    const fs = detailFromUser(user(), [fsReview]);
+    expect([fs.overall, fs.ratingsPath]).toEqual([null, null]);
+  });
+});

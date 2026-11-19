@@ -16,12 +16,12 @@ import { trades } from "./tradeCatalogue";
 import { allContractorPhones, getContractor, listReviews } from "./contractors";
 import { listContractorCards } from "./contractorCards";
 import {
-  contractorPageFromPostgres, contractorReviewsFromPostgres, contractorSitemapFromPostgres, contractorWorksFromPostgres,
-  reviewsPage, worksPage, type ContractorPageResult, type ContractorReviewsResult, type ContractorWorksResult,
+  contractorPageFromPostgres, contractorRatingsFromPostgres, contractorReviewsFromPostgres, contractorSitemapFromPostgres, contractorWorksFromPostgres,
+  reviewsPage, worksPage, type ContractorPageResult, type ContractorRatingsResult, type ContractorReviewsResult, type ContractorWorksResult,
 } from "./contractorPagePostgres";
 import { relatedFrom } from "./contractorRelated";
 
-export type { ContractorPageResult, ContractorReviewsResult, ContractorWorksResult };
+export type { ContractorPageResult, ContractorRatingsResult, ContractorReviewsResult, ContractorWorksResult };
 
 export async function loadContractorPage(segment: string): Promise<ContractorPageResult> {
   if (publicReadsFrom(process.env) === "postgres") {
@@ -40,6 +40,12 @@ export async function loadContractorPage(segment: string): Promise<ContractorPag
 export async function loadContractorReviews(segment: string, cursor: string | null): Promise<ContractorReviewsResult> {
   if (publicReadsFrom(process.env) !== "postgres") return { kind: "missing" };
   return contractorReviewsFromPostgres(await publicReader(), decodeSegment(segment), cursor);
+}
+
+/** Whose ratings `/contractor/<slug>/reviews` shows (the public ratings page, S-C1), from Postgres only. */
+export async function loadContractorRatings(segment: string): Promise<ContractorRatingsResult> {
+  if (publicReadsFrom(process.env) !== "postgres") return { kind: "missing" };
+  return contractorRatingsFromPostgres(await publicReader(), decodeSegment(segment));
 }
 
 /** The list's next page, after `cursor` (its «عرض المزيد»); `null` for a cursor C3 refuses, or off Postgres. */

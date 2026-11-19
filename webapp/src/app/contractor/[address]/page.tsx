@@ -9,18 +9,18 @@ import { loadContractorPage, relatedContractors } from "@/lib/data/contractorPag
 import { pageActions, type ContractorDetailView } from "@/lib/models/contractorDetail";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { agoLabel } from "@/lib/models/time";
-import { Reviews } from "@/components/Reviews";
 import { WorkTile, WORKS_GRID } from "@/components/WorkTile";
 import { SeeAll } from "@/components/SeeAll";
 import { NO_WORKS, WORKS_TITLE, worksTitle } from "@/lib/models/allWorks";
 import { ReviewForm } from "@/components/ReviewForm";
 import type { ReviewSubject } from "@/components/reviewForm/reviewFormEngine";
-import type { ReplySubject } from "@/components/reviewReply/replyEngine";
 import { InviteToBid } from "@/components/InviteToBid";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
-import { Stars } from "@/components/Stars";
+import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
+import { OwnRatingsLink } from "@/components/ratings/OwnRatingsLink";
+import { RATINGS_OPEN } from "@/lib/models/ratings";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
@@ -115,6 +115,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   };
 }
 
+/** The standing note under the ratings card, shown to everybody (each_worker_page.dart's _reviewRule). */
+export const REVIEW_RULE = "لا يمكن التقييم إلا لعميل قَبِل عرض هذا المقاول على مشروعه، ومرة واحدة لكل مشروع.";
+
 export default async function ContractorPage({ params }: Params) {
   const { address } = await params;
   const worker = await viewFor(address);
@@ -126,10 +129,6 @@ export default async function ContractorPage({ params }: Params) {
   const reviewSubject: ReviewSubject | null = signIn === "api"
     ? (worker.saveKey ? { from: "api", account: worker.saveKey } : null)
     : (worker.writeKey ? { from: "firestore", phone: worker.writeKey.phone } : null);
-  // Whom the reply under each review answers for (W-6b): the same id on the new backend, the phone and name on Firebase.
-  const replySubject: ReplySubject | null = signIn === "api"
-    ? (worker.saveKey ? { from: "api", account: worker.saveKey } : null)
-    : (worker.writeKey ? { from: "firestore", phone: worker.writeKey.phone, name: worker.name } : null);
 
   const rating = worker.rating;
   const response = worker.response;
@@ -167,7 +166,6 @@ export default async function ContractorPage({ params }: Params) {
   };
 
   const portfolio = worker.portfolio;
-  const reviews = worker.reviews;
   const joined = agoLabel(worker.joinedAt);
 
   // Who else does this work here, as cards from the database public pages read.
@@ -245,14 +243,6 @@ export default async function ContractorPage({ params }: Params) {
                     {worker.city}
                   </span>
                 )}
-                {rating ? (
-                  <span className="inline-flex items-center gap-2">
-                    <Stars value={rating.value} count={rating.count} size={17} />
-                    <span className="font-bold text-ink">{rating.value.toFixed(1)}</span>
-                  </span>
-                ) : (
-                  <span className="text-ink-faint">لا توجد تقييمات بعد</span>
-                )}
                 {response && (
                   <span className={worker.respondsFast ? "font-semibold text-accent" : undefined}>
                     يرد {response}
@@ -282,6 +272,36 @@ export default async function ContractorPage({ params }: Params) {
                 </ul>
               )}
             </div>
+
+            {/* The page's one rating (the owner, 15 Nov 2026: «remove the whole row»; each_worker_page.dart's header): the
+                same card as every profile's, the overall big and how many ratings it is made of, and the way to every one of
+                them; the contractor on his own page is sent to his own ratings, where he answers them. The rule under it is
+                for everybody: it is why the numbers are worth reading. */}
+            {worker.overall && worker.ratingsPath && (
+              <div className="w-full shrink-0 sm:w-80">
+                <RatingsOverallCard
+                  rating={worker.overall}
+                  footer={
+                    <OwnRatingsLink
+                      owned={signIn === "api" && worker.saveKey ? { accountId: worker.saveKey } : null}
+                      href={worker.ratingsPath}
+                      className="group flex items-center justify-end gap-1 text-sm font-semibold text-accent"
+                    >
+                      {RATINGS_OPEN}
+                      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-fast group-hover:-translate-x-1">
+                        <path d="M15 18l-6-6 6-6" />
+                      </svg>
+                    </OwnRatingsLink>
+                  }
+                />
+                <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-faint">
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="mt-0.5 shrink-0">
+                    <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" />
+                  </svg>
+                  {REVIEW_RULE}
+                </p>
+              </div>
+            )}
           </div>
         </Container>
       </section>
@@ -296,6 +316,11 @@ export default async function ContractorPage({ params }: Params) {
       --------------------------------------------------------------- */}
       <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0 space-y-8">
+          {/* «اكتب تقييمًا», for a customer who hired this contractor: right under the card, as the app has it. Client-gated
+              on the sign-in mark, so this page stays one shared render (see `ReviewForm`). */}
+          {actions.review && reviewSubject && (
+            <ReviewForm subject={reviewSubject} subjectName={worker.name} />
+          )}
           {worker.aboutMe && (
             <Section title="نبذة">
               <p className="whitespace-pre-line text-lede leading-relaxed text-ink-muted">
@@ -336,51 +361,16 @@ export default async function ContractorPage({ params }: Params) {
             </Section>
           )}
 
-          <Section title={`التقييمات${rating ? ` (${rating.count})` : ""}`}>
-            {/* Both of these are client-gated on the uid cookie and draw
-                nothing for a signed-out visitor, so this page stays a shared
-                hourly ISR render and never loads the Firebase SDK for a
-                crawler. See `ReviewForm`. */}
-            {actions.review && reviewSubject && (
-              <ReviewForm subject={reviewSubject} subjectName={worker.name} />
-            )}
-            <Reviews
-              reviews={reviews}
-              replyAs={actions.reply ? replySubject : null}
-            />
-            {/* The six drawn here, then every review (B2): the app's «عرض كل التقييمات (N)», under the list. */}
-            {worker.allReviews && <SeeAll href={worker.allReviews.href} label={worker.allReviews.label} />}
-          </Section>
         </div>
 
         {/* The contact rail. */}
         <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
           <div className="panel p-6 shadow-lift">
-            <dl className="grid grid-cols-3 divide-x divide-x-reverse divide-line/60 text-center">
-              <div className="px-1">
-                <dd className="text-xl font-extrabold text-accent">
-                  {rating ? rating.value.toFixed(1) : "جديد"}
-                </dd>
-                <dt className="mt-1 text-xs text-ink-faint">التقييم</dt>
-              </div>
-              <div className="px-1">
-                <dd className="text-xl font-extrabold text-accent">
-                  {worker.jobsDone}
-                </dd>
-                <dt className="mt-1 text-xs text-ink-faint">أعمال منجزة</dt>
-              </div>
-              <div className="px-1">
-                <dd className="truncate text-xl font-extrabold text-accent">
-                  {worker.hourlyRate || "—"}
-                </dd>
-                <dt className="mt-1 text-xs text-ink-faint">التسعيرة</dt>
-              </div>
-            </dl>
 
             {/* The one way to reach the contractor: «مراسلة», as the app's profile has it (each_worker_page.dart,
                 `_contactBar`; the owner, 10 Nov 2026: contact is through the app only — no call and no WhatsApp between
                 users). No number is drawn, on either build. */}
-            <div className="mt-6 space-y-2.5">
+            <div className="space-y-2.5">
               {/* None of the ways to reach the contractor on their own profile (PRE-2, the owner's answer of 2 Nov 2026):
                   on the new backend the visitor's browser compares its own account with this one. */}
               <HiddenFromOwner owned={signIn === "api" && worker.saveKey ? { accountId: worker.saveKey } : null}>

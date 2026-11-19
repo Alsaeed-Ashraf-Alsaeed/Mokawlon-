@@ -9,6 +9,7 @@
 // ReviewCriteriaSummary does. The words are the app's (ratings_summary_model.dart, profile_rating_card.dart, ratings_page.dart,
 // my_ratings_api.dart, review_widgets.dart), copied, never retyped.
 import type { ApiError } from "@/lib/api/wire";
+import { ratingsCounted } from "@/lib/arabicCount";
 import { REVIEW_CRITERIA, type ReviewCriterion } from "@/lib/models/reviewCompose";
 import type {
   RatingItem as CoreRatingItem, RatingKind, RatingSummary, RatingTally,
@@ -64,6 +65,19 @@ export const TILE_WORDS = {
   send: "نشر الرد",
   sending: "جارٍ الإرسال…",
 } as const;
+
+/** «من 7 تقييمات»: how many ratings the overall is made of, under its stars (ratings_page.dart's RatingsOverallCard). */
+export const overallCountLine = (n: number): string => `من ${ratingsCounted(n, { afterPreposition: true })}`;
+
+/** A tab and its count: «الكل (12)», «المشاريع (3)» (ratings_page.dart's _Tabs). */
+export const tabLabel = (kind: RatingKind | null, count: number): string =>
+  `${kind ? KIND_WORDS[kind].plural : RATINGS_WORDS.all} (${count})`;
+
+/** Under a kind's tab, beside its stars and average: «تقييم المشاريع · 3» (ratings_page.dart's _KindLine). */
+export const kindLine = (kind: RatingKind, count: number): string => `${ratingOf(kind)} · ${count}`;
+
+/** The way from a profile's ratings card to every rating (public_profile_page.dart's kPublicRatingsOpen). */
+export const RATINGS_OPEN = "عرض كل التقييمات";
 
 /** A person's public ratings page (public_profile_page.dart's publicRatingsPage): «تقييمات {name}», answers under «رد {name}». */
 export const publicRatingsTitle = (name: string): string => `تقييمات ${name}`;

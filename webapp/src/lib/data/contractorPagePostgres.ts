@@ -111,6 +111,32 @@ export async function contractorReviewsFromPostgres(
   };
 }
 
+/** Whose ratings `/contractor/<slug>/reviews` shows: the contractor behind an address, by its canonical slug (anything else is
+ *  a redirect to it), with the name, photo and address the page draws; missing without a slug, which the door needs. */
+export type ContractorRatingsResult =
+  | { kind: "missing" }
+  | { kind: "redirect"; to: string }
+  | { kind: "page"; slug: string; profilePath: string; name: string; imageUrl: string };
+
+export async function contractorRatingsFromPostgres(db: Queryer, segment: string): Promise<ContractorRatingsResult> {
+  const address = segment.trim();
+  if (address === "") return { kind: "missing" };
+  const hit = await resolveContractor(db, address);
+  if (!hit) return { kind: "missing" };
+  if (hit.matchedBy !== "slug" && hit.slug !== null) {
+    return { kind: "redirect", to: `/contractor/${encodeURIComponent(hit.slug)}/reviews` };
+  }
+  const detail = await contractorById(db, hit.id, hit.matchedBy);
+  if (!detail || !detail.slug) return { kind: "missing" };
+  return {
+    kind: "page",
+    slug: detail.slug,
+    profilePath: `/contractor/${encodeURIComponent(detail.slug)}`,
+    name: detail.name.trim() || "مقاول",
+    imageUrl: detail.imageUrl ?? "",
+  };
+}
+
 /**
  * One more page of the list (its «عرض المزيد»), after `cursor`: `null` when C3 refuses the cursor, which the list says
  * in the API's words for it.
