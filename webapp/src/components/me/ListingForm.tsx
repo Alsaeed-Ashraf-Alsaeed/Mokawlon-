@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { keepDigits } from "@/lib/digits";
 
 import { ImagePicker } from "@/components/ImagePicker";
+import { UploadWaitLine } from "@/components/UploadWaitLine";
+import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isDistrictOf, isPlace } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
@@ -108,6 +110,8 @@ export function ListingForm({
   const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Photos still uploading (the app's 10875792): the send reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
+  const wait = useUploadWait();
 
   const spec = useMemo(() => typeSpec(category), [category]);
   const family = useMemo(
@@ -230,6 +234,8 @@ export function ListingForm({
     // The guard is here and not only on `disabled`, because a fast double-tap's
     // second event fires before React has re-rendered the disabled button.
     if (busy) return;
+    // A photo joins the list only once its upload is done, so a send now would go without it (listing_form_page.dart).
+    if (wait.holds()) return;
     const problem = validate();
     if (problem) {
       setError(problem);
@@ -578,6 +584,7 @@ export function ListingForm({
                 hint={`من ${MIN_LISTING_IMAGES} إلى ${MAX_LISTING_IMAGES} صور توضح المعروض.`}
                 disabled={busy}
                 upload={pickPhoto}
+                onUploadingChanged={wait.reporter("photos")}
               />
             )}
 
@@ -586,8 +593,9 @@ export function ListingForm({
             </p>
 
             <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? "جارٍ الإرسال…" : existing ? "حفظ وإعادة المراجعة" : "إرسال للمراجعة"}
+              {busy ? "جارٍ الإرسال…" : wait.label(existing ? "حفظ وإعادة المراجعة" : "إرسال للمراجعة")}
             </button>
+            <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.listing}</UploadWaitLine>
           </div>
         </section>
       )}

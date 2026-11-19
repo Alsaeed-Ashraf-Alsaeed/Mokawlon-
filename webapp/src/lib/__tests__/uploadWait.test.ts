@@ -207,3 +207,14 @@ describe("drawn", () => {
     expect(renderToStaticMarkup(createElement(UploadWaitLine, { said: true, taps: 1, children: UPLOAD_WAIT.request }))).toContain(UPLOAD_WAIT.request);
   });
 });
+
+describe("the goods form waits for its photos (listing_form_page.dart, 10875792)", () => {
+  const form = site("components/me/ListingForm.tsx");
+
+  it("asks the wait first at the send, hears its picker, reads «جارٍ رفع الصور…» and says its own line", () => {
+    expect(form).toMatch(/if \(busy\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*const problem = validate\(\);/);
+    expect(form).toContain('onUploadingChanged={wait.reporter("photos")}');
+    expect(form).toContain('wait.label(existing ? "حفظ وإعادة المراجعة" : "إرسال للمراجعة")');
+    expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.listing}</UploadWaitLine>");
+  });
+});
