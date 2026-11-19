@@ -22,7 +22,7 @@ export function EmptyState({
   action,
 }: {
   icon?: React.ReactNode;
-  title: string;
+  title: React.ReactNode;
   hint?: React.ReactNode;
   action?: React.ReactNode;
 }) {

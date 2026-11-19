@@ -33,7 +33,7 @@ async function ApiVerificationPage() {
         <ApiVerificationForm status={status} note={status === "rejected" ? found.also?.note ?? "" : ""} />
       ) : (
         <EmptyState
-          title="التوثيق متاح للمقاولين فقط"
+          title={<>التوثيق متاح للمقاولين فقط</>}
           icon={
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z" />

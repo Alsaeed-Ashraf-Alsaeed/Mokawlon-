@@ -31,15 +31,9 @@ export default async function MyComplaintPage({ params }: { params: Promise<{ id
           <div key={f.label} className="rounded-2xl border border-card-edge bg-card p-5 shadow-[var(--shadow-inset-light),var(--shadow-soft)]">
             <dt className="text-sm text-ink-faint">{f.label}</dt>
             {/* The number and the dates keep their left-to-right order inside the Arabic line; the status is Arabic. */}
-            <dd className="mt-1.5 font-semibold tabular-nums">
-              {f.label === MY_COMPLAINT_COPY.status ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-sm text-accent">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
-                  {f.value}
-                </span>
-              ) : (
-                <bdi dir="ltr">{f.value}</bdi>
-              )}
+            {/* The state on a green chip: the dd itself, so the value stays the one expression either way. */}
+            <dd className={`mt-1.5 font-semibold tabular-nums ${f.label === MY_COMPLAINT_COPY.status ? "inline-flex rounded-full bg-accent-soft px-3 py-1 text-sm text-accent" : ""}`}>
+              {f.label === MY_COMPLAINT_COPY.status ? f.value : <bdi dir="ltr">{f.value}</bdi>}
             </dd>
           </div>
         ))}
