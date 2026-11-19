@@ -35,7 +35,20 @@ import { rejectionReason } from "@/lib/moderation/contentFilter";
 import { fullOnlyPhoto } from "@/lib/photoLadder";
 import { photoRetry } from "@/lib/photoRetry";
 import { safeImageUrl } from "@/lib/safe";
-import { LiveRoom, messageTime, roomMessages, sleepFor, type RoomMessage, type RoomView } from "./chatRoomEngine";
+import { answerProjectAsk, askProjectClose, proposeMilestone, readMilestones, withdrawProjectAsk } from "@/lib/api/milestones";
+import {
+  bandView, hireEndedOf, milestoneRefuseHeading, plansLive, roomAboutOf, roomCards, type RoomAbout,
+} from "@/lib/models/chatAbout";
+import { CONFIRM_CLOSE_WORDS, askIsEnd, riyadhDay, type ConfirmWords, type Day } from "@/lib/models/projectMilestones";
+import { ConfirmStep } from "@/components/milestones/ConfirmStep";
+import { MilestoneAskCard, MilestoneEndLine } from "@/components/milestones/MilestoneChatCard";
+import { MilestoneMenu } from "@/components/milestones/MilestoneMenu";
+import { MilestoneSheet } from "@/components/milestones/MilestoneSheet";
+import { ReasonSheet } from "@/components/milestones/ReasonSheet";
+import { ChatAboutBand } from "./ChatAboutBand";
+import {
+  LiveRoom, NO_STEPS, RoomSteps, messageTime, roomMessages, sleepFor, type RoomMessage, type RoomView, type StepsView,
+} from "./chatRoomEngine";
 import {
   COPY_UNSENT, GONE_NOTICE, RoomClosing, closedNotice, closingPlan, isAdvertClosed, roomName, type ClosingView, type RoomClosure,
 } from "./roomClosure";
@@ -76,6 +89,8 @@ export function ChatRoomApi({
   initialUnread,
   hasOlder,
   closure,
+  about: initialAbout = null,
+  today = riyadhDay(),
 }: {
   chatId: string;
   /** The other party's account, for «إبلاغ» and «حظر» (J3's `otherId`). Kept for a deleted account too — J3 blanks
@@ -93,6 +108,11 @@ export function ChatRoomApi({
   /** Whether the chat closed with its advert, and how; whether it is about a project; whether the other party is gone:
    *  as the page's J3 read it (`roomClosure`). */
   closure: RoomClosure;
+  /** What the chat is about, as the page's J3 read it (`roomAboutOf`): the top card, a project's hire and milestones row. Null
+   *  for the pair's general chat. Each later J3 the room reads (RoomClosing) brings it again. */
+  about?: RoomAbout | null;
+  /** Riyadh's day as the page drew it, so the server's render and the browser's name the same day. */
+  today?: Day;
 }) {
   const [view, setView] = useState<RoomView>({ messages: initial, notice: null, ended: false });
   const room = useRef<LiveRoom | null>(null);
@@ -149,7 +169,39 @@ export function ChatRoomApi({
   // until the effect below or a refused send gives it one.
   const [closing, setClosing] = useState<ClosingView>(() => ({ closure, unsent: null }));
   const closer = useRef<RoomClosing | null>(null);
-  if (closer.current === null) closer.current = new RoomClosing(closure, () => readChat(chatId), setClosing);
+  const [about, setAbout] = useState<RoomAbout | null>(initialAbout);
+  if (closer.current === null) {
+    closer.current = new RoomClosing(closure, () => readChat(chatId), setClosing, (thread) => setAbout(roomAboutOf(thread)));
+  }
+
+  // A project's milestones, from the room (`RoomSteps`): a card's answer, a request taken back, the «+». One step at a time; each
+  // reads J3 again after it, so the top card says what it left, and a refused one asks the conversation again.
+  const [steps, setSteps] = useState<StepsView>(NO_STEPS);
+  const stepper = useRef<RoomSteps | null>(null);
+  if (stepper.current === null) {
+    stepper.current = new RoomSteps({
+      page: () => readMilestones(chatId),
+      answer: (askId, accept, reason, revision) => answerProjectAsk(askId, { accept, reason, revision }),
+      withdraw: (askId) => withdrawProjectAsk(askId),
+      propose: (values) => proposeMilestone(chatId, values),
+      askClose: () => askProjectClose(chatId),
+      readAgain: () => void closer.current?.readAgain(),
+      nudge: () => room.current?.again(),
+    }, setSteps);
+  }
+  const lastWords = useRef<ConfirmWords>(CONFIRM_CLOSE_WORDS);
+  if (steps.confirm) lastWords.current = steps.confirm;
+
+  // A card from the other side (0481): what the top card's «المراحل» row says may have moved with it, so J3 once — for a card
+  // that arrives, not for the ones the page drew.
+  const newestSeen = useRef(initial[initial.length - 1]?.id ?? "");
+
+  const newest = view.messages[view.messages.length - 1];
+  useEffect(() => {
+    if (!newest || newest.id === newestSeen.current) return;
+    newestSeen.current = newest.id;
+    if (!newest.mine && newest.ask) void closer.current?.readAgain();
+  }, [newest]);
 
   // Back on the tab: J3 once, so a chat that closed (or opened again) while the visitor looked away says so. One read per
   // return; none while the tab is hidden, and none on opening, which the page has just read.
@@ -285,6 +337,11 @@ export function ChatRoomApi({
   const name = roomName(otherName, closing.closure.gone);
   const notice = closedNotice(closing.closure.project);
   const unsent = closing.unsent;
+  const s = stepper.current;
+  const live = plansLive(about, { gone: closing.closure.gone, readOnly: closing.closure.closedAs === "readOnly" }) && !view.ended;
+  const cards = roomCards(view.messages, { endedHere: steps.endedHere, live, hireEnded: hireEndedOf(about) });
+  const thisYear = Number(today.slice(0, 4));
+  const band = about ? bandView(about, { chatId, otherId, today }) : null;
 
   return (
     <>
@@ -292,6 +349,9 @@ export function ChatRoomApi({
         <div className="flex items-center justify-between gap-3 border-b border-black/5 px-5 py-3">
           <span className="truncate text-sm font-semibold">{name}</span>
         </div>
+
+        {/* The top card: what the chat is about, and a project's offer or milestones row (chatAbout.ts). */}
+        {band && <ChatAboutBand band={band} />}
 
         {/* What became of the advert, a line of its own under the header (the app draws it in its top card, which the
             site's room does not have): the quiet ink and a lock when it closed, the confirmed green and a check for the two
@@ -341,7 +401,28 @@ export function ChatRoomApi({
               <p className="mt-4 font-bold text-ink">{plan.middle === "gone" ? GONE_NOTICE : notice}</p>
             </li>
           )}
-          {view.messages.map((m) => (
+          {view.messages.map((m) => m.ask && askIsEnd(m.ask) ? (
+            // An answer or a withdrawal: a line across the chat.
+            <li key={m.id} className="mt-3 flex justify-center"><MilestoneEndLine messageId={m.id} ask={m.ask} /></li>
+          ) : m.ask ? (
+            // A request: a card on its sender's side; buttons only on the newest card of one still open.
+            <li key={m.id} className={`mt-3 flex ${m.mine ? "justify-end" : "justify-start"}`}>
+              <MilestoneAskCard
+                messageId={m.id}
+                ask={m.ask}
+                state={cards.stateOf(m.ask)}
+                otherName={name}
+                thisYear={thisYear}
+                time={messageTime(m.sentAt)}
+                actions={cards.carriesButtons(m.id, m.ask)}
+                waiting={steps.busy !== null}
+                busy={steps.busy?.key === m.ask.id && steps.busy.kind !== "plus" ? steps.busy.kind : null}
+                onAccept={() => s.accept(m.ask!)}
+                onReject={() => s.refuse(m.ask!)}
+                onWithdraw={() => s.withdraw(m.ask!)}
+              />
+            </li>
+          ) : (
             // Own bubbles on the leading edge, as `ChatRoom` draws them.
             <li key={m.id} className={`mt-3 flex ${m.mine ? "justify-end" : "justify-start"}`}>
               <div
@@ -364,6 +445,13 @@ export function ChatRoomApi({
           ))}
           <div ref={bottom} />
         </ol>
+
+        {steps.said && (
+          // A refused step, or whose close waits (the app's snack bar).
+          <p key={steps.said.n} role="status" data-milestone-said="" className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+            {steps.said.text}
+          </p>
+        )}
 
         {said && (
           <p role="alert" className="mx-5 mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
@@ -408,6 +496,18 @@ export function ChatRoomApi({
               </div>
             )}
             <div className="flex items-end gap-2.5">
+              {/* P1: milestones and the close, on a project's chat whose hire is under way only. */}
+              {live && (
+                <MilestoneMenu
+                  open={steps.menu !== null}
+                  reading={steps.busy?.key === "+"}
+                  waiting={steps.busy !== null}
+                  otherName={name}
+                  projectTitle={about?.title || about?.summary || ""}
+                  onPlus={() => void s.plus(name)}
+                  onChoose={(choice) => s.chose(choice, name)}
+                />
+              )}
               {/* As the Firebase room's: `sr-only`, not `hidden`, so the input stays in the tab order. */}
               <label title="إرفاق صورة" className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-accent-soft text-accent transition-colors duration-fast hover:bg-tint focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -459,6 +559,16 @@ export function ChatRoomApi({
           </form>
         )}
       </div>
+      {/* The milestones' sheets and questions, opened from a card or the «+» (D-M1's shared layer). */}
+      <ReasonSheet
+        open={steps.refusing !== null}
+        heading={steps.refusing ? milestoneRefuseHeading(steps.refusing.kind) : ""}
+        otherName={name}
+        onSubmit={(reason) => s.refuseSend(reason)}
+        onClose={() => s.refuseClosed()}
+      />
+      <ConfirmStep open={steps.confirm !== null} words={lastWords.current} onAnswer={(yes) => s.answered(yes)} />
+      <MilestoneSheet open={steps.adding} mode="add" otherName={name} today={today} onSubmit={(v) => s.propose(v)} onClose={() => s.addClosed()} />
       {otherId && (
         <ReportOrBlock
           subject={{ account: otherId }}

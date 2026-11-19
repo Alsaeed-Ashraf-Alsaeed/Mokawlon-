@@ -136,11 +136,18 @@ export class RoomClosing {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly read: () => Promise<ApiResult<{ thread: unknown }>>;
   private readonly onChange: (view: ClosingView) => void;
+  /** Each thread a read brought and that was taken: the room's top card reads what the chat is about from it, a project's hire
+   *  and milestones row included (chatAbout.ts), so the room reads J3 once for both. */
+  private readonly onThread: (thread: unknown) => void;
 
-  constructor(initial: RoomClosure, read: () => Promise<ApiResult<{ thread: unknown }>>, onChange: (view: ClosingView) => void) {
+  constructor(
+    initial: RoomClosure, read: () => Promise<ApiResult<{ thread: unknown }>>, onChange: (view: ClosingView) => void,
+    onThread: (thread: unknown) => void = () => {},
+  ) {
     this.closure = initial;
     this.read = read;
     this.onChange = onChange;
+    this.onThread = onThread;
   }
 
   view(): ClosingView {
@@ -166,6 +173,7 @@ export class RoomClosing {
       gone: now.gone,
     };
     this.emit();
+    this.onThread(r.data.thread);
   }
 
   /** J5 refused the message because the advert closed: `typed` is what was sent, '' for a photograph alone. */

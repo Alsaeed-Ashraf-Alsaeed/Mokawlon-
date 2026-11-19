@@ -9,6 +9,12 @@
 import { apiMessage } from "@/lib/api/messages";
 import type { ApiError, ApiResult } from "@/lib/api/client";
 import type { Opened, SseEvent } from "@/lib/api/sse";
+import { milestoneFailureText } from "@/lib/api/milestoneMessages";
+import { closeAskWords, closeWaitsLine } from "@/lib/models/chatAbout";
+import {
+  CONFIRM_CLOSE_WORDS, messageAsk,
+  type AskState, type ConfirmWords, type MessageAsk, type MilestonesPage, type MilestoneValues,
+} from "@/lib/models/projectMilestones";
 
 /** One message, as the room draws it. */
 export interface RoomMessage {
@@ -18,6 +24,9 @@ export interface RoomMessage {
   text: string;
   imageUrl: string | null;
   sentAt: string;
+  /** A project's milestones card (0481; core's Message.ask, J3/J4/J7): only on a message that carries one this build can draw
+   *  (`messageAsk`); absent on every other, which is drawn as the plain sentence the server wrote. */
+  ask?: MessageAsk;
 }
 
 /** The other party's name, and «أحد المستخدمين» for an account the server names with '', as the app's API build words
@@ -42,12 +51,14 @@ export function roomMessage(row: unknown): RoomMessage | null {
   if (!row || typeof row !== "object") return null;
   const r = row as Record<string, unknown>;
   if (typeof r.id !== "string" || r.id === "" || typeof r.sentAt !== "string") return null;
+  const ask = messageAsk(r.ask);
   return {
     id: r.id,
     mine: r.mine === true,
     text: typeof r.text === "string" ? r.text : "",
     imageUrl: typeof r.imageUrl === "string" && r.imageUrl !== "" ? r.imageUrl : null,
     sentAt: r.sentAt,
+    ...(ask ? { ask } : {}),
   };
 }
 
@@ -355,4 +366,185 @@ export function sleepFor(ms: number, signal: AbortSignal): Promise<void> {
     const timer = setTimeout(done, ms);
     signal.addEventListener("abort", done, { once: true });
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// A project's milestones, from the room (the app's _planStep, _acceptAsk, _refuseAsk, _withdrawAsk, _plus, _readPlanPage, _askClose)
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** What the room's milestone steps reach the server by: the API's routes bound to this chat, J3 again, the stream again. */
+export interface StepDoors {
+  page(): Promise<ApiResult<MilestonesPage>>;
+  answer(askId: string, accept: boolean, reason: string, revision: number | null): Promise<ApiResult<MilestonesPage>>;
+  withdraw(askId: string): Promise<ApiResult<MilestonesPage>>;
+  propose(values: MilestoneValues): Promise<ApiResult<MilestonesPage>>;
+  askClose(): Promise<ApiResult<MilestonesPage>>;
+  /** J3 once: the top card says what the step left. */
+  readAgain(): void;
+  /** The conversation asked again from its last message (ChatNudge.conversation): a refused step's request may have moved. */
+  nudge(): void;
+}
+
+/** Which button's step is out. */
+export type StepKind = "accept" | "reject" | "withdraw" | "plus";
+
+export interface StepsView {
+  /** The step out — a request's id, or `+` for the «+»'s — and its button. While it is set every button waits. */
+  busy: { key: string; kind: StepKind } | null;
+  /** The requests this room answered or took back, and how: their cards draw no buttons before the answer's own card comes. */
+  endedHere: Readonly<Record<string, AskState>>;
+  /** The question open before a step: the close's second «تأكيد الإغلاق», or C1 before the close is asked. */
+  confirm: ConfirmWords | null;
+  /** The request a «لا» is being written for: the reason sheet is open. */
+  refusing: MessageAsk | null;
+  /** The «+»'s menu is open, with the hire's page it read first. */
+  menu: MilestonesPage | null;
+  /** The add sheet is open. */
+  adding: boolean;
+  /** A refusal or a wait said in a line, and a count, so the same sentence twice is said twice. */
+  said: { text: string; n: number } | null;
+}
+
+export const NO_STEPS: StepsView = { busy: null, endedHere: {}, confirm: null, refusing: null, menu: null, adding: false, said: null };
+
+/**
+ * ONE STEP AT A TIME: while one is out, every card's buttons and the «+» wait, and a second is not sent. Each step is one call that
+ * answers the hire's page; then J3 once, so the top card says what it left. A refusal is said in a line and the conversation is
+ * asked again (`nudge`). The close is answered only after a second question (CONFIRM_CLOSE_WORDS), and asked only after C1, which
+ * names one milestone not done from the page the «+» read just now. While a close is asked the «+» opens nothing and says whose
+ * close waits. A «لا» is sent from the reason sheet, which says its own refusal; a refused one reads J3 and the stream again behind
+ * it. Read cost: one call per step plus one J3; the «+» one GET of the hire's page before its menu.
+ */
+export class RoomSteps {
+  private v: StepsView = NO_STEPS;
+  private then: (() => void) | null = null;
+  private count = 0;
+  private readonly doors: StepDoors;
+  private readonly onChange: (view: StepsView) => void;
+
+  constructor(doors: StepDoors, onChange: (view: StepsView) => void) {
+    this.doors = doors;
+    this.onChange = onChange;
+  }
+
+  view(): StepsView {
+    return this.v;
+  }
+
+  /** «قبول» on the other side's request; a close asks once more, as on the page: it is final. */
+  accept(ask: MessageAsk): void {
+    if (this.v.busy) return;
+    const send = () => void this.step(ask.id, "accept", () => this.doors.answer(ask.id, true, "", ask.revision), "accepted");
+    if (ask.kind === "close") this.ask(CONFIRM_CLOSE_WORDS, send);
+    else send();
+  }
+
+  /** «سحب الطلب» on my own request. */
+  withdraw(ask: MessageAsk): void {
+    void this.step(ask.id, "withdraw", () => this.doors.withdraw(ask.id), "withdrawn");
+  }
+
+  /** «رفض …»: the reason sheet opens for `ask`. */
+  refuse(ask: MessageAsk): void {
+    if (this.v.busy) return;
+    this.set({ refusing: ask });
+  }
+
+  /** The reason sheet's send: the «لا», naming the version the card drew; its refusal back to the sheet. */
+  async refuseSend(reason: string): Promise<ApiError | null> {
+    const ask = this.v.refusing;
+    if (!ask || this.v.busy) return null;
+    this.set({ busy: { key: ask.id, kind: "reject" } });
+    const r = await settled(this.doors.answer(ask.id, false, reason, ask.revision));
+    if (!r.ok) {
+      this.set({ busy: null });
+      this.doors.nudge();
+      this.doors.readAgain();
+      return r.error;
+    }
+    this.set({ busy: null, endedHere: { ...this.v.endedHere, [ask.id]: "rejected" } });
+    this.doors.readAgain();
+    return null;
+  }
+
+  refuseClosed(): void {
+    this.set({ refusing: null });
+  }
+
+  /** The «+»: the hire's page first. While a close is asked, whose close waits, and nothing opens; else the menu. */
+  async plus(otherName: string): Promise<void> {
+    if (this.v.busy) return;
+    this.set({ busy: { key: "+", kind: "plus" } });
+    const r = await settled(this.doors.page());
+    this.set({ busy: null });
+    if (!r.ok) return this.say(milestoneFailureText(r.error));
+    if (r.data.closing) return this.say(closeWaitsLine(r.data.closing, otherName));
+    this.set({ menu: r.data });
+  }
+
+  /** The menu's choice: the add sheet, or C1 and then the close asked; null (or «تراجع») closes it. */
+  chose(choice: "add" | "close" | null, otherName: string): void {
+    const page = this.v.menu;
+    this.set({ menu: null });
+    if (!page || choice === null) return;
+    if (choice === "add") this.set({ adding: true });
+    else this.ask(closeAskWords(page, otherName), () => void this.step("+", "plus", () => this.doors.askClose()));
+  }
+
+  /** The add sheet's send: proposed in this chat; its refusal back to the sheet. */
+  async propose(values: MilestoneValues): Promise<ApiError | null> {
+    const r = await settled(this.doors.propose(values));
+    if (!r.ok) return r.error;
+    this.doors.readAgain();
+    return null;
+  }
+
+  addClosed(): void {
+    this.set({ adding: false });
+  }
+
+  /** The question's answer: the step it stood before, on a yes. */
+  answered(yes: boolean): void {
+    const then = this.then;
+    this.then = null;
+    this.set({ confirm: null });
+    if (yes && then) then();
+  }
+
+  private ask(words: ConfirmWords, then: () => void): void {
+    this.then = then;
+    this.set({ confirm: words });
+  }
+
+  private async step(key: string, kind: StepKind, call: () => Promise<ApiResult<MilestonesPage>>, ends?: AskState): Promise<void> {
+    if (this.v.busy) return;
+    this.set({ busy: { key, kind } });
+    const r = await settled(call());
+    if (r.ok) {
+      this.set({ busy: null, endedHere: ends ? { ...this.v.endedHere, [key]: ends } : this.v.endedHere });
+    } else {
+      this.set({ busy: null });
+      this.say(milestoneFailureText(r.error));
+      this.doors.nudge();
+    }
+    this.doors.readAgain();
+  }
+
+  private say(text: string): void {
+    this.set({ said: { text, n: ++this.count } });
+  }
+
+  private set(change: Partial<StepsView>): void {
+    this.v = { ...this.v, ...change };
+    this.onChange(this.v);
+  }
+}
+
+/** A call's answer, a throw read as the network failing. */
+async function settled<T>(sent: Promise<ApiResult<T>>): Promise<ApiResult<T>> {
+  try {
+    return await sent;
+  } catch {
+    return { ok: false, status: 0, error: { code: "network" } };
+  }
 }

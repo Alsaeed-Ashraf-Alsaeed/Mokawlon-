@@ -12,6 +12,7 @@ import { ChatRoom } from "@/components/chat/ChatRoom";
 import { ChatRoomApi } from "@/components/chat/ChatRoomApi";
 import { partyName, roomMessages } from "@/components/chat/chatRoomEngine";
 import { roomClosure, roomName } from "@/components/chat/roomClosure";
+import { roomAboutOf } from "@/lib/models/chatAbout";
 import { MeShell } from "@/components/me/MeShell";
 import { decodeSegment } from "@/lib/safe";
 import { AppLink as Link } from "@/components/nav/AppLink";
@@ -47,7 +48,8 @@ export default async function ChatRoomPage({ params }: Params) {
  *
  * The same read says whether the chat closed with its advert and how, and whether the other party deleted their account
  * (`roomClosure`, W2 of the closed-chats plan): the room draws both from it with no read of its own, and the heading names
- * a gone account «حساب غير موجود», as the room does.
+ * a gone account «حساب غير موجود», as the room does. The same read names what the chat is about (`roomAboutOf`): the room's top
+ * card, a project's offer row or its milestones row, and the milestone cards' rules, with no read of their own.
  */
 async function apiRoom(chatId: string) {
   if (!UUID.test(chatId)) notFound();
@@ -68,6 +70,7 @@ async function apiRoom(chatId: string) {
         initialUnread={thread.unread}
         hasOlder={messages.length >= FIRST_PAGE}
         closure={closure}
+        about={roomAboutOf(thread) ?? undefined}
       />
     </MeShell>
   );
