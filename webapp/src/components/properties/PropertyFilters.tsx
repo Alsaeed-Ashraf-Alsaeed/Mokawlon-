@@ -20,8 +20,8 @@ import { PropertyFiltersSheet } from "./PropertyFiltersSheet";
  * for each filter applied. «الفلاتر» and a pill's label open the one drawer (`PropertyFiltersSheet`); a pill's «×»
  * lifts that one filter, «مسح الكل» every one but the offer — each ONE navigation and one board read.
  *
- * [base] is the view the filters apply to: the list here, the map on the map (`PropertiesMap` draws its own bar over
- * the streets and opens the same drawer).
+ * [base] is the view the filters apply to. On a phone the list/map switch sits above the bar, out of its sticky row
+ * (the page draws it); the map draws its own bar over the streets and opens the same drawer.
  */
 export function PropertyFilters({
   filters,
@@ -58,10 +58,6 @@ export function PropertyFilters({
             onClearAll={() => go(clearedBoard(filters))}
           />
         </div>
-      </div>
-      {/* On a phone the switch takes a row of its own under the bar, where a thumb reaches it. */}
-      <div className="mt-3 sm:hidden">
-        <ViewSwitch list={PROPERTY_BOARD.listView} map={PROPERTY_BOARD.mapView} mapHref={mapHref} />
       </div>
 
       <AnimatePresence>

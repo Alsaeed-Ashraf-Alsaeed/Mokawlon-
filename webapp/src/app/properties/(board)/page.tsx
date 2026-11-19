@@ -23,7 +23,7 @@ import {
 import { MAP_WORDS, PROPERTY_BOARD } from "@/lib/models/boardWords";
 import { BoardScope } from "@/components/boards/BoardScope";
 import { BoardResults } from "@/components/boards/BoardResults";
-import { BoardEmpty, BoardTabs, ClearFiltersAndSearch } from "@/components/boards/BoardBits";
+import { BoardEmpty, BoardTabs, ClearFiltersAndSearch, ViewSwitch } from "@/components/boards/BoardBits";
 import { BOARD_GRID, BoardSkeleton } from "@/components/boards/BoardSkeleton";
 
 /**
@@ -171,6 +171,11 @@ export default async function PropertiesPage({ searchParams }: { searchParams: S
               active: tab === offerGroup,
             }))}
           />
+
+          {/* On a phone the two views' switch has a row of its own above the bar, as the app's sits at the top. */}
+          <div className="flex justify-center pt-4 sm:hidden">
+            <ViewSwitch list={PROPERTY_BOARD.listView} map={PROPERTY_BOARD.mapView} mapHref={boardHref("/properties/map", filters)} />
+          </div>
 
           <Toolbar>
             <PropertyFilters filters={filters} mapHref={boardHref("/properties/map", filters)} />
