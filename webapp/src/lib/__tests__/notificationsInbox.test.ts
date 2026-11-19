@@ -173,7 +173,7 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     const [list] = listOf(await page());
     expect((list.props.initial as Array<{ href: string | null }>).map((v) => v.href))
       // The reader's own project, not shown: a notice about its offers opens «العروض على هذا المشروع» (the owner, 17 Nov).
-      .toEqual([`/me/requests/${ID(91)}/offers`, "/me/ads", `/me/notifications/project/${ID(95)}?type=applicationUpdate&n=${ID(4)}`]);
+      .toEqual([`/me/requests/${ID(91)}/offers`, `/ads/${ID(94)}`, `/me/notifications/project/${ID(95)}?type=applicationUpdate&n=${ID(4)}`]);
     expect(server.asked).toEqual(["asVisitor"]);
     expect(server.tx.filter((q) => q.text.includes(" AS shown"))).toHaveLength(1);
   });

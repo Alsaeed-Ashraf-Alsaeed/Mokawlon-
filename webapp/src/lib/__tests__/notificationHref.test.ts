@@ -166,12 +166,12 @@ describe("a target not shown to everyone opens the page that will answer (NOTIFI
   it.each([
     // The caller's own, not shown (pending, rejected, withdrawn, paused): their own page for it — a property's and a listing's
     // own page at its id, which answers its owner alone off the board (PILL-SIBLINGS), as the app opens PropertyPage and
-    // ListingPage on `mineDetail`; an advert's «إعلاناتي», the site's advert page reading the public alone.
+    // ListingPage on `mineDetail`, and an advert's, as it opens SponsoredAdPage on `loadNotified`.
     ["request", "own", false, `/me/requests/${ID}`],
     ["property", "own", false, `/properties/${ID}`],
     ["listing", "own", false, `/marketplace/${ID}`],
     ["good", "own", false, `/marketplace/${ID}`],
-    ["sponsoredAd", "own", false, "/me/ads"],
+    ["sponsoredAd", "own", false, `/ads/${ID}`],
     // Not the caller's and not shown: a listed moderator's queue for it, or nothing for anyone else.
     ["request", "unseen", true, "/admin/projects"],
     ["property", "unseen", true, "/admin/properties"],
@@ -200,11 +200,14 @@ describe("a target not shown to everyone opens the page that will answer (NOTIFI
     expect(page).toContain("child: ListingPage(listing: listing),");
     const sponsored = readFileSync(join(__dirname, "../../../../mobile-app/lib/logic/sponsored_cubit/sponsored_cubit.dart"), "utf8");
     expect(sponsored).toContain("Future<SponsoredAd?> loadNotified(String id) async => await mineDetail(id) ?? await loadById(id);");
-    // The site's pages at those ids answer their owner off the board; its advert page reads the public alone.
+    // The site's pages at those ids answer their owner off the board, the advert's too: read as its owner by its id once the
+    // board has declined it.
     const site = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
     expect(site("app/me/properties/page.tsx")).toMatch(/any\s+\* other by its id, which the page answers to its owner alone/);
     expect(site("app/me/goods/page.tsx")).toContain("any other by its id, which the page answers to its seller alone");
-    expect(site("lib/data/adSurfaces.ts")).toMatch(/adPageFromPostgres\(await publicReader\(\)/);
+    const ads = site("lib/data/adSurfaces.ts");
+    expect(ads).toContain('if (found.kind === "missing" && signInFrom(process.env) === "api") return ownAdPage(segment);');
+    expect(ads).toContain("const mine = await myAd_(tx, segment);");
   });
 
   it("a type the standing does not concern keeps its page whatever it is told", () => {

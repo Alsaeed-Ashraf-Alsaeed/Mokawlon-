@@ -286,14 +286,14 @@ export function apiNotificationHref(
   }
   // NOTIFICATION TAPS (owner, 6 Nov; phone's resolveNotificationTarget): a target not shown to everyone opens the
   // caller's own page for it, a listed moderator's queue for it, or nothing — never a public page that 404s. The caller's own
-  // property or listing opens its own page, as the app's `mineDetail(id) ?? loadById(id)` opens PropertyPage and ListingPage:
-  // off the board its id is its owner's page, which answers them alone with the ad and why the board does not show it
-  // (PILL-SIBLINGS, as «عقاراتي» and «بضائعي» link it). An advert has no such page on the site (its page reads the public
-  // alone), so the caller's own opens «إعلاناتي», where the app opens SponsoredAdPage on `loadNotified`'s `mineDetail`.
+  // property, listing or advert opens its own page, as the app's `mineDetail(id) ?? loadById(id)` opens PropertyPage,
+  // ListingPage and SponsoredAdPage (`loadNotified`): off the board its id is its owner's page, which answers them alone with
+  // the item and why the board does not show it (PILL-SIBLINGS, as «عقاراتي» and «بضائعي» link it; an advert's through
+  // adSurfaces.ts `ownAdPage`, core's myAd_, the API's GET /me/ads/:id).
   if (at.standing === "own" || at.standing === "unseen") {
     const kind = n.targetType === "good" ? "listing" : n.targetType;
     const own: Record<string, string> = {
-      request: `/me/requests/${id}`, property: `/properties/${id}`, listing: `/marketplace/${id}`, sponsoredAd: "/me/ads",
+      request: `/me/requests/${id}`, property: `/properties/${id}`, listing: `/marketplace/${id}`, sponsoredAd: `/ads/${id}`,
     };
     const queue: Record<string, string> = {
       request: "/admin/projects", property: "/admin/properties", listing: "/admin/listings", sponsoredAd: "/admin/ads",
