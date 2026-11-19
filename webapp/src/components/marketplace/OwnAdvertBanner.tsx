@@ -30,7 +30,15 @@ export function OwnAdvertBanner({ owned, className = "" }: { owned: Owned | null
 function Asked({ owned, className }: { owned: Owned; className: string }) {
   const [mine, setMine] = useState(false);
   useEffect(() => askNowAndOnReturn(owned, setMine), [owned]);
-  if (!mine) return null;
+  return mine ? <OwnAdvertBannerBox className={className} /> : null;
+}
+
+/**
+ * «إعلانك» in its box, the one the app draws (`OwnContentBanner.advert()`): what `OwnAdvertBanner` draws on the answer
+ * that says the advert is theirs, and what the owner's own page of an advert off the board draws on the server, from the
+ * read that drew the page, asking nothing. One box, so the two can never drift apart.
+ */
+export function OwnAdvertBannerBox({ className = "" }: { className?: string }) {
   return (
     <p
       data-own-advert

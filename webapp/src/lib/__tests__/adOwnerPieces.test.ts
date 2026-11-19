@@ -6,7 +6,7 @@
 // page of an advert off the board, drawn by the server from the one read that drew the page (`ownAdDetail`), and a live
 // advert's cached page, where every owner piece is drawn in the browser on the one owner-only read they all share.
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -68,12 +68,12 @@ const tab = vi.hoisted(() => ({ listeners: [] as (() => void)[] }));
 };
 
 import { AFTER_DELETE, AdOwnerDelete } from "@/components/AdOwnerDelete";
-import { AdViewsFact, LiveAdDelete, LiveAdOwnerLine, LiveAdViews, OwnAdBanner } from "@/components/AdOwnerLine";
+import { AdViewsFact, LiveAdDelete, LiveAdOwnerLine, LiveAdViews } from "@/components/AdOwnerLine";
 import { DELETE_FAILED } from "@/components/me/myAdEngine";
 import { Dialog } from "@/components/ui/Dialog";
 import { MorphButton } from "@/components/ui/MorphButton";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
-import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
+import { OwnAdvertBanner, OwnAdvertBannerBox } from "@/components/marketplace/OwnAdvertBanner";
 import { viewsLabel } from "@/components/me/ViewsChip";
 import { OWN_AD_DELETE, ownAdDetail, viewsOfRead } from "@/lib/models/adDetail";
 import type { MyAd } from "../../../../backend/core/src/ad-write.ts";
@@ -128,7 +128,7 @@ describe("«إعلانك» on the owner's own page", () => {
   it("the server draws it from the page's own read, under the breadcrumbs, beside the live page's asked one", () => {
     const crumbs = PAGE.indexOf("<Breadcrumbs");
     const live = PAGE.indexOf(`<OwnAdvertBanner owned={{ adId: ad.advertKey }} className="mt-6" />`);
-    const own = PAGE.indexOf(`{ad.ownerLine && <OwnAdBanner className="mt-6" />}`);
+    const own = PAGE.indexOf(`{ad.ownerLine && <OwnAdvertBannerBox className="mt-6" />}`);
     const grid = PAGE.indexOf(`<div className="mt-7 grid`);
     expect(crumbs).toBeGreaterThan(-1);
     expect(live).toBeGreaterThan(crumbs);
@@ -136,15 +136,29 @@ describe("«إعلانك» on the owner's own page", () => {
     expect(grid).toBeGreaterThan(own);
   });
 
-  it("in the app's words and the live banner's box, asking nothing", () => {
+  it("in the app's words, in the one box: the asked banner draws the very box the own page draws, asking nothing", async () => {
     const words = BANNER_DART.match(/const String kOwnAdvertBanner = '([^']+)';/)?.[1];
     expect(words).toBe("إعلانك");
-    const html = renderToStaticMarkup(createElement(OwnAdBanner, { className: "mt-6" }));
-    expect(html).toMatch(/^<p data-own-advert="true" class="[^"]* mt-6"><svg aria-hidden="true"[\s\S]*<\/svg>إعلانك<\/p>$/);
-    // Box for box: the class list B's asked banner draws, with only the caller's class after it.
-    const theirs = /data-own-advert\s+className=\{`([^`$]+)\$\{className\}`\}/.exec(B_BANNER)?.[1];
-    expect(theirs, "OwnAdvertBanner's box").toBeDefined();
-    expect(html).toContain(`class="${theirs}mt-6"`);
+    const box = renderToStaticMarkup(createElement(OwnAdvertBannerBox, { className: "mt-6" }));
+    expect(box).toMatch(/^<p data-own-advert="true" class="[^"]* mt-6"><svg aria-hidden="true"[\s\S]*<\/svg>إعلانك<\/p>$/);
+    fresh(true, mine());
+    expect(await drawn("banner", () => createElement(OwnAdvertBanner, { owned: { adId: AD_ID }, className: "mt-6" }))).toBe(box);
+    fresh(true, THEIRS);
+    expect(await drawn("banner", () => createElement(OwnAdvertBanner, { owned: { adId: AD_ID }, className: "mt-6" }))).toBe("");
+  });
+
+  it("is drawn by one component alone: no other file of the site draws «إعلانك»'s box", () => {
+    const drawers: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) { if (name !== "__tests__") walk(path); }
+        else if (/\.tsx?$/.test(name) && readFileSync(path, "utf8").includes("data-own-advert")) drawers.push(path.slice(SRC.length + 1));
+      }
+    };
+    walk(SRC);
+    expect(drawers).toEqual(["components/marketplace/OwnAdvertBanner.tsx"]);
+    expect(B_BANNER.match(/data-own-advert/g)).toHaveLength(1);
   });
 });
 

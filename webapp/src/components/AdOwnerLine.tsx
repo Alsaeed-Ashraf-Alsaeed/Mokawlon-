@@ -17,7 +17,7 @@
  *
  * «إعلانك» comes the same two ways (the app's `if (_isMine || _mineOnServer) const OwnContentBanner.advert()`, first on
  * the page): on a live advert's page B's OwnAdvertBanner asks for it with the same read; on the owner's own page the
- * server draws it (`OwnAdBanner`) from the read that drew the page, so that page asks nothing in the browser. And so does
+ * server draws its box (`OwnAdvertBannerBox`) from the read that drew the page, so that page asks nothing in the browser. And so does
  * «N مشاهدة» (`_facts`: `_isMine && ad.views > 0`): from that read on the owner's own page, from the shared one on a live
  * page (`LiveAdViews`). And «حذف» (`_canDelete`): AdOwnerDelete on the own page, `LiveAdDelete` on a live one. Every
  * piece on a live page asks through `askIfMine`, so they all wait on one read.
@@ -25,26 +25,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AdOwnerDelete } from "@/components/AdOwnerDelete";
 import { askAndReadOnReturn, askNowAndOnReturn } from "@/components/HiddenFromOwner";
-import { OWN_ADVERT_BANNER } from "@/components/marketplace/OwnAdvertBanner";
 import { ViewsChip } from "@/components/me/ViewsChip";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { ownerLineOfRead, viewsOfRead } from "@/lib/models/adDetail";
-
-/** «إعلانك» on the owner's own page of an advert off the board: OwnAdvertBanner's box and words, drawn without asking. */
-export function OwnAdBanner({ className = "" }: { className?: string }) {
-  return (
-    <p
-      data-own-advert
-      className={`rise-in flex items-center gap-2 rounded-2xl border border-accent/15 bg-accent-soft px-4 py-2.5 text-sm font-bold text-accent ${className}`}
-    >
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-        <path d="M12 3l7 3v6c0 4.4-3 8-7 9-4-1-7-4.6-7-9V6l7-3z" />
-        <path d="M9 12l2 2 4-4" />
-      </svg>
-      {OWN_ADVERT_BANNER}
-    </p>
-  );
-}
 
 /** The line in its box: an info mark, then the words. */
 export function AdOwnerLineBox({ line, className = "" }: { line: string; className?: string }) {
