@@ -46,8 +46,9 @@ describe("the bar under each order", () => {
   const joinedOff = (h: string) => /<select[^>]*disabled=""[^>]*title="غير متاح مع تصفية التقييم — الترتيب بالتقييم"[^>]*><option value="" selected="">انضم في أي وقت<\/option>/.test(h);
   const joinedOn = (h: string) => /<select(?![^>]*disabled="")[^>]*><option value="" selected="">انضم في أي وقت<\/option>/.test(h);
 
-  it("«الأعلى تقييماً» alone: the trade, the place, the floor and the verified box all on; the joined-since window off, saying why", () => {
+  it("«الأفضل تقييماً» alone: the trade, the place, the floor and the verified box all on; the joined-since window off, saying why", () => {
     const h = draw({ sort: "rating" });
+    expect(h).toContain("الترتيب: الأفضل تقييماً");
     expect(h).toContain('<option value="" selected="">كل التخصصات</option>');
     expect(h).toContain('<x-place data-disabled="false">');
     expect(h).toContain('<option value="" selected="">أي تقييم</option>');
@@ -57,13 +58,31 @@ describe("the bar under each order", () => {
   });
   it("a rating floor: the same", () => {
     const h = draw({ rating: "4" });
+    expect(h).toContain("الترتيب: الأفضل تقييماً");
     expect(joinedOff(h)).toBe(true);
     expect(offCount(h)).toBe(1);
   });
   it("the newest first: the joined-since window is offered", () => {
     const h = draw({});
+    expect(h).not.toContain("الترتيب:");
     expect(joinedOn(h)).toBe(true);
     expect(offCount(h)).toBe(0);
+  });
+});
+
+// The app's directory (workers_page.dart) has no order to choose: the list in the rating order is a page of its own,
+// titled «الأفضل تقييماً» (opened from the home's rated strip and «تصفح»'s shortcut). The site's directory offers the
+// order instead, so it names it as the app names that page: on the order's link and on the bar's line under it.
+describe("the rating order is called by the app's name for its page, «الأفضل تقييماً»", () => {
+  const board = read("webapp/src/app/contractors/(board)/page.tsx");
+
+  it("the app's page title, copied; the site's link and line say it, and nothing on the directory says another", () => {
+    const rated = read("mobile-app/lib/ui/pages/workers_by_rating_page.dart");
+    expect(rated).toContain("appBar: AppTheme.appBar(context, 'الأفضل تقييماً'),");
+    expect(read("mobile-app/lib/ui/pages/workers_page.dart")).not.toMatch(/sort|ترتيب/i);
+    expect(board).toMatch(/<SortLink href=\{qs\(\{ sort: "rating", after: undefined \}\)\} active=\{byRating\}>\s*الأفضل تقييماً\s*<\/SortLink>/);
+    expect(site).toContain("الترتيب: الأفضل تقييماً");
+    for (const [file, src] of [["page", board], ["filters", site]] as const) expect(src, file).not.toContain("الأعلى تقييماً");
   });
 });
 

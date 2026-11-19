@@ -220,8 +220,9 @@ export default async function ContractorsPage({
                     <SortLink href={qs({ sort: undefined, after: undefined })} active={!byRating}>
                       الأحدث
                     </SortLink>
+                    {/* The app's name for the list in this order: «الأفضل تقييماً», its page's title (workers_by_rating_page.dart). */}
                     <SortLink href={qs({ sort: "rating", after: undefined })} active={byRating}>
-                      الأعلى تقييماً
+                      الأفضل تقييماً
                     </SortLink>
                   </div>
                 )}
