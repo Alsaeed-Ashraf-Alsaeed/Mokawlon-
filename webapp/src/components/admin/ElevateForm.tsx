@@ -118,7 +118,7 @@ export function ElevateForm() {
         value={code}
         onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
         placeholder="000000"
-        className="input text-center text-2xl tracking-[0.5em]"
+        className="field text-center text-2xl tracking-[0.5em]"
       />
       {error ? (
         <p role="alert" className="text-sm text-danger">

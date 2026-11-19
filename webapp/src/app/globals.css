@@ -704,6 +704,53 @@ html {
     color: var(--color-accent);
   }
 
+  /* The field: the look the site's inputs write inline (`w-full rounded-xl
+     border border-line bg-surface px-3.5 py-3`, the accent border at half on
+     hover and whole on focus) as one class a form can write. It sits under the
+     utilities, so a class written beside it (`text-center`, `py-2.5 text-sm`)
+     applies. Focus adds a soft accent halo; a field marked aria-invalid draws
+     its border in the danger red. The transparent outline is what a
+     forced-colours display paints as the focus ring. */
+  .field {
+    width: 100%;
+    border-radius: var(--radius-xl);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-line);
+    background-color: var(--color-surface);
+    padding-inline: calc(var(--spacing) * 3.5);
+    padding-block: calc(var(--spacing) * 3);
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    transition:
+      border-color var(--duration-fast) var(--ease-emphasized),
+      box-shadow var(--duration-medium) var(--ease-emphasized);
+  }
+
+  @media (hover: hover) {
+    .field:hover {
+      border-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
+    }
+  }
+
+  .field:focus {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 14%, transparent);
+  }
+
+  .field[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+
+  .field[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-danger) 14%, transparent);
+  }
+
+  .field:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
   /* A link that reads as one on a page full of cards: the rule grows from the
      reading edge, which in an RTL document is the right. */
   .link-rule {

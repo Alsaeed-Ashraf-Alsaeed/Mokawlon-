@@ -76,7 +76,7 @@ describe("a utility written beside a shared class applies (the classes sit in @l
   it(".btn, .panel, .card and the 2026 surfaces are in the components layer, under the utility beside them", async () => {
     const css = await built(["px-4", "shadow-lift", "bg-tint", "hidden"]);
     const rules = walk(css);
-    for (const sel of [".btn", ".btn-primary", ".panel", ".card", ".lift", ".glass", ".glass-deep", ".skeleton", ".text-gradient", ".spotlight", ".aurora"]) {
+    for (const sel of [".btn", ".btn-primary", ".field", ".panel", ".card", ".lift", ".glass", ".glass-deep", ".skeleton", ".text-gradient", ".spotlight", ".aurora"]) {
       const own = rules.filter((r) => r.sel === sel);
       expect(own.length, sel).toBeGreaterThan(0);
       expect(own.map(layerOf), sel).toEqual(own.map(() => "@layer components"));
@@ -108,6 +108,61 @@ describe("a utility written beside a shared class applies (the classes sit in @l
     expect(css).toMatch(new RegExp(`--duration-fast: ${FAST}ms;[\\s\\S]*--duration-medium: ${MEDIUM}ms;[\\s\\S]*--duration-slow: ${SLOW}ms;`));
     // CONTROL: a name the theme does not carry still compiles to no rule, so the walk tells the two apart.
     expect(walk(await built(["duration-nope"])).filter((r) => r.sel === ".duration-nope")).toEqual([]);
+  });
+});
+
+// The site's fields write their look inline (ComplaintTracker, the forms of every area: `w-full rounded-xl border
+// border-line bg-surface px-3.5 py-3 … hover:border-accent/50 focus:border-accent`). The admin's elevate forms wrote
+// `input`, a class no CSS ever defined, so their code box drew bare. `.field` is that inline look as one class.
+describe("one field look: the site's inline field as one class, and no dead class on the forms that write it", () => {
+  const INLINE = ["w-full", "rounded-xl", "border-line", "bg-surface", "px-3.5", "py-3"];
+  const esc = (c: string) => c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`);
+  const decls = (body: string) => body.split(";").map((d) => d.replace(/\s+/g, " ").trim()).filter(Boolean);
+
+  it("each declaration is what the utility a field writes inline compiles to; hover, focus and invalid on its border", async () => {
+    const css = await built([...INLINE, "border"]);
+    const rules = walk(css);
+    const field = rules.filter((r) => r.sel === ".field");
+    expect(field).toHaveLength(1);
+    const own = decls(field[0].body);
+    for (const u of INLINE) {
+      const body = rules.filter((r) => r.sel === `.${esc(u)}`);
+      expect(body, u).toHaveLength(1);
+      for (const d of decls(body[0].body)) expect(own, `${u}: ${d}`).toContain(d);
+    }
+    // `border` is 1px of the default style; the class writes the style itself.
+    expect(own).toEqual(expect.arrayContaining(["border-width: 1px", "border-style: solid"]));
+    // A state's whole rule, its nested @supports included: the build lays a literal fallback before the color-mix.
+    const whole = (sel: string) => {
+      expect(rules.filter((x) => x.sel === sel), sel).toHaveLength(1);
+      const at = css.indexOf(`${sel} {`);
+      let depth = 0;
+      for (let i = css.indexOf("{", at); i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}" && --depth === 0) return decls(css.slice(css.indexOf("{", at) + 1, i).replace(/[{}]/g, ";"));
+      }
+      return [];
+    };
+    expect(rules.find((x) => x.sel === ".field:hover")!.at.map((a) => a.replace(/\s+/g, " "))).toContain("@media (hover: hover)");
+    expect(whole(".field:hover")).toContain("border-color: color-mix(in srgb, var(--color-accent) 50%, transparent)");
+    expect(whole(".field:focus")).toContain("border-color: var(--color-accent)");
+    expect(whole('.field[aria-invalid="true"]')).toEqual(["border-color: var(--color-danger)"]);
+    // Nothing on it moves: colour and a halo only, never a size.
+    expect(own.find((d) => d.startsWith("transition"))).not.toMatch(/padding|width|height|transform/);
+  });
+
+  it("every class the admin's elevate forms write is a rule, the code box writes `.field`, and `input` is none", async () => {
+    for (const file of ["src/components/admin/ElevateForm.tsx", "src/components/admin/ElevateFormApi.tsx"]) {
+      const source = webapp(file);
+      const tokens = [...new Set([...source.matchAll(/className="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))];
+      expect(tokens, file).toContain("field");
+      const rules = walk(await built(tokens));
+      const dead = tokens.filter((t) => !rules.some((r) => r.sel.split(/\s*,\s*/).includes(`.${esc(t)}`)));
+      expect(dead, file).toEqual([]);
+      expect(source, file).toMatch(/className="field text-center text-2xl tracking-\[0\.5em\]"/);
+    }
+    // CONTROL: the class the forms wrote before is no rule, so the walk tells a dead class from a live one.
+    expect(walk(await built(["input"])).filter((r) => r.sel.split(/\s*,\s*/).includes(".input"))).toEqual([]);
   });
 });
 
