@@ -54,7 +54,7 @@ function Dot({ state }: { state: MilestoneState }) {
 /** What waits on the reader is amber; anything else the soft brand tint. */
 function Chip({ id, label, needsMe }: { id: string; label: string; needsMe: boolean }) {
   return (
-    <AnimatePresence mode="popLayout" initial={false}>
+    <AnimatePresence mode="wait" initial={false}>
       <motion.span
         key={label}
         data-chip={id}
@@ -65,7 +65,7 @@ function Chip({ id, label, needsMe }: { id: string; label: string; needsMe: bool
         initial={{ opacity: 0, y: 6, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: -6, scale: 0.96 }}
-        transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
+        transition={{ duration: seconds(FAST), ease: EASE.emphasized }}
       >
         {needsMe && <span aria-hidden="true" className="size-1.5 rounded-full bg-[#9a5b00]" />}
         {label}

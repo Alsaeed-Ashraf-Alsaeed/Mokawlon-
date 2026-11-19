@@ -130,7 +130,6 @@ export function MilestoneSheetForm({ mode, otherName, initial, today, onSubmit, 
         <label className="block">
           <span className="text-[0.82rem] font-bold text-ink">{SHEET_LABELS.title}</span>
           <input
-            data-autofocus
             value={draft.title}
             onChange={(e) => set({ title: cutToCodePoints(e.target.value, MILESTONE_TITLE_MAX) })}
             placeholder={SHEET_LABELS.titleHint}

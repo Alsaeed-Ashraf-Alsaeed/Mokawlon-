@@ -49,7 +49,7 @@ export function ConfirmStepBody({ words, onAnswer, headingId }: Omit<ConfirmStep
       <p className="mt-2 leading-relaxed text-ink-muted">{words.body}</p>
       <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
         <MilestoneButton tone="outlined" label={BACK_LABEL} onClick={() => onAnswer(false)} className="sm:min-w-28" />
-        <MilestoneButton data-autofocus tone={words.danger ? "danger" : "filled"} label={words.yes} onClick={() => onAnswer(true)} className="sm:min-w-32" />
+        <MilestoneButton tone={words.danger ? "danger" : "filled"} label={words.yes} onClick={() => onAnswer(true)} className="sm:min-w-32" />
       </div>
     </div>
   );

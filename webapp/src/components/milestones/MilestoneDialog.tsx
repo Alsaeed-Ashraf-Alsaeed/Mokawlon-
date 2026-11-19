@@ -60,14 +60,12 @@ export function MilestoneDialog({ open, onClose, labelledBy, role = "dialog", si
   const reduced = useReducedMotion() ?? false;
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const [sheet, setSheet] = useState(false);
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
 
   useEffect(() => {
     if (!open) return;
     opener.current = document.activeElement as HTMLElement | null;
-    setSheet(narrow());
     const root = document.documentElement;
     const before = root.style.overflow;
     root.style.overflow = "hidden";
@@ -86,7 +84,9 @@ export function MilestoneDialog({ open, onClose, labelledBy, role = "dialog", si
   }, [open]);
 
   if (!mounted) return null;
-  const travel = reduced ? {} : sheet ? { y: "100%" } : { y: 24, scale: 0.96 };
+  // Read as the panel is drawn (in the browser only: nothing is drawn before the first effect), so a first opening on a phone
+  // rises from the edge too.
+  const travel = reduced ? {} : narrow() ? { y: "100%" } : { y: 24, scale: 0.96 };
   return createPortal(
     <AnimatePresence>
       {open && (
