@@ -103,6 +103,8 @@ describe("the page's shape, from either database", () => {
     expect(requestDetailFromCore(core(), names).readiness).toBe("detailed");
     expect(requestDetailFromCore(core({ siteLocation: { lat: null, lng: null, url: "https://maps.app.goo.gl/x" } }), names).readiness)
       .toBe("detailed");
+    // The pin alone, with no link, as the form has asked since 10 Nov 2026.
+    expect(requestDetailFromCore(core({ siteLocation: { lat: 24.7, lng: 46.6, url: "" } }), names).readiness).toBe("detailed");
     // One coordinate is not a place.
     expect(requestDetailFromCore(core({ siteLocation: { lat: 24.7, lng: null, url: "" } }), names).readiness).toBe("thin");
     // Fifteen words (7) make it 45, «مفصّل»; without the budget (12) or the trade (8) it falls back — the score reads core's
