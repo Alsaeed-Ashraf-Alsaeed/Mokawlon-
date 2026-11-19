@@ -34,8 +34,8 @@ mkdirSync(OUT, { recursive: true });
 // *"أن يتطابق اسم المبرمج في المصنَّف مع اسم المؤلف في الطلب"* — and a
 // mismatch between these files and the covers is the same failure.
 const AUTHOR = process.env.SAIP_AUTHOR || "السيد بدير";
-const OWNER = process.env.SAIP_OWNER || "مؤسسة ضحى القمة للمقاولات";
-const CR = process.env.SAIP_CR || "…………………";
+const OWNER = process.env.SAIP_OWNER || "مؤسسة فوز المدنية";
+const CR = process.env.SAIP_CR || "7055348895"; // docs/company/commercial-registration.pdf
 const NID = process.env.SAIP_ID || "…………………";
 
 const WORKS = [
