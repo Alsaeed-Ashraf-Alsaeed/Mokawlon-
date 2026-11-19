@@ -120,6 +120,24 @@ describe("the page, in the site's look and the app's order", () => {
     expect(text(html)).toContain("بانتظار المراجعة — أُرسل منذ 3 أيام");
   });
 
+  it("«الموقع» from the district alone when no city is known, as the app's facts join whichever is given", async () => {
+    expect(dart("ui/pages/listing_page.dart")).toContain("<String>[listing.district, listing.city]");
+    expect(text(await draw(view({ city: null })))).toMatch(/الموقع النرجس(?!،)/);
+    expect(await draw(view({ city: null, district: null }))).not.toContain('<dt class="text-xs text-ink-faint">الموقع</dt>');
+  });
+
+  it("the footer line is the app's: the age at the start, the views with their eye at the end", async () => {
+    const footer = dart("ui/pages/listing_page.dart").slice(dart("ui/pages/listing_page.dart").indexOf("Widget _footerLine()"));
+    expect(footer).toMatch(/Icons\.schedule[\s\S]*const Spacer\(\)[\s\S]*Icons\.visibility_outlined[\s\S]*'\$\{listing\.views\} مشاهدة'/);
+    const html = await draw(view());
+    const line = html.slice(html.lastIndexOf("<p", html.indexOf("data-advert-age")), html.indexOf("</p>", html.indexOf("data-advert-views")));
+    expect(line).toMatch(/^<p class="[^"]*\bjustify-between\b/);
+    expect(ascending(at(line, "data-advert-age", "نُشر منذ 3 أيام", "data-advert-views"))).toBe(true);
+    const views = line.slice(line.indexOf("data-advert-views"));
+    expect(ascending(at(views, "<svg", "12 مشاهدة"))).toBe(true);
+    expect(await draw(view({ views: 0 }))).not.toContain("data-advert-views");
+  });
+
   it("no photos: no gallery and no words for their absence, as the app draws none", async () => {
     const html = await draw(view({ images: [] }));
     expect(html).not.toContain("data-listing-gallery");
@@ -135,6 +153,14 @@ describe("the gallery", () => {
     expect(text(html)).toContain("1 / 3");
     expect(html).toContain('aria-label="الصورة 2 / 3"');
     expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+  });
+
+  it("the row of small ones leaves room for the chosen one's ring and a hover's lift: nothing of them is clipped", () => {
+    const html = renderToStaticMarkup(createElement(ListingGallery, { photos: ["/a.webp", "/b.webp"], alt: "أسمنت" }));
+    const row = /<ul class="([^"]*)"/.exec(html.slice(html.indexOf("data-photo-count")))?.[1] ?? "";
+    // The scroll box clips on every side; the chosen thumbnail draws ring-2 + ring-offset-2 (4px) around itself.
+    expect(row.split(" ")).toEqual(expect.arrayContaining(["overflow-x-auto", "-m-1", "p-1"]));
+    expect(html).toMatch(/aria-current="true" class="[^"]*\bring-2\b[^"]*\bring-offset-2\b/);
   });
 
   it("a single photo: no arrows, no counter, no row", () => {

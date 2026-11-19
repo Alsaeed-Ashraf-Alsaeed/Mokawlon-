@@ -203,7 +203,7 @@ export default async function ListingPage({ params }: Params) {
     l.condition !== null && <Fact key="condition" label="الحالة" value={CONDITION_LABEL[l.condition]} />,
     l.brand && <Fact key="brand" label="الماركة" value={l.brand} />,
     l.model && <Fact key="model" label="الموديل" value={l.model} />,
-    l.city && <Fact key="place" label="الموقع" value={[l.district, l.city].filter(Boolean).join("، ")} />,
+    (l.district || l.city) && <Fact key="place" label="الموقع" value={[l.district, l.city].filter(Boolean).join("، ")} />,
     l.deliveryScope !== null && <Fact key="delivery" label="التوصيل" value={deliveryLabel(l.deliveryScope)} />,
   ].filter(Boolean);
 
@@ -333,8 +333,8 @@ export default async function ListingPage({ params }: Params) {
               </div>
             )}
 
-            {/* The app's footer line: how old the advert is, and how many opened it. */}
-            <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-faint">
+            {/* The app's footer line (`_footerLine`): how old the advert is at the start, how many opened it at the end. */}
+            <p className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-ink-faint">
               <span data-advert-age className="inline-flex items-center gap-1.5">
                 <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="9" />
@@ -342,7 +342,15 @@ export default async function ListingPage({ params }: Params) {
                 </svg>
                 {age}
               </span>
-              {l.views > 0 && <span className="tabular-nums">{l.views} مشاهدة</span>}
+              {l.views > 0 && (
+                <span data-advert-views className="inline-flex items-center gap-1.5 tabular-nums">
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  {l.views} مشاهدة
+                </span>
+              )}
             </p>
 
             <div className="mt-4 flex flex-wrap items-center gap-3">

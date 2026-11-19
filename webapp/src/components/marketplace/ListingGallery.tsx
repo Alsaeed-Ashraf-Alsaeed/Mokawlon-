@@ -97,8 +97,10 @@ export function ListingGallery({ photos, alt }: { photos: string[]; alt: string 
         )}
       </div>
 
+      {/* Room on every side for the chosen thumbnail's ring and offset and for a hover's lift, which the row's scroll box
+          would otherwise clip; the negative margin keeps the thumbnails on the gallery's edges. */}
       {n > 1 && (
-        <ul className="flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:thin]">
+        <ul className="-m-1 flex gap-2.5 overflow-x-auto p-1 pb-2 [scrollbar-width:thin]">
           {photos.map((src, k) => (
             <li key={`${src}:${k}`} className="rise-in shrink-0" style={{ "--i": k } as React.CSSProperties}>
               <button
