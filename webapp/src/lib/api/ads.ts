@@ -25,7 +25,8 @@ export function postAd(body: Record<string, unknown>, fetcher?: typeof fetch): P
   return apiRequest("POST", "/ads", body, fetcher);
 }
 
-/** PUT /ads/:id (I4): the publisher's edit, which sends the ad back to review. */
-export function putAd(id: string, body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
-  return apiRequest("PUT", `/ads/${encodeURIComponent(id)}`, body, fetcher);
+/** PUT /ads/:id (I4): the publisher's edit, which sends the ad back to review — or, when it changed nothing, keeps the
+ *  status it had (0347); answers its new status. */
+export function putAd(id: string, body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<{ id: string; status: string }>> {
+  return apiRequest<{ id: string; status: string }>("PUT", `/ads/${encodeURIComponent(id)}`, body, fetcher);
 }

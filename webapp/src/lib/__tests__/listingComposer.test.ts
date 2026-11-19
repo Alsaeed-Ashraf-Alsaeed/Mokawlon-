@@ -308,6 +308,11 @@ describe("the new backend's engine", () => {
       call: "PUT /api/v1/listings/l-1",
       body: { ...rest, photos: [{ uploadId: "u-1" }, { keep: kept }, { uploadId: "u-3" }] },
     }]);
+    // H5's answer names the status: an edit that changed nothing keeps the one it had (0347), and the form says so.
+    for (const status of ["approved", "rejected"]) {
+      api({ "GET /api/v1/places": [200, CATALOGUE], "PUT /api/v1/listings/l-1": [200, { id: "l-1", status }] });
+      expect(await apiListingEngine.resubmit({ id: "l-1" } as never, fields, ""), status).toEqual({ ok: true, unchanged: true });
+    }
     api({ "GET /api/v1/places": [200, CATALOGUE], "PUT /api/v1/listings/l-1": [409, { error: { code: "conflict", reason: "photo_gone", field: "photos" } }] });
     expect(await apiListingEngine.resubmit({ id: "l-1" } as never, fields, ""))
       .toEqual({ ok: false, message: "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ" });
@@ -423,7 +428,7 @@ describe("the form", () => {
     expect(form).toMatch(/const engine = await loadListingEngine\(\);\s+const sent = await engine\.upload\(file\);\s+if \(sent\.uploadId\) uploads\.current\.set\(sent\.url, sent\.uploadId\);/);
     expect(form).toContain("photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),");
     expect(form).toMatch(/const done = existing\s+\? await engine\.resubmit\(existing, sending, phone\)\s+: await engine\.publish\(sending, phone\);/);
-    expect(form).toMatch(/if \(done\.ok\) \{(?:\s*\/\/[^\n]*)*\s+if \(!existing\) toast\(SENT_TOAST\.listing\);\s+setSent\(true\);\s+router\.push\("\/me\/goods"\);\s+router\.refresh\(\);\s+return;\s+\}\s+setError\(done\.message\);/);
+    expect(form).toMatch(/if \(done\.ok\) \{(?:\s*\/\/[^\n]*)*\s+toast\(existing \? editToast\("listing", done\) : SENT_TOAST\.listing\);\s+setSent\(true\);\s+router\.push\("\/me\/goods"\);\s+router\.refresh\(\);\s+return;\s+\}\s+setError\(done\.message\);/);
     expect(form).toContain("upload={pickPhoto}");
     expect(form).toContain("const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));");
     // The contact field starts with the seller's own number and is asked for, as the app's form does in both builds.

@@ -22,6 +22,37 @@ export const SENT_TOAST = {
   advert: "تم إرسال إعلانك للمراجعة",
 } as const;
 
+/** The app's message once an EDIT is in, word for word (the cubits' resubmit, R22-W13-1): back into review, or — the edit
+ *  changed nothing, so the store kept the status it had (0347) — kept as it was. Each form shows it in its toast
+ *  (listing_form_page.dart, sponsored_ad_form_page.dart: `_isEditing && done is …SuccessState ? done.message : …`). */
+export const EDIT_TOAST = {
+  /** listings_cubit.dart and sponsored_cubit.dart, resubmit's message when the edit went back to review. */
+  sentBack: "تم إرسال التعديل للمراجعة",
+  /** Each cubit's unchangedEditText: listings_cubit.dart (a goods advert), sponsored_cubit.dart (a sponsored ad). */
+  unchanged: {
+    listing: "لم يتغيّر شيء في العرض، فبقي كما كان",
+    advert: "لم يتغيّر شيء في الإعلان، فبقي كما كان",
+  },
+} as const;
+
+/** The statuses an edit's answer can name that the app's build knows: ListingStatus and SponsoredAdStatus, the same three. */
+const KNOWN_STATUSES: ReadonlySet<string> = new Set(["pending", "approved", "rejected"]);
+
+/**
+ * Whether the edit's answer (H5's or I4's `{id, status}`) says it went back to review: the app's
+ * `values.asNameMap()[answer['status']] ?? pending` read against pending (listings_writes.dart,
+ * sponsored_ads_writes.dart), so a status the build does not know — or none — is sent back, never kept.
+ */
+export function editSentBack(answer: unknown): boolean {
+  const status = answer !== null && typeof answer === "object" ? (answer as { status?: unknown }).status : undefined;
+  return typeof status !== "string" || !KNOWN_STATUSES.has(status) || status === "pending";
+}
+
+/** An edit's toast, by what its save answered: `unchanged` when the store kept the status it had. */
+export function editToast(kind: keyof typeof EDIT_TOAST.unchanged, done: { unchanged?: true }): string {
+  return done.unchanged ? EDIT_TOAST.unchanged[kind] : EDIT_TOAST.sentBack;
+}
+
 /** The line under a form's send, word for word: what sending it agrees to. Only the sponsored-ad form has one
  *  (sponsored_ad_form_page.dart, the Text under its ProfileActionButton; the property form's is C's). */
 export const SEND_TERMS = {

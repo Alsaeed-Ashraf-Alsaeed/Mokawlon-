@@ -9,6 +9,7 @@ import { contactPhoneE164 } from "@/lib/api/contactPhone";
 import { SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
 import { placeIdsFor } from "@/lib/api/placeIds";
 import { uploadPhoto } from "@/lib/api/uploads";
+import { editSentBack } from "@/lib/models/sendWords";
 import { AD_LIMITS } from "@/lib/models/sponsoredAd";
 import { ladderPhoto } from "@/lib/photoLadder";
 import { UploadRefused } from "@/lib/uploadRefused";
@@ -84,6 +85,8 @@ export const apiAdFormEngine: AdFormEngine = {
     const drafted = await draftAdBody(fields, { edit: true });
     if (!drafted.ok) return drafted;
     const sent = await putAd(existing.id, drafted.body);
-    return sent.ok ? { ok: true } : { ok: false, message: adComposerMessage(sent.error) };
+    if (!sent.ok) return { ok: false, message: adComposerMessage(sent.error) };
+    // I4 says the new status: back into review, or — nothing changed — the one it had (sponsored_ads_writes.dart's read of it).
+    return editSentBack(sent.data) ? { ok: true } : { ok: true, unchanged: true };
   },
 };

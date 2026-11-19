@@ -13,6 +13,7 @@ import { postListing, putListing } from "@/lib/api/listings";
 import { SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
 import { placeIdsFor } from "@/lib/api/placeIds";
 import { uploadPhoto } from "@/lib/api/uploads";
+import { editSentBack } from "@/lib/models/sendWords";
 import { ladderPhoto } from "@/lib/photoLadder";
 import { UploadRefused } from "@/lib/uploadRefused";
 import type { ListingEngine, ListingFields, ListingSaveResult } from "./listingEngine";
@@ -115,6 +116,8 @@ export const apiListingEngine: ListingEngine = {
     const drafted = await draftListingBody(fields, { existing });
     if (!drafted.ok) return drafted;
     const sent = await putListing(existing.id, drafted.body);
-    return sent.ok ? { ok: true } : { ok: false, message: composerMessage(sent.error) };
+    if (!sent.ok) return { ok: false, message: composerMessage(sent.error) };
+    // H5 says the new status: back into review, or — nothing changed — the one it had (listings_writes.dart's read of it).
+    return editSentBack(sent.data) ? { ok: true } : { ok: true, unchanged: true };
   },
 };

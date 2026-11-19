@@ -21,7 +21,7 @@ import {
 import { ACCEPTED } from "@/lib/imageAccept";
 import { UploadRefused } from "@/lib/uploadRefused";
 import { SendButton, sendPhase } from "./SendButton";
-import { SEND_TERMS, SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { SEND_TERMS, SENT_FACE, SENT_TOAST, editToast } from "@/lib/models/sendWords";
 import { toast } from "@/components/ui/toastStore";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
@@ -165,8 +165,9 @@ export function AdForm({
         ? await engine.resubmit(existing, fields, owner)
         : await engine.publish(fields, owner);
       if (done.ok) {
-        // A new ad says what became of it, in the site's toast as the app's showDoneToast (sponsored_ad_form_page.dart).
-        if (!existing) toast(SENT_TOAST.advert);
+        // What became of it, in the site's toast as the app's showDoneToast (sponsored_ad_form_page.dart): a new ad's own
+        // line; an edit's the cubit's — back into review, or, nothing changed, kept as it was (R22-W13-1).
+        toast(existing ? editToast("advert", done) : SENT_TOAST.advert);
         setSent(true);
         router.replace("/me/ads");
       } else setError(done.message);

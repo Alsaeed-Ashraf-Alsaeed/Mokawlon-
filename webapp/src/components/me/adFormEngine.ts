@@ -29,7 +29,9 @@ export interface AdOwner {
   imageUrl: string;
 }
 
-export type AdSaveResult = { ok: true } | { ok: false; message: string };
+/** In; an edit's carries `unchanged` when it changed nothing and the store kept the status it had (0347) — the new
+ *  backend's alone: on Firebase every edit goes back to review. */
+export type AdSaveResult = { ok: true; unchanged?: true } | { ok: false; message: string };
 
 export interface AdFormEngine {
   /**
@@ -39,7 +41,7 @@ export interface AdFormEngine {
   upload(file: File): Promise<{ url: string; uploadId: string | null }>;
   /** A new ad, born pending. `owner` is Firebase's snapshot; the new backend's page hands none. */
   publish(fields: AdFields, owner: AdOwner | null): Promise<AdSaveResult>;
-  /** The publisher's own edit, back into review. */
+  /** The publisher's own edit, back into review — or, when it changed nothing, kept as it was (`unchanged`). */
   resubmit(existing: SponsoredAd, fields: AdFields, owner: AdOwner | null): Promise<AdSaveResult>;
 }
 

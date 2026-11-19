@@ -125,6 +125,13 @@ describe("the new backend's composer", () => {
     const body = calls.find((c) => c.call === "PUT /api/v1/ads/a-9")?.body as Record<string, unknown>;
     expect(body.photos).toStrictEqual([{ keep: "https://old.example/x.jpg" }, { uploadId: "u-1" }]);
     expect("uploadIds" in body).toBe(false);
+    // I4's answer names the status: back into review, or — nothing changed — the one it had (0347), and the form says so.
+    api({ ...CATALOGUES, "PUT /api/v1/ads/a-9": [200, { id: "a-9", status: "pending" }] });
+    expect(await apiAdFormEngine.resubmit(adFromJson({}, "a-9"), fields, null)).toStrictEqual({ ok: true });
+    for (const status of ["approved", "rejected"]) {
+      api({ ...CATALOGUES, "PUT /api/v1/ads/a-9": [200, { id: "a-9", status }] });
+      expect(await apiAdFormEngine.resubmit(adFromJson({}, "a-9"), fields, null), status).toStrictEqual({ ok: true, unchanged: true });
+    }
   });
 
   it("refused before a byte is sent: a new ad's photo with no upload, a number no shape of a phone, a city or a trade the catalogue does not know, a catalogue that cannot be read", async () => {
@@ -236,7 +243,7 @@ describe("the form", () => {
     expect(form).toContain("setError(e instanceof UploadRefused ? e.message : UPLOAD_FAILED);");
     expect(form).toContain("const fields: AdFields = { kind, title, details, price, location, contactPhone, services, photos };");
     expect(form).toMatch(/const done = existing\s+\? await engine\.resubmit\(existing, fields, owner\)\s+: await engine\.publish\(fields, owner\);/);
-    expect(form).toMatch(/if \(done\.ok\) \{(?:\s*\/\/[^\n]*)*\s+if \(!existing\) toast\(SENT_TOAST\.advert\);\s+setSent\(true\);\s+router\.replace\("\/me\/ads"\);\s+\} else setError\(done\.message\);/);
+    expect(form).toMatch(/if \(done\.ok\) \{(?:\s*\/\/[^\n]*)*\s+toast\(existing \? editToast\("advert", done\) : SENT_TOAST\.advert\);\s+setSent\(true\);\s+router\.replace\("\/me\/ads"\);\s+\} else setError\(done\.message\);/);
     expect(form).toContain("(existing?.images ?? []).map((url) => ({ url, uploadId: existingUploads?.[url] ?? null })),");
     expect(form).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|setDoc|notifyMany|uploadPublicImage/);
   });

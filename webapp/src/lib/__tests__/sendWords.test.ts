@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SEND_TERMS, SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { EDIT_TOAST, SEND_TERMS, SENT_FACE, SENT_TOAST, editSentBack, editToast } from "@/lib/models/sendWords";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const dart = (path: string) => readFileSync(join(ROOT, "mobile-app/lib", path), "utf8");
@@ -22,6 +22,45 @@ describe("the toasts are the app's, word for word", () => {
   });
 });
 
+describe("an edit's toast is the cubit's, by what the edit's answer says (R22-W13-1, 0347)", () => {
+  const listings = dart("logic/listings_cubit/listings_cubit.dart");
+  const sponsored = dart("logic/sponsored_cubit/sponsored_cubit.dart");
+
+  it("the words: back into review, or each cubit's unchangedEditText, word for word", () => {
+    for (const cubit of [listings, sponsored]) {
+      expect(cubit).toContain(`message: sentBack ? '${EDIT_TOAST.sentBack}' : unchangedEditText,`);
+    }
+    expect(listings).toContain(`static const String unchangedEditText = '${EDIT_TOAST.unchanged.listing}';`);
+    expect(sponsored).toContain(`static const String unchangedEditText = '${EDIT_TOAST.unchanged.advert}';`);
+    // And the forms show the cubit's message only for an edit, the form's own line for a new one.
+    expect(dart("ui/pages/listing_form_page.dart")).toContain("_isEditing && done is ListingsActionSuccessState ? done.message :");
+    expect(dart("ui/pages/sponsored_ad_form_page.dart")).toContain("(_isEditing && done is SponsoredActionSuccessState ? done.message : null) ??");
+  });
+
+  it("sent back unless the answer names a status the app knows other than pending — none, or an unknown one, is sent back", () => {
+    // The app's read of H5's and I4's answer, and the enums it reads into.
+    expect(dart("data/api/listings_writes.dart")).toContain("return ListingStatus.values.asNameMap()[answer['status']] ?? ListingStatus.pending;");
+    expect(dart("data/api/sponsored_ads_writes.dart")).toContain("return SponsoredAdStatus.values.asNameMap()[answer['status']] ?? SponsoredAdStatus.pending;");
+    expect(dart("logic/listings_cubit/listings_cubit.dart")).toContain("final bool sentBack = await _writes.updateContent(listing) == ListingStatus.pending;");
+    const listingEnum = /enum ListingStatus \{ ([^}]+) \}/.exec(dart("data/models/listing_model.dart"))?.[1].split(", ") ?? [];
+    const adEnum = [...(/enum SponsoredAdStatus \{([\s\S]*?);/.exec(dart("data/models/sponsored_ad_model.dart"))?.[1] ?? "")
+      .replace(/\/\/\/[^\n]*/g, "").matchAll(/(\w+)/g)].map((m) => m[1]);
+    expect(listingEnum).toEqual(["pending", "approved", "rejected"]);
+    expect(adEnum).toEqual(listingEnum);
+    for (const status of listingEnum) expect(editSentBack({ id: "x", status }), status).toBe(status === "pending");
+    for (const answer of [{ id: "x" }, { id: "x", status: "expired" }, { id: "x", status: "APPROVED" }, { id: "x", status: 1 }, null, "approved"]) {
+      expect(editSentBack(answer), JSON.stringify(answer)).toBe(true);
+    }
+  });
+
+  it("the toast for an edit: kept as it was only when the save says so", () => {
+    expect(editToast("listing", { unchanged: true })).toBe(EDIT_TOAST.unchanged.listing);
+    expect(editToast("advert", { unchanged: true })).toBe(EDIT_TOAST.unchanged.advert);
+    expect(editToast("listing", {})).toBe(EDIT_TOAST.sentBack);
+    expect(editToast("advert", {})).toBe(EDIT_TOAST.sentBack);
+  });
+});
+
 describe("the sponsored-ad form (sponsored_ad_form_page.dart)", () => {
   const form = site("components/me/AdForm.tsx");
 
@@ -29,8 +68,8 @@ describe("the sponsored-ad form (sponsored_ad_form_page.dart)", () => {
     expect(dart("ui/pages/sponsored_ad_form_page.dart")).toContain(
       `(_isEditing && done is SponsoredActionSuccessState ? done.message : null) ?? '${SENT_TOAST.advert}',`,
     );
-    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.advert\);\n\s*setSent\(true\);\n\s*router\.replace\("\/me\/ads"\);/);
-    expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
+    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*toast\(existing \? editToast\("advert", done\) : SENT_TOAST\.advert\);\n\s*setSent\(true\);\n\s*router\.replace\("\/me\/ads"\);/);
+    expect(form.match(/toast\(/g)).toHaveLength(1);
     expect(form).toContain("doneLabel={SENT_FACE.sent}");
   });
 
@@ -51,8 +90,8 @@ describe("the goods form (listing_form_page.dart)", () => {
   const form = site("components/me/ListingForm.tsx");
 
   it("says the toast after a new advert lands, then holds its ✓ while «بضائعي» opens", () => {
-    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.listing\);\n\s*setSent\(true\);\n\s*router\.push\("\/me\/goods"\);/);
-    expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
+    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*toast\(existing \? editToast\("listing", done\) : SENT_TOAST\.listing\);\n\s*setSent\(true\);\n\s*router\.push\("\/me\/goods"\);/);
+    expect(form.match(/toast\(/g)).toHaveLength(1);
     expect(form).toContain("doneLabel={SENT_FACE.sent}");
   });
 });

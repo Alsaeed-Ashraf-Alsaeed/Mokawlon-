@@ -34,7 +34,9 @@ export interface ListingFields {
   photos: { url: string; uploadId: string | null }[];
 }
 
-export type ListingSaveResult = { ok: true } | { ok: false; message: string };
+/** In; an edit's carries `unchanged` when it changed nothing and the store kept the status it had (0347) — the new
+ *  backend's alone: on Firebase every edit goes back to review. */
+export type ListingSaveResult = { ok: true; unchanged?: true } | { ok: false; message: string };
 
 export interface ListingEngine {
   /**
@@ -44,6 +46,6 @@ export interface ListingEngine {
   upload(file: File): Promise<{ url: string; uploadId: string | null }>;
   /** A new listing, born pending. `ownerPhone` is the seller Firebase's document names; the new backend knows them by the sign-in. */
   publish(fields: ListingFields, ownerPhone: string): Promise<ListingSaveResult>;
-  /** The seller's own edit, back into review. */
+  /** The seller's own edit, back into review — or, when it changed nothing, kept as it was (`unchanged`). */
   resubmit(existing: Listing, fields: ListingFields, ownerPhone: string): Promise<ListingSaveResult>;
 }

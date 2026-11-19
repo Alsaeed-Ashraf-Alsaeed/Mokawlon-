@@ -11,7 +11,7 @@ import { ImagePicker } from "@/components/ImagePicker";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { SendButton, sendPhase } from "./SendButton";
-import { SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { SENT_FACE, SENT_TOAST, editToast } from "@/lib/models/sendWords";
 import { toast } from "@/components/ui/toastStore";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isDistrictOf, isPlace } from "@/lib/cities";
@@ -275,8 +275,9 @@ export function ListingForm({
         ? await engine.resubmit(existing, sending, phone)
         : await engine.publish(sending, phone);
       if (done.ok) {
-        // A new advert says what became of it, in the site's toast as the app's showDoneToast (listing_form_page.dart).
-        if (!existing) toast(SENT_TOAST.listing);
+        // What became of it, in the site's toast as the app's showDoneToast (listing_form_page.dart): a new advert's own
+        // line; an edit's the cubit's — back into review, or, nothing changed, kept as it was (R22-W13-1).
+        toast(existing ? editToast("listing", done) : SENT_TOAST.listing);
         setSent(true);
         router.push("/me/goods");
         router.refresh();
