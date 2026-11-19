@@ -27,7 +27,7 @@ vi.mock("firebase/auth", () => ({ onAuthStateChanged: () => () => {}, getAuth: (
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => "api" }));
 vi.mock("@/lib/auth/uidCookie", () => ({ useUidCookie: () => null }));
 vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => null }));
-const server = vi.hoisted(() => ({ value: null as unknown, me: null as unknown }));
+const server = vi.hoisted(() => ({ value: null as unknown, me: null as unknown, adPosted: null as Date | null }));
 vi.mock("@/lib/auth/account", () => ({
   asVisitor: async () => ({ value: server.value }),
   currentMe: async () => server.me,
@@ -45,7 +45,7 @@ vi.mock("@/lib/data/reportQueuePostgres", () => ({ reportQueuePostgres: async ()
 vi.mock("@/lib/data/adQueuePostgres", () => ({ adQueuePostgres: async () => [], AD_PAGE: 50 }));
 vi.mock("@/lib/data/adSurfaces", () => ({
   loadAdPage: async () => ({ kind: "page", view: {
-    canonicalPath: "/ads/a1", title: "عرض على الواجهات", details: "تفاصيل", kindLabel: "خدمات", postedAt: null, price: "١٥٠ ر.س",
+    canonicalPath: "/ads/a1", title: "عرض على الواجهات", details: "تفاصيل", kindLabel: "خدمات", postedAt: server.adPosted, price: "١٥٠ ر.س",
     place: "الرياض", trades: ["واجهات", "حجر"], images: ["https://files.mokawlon.com/a.webp", "https://files.mokawlon.com/b.webp", "https://files.mokawlon.com/c.webp"],
     contactPhone: "", publisher: { name: "مؤسسة", imageUrl: "https://files.mokawlon.com/m.webp", href: "/contractor/x" },
     reportKey: null, advertKey: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a10",
@@ -195,6 +195,21 @@ describe("the advert and the quote request", () => {
     // sponsored_ad_page.dart draws it first on the page, to the publisher only, by the row or by the server's word.
     const dart = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/pages/sponsored_ad_page.dart"), "utf8");
     expect(dart).toContain("if (_isMine || _mineOnServer) const OwnContentBanner.advert(),");
+  });
+
+  it("«ممول» and the advert's kind, and no time beside them: the app's advert page draws no age line", async () => {
+    // Three days old, so the site's age words would read «منذ 3 أيام» if they were drawn.
+    server.adPosted = new Date(Date.now() - 3 * 86_400_000);
+    const html = (await pages()).ad;
+    server.adPosted = null;
+    const badges = html.slice(html.indexOf("ممول"), html.indexOf("<h1"));
+    expect(badges).toContain("خدمات");
+    expect(html).not.toContain("منذ 3 أيام");
+    expect(badges).not.toMatch(/منذ|اليوم|أمس/);
+    // sponsored_ad_page.dart never calls advertAgeLine (the property and goods pages do).
+    const pagesDir = join(__dirname, "../../../../mobile-app/lib/ui/pages");
+    expect(readFileSync(join(pagesDir, "sponsored_ad_page.dart"), "utf8")).not.toContain("advertAgeLine(");
+    expect(readFileSync(join(pagesDir, "listing_page.dart"), "utf8")).toContain("advertAgeLine(");
   });
 
   it("the quote form never sits under a blur, and the three steps beside it arrive as a wave", async () => {

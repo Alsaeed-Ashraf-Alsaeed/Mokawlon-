@@ -7,7 +7,6 @@ import Image from "next/image";
 import { notFound, permanentRedirect } from "next/navigation";
 import { loadAdPage } from "@/lib/data/adSurfaces";
 import type { AdDetailView } from "@/lib/models/adDetail";
-import { agoLabel } from "@/lib/models/time";
 import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { ogImages } from "@/lib/og";
 import { Container } from "@/components/layout/Container";
@@ -132,9 +131,6 @@ export default async function AdPage({ params }: Params) {
               <span className="rounded-full border border-accent/15 bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
                 {ad.kindLabel}
               </span>
-              {agoLabel(ad.postedAt) && (
-                <span className="text-xs text-ink-faint">{agoLabel(ad.postedAt)}</span>
-              )}
             </div>
 
             <h1 className="mt-4 text-balance text-h2 font-extrabold">{ad.title}</h1>
