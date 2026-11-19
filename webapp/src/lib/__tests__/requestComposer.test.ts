@@ -370,6 +370,37 @@ describe("the form", () => {
     expect(mapsUrlOrEmpty("https://maps.app.goo.gl/r")).toBe("https://maps.app.goo.gl/r");
   });
 
+  it("«تجاهل» starts the form again as it opens with no draft, and deletes the draft, as the app's _discardDraft (ad0b149d)", () => {
+    const button = form.match(/<button[^>]*onClick=\{(\w+)\}[^>]*>\s*تجاهل\s*<\/button>/);
+    expect(button?.[1]).toBe("startOver");
+    const body = form.match(/function startOver\(\) \{([\s\S]*?)\n  \}/)?.[1] ?? "";
+    for (const reset of [
+      "setDraftRestored(false);", 'setError("");', "setTried(false);", "setServerProblems([]);", 'setFamily("build");',
+      'setTypeKey("");', 'setScope("");', "setSpecs({});", "setCity(openingCity);", 'setLocationUrl("");', "setLat(null);",
+      "setLng(null);", 'setBudgetMin("");', 'setBudgetMax("");', "setServices((start?.services ?? []).slice(0, MAX_TRADES));",
+      "setIsUrgent(false);", 'setDetails(start?.details ?? "");', "setImages([]);",
+      "setInspiration((start?.inspiration ?? []).slice(0, MAX_REQUEST_IMAGES));", "setUploads({});",
+      "setUncopied(new Set());", "clearRequestDraft(phone);",
+    ]) expect(body, reset).toContain(reset);
+    // What it starts again on is what a new form opens with.
+    expect(form).toContain("const [city, setCity] = useState(existing?.location ?? openingCity);");
+    expect(form).toContain('const openingCity = homeCity && isPlace(homeCity) ? homeCity : "";');
+    expect(form).toContain(": (start?.services ?? []).slice(0, MAX_TRADES),");
+    expect(form).toContain('const [details, setDetails] = useState(existing?.serviceDetails ?? start?.details ?? "");');
+    expect(form).toContain('if (isPlace(str("city"))) setCity(str("city"));');
+    const dart = repo("mobile-app/lib/ui/pages/request_form_page.dart");
+    const discard = dart.match(/void _discardDraft\(\) \{([\s\S]*?)\n  \}/)?.[1] ?? "";
+    for (const said of [
+      "_draftRestored = false;", "_serverProblems.clear();", "_family = ProjectFamily.build;", "_typeKey = null;",
+      "_scope = null;", "_specs.clear();", "_city = AllCities.isPlace(widget.user.location) ? widget.user.location : '';",
+      "_locationUrl.text = '';", "..lat = null", "..lng = null", "_services = <String>[...widget.initialServices.take(_Limits.trades)];",
+      "_isUrgent = false;", "_details.text = widget.initialDetails ?? '';", "_images = PickedPhoto.paired(null, null);",
+      "_inspiration = PickedPhoto.paired(widget.initialInspiration, null);", "_step = 0;", "_clearDraft();",
+    ]) expect(discard, said).toContain(said);
+    expect(dart).toContain("_city = existing?.location ?? widget.user.location;");
+    expect(dart).toContain("if (AllCities.isPlace(city)) _city = city;");
+  });
+
   it("opens the customer's list in both builds once a project is saved (the new backend's since W-2n; the hub before, the review's note B)", async () => {
     const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
     const { firebaseRequestEngine } = await import("@/components/me/firebaseRequestEngine");
@@ -408,8 +439,11 @@ describe("the page, run with its server reads stood in", () => {
   it("on the new backend: the account as the visitor; the form with the visitor's number and no snapshot; Firebase never asked", async () => {
     const { RequestForm } = await import("@/components/me/RequestForm");
     const page = await run("api", { me: { phone: "+966590008020", contractor: null }, gate: { requiredForPublishers: false } });
-    expect(all(page, RequestForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null, start: null }]);
+    expect(all(page, RequestForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null, start: null, homeCity: null }]);
     expect(server.asked).toEqual(["currentMe"]);
+    // The customer's own city, from the same read: a new project opens on it, as the app's form opens on user.location.
+    const withCity = await run("api", { me: { phone: "+966590008020", contractor: null, city: { id: 1, name: "الرياض" } }, gate: { requiredForPublishers: false } });
+    expect(all(withCity, RequestForm).map((e) => e.props.homeCity)).toEqual(["الرياض"]);
   });
 
   it("NOT-A-CUSTOMER (owner, 6 Nov; 0369): a contractor's account gets the sentence and the board, never the form", async () => {

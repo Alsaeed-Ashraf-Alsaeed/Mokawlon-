@@ -91,6 +91,7 @@ export function RequestForm({
   kept,
   start = null,
   enrich = false,
+  homeCity = null,
 }: {
   /** The customer's own number: whose draft this browser keeps. */
   phone: string;
@@ -109,6 +110,9 @@ export function RequestForm({
   start?: RequestStart | null;
   /** Opened straight after the public funnel published a thin request. */
   enrich?: boolean;
+  /** The customer's own city (readMe's): a new project opens on it when it is a place, as the app's form opens on
+   *  `user.location`. */
+  homeCity?: string | null;
 }) {
   const router = useRouter();
 
@@ -125,7 +129,9 @@ export function RequestForm({
   const [specs, setSpecs] = useState<Record<string, SpecValue>>(
     () => (existing?.specs as Record<string, SpecValue>) ?? {},
   );
-  const [city, setCity] = useState(existing?.location ?? "");
+  /** The city a new project opens on, and starts again on at «تجاهل»: the customer's own, when it is a place. */
+  const openingCity = homeCity && isPlace(homeCity) ? homeCity : "";
+  const [city, setCity] = useState(existing?.location ?? openingCity);
   // The pin: the one the edit read (`kept`), or none; the app's project form holds it the same way.
   const [lat, setLat] = useState<number | null>(kept?.lat ?? null);
   const [lng, setLng] = useState<number | null>(kept?.lng ?? null);
@@ -181,6 +187,38 @@ export function RequestForm({
   const budgetMinInput = useRef<HTMLInputElement>(null);
   const budgetMaxInput = useRef<HTMLInputElement>(null);
   const reduced = useReducedMotion();
+  const formTop = useRef<HTMLFormElement>(null);
+
+  /** «تجاهل» on the restored draft (the app's ad0b149d, _discardDraft): the form starts again as a new one, as it
+   *  opens with no draft — what an idea or a book handed over included — and the draft is deleted. It used to hide
+   *  the notice and keep every answer, so the next project went out with the last one's area, budget, trades, text
+   *  and photographs (the app's walk, 8 Nov). */
+  function startOver() {
+    setDraftRestored(false);
+    setError("");
+    setTried(false);
+    setServerProblems([]);
+    setFamily("build");
+    setTypeKey("");
+    setScope("");
+    setSpecs({});
+    setCity(openingCity);
+    setLocationUrl("");
+    setLat(null);
+    setLng(null);
+    setBudgetMin("");
+    setBudgetMax("");
+    setServices((start?.services ?? []).slice(0, MAX_TRADES));
+    setIsUrgent(false);
+    setDetails(start?.details ?? "");
+    setImages([]);
+    setInspiration((start?.inspiration ?? []).slice(0, MAX_REQUEST_IMAGES));
+    setUploads({});
+    setUncopied(new Set());
+    clearRequestDraft(phone);
+    // The app's step 0: back to the form's first question.
+    formTop.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  }
 
   // Restore once, and never over an edit: `existing` is the stored document,
   // and a stale draft writing over it would silently revert a saved request.
@@ -206,7 +244,8 @@ export function RequestForm({
     if (d.specs && typeof d.specs === "object" && !Array.isArray(d.specs)) {
       setSpecs(d.specs as Record<string, SpecValue>);
     }
-    setCity(str("city"));
+    // Only a place: a draft with none leaves the city the form opened on, as the app's restore does.
+    if (isPlace(str("city"))) setCity(str("city"));
     setLocationUrl(str("locationUrl"));
     if (typeof d.lat === "number" && typeof d.lng === "number") {
       setLat(d.lat);
@@ -489,15 +528,18 @@ export function RequestForm({
     ));
 
   return (
-    <form onSubmit={submit} className="space-y-10">
+    <form ref={formTop} onSubmit={submit} className="scroll-mt-24 space-y-10">
       <ProblemList shown={shown} stepOf={stepOf} busy={busy} onPick={reveal} />
       {draftRestored && !error && shown.length === 0 && (
-        <p className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink-muted">
+        <p
+          className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink-muted"
+          style={{ animation: "enter-up var(--duration-medium) var(--ease-enter) both" }}
+        >
           <span>استعدنا مسودة طلبك غير المنشور</span>
           <button
             type="button"
-            onClick={() => { clearRequestDraft(phone); setDraftRestored(false); }}
-            className="shrink-0 underline"
+            onClick={startOver}
+            className="shrink-0 rounded-lg px-2 py-1 font-semibold text-accent underline-offset-4 transition-colors duration-fast hover:bg-accent-soft hover:underline"
           >
             تجاهل
           </button>

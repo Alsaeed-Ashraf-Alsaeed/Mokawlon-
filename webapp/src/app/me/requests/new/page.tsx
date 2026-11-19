@@ -24,6 +24,9 @@ interface Customer {
   owner: RequestOwner | null;
   /** The account's type for the rail (me_api.dart's `role == 'customer'`), from this same read; unknown on Firebase. */
   wasCustomer?: boolean | null;
+  /** The account's own city (readMe's), which a new project opens on as the app's form opens on `user.location`; none
+   *  on Firebase. */
+  homeCity?: string | null;
 }
 
 async function firebaseCustomer(): Promise<Customer | null> {
@@ -54,6 +57,7 @@ async function apiCustomer(): Promise<Customer | null> {
     owner: null,
     contractor: found.me.contractor !== null,
     wasCustomer: found.me.role === "customer",
+    homeCity: found.me.city?.name ?? null,
   };
 }
 
@@ -108,7 +112,7 @@ export default async function NewRequestPage({ searchParams }: Partial<Search> =
       wasCustomer={customer.wasCustomer ?? null}
       lede="كل سؤال هنا سؤال يسأله المقاول قبل أن يسعّر. الإجابة عنها الآن تعني عروضاً بأرقام بدل «السعر بعد المعاينة»."
     >
-      <RequestForm phone={customer.phone} owner={customer.owner} start={await startOf(from, api)} />
+      <RequestForm phone={customer.phone} owner={customer.owner} start={await startOf(from, api)} homeCity={customer.homeCity} />
     </MeShell>
   );
 }
