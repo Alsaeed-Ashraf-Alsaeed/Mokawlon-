@@ -1,18 +1,12 @@
-// منصة مقاولون — the reviewed contractor's one reply on the new backend (W-6b), as the app's API build asks and sends
-// it (reviews_api.dart: whose profile it is from the account its tokens name, F3 for the answer): B1 names the
-// signed-in account, and F3 takes the reply by the review's id as C3 served it, once, and tells the reviewer itself
-// (0271's `review_reply`). Each answers by the API's error model; what a refusal means is the engine's.
+// منصة مقاولون — a rated account's one answer to any of its ratings on the new backend, as my_ratings_api.dart sends it from
+// «تقييماتي» (ratings_page.dart's answerRating): a project's by F3, a property's by S-B, a good's by S-G2, once each. And B1, the
+// signed-in account (guestSaved.ts reads its id). Each answers by the API's error model; what a refusal means is the caller's
+// (ratings/replyBox.ts).
 import { apiGet, apiPost, type ApiResult } from "./client";
 
 /** GET /me (B1): the signed-in account; only its id is read here. 401 for nobody. */
 export function myAccount(fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
   return apiGet("/me", fetcher);
-}
-
-/** POST /reviews/:reviewId/reply (F3), 1–300 characters: when it was replied. 404 `not_found`, 403 `forbidden`
- *  (reason `not_the_subject`), 409 `conflict` (reason `already_replied`). */
-export function replyToReview(reviewId: string, reply: string, fetcher?: typeof fetch): Promise<ApiResult<{ repliedAt: string }>> {
-  return apiPost(`/reviews/${encodeURIComponent(reviewId)}/reply`, { reply }, fetcher);
 }
 
 /** The route a rating of each kind is answered by (my_ratings_api.dart's reply): a project's F3, a property's S-B, a good's S-G2. */
