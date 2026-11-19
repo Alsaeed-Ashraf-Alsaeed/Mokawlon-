@@ -7,7 +7,8 @@ import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { personThrough } from "@/lib/data/ratingsPages";
 import {
-  contractorPageOf, memberSince, PROFILE_WORDS, profileChips, profileHref, profileMarks, profileRatingsHref, type ProfileChip,
+  contractorPageOf, memberSince, PROFILE_WORDS, profileChips, profileHref, profileListFrom, profileMarks, profileRatingsHref,
+  type ProfileChip,
 } from "@/lib/models/publicProfile";
 import { RATINGS_OPEN } from "@/lib/models/ratings";
 import { STAGGER } from "@/lib/motion";
@@ -16,6 +17,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
+import { ProfileLists } from "@/components/ratings/ProfileLists";
 import { RatingsMotion } from "@/components/ratings/RatingsMotion";
 import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
 
@@ -25,17 +27,20 @@ import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
  * other party (`by-thread`, signed in only). The photo, the name, under it the official marks «نفاذ» and «فال» (OfficialBadge, a6d676a3:
  * badges, never a number), the chips («مقاول» or «صاحب مشروع أو عقار», «حساب موثق»), the city and «عضو منذ …», then the same ratings
  * card as the account's own,
- * with «عرض كل التقييمات» to every rating, read only. No contact of any kind: the server sends none. A contractor is sent to their
+ * with «عرض كل التقييمات» to every rating, read only; under it what the person publishes, in three tabs (S-C2, ProfileLists:
+ * «العقارات», «إعلانات السوق», «المشاريع», `?list=`, the first the kind of thing the profile was reached through). No contact of any
+ * kind: the server sends none. A contractor is sent to their
  * contractor page (openContractorPageInPlace); a door that names nobody is «هذا الملف غير متاح» (a 404); a signed door asked by a
  * guest sends them to sign in and back.
  *
  * Reads: one query (core's publicProfile, as the visitor when signed in, else the public reader), shared by the metadata and the
- * page. Per request: who is asking decides what a signed door answers. Not indexed: the same person stands behind many doors.
+ * page; then, streamed under the card, the chosen tab's first page (three core queries, ProfileLists). Per request: who is asking
+ * decides what a signed door answers. Not indexed: the same person stands behind many doors.
  */
 
 export const dynamic = "force-dynamic";
 
-type Params = { params: Promise<{ door: string; key: string }> };
+type Params = { params: Promise<{ door: string; key: string }>; searchParams?: Promise<{ list?: string | string[] }> };
 
 const personOf = cache((door: string, key: string) => personThrough(door, key));
 
@@ -82,8 +87,9 @@ function ProfilePhoto({ url, name }: { url: string; name: string }) {
   );
 }
 
-export default async function PublicProfilePage({ params }: Params) {
+export default async function PublicProfilePage({ params, searchParams }: Params) {
   const { door: segment, key } = await params;
+  const chosen = profileListFrom((await searchParams)?.list);
   const who = await personOf(segment, key);
   if (who.kind === "signin") redirect(`/login?next=${encodeURIComponent(profileHref(who.door, key))}`);
   if (who.kind === "missing") notFound();
@@ -166,6 +172,7 @@ export default async function PublicProfilePage({ params }: Params) {
             }
           />
         </div>
+        <ProfileLists door={who.door} personKey={key} chosen={chosen} />
       </Container>
     </main>
   );

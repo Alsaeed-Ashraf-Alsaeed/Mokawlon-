@@ -18,15 +18,18 @@ export interface RatingsTab {
 /**
  * «الكل (N)» and one tab per kind, each with its count (ratings_page.dart's _Tabs): real links (`?kind=`), so a reader with no
  * script and a crawler follow them, and the page reads the chosen kind on the server. The pill slides to the tab pressed at once,
- * before the page answers, and stays where the address says once it has.
+ * before the page answers, and stays where the address says once it has. A profile's three lists (`?list=`) draw the same tabs
+ * under their own `ariaLabel` and `group`, so two rows of tabs on one page never share a pill.
  */
-export function RatingsTabs({ tabs, selected }: { tabs: RatingsTab[]; selected: string }) {
+export function RatingsTabs({
+  tabs, selected, ariaLabel = "أنواع التقييمات", group = "ratings-tabs",
+}: { tabs: RatingsTab[]; selected: string; ariaLabel?: string; group?: string }) {
   const [shown, setShown] = useState(selected);
   useEffect(() => setShown(selected), [selected]);
   return (
     <MotionConfig reducedMotion="user">
-      <LayoutGroup id="ratings-tabs">
-        <nav aria-label="أنواع التقييمات" className="-mx-1 overflow-x-auto px-1 pb-1">
+      <LayoutGroup id={group}>
+        <nav aria-label={ariaLabel} className="-mx-1 overflow-x-auto px-1 pb-1">
           <ul className="inline-flex gap-1 rounded-full border border-card-edge bg-card/80 p-1 shadow-soft backdrop-blur">
             {tabs.map((t) => {
               const on = t.key === shown;

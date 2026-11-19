@@ -8,11 +8,18 @@
 //                                        as the visitor when signed in and by the public reader otherwise, as the route's asWho
 //                                        does; the signed doors (a thread, an account, a rating's subject) answer a guest nothing.
 // One query for the card and one for a page of twenty ratings; a notice's `?rating=` reads at most five pages (the app's seek).
+//   a person's three lists            → core's publicItems through the same door (GET /profiles/:door/:key/{properties|listings|
+//                                        projects}), as the same caller: three queries a page of fifteen (the person, their ids,
+//                                        the board's cards by those ids), each card named as its board names it.
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import {
-  PROFILE_DOORS, publicProfile, publicRatings, SIGNED_DOORS, type ProfileDoor, type PublicProfile,
+  PROFILE_DOORS, publicItems, publicProfile, publicRatings, SIGNED_DOORS, type ProfileDoor, type ProfileItemsPage, type ProfileList,
+  type PublicProfile,
 } from "../../../../backend/core/src/profiles.ts";
+import type { PropertyCard as CorePropertyCard } from "../../../../backend/core/src/properties.ts";
+import type { ListingCard as CoreListingCard } from "../../../../backend/core/src/listings.ts";
+import type { RequestCard as CoreRequestCard } from "../../../../backend/core/src/requests.ts";
 import { myRatings, type RatingKind, type RatingsPage } from "../../../../backend/core/src/ratings.ts";
 import { readMe } from "../../../../backend/core/src/me.ts";
 import { asVisitor } from "@/lib/auth/account";
@@ -21,8 +28,13 @@ import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
 import { ratingView, summaryOf, type RatingSummary, type RatingView } from "@/lib/models/ratings";
 import { profileKeyOk } from "@/lib/models/publicProfile";
+import { cardFromCore as propertyCardFromCore, type PropertyCardView } from "@/lib/models/propertyCard";
+import { listingCardFromCore, type ListingCardView } from "@/lib/models/listingCard";
+import { requestCardFromCore, type RequestCardView } from "@/lib/models/requestCard";
+import { places, type Places } from "./placeCatalogue";
+import { trades, type Trades } from "./tradeCatalogue";
 
-export type { ProfileDoor, PublicProfile };
+export type { ProfileDoor, ProfileList, PublicProfile };
 
 /** One page of ratings as the pages draw it: the card's numbers, the ratings worth drawing, and the next page's cursor. */
 export interface RatingsRead {
@@ -154,5 +166,61 @@ export async function seekRating(
     const page = await more(read.next);
     if (page === null) return { read, found: false, gone: false };
     read = { summary: read.summary, items: [...read.items, ...page.items], next: page.next };
+  }
+}
+
+/** A page of one of the person's lists as the page draws it: the board's own cards, in the server's order, and the next page's
+ *  cursor (null at the end). */
+export type ProfileCards =
+  | { list: "properties"; cards: PropertyCardView[]; next: string | null }
+  | { list: "listings"; cards: ListingCardView[]; next: string | null }
+  | { list: "projects"; cards: RequestCardView[]; next: string | null };
+
+export type ItemsAnswer =
+  | { kind: "page"; read: ProfileCards }
+  /** The cursor was not minted for this list: nothing is added. */
+  | { kind: "restart" }
+  /** The person is not to be shown any more (the route's one 404), or not to this caller: the list is simply empty, as the app
+   *  takes it (public_profile_api.dart's _list) — the page above already said who it was. */
+  | { kind: "missing" };
+
+/** Core's page of a list as cards, each named as its board names it (mySavedPostgres.ts): a property by its city and district, a
+ *  listing by its city, a project by its trades, city and district. */
+export async function profileCardsOf(list: ProfileList, page: ProfileItemsPage, pl: Places, tr: Trades): Promise<ProfileCards> {
+  const next = page.nextCursor;
+  if (list === "properties") {
+    const items = page.items as CorePropertyCard[];
+    return { list, next, cards: await Promise.all(items.map(async (c) => propertyCardFromCore(c, await pl.cardPlaceNames(c)))) };
+  }
+  if (list === "listings") {
+    const items = page.items as CoreListingCard[];
+    return {
+      list, next,
+      cards: await Promise.all(items.map(async (c) => listingCardFromCore(c, { city: (await pl.cardPlaceNames(c)).city }))),
+    };
+  }
+  const items = page.items as CoreRequestCard[];
+  return {
+    list, next,
+    cards: await Promise.all(items.map(async (c) => requestCardFromCore(c, {
+      trades: await tr.tradeNames(c.trades),
+      ...(await pl.cardPlaceNames({ cityId: c.cityId, districtId: c.districtId })),
+    }))),
+  };
+}
+
+/** One page of the person's `list` through `door`, newest first, as whoever is looking (the route's asWho): the first page, or
+ *  the one after `cursor`. */
+export async function publicItemsRead(
+  door: ProfileDoor, key: string, list: ProfileList, cursor?: string,
+  catalogues: { pl: Places; tr: Trades } = { pl: places(), tr: trades() },
+): Promise<ItemsAnswer> {
+  try {
+    const r = await asCaller(door, (tx) => publicItems(tx, door, key, list, cursor ? { cursor } : {}));
+    if (r === "signin" || r === "missing" || r.value === null) return { kind: "missing" };
+    return { kind: "page", read: await profileCardsOf(list, r.value, catalogues.pl, catalogues.tr) };
+  } catch (e) {
+    if (e instanceof BadCursorError && cursor) return { kind: "restart" };
+    throw e;
   }
 }

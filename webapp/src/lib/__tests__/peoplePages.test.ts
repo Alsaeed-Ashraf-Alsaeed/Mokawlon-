@@ -19,6 +19,7 @@ vi.mock("next/navigation", async (orig) => ({
 // Who is asking, and core's answer: the real personThrough runs over these (asCaller, the route's asWho).
 const env = vi.hoisted(() => ({
   signed: true, mode: "api" as "api" | "firebase", profile: null as unknown, asked: [] as unknown[], readers: [] as string[],
+  items: (() => null) as (q: { cursor?: string }) => unknown,
 }));
 vi.mock("@/lib/auth/signInMode", async (orig) => ({ ...(await orig<object>()), signInFrom: () => env.mode }));
 vi.mock("@/lib/auth/account", async (orig) => ({
@@ -34,11 +35,16 @@ vi.mock("@/lib/postgres/reader", () => ({ publicReader: async () => { env.reader
 vi.mock("../../../../backend/core/src/profiles.ts", async (orig) => ({
   ...(await orig<object>()),
   publicProfile: async (_q: unknown, door: string, key: string) => { env.asked.push([door, key]); return env.profile; },
+  publicItems: async (_q: unknown, door: string, key: string, list: string, q: { cursor?: string }) => {
+    env.asked.push(["items", door, key, list, q]);
+    return env.items(q);
+  },
 }));
 
 // The pages' reads, stood in: the person and their ratings.
 const pages = vi.hoisted(() => ({
   who: null as unknown, ratings: (() => null) as (q: { kind?: string; cursor?: string }) => unknown, asked: [] as unknown[],
+  items: (() => null) as (list: string, cursor?: string) => unknown,
 }));
 vi.mock("@/lib/data/ratingsPages", async (orig) => ({
   ...(await orig<object>()),
@@ -47,12 +53,26 @@ vi.mock("@/lib/data/ratingsPages", async (orig) => ({
     pages.asked.push(["ratings", door, key, q]);
     return pages.ratings(q);
   },
+  publicItemsRead: async (door: string, key: string, list: string, cursor?: string) => {
+    pages.asked.push(["items", door, key, list, ...(cursor ? [cursor] : [])]);
+    return pages.items(list, cursor);
+  },
 }));
 
 import {
-  contractorPageOf, memberSince, PROFILE_KEY_MAX, PROFILE_WORDS, profileChips, profileHref, profileMarks, profileRatingsHref,
-  projectOwnerHref, ratingGivenHref, raterProfileHref, type PublicProfile,
+  contractorPageOf, firstProfileList, memberSince, PROFILE_KEY_MAX, PROFILE_LIST_ORDER, PROFILE_LISTS, PROFILE_WORDS, profileChips,
+  profileHref, profileListFrom, profileListHref, profileMarks, profileRatingsHref, projectOwnerHref, ratingGivenHref, raterProfileHref,
+  type PublicProfile,
 } from "@/lib/models/publicProfile";
+import { Suspense } from "react";
+import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
+import { AppendList, type MorePage } from "@/components/layout/AppendList";
+import { ListingCard } from "@/components/ListingCard";
+import { PropertyCard } from "@/components/PropertyCard";
+import { RequestCard } from "@/components/RequestCard";
+import { ListLine, ProfileListPage, ProfileLists } from "@/components/ratings/ProfileLists";
+import { RatingsTabs } from "@/components/ratings/RatingsTabs";
+import { ReadAgainButton } from "@/components/ratings/ReadAgainButton";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { RATINGS_OPEN, type RatingSummary, type RatingView } from "@/lib/models/ratings";
 import type { RatingsRead } from "@/lib/data/ratingsPages";
@@ -96,6 +116,8 @@ beforeEach(() => {
   pages.who = { kind: "page", door: "review", key: RATING, profile: person() };
   pages.ratings = () => ({ kind: "page", read: read([rating("a")], null) });
   pages.asked = [];
+  pages.items = (list) => ({ kind: "page", read: { list, cards: [], next: null } });
+  env.items = () => ({ items: [], nextCursor: null });
 });
 
 describe("the words and the doors are the app's", () => {
@@ -180,9 +202,9 @@ describe("a person through a door (personThrough, the route's asWho)", () => {
 });
 
 describe("the profile page", () => {
-  const render = async (door = "by-review", key = RATING) => {
+  const render = async (door = "by-review", key = RATING, search: Record<string, string> = {}) => {
     const { default: Page } = await import("@/app/people/[door]/[key]/page");
-    return Page({ params: Promise.resolve({ door, key }) } as never);
+    return Page({ params: Promise.resolve({ door, key }), searchParams: Promise.resolve(search) } as never);
   };
 
   it("the photo, the name, the marks under it, the chips in order, the city and «عضو منذ», the card and the way to every rating", async () => {
@@ -227,6 +249,20 @@ describe("the profile page", () => {
     expect(await thrown(render())).toBe("NEXT_NOT_FOUND");
     pages.who = { kind: "signin", door: "thread" };
     expect(await thrown(render("by-thread"))).toBe(`NEXT_REDIRECT 307 /login?next=${encodeURIComponent(`/people/by-thread/${RATING}`)}`);
+  });
+
+  it("under the card, what the person publishes, through the same door and key; `?list=` chooses the tab, an unknown one none", async () => {
+    pages.who = { kind: "page", door: "listing", key: "l-7", profile: person() };
+    const tree = await render("by-listing", "l-7");
+    expect(all(tree, (e) => e.type === RatingsOverallCard || e.type === ProfileLists).map((e) => (e.type === ProfileLists ? "lists" : "card")))
+      .toEqual(["card", "lists"]);
+    expect(all(tree, (e) => e.type === ProfileLists).map((e) => e.props)).toEqual([{ door: "listing", personKey: "l-7", chosen: null }]);
+    const chosen = await render("by-listing", "l-7", { list: "projects" });
+    expect(all(chosen, (e) => e.type === ProfileLists)[0].props.chosen).toBe("projects");
+    const unknown = await render("by-listing", "l-7", { list: "goods" });
+    expect(all(unknown, (e) => e.type === ProfileLists)[0].props.chosen).toBeNull();
+    // The page reads the person; the list is read under it, by the lists' own part.
+    expect(pages.asked.filter((a) => (a as string[])[0] === "items")).toEqual([]);
   });
 
   it("its metadata: the name and «الملف الشخصي», never indexed", async () => {
@@ -285,5 +321,181 @@ describe("a rating's tile", () => {
     const tile = RatingTile({ r: rating(RATING), replyLabel: "رد نورة", replierImageUrl: "" });
     const [link] = all(tile, (e) => "data-rater-link" in e.props);
     expect(link.props.href).toBe(`/people/by-review/${RATING}`);
+  });
+});
+
+
+/** Core's rows as each board's view answers them (mySavedList.test.ts's, one of each). */
+const PID = "01a23001-2c3d-7e4f-8a9b-0c1d2e3f4a5b", LID = "01a24001-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+const RID = "01a22001-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+const ROWS: Record<string, Record<string, unknown>> = {
+  [PID]: {
+    id: PID, slug: "فيلا-للبيع-الرياض-1p2m8x", title: "فيلا للبيع", description: "وصف", property_type: "villa",
+    offer_type: "sale", offer_group: "sale", advertiser_role: "owner", city_id: 3, region_id: 1, district_id: 42,
+    district_raw: null, area: "400.00", price: "2500000.00", price_negotiable: false, deal_status: "available",
+    ad_license_number: "7200012345", ad_license_expiry: "2027-01-01", posted_at: new Date("2026-10-01T09:00:00Z"),
+    rooms: 5, bedrooms: 4, bathrooms: 3, floors: 2, cover_image: "https://files.example/a.webp",
+  },
+  [LID]: {
+    id: LID, slug: "مضخة-مياه-1x7q2w", title: "مضخة مياه", description: "جديدة", category_key: "pumps",
+    offer_type: "sale", offer_group: "sale", condition: "new", brand: null, model: null, quantity: 1, min_order: 0,
+    unit_key: null, unit_raw: null, price: "900", price_text: "", price_unit: null, price_negotiable: false,
+    vat_included: true, city_id: 3, region_id: 1, district_id: null, district_raw: null, delivery_scope: null,
+    delivery_available: false, deal_status: "available", posted_at: new Date("2026-10-02T09:00:00Z"),
+    cover_image: "https://files.example/b.webp",
+  },
+  [RID]: {
+    id: RID, slug: "سباك-الرياض-1k2m9q", details: "ترميم حمامين\nمع تغيير المواسير", city_id: 3, region_id: 1,
+    district_id: 42, project_type_key: null, contract_scope: null, budget_min: "10000", budget_max: "20000",
+    is_urgent: false, applications_count: 2, published_at: new Date("2026-10-20T08:00:00Z"), views: 9,
+    poster_first_name: "محمد", status: "open", trades: [1], photo_count: "1",
+  },
+};
+const PLACES = {
+  boardPlaceFilter: async () => ({}),
+  cardPlaceNames: async (row: { cityId: number | null; districtId: number | null }) =>
+    ({ city: row.cityId === 3 ? "الرياض" : null, district: row.districtId === 42 ? "الملقا" : null }),
+};
+const TRADES = { tradeFilter: async () => ({}), tradeNames: async (ids: readonly number[]) => ids.map((i) => (i === 1 ? "سباكة" : `trade ${i}`)) };
+const CATALOGUES = { pl: PLACES as never, tr: TRADES as never };
+
+describe("a person's three lists (S-C2; public_profile_page.dart's PublicListsSection)", () => {
+  it("the words, the tabs' order, the first tab and the page are the app's", () => {
+    const page = dart("ui/pages/public_profile_page.dart");
+    expect(dart("data/api/public_profile_api.dart")).toContain(`enum ProfileList { ${PROFILE_LIST_ORDER.join(", ")} }`);
+    for (const l of PROFILE_LIST_ORDER) {
+      expect(page).toContain(`  ProfileList.${l}: '${PROFILE_LISTS.tabs[l]}',`);
+      expect(page).toContain(`  ProfileList.${l}: '${PROFILE_LISTS.empty[l]}',`);
+    }
+    expect(page).toContain(`const String kPublicListFailed = '${PROFILE_LISTS.failed}';`);
+    expect(page).toContain(`const String kPublicListMore = '${PROFILE_LISTS.more}';`);
+    expect(page).toContain(`const String kPublicProfileRetry = '${PROFILE_LISTS.retry}';`);
+    expect(page).toContain("ProfileDoor.listing => ProfileList.listings,\n      ProfileDoor.request => ProfileList.projects,\n      _ => ProfileList.properties,");
+    expect(page).toContain("const int kPublicListPageSize = 15;");
+    expect(page).toContain("_Line(text: kPublicListFailed, action: kPublicProfileRetry, onAction: () => _load(_shown))");
+    // Written out: the words the visitor reads.
+    expect(PROFILE_LISTS.tabs).toEqual({ properties: "العقارات", listings: "إعلانات السوق", projects: "المشاريع" });
+    expect(PROFILE_LISTS.empty).toEqual({
+      properties: "لا توجد عقارات معروضة", listings: "لا توجد إعلانات في السوق", projects: "لا توجد مشاريع منشورة",
+    });
+  });
+
+  it("the first tab: a listing's seller on the listings, a project's customer on the projects, every other door on the properties", () => {
+    expect(firstProfileList("listing")).toBe("listings");
+    expect(firstProfileList("request")).toBe("projects");
+    for (const d of ["property", "review", "thread", "contractor", "account", "rated"] as const) expect(firstProfileList(d)).toBe("properties");
+    expect(profileListFrom("listings")).toBe("listings");
+    expect(profileListFrom(["projects", "listings"])).toBe("projects");
+    for (const v of ["goods", "", "toString", undefined]) expect(profileListFrom(v)).toBeNull();
+    expect(profileListHref("property", "p 1", "listings")).toBe("/people/by-property/p%201?list=listings");
+  });
+
+  it("the tabs in the app's order, the door's first; the chosen tab alone is read; room kept only once a tab was chosen", () => {
+    const first = ProfileLists({ door: "listing", personKey: "l1", chosen: null }) as unknown as El;
+    const [tabs] = all(first, (e) => e.type === RatingsTabs);
+    expect(tabs.props.tabs).toEqual([
+      { key: "properties", label: "العقارات", href: "/people/by-listing/l1?list=properties" },
+      { key: "listings", label: "إعلانات السوق", href: "/people/by-listing/l1?list=listings" },
+      { key: "projects", label: "المشاريع", href: "/people/by-listing/l1?list=projects" },
+    ]);
+    expect(tabs.props).toMatchObject({ selected: "listings", group: "profile-lists" });
+    const [boundary] = all(first, (e) => e.type === Suspense) as unknown as { key: string }[];
+    expect(boundary.key).toBe("listings");
+    expect(all(first, (e) => e.type === ProfileListPage).map((e) => e.props)).toEqual([{ door: "listing", personKey: "l1", list: "listings" }]);
+    expect(String(first.props.className)).not.toContain("min-h-screen");
+    const chosen = ProfileLists({ door: "listing", personKey: "l1", chosen: "projects" }) as unknown as El;
+    expect(all(chosen, (e) => e.type === RatingsTabs)[0].props.selected).toBe("projects");
+    expect(all(chosen, (e) => e.type === ProfileListPage).map((e) => e.props.list)).toEqual(["projects"]);
+    expect(String(chosen.props.className)).toContain("min-h-screen");
+  });
+
+  it("a page of cards, each list by its board's card, in AppendList; «عرض المزيد» reads the next through the same door", async () => {
+    pages.items = (list, cursor) => ({
+      kind: "page", read: { list, cards: cursor ? [{ href: "/x3" }] : [{ href: "/x1" }, { href: "/x2" }], next: cursor ? null : "c1" },
+    });
+    const hrefs = (rows: unknown, Card: unknown) =>
+      all(rows, (e) => e.type === Card).map((e) => (e.props.property ?? e.props.listing ?? e.props.request) as { href: string }).map((c) => c.href);
+    for (const [list, Card] of [["properties", PropertyCard], ["listings", ListingCard], ["projects", RequestCard]] as const) {
+      pages.asked = [];
+      const [append] = all(await ProfileListPage({ door: "review", personKey: RATING, list }), (e) => e.type === AppendList);
+      expect(append.props).toMatchObject({ initialNext: "c1", initialHref: null, label: "عرض المزيد", failedLabel: "تعذر التحميل" });
+      expect(hrefs(append.props.children, Card)).toEqual(["/x1", "/x2"]);
+      const more = await (append.props.load as (c: string) => Promise<MorePage>)("c1");
+      expect(hrefs(more.rows, Card)).toEqual(["/x3"]);
+      expect(more).toMatchObject({ next: null, href: null });
+      expect(pages.asked).toEqual([["items", "review", RATING, list], ["items", "review", RATING, list, "c1"]]);
+    }
+  });
+
+  it("nothing in it, or the person gone: the tab's own line; a page that did not come: «تعذر التحميل» and «إعادة المحاولة»", async () => {
+    const line = (tree: unknown) => all(tree, (e) => e.type === ListLine).map((e) => [e.props.text, e.props.retry ?? false]);
+    const said = { properties: "لا توجد عقارات معروضة", listings: "لا توجد إعلانات في السوق", projects: "لا توجد مشاريع منشورة" };
+    for (const list of PROFILE_LIST_ORDER) {
+      const tree = await ProfileListPage({ door: "review", personKey: RATING, list });
+      expect(line(tree)).toEqual([[said[list], false]]);
+      expect(all(tree, (e) => e.type === AppendList)).toEqual([]);
+    }
+    pages.items = () => ({ kind: "missing" });
+    expect(line(await ProfileListPage({ door: "review", personKey: RATING, list: "projects" }))).toEqual([[said.projects, false]]);
+    pages.items = () => { throw new Error("down"); };
+    expect(line(await ProfileListPage({ door: "review", personKey: RATING, list: "listings" }))).toEqual([["تعذر التحميل", true]]);
+    // The line draws its words, and «إعادة المحاولة» only where the page did not come.
+    const drawn = (retry: boolean) => ListLine({ text: "تعذر التحميل", retry }) as unknown as El;
+    expect(all(drawn(true), (e) => e.type === "p").map(words)).toEqual(["تعذر التحميل"]);
+    expect(all(drawn(true), (e) => e.type === ReadAgainButton).map((e) => e.props.label)).toEqual(["إعادة المحاولة"]);
+    expect(all(drawn(false), (e) => e.type === ReadAgainButton)).toEqual([]);
+    // «عرض المزيد» refused (a cursor not minted, the person gone since): nothing is added, said in the app's words.
+    pages.items = (list, cursor) => (cursor ? { kind: "restart" } : { kind: "page", read: { list, cards: [{ href: "/a" }], next: "c1" } });
+    const [append] = all(await ProfileListPage({ door: "review", personKey: RATING, list: "properties" }), (e) => e.type === AppendList);
+    expect(await (append.props.load as (c: string) => Promise<MorePage>)("c1"))
+      .toEqual({ rows: null, next: null, href: null, failed: "تعذر التحميل" });
+  });
+});
+
+describe("a person's list through a door (publicItemsRead, the route's asWho)", () => {
+  const real = async () => vi.importActual<typeof import("@/lib/data/ratingsPages")>("@/lib/data/ratingsPages");
+
+  it("as the visitor, the list and the cursor asked; a guest by the public reader and never at a signed door; a miss is empty", async () => {
+    const { publicItemsRead } = await real();
+    env.items = (q) => ({ items: [], nextCursor: q.cursor ? null : "n1" });
+    expect(await publicItemsRead("review", RATING, "listings", undefined, CATALOGUES))
+      .toEqual({ kind: "page", read: { list: "listings", cards: [], next: "n1" } });
+    expect(await publicItemsRead("review", RATING, "listings", "n1", CATALOGUES))
+      .toEqual({ kind: "page", read: { list: "listings", cards: [], next: null } });
+    expect(env.asked).toEqual([["items", "review", RATING, "listings", {}], ["items", "review", RATING, "listings", { cursor: "n1" }]]);
+    expect(env.readers).toEqual(["visitor", "visitor"]);
+    env.signed = false; env.readers = []; env.asked = [];
+    for (const door of ["rated", "thread", "account"] as const) {
+      expect(await publicItemsRead(door, RATING, "properties", undefined, CATALOGUES)).toEqual({ kind: "missing" });
+    }
+    expect(env.asked).toEqual([]);
+    expect((await publicItemsRead("property", RATING, "properties", undefined, CATALOGUES)).kind).toBe("page");
+    expect(env.readers).toEqual(["public"]);
+    env.items = () => null;
+    expect(await publicItemsRead("property", RATING, "properties", undefined, CATALOGUES)).toEqual({ kind: "missing" });
+    env.items = () => { throw new BadCursorError(); };
+    expect(await publicItemsRead("property", RATING, "properties", "forged", CATALOGUES)).toEqual({ kind: "restart" });
+    await expect(publicItemsRead("property", RATING, "properties", undefined, CATALOGUES)).rejects.toThrow(BadCursorError);
+  });
+
+  it("each card is its board's: the card «المحفوظات» draws for the same row, named and placed (mySavedList holds that to the boards)", async () => {
+    const { profileCardsOf } = await real();
+    const { savedCardsFromPostgres } = await import("@/lib/data/mySavedPostgres");
+    const core = await import("../../../../backend/core/src/saved-cards.ts");
+    const byId = { query: async (_t: string, v?: unknown[]) => ({ rows: ((v?.[0] ?? []) as string[]).map((k) => ROWS[k]) }) };
+    const saved = await savedCardsFromPostgres(byId as never, PLACES as never, TRADES as never,
+      { contractor: [], property: [PID], listing: [LID], request: [RID], blocked: [] });
+    expect(await profileCardsOf("properties", { items: await core.propertyCardsByIds(byId as never, [PID]), nextCursor: "n" },
+      PLACES as never, TRADES as never)).toEqual({ list: "properties", next: "n", cards: saved.properties });
+    expect(await profileCardsOf("listings", { items: await core.listingCardsByIds(byId as never, [LID]), nextCursor: null },
+      PLACES as never, TRADES as never)).toEqual({ list: "listings", next: null, cards: saved.listings });
+    expect(await profileCardsOf("projects", { items: await core.requestCardsByIds(byId as never, [RID]), nextCursor: null },
+      PLACES as never, TRADES as never)).toEqual({ list: "projects", next: null, cards: saved.requests });
+    // The control: three cards built, named and placed, not two empty lists agreeing.
+    expect([saved.properties.length, saved.listings.length, saved.requests.length]).toEqual([1, 1, 1]);
+    expect(JSON.stringify(saved.properties)).toContain("الملقا");
+    expect(JSON.stringify(saved.listings)).toContain("الرياض");
+    expect(saved.requests[0].trades).toEqual(["سباكة"]);
+    expect(saved.requests[0].placeLine).toContain("الملقا");
   });
 });
