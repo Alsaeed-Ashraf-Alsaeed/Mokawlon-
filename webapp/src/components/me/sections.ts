@@ -21,47 +21,60 @@ export interface MeSection {
   body: string;
   icon: string;
   /** Grouping for the rail. Order here is the order shown. */
-  group: "listings" | "work" | "account";
+  group: "listings" | "advertise" | "account";
+  /** Whose row it is on the hub: a contractor's («عروضي»), a customer's («مشاريعي»), or everyone's when absent. */
+  role?: "contractor" | "customer";
 }
 
+/** The hint under a contractor's «عروضي», the first row of «حسابي» (the app's `kMyOffersRowHint`, b7a9814c; the owner,
+ *  16 Nov 2026: «here you moniter all the porjects offers and can messgae the user if they accept your offer»). */
+export const MY_OFFERS_HINT = "هنا تتابع كل عروضك على المشاريع، ويمكنك مراسلة العميل إذا قبل عرضك";
+
 /**
- * «نشاطي» first, in the app's order (profile_page.dart `_buildActivityGroup`; the owner, 14 Nov 2026, first-hand: «the
- * ask for a project then ads then the properties then the goods» for a customer, «the ads then the properties then the
- * goods» for a contractor, ONE goods row, «the only listtile should be my goods with a button add more», and «add a
- * descriptive hint below each»). Each row's `body` is the app's hint under the same row, word for word; the rows the app
- * has no twin of (طلباتي, المحادثات, المحفوظات and the account's) keep the site's own. The customer's ask is not here
- * (`ASK_SECTION`): it is an action, not a place, so the rail does not list it.
+ * «نشاطي» first, in the app's order (profile_page.dart `_buildActivityGroup`): a contractor's «عروضي» FIRST of every row
+ * (b7a9814c; the owner, 16 Nov 2026: «my offers in the contractor shoud be on the top of all the listiles»); a
+ * customer's ask, then «مشاريعي», the projects they published (530ec5f5: «add a listile with the projects the user
+ * published»; since 852fedb4 the only way to them, the bar's «طلباتي» gone); then the ads, the properties and the ONE
+ * goods row (the owner, 14 Nov 2026), the saved and the idea books. Each row's `body` is the app's hint under the same
+ * row, word for word; the rows the app has no twin of (المحادثات, المحفوظات and the account's) keep the site's own. The
+ * customer's ask is not here (`ASK_SECTION`): it is an action, not a place, so the rail does not list it — nor «أضف
+ * إعلانًا ممولًا» (`ADVERTISE_SECTION`). The rail lists every place, both roles' included; the hub draws a role's rows for
+ * that role alone (`hubSections`).
  */
 export const ME_SECTIONS: MeSection[] = [
+  { href: "/me/offers", title: "عروضي", body: MY_OFFERS_HINT, icon: "tag", group: "listings", role: "contractor" },
+  { href: "/me/requests", title: "مشاريعي", body: "المشاريع التي نشرتها: تابع عروض المقاولين عليها وعدّلها أو أغلقها", icon: "clipboard", group: "listings", role: "customer" },
   { href: "/me/ads", title: "إعلاناتي الممولة", body: "إعلاناتك الممولة: تابع مراجعتها وعدّلها أو أعد نشرها", icon: "megaphone", group: "listings" },
   { href: "/me/properties", title: "عقاراتي", body: "إعلاناتك العقارية: تابع مراجعتها وعدّلها وحدّث حالة الصفقة", icon: "home", group: "listings" },
-  // One name for this page everywhere: the nav said «إعلاناتي في السوق»,
-  // the page heading said «عروضي في السوق», and the app's tile said just
-  // «عروضي» — which collided with the quotes tile beside it.
+  // One name for this page everywhere: the nav said «إعلاناتي في السوق», the page heading said «عروضي في السوق», and the
+  // app's tile said just «عروضي» — which collided with the quotes tile beside it.
   { href: "/me/goods", title: "عروضي في السوق", body: "عروضك من مواد البناء والمعدات: تابع مراجعتها وعدّلها، وأضف عرضًا جديدًا", icon: "box", group: "listings" },
-
-  { href: "/me/requests", title: "طلباتي", body: "المشاريع التي نشرتها والعروض عليها", icon: "clipboard", group: "work" },
-  { href: "/me/offers", title: "عروضي", body: "عروض الأسعار التي قدمتها على مشاريع العملاء ونتيجة كل عرض", icon: "tag", group: "work" },
-  { href: "/me/chats", title: "المحادثات", body: "رسائلك مع العملاء والمقاولين", icon: "chat", group: "work" },
-  { href: "/me/saved", title: "المحفوظات", body: "المقاولون والمشاريع التي حفظتها", icon: "heart", group: "work" },
-  { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "صور أعمال المقاولين التي حفظتها لتعود إليها", icon: "image", group: "work" },
+  { href: "/me/saved", title: "المحفوظات", body: "المقاولون والمشاريع التي حفظتها", icon: "heart", group: "listings" },
+  { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "صور أعمال المقاولين التي حفظتها لتعود إليها", icon: "image", group: "listings" },
 
   { href: "/me/profile", title: "ملفي", body: "بياناتك، تخصصاتك، ومدينتك", icon: "user", group: "account" },
   { href: "/me/nafath", title: "توثيق الهوية عبر النفاذ", body: "التحقق من هويتك عبر النفاذ الوطني الموحد", icon: "shield", group: "account" },
   { href: "/me/verification", title: "توثيق الحساب", body: "أرسل وثائقك للحصول على علامة التوثيق", icon: "badge", group: "account" },
+  // The app's two tabs of their own, beside each other here.
+  { href: "/me/chats", title: "المحادثات", body: "رسائلك مع العملاء والمقاولين", icon: "chat", group: "account" },
   { href: "/me/notifications", title: "الإشعارات", body: "كل ما وصلك", icon: "bell", group: "account" },
   { href: "/me/settings", title: "الإعدادات", body: "الإشعارات وعرضك الافتراضي", icon: "cog", group: "account" },
   { href: "/me/blocked", title: "الحسابات المحظورة", body: "من حظرتهم، وإلغاء الحظر", icon: "ban", group: "account" },
 ];
 
-/** The first group is the app's «نشاطي»: it holds the customer's ask as well as the ads, so «إعلاناتي» no longer names it. */
+/** The first group is the app's «نشاطي»; «أعلن» is the app's section of its own (10 Nov 2026: «move to the profile as a
+ *  section»); the account's rows close the page. */
 export const ME_GROUP_LABEL: Record<MeSection["group"], string> = {
   listings: "نشاطي",
-  work: "مشاريعي",
+  advertise: "أعلن",
   account: "حسابي",
 };
 
-export const ME_GROUP_ORDER: MeSection["group"][] = ["listings", "work", "account"];
+/** The rail's groups: places only. «أعلن» holds an action, so it is the hub's alone (`HUB_GROUP_ORDER`). */
+export const ME_GROUP_ORDER: MeSection["group"][] = ["listings", "account"];
+
+/** The hub's groups, in the app's order: «نشاطي», then «أعلن», then the account. */
+export const HUB_GROUP_ORDER: MeSection["group"][] = ["listings", "advertise", "account"];
 
 /**
  * The customer's first row, the app's «أطلب تنفيذ خدمة أو مشروع» with its hint (`_isCustomer` only): the new project
@@ -73,13 +86,31 @@ export const ASK_SECTION: MeSection = {
   body: "اكتب ما تحتاجه، ويرسل لك المقاولون عروض أسعارهم",
   icon: "tool",
   group: "listings",
+  role: "customer",
 };
 
 /**
- * One group's rows on the hub: the rail's, with the customer's ask first in «نشاطي». Only an account known to be a
- * customer gets it; a build that cannot say which the account is (Firebase's: `null`) shows the rows everyone has.
+ * The app's «أعلن» section (`_buildAdvertiseGroup`, every signed-in account): «أضف إعلانًا ممولًا», the paid-ad form —
+ * what the site's header offered as «أعلن» until the app moved it into حسابي (10 Nov 2026).
+ */
+export const ADVERTISE_SECTION: MeSection = {
+  href: "/me/ads/new",
+  title: "أضف إعلانًا ممولًا",
+  body: "يظهر في الصفحة الرئيسية لكل الزوار",
+  icon: "megaphone",
+  group: "advertise",
+};
+
+/**
+ * One group's rows on the hub, in the app's order. «نشاطي»: a contractor's «عروضي» first; a customer's ask, then
+ * «مشاريعي»; then everyone's. A build that cannot say which the account is (Firebase's: `null`) shows both roles' places
+ * and no ask, so neither list is out of reach. «أعلن»: its one row, for every account.
  */
 export function hubSections(group: MeSection["group"], wasCustomer: boolean | null): MeSection[] {
+  if (group === "advertise") return [ADVERTISE_SECTION];
   const rows = ME_SECTIONS.filter((s) => s.group === group);
-  return group === "listings" && wasCustomer === true ? [ASK_SECTION, ...rows] : rows;
+  if (group !== "listings") return rows;
+  const mine = rows.filter((s) =>
+    s.role === undefined || wasCustomer === null || (s.role === "customer") === wasCustomer);
+  return wasCustomer === true ? [ASK_SECTION, ...mine] : mine;
 }

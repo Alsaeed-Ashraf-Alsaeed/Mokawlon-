@@ -1,4 +1,7 @@
-// منصة مقاولون — «نشاطي» on the account hub (/me), the site half of the app's 344238e0 (the owner, 14 Nov 2026,
+// منصة مقاولون — «نشاطي» on the account hub (/me), the site half of the app's 344238e0, 530ec5f5, 852fedb4 and b7a9814c
+// (the owner, 16 Nov 2026: a contractor's «عروضي» «on the top of all the listiles» with its hint; a customer's
+// «مشاريعي», «a listile with the projects the user published», their only way to them once «طلباتي» left the bar; and
+// earlier, 14 Nov 2026,
 // first-hand: «the ask for a project then ads then the properties then the goods» for a customer, «the ads then the
 // properties then the goods» for a contractor, ONE goods row, «the only listtile should be my goods with a button add
 // more», «add a descriptive hint below each»). The hub is drawn for a customer and for a contractor; the rail is drawn;
@@ -8,7 +11,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ASK_SECTION, ME_GROUP_LABEL, ME_SECTIONS, hubSections } from "@/components/me/sections";
+import { ADVERTISE_SECTION, ASK_SECTION, ME_GROUP_LABEL, ME_SECTIONS, MY_OFFERS_HINT, hubSections } from "@/components/me/sections";
 
 const server = vi.hoisted(() => ({ contractor: null as Record<string, unknown> | null }));
 vi.mock("server-only", () => ({}));
@@ -43,8 +46,9 @@ vi.mock("next/navigation", async (original) => ({
 }));
 
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
-const CUSTOMER_ROWS = ["/me/requests/new", "/me/ads", "/me/properties", "/me/goods"];
-const CONTRACTOR_ROWS = ["/me/ads", "/me/properties", "/me/goods"];
+const EVERYONE = ["/me/ads", "/me/properties", "/me/goods", "/me/saved", "/me/ideabooks"];
+const CUSTOMER_ROWS = ["/me/requests/new", "/me/requests", ...EVERYONE];
+const CONTRACTOR_ROWS = ["/me/offers", ...EVERYONE];
 
 /** The hub as the HTML a browser gets, for an account that is a customer or has a contractor profile. */
 async function hub(as: "customer" | "contractor"): Promise<string> {
@@ -60,65 +64,90 @@ function groupLinks(html: string, label: string): string[] {
   return [...html.slice(at, end).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 }
 
-/** «نشاطي»'s rows in the app: each row's title and the hint drawn under it (a literal, or `_hintAndCount`'s first word). */
-function appRows(): { title: string; hint: string | null }[] {
-  const dart = repo("mobile-app/lib/ui/pages/profile_page.dart");
-  const body = dart.slice(dart.indexOf("Widget _buildActivityGroup()"), dart.indexOf("static String _hintAndCount("));
+/** «نشاطي»'s rows in the app: each row's title, the hint drawn under it (a literal, `_hintAndCount`'s first word, or a
+ *  `const String` the Dart names, read where it is declared), and the condition it is drawn under. */
+const PROFILE = repo("mobile-app/lib/ui/pages/profile_page.dart");
+function appRows(): { title: string; hint: string | null; when: string }[] {
+  const body = PROFILE.slice(PROFILE.indexOf("Widget _buildActivityGroup()"), PROFILE.indexOf("static String _hintAndCount("));
   expect(body.length).toBeGreaterThan(1000);
-  return [...body.matchAll(/title: '([^']+)',\s+value: (?:'([^']+)'|_hintAndCount\(\s+'([^']+)'|(\w+))/g)]
-    .map((m) => ({ title: m[1], hint: m[2] ?? m[3] ?? null }));
+  const constant = (name: string) => PROFILE.match(new RegExp(`const String ${name} = '([^']+)';`))?.[1] ?? null;
+  return [...body.matchAll(/(?:if \(([^)]*\)?)\)\s+)?ProfileTile\(\s+title: '([^']+)',\s+value: (?:'([^']+)'|_hintAndCount\(\s+'([^']+)'|(\w+))/g)]
+    .map((m) => ({ title: m[2], hint: m[3] ?? m[4] ?? (m[5] ? constant(m[5]) : null), when: (m[1] ?? "").trim() }));
 }
 
 describe("«نشاطي» on the hub, in the owner's order", () => {
-  it("a customer's: the ask for a project, then the ads, the properties, the goods", async () => {
-    expect(groupLinks(await hub("customer"), "نشاطي")).toEqual(CUSTOMER_ROWS);
+  it("a customer's: the ask, «مشاريعي», then the ads, the properties, the goods; no «عروضي»", async () => {
+    const html = await hub("customer");
+    expect(groupLinks(html, "نشاطي")).toEqual(CUSTOMER_ROWS);
+    expect(html).not.toContain('href="/me/offers"');
   });
 
-  it("a contractor's: the ads, the properties, the goods; no ask", async () => {
+  it("a contractor's: «عروضي» first, then the ads, the properties, the goods; no ask and no «مشاريعي»", async () => {
     const html = await hub("contractor");
     expect(groupLinks(html, "نشاطي")).toEqual(CONTRACTOR_ROWS);
     expect(html).not.toContain('href="/me/requests/new"');
+    expect(html).not.toContain('href="/me/requests"');
     expect(html).not.toContain(ASK_SECTION.title);
   });
 
-  it("a build that cannot say which the account is shows the rows everyone has", () => {
-    expect(hubSections("listings", null).map((s) => s.href)).toEqual(CONTRACTOR_ROWS);
+  it("a build that cannot say which the account is shows both roles' places, and no ask", () => {
+    expect(hubSections("listings", null).map((s) => s.href)).toEqual(["/me/offers", "/me/requests", ...EVERYONE]);
     expect(hubSections("listings", false).map((s) => s.href)).toEqual(CONTRACTOR_ROWS);
     expect(hubSections("listings", true).map((s) => s.href)).toEqual(CUSTOMER_ROWS);
   });
 
-  it("the other groups are the same for both, and neither holds the ask", async () => {
+  it("«أعلن» and the account are the same for both, and neither holds the ask", async () => {
     const [customer, contractor] = [await hub("customer"), await hub("contractor")];
-    for (const label of ["مشاريعي", "حسابي"]) {
+    for (const label of ["أعلن", "حسابي"]) {
       expect(groupLinks(customer, label), label).toEqual(groupLinks(contractor, label));
       expect(groupLinks(customer, label), label).not.toContain("/me/requests/new");
     }
-    expect(groupLinks(customer, "مشاريعي")).toEqual(["/me/requests", "/me/offers", "/me/chats", "/me/saved", "/me/ideabooks"]);
+    expect(groupLinks(customer, "أعلن")).toEqual(["/me/ads/new"]);
+    expect(groupLinks(customer, "حسابي")).toContain("/me/chats");
+    // The old «مشاريعي» GROUP is gone: «مشاريعي» is a customer's row now, and no heading says it.
+    expect(customer).not.toContain(">مشاريعي</h2>");
   });
 
   it("the group is the app's «نشاطي»: it holds the ask, so «إعلاناتي» no longer names it", async () => {
     expect(ME_GROUP_LABEL.listings).toBe("نشاطي");
-    expect(repo("mobile-app/lib/ui/pages/profile_page.dart")).toContain("title: 'نشاطي',");
+    expect(PROFILE).toContain("title: 'نشاطي',");
     expect(await hub("customer")).not.toContain(">إعلاناتي</h2>");
   });
 
   it("every row's hint is drawn under its title", async () => {
-    const html = await hub("customer");
-    for (const s of [ASK_SECTION, ...ME_SECTIONS]) expect(html, s.title).toContain(`>${s.title}</span>`);
-    for (const s of [ASK_SECTION, ...ME_SECTIONS]) expect(html, s.title).toContain(`>${s.body}</span>`);
+    const [customer, contractor] = [await hub("customer"), await hub("contractor")];
+    for (const s of [ASK_SECTION, ADVERTISE_SECTION, ...ME_SECTIONS.filter((x) => x.role !== "contractor")]) {
+      expect(customer, s.title).toContain(`>${s.title}</span>`);
+      expect(customer, s.title).toContain(`>${s.body}</span>`);
+    }
+    expect(contractor).toContain(`>${MY_OFFERS_HINT}</span>`);
+  });
+});
+
+describe("«أعلن» is the app's section of its own", () => {
+  it("its one row, its hint and the form it opens are the app's", () => {
+    const advertise = PROFILE.slice(PROFILE.indexOf("Widget _buildAdvertiseGroup() {"), PROFILE.indexOf("\n  }\n", PROFILE.indexOf("Widget _buildAdvertiseGroup() {")));
+    expect(advertise).toContain(`title: '${ME_GROUP_LABEL.advertise}',`);
+    expect(advertise).toContain(`title: '${ADVERTISE_SECTION.title}',`);
+    expect(advertise).toContain(`value: '${ADVERTISE_SECTION.body}',`);
+    expect(advertise).toContain("onTap: _openPublishAd,");
+    expect(ADVERTISE_SECTION.href).toBe("/me/ads/new");
   });
 });
 
 describe("the rail lists places, not the ask", () => {
-  it("«نشاطي» in the rail: the ads, the properties, the goods, and no ask on any page", async () => {
+  it("«نشاطي» in the rail: both roles' places, the ads, the properties, the goods, the saved, the books; no action on any page", async () => {
     const { MeNav } = await import("@/components/me/MeNav");
     const html = renderToStaticMarkup(createElement(MeNav));
     expect(html).not.toContain("/me/requests/new");
+    expect(html).not.toContain("/me/ads/new");
     expect(html).toContain("نشاطي");
+    expect(html).not.toContain(">أعلن<");
     const links = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-    const desktop = links.slice(0, links.indexOf("/me/requests"));
-    expect(desktop).toEqual(["/me", ...CONTRACTOR_ROWS]);
+    const desktop = links.slice(0, links.indexOf("/me/profile"));
+    expect(desktop).toEqual(["/me", "/me/offers", "/me/requests", ...EVERYONE]);
     expect(ME_SECTIONS.map((s) => s.href)).not.toContain(ASK_SECTION.href);
+    expect(ME_SECTIONS.map((s) => s.href)).not.toContain(ADVERTISE_SECTION.href);
   });
 });
 
@@ -136,18 +165,30 @@ describe("ONE goods row: the list of one's goods, with its add button", () => {
 describe("the hints are the app's, word for word", () => {
   /** The site's row → the app's row of the same page. */
   const TWIN: Record<string, string> = {
+    "عروضي": "عروضي",
     "أطلب تنفيذ خدمة أو مشروع": "أطلب تنفيذ خدمة أو مشروع",
+    "مشاريعي": "مشاريعي",
     "إعلاناتي الممولة": "إعلاناتي",
     "عقاراتي": "عقاراتي",
     "عروضي في السوق": "عروضي في السوق",
-    "عروضي": "عروضي",
     "دفاتر الأفكار": "دفاتر أفكاري",
   };
 
   it("the app's «نشاطي» is these rows, in this order (a row added there is a row the site owes)", () => {
     expect(appRows().map((r) => r.title)).toEqual([
-      "أطلب تنفيذ خدمة أو مشروع", "إعلاناتي", "عقاراتي", "عروضي في السوق", "المفضلة", "الطلبات المحفوظة", "دفاتر أفكاري", "عروضي",
+      "عروضي", "أطلب تنفيذ خدمة أو مشروع", "مشاريعي", "إعلاناتي", "عقاراتي", "عروضي في السوق", "المفضلة",
+      "الطلبات المحفوظة", "دفاتر أفكاري",
     ]);
+  });
+
+  it("each row is drawn for whom the app draws it: «عروضي» for a contractor, the ask and «مشاريعي» for a customer", () => {
+    const when = new Map(appRows().map((r) => [r.title, r.when]));
+    expect(when.get("عروضي")).toBe("!_isCustomer && !isGuestUser");
+    expect(when.get("أطلب تنفيذ خدمة أو مشروع")).toBe("_isCustomer");
+    expect(when.get("مشاريعي")).toBe("_isCustomer");
+    expect(ME_SECTIONS.find((s) => s.href === "/me/offers")?.role).toBe("contractor");
+    expect(ME_SECTIONS.find((s) => s.href === "/me/requests")?.role).toBe("customer");
+    expect(ASK_SECTION.role).toBe("customer");
   });
 
   it("each site row with a twin says what the app's says under it", () => {
@@ -161,14 +202,18 @@ describe("the hints are the app's, word for word", () => {
     }
   });
 
-  it("the first rows' order is the app's: ask, ads, properties, goods", () => {
-    const order = hubSections("listings", true).map((s) => TWIN[s.title]);
-    expect(order).toEqual(appRows().slice(0, 4).map((r) => r.title));
+  it("the first rows' order is the app's, for each role", () => {
+    const rows = appRows().map((r) => r.title);
+    const customer = rows.filter((t) => t !== "عروضي").slice(0, 5);
+    const contractor = rows.filter((t) => !["أطلب تنفيذ خدمة أو مشروع", "مشاريعي"].includes(t)).slice(0, 4);
+    expect(hubSections("listings", true).slice(0, 5).map((s) => TWIN[s.title])).toEqual(customer);
+    expect(hubSections("listings", false).slice(0, 4).map((s) => TWIN[s.title])).toEqual(contractor);
   });
 
   it("CONTROL: the parse reads a changed hint as changed", () => {
     const app = new Map(appRows().map((r) => [r.title, r.hint]));
     expect(app.get("عقاراتي")).not.toBe("إعلاناتك العقارية وحالة مراجعتها");
     expect(app.get("المفضلة")).toBeNull();
+    expect(app.get("عروضي")).toBe(MY_OFFERS_HINT);
   });
 });

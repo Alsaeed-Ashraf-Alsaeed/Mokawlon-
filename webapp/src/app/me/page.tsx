@@ -12,8 +12,8 @@ import { getContractor } from "@/lib/data/contractors";
 import { MeShell } from "@/components/me/MeShell";
 import { MeNavIcon } from "@/components/me/MeNavIcon";
 import {
+  HUB_GROUP_ORDER,
   ME_GROUP_LABEL,
-  ME_GROUP_ORDER,
   hubSections,
 } from "@/components/me/sections";
 import { adminDb } from "@/lib/firebase/admin";
@@ -135,21 +135,35 @@ export default async function MePage() {
       <NafathPrompt phone={phone} verified={nafathVerified} gate={nafathGate} />
 
       <div className="mt-8 space-y-10">
-        {ME_GROUP_ORDER.map((group) => (
+        {/* The app's order: «نشاطي», then «أعلن» (the paid-ad form, out of the header since the app moved it into حسابي),
+            then the account. */}
+        {HUB_GROUP_ORDER.map((group) => (
           <section key={group}>
             <h2 className="text-sm font-bold text-ink-faint">
               {ME_GROUP_LABEL[group]}
             </h2>
             <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {/* «نشاطي» in the app's order, a customer's ask first (sections.ts). */}
+              {/* «نشاطي» in the app's order: a contractor's «عروضي» first, a customer's ask and «مشاريعي» first
+                  (sections.ts). The role's own row leads wide, on the brand's gradient: it is the row the app put on
+                  top of all of them. */}
               {hubSections(group, hub.wasCustomer).map((s, i) => (
-                <li key={s.href} className="in-view" style={{ animationDelay: `${(i % 6) * 35}ms` }}>
+                <li
+                  key={s.href}
+                  className={`in-view ${s.role ? "sm:col-span-2 xl:col-span-1" : ""}`}
+                  style={{ animationDelay: `${(i % 6) * 35}ms` }}
+                >
                   <Link
                     href={s.href}
                     spinner={false}
-                    className="panel lift group flex h-full gap-4 p-5"
+                    className={`panel lift group flex h-full gap-4 p-5 ${s.role ? "ring-1 ring-accent/15" : ""}`}
                   >
-                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent transition-colors duration-medium group-hover:bg-accent group-hover:text-white">
+                    <span
+                      className={`grid size-10 shrink-0 place-items-center rounded-xl transition-[background-color,color,transform] duration-medium group-hover:scale-105 ${
+                        s.role
+                          ? "bg-linear-to-br from-brand-splash to-accent-strong text-white shadow-[0_6px_16px_-8px_rgba(48,101,67,0.7)]"
+                          : "bg-accent-soft text-accent group-hover:bg-accent group-hover:text-white"
+                      }`}
+                    >
                       <MeNavIcon icon={s.icon} size={18} />
                     </span>
                     <span className="min-w-0">
