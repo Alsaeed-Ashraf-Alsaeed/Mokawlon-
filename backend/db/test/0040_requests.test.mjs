@@ -62,6 +62,10 @@ describe('the request document is fully covered', () => {
     budgetMax:     ['requests', 'budget_max'],
     isUrgent:      ['requests', 'is_urgent'],
     locationUrl:   ['requests', 'location_url'],
+    // The pin (00a0fd7f: a place on the map is a location, with or without a link): one point, which core
+    // reads as (r.location)[0] AS lng and (r.location)[1] AS lat in request-write.ts.
+    lat:           ['requests', 'location'],
+    lng:           ['requests', 'location'],
     projectType:   ['requests', 'project_type_key'],
     contractScope: ['requests', 'contract_scope'],
     specs:         ['requests', 'specs'],
