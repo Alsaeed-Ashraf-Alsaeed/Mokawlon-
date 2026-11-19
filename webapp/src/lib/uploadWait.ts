@@ -11,7 +11,7 @@
  * and says the form's own line («انتظر حتى يكتمل رفع الصور ثم …»); and the line goes by itself when the last photo
  * lands (the Dart clears its `_error` when it is still the wait's text), or when a later tap goes through.
  */
-import { useCallback, useRef, useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 
 /** The send's label while a photo is still uploading — every waiting form's, word for word. */
 export const PHOTOS_UPLOADING = "جارٍ رفع الصور…";
@@ -60,36 +60,44 @@ export function sendLabel(state: UploadWaitState, label: string): string {
 const sum = (counts: ReadonlyMap<string, number>): number => [...counts.values()].reduce((all, n) => all + n, 0);
 
 /**
+ * A form's counts and the two functions it hands out, made once for the form's life. Kept in a lazy `useState` rather
+ * than refs: the cheapest stable object React has, and the forms' tests that call a form as a function, with only
+ * `useState` stood in, still can.
+ */
+function waitBox(setState: Dispatch<SetStateAction<UploadWaitState>>) {
+  const counts = new Map<string, number>();
+  const reporters = new Map<string, (n: number) => void>();
+  return {
+    reporter(gallery: string): (n: number) => void {
+      let report = reporters.get(gallery);
+      if (!report) {
+        report = (n: number) => {
+          counts.set(gallery, n);
+          const now = sum(counts);
+          setState((s) => uploadsCounted(s, now));
+        };
+        reporters.set(gallery, report);
+      }
+      return report;
+    },
+    holds(): boolean {
+      const now = sum(counts);
+      setState((s) => sendTapped(s, now).state);
+      return sendTapped(NOTHING_UPLOADING, now).held;
+    },
+  };
+}
+
+/**
  * The wait, for one form with any number of galleries (the project form has two, its site photos and its references,
  * and waits for both together as the Dart sums `_uploadingSite + _uploadingInspiration`).
  *
  * `reporter(gallery)` is the picker's `onUploadingChanged`, the same function on every render; `holds()` is asked first
- * thing at the send and answers true when it must send nothing. The counts are read from a ref, not the last render, so
- * a tap in the same moment a photo lands is judged by what is true now.
+ * thing at the send and answers true when it must send nothing. The counts are the box's, not the last render's, so a
+ * tap in the same moment a photo lands is judged by what is true now.
  */
 export function useUploadWait() {
   const [state, setState] = useState<UploadWaitState>(NOTHING_UPLOADING);
-  const counts = useRef(new Map<string, number>());
-  const reporters = useRef(new Map<string, (n: number) => void>());
-
-  const reporter = useCallback((gallery: string) => {
-    let report = reporters.current.get(gallery);
-    if (!report) {
-      report = (n: number) => {
-        counts.current.set(gallery, n);
-        const now = sum(counts.current);
-        setState((s) => uploadsCounted(s, now));
-      };
-      reporters.current.set(gallery, report);
-    }
-    return report;
-  }, []);
-
-  const holds = useCallback((): boolean => {
-    const now = sum(counts.current);
-    setState((s) => sendTapped(s, now).state);
-    return sendTapped(NOTHING_UPLOADING, now).held;
-  }, []);
-
-  return { ...state, reporter, holds, label: (own: string) => sendLabel(state, own) };
+  const [box] = useState(() => waitBox(setState));
+  return { ...state, reporter: box.reporter, holds: box.holds, label: (own: string) => sendLabel(state, own) };
 }
