@@ -47,7 +47,8 @@ export function scoreLabel(score: number): string {
 export function reviewRefusal(rate: number, sworn: boolean, body: string, max: number): string | null {
   if (rate < 1) return REVIEW_COPY.noStars;
   if (!sworn) return REVIEW_COPY.notSworn;
-  if (body.trim().length > max) return `التقييم أطول من ${max} حرف`;
+  // In code points, as the app counts (codePointCount over the trimmed words) and the server caps: an emoji is one.
+  if (Array.from(body.trim()).length > max) return `التقييم أطول من ${max} حرف`;
   return null;
 }
 

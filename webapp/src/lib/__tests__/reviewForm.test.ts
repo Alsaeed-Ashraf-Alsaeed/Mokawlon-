@@ -305,6 +305,38 @@ describe("the form asks only its engine (ReviewFormLive)", () => {
     await s.submit();
     expect(s.alert()).toEqual(["تعذر إضافة التقييم، حاول مرة أخرى"]);
   });
+
+  it("while the send is out the button says «جارٍ الإرسال…» and a second tap sends nothing; a failure keeps every word, said above the button", async () => {
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/reviews/review_widgets.dart"), "utf8");
+    expect(app).toContain("const String kBoxSending = 'جارٍ الإرسال…';");
+    expect(app).toContain("/// nothing), the box closes only on a send that is done, and a failure is said inside the box, above its button, where the");
+    form.projects = [{ id: R(1), label: "ترميم" }];
+    let answer: (v: unknown) => void = () => {};
+    form.filed = new Promise((r) => { answer = r; });
+    form.calls = [];
+    const s = await mount();
+    s.star(4); s.type("عمل متقن"); s.swear();
+    const send = () => (all(s.draw(), (e) => e.type === "form")[0].props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
+    const out = send();
+    await settle();
+    const button = () => all(s.draw(), (e) => e.type === "button" && e.props.type === "submit")[0];
+    const face = (b: { props: Record<string, unknown> }) => all(b.props.children, (e) => typeof e.type === "function" && (e.type as { name: string }).name === "SendFace")[0];
+    expect([button().props.disabled, face(button()).props.sending]).toEqual([true, true]);
+    void send();
+    await settle();
+    expect(form.calls.filter((c) => c.startsWith("file"))).toHaveLength(1);
+    answer({ ok: false, message: "تعذر إضافة التقييم، حاول مرة أخرى" });
+    await out; await settle();
+    const tree = s.draw();
+    expect(s.alert()).toEqual(["تعذر إضافة التقييم، حاول مرة أخرى"]);
+    expect(all(tree, (e) => e.type === "textarea")[0].props.value).toBe("عمل متقن");
+    expect(all(tree, (e) => e.type === "input" && e.props.type === "checkbox")[0].props.checked).toBe(true);
+    expect(all(tree, (e) => e.props["aria-pressed"] === true).length).toBeGreaterThan(0);
+    const order = all(tree, (e) => e.props.role === "alert" || (e.type === "button" && e.props.type === "submit"));
+    expect(order.map((e) => (e.props.role === "alert" ? "failure" : "button"))).toEqual(["failure", "button"]);
+    expect([button().props.disabled, face(button()).props.sending]).toEqual([false, false]);
+    form.filed = { ok: true };
+  });
 });
 
 describe("the form by the app's sheet (review_widgets.dart's ReviewComposerSheet; the parity sweep of 9 Nov)", () => {
@@ -464,5 +496,18 @@ describe("the engine the build's, and what a build for the new backend downloads
     expect(files).toEqual(expect.arrayContaining(["components/ReviewFormLive.tsx", "components/reviewForm/apiReviewFormEngine.ts"]));
     // And with its loader undeclared the same walk reaches Firestore, through the engine Firebase's build loads.
     expect([...staticReach(SRC, ["components/ReviewForm.tsx"]).packages.keys()].filter(isFirebase)).toContain("firebase/firestore");
+  });
+});
+
+describe("the words' cap counts as the app counts (codePointCount over the trimmed words)", () => {
+  it("an emoji is one, a mark is one; spaces round the words are not counted", async () => {
+    const { reviewRefusal } = await import("@/lib/models/reviewCompose");
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/reviews/review_widgets.dart"), "utf8");
+    expect(app).toContain("final String body = _body.text.trim();");
+    expect(app).toContain(": codePointCount(body) > kMaxReviewBodyChars");
+    expect(reviewRefusal(5, true, "😀".repeat(400), 400)).toBeNull();
+    expect(reviewRefusal(5, true, ` ${"😀".repeat(400)}  `, 400)).toBeNull();
+    expect(reviewRefusal(5, true, "😀".repeat(401), 400)).toBe("التقييم أطول من 400 حرف");
+    expect(reviewRefusal(5, true, "م".repeat(400), 400)).toBeNull();
   });
 });

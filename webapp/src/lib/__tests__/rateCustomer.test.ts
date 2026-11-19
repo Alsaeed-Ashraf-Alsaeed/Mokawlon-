@@ -38,7 +38,9 @@ describe("the card's words", () => {
     expect(card.RATE_CUSTOMER_OPEN).toBe(card.RATE_CUSTOMER_TITLE);
     const section = repo("mobile-app/lib/ui/widgets/applications_section.dart");
     expect(section).toContain("label: Text(kRateCustomerTitle,");
-    expect(section).toContain(`const SnackBar(content: Text('${card.RATE_NOT_FILED}'))`);
+    // A failed send is said in the box now, not by a snack under it (the ratings audit, 16 Nov 2026: c681900d).
+    expect(widgets).toContain(`const String kRateSendFailed = '${card.RATE_NOT_FILED}';`);
+    expect(section).toContain("onSend: (RateModel r) => outcome.send(() => _usersCubit.reviewParty(widget.askedService, r)),");
     // F4's code in the API's table too, the app's kApiMessages' sentence (apiMessages.test.ts holds the table to it).
     expect(SIGN_IN_MESSAGES.already_reviewed).toBe(card.RATE_CUSTOMER_ALREADY);
   });
@@ -127,11 +129,18 @@ describe("the send", () => {
     };
     expect(await sendRating(P, 4, "تعامل راقٍ", rate(ok({ id: REVIEW.id })))).toEqual({ ok: true });
     expect(sent).toEqual([[P, 4, "تعامل راقٍ"]]);
-    expect(await sendRating(P, 4, "", rate(no(409, "already_reviewed")))).toEqual({ ok: false, already: true, message: RATE_CUSTOMER_ALREADY });
-    for (const code of ["not_hired", "validation_failed", "unauthenticated", "network", "rate_limited"]) {
-      expect(await sendRating(P, 4, "", rate(no(400, code))), code).toEqual({ ok: false, already: false, message: apiMessage({ code }) });
+    expect(await sendRating(P, 4, "", rate(no(409, "already_reviewed")))).toEqual({ ok: false, already: true, again: false, message: RATE_CUSTOMER_ALREADY });
+    // Refused by name: no other try can land.
+    for (const [status, code] of [[400, "not_hired"], [400, "validation_failed"], [401, "unauthenticated"], [404, "not_found"], [403, "forbidden"]] as const) {
+      expect(await sendRating(P, 4, "", rate(no(status, code))), code).toEqual({ ok: false, already: false, again: false, message: apiMessage({ code }) });
     }
-    expect(await sendRating(P, 4, "", rate(new Error("broken")))).toEqual({ ok: false, already: false, message: RATE_NOT_FILED });
+    // Worth another try (api_client.dart's sendMayBeTriedAgain): no answer, the server's own fault, a send too soon.
+    for (const [status, code] of [[0, "network"], [500, "internal"], [503, "unavailable"], [429, "rate_limited"]] as const) {
+      expect(await sendRating(P, 4, "", rate(no(status, code))), code).toEqual({ ok: false, already: false, again: true, message: apiMessage({ code }) });
+    }
+    expect(await sendRating(P, 4, "", rate(new Error("broken")))).toEqual({ ok: false, already: false, again: true, message: RATE_NOT_FILED });
+    expect(repo("mobile-app/lib/data/api/api_client.dart")).toContain(
+      "error is! ApiException || error.isNetwork || error.status >= 500 || error.code == 'rate_limited';");
   });
 
   it("what F4 receives from the browser: the project, the rate, and the words only when there are any", async () => {
@@ -151,17 +160,21 @@ describe("the send", () => {
     ]);
   });
 
-  it("after it: filed thanks; already on record says so and draws what F5 now says; any other refusal keeps the ask", async () => {
+  it("after it: filed thanks; worth another try, said in the box; a refusal by name closes the box; already on record closes it and draws what F5 now says", async () => {
     const { afterSend, RATE_CUSTOMER_ALREADY } = await import("@/components/RateCustomerCard");
     const reasked: string[] = [];
     const reask = (r: R) => async (p: string) => { reasked.push(p); return r as never; };
     expect(await afterSend(P, { ok: true }, reask(ok({ review: null, canReview: true })))).toEqual({ standing: "rated" });
-    expect(await afterSend(P, { ok: false, already: false, message: "x" }, reask(ok({ review: null, canReview: true })))).toEqual({ error: "x" });
+    expect(await afterSend(P, { ok: false, already: false, again: true, message: "x" }, reask(ok({ review: null, canReview: true })))).toEqual({ error: "x" });
+    expect(await afterSend(P, { ok: false, already: false, again: false, message: "y" }, reask(ok({ review: null, canReview: true })))).toEqual({ notice: "y", closed: true });
     expect(reasked).toEqual([]);
-    const already = { ok: false as const, already: true, message: RATE_CUSTOMER_ALREADY };
-    expect(await afterSend(P, already, reask(ok({ review: REVIEW, canReview: false })))).toEqual({ notice: RATE_CUSTOMER_ALREADY, standing: "rated" });
-    expect(await afterSend(P, already, reask(no(0, "network")))).toEqual({ notice: RATE_CUSTOMER_ALREADY, standing: null });
+    const already = { ok: false as const, already: true, again: false, message: RATE_CUSTOMER_ALREADY };
+    expect(await afterSend(P, already, reask(ok({ review: REVIEW, canReview: false })))).toEqual({ notice: RATE_CUSTOMER_ALREADY, closed: true, standing: "rated" });
+    expect(await afterSend(P, already, reask(no(0, "network")))).toEqual({ notice: RATE_CUSTOMER_ALREADY, closed: true, standing: null });
     expect(reasked).toEqual([P, P]);
+    // The app's: a refusal by name is said once the box is closed; a failure worth another try is the box's to say.
+    const widgets = repo("mobile-app/lib/ui/widgets/reviews/review_widgets.dart");
+    expect(widgets).toContain("if (sendMayBeTriedAgain(e)) return apiMessage(e);\n      refused = apiMessage(e);\n      return null;");
   });
 });
 
@@ -186,17 +199,23 @@ describe("what it draws", () => {
     const open = await view({ open: true });
     expect(open).toContain(`placeholder="${plan.RATING_HINT_FOR_CONTRACTOR}"`);
     expect(open).toContain(plan.RATING_FINAL);
-    expect(open).toMatch(new RegExp(`<button type="submit" disabled="" [^>]*>${plan.RATING_SEND}</button>`));
+    expect(open).toMatch(new RegExp(`<button type="submit" disabled="" [^>]*><span data-send-face="idle"[^>]*>${plan.RATING_SEND}</span></button>`));
     expect(open.match(/aria-pressed="false"/g)).toHaveLength(5);
     expect(open).not.toContain(`>${card.RATE_CUSTOMER_OPEN}</button>`);
-    expect(await view({ open: true, error: "رفض" })).toContain('<p role="alert" class="text-sm text-red-600">رفض</p>');
+    // A failure inside the box, above its button; «جارٍ الإرسال…» while the send is out, the button off.
+    const failed = await view({ open: true, error: "رفض" });
+    expect(failed).toMatch(/<p role="alert" class="[^"]*"[^>]*>رفض<\/p><button type="submit"/);
+    const out = await view({ open: true, busy: true });
+    expect(out).toMatch(/<button type="submit" disabled="" aria-busy="true"[^>]*><span data-send-face="sending"[^>]*><svg[\s\S]*?<\/svg>جارٍ الإرسال…<\/span><\/button>/);
+    expect(out).toContain('readOnly=""');
   });
 
   it("rated: the one line, no title, no stars, nothing read back", async () => {
     const card = await import("@/components/RateCustomerCard");
     const plan = await import("@/components/me/PlanCompletionCard");
     const rated = await view({ standing: "rated" });
-    expect(rated).toContain(`<p role="status" class="text-sm leading-relaxed">${plan.RATED_CUSTOMER}</p>`);
+    // The thanks, behind the ✓ a taken send leaves.
+    expect(rated).toMatch(new RegExp(`<p role="status" class="[^"]*"><span aria-hidden="true"[^>]*><svg[\\s\\S]*?</svg></span>${plan.RATED_CUSTOMER}</p>`));
     expect(rated).not.toContain(card.RATE_CUSTOMER_TITLE);
     expect(rated).not.toContain("<button");
     expect(rated).not.toContain(REVIEW.body);

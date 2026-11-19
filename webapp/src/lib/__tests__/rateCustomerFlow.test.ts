@@ -125,16 +125,27 @@ describe("the send", () => {
     expect(net.calls).toEqual([`F4 ${P} 5 `, `F5 ${P}`]);
   });
 
-  it("any other refusal: its sentence, the ask and the stars kept, and it can be sent again", async () => {
+  it("a failure worth another try: said in the box, which stays open with the stars, and it can be sent again", async () => {
     await owed();
-    net.rate = [no(403, "not_hired"), ok({ id: REVIEW.id })];
+    net.rate = [no(503, "unavailable"), ok({ id: REVIEW.id })];
     draw()!.props.onRate(3, "");
     await settle();
-    expect(draw()!.props).toMatchObject({ standing: "owed", open: true, error: apiMessage({ code: "not_hired" }), busy: false });
+    expect(draw()!.props).toMatchObject({ standing: "owed", open: true, error: apiMessage({ code: "unavailable" }), notice: null, busy: false });
     draw()!.props.onRate(3, "");
     expect(draw()!.props.error).toBeNull();
     await settle();
     expect(draw()!.props.standing).toBe("rated");
     expect(net.calls).toEqual([`F4 ${P} 3 `, `F4 ${P} 3 `]);
+  });
+
+  it("a refusal by name: the box closes and the card says why, the ask kept; opened again, the sentence goes", async () => {
+    await owed();
+    net.rate = [no(403, "not_hired")];
+    draw()!.props.onRate(3, "");
+    await settle();
+    expect(draw()!.props).toMatchObject({ standing: "owed", open: false, error: null, notice: apiMessage({ code: "not_hired" }), busy: false });
+    draw()!.props.onOpen();
+    expect(draw()!.props).toMatchObject({ open: true, notice: null });
+    expect(net.calls).toEqual([`F4 ${P} 3 `]);
   });
 });

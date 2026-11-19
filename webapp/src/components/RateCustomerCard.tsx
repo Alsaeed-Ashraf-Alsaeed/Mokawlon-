@@ -24,9 +24,14 @@
  * first) says «سبق أن قيّمت هذا المشروع», and F5 is asked again so the card draws what is on record. Any other refusal
  * is the API's own sentence; a send that broke before any answer, the app's «تعذر إضافة التقييم، حاول مرة أخرى».
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { planSideShared, type PlanSide } from "@/components/PlanEntry";
-import { RATED_CUSTOMER, RatingForm } from "@/components/me/PlanCompletionCard";
+import {
+  RATED_CUSTOMER, RATING_BODY_LABEL, RATING_FINAL, RATING_HINT_FOR_CONTRACTOR, RATING_SEND, scoreWord,
+} from "@/components/me/PlanCompletionCard";
+import { STAR_PATH } from "@/components/Stars";
+import { SendFace, SentMark } from "@/components/ratings/SendFace";
+import { MAX_RATING_BODY } from "@/lib/models/projectPlan";
 import type { ApiResult } from "@/lib/api/client";
 import { apiMessage } from "@/lib/api/messages";
 import { rateOtherParty } from "@/lib/api/plans";
@@ -74,8 +79,14 @@ export async function customerStanding(
   return standingFrom(await mine(requestId));
 }
 
-/** What a send came to: filed; already on record; or refused, in words for the reader. */
-export type Sent = { ok: true } | { ok: false; already: boolean; message: string };
+/** What a send came to: filed; already on record; or refused, in words for the reader — `again` when another try may land
+ *  (review_widgets.dart's RatingBoxOutcome: a failure worth another try is the box's to say, a refusal by name closes it). */
+export type Sent = { ok: true } | { ok: false; already: boolean; again: boolean; message: string };
+
+/** The app's sendMayBeTriedAgain (api_client.dart): no answer at all, the server's own fault, or a send too soon. */
+export function mayTryAgain(r: { status: number; error: { code: string } }): boolean {
+  return r.status === 0 || r.error.code === "network" || r.status >= 500 || r.error.code === "rate_limited";
+}
 
 /** F4, and what its answer says to the reader. */
 export async function sendRating(
@@ -87,23 +98,25 @@ export async function sendRating(
   try {
     const r = await rate(requestId, stars, body);
     if (r.ok) return { ok: true };
-    if (r.error.code === "already_reviewed") return { ok: false, already: true, message: RATE_CUSTOMER_ALREADY };
-    return { ok: false, already: false, message: apiMessage(r.error) };
+    if (r.error.code === "already_reviewed") return { ok: false, already: true, again: false, message: RATE_CUSTOMER_ALREADY };
+    return { ok: false, already: false, again: mayTryAgain(r), message: apiMessage(r.error) };
   } catch {
-    return { ok: false, already: false, message: RATE_NOT_FILED };
+    return { ok: false, already: false, again: true, message: RATE_NOT_FILED };
   }
 }
 
-/** What the card becomes after a send: the thanks; already on record, the sentence and what F5 now says is on record;
- *  any other refusal, its sentence, with the ask kept so the reader can send again. */
+/** What the card becomes after a send (applications_section.dart's _openPartyReview): the thanks; a failure worth another
+ *  try, said inside the box, which stays open with the stars and the words; a refusal by name, the box closed and its sentence
+ *  said on the card; already on record, the box closed, the sentence, and what F5 now says is on record. */
 export async function afterSend(
   requestId: string,
   sent: Sent,
   reask: (project: string) => Promise<ApiResult<MyCounterpartyReview>> = myCounterpartyReview,
-): Promise<{ standing?: Standing; notice?: string; error?: string }> {
+): Promise<{ standing?: Standing; notice?: string; error?: string; closed?: true }> {
   if (sent.ok) return { standing: "rated" };
-  if (!sent.already) return { error: sent.message };
-  return { notice: sent.message, standing: standingFrom(await reask(requestId)) };
+  if (sent.again) return { error: sent.message };
+  if (!sent.already) return { notice: sent.message, closed: true };
+  return { notice: sent.message, closed: true, standing: standingFrom(await reask(requestId)) };
 }
 
 /** The card itself, for a standing already known. */
@@ -129,9 +142,12 @@ export function RateCustomerView({
   const said = notice ? <p role="status" className="text-sm font-semibold text-accent">{notice}</p> : null;
   if (standing === "rated") {
     return (
-      <div className="card flex flex-col gap-1 bg-tint p-4">
+      <div className="card flex flex-col gap-1 bg-tint p-4" style={{ animation: "enter-up var(--duration-slow) var(--ease-enter) both" }}>
         {said}
-        <p role="status" className="text-sm leading-relaxed">{RATED_CUSTOMER}</p>
+        <p role="status" className="flex items-center gap-3 text-sm leading-relaxed">
+          <SentMark />
+          {RATED_CUSTOMER}
+        </p>
       </div>
     );
   }
@@ -142,14 +158,81 @@ export function RateCustomerView({
       {said}
       <p className="text-sm leading-relaxed text-ink-muted">{rateCustomerLine(status)}</p>
       {open ? (
-        <RatingForm role="contractor" busy={busy} onRate={onRate} />
+        <CustomerRatingBox busy={busy} error={error} onRate={onRate} />
       ) : (
         <button type="button" onClick={onOpen} className="btn btn-primary self-start px-5 py-2 text-sm">
           {RATE_CUSTOMER_OPEN}
         </button>
       )}
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     </section>
+  );
+}
+
+/**
+ * «قيّم العميل»'s box (review_widgets.dart's CustomerReviewSheet, sent from the box: SendsFromBox): the stars and the words,
+ * nothing else; «أرسل التقييم» waits for a star. While the send is out the button is off and says «جارٍ الإرسال…», so a second
+ * tap sends nothing; everything written stays until the send is done, and a failure is said here, above the button, where the
+ * reader is looking. The box is mounted for as long as it is open, so what it holds survives every failed try.
+ */
+export function CustomerRatingBox({ busy, error, onRate }: { busy: boolean; error: string | null; onRate: (stars: number, body: string) => void }) {
+  const [stars, setStars] = useState(0);
+  const [body, setBody] = useState("");
+  const id = useId();
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy || stars < 1) return;
+        onRate(stars, body.trim());
+      }}
+    >
+      <div className="flex justify-center gap-1">
+        {[1, 2, 3, 4, 5].map((star) => (
+          <button
+            key={star}
+            type="button"
+            title={`${star}`}
+            aria-label={`${star}`}
+            aria-pressed={stars === star}
+            disabled={busy}
+            onClick={() => setStars(star)}
+            className="grid size-11 place-items-center rounded-full text-accent transition-[transform,background-color] duration-fast hover:scale-110 hover:bg-surface active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+          >
+            <svg width={28} height={28} viewBox="0 0 24 24" fill={star <= stars ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
+              <path d={STAR_PATH} strokeLinejoin="round" />
+            </svg>
+          </button>
+        ))}
+      </div>
+      {stars > 0 && <p className="text-center text-sm font-bold text-accent">{scoreWord(stars)}</p>}
+      <label htmlFor={`${id}-body`} className="text-sm font-semibold text-ink-muted">{RATING_BODY_LABEL}</label>
+      <textarea
+        id={`${id}-body`}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        rows={3}
+        maxLength={MAX_RATING_BODY}
+        readOnly={busy}
+        placeholder={RATING_HINT_FOR_CONTRACTOR}
+        className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent read-only:opacity-70"
+      />
+      <span className="text-xs text-ink-faint">{body.length} / {MAX_RATING_BODY}</span>
+      <p className="text-xs text-ink-muted">{RATING_FINAL}</p>
+      {error && (
+        <p role="alert" className="text-sm font-semibold text-red-600" style={{ animation: "enter-up var(--duration-medium) var(--ease-enter) both" }}>
+          {error}
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={busy || stars < 1}
+        aria-busy={busy || undefined}
+        className="btn btn-primary self-start px-5 py-2 text-sm transition-transform duration-fast active:scale-[0.98] disabled:opacity-60"
+      >
+        <SendFace sending={busy}>{RATING_SEND}</SendFace>
+      </button>
+    </form>
   );
 }
 
@@ -173,11 +256,13 @@ function Asked({ requestId, status }: { requestId: string; status: EndedStatus }
     if (busy) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     void sendRating(requestId, stars, body)
       .then((sent) => afterSend(requestId, sent))
       .then((next) => {
         if (next.error !== undefined) setError(next.error);
         if (next.notice !== undefined) setNotice(next.notice);
+        if (next.closed) setOpen(false);
         if ("standing" in next) setStanding(next.standing ?? null);
       })
       .catch(() => setError(RATE_NOT_FILED))
@@ -191,7 +276,10 @@ function Asked({ requestId, status }: { requestId: string; status: EndedStatus }
       busy={busy}
       notice={notice}
       error={error}
-      onOpen={() => setOpen(true)}
+      onOpen={() => {
+        setNotice(null);
+        setOpen(true);
+      }}
       onRate={onRate}
     />
   );

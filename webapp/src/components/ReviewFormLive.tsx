@@ -35,6 +35,7 @@
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { SendFace, SentMark } from "@/components/ratings/SendFace";
 import { loadReviewFormEngine } from "./reviewForm/reviewFormChoice";
 import { MAX_BODY, type ReviewProject, type ReviewSubject } from "./reviewForm/reviewFormEngine";
 import {
@@ -46,8 +47,9 @@ import {
   type ReviewCriteria,
 } from "@/lib/models/reviewCompose";
 
-/** The app's catch-all for a review that did not land (each_worker_page.dart): here, an engine that did not load. */
-const NOT_FILED = "تعذر إضافة التقييم، حاول مرة أخرى";
+/** The app's catch-all for a review that did not land (review_widgets.dart's kRateSendFailed): here, an engine that did not
+ *  load, or a send that broke on the way. */
+export const NOT_FILED = "تعذر إضافة التقييم، حاول مرة أخرى";
 
 export function ReviewFormLive({
   subject,
@@ -99,6 +101,8 @@ export function ReviewFormLive({
       setError(refused);
       return;
     }
+    // Everything written stays as it is until the send is done (the ratings audit, 16 Nov 2026: c681900d): a failure is said
+    // here, above the button, with the stars and the words still in place for another try.
     setBusy(true);
     setError(null);
     try {
@@ -121,8 +125,11 @@ export function ReviewFormLive({
     return (
       <p
         role="status"
-        className="rounded-2xl bg-accent-soft px-5 py-4 text-sm text-accent"
+        // The form gives way to its thanks behind a ✓, arriving as globals.css's entrance (stilled by its reduced-motion rule).
+        style={{ animation: "enter-up var(--duration-slow) var(--ease-enter) both" }}
+        className="flex items-center gap-3 rounded-2xl bg-accent-soft px-5 py-4 text-sm font-semibold text-accent"
       >
+        <SentMark />
         {REVIEW_COPY.done}
       </p>
     );
@@ -249,9 +256,10 @@ export function ReviewFormLive({
       <button
         type="submit"
         disabled={busy || !projectDate}
-        className="btn btn-primary mt-5 px-6 disabled:opacity-50"
+        aria-busy={busy || undefined}
+        className="btn btn-primary mt-5 min-w-40 px-6 transition-transform duration-fast active:scale-[0.98] disabled:opacity-50 aria-busy:opacity-90"
       >
-        {busy ? "…" : REVIEW_COPY.send}
+        <SendFace sending={busy}>{REVIEW_COPY.send}</SendFace>
       </button>
     </form>
   );
