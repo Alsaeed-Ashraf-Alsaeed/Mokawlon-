@@ -63,11 +63,11 @@ import {
   isLicenceExpired, isRunEnded,
   type AdvertiserRole, type OfferGroup, type Property, type PropertyDealStatus,
 } from "@/lib/models/property";
-import { fieldsFor, typeSpec } from "@/lib/generated/propertySchema";
+import { typeSpec } from "@/lib/generated/propertySchema";
 import {
   extraLicenceBadge, LICENCE_SPEC_BADGES, licenceNumberGiven, PUBLISHER_VERIFIED, VERIFIED_AD,
 } from "@/lib/models/licenceBadges";
-import { hasAreaQuestion } from "@/lib/models/propertyAsked";
+import { askedFields, hasAreaQuestion } from "@/lib/models/propertyAsked";
 import { summaryOf, type RatingSummary } from "@/lib/models/ratings";
 import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
 import type { PublicProfile } from "../../../../backend/core/src/profiles.ts";
@@ -175,14 +175,16 @@ const pad = (n: number) => String(n).padStart(2, "0");
 /**
  * The licence questions of a type whose answers hold a number, in the catalogue's order (property_page.dart's
  * `_specLicenceBadges`), and the specs without those answers: a viewer reads each as its badge and never its number
- * (the owner, 13 Nov 2026). A question answered with no digit («لا يوجد») stays as written.
+ * (the owner, 13 Nov 2026). A question answered with no digit («لا يوجد») stays as written. The badges walk what the
+ * advert is asked (`askedFields`, as the app's do): an answer kept under a question its offer no longer asks, or under
+ * «رقم رخصة البئر» once «بئر» is no longer yes, is no badge — and its number still leaves the specs.
  */
 export function licenceSpecsOf(
   propertyType: string | null, offerType: string | null, specs: Record<string, unknown>,
 ): { specs: Record<string, unknown>; specLicences: string[] } {
   const isLicence = (key: string) => Object.hasOwn(LICENCE_SPEC_BADGES, key) && licenceNumberGiven(specs[key]);
   const spec = propertyType ? typeSpec(propertyType) : undefined;
-  const specLicences = spec ? fieldsFor(spec, offerType ?? "").map((f) => f.key).filter(isLicence) : [];
+  const specLicences = spec ? askedFields(spec, offerType ?? "", specs).map((f) => f.key).filter(isLicence) : [];
   const kept: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(specs)) if (!isLicence(key)) kept[key] = value;
   return { specs: kept, specLicences };

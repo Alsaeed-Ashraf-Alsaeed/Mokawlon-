@@ -85,6 +85,20 @@ describe("the rules", () => {
     // An unknown type draws no table and no badge, and its numbers are still taken out.
     expect(licenceSpecsOf("castle", "sale", { buildingPermit: "77" })).toEqual({ specs: {}, specLicences: [] });
   });
+
+  it("the badges walk what the advert is asked, as the app's _specLicenceBadges walks askedFields; the number leaves either way", () => {
+    expect(dart("ui/pages/property_page.dart"))
+      .toContain("for (final SpecField field in askedFields(spec, property.offerType, property.specs))");
+    // «رقم رخصة البئر» is asked once «بئر» is answered yes.
+    expect(licenceSpecsOf("farm", "sale", { well: true, wellLicense: "4455" }))
+      .toEqual({ specs: { well: true }, specLicences: ["wellLicense"] });
+    expect(licenceSpecsOf("farm", "sale", { well: false, wellLicense: "4455" })).toEqual({ specs: { well: false }, specLicences: [] });
+    expect(licenceSpecsOf("farm", "sale", { wellLicense: "4455" })).toEqual({ specs: {}, specLicences: [] });
+    // A hotel apartment's tourism licence is asked for a monthly rent, not a daily one.
+    expect(licenceSpecsOf("hotelApartment", "monthlyRent", { tourismLicense: "7788" }))
+      .toEqual({ specs: {}, specLicences: ["tourismLicense"] });
+    expect(licenceSpecsOf("hotelApartment", "dailyRent", { tourismLicense: "7788" })).toEqual({ specs: {}, specLicences: [] });
+  });
 });
 
 const NONE = { count: 0, avg: null };
