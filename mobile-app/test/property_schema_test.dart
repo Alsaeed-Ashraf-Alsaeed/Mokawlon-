@@ -99,8 +99,9 @@ void main() {
 
     test('a missing required answer names the question in Arabic', () {
       final Map<String, dynamic> specs = filled()..remove('rooms');
+      // «عدد غرف النوم» since 19 Nov 2026: a home's `rooms` are its bedrooms, as Saudi listings count them.
       expect(validateSpecs(apartment, PropertyOfferType.sale, specs),
-          contains('عدد الغرف'));
+          contains('عدد غرف النوم'));
     });
 
     test('out-of-range numbers are refused', () {

@@ -29,6 +29,7 @@ class SpecField {
     this.min,
     this.max,
     this.required = false,
+    this.hint,
   });
 
   /// The `specs` map key. Latin, stable, never renamed once documents carry it
@@ -54,6 +55,12 @@ class SpecField {
   final num? max;
 
   final bool required;
+
+  /// The one line drawn under the question: what to enter, and an example where one helps (owner, 19 Nov 2026: «add
+  /// hints below each field to describe what the field does»). Form copy only — never stored, never sent, and no
+  /// validation reads it. Every question of the property catalogue has one (`property_field_hints_test.dart`); the
+  /// project and marketplace catalogues have none yet, and a question without one is drawn as before.
+  final String? hint;
 }
 
 /// «أخرى» — the choice every select of the property and project forms ends with (owner, 10 Nov 2026: "add

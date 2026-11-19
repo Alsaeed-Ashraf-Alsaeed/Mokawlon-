@@ -126,6 +126,26 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
     }
   }
 
+  /// The question, and under it the field's hint when it has one ([SpecField.hint]): the label row first, the hint in
+  /// the faint small type the form's own hints use (`_label` in `property_form_page.dart`).
+  Widget _heading() {
+    final String? hint = widget.field.hint;
+    if (hint == null || hint.trim().isEmpty) return _label();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _label(),
+        SizedBox(height: 2.h),
+        Text(
+          hint,
+          key: ValueKey<String>('spec-hint-${widget.field.key}'),
+          textAlign: TextAlign.start,
+          style: TextStyle(fontSize: 11.r, height: 1.5, color: AppTheme.textFaint),
+        ),
+      ],
+    );
+  }
+
   Widget _label() {
     return Row(
       children: <Widget>[
@@ -164,7 +184,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
       padding: EdgeInsets.symmetric(vertical: 2.h),
       child: Row(
         children: <Widget>[
-          Expanded(child: _label()),
+          Expanded(child: _heading()),
           Switch(
             value: value,
             activeThumbColor: AppTheme.accent,
@@ -196,7 +216,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        _label(),
+        _heading(),
         SizedBox(height: 8.h),
         if (searchable) ...<Widget>[
           _searchBox(),
@@ -361,7 +381,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _label(),
+        _heading(),
         SizedBox(height: 8.h),
         TextField(
           controller: _controller,

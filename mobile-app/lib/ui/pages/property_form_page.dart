@@ -1126,12 +1126,38 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     );
   }
 
+  /// What the picked type or offer means, under its chips: a small tinted line, so it reads as the answer to the
+  /// choice just made rather than as one more question.
+  Widget _chosenLine(String text, Key key) {
+    return Container(
+      key: key,
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: .35),
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.start,
+        style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
+      ),
+    );
+  }
+
+  /// The line under the price: what the amount is under the chosen offer, and that an empty one reads «على السوم».
+  String get _priceHint {
+    final String what =
+        _typeKey == 'bedSpace' ? 'سعر السرير الواحد' : (_offer?.priceHint ?? 'السعر المطلوب');
+    return '$what — اتركه فارغًا ليظهر «على السوم»';
+  }
+
   // ------------------------------------------------------------------ step 1
 
   Widget _stepTypeAndOffer() {
     final PropertyTypeSpec? spec = _typeSpec;
     return _stepBody(<Widget>[
-      _label('التصنيف'),
+      _label('التصنيف', 'اختر المجموعة ثم النوع بالضبط — الأسئلة التالية تتغير حسبه'),
       SizedBox(height: 8.h),
       Wrap(
         spacing: 8.w,
@@ -1157,7 +1183,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         ],
       ),
       SizedBox(height: 18.h),
-      _label('نوع العقار'),
+      _label('نوع العقار', 'اختر أقرب نوع لعقارك'),
       SizedBox(height: 8.h),
       Wrap(
         spacing: 8.w,
@@ -1193,9 +1219,13 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
             ),
         ],
       ),
+      if (spec != null && spec.description.isNotEmpty) ...<Widget>[
+        SizedBox(height: 8.h),
+        _chosenLine(spec.description, const ValueKey<String>('typeDescription')),
+      ],
       if (spec != null) ...<Widget>[
         SizedBox(height: 18.h),
-        _label('نوع العرض'),
+        _label('نوع العرض', 'كيف تعرض العقار'),
         SizedBox(height: 8.h),
         Wrap(
           spacing: 8.w,
@@ -1220,6 +1250,11 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
               ),
           ],
         ),
+        // «مطلوب» has its own box below, which says the same and more.
+        if (_offer != null && !_isWanted) ...<Widget>[
+          SizedBox(height: 8.h),
+          _chosenLine(_offer!.hint, const ValueKey<String>('offerHint')),
+        ],
         if (_isWanted) ...<Widget>[
           SizedBox(height: 12.h),
           Container(
@@ -1318,7 +1353,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     return _stepBody(<Widget>[
       _label(
         _offer?.group == PropertyOfferGroup.rent ? 'قيمة الإيجار' : 'السعر',
-        'اتركه فارغًا ليظهر «على السوم»',
+        _priceHint,
       ),
       SizedBox(height: 8.h),
       CustomField(
@@ -1341,9 +1376,19 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       Row(
         children: <Widget>[
           Expanded(
-            child: Text(
-              'السعر قابل للتفاوض',
-              style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'السعر قابل للتفاوض',
+                  style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
+                ),
+                SizedBox(height: 2.h),
+                Text(
+                  'يرى المهتم أن السعر قابل للنقاش',
+                  style: TextStyle(fontSize: 11.r, height: 1.5, color: AppTheme.textFaint),
+                ),
+              ],
             ),
           ),
           Switch(
@@ -1358,7 +1403,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         ],
       ),
       SizedBox(height: 14.h),
-      _label('المساحة', 'بالمتر المربع'),
+      _label('المساحة', 'بالمتر المربع، كما في الصك أو العقد — اتركها فارغة إن لم تنطبق على العقار'),
       SizedBox(height: 8.h),
       CustomField(
         width: double.infinity,
@@ -1402,7 +1447,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     return _stepBody(<Widget>[
       // النفاذ, at the last step (owner, 18 Nov 2026).
       _nafathCard(),
-      _label('عنوان الإعلان', 'سطر واحد يظهر على البطاقة'),
+      _label('عنوان الإعلان', 'سطر واحد يظهر على البطاقة: النوع، أهم ميزة، الحي'),
       SizedBox(height: 8.h),
       CustomField(
         width: double.infinity,
@@ -1415,7 +1460,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         onTap: () => adjustCursor(_title, setState),
       ),
       SizedBox(height: 14.h),
-      _label('وصف العقار'),
+      _label('وصف العقار', 'حالة العقار، أهم ما يميزه، وما حوله من خدمات'),
       SizedBox(height: 8.h),
       CustomField(
         width: double.infinity,
@@ -1482,7 +1527,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       ],
       if (_role == AdvertiserRole.agent) ...<Widget>[
         SizedBox(height: 14.h),
-        _label('رقم رخصة فال للوساطة العقارية'),
+        _label('رقم رخصة فال للوساطة العقارية', 'رخصة الوسيط العقاري من الهيئة العامة للعقار'),
         SizedBox(height: 8.h),
         CustomField(
           width: double.infinity,
@@ -1498,7 +1543,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       ],
       if (_offer?.extraLicenceLabel != null) ...<Widget>[
         SizedBox(height: 14.h),
-        _label(_offer!.extraLicenceLabel!),
+        _label(_offer!.extraLicenceLabel!, _offer!.extraLicenceHint),
         SizedBox(height: 8.h),
         CustomField(
           width: double.infinity,
