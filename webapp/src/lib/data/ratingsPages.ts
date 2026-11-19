@@ -20,6 +20,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
 import { ratingView, summaryOf, type RatingSummary, type RatingView } from "@/lib/models/ratings";
+import { profileKeyOk } from "@/lib/models/publicProfile";
 
 export type { ProfileDoor, PublicProfile };
 
@@ -101,6 +102,22 @@ export async function publicProfileRead(door: ProfileDoor, key: string): Promise
   const r = await asCaller(door, (q) => publicProfile(q, door, key));
   if (typeof r === "string") return r;
   return r.value ?? "missing";
+}
+
+/** A person as a `/people/<segment>/<key>` address names them: the door the segment is (the API's own), and the person behind the
+ *  key, or why not. A segment the server has no door for, or a key the route would refuse (1 to 200), names nobody, read nothing. */
+export type PersonAnswer =
+  | { kind: "page"; door: ProfileDoor; key: string; profile: PublicProfile }
+  | { kind: "signin"; door: ProfileDoor }
+  | { kind: "missing" };
+
+export async function personThrough(segment: string, key: string): Promise<PersonAnswer> {
+  const door = doorFrom(segment);
+  if (door === null || !profileKeyOk(key)) return { kind: "missing" };
+  const p = await publicProfileRead(door, key);
+  if (p === "signin") return { kind: "signin", door };
+  if (p === "missing") return { kind: "missing" };
+  return { kind: "page", door, key, profile: p };
 }
 
 /** The ratings the person behind `key` received, through `door`, newest first. */

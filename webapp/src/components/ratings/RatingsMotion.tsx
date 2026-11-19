@@ -4,8 +4,8 @@
 
 /**
  * The ratings pages' own motion, in CSS, so it runs on the first paint with no script: the stars filling in (`Stars animated`),
- * the thread's line growing down from the rater's photo, its elbow drawing into the answer, the answer arriving, and the marked
- * rating's ring. Transform and opacity only, except the elbow's stroke (paint, no layout). The durations and curves are the site's
+ * the thread's line growing down from the rater's photo, its elbow drawing into the answer, the answer arriving, the marked
+ * rating's ring, and a profile's photo and chips popping in. Transform and opacity only, except the elbow's stroke (paint, no layout). The durations and curves are the site's
  * tokens (globals.css), and its reduced-motion rule collapses every one of them to nothing. React hoists the sheet once per page
  * (`href` + `precedence`), however many cards and tiles ask for it. Area styles live in the area's components (BRIEF).
  */
@@ -24,6 +24,10 @@ export const RATINGS_MOTION_CSS = `
 .mk-grow-x { transform-origin: 100% 50%; animation: mk-grow-x var(--duration-deliberate) var(--ease-emphasized) both; animation-delay: 160ms; }
 @keyframes mk-focus-ring { 0% { opacity: 0; transform: scale(.985); } 40% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 .mk-focus-ring { animation: mk-focus-ring var(--duration-deliberate) var(--ease-pop) both; }
+@keyframes mk-chip-pop { 0% { opacity: 0; transform: scale(.6) translateY(6px); } 70% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: none; } }
+.mk-chip-pop { animation: mk-chip-pop var(--duration-slow) var(--ease-pop) both; }
+@keyframes mk-avatar-in { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: none; } }
+.mk-avatar-in { animation: mk-avatar-in var(--duration-deliberate) var(--ease-emphasized) both; }
 `;
 
 export function RatingsMotion() {

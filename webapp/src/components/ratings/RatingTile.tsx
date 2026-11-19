@@ -6,6 +6,8 @@ import { Stars } from "@/components/Stars";
 import { MAX_STAGGER_INDEX, STAGGER } from "@/lib/motion";
 import { criterionScore, oneDecimal, type RatingView } from "@/lib/models/ratings";
 import { safeImageUrl } from "@/lib/safe";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { PROFILE_WORDS, raterProfileHref } from "@/lib/models/publicProfile";
 
 /** The grey of a comment's bubble and of its answer's, and of the thread between them, as Facebook draws them (review_widgets.dart's
  *  kReviewBubbleColor and kReviewThreadColor). */
@@ -49,7 +51,8 @@ function Avatar({ url, size }: { url: string; size: number }) {
  * the detailed scores of a project rating under it; and, once answered, a line down from the photo whose elbow turns into the
  * answerer's photo, beside the answer in its own bubble under `replyLabel` («ردّك», «رد {name}») and its day. The line grows
  * down and the elbow draws in as the answer arrives (RatingsMotion). `action` is the way to answer, where there is one.
- * No report control: the page names no account to report (my_ratings_api.dart's toRateModel).
+ * The rater's photo opens their public profile (`/people/by-review/<id>`). No report control: the page names no account to report
+ * (my_ratings_api.dart's toRateModel).
  */
 export function RatingTile({
   r, replyLabel, replierImageUrl, focused = false, action, index = 0,
@@ -89,7 +92,15 @@ export function RatingTile({
 
         <div className="relative mt-3 pb-2">
           <div className="flex items-start gap-2">
-            <Avatar url={r.raterImageUrl} size={RATER} />
+            {/* The rater's photo opens the rater's public profile, through this rating (ratings_page.dart's onRaterTap, `by-review`). */}
+            <Link
+              href={raterProfileHref(r.id)}
+              aria-label={`${PROFILE_WORDS.title} — ${r.raterName}`}
+              data-rater-link
+              className="shrink-0 rounded-full transition-transform duration-fast hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <Avatar url={r.raterImageUrl} size={RATER} />
+            </Link>
             <div className="min-w-0 flex-1">
               <div className={`inline-block max-w-full rounded-[18px] ${BUBBLE} px-3 pb-2 pt-1.5`}>
                 <p className="truncate text-[13px] font-bold text-ink">{r.raterName}</p>
