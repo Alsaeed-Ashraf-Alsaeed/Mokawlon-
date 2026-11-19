@@ -35,6 +35,7 @@ import { loadOffersEngine } from "@/components/offers/offersChoice";
 import { COMPLETE_FAILED } from "@/components/offers/apiOffersEngine";
 import { useConfirmStep } from "@/components/milestones/ConfirmStep";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { CancelSending } from "@/components/me/cancelSending";
 import { Dialog } from "@/components/ui/Dialog";
 import { MorphButton } from "@/components/ui/MorphButton";
 import { toast } from "@/components/ui/toastStore";
@@ -264,6 +265,8 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
   const chatId = hire.chatId ?? opened;
   // The step out (every button waits for it, the cancel too), and the one whose ✓ is showing.
   const [busy, setBusy] = useState<Step | null>(null);
+  // «إلغاء المشروع» below tells this card while its cancel is out (D's CancelSending): every exit waits, as the app's `_cancelling`.
+  const [cancelling, setCancelling] = useState(false);
   const [landed, setLanded] = useState<Step | null>(null);
   // State 4's question before the project is finished alone.
   const [alone, setAlone] = useState(false);
@@ -339,7 +342,7 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
   }
 
   const morph = (step: Step): MorphState => (landed === step ? "done" : busy === step ? "busy" : "idle");
-  const waits = (step: Step) => busy !== null && busy !== step;
+  const waits = (step: Step) => cancelling || (busy !== null && busy !== step);
   const button = (step: Step, label: string, icon: ReactNode, onClick: () => void, variant: "primary" | "outline" = "primary") => (
     <MorphButton
       key={step}
@@ -403,8 +406,8 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
                   <Link
                     href={`/me/chats/${encodeURIComponent(chatId)}`}
                     data-hire-step="chat"
-                    aria-disabled={busy !== null || undefined}
-                    className={`btn btn-outline min-h-11 w-full justify-center gap-2 rounded-2xl px-5 text-sm font-bold sm:w-auto sm:min-w-44 ${busy !== null ? "pointer-events-none opacity-60" : ""}`}
+                    aria-disabled={busy !== null || cancelling || undefined}
+                    className={`btn btn-outline min-h-11 w-full justify-center gap-2 rounded-2xl px-5 text-sm font-bold sm:w-auto sm:min-w-44 ${busy !== null || cancelling ? "pointer-events-none opacity-60" : ""}`}
                   >
                     <ChatIcon />
                     {HIRE_CLOSE_LABELS.chat}
@@ -418,9 +421,11 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
       </AnimatePresence>
       {/* «إلغاء المشروع» beside each state; it waits while a step of this card is out (a disabled fieldset holds its button). */}
       {children && (
-        <fieldset disabled={busy !== null} className="relative m-0 min-w-0 border-0 p-0">
-          {children}
-        </fieldset>
+        <CancelSending.Provider value={setCancelling}>
+          <fieldset disabled={busy !== null} className="relative m-0 min-w-0 border-0 p-0">
+            {children}
+          </fieldset>
+        </CancelSending.Provider>
       )}
       <ReviewDoorView door={door} act={act} review={hire.review ?? null} name={name} projectId={project.id} projectTitle={hire.projectSummary} />
       {question}

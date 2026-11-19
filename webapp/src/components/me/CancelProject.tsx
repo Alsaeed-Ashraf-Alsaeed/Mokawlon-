@@ -23,7 +23,8 @@
  * button says what the cancel is doing (a spinner, then ✓ «تم إلغاء المشروع») and the page reads itself again.
  */
 
-import { createContext, useContext, useState } from "react";
+import { useContext, useState } from "react";
+import { CancelSending } from "@/components/me/cancelSending";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cancelProject } from "@/lib/api/offers";
@@ -84,14 +85,9 @@ export function cancelAnswer(step: 1 | 2, yes: boolean): { next: 0 | 1 | 2; send
   return step === 1 ? { next: 2, send: false } : { next: 2, send: true };
 }
 
-/**
- * Who waits while a cancel is out: the close card around the button (E1's HireCloseCard, CompleteProject.tsx) hands its
- * setter here, as the app's card holds both of its exits under `_cancelling` («إلغاء المشروع» under way: both of the card's
- * exits wait for it). Told `true` when the cancel is sent and `false` when it is refused. A cancel that landed is never let
- * go: the page reads itself again and the card goes with the hire, as the app's card offers neither exit once the hire has
- * ended. With no card around it (no accepted quote: the cancel stands alone) nobody is told.
- */
-export const CancelSending = createContext<((sending: boolean) => void) | null>(null);
+// Who waits while a cancel is out: cancelSending.ts (its own module, so the close card can listen without importing
+// this button: only the customer's project page draws «إلغاء المشروع», as offersFlow.test.ts holds).
+export { CancelSending };
 
 export function CancelProject({ projectId, contractorName = "" }: {
   projectId: string;

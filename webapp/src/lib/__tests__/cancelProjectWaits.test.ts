@@ -124,3 +124,17 @@ describe("«إلغاء المشروع» while its cancel is out (the app's `_can
     expect(DART).toContain("setState(() => _cancelling = true);\n    final bool ok = await _usersCubit.cancelAskedServiceFromCubit(widget.askedService);");
   });
 });
+
+describe("the close card waits while «إلغاء المشروع» is out (the app's `_cancelling`: both of the card's exits)", () => {
+  const CARD = readFileSync(join(__dirname, "..", "..", "components/me/CompleteProject.tsx"), "utf8");
+  it("hands its setter to the button below it, through the neutral cancelSending module, not the button's file", () => {
+    expect(CARD).toContain('import { CancelSending } from "@/components/me/cancelSending";');
+    expect(CARD).not.toContain('from "@/components/me/CancelProject"');
+    expect(CARD).toMatch(/<CancelSending\.Provider value=\{setCancelling\}>\s*<fieldset/);
+  });
+  it("holds every step and the chat link while a cancel is out", () => {
+    expect(CARD).toContain("const waits = (step: Step) => cancelling || (busy !== null && busy !== step);");
+    expect(CARD).toContain("aria-disabled={busy !== null || cancelling || undefined}");
+    expect(CARD).toContain('${busy !== null || cancelling ? "pointer-events-none opacity-60" : ""}');
+  });
+});
