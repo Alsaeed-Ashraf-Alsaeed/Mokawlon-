@@ -52,3 +52,14 @@ describe("a retired answer is left out of what a project page prints", () => {
     expect(answerText("  ")).toBe("");
   });
 });
+
+describe("no tax is shown on an advert", () => {
+  it("the advert page draws no «الضريبة» fact, as the app's listing page draws none, and the answer is still not replayed", () => {
+    const page = read("webapp/src/app/marketplace/[slug]/page.tsx");
+    expect(page).not.toContain("الضريبة");
+    expect(page).toContain('const LIFTED_TO_FACTS = new Set(["condition", "deliveryScope", "vatIncluded"]);');
+    const dart = read("mobile-app/lib/ui/pages/listing_page.dart");
+    expect(dart).not.toContain("الضريبة");
+    expect(dart).toMatch(/_liftedToFacts = <String>\{\s+'condition',\s+'deliveryScope',\s+'vatIncluded',/);
+  });
+});

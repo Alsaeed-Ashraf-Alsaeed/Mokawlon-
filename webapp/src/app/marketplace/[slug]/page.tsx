@@ -319,7 +319,6 @@ export default async function ListingPage({ params }: Params) {
               {l.deliveryScope !== null && (
                 <Fact label="التوصيل" value={deliveryLabel(l.deliveryScope)} />
               )}
-              {l.vatIncluded && <Fact label="الضريبة" value="السعر شامل الضريبة" />}
             </dl>
 
             <div className="mt-6 flex flex-wrap gap-3">
