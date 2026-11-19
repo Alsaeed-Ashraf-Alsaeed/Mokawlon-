@@ -3262,3 +3262,9 @@ The chat cards' tests feed the room through a fake chat store whose window is a 
 The likely mechanism: `close()` answers a future that completes once the done event has reached the listener, and under the test's fake clock that delivery waits for a pump the teardown never gives. Whatever the mechanism, the run's own time limit did not end it.
 
 So a widget test's teardown never awaits a `close()`, or anything else that waits on a delivery: close without awaiting. And when a run goes quiet, put markers in the test body before suspecting the code under test: the body may already be done.
+
+## 2026-11-19 — A gate whose image can no longer be pulled must build it, not ask every push to remember a setting: the store gate now builds MinIO from source by itself (new-name session, the owner's «2-a»)
+
+From 15 Nov, every push had to carry `STORE_IMAGE=mk-store-local:01ce918d`, because quay.io answers 401 for the pinned MinIO digest and the last cached copy had been deleted. A push that forgot the setting passed every other step and was refused at «object store build» half an hour in. The rename push 843e7678 was refused exactly there first.
+
+`backend/api/scripts/store-dev-up.sh` now defaults to `mk-store-local:01ce918d`, and builds it from `backend/staging/Dockerfile.store` when the machine has no copy: minutes, from GitHub, with no build context, so `backend/staging`'s `.env` is never sent. `STORE_IMAGE` still overrides it. The setting from the 15 Nov entry above is no longer needed. Shown on all three paths: the copy present (test:store 10/10), the copy absent (`STORE_LOCAL_TAG` set to a throwaway tag was built and run), and an override (pulled as named; quay's 401 surfaced). A cleaning agent should still leave Docker images alone: the rebuild costs minutes and needs the network.

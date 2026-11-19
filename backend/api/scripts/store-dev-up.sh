@@ -15,21 +15,28 @@
 # runs (59e). And WHAT THIS PRINTS are that user's credentials, never the root ones: the tests run
 # with exactly what the API holds, so a permission the API lacks fails here and not in Riyadh.
 #
-# THE IMAGE IS PINNED BY DIGEST, and from quay.io: Docker Hub no longer serves `minio/minio` (pull
-# access denied, measured 24 Sep 2026), and MinIO stopped publishing images for its free edition in
-# late 2025 — RELEASE.2025-09-07T16-13-09Z, below, is the last there. A tag can be moved; a digest
-# cannot. Which store the Riyadh box runs is the owner's to decide; this script only needs A store
-# that checks signed headers, and `s3-store.store.test.ts` is what shows a candidate does.
+# THE IMAGE IS BUILT HERE, FROM SOURCE. MinIO stopped publishing images for its free edition in late
+# 2025, and RELEASE.2025-09-07T16-13-09Z is the last. Docker Hub no longer serves `minio/minio` (pull
+# access denied, measured 24 Sep 2026). The digest that used to be pinned here,
+# quay.io/minio/minio@sha256:14cea493…, has been answered 401 by quay since 11 Nov 2026. So the
+# default is that same release built by backend/staging/Dockerfile.store and tagged
+# mk-store-local:01ce918d, after MinIO's commit. It is used when this machine has it and built when
+# it does not, which takes minutes and needs GitHub. The owner, 19 Nov 2026, «2-a»: the local copy is
+# the default. Before that, every push had to remember a setting, and a push without it was refused at
+# «object store build» half an hour in. Which store the Riyadh box runs is the owner's to decide; this
+# script only needs A store that checks signed headers, and `s3-store.store.test.ts` is what shows a
+# candidate does.
 set -euo pipefail
 : "${CONTAINER:?CONTAINER is required: the name of a container of your own, which this script destroys and rebuilds}"
 : "${PORT:?PORT is required: a free port for that container}"
+# STORE_IMAGE=<another image> overrides the default, and is pulled if this machine does not have it.
 # STORE_IMAGE, NOT IMAGE: the pre-push hook runs this and backend/db/sql/dev-up.sh in one environment, and that script
 # reads IMAGE for its Postgres. With one name, a push given IMAGE= for the store ran MinIO as the hook's Postgres and hung
-# its db tests (15 Nov 2026). Since the owner's cleaning agent removed the last local copy of the digest below (quay
-# answers 401, see backend/staging/Dockerfile.store), a machine without it builds the same release from source:
-#   docker build -f backend/staging/Dockerfile.store -t mk-store-local:01ce918d backend/staging
-# and runs this, and the hook, with STORE_IMAGE=mk-store-local:01ce918d.
-IMAGE=${STORE_IMAGE:-quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e}
+# its db tests (15 Nov 2026).
+# STORE_LOCAL_TAG names the local build. It exists so a test can drive the build path under a tag of its own,
+# without deleting the copy every push uses.
+LOCAL_IMAGE=${STORE_LOCAL_TAG:-mk-store-local:01ce918d}
+IMAGE=${STORE_IMAGE:-$LOCAL_IMAGE}
 ROOT_USER=${STORE_ROOT_USER:-mkdevroot}
 ROOT_PASSWORD=${STORE_ROOT_PASSWORD:-mkdevrootsecret123}
 API_SECRET=${STORE_API_SECRET:-mkdevapisecret123}
@@ -59,7 +66,17 @@ docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
 # Every volume the image declares (MinIO's is /data) carries the label as well, so one left behind is
 # found by `docker volume ls -q -f label=mokawlon-devup-store=1 -f dangling=true`. The paths are read
 # from the image, as dev-up.sh explains: written here, another store's would go unlabelled.
-docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull -q "$IMAGE" >/dev/null
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  if [ "$IMAGE" = "$LOCAL_IMAGE" ]; then
+    RECIPE="$(cd "$(dirname "$0")/../../staging" && pwd)/Dockerfile.store"
+    echo "==> $IMAGE is not on this machine: building it from backend/staging/Dockerfile.store (minutes; needs GitHub)"
+    # No build context (the recipe on stdin): it copies nothing in, and backend/staging can hold the server's .env,
+    # which has no business being sent to a build.
+    docker build -q -t "$IMAGE" - < "$RECIPE" >/dev/null
+  else
+    docker pull -q "$IMAGE" >/dev/null
+  fi
+fi
 labelled=()
 for path in $(docker image inspect -f '{{range $p, $v := .Config.Volumes}}{{$p}} {{end}}' "$IMAGE"); do
   labelled+=(--mount "type=volume,dst=$path,volume-label=$LABEL=1")

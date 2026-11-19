@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1
 # منصة مقاولون — the object store (MinIO + its client), built from source.
 #
-# WHY THIS EXISTS. `backend/api/scripts/store-dev-up.sh` pins quay.io/minio/minio@sha256:14cea493…, and on
+# Also the local store every push's checks run: `backend/api/scripts/store-dev-up.sh` builds it from this file as
+# mk-store-local:01ce918d when the machine has no copy (owner, 19 Nov 2026).
+#
+# WHY THIS EXISTS. `backend/api/scripts/store-dev-up.sh` pinned quay.io/minio/minio@sha256:14cea493…, and on
 # 11 Nov 2026 quay.io answered 401 UNAUTHORIZED to an anonymous pull of it, by digest and by tag, from the
 # Riyadh box AND from a developer's laptop. MinIO stopped publishing images for its free edition and the
 # repository is archived. The one remaining copy was an arm64 image in a developer's Docker cache — useless
