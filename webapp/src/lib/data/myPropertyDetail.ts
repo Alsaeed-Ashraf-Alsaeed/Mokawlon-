@@ -54,13 +54,20 @@ export function propertyFromMine(
  * as the public page now shows it (rev11's FEATURE REVIEW 27, F-2) — and no call or
  * WhatsApp button to the owner's own number (`contactPhone` ""), as the app's own page draws no contact bar for its
  * owner (property_page.dart `_isMine`; rev11, PILL-SIBLINGS F3).
+ *
+ * The «المعلن» row names the owner, with their photo, from their own account (`me`, core's readMe in the same read; the
+ * app's `_me`, property_page.dart): the owner's read carries no name for its owner, and the profile's door answers live
+ * ads only, so a waiting or closed ad of theirs read «أحد المستخدمين» with no picture. No account read: as before.
  */
 export function ownPropertyDetail(
   mine: MyPropertyDetail, place: { city: string | null; district: string | null }, now = Date.now(),
+  me: { name: string; imageUrl: string } | null = null,
 ): PropertyDetailView {
   const p = propertyFromMine(mine, place, "");
   return {
     ...detailFromProperty(p),
+    advertiserName: me?.name.trim() ?? "",
+    advertiserImageUrl: me?.imageUrl.trim() ?? "",
     canonicalPath: `/properties/${encodeURIComponent(mine.slug)}`,
     writeId: null,
     saveKey: null,

@@ -2,6 +2,8 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * loadPropertyPage on the new backend's sign-in (PILL-SIBLINGS c): an owner following «عقاراتي» to their own ad that
@@ -14,6 +16,7 @@ const state = vi.hoisted(() => ({
   postgres: { kind: "missing" } as unknown,
   visitor: null as string | null,
   mine: new Map<string, unknown>(),
+  me: { name: "مستخدم 1", imageUrl: "https://files.invalid/me.jpg" } as { name: string; imageUrl: string } | null,
   asked: [] as string[],
   firestore: [] as string[],
 }));
@@ -41,6 +44,12 @@ vi.mock("../../../../backend/core/src/property-write.ts", () => ({
     return m && m.ownerId === tx.visitor ? m : null;
   },
 }));
+vi.mock("../../../../backend/core/src/me.ts", () => ({
+  readMe: async (tx: { visitor: string }) => {
+    state.asked.push(`readMe ${tx.visitor}`);
+    return state.me && { id: tx.visitor, ...state.me };
+  },
+}));
 vi.mock("../../../../backend/core/src/places.ts", async (orig) => ({
   ...(await orig<object>()),
   placeCatalogue: async () => ({}),
@@ -63,6 +72,7 @@ describe("loadPropertyPage: the owner's own ad off the board, on the new backend
   beforeEach(() => {
     state.mode = "postgres"; state.signIn = "api"; state.postgres = { kind: "missing" };
     state.visitor = null; state.mine.clear(); state.asked.length = 0; state.firestore.length = 0;
+    state.me = { name: "مستخدم 1", imageUrl: "https://files.invalid/me.jpg" };
   });
 
   it("its owner gets its page, saying why, with no similar ads and nothing that writes; Firestore is not asked", async () => {
@@ -73,8 +83,31 @@ describe("loadPropertyPage: the owner's own ad off the board, on the new backend
     if (r.kind !== "page") return;
     expect(r.view.hidden).toEqual({ status: "ended", reviewNote: "" });
     expect([r.view.writeId, r.view.saveKey, r.view.reportedPhone, r.view.city, r.similar]).toEqual([null, null, "", "جدة", []]);
-    expect(state.asked).toEqual(["asVisitor owner", `myProperty ${ID}`]);
+    expect(state.asked).toEqual(["asVisitor owner", `myProperty ${ID}`, "readMe owner"]);
     expect(state.firestore).toEqual([]);
+  });
+
+  it("their own ad names them, with their photo, from their own account, in the same read (the app's `_me`, property_page.dart)", async () => {
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/property_page.dart"), "utf8");
+    expect(app).toContain("final String publisher = myName.isNotEmpty");
+    expect(app).toContain("url: _publisherProfile?.imageUrl ?? (bodyPicture.isNotEmpty ? bodyPicture : null) ?? me?.imageUrl ?? '',");
+    state.visitor = "owner";
+    state.mine.set(ID, mine());
+    state.me = { name: "  مستخدم 1 ", imageUrl: " https://files.invalid/me.jpg " };
+    const r = await loadPropertyPage(ID);
+    if (r.kind !== "page") throw new Error(r.kind);
+    expect([r.view.advertiserName, r.view.advertiserImageUrl]).toEqual(["مستخدم 1", "https://files.invalid/me.jpg"]);
+    // The account read only for the owner's own ad: nobody else's, nobody's, no address that is not an id.
+    state.asked.length = 0;
+    state.visitor = "someone-else";
+    await loadPropertyPage(ID);
+    expect(state.asked).toEqual(["asVisitor someone-else", `myProperty ${ID}`]);
+    // No account answered: no name, and the page says «أحد المستخدمين» as before.
+    state.visitor = "owner";
+    state.me = null;
+    const bare = await loadPropertyPage(ID);
+    if (bare.kind !== "page") throw new Error(bare.kind);
+    expect([bare.view.advertiserName, bare.view.advertiserImageUrl]).toEqual(["", ""]);
   });
 
   it("missing for anybody else's, for nobody signed in, and for an address that is not an id, which no read is made for", async () => {
