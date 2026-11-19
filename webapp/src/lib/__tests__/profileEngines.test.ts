@@ -419,10 +419,27 @@ describe("the profile page", () => {
   const firebase = page.slice(page.indexOf("async function firebaseProfile()"), page.indexOf("async function apiProfile()"));
 
   // The new backend's branch, the choice between the two, and the redirect are run below; this branch is read.
-  it("Firebase's branch reads what the page read before", () => {
-    for (const kept of ["await currentPhone()", 'adminDb().collection("users").doc(phone).get()', 'return "no-account";', 'adminDb().doc("config/nafath")']) {
+  it("Firebase's branch reads what the page read before, except the نفاذ gate: the banner it was for is the hub's", () => {
+    for (const kept of ["await currentPhone()", 'adminDb().collection("users").doc(phone).get()', 'return "no-account";']) {
       expect(firebase, kept).toContain(kept);
     }
+    expect(firebase).not.toContain('adminDb().doc("config/nafath")');
+    expect(firebase).not.toMatch(/\b(badgeFrom|gateFrom)\(/);
+  });
+
+  // The app draws its نفاذ banner once, on «حسابي» (profile_page.dart's `build`); «ملفي الشخصي» is built below the
+  // file's «ملفي الشخصي / الإعدادات» rule (`_openMyProfile`: the profile group and a contractor's work group) and draws
+  // none. The site's «ملفي» is that page, so it draws none either; «حسابي» (app/me/page.tsx) keeps the one.
+  it("draws no نفاذ banner, as the app's «ملفي الشخصي» draws none: the app's one is on «حسابي»", () => {
+    const dart = readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/pages/profile_page.dart"), "utf8");
+    const rule = dart.indexOf("// ------------------------------------------------------ ملفي الشخصي / الإعدادات");
+    expect(rule).toBeGreaterThan(0);
+    expect(dart.match(/\bNafath\w*\(/g)).toEqual(["NafathBannerLoader("]);
+    expect(dart.indexOf("NafathBannerLoader(")).toBeLessThan(rule);
+    // CONTROL: «ملفي الشخصي» is built below the rule, so «below» is where a banner on it would be.
+    expect(dart.indexOf("void _openMyProfile()")).toBeGreaterThan(rule);
+    expect(page).not.toMatch(/<NafathBanner\b|from "@\/components\/me\/NafathNotice"|from "@\/lib\/nafath"/);
+    expect(webapp("src/app/me/page.tsx").match(/<NafathBanner\b/g)).toHaveLength(1);
   });
 });
 
@@ -459,7 +476,7 @@ describe("the profile page, run on the new backend", () => {
     return ProfilePage();
   }
 
-  it("a contractor: the editor is handed the account's fields and no other, the banner and the prompt its نفاذ state and the gate; Firebase is never asked", async () => {
+  it("a contractor: the editor is handed the account's fields and no other, with no نفاذ banner and no prompt; Firebase is never asked", async () => {
     const { ProfileEditor } = await import("@/components/me/ProfileEditor");
     const { NafathBanner } = await import("@/components/me/NafathNotice");
     const { NafathPrompt } = await import("@/components/me/nafath/NafathPrompt");
@@ -470,9 +487,12 @@ describe("the profile page, run on the new backend", () => {
     });
     expect(find(page, ProfileEditor)?.props.renameUnverifies).toBe(true);
     expect(JSON.stringify(find(page, ProfileEditor)?.props)).not.toContain("MARKER");
-    expect(find(page, NafathBanner)?.props).toStrictEqual({ verified: false, gate: { requiredForPublishers: true } });
-    // The introduction is the home's now (C8's components/me/nafath/NafathPrompt, as the app asks on its home): the profile keeps the banner only.
+    // The banner is «حسابي»'s, as the app's (above), even for an account without the badge under a gate that asks for it;
+    // the introduction is the home's (C8's components/me/nafath/NafathPrompt, as the app asks on its home).
+    expect(find(page, NafathBanner) ?? null).toBeNull();
     expect(find(page, NafathPrompt) ?? null).toBeNull();
+    // CONTROL: the walk finds what the page draws.
+    expect(find(page, ProfileEditor)).not.toBeNull();
     expect(server.asked).toEqual(["currentMe"]);
   });
 
