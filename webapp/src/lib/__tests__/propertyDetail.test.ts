@@ -30,15 +30,18 @@ const DETAIL_KEYS = [
 // Sentinels on what G5 carries and the page must not publish.
 const NATIONAL_ADDRESS = "NATIONAL-ADDRESS-SENTINEL-5E";
 const RAW_DISTRICT = "RAW-DISTRICT-SENTINEL-5E";
+const NONE = { count: 0, avg: null };
 const core = (over: Partial<PropertyDetail> = {}): PropertyDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "villa-sale-riyadh-7h3k9q", title: "فيلا للبيع",
   description: "وصف", propertyType: "villa", offerType: "sale", offerGroup: "sale", advertiserRole: "broker",
   cityId: 1, regionId: 1, districtId: 7, districtRaw: RAW_DISTRICT,
   nationalAddress: NATIONAL_ADDRESS, locationUrl: "https://maps.app.goo.gl/x", area: 400, price: 2500000,
   priceNegotiable: true, dealStatus: "reserved", adLicenseNumber: "7200012345", adLicenseExpiry: "2027-01-01",
-  falLicenseNumber: "1100", extraLicenseNumber: "", hasDisputes: false, rightsNotes: "", specs: { bathrooms: 4 },
+  falLicenseNumber: "", extraLicenseNumber: "", adLicenceChecked: true, falVerified: true, extraLicensed: false,
+  hasDisputes: false, rightsNotes: "", specs: { bathrooms: 4 },
   images: ["https://firebasestorage.googleapis.com/v0/b/x/o/a.webp"], postedAt: "2026-03-04T09:00:00.000Z",
   advertiserName: "مؤسسة العقار", advertiserImageUrl: null, views: 7,
+  advertiserRatings: { overall: NONE, project: NONE, property: NONE, good: NONE },
   ...over,
 });
 const PLACE = { city: "الرياض", district: "العليا" };
@@ -107,7 +110,7 @@ describe("a Postgres page's values", () => {
       area: 400,
       adLicenseNumber: "7200012345",
       adLicenseExpiry: "2027-01-01",
-      falLicenseNumber: "1100",
+      falLicenseNumber: "",
       extraLicenseNumber: "",
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",

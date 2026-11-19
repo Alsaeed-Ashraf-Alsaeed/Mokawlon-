@@ -274,8 +274,8 @@ export function PropertyForm({
       const fields: PropertyFields = {
         typeKey, offer, city, district, locationUrl, lat, lng, specs, price, negotiable, area,
         photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
-        title, description, role, contactPhone, adLicense, adLicenseExpiry, falLicense, extraLicense,
-        hasDisputes, rightsNotes,
+        title, description, role, contactPhone, adLicense, adLicenseExpiry, adLicenceCheckId: null, falLicense,
+        extraLicense, hasDisputes, rightsNotes,
       };
       const engine = await loadPropertyEngine();
       const done = existing

@@ -110,6 +110,8 @@ function api(routes: Record<string, Answer>) {
   return calls;
 }
 
+/** The valid «تحقق الآن» the send names (0484). */
+const CHECK_ID = "01890a5d-ac96-774b-bcce-b302099e0484";
 const photo = (n: number) => ({ url: `https://files.mokawlon.com/public/images/p${n}.webp`, uploadId: `u-${n}` });
 /** A broker's villa for sale, as the form holds it: untrimmed, a declared fixture's number in the local form. */
 const FIELDS: PropertyFields = {
@@ -117,16 +119,16 @@ const FIELDS: PropertyFields = {
   lat: 24.7, lng: 46.6, specs: { rooms: 4, furnished: true }, price: "1500000", negotiable: true, area: "300",
   photos: [photo(1), photo(2), photo(3)],
   title: "  فيلا للاختبار  ", description: "  وصف فيلا للاختبار يكفي عشرين حرفاً  ", role: "broker", contactPhone: "059 000 8020",
-  adLicense: " LIC-77 ", adLicenseExpiry: "2027-03-01", falLicense: " FAL-12 ", extraLicense: "", hasDisputes: true,
-  rightsNotes: "  رهن قائم  ",
+  adLicense: " LIC-77 ", adLicenseExpiry: "2027-03-01", adLicenceCheckId: CHECK_ID, falLicense: " FAL-12 ", extraLicense: "",
+  hasDisputes: true, rightsNotes: "  رهن قائم  ",
 };
 /** G7's body for FIELDS, written out. */
 const BODY = {
   title: "فيلا للاختبار", description: "وصف فيلا للاختبار يكفي عشرين حرفاً", propertyType: "villa", offerType: "sale",
   advertiserRole: "broker", contactPhone: "+966590008020", cityId: 10, districtId: 102, lat: 24.7, lng: 46.6,
   locationUrl: "https://maps.app.goo.gl/abc", nationalAddress: "", area: 300, price: 1500000, priceNegotiable: true,
-  adLicenseNumber: "LIC-77", adLicenseExpiry: "2027-03-01", falLicenseNumber: "FAL-12", extraLicenseNumber: "",
-  hasDisputes: true, rightsNotes: "رهن قائم", specs: { rooms: 4, furnished: true }, uploadIds: ["u-1", "u-2", "u-3"],
+  adLicenseNumber: "LIC-77", adLicenseExpiry: "2027-03-01", adLicenceCheckId: CHECK_ID, falLicenseNumber: "FAL-12",
+  extraLicenseNumber: "", hasDisputes: true, rightsNotes: "رهن قائم", specs: { rooms: 4, furnished: true }, uploadIds: ["u-1", "u-2", "u-3"],
 };
 
 beforeEach(async () => {
@@ -148,8 +150,9 @@ describe("the new backend's draft, as the app's API build makes it", () => {
     const start = routes.indexOf("const DRAFT_BODY = {");
     const block = routes.slice(routes.indexOf("properties: {", start), routes.indexOf("\n  } as const;", start));
     const keys = [...block.matchAll(/^ {6}(\w+): /gm)].map((m) => m[1]);
-    // CONTROL: the reading found the schema's two dozen.
-    expect(keys).toHaveLength(24);
+    // CONTROL: the reading found the schema's two dozen and one: 0484 added the check the send names.
+    expect(keys).toHaveLength(25);
+    expect(keys).toContain("adLicenceCheckId");
     expect(Object.keys(BODY).sort()).toEqual(keys.filter((k) => k !== "photos").sort());
     // An edit names the same, with the ordered `photos` in place of `uploadIds`.
     api({ "GET /api/v1/places": [200, CATALOGUE] });
@@ -292,8 +295,9 @@ describe("the server's cap of five waiting adverts (0388)", () => {
     const cubit = repo("mobile-app/lib/logic/properties_cubit/properties_cubit.dart");
     const n = /static const int maxPendingPerUser = (\d+);/.exec(cubit)?.[1];
     expect(n, "the app's cap").toBe("5");
-    expect(page).toContain("'لديك ${PropertiesCubit.maxPendingPerUser} إعلانات قيد المراجعة — '");
-    expect(page).toContain("'انتظر اعتمادها قبل إضافة المزيد'");
+    // Said FIRST on a send since 83ddc56a, from one constant (PropertyFormPageCap).
+    expect(page).toContain("'لديك ${PropertiesCubit.maxPendingPerUser} إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد';");
+    expect(page).toMatch(/abstract final class PropertyFormPageCap \{\s+static const String text =/);
     expect(TOO_MANY_PENDING_PROPERTIES).toBe(`لديك ${n} إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد`);
   });
 });

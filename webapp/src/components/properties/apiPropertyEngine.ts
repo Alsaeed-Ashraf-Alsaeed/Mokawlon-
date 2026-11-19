@@ -94,7 +94,9 @@ export async function draftBody(
       price: price > 0 ? price : null,
       priceNegotiable: f.negotiable,
       adLicenseNumber: isWanted ? "" : f.adLicense.trim(),
+      // REGA's end date since 0484, taken by the server from the check; the field stays for an older server.
       adLicenseExpiry: isWanted ? null : licenceDay(f.adLicenseExpiry),
+      adLicenceCheckId: isWanted ? null : f.adLicenceCheckId,
       falLicenseNumber: f.falLicense.trim(),
       extraLicenseNumber: f.extraLicense.trim(),
       hasDisputes: f.hasDisputes,

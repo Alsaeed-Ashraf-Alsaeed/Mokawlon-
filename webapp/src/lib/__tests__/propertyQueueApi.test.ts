@@ -24,7 +24,8 @@ const QUEUED = vi.hoisted((): QueuedProperty => ({
   description: "أربع غرف ومجلس", propertyType: "villa", offerType: "sale", offerGroup: "sale", price: 1800000, area: 400,
   rooms: 5, bedrooms: null, bathrooms: 4, floors: 2, status: "pending", dealStatus: "available", reviewNote: "ملاحظة سابقة", cityId: 3, districtId: 7,
   contactPhone: "+966552170093", hasDisputes: true, rightsNotes: "نزاع على حد الأرض مع الجار",
-  adLicenseNumber: "7000012345", adLicenseExpiry: "2027-06-30", licenceLapsed: false, advertiserRole: "broker",
+  adLicenseNumber: "7000012345", adLicenseExpiry: "2027-06-30", licenceLapsed: false,
+  checks: { adLicenceChecked: true, falVerified: false, nafathVerified: true, falHidden: false }, advertiserRole: "broker",
   falLicenseNumber: "1100012345", photos: ["https://files.example/p1.webp", "https://files.example/p2.webp"],
   ownerId: "01890a5d-ac96-774b-bcce-b302099d0012", ownerName: "مكتب النرجس العقاري", ownerImageUrl: null,
   postedAt: "2026-10-27T00:00:00.000Z", updatedAt: "2026-10-27T00:00:00.000Z",
@@ -161,7 +162,9 @@ describe("the half and the page", () => {
     expect(half).toContain("`/admin/properties/"); // CONTROL: the pattern's own path, which is the API's, not a page
     const detail = readFileSync(join(REPO, "backend/core/src/property-detail.ts"), "utf8");
     expect(detail.match(/FROM properties\w*/g)).toEqual(expect.arrayContaining(["FROM properties_live"]));
-    expect(detail).not.toMatch(/FROM properties\s/);
+    // 0484: the one read of the base table is the ad-licence mark, a scalar subquery keyed by the LIVE row's own id, so
+    // a page still resolves approved ads only. Any other read of `properties` would open a pending one.
+    expect(detail.match(/FROM properties\s[^)]*/g)).toEqual(["FROM properties q WHERE q.id = p.id"]);
   });
 
   it("the page on the new backend reads core's queue, never Firebase's, under the same guidance, and says when it is full", () => {

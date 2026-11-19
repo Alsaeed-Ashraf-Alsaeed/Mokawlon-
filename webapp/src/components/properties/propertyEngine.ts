@@ -27,8 +27,13 @@ export interface PropertyFields {
   role: AdvertiserRole;
   contactPhone: string;
   adLicense: string;
-  /** The date input's day, `YYYY-MM-DD`, or empty. */
+  /** The date input's day, `YYYY-MM-DD`, or empty. Since 0484 REGA's end date comes with the check: the form sends ''. */
   adLicenseExpiry: string;
+  /**
+   * The «تحقق الآن» the send names (0484, the app's adLicenceCheckId): the valid check at الهيئة العامة للعقار for this
+   * number, type and city, or null — an edit whose number, type and city are its own keeps the check it holds.
+   */
+  adLicenceCheckId: string | null;
   falLicense: string;
   extraLicense: string;
   hasDisputes: boolean;
