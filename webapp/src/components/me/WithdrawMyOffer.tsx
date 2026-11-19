@@ -89,7 +89,7 @@ export function WithdrawMyOffer({
       className={
         look === "bar"
           ? "inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-2xl border border-red-200 bg-white/70 px-4 text-sm font-bold text-red-700 transition-[transform,scale,background-color,border-color] duration-[var(--duration-fast)] hover:border-red-300 hover:bg-red-50 active:scale-[0.97] disabled:opacity-60"
-          : "ms-auto text-sm font-semibold text-red-700 hover:underline disabled:opacity-50"
+          : "-my-3 ms-auto inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-red-700 transition-opacity duration-fast hover:underline active:opacity-60 disabled:opacity-50"
       }
     >
       {busy ? <Spinner className="size-4" /> : look === "bar" && <UndoIcon />}

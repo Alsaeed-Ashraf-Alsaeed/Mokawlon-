@@ -50,7 +50,7 @@ export function OfferSortMenu({ filter, sort, onGo }: { filter: OfferFilter; sor
       <summary
         title={OFFER_SORT_TOOLTIP}
         aria-label={`${OFFER_SORT_TOOLTIP}: ${sortLabel(sort)}`}
-        className="flex cursor-pointer list-none items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-bold text-accent outline-none transition-colors duration-(--duration-fast) hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/40 [&::-webkit-details-marker]:hidden"
+        className="flex cursor-pointer list-none items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] max-sm:min-h-11 font-bold text-accent outline-none transition-colors duration-(--duration-fast) hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/40 [&::-webkit-details-marker]:hidden"
       >
         <OfferIcon name="sort" className="size-4" />
         {sortLabel(sort)}
@@ -77,7 +77,7 @@ export function OfferSortMenu({ filter, sort, onGo }: { filter: OfferFilter; sor
                   if (menu.current) menu.current.open = false;
                   onGo(e, href, { sort: o.wire });
                 }}
-                className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm outline-none transition-colors duration-(--duration-fast) hover:bg-accent-soft focus-visible:bg-accent-soft ${
+                className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm outline-none max-sm:min-h-11 transition-colors duration-(--duration-fast) hover:bg-accent-soft focus-visible:bg-accent-soft ${
                   chosen ? "font-bold text-accent" : "text-ink"
                 }`}
               >

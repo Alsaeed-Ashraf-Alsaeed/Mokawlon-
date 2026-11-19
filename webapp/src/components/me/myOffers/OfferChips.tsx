@@ -69,7 +69,7 @@ export function OfferChips({ active, sort, counts, onGo }: { active: OfferFilter
               data-chip={f.wire}
               aria-current={selected ? "true" : undefined}
               onClick={(e) => onGo(e, href, { filter: f.wire })}
-              className={`relative isolate inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] outline-none transition-[scale,color,background-color,box-shadow] duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-[0.97] ${
+              className={`relative isolate inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] max-sm:min-h-11 outline-none transition-[scale,color,background-color,box-shadow] duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-[0.97] ${
                 selected ? "font-bold text-white" : "font-semibold text-accent ring-1 ring-inset ring-accent/25 hover:bg-accent-soft hover:ring-accent/45"
               }`}
             >
