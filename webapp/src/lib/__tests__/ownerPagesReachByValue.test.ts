@@ -10,10 +10,9 @@
 // outside the marker by design.
 //
 // Stood in: the loaders (a public view, with its number), the sign-in mode, the visitor's phone; HiddenFromOwner and
-// the two chat starters as markers; ContactLead as what it draws on the server (its children: the lead counter is a
-// client-only wrapper); ModerationMenu as nothing (a moderator's menu, which draws no contact); and the three that make
-// no sense aimed at yourself on your own profile — the invitation to bid, «حفظ», report or block (PRE-2c) — as markers,
-// held on the contractor's page the same way. Nothing else.
+// the two chat starters as markers; ModerationMenu as nothing (a moderator's menu, which draws no contact); and the
+// three that make no sense aimed at yourself on your own profile — the invitation to bid, «حفظ», report or block
+// (PRE-2c) — as markers, held on the contractor's page the same way. Nothing else.
 import { describe, expect, it, vi } from "vitest";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -31,7 +30,6 @@ vi.mock("@/components/HiddenFromOwner", () => ({
 }));
 vi.mock("@/components/chat/StartChatApi", () => ({ StartChatApi: () => createElement("x-start-chat") }));
 vi.mock("@/components/chat/StartChatButton", () => ({ StartChatButton: () => createElement("x-start-chat") }));
-vi.mock("@/components/ContactLead", () => ({ ContactLead: ({ children }: { children: ReactNode }) => createElement("div", null, children) }));
 vi.mock("@/components/ModerationMenu", () => ({ ModerationMenu: () => null }));
 vi.mock("@/components/InviteToBid", () => ({ InviteToBid: () => createElement("x-self-aimed", { "data-what": "invite" }) }));
 vi.mock("@/components/SaveToggle", () => ({ SaveToggle: () => createElement("x-self-aimed", { "data-what": "save" }) }));

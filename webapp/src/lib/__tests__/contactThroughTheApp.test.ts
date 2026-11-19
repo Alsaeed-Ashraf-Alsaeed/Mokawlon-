@@ -3,8 +3,11 @@
 // sponsored_ad_page.dart dropped their tel: and WhatsApp). Held by value: each page is run with its server reads stood in
 // and rendered, with a view that CARRIES numbers — the worst case, a server that still sent one — and the HTML must carry
 // no number, no call link and no WhatsApp link, on the new backend's build; on the Firebase build, no call or WhatsApp link.
-// The chat starters are markers that say whom they open and with what word.
+// The chat starters are markers that say whom they open and with what word. And the lead counter that listened around
+// those links went with them, as the app's profile tells nobody a contact was opened (the last describe).
 import { describe, expect, it, vi } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -150,5 +153,29 @@ describe("contact through the app only: «مراسلة», and no number in the p
       .toEqual([`tel:${NUMBER}`, "https://wa.me/966500000001?text=x", "whatsapp://send?phone=1", "sms:1", "the number …0000", "the number …0001"]);
     expect(outside(`<script type="application/ld+json">{"telephone":"x"}</script>`)).toEqual(["a structured-data telephone"]);
     expect(outside(`<p>${WHATSAPP.slice(4)}</p>`)).toEqual(["the number …0001"]);
+  });
+});
+
+describe("nor a lead counter: the profile tells the contractor of no contact opened, as the app's tells none", () => {
+  // The counter listened around the profile's call and WhatsApp links and told the contractor one was opened (W-8k: C9,
+  // POST /contractors/:id/contacted). The links went with W-P, so it wrapped nothing and no page drew it; it went with
+  // its door to C9. A message sent through «مراسلة» tells the contractor itself.
+  const SRC = join(__dirname, "..", "..");
+
+  it("the page draws none, and the counter's files stay gone", () => {
+    const page = readFileSync(join(SRC, "app/contractor/[address]/page.tsx"), "utf8");
+    expect(page).not.toContain("ContactLead");
+    expect(page).not.toContain("leadCounter");
+    for (const gone of ["components/ContactLead.tsx", "components/ContactLeadLive.tsx", "components/ContactLeadApi.tsx", "lib/api/contacts.ts"]) {
+      expect(existsSync(join(SRC, gone)), gone).toBe(false);
+    }
+    // CONTROL: the paths are read where the site's files are.
+    expect(existsSync(join(SRC, "components/SignInToContact.tsx"))).toBe(true);
+  });
+
+  it("nor does the app's profile tell one: it calls no tellContacted, and «مراسلة» is its door", () => {
+    const app = readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
+    expect(app).not.toContain("tellContacted");
+    expect(app).toContain("'مراسلة',");
   });
 });
