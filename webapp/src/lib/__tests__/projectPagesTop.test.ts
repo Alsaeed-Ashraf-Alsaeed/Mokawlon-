@@ -137,7 +137,7 @@ describe("the top of a customer's project pages", () => {
   });
 
   it("the photo's counter sits at the page's end corner, clear of the price at the start: only its number reads left to right", () => {
-    const html = renderToStaticMarkup(createElement(ProjectGallery, { photos: ["/a.webp", "/b.webp", "/c.webp"], alt: "ترميم" }));
+    const html = renderToStaticMarkup(createElement(ProjectGallery, { photos: ["/a.webp", "/b.webp", "/c.webp"], alt: "ترميم", children: null }));
     const counter = html.match(/<span data-photo-count="true"([^>]*)>(.*?)<\/span>/);
     expect(counter, html.slice(html.indexOf("photo-count") - 30, html.indexOf("photo-count") + 330)).not.toBeNull();
     expect(counter![1]).toContain("end-4");
