@@ -65,8 +65,8 @@ export function MilestoneAskCard(p: MilestoneAskCardProps) {
   return (
     <motion.article
       data-milestone-card={p.messageId}
-      // From its sender's side: the visitor's own on the leading edge, the other's on the trailing one.
-      initial={reduced ? false : { opacity: 0, x: ask.mine ? -18 : 18, scale: 0.98 }}
+      // From its sender's side: the visitor's own from the right of the Arabic page, the other's from its left (`sideOf`).
+      initial={reduced ? false : { opacity: 0, x: ask.mine ? 18 : -18, scale: 0.98 }}
       animate={{ opacity: 1, x: 0, scale: 1 }}
       transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
       className={`w-full max-w-[19rem] overflow-hidden rounded-2xl border bg-surface shadow-[0_1px_2px_rgba(16,40,27,0.06),0_10px_28px_rgba(16,40,27,0.08)] ${

@@ -528,7 +528,7 @@ export function ChatRoomApi({
             <li key={m.id} className="mt-3 flex justify-center"><MilestoneEndLine messageId={m.id} ask={m.ask} /></li>
           ) : m.ask ? (
             // A request: a card on its sender's side; buttons only on the newest card of one still open.
-            <li key={m.id} className={`mt-3 flex ${m.mine ? "justify-end" : "justify-start"}`}>
+            <li key={m.id} className={`mt-3 flex ${sideOf(m.mine)}`}>
               <MilestoneAskCard
                 messageId={m.id}
                 ask={m.ask}
@@ -547,13 +547,13 @@ export function ChatRoomApi({
               />
             </li>
           ) : (
-            // Own bubbles on the leading edge, as `ChatRoom` draws them.
-            <li key={m.id} className={`mt-3 flex ${m.mine ? "justify-end" : "justify-start"}`}>
+            // A message on its sender's side: one's own from the right of the Arabic page, the other's at its left.
+            <li key={m.id} className={`mt-3 flex ${sideOf(m.mine)}`}>
               <div
                 className={`max-w-[78%] px-4 py-2.5 ${
                   m.mine
-                    ? "rounded-2xl rounded-es-md bg-accent text-white shadow-soft"
-                    : "rounded-2xl rounded-ee-md border border-line bg-surface"
+                    ? "rounded-2xl rounded-ee-md bg-accent text-white shadow-soft"
+                    : "rounded-2xl rounded-es-md border border-line bg-surface"
                 }`}
               >
                 {m.imageUrl && <MessagePhoto url={m.imageUrl} chatId={chatId} messageId={m.id} />}
@@ -751,6 +751,14 @@ export function ChatRoomApi({
     </>
   );
 }
+
+/**
+ * The side of the room a message or a request's card sits on (the owner, 12 Nov 2026, first-hand: «the chat messages should be
+ * reversed as of Arabic»; the app's 1052c855, chat_room_page.dart `_MessageRow`: `mine ? AlignmentDirectional.centerStart :
+ * AlignmentDirectional.centerEnd`): what this person writes starts from the right of the Arabic page, what the other writes ends on
+ * its left — by the page's direction (`justify-start` / `justify-end` under `dir="rtl"`), never a side of the screen.
+ */
+export const sideOf = (mine: boolean): string => (mine ? "justify-start" : "justify-end");
 
 /**
  * A RETURN INSIDE THE SITE: the visitor comes back to the room by the router's back or forward, which restores the page as its

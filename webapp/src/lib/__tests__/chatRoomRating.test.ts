@@ -116,7 +116,7 @@ vi.mock("@/components/me/MeShell", () => ({
 vi.mock("@/components/nav/AppLink", () => ({ AppLink: function AppLink(p: { children?: unknown }) { return p.children ?? null; } }));
 vi.mock("@/components/chat/ChatRoom", () => ({ ChatRoom: function ChatRoom() { return null; } }));
 
-import { ChatRoomApi } from "@/components/chat/ChatRoomApi";
+import { ChatRoomApi, sideOf } from "@/components/chat/ChatRoomApi";
 import { sendCustomerRating } from "@/components/chat/RateInChat";
 import type { RoomMessage } from "@/components/chat/chatRoomEngine";
 import { RATE_CUSTOMER_ALREADY, RATE_CUSTOMER_TITLE } from "@/components/RateCustomerCard";
@@ -739,6 +739,26 @@ describe("the room reads J3 again on a return INSIDE THE SITE (the router's back
     tabIs("visible");
     // The LiveRoom's listener reads no J3; RoomClosing's reads one.
     expect(api.calls).toEqual(["J3"]);
+  });
+});
+
+describe("a message and a request's card sit on their sender's side, as the app's room lays them out (1052c855)", () => {
+  it("one's own from the right of the Arabic page (the row's start), the other's at its left (its end)", () => {
+    expect(ROOM).toContain("alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,");
+    expect(sideOf(true)).toBe("justify-start");
+    expect(sideOf(false)).toBe("justify-end");
+    const ask: MessageAsk = {
+      id: "k9", step: "asked", kind: "add", state: "open", mine: true, latest: true, milestoneId: "m1",
+      values: { title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 12000 }, was: null, reason: "", revision: 1,
+    };
+    const tree = open({ initial: [...SAID,
+      { id: "0199b001-0000-7000-8000-000000000002", mine: true, text: "تم", imageUrl: null, sentAt: "2026-11-19T09:01:00.000Z" },
+      { id: "0199b001-0000-7000-8000-000000000003", mine: true, text: "طلب مرحلة", imageUrl: null, sentAt: "2026-11-19T09:02:00.000Z", ask }] });
+    const rows = all(tree, (e) => e.type === "li" && typeof e.props.className === "string" && (e.props.className as string).includes("mt-3 flex"));
+    const side = (key: string) => (rows.find((r) => (r as unknown as { key: string }).key === key)?.props.className as string) ?? "";
+    expect(side(SAID[0].id)).toContain("justify-end");
+    expect(side("0199b001-0000-7000-8000-000000000002")).toContain("justify-start");
+    expect(side("0199b001-0000-7000-8000-000000000003")).toContain("justify-start");
   });
 });
 
