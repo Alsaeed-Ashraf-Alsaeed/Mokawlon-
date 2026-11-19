@@ -6,7 +6,7 @@ import { cache } from "react";
 import Image from "next/image";
 import { notFound, permanentRedirect } from "next/navigation";
 import { loadContractorPage, relatedContractors } from "@/lib/data/contractorPage";
-import { pageActions, type ContractorDetailView } from "@/lib/models/contractorDetail";
+import { contractorShareText, pageActions, type ContractorDetailView } from "@/lib/models/contractorDetail";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { agoLabel } from "@/lib/models/time";
 import { WorkTile, WORKS_GRID } from "@/components/WorkTile";
@@ -414,8 +414,10 @@ export default async function ContractorPage({ params }: Params) {
                 <HiddenFromOwner owned={signIn === "api" && worker.saveKey ? { accountId: worker.saveKey } : null}>
                   {actions.save && saveId && <SaveToggle kind="saved" itemId={saveId} />}
                 </HiddenFromOwner>
+                {/* The app's WhatsApp message with the page's link (each_worker_page.dart's `_shareProfile`, ca314bb9). */}
                 <ShareButton
                   title={worker.name || "مقاول"}
+                  text={contractorShareText(worker)}
                   className="btn btn-quiet flex-1"
                 />
               </div>

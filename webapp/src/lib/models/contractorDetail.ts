@@ -58,7 +58,7 @@ import {
 import { parseStamp } from "./askedService";
 import { portfolioOf } from "./project";
 import type { Review } from "./review";
-import { fastResponse, labelOf, riyadhDay } from "./contractorCard";
+import { cardStarsOf, cardStarsShareLine, fastResponse, labelOf, riyadhDay } from "./contractorCard";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
 import type { PortfolioItem as CoreWork, Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
 import { allReviewsLink, REVIEWS_ON_PROFILE } from "./allReviews";
@@ -173,6 +173,31 @@ export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase")
     report: signIn === "api" ? v.saveKey !== null : writable,
     invite: signIn === "api" && v.saveKey !== null,
   };
+}
+
+/** The message's first line (each_worker_page.dart's `_shareProfile`). */
+export const SHARE_INTRO = "مقاول ننصح به من تطبيق مقاولون:";
+
+/**
+ * What «مشاركة» on a contractor's page sends: the app's WhatsApp message (each_worker_page.dart's `_shareProfile`, ca314bb9),
+ * line for line, beside the page's link. Composed from what the page shows: no read, and no number (the owner, 10 Nov 2026:
+ * contact is through the app only), so the name is the page's heading and never the phone a Firestore page falls back to.
+ * Up to three trades with «، » between them, the city, and the card's stars in words.
+ */
+export function contractorShareText(
+  v: Pick<ContractorDetailView, "name" | "trades" | "city" | "overall" | "rating" | "writeKey">,
+): string {
+  const name = (v.writeKey && v.name === v.writeKey.phone ? "" : v.name.trim()) || "مقاول";
+  const lines = [SHARE_INTRO, "", `الاسم: ${name}`];
+  const trades = v.trades.map((s) => s.trim()).filter((s) => s !== "");
+  if (trades.length > 0) lines.push(`التخصص: ${trades.slice(0, 3).join("، ")}`);
+  const city = v.city?.trim() ?? "";
+  if (city !== "") lines.push(`المنطقة: ${city}`);
+  const stars = cardStarsShareLine(cardStarsOf({
+    ratingCount: v.rating?.count ?? 0, ratingAvg: v.rating?.value ?? null, overall: v.overall ?? undefined,
+  }));
+  if (stars !== null) lines.push(stars);
+  return lines.join("\n");
 }
 
 /** A Firestore contractor, as their page: the live page's content, keys and all. */

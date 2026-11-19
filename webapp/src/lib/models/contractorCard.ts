@@ -167,3 +167,12 @@ export function cardStarsWords(s: CardStars): { pill: string; under: string; spo
   if (!s.overall) return { pill: n, under: PROJECT_RATING_WORD, spoken: null };
   return { pill: `${n} (${s.count})`, under: OVERALL_RATING_WORD, spoken: `${OVERALL_RATING_WORD} ${n} من 5، ${ratingsCounted(s.count)}` };
 }
+
+/** The line a shared contractor carries about their stars: the card's, in words (the app's cardStarsShareLine, reputation_badge.dart;
+ *  the owner, 15 Nov 2026). «التقييم: 4.8 من 5، 12 تقييمًا» for the overall with every rating it is made of, «التقييم: 4.6 من 5» for
+ *  the project rating where no overall is served, and null when there is no rating to say. */
+export function cardStarsShareLine(s: CardStars | null): string | null {
+  if (!s || !(s.value > 0)) return null;
+  const n = Math.min(5, Math.max(0, s.value)).toFixed(1);
+  return s.overall ? `التقييم: ${n} من 5، ${ratingsCounted(s.count)}` : `التقييم: ${n} من 5`;
+}
