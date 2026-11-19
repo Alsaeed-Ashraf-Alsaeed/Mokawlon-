@@ -504,8 +504,13 @@ describe("«إلغاء المشروع» (0390), as the app's API build sends it"
   });
   it("the card's words are the contract's, word for word, and only the customer's own project page draws it", () => {
     const card = read("components/me/CancelProject.tsx");
-    for (const words of ["إلغاء المشروع", "إلغاء المشروع؟", "سيتوقف العمل مع المقاول، ولا يمكن إعادة فتح المشروع بعد إلغائه. يمكن لكلٍّ منكما تقييم الآخر بعد الإلغاء.",
-      "نعم، ألغِ المشروع", "تراجع"]) expect(card, words).toContain(words);
+    // The app's two steps (55877fb5: the owner, 18 Nov 2026), each word copied from applications_section.dart's constants.
+    const dart = repo("mobile-app/lib/ui/widgets/applications_section.dart");
+    for (const [name, words] of [["Button", "إلغاء المشروع"], ["Title", "إلغاء المشروع؟"], ["Continue", "متابعة الإلغاء"],
+      ["FinalTitle", "إلغاء المشروع نهائيًا؟"], ["FinalBody", "لا يمكن التراجع عن هذا."], ["Confirm", "نعم، ألغِ المشروع"], ["Back", "تراجع"]]) {
+      expect(dart, name).toContain(`const String kCancelProject${name} = '${words}';`);
+      expect(card, words).toContain(`"${words}"`);
+    }
     // The owner's "the user side only": imported by the customer's own project page and nothing else that ships.
     const drawers = filesWhere(SRC, (path) => specifiers(path).includes("@/components/me/CancelProject"));
     expect(drawers.filter((f) => !f.includes("__tests__"))).toEqual(["app/me/requests/[date]/page.tsx"]);
