@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MilestonesPage, OpenAsk, ProjectMilestone } from "@/lib/models/projectMilestones";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }), usePathname: () => "/me/requests/x" }));
@@ -320,6 +320,89 @@ describe("the card, drawn in each state", () => {
     const firebase = await draw(null);
     expect(firebase).toContain("تأكيد إنجاز المشروع");
     expect(firebase).not.toContain("data-hire-close");
+  });
+});
+
+describe("state 4's «تم إنجاز المشروع», refused because the contractor can answer again (the app's _finishAlone, bd4a8a6f6)", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  /** D6 as the server answers it, through the site's own engine: every call recorded. */
+  const d6 = (status: number, body: unknown) => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    }));
+    return calls;
+  };
+  const finish = async () => (await import("@/components/offers/apiOffersEngine")).apiOffersEngine.complete(
+    { customerPhone: "", id: "p-1", customerName: "" }, "ترميم", "",
+  );
+  const draw = async (p: MilestonesPage) => {
+    const { CompleteProject } = await import("@/components/me/CompleteProject");
+    return renderToStaticMarkup(createElement(CompleteProject, {
+      customerPhone: "", customerName: "", serviceDate: "p-1", serviceDetails: "ترميم", contractorPhone: "",
+      hire: { contractorName: NAME, contractorId: null, chatId: "chat-1", page: p, projectSummary: "ترميم" },
+    }));
+  };
+  const steps = (html: string) => [...html.matchAll(/data-hire-step="([a-z]+)"/g)].map((m) => m[1]);
+
+  it("0491's close_by_both: the app's sentence, nothing completed, and the project read again with the hire's page", async () => {
+    const { finishAloneSteps } = await import("@/components/me/hireCloseSteps");
+    const sentence = literalAfter(dart("data/api/api_messages.dart"), "'close_by_both':");
+    expect(sentence).toBe("يُغلق المشروع بموافقة المقاول: أرسل له طلب الإغلاق أولًا");
+    const sent = d6(409, { error: { code: "conflict", reason: "close_by_both" } });
+    const s = stage();
+    expect(await finishAloneSteps(finish, s.hands)).toBe(false);
+    expect(sent).toEqual(["POST /api/v1/requests/p-1/complete"]);
+    expect(s.said).toEqual([["error", sentence]]);
+    expect(s.calls).toEqual(["refresh"]);
+    // The app reads the project, then the hire's page; the site's read again of the project reads that page in the same transaction
+    // (offersFlow.test.ts: «the chat's page, read by that chat, in the project's one transaction»).
+    const alone = SECTION.slice(SECTION.indexOf("Future<void> _finishAlone(ServiceApplication approved)"));
+    expect(alone).toMatch(/writeFailureText\(_usersCubit\.lastRequestFailure, otherwise: 'تعذر تأكيد الإنجاز، حاول مرة أخرى'\)[^]*?await _refreshProject\(\);\n\s+if \(mounted\) await _readHirePage\(\);\n\s+return;/);
+    // The card's «نعم، اكتمل» runs these steps over the build's engine, and a read again (left.refresh) is router.refresh().
+    const card = readFileSync(join(__dirname, "..", "..", "components/me/CompleteProject.tsx"), "utf8");
+    expect(card).toContain('await run("alone", (h) => finishAloneSteps(async () => (await loadOffersEngine()).complete(project, details, contractorPhone), h));');
+    expect(card).toContain("if (left.refresh) router.refresh();");
+  });
+
+  it("the card drawn from the page read again is state 1 again: «تم إنجاز المشروع» sends the close request, never D6", async () => {
+    const { hireCloseLine } = await import("@/lib/models/hireClose");
+    // As the card was drawn: the contractor could not answer (a suspension), so «تم إنجاز المشروع» finished alone.
+    const before = await draw(page({ otherGone: true }));
+    expect(before).toContain('data-hire-close="gone"');
+    expect(steps(before)).toEqual(["alone"]);
+    // As the server says it now, the suspension lifted: state 1, its line, and its one step the close request.
+    const after = await draw(page({ otherGone: false }));
+    expect(after).toContain('data-hire-close="none"');
+    expect(after).toContain(hireCloseLine({ stands: "none" }, NAME));
+    expect(steps(after)).toEqual(["ask"]);
+    // And that step asks the close of the contractor: the page first, then the ask, and D6 never called.
+    const sent = d6(500, null);
+    const s = stage();
+    const { askCloseSteps } = await import("@/components/me/hireCloseSteps");
+    expect(await askCloseSteps("chat-1", NAME, TO, s.doors, s.hands)).toBe("asked");
+    expect(s.calls).toEqual(["page chat-1", "confirm", "askClose chat-1"]);
+    expect(sent).toEqual([]);
+  });
+
+  it("landed: the project read again, nothing said; refused otherwise: its own sentence; the engine missing: the app's line, no read", async () => {
+    const { finishAloneSteps } = await import("@/components/me/hireCloseSteps");
+    const { COMPLETE_FAILED } = await import("@/components/offers/apiOffersEngine");
+    d6(200, { status: "completed" });
+    const landed = stage();
+    expect(await finishAloneSteps(finish, landed.hands)).toBe(true);
+    expect(landed.calls).toEqual(["refresh"]);
+    expect(landed.said).toEqual([]);
+    d6(409, { error: { code: "conflict", reason: "plan_unpaid" } });
+    const unpaid = stage();
+    expect(await finishAloneSteps(finish, unpaid.hands)).toBe(false);
+    expect(unpaid.said).toEqual([["error", literalAfter(dart("data/api/api_messages.dart"), "'plan_unpaid':")]]);
+    expect(unpaid.calls).toEqual(["refresh"]);
+    const missing = stage();
+    expect(await finishAloneSteps(async () => { throw new Error("chunk"); }, missing.hands)).toBe(false);
+    expect(missing.said).toEqual([["error", COMPLETE_FAILED]]);
+    expect(missing.calls).toEqual([]);
   });
 });
 

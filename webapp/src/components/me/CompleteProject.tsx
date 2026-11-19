@@ -32,7 +32,6 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { loadOffersEngine } from "@/components/offers/offersChoice";
-import { COMPLETE_FAILED } from "@/components/offers/apiOffersEngine";
 import { useConfirmStep } from "@/components/milestones/ConfirmStep";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { CancelSending } from "@/components/me/cancelSending";
@@ -51,7 +50,7 @@ import {
 import type { MilestonesPage } from "@/lib/models/projectMilestones";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import {
-  acceptCloseSteps, askCloseSteps, withdrawCloseSteps, type AskOutcome, type HireCloseDoors, type HireCloseHands,
+  acceptCloseSteps, askCloseSteps, finishAloneSteps, withdrawCloseSteps, type AskOutcome, type HireCloseDoors, type HireCloseHands,
 } from "./hireCloseSteps";
 import type { RateBoxProps } from "@/components/chat/RateInChat";
 
@@ -326,19 +325,9 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
   }
 
   async function finishAlone() {
-    await run("alone", async (h) => {
-      try {
-        const done = await (await loadOffersEngine()).complete(project, details, contractorPhone);
-        // The server says WHICH refusal (a plan still unpaid…), and the project is read again: the page's copy may be the stale one.
-        if (!done.ok) h.say(done.message, "error");
-        h.refresh();
-        return done.ok;
-      } catch {
-        // The engine itself did not arrive: nothing was written.
-        h.say(COMPLETE_FAILED, "error");
-        return false;
-      }
-    });
+    // The server says WHICH refusal (a plan still unpaid, the contractor able to answer again…), and the project is read again with
+    // the hire's page: the card draws what the server said.
+    await run("alone", (h) => finishAloneSteps(async () => (await loadOffersEngine()).complete(project, details, contractorPhone), h));
   }
 
   const morph = (step: Step): MorphState => (landed === step ? "done" : busy === step ? "busy" : "idle");

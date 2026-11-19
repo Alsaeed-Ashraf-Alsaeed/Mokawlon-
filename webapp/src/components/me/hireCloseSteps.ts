@@ -2,14 +2,15 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /**
- * The steps of the customer's card «إنجاز المشروع» (A-a; the owner, 19 Nov 2026; the app's 231f6dbcf: applications_section.dart's
- * `_askCloseSteps`, `_withdrawCloseFromCard`, `_acceptCloseFromCard`, `_closeRefused`, `_hireReadFailure`, `_contractorLeft`), in
- * the app's order and for its reasons. Each takes its doors (the API's calls) and the card's hands (a question, a line at the top,
+ * The steps of the customer's card «إنجاز المشروع» (A-a; the owner, 19 Nov 2026; the app's 231f6dbcf and bd4a8a6f6:
+ * applications_section.dart's `_askCloseSteps`, `_withdrawCloseFromCard`, `_acceptCloseFromCard`, `_finishAlone`, `_closeRefused`,
+ * `_hireReadFailure`, `_contractorLeft`), in the app's order and for its reasons. Each takes its doors (the API's calls) and the card's hands (a question, a line at the top,
  * the page drawn, the project read again), so a test drives them with stand-ins. Imports no React.
  *
  * Read cost, in the browser: «تم إنجاز المشروع» and «تأكيد الإغلاق» read the hire's page once before their question (GET
  * /chats/:id/milestones), then one call; J2 only while the hire has no chat yet; a refusal one more page read.
  */
+import { COMPLETE_FAILED } from "@/components/offers/apiOffersEngine";
 import type { ApiResult } from "@/lib/api/client";
 import { apiMessage } from "@/lib/api/messages";
 import { milestoneFailureText } from "@/lib/api/milestoneMessages";
@@ -138,6 +139,30 @@ export async function askCloseSteps(
   h.show(asked.data);
   h.say(closeSentLine(name), "success");
   return "asked";
+}
+
+/** What D6 («تم إنجاز المشروع», the project finished alone) answers, as the offers engine says it. */
+export type FinishAnswer = { ok: true } | { ok: false; message: string };
+
+/**
+ * State 4's «تم إنجاز المشروع», after its own warning (the app's `_finishAlone`): the contractor can no longer answer, so the
+ * project is finished alone (D6). Landed, the project is read again (the card then says it ended). Refused, the refusal is said by
+ * its reason, and the project is read again, which on the site reads the hire's page with it (the app's `_refreshProject`, then
+ * `_readHirePage`): the card draws what the server said. So 0491's `close_by_both`, refused because the contractor can answer again
+ * (a suspension lifted since the card read the page), turns the card back to state 1, whose «تم إنجاز المشروع» sends the close
+ * request. An engine that did not arrive wrote nothing: its line, and nothing read. True once it landed.
+ */
+export async function finishAloneSteps(finish: () => Promise<FinishAnswer>, h: HireCloseHands): Promise<boolean> {
+  let done: FinishAnswer;
+  try {
+    done = await finish();
+  } catch {
+    h.say(COMPLETE_FAILED, "error");
+    return false;
+  }
+  if (!done.ok) h.say(done.message, "error");
+  h.refresh();
+  return done.ok;
 }
 
 /** State 2's «سحب الطلب»: my close, taken back (the contractor is told, 0481). True once it landed. */
