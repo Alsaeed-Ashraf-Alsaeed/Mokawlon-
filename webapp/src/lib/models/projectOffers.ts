@@ -17,6 +17,7 @@
  */
 import { arabicCount } from "@/lib/arabicCount";
 import { hasBreakdown, hasPrice, visitsOver, type Application } from "./application";
+import { priceTalkMove } from "./priceTalk";
 
 /** An offer on the customer's own project, with what design C draws beside the quote (0456, 0479). */
 export interface ProjectOffer extends Application {
@@ -292,6 +293,10 @@ export const OFFER_CARD = {
   /** What «قبول» says once the hire has landed, as the app's toast says it. */
   acceptDone: "تم قبول العرض",
   alreadyHired: "سبق أن قبلت عرضًا على هذا الطلب",
+  /** The answers of the hire's two questions (applications_section.dart's `_approve`): the one asked first while the
+   *  customer's own price waits («إلغاء» / «متابعة»), then «قبول المقاول» («إلغاء» / «قبول»). */
+  cancel: "إلغاء",
+  goOn: "متابعة",
 } as const;
 
 /** The breakdown's four lines in the app's order; a line of zero is not broken out, so not drawn. */
@@ -302,17 +307,18 @@ export const COST_LINES = [
   ["أخرى", "costOther"],
 ] as const;
 
-/** The footer's price door (applications_section.dart at HEAD): «ردّ على السعر» once a talk has begun, «سعر مقابل»
- *  before; null where the customer may not counter. */
-export const counterDoor = (hasTalk: boolean, mayCounter: boolean): string | null =>
-  mayCounter ? (hasTalk ? OFFER_DOOR.answer : OFFER_DOOR.counter) : null;
+/** The footer's price door (applications_section.dart at 74970d0a, 0489): «سعر مقابل», a price of the customer's own,
+ *  only while nobody's price waits — before any, or after a refusal (`_isOwner && canCounterAs(customer) &&
+ *  awaitingRoundFrom == null`, priceTalkMove's "newPrice"). A contractor's price that waits on the customer is answered
+ *  on the card instead, «سعر آخر» among its three answers; null wherever the customer has no price of their own to name. */
+export const counterDoor = (o: Application): string | null =>
+  priceTalkMove(o, "customer") === "newPrice" ? OFFER_DOOR.counter : null;
 
 /** The icons that end an offer (design C), each its word. */
 export const OFFER_DOOR = {
   profile: "الملف",
   message: "مراسلة",
   counter: "سعر مقابل",
-  answer: "ردّ على السعر",
   visit: "معاينة",
   reject: "رفض",
   accept: "قبول",

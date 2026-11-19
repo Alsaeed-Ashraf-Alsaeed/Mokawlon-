@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applicationFromJson } from "@/lib/models/application";
 import {
-  EMPTY_SUMMARY, OFFERS_PAGE, OFFER_DOOR, OFFER_MARK_LABEL, OFFER_WORD, QUOTE_SORTS, QUOTE_SORT_LABEL, acceptConfirm,
-  acceptedHint, budgetVerdict, canAccept, canReject, canSort, offerLive, offerMarks, offerStandingWord, offerStars,
+  EMPTY_SUMMARY, OFFERS_PAGE, OFFER_CARD, OFFER_DOOR, OFFER_MARK_LABEL, OFFER_WORD, QUOTE_SORTS, QUOTE_SORT_LABEL, acceptConfirm,
+  acceptedHint, budgetVerdict, canAccept, canReject, canSort, counterDoor, offerLive, offerMarks, offerStandingWord, offerStars,
   offersCountLabel, projectHasHire, quoteSummary, sortOffers, visitsOpen, type ProjectOffer,
 } from "@/lib/models/projectOffers";
 
@@ -164,6 +164,16 @@ describe("the count, the budget and the doors", () => {
   it("the doors' words, the confirmation's sentences and the pages' words are the Dart's", () => {
     const section = dart("ui/widgets/applications_section.dart");
     for (const w of Object.values(OFFER_DOOR)) expect(section, w).toContain(`'${w}'`);
+    // 7ae3a4f6 (0489): «ردّ على السعر» left the row — the contractor's price is answered in the talk, «سعر آخر» among the
+    // three — and «سعر مقابل» is drawn only while nobody's price waits.
+    expect(section).not.toContain("'ردّ على السعر'");
+    expect(Object.values(OFFER_DOOR)).not.toContain("ردّ على السعر");
+    expect(section).toContain("if (_isOwner && application.canCounterAs(RoundBy.customer) && application.awaitingRoundFrom == null)");
+    // The hire's two questions answer in the app's words: «إلغاء» / «متابعة» while the customer's own price waits, then
+    // «إلغاء» / «قبول».
+    expect(section).toContain(`TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('${OFFER_CARD.cancel}')),`);
+    expect(section).toContain(`TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('${OFFER_CARD.goOn}')),`);
+    expect(section).toContain(`child: const Text('${OFFER_DOOR.accept}')),`);
     expect(acceptConfirm(offer(1, { price: 15000 }), { rivals: true, opensChat: true })).toBe(
       "سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال، وفتح محادثة بينكما. سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة. هل تريد المتابعة؟");
     expect(acceptConfirm(offer(1), { rivals: false, opensChat: false })).toBe("سيتم قبول عرض مقاول 1. هل تريد المتابعة؟");
@@ -176,6 +186,25 @@ describe("the count, the budget and the doors", () => {
       OFFERS_PAGE.none, OFFERS_PAGE.older, OFFERS_PAGE.olderFailed]) expect(pages, w).toContain(`'${w}'`);
     expect(section).toContain("'أضف تخصصات لطلبك ليصل للمقاولين المناسبين، أو تصفح '\n");
     expect(section).toContain("'تصفح المقاولين في تخصصك وادعُ من يناسبك لتقديم عرض.'");
+  });
+
+  it("«سعر مقابل» only while nobody's price waits: before any, after a refusal by either side; never in a turn or once agreed (0489)", () => {
+    const at = new Date(Date.now() - 3_600_000).toISOString();
+    const talk = (rounds: Array<[string, string]>, status = "pending") => applicationFromJson({
+      contractorPhone: "+966590008002", contractorName: "مقاول", message: "عرضي", date: at, status, price: 15000,
+      rounds: rounds.map(([by, kind]) => ({ by, kind, price: kind === "counter" ? 14000 : 0, durationDays: 0, note: "", at })),
+    });
+    expect(counterDoor(talk([]))).toBe("سعر مقابل");
+    // Somebody's price waits: the customer's own on the contractor, or the contractor's on the customer (answered in the talk).
+    expect(counterDoor(talk([["customer", "counter"]]))).toBeNull();
+    expect(counterDoor(talk([["contractor", "counter"]]))).toBeNull();
+    // A refusal leaves nobody's price waiting: either side may name a new one.
+    expect(counterDoor(talk([["customer", "counter"], ["contractor", "declined"]]))).toBe("سعر مقابل");
+    expect(counterDoor(talk([["contractor", "counter"], ["customer", "declined"]]))).toBe("سعر مقابل");
+    // Agreed, or decided: no price of the customer's own to name.
+    expect(counterDoor(talk([["contractor", "counter"], ["customer", "accepted"]]))).toBeNull();
+    expect(counterDoor(talk([], "approved"))).toBeNull();
+    expect(counterDoor(talk([], "withdrawn"))).toBeNull();
   });
 
   it("the accepted offer's hint and the project's hire by its state", () => {

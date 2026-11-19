@@ -11,9 +11,17 @@
  * No project card on top; the count and one «ترتيب» menu (with «الأفضل تقييماً») at the very top; the offers one after
  * another with no line down their side, each: who (the avatar, the name, their stars, how the offer stands, the report
  * menu); the price in a tinted strip with «قبول» beside it while it can be accepted; its marks and terms; the breakdown and
- * the stages; the budget's verdict; the contractor's words; a site visit while one is in play; the price talk; and a row of
- * icons that ends it — «الملف», «مراسلة», «سعر مقابل» (or «ردّ على السعر»), «معاينة», «رفض» — each only where it can be
- * done. An offer never expires (6ebdb435): it is judged by `offerLive`, and no validity line is drawn.
+ * the stages; the budget's verdict; the contractor's words; a site visit while one is in play; the price talk, with the
+ * customer's three answers in it while the contractor's price waits on them («قبول السعر X ريال», «رفض السعر», «سعر آخر»);
+ * and a row of icons that ends it — «الملف», «مراسلة», «سعر مقابل» (only while nobody's price waits), «معاينة», «رفض» — each
+ * only where it can be done. The price talk's moves are E2's `PriceTalk` (the app's 7ae3a4f6, 0489), mounted, not
+ * written here. An offer never expires (6ebdb435): it is judged by `offerLive`, and no validity line is drawn.
+ *
+ * ## The hire asks first
+ *
+ * «قبول» asks, in V's Dialog, what the app's `_approve` asks: while the customer's own price still waits on the contractor,
+ * «سعرك المقترح … متابعة؟» first (`hireWhilePriceWaits`: «إلغاء» / «متابعة»), then «قبول المقاول» with the figure and what
+ * the rivals will be told («إلغاء» / «قبول»).
  *
  * ## Accepting is one decision, not three writes
  *
@@ -38,7 +46,9 @@ import { ReadsAgain } from "@/components/project/ReadsAgain";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
 import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
-import { CounterOfferForm } from "@/components/offers/CounterOfferForm";
+import { PriceTalk } from "@/components/offers/PriceTalkActions";
+import { Dialog } from "@/components/ui/Dialog";
+import { hireWhilePriceWaits, priceTalkMove } from "@/lib/models/priceTalk";
 import { openChat } from "@/lib/api/chat";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { offerChatWith, openedTo } from "@/lib/models/chatOpen";
@@ -49,9 +59,7 @@ import {
   MATERIALS_LABEL,
   breakdownMatchesPrice,
   breakdownTotal,
-  canCounterAs,
   hasBreakdown,
-  hasNegotiation,
   hasPrice,
   isStaged,
   offerKey,
@@ -144,6 +152,9 @@ export function OffersList({
   // What landed, said as the app's toast says it («تم رفض العرض»): a status, not an alert.
   const [notice, setNotice] = useState<string | null>(null);
   const [sort, setSort] = useState<QuoteSort>("newest");
+  // The hire's question in V's Dialog: which offer, which of the two questions, and whether it is open (kept while it
+  // closes, so its words stay through the exit).
+  const [asking, setAsking] = useState<Asking | null>(null);
 
   // One page of more is not the project: its cheapest is the page's. The order and the marks are drawn only on the whole
   // list (D11-PAGE, rev11's FR16), and only where two live offers rank (canSort).
@@ -162,14 +173,52 @@ export function OffersList({
   const back = `/me/requests/${encodeURIComponent(serviceDate)}/offers`;
 
 
-  async function accept(chosen: ProjectOffer) {
+  // «قبول»: asked first, as the app's `_approve` asks — one hire per project; while the customer's own price waits on the
+  // contractor, whether to hire at the contractor's price (0489, the plan's C7); then the hire itself, the figure named.
+  function accept(chosen: ProjectOffer) {
     if (hired) {
       setError(OFFER_CARD.alreadyHired);
       return;
     }
     const rivals = offers.some((o) => offerKey(o) !== offerKey(chosen) && offerLive(o));
     const body = acceptConfirm(chosen, { rivals, opensChat: chatWith(chosen) !== null });
-    if (!window.confirm(`${OFFER_CARD.acceptTitle}\n\n${body}`)) return;
+    const waits = hireWhilePriceWaits(chosen);
+    setAsking({ offer: chosen, step: waits === null ? "hire" : "price", line: waits ?? "", body, open: true });
+  }
+
+  const close = () => setAsking((a) => (a ? { ...a, open: false } : a));
+  const question = (
+    <Dialog
+      open={asking?.open === true}
+      onClose={close}
+      role="alertdialog"
+      title={asking?.step === "price" ? asking.line : OFFER_CARD.acceptTitle}
+      description={asking?.step === "hire" ? asking.body : undefined}
+      actions={asking && (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary min-h-11 rounded-full px-6 text-sm font-extrabold"
+            onClick={() => {
+              if (asking.step === "price") {
+                setAsking({ ...asking, step: "hire" });
+                return;
+              }
+              close();
+              void hire(asking.offer);
+            }}
+          >
+            {asking.step === "price" ? OFFER_CARD.goOn : OFFER_DOOR.accept}
+          </button>
+          <button type="button" className="btn btn-outline min-h-11 rounded-full px-6 text-sm font-bold" onClick={close}>
+            {OFFER_CARD.cancel}
+          </button>
+        </>
+      )}
+    />
+  );
+
+  async function hire(chosen: ProjectOffer) {
     setBusy(offerKey(chosen));
     setError(null);
     setNotice(null);
@@ -263,7 +312,6 @@ export function OffersList({
       serviceDate={serviceDate}
       onAccept={() => accept(o)}
       onReject={() => reject(o)}
-      onWritten={() => router.refresh()}
     />
   );
 
@@ -326,6 +374,7 @@ export function OffersList({
           {sorts && <SortMenu sort={sort} onChange={setSort} />}
         </div>
         {said}
+        {question}
         {focusContractorId !== "" && <FocusOnce id={`offer-${focusContractorId}`} />}
         <ul className="flex flex-col gap-4">
           {ordered.map((o, i) => (
@@ -346,6 +395,9 @@ export function OffersList({
   );
 }
 
+
+/** The hire's question as it stands: the offer, which of the two is asked, their words, and whether it is open. */
+type Asking = { offer: ProjectOffer; step: "price" | "hire"; line: string; body: string; open: boolean };
 
 /** Opened from a conversation's «عرض المقاول»: that offer comes into view once, when the offers first draw it. */
 function FocusOnce({ id }: { id: string }) {
@@ -429,7 +481,7 @@ const VERDICT_TONE = { within: "bg-accent-soft text-accent", over: "bg-red-50 te
 /** One offer as design C draws it (the app's `_applicationTile`). Exported for the suites that walk its doors. */
 export function OfferCard({
   offer: o, index, summary, word, verdict, acceptable, rejectable, visits, working, landed = false, focused, chat, back, projectSummary,
-  customerPhone, serviceDate, onAccept, onReject, onWritten,
+  customerPhone, serviceDate, onAccept, onReject,
 }: {
   offer: ProjectOffer;
   index: number;
@@ -450,19 +502,22 @@ export function OfferCard({
   serviceDate: string;
   onAccept: () => void;
   onReject: () => void;
-  onWritten: () => void;
 }) {
-  // One drawer at a time under the card: the customer's price, or the first visit.
-  const [drawer, setDrawer] = useState<"counter" | "visit" | null>(null);
+  // The drawer under the card: the first visit, once «معاينة» is pressed.
+  const [drawer, setDrawer] = useState<"visit" | null>(null);
   const stars = offerStars(o);
   const marks = offerMarks(o, summary);
   // A visit in play — proposed, confirmed, or declined and waiting for another time — is said on the card with its own
   // answers; with none yet, «معاينة» proposes the first.
   const visitInPlay = visits && o.visitStatus !== "none";
-  const counter = counterDoor(hasNegotiation(o), canCounterAs(o, "customer"));
+  // The price talk's move that is the customer's now (0489): their three answers in the talk while the contractor's price
+  // waits on them, «سعر مقابل» in the row while nobody's does, nothing otherwise.
+  const talk = priceTalkMove(o, "customer");
+  const counter = counterDoor(o);
+  const moves = <PriceTalk side="customer" requestId={serviceDate} offer={o} customerPhone={customerPhone} />;
   const profile = contractorHref(o);
   const reportAs = o.contractorId ?? "";
-  const toggle = (d: "counter" | "visit") => setDrawer((now) => (now === d ? null : d));
+  const toggle = (d: "visit") => setDrawer((now) => (now === d ? null : d));
 
   return (
     <article
@@ -582,7 +637,7 @@ export function OfferCard({
           <SiteVisitCard offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate} />
         )}
 
-        <NegotiationThread offer={o} viewerIsCustomer />
+        <NegotiationThread offer={o} viewerIsCustomer answers={talk === "answer" ? moves : undefined} />
 
         {o.status === "approved" && hasPrice(o) && (
           <p className="mt-3 rounded-xl bg-tint px-3 py-2 text-xs text-ink">{OFFER_CARD.commission(o.price * 0.01)}</p>
@@ -597,11 +652,7 @@ export function OfferCard({
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
             >
-              {drawer === "counter" ? (
-                <CounterOfferForm customerPhone={customerPhone} serviceDate={serviceDate} offer={o} onDone={() => { setDrawer(null); onWritten(); }} />
-              ) : (
-                <SiteVisitCard offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate} />
-              )}
+              <SiteVisitCard offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -616,7 +667,8 @@ export function OfferCard({
             <span>{OFFER_DOOR.message}</span>
           </StartChatApi>
         )}
-        {counter && <Door door="counter" icon="swap" label={counter} pressed={drawer === "counter"} onClick={() => toggle("counter")} />}
+        {/* «سعر مقابل»: PriceTalk's own button and sheet, laid out as a door of the row (one press opens the sheet). */}
+        {counter && talk === "newPrice" && <div data-door="counter" className={COUNTER_DOOR}>{moves}</div>}
         {visits && !visitInPlay && (
           <Door door="visit" icon="calendar" label={OFFER_DOOR.visit} pressed={drawer === "visit"} onClick={() => toggle("visit")} />
         )}
@@ -659,10 +711,14 @@ function MorphMark({ phase, icon, spinner }: { phase: MorphPhase; icon: React.Re
 
 const DOOR =
   "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-bold text-accent transition-[background-color,transform] duration-fast hover:bg-tint/70 active:scale-95";
+/** The cell «سعر مقابل» sits in: E2's PriceTalk draws the button (and owns its sheet, drawn in a portal); the cell lays
+ *  that button out as the row's other doors are — full height, no frame of its own, the icon over the word. */
+const COUNTER_DOOR =
+  "flex min-h-14 flex-1 [&>div]:flex [&>div]:flex-1 [&_button]:min-h-14 [&_button]:w-full [&_button]:rounded-none [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-1 [&_button]:py-2 [&_button]:text-xs [&_button]:shadow-none [&_button:hover]:translate-y-0 [&_button:hover]:bg-tint/70 [&_button>span>span]:flex-col [&_button>span>span]:gap-1";
 
 /** One icon of the row that ends an offer; `door` names it as the app's key does (`offerVisit-…`, `offerReject-…`). */
 function Door({ door, icon, label, doneLabel, href, onClick, danger = false, busy = false, done = false, pressed }: {
-  door: "profile" | "counter" | "visit" | "reject";
+  door: "profile" | "visit" | "reject";
   icon: IconName; label: string; doneLabel?: string; href?: string; onClick?: () => void; danger?: boolean; busy?: boolean;
   done?: boolean; pressed?: boolean;
 }) {
@@ -705,11 +761,10 @@ function AcceptedBand({ state, hint, cancelled, message }: { state: string; hint
   );
 }
 
-type IconName = "person" | "chat" | "swap" | "calendar" | "reject" | "check" | "sort" | "pin";
+type IconName = "person" | "chat" | "calendar" | "reject" | "check" | "sort" | "pin";
 const PATHS: Record<IconName, string> = {
   person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0",
   chat: "M4 5h16v11H8l-4 4V5Z",
-  swap: "M7 7h13m0 0-3-3m3 3-3 3M17 17H4m0 0 3-3m-3 3 3 3",
   calendar: "M5 6h14v14H5V6Zm0 4h14M9 3v4m6-4v4",
   reject: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-3-12 6 6m0-6-6 6",
   check: "m5 12 4.5 4.5L19 7",
