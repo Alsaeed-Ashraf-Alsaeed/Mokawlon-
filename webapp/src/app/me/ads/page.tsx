@@ -18,6 +18,7 @@ import { parseStamp } from "@/lib/models/askedService";
 import { Notice } from "@/components/me/Notice";
 import { MyAdActions } from "@/components/me/MyAdActions";
 import { TakenDownCard } from "@/components/me/TakenDownCard";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 export const dynamic = "force-dynamic";
 
@@ -177,6 +178,8 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
           </Link>
         </div>
       )}
+      {/* The list read again, quietly, when the page is shown again (the app's MySponsoredAdsPage is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
     </MeShell>
   );
 }

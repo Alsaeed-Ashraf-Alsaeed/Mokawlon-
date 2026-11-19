@@ -15,6 +15,7 @@ import { cardFromListing } from "@/lib/models/listingCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyListingActions } from "@/components/me/MyListingActions";
 import { TakenDownCard } from "@/components/me/TakenDownCard";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 export const dynamic = "force-dynamic";
 
@@ -142,6 +143,8 @@ export default async function MyListingsPage({ searchParams }: { searchParams: P
           </Link>
         </div>
       )}
+      {/* The list read again, quietly, when the page is shown again (the app's MyListingsPage is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
     </MeShell>
   );
 }

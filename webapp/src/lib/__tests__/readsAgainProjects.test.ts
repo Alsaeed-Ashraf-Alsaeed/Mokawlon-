@@ -16,6 +16,8 @@ const PAGES: [site: string, app: string[]][] = [
   ["app/me/page.tsx", ["profile_page"]],
   ["app/me/saved/page.tsx", ["saved_page", "saved_requests_page", "saved_contractors_page"]],
   ["app/requests/(board)/page.tsx", ["asked_services_page"]],
+  ["app/me/goods/page.tsx", ["my_listings_page"]],
+  ["app/me/ads/page.tsx", ["my_sponsored_ads_page"]],
 ];
 
 describe("G's pages read again when shown, as the app's do", () => {
