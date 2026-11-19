@@ -33,6 +33,7 @@ vi.mock("@/components/offers/offersChoice", () => ({
 }));
 
 import { OfferCard, OffersList } from "@/components/me/OffersList";
+import { MorphButton } from "@/components/ui/MorphButton";
 import { applicationFromJson } from "@/lib/models/application";
 
 type El = { type: unknown; props: Record<string, unknown> };
@@ -70,7 +71,8 @@ const draw = () => {
   return OffersList({ offers: [OFFER], customerPhone: "+966590008020", serviceDate: "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a09", requestIsOpen: true, projectStatus: "open" }) as unknown;
 };
 const tapReject = async () => {
-  const b = all(draw(), "button").find((x) => text(x) === "رفض" && x.props["data-door"] === "reject");
+  // V's MorphButton, the icon over «رفض» at rest; its ✓ face's «تم رفض العرض» is its `doneLabel`, not its words.
+  const b = all(draw(), MorphButton).find((x) => text(x) === "رفض" && x.props["data-door"] === "reject");
   expect(b, "«رفض»").toBeDefined();
   (b!.props.onClick as () => void)();
   await settle();
@@ -115,5 +117,23 @@ describe("«رفض» on one offer, as the app's", () => {
     expect(app).toContain("application.isPending && application.apiId.isNotEmpty;");
     expect(app).toContain("said = 'تم رفض العرض';");
     expect(app).toContain("said = 'تعذر رفض العرض';");
+  });
+});
+
+describe("each decision morphs its own button (V's MorphButton)", () => {
+  const faces = () => all(draw(), MorphButton).map((b) => [
+    (b.props["data-decision"] ?? b.props["data-door"]) as string, b.props.state as string, b.props.doneLabel as string, b.props.disabled === true,
+  ]);
+
+  it("«رفض» out: its door turns and «قبول» waits at rest; landed: ✓ «تم رفض العرض» on the door, never «تم قبول العرض»", async () => {
+    confirmer(true);
+    expect(faces()).toEqual([["accept", "idle", "تم قبول العرض", false], ["reject", "idle", "تم رفض العرض", false]]);
+    let release: (v: unknown) => void = () => {};
+    engine.answer = new Promise((r) => { release = r; });
+    await tapReject();
+    expect(faces()).toEqual([["accept", "idle", "تم قبول العرض", true], ["reject", "busy", "تم رفض العرض", false]]);
+    release({ ok: true });
+    await settle();
+    expect(faces()).toEqual([["accept", "idle", "تم قبول العرض", true], ["reject", "done", "تم رفض العرض", false]]);
   });
 });

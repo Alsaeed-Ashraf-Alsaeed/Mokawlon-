@@ -34,7 +34,8 @@ const draw = (offers: Application[], more: Record<string, unknown> = {}) => rend
 /** Each card's doors, by name, in the row's order (`data-door`; the chat's door by its word). */
 const doors = (html: string) => html.split("<article").slice(1).map((card) =>
   [...card.matchAll(/data-door="(\w+)"|<span>(مراسلة)<\/span>/g)].map((m) => m[1] ?? "message"));
-const ACCEPT = /<button[^>]*>(?:(?!<\/button>).)*قبول<\/button>/g;
+/** «قبول» beside the price: V's MorphButton, the decision named on it, «قبول» its label at rest. */
+const ACCEPT = /<button[^>]*data-decision="accept"[^>]*>(?:(?!<\/button>).)*?قبول<\/span>/g;
 
 describe("«قبول» beside the price", () => {
   it("on every live offer while nobody is hired; on none once somebody is", () => {

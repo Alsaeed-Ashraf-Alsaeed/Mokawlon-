@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { OFFER_CARD } from "@/lib/models/projectOffers";
 import { OFFER_REJECT_COPY } from "@/lib/models/offerReject";
-import { morphPhase } from "@/components/me/OffersList";
+import { decisionState, waits } from "@/components/me/OffersList";
 import {
   PROJECT_PAGE, QUOTE_BAR, barWords, heroPhotos, offersCountLabel, offersMeta, photoCount, placeLine,
   priceSentence, referenceTitle, scopeLabelOf, startLine, startOf,
@@ -104,9 +104,18 @@ describe("the rules are the app's", () => {
 });
 
 describe("«قبول» and «رفض» morph: label, then a turning circle, then a ✓ with the app's toast words", () => {
-  it("the phase: done over busy over idle; the done words are the app's toasts", () => {
-    expect([morphPhase(false, false), morphPhase(true, false), morphPhase(false, true), morphPhase(true, true)])
-      .toEqual(["idle", "busy", "done", "done"]);
+  it("each decision's own button: done over busy over idle; the other waits at rest; the done words are the app's toasts", () => {
+    // V's MorphButton states, by the decision out and the one landed.
+    expect([decisionState("accept", null, null), decisionState("accept", "accept", null), decisionState("accept", null, "accept"),
+      decisionState("accept", "accept", "accept")]).toEqual(["idle", "busy", "done", "done"]);
+    // «رفض» out or landed never turns «قبول», nor the other way round: each button says its own decision.
+    expect([decisionState("accept", "reject", null), decisionState("accept", null, "reject"), decisionState("reject", "accept", null),
+      decisionState("reject", null, "accept"), decisionState("reject", "reject", null), decisionState("reject", null, "reject")])
+      .toEqual(["idle", "idle", "idle", "idle", "busy", "done"]);
+    // …and waits, so one card never sends both.
+    expect([waits("accept", null, null), waits("accept", "reject", null), waits("accept", null, "reject"), waits("accept", "accept", null),
+      waits("reject", "accept", null), waits("reject", null, "accept"), waits("reject", "reject", "reject")])
+      .toEqual([false, true, true, false, true, true, false]);
     expect(SECTION).toContain(`const SnackBar(content: Text('${OFFER_CARD.acceptDone}')),`);
     expect(SECTION).toContain(`said = '${OFFER_REJECT_COPY.done}';`);
   });
