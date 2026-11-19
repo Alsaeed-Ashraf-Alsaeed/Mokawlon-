@@ -1,0 +1,314 @@
+// منصة مقاولون — the deal banner (S-H, and 5d906f2e's ×): the rows and lists of deal_tasks.dart, the store's reads, answers and
+// ratings, the refusals of deals_api.dart, the three doors, and what the banner draws — each word held to the Dart it is
+// copied from.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as M from "@/lib/models/dealTasks";
+import type { ApiResult } from "@/lib/api/wire";
+
+vi.mock("next/link", async () => {
+  const react = await import("react");
+  return { default: ({ href, className, children }: { href: string; className?: string; children: unknown }) => react.createElement("a", { href, className }, children as never) };
+});
+vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+
+const ROOT = join(__dirname, "../../../..");
+const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
+const banner = dart("ui/widgets/deals/deal_tasks_banner.dart");
+const strip = dart("ui/widgets/chat/deal_strip.dart");
+const sheet = dart("ui/widgets/chat/deal_review_sheet.dart");
+const api = dart("data/api/deals_api.dart");
+const tasks = dart("data/api/deal_tasks.dart");
+const box = dart("ui/widgets/reviews/review_widgets.dart");
+
+const row = (dealId: string, extra: Record<string, unknown> = {}) => ({ dealId, kind: "property", title: " بيت ", threadId: `t-${dealId}`, at: "2026-11-19T08:00:00Z", ...extra });
+const okDeal = (kind = "property"): ApiResult<unknown> => ({ ok: true, status: 200, data: { deal: { id: "d", kind, [kind === "good" ? "goodId" : "propertyId"]: "a", mine: "taker" } } });
+const refused = (status: number, code: string, reason?: string): ApiResult<unknown> => ({ ok: false, status, error: { code, reason } });
+
+function doors(list: unknown = { toAnswer: [row("q1"), row("q2")], toRate: [row("r1")] }) {
+  return {
+    read: vi.fn(async (): Promise<ApiResult<unknown>> => ({ ok: true, status: 200, data: list })),
+    answer: vi.fn(async (): Promise<ApiResult<unknown>> => okDeal()),
+    review: vi.fn(async (): Promise<ApiResult<unknown>> => okDeal()),
+  };
+}
+
+describe("the words are the app's", () => {
+  it("deal_tasks_banner.dart, deal_strip.dart, deal_review_sheet.dart, review_widgets.dart, deal_tasks.dart", () => {
+    const t = M.parseDealTask(row("x", { title: "فيلا" }))!;
+    const g = { ...t, thing: "good" as const };
+    expect(banner).toContain(`'هل أخذت السلعة\${_ad(task.title)}؟' : 'هل أخذت العقار\${_ad(task.title)}؟'`);
+    expect(M.dealTaskQuestion(t)).toBe("هل أخذت العقار «فيلا»؟");
+    expect(M.dealTaskQuestion({ ...g, title: "" })).toBe("هل أخذت السلعة؟");
+    expect(banner).toContain(`'${M.DEAL_TASK_WAITING}'`);
+    expect(banner).toContain(`task.title.isEmpty ? 'ناشر الإعلان' : 'ناشر «\${task.title}»'`);
+    expect(M.dealTaskRateTitle(t)).toBe("قيّم ناشر «فيلا»");
+    expect(M.dealTaskRateTitle({ ...t, title: "" })).toBe("قيّم ناشر الإعلان");
+    expect(banner).toContain(`'+$others أخرى'`);
+    expect(M.dealTaskMore(2)).toBe("+2 أخرى");
+    expect(banner).toContain(`kDealTaskDismiss = '${M.DEAL_TASK_DISMISS}'`);
+    expect(strip).toContain(`'نعم، أخذت \${dealThingWord(thing)}'`);
+    expect(strip).toContain(`thing == DealThing.good ? 'السلعة' : 'العقار'`);
+    expect(M.dealTaskYes(g)).toBe("نعم، أخذت السلعة");
+    for (const [name, word] of [["kDealNo", M.DEAL_NO], ["kDealRateNote", M.DEAL_RATE_NOTE], ["kDealRateButton", M.DEAL_RATE_BUTTON], ["kDealRateThanks", M.DEAL_RATE_THANKS]])
+      expect(strip).toContain(`${name} = '${word}'`);
+    for (const [name, word] of [["kDealReviewHint", M.DEAL_REVIEW_HINT], ["kDealReviewNote", M.DEAL_REVIEW_NOTE], ["kDealReviewSend", M.DEAL_REVIEW_SEND]])
+      expect(sheet).toContain(`${name} = '${word}'`);
+    expect(sheet).toContain(`'قيّم $name'`);
+    expect(box).toContain(`kBoxSending = '${M.BOX_SENDING}'`);
+    expect(tasks).toContain(`kDealTaskGone = '${M.DEAL_TASK_GONE}'`);
+    expect(tasks).toContain(`maxPerList = ${M.DEAL_TASKS_MAX_PER_LIST};`);
+  });
+
+  it("deals_api.dart's refusals, by reason, a good's own two, 404 and 429", () => {
+    for (const [reason, said] of Object.entries(M.DEAL_REASON_MESSAGES)) expect(api).toContain(`'${reason}': '${said}'`);
+    for (const [reason, said] of Object.entries(M.DEAL_GOOD_REASON_MESSAGES)) expect(api).toContain(`'${reason}': '${said}'`);
+    expect(Object.keys(M.DEAL_REASON_MESSAGES)).toHaveLength(9);
+    expect(api).toContain(`kDealNotFound = '${M.DEAL_NOT_FOUND}'`);
+    expect(api).toContain(`kDealRateLimited = '${M.DEAL_RATE_LIMITED}'`);
+  });
+});
+
+describe("rows and lists (DealTasksData)", () => {
+  it("a row with no deal id, no chat or an unknown kind is dropped; a repeated deal once; ten at most; titles trimmed", () => {
+    const d = M.dealTasksFromJson({
+      toAnswer: [row("a"), row(""), row("b", { threadId: "" }), row("c", { kind: "car" }), row("a"), { dealId: 5 }, null,
+        ...Array.from({ length: 12 }, (_, i) => row(`n${i}`))],
+      toRate: "nope",
+    });
+    expect(d.toAnswer.map((t) => t.dealId)).toEqual(["a", "n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8"]);
+    expect(d.toAnswer[0].title).toBe("بيت");
+    expect(d.toRate).toEqual([]);
+    expect(M.dealTasksFromJson(null)).toEqual(M.NO_DEAL_TASKS);
+    expect(M.parseDealTask(row("g", { kind: "good", at: "bad" }))?.at.getTime()).toBe(0);
+  });
+
+  it("the first is a question when one waits, else a rating; the total counts both; without drops from either", () => {
+    const d = M.dealTasksFromJson({ toAnswer: [row("q")], toRate: [row("r")] });
+    expect(M.firstDealTask(d)?.dealId).toBe("q");
+    expect(M.firstIsQuestion(d)).toBe(true);
+    expect(M.dealTasksTotal(d)).toBe(2);
+    const r = M.dealTasksWithout(d, "q");
+    expect(M.firstDealTask(r)?.dealId).toBe("r");
+    expect(M.firstIsQuestion(r)).toBe(false);
+    expect(M.dealTasksWithout(r, "r")).toEqual(M.NO_DEAL_TASKS);
+    expect(M.firstDealTask(M.NO_DEAL_TASKS)).toBeNull();
+  });
+});
+
+describe("the store (DealTasks)", () => {
+  it("the × closes it until the next read, landed or failed; the rows stay", async () => {
+    const d = doors();
+    const s = new M.DealTasksStore(d);
+    await s.refresh();
+    s.dismiss();
+    expect(s.getSnapshot().dismissed).toBe(true);
+    expect(M.dealTasksTotal(s.getSnapshot().data)).toBe(3);
+    await s.refresh();
+    expect(s.getSnapshot().dismissed).toBe(false);
+    s.dismiss();
+    d.read.mockResolvedValueOnce(refused(0, "network"));
+    await s.refresh();
+    expect(s.getSnapshot().dismissed).toBe(false);
+    expect(M.dealTasksTotal(s.getSnapshot().data)).toBe(3);
+  });
+
+  it("a read that comes back after a newer one, or after a clear, is dropped", async () => {
+    const d = doors();
+    const s = new M.DealTasksStore(d);
+    let late!: (v: ApiResult<unknown>) => void;
+    d.read.mockReturnValueOnce(new Promise((r) => (late = r)));
+    const first = s.refresh();
+    await s.refresh();
+    late({ ok: true, status: 200, data: { toAnswer: [row("old")], toRate: [] } });
+    await first;
+    expect(M.firstDealTask(s.getSnapshot().data)?.dealId).toBe("q1");
+    d.read.mockReturnValueOnce(new Promise((r) => (late = r)));
+    const out = s.refresh();
+    s.clear();
+    late({ ok: true, status: 200, data: { toAnswer: [row("q9")], toRate: [] } });
+    await out;
+    expect(s.getSnapshot().data).toEqual(M.NO_DEAL_TASKS);
+  });
+
+  it("an answer taken: the row leaves at once, the lists are read again, nothing is said", async () => {
+    const d = doors();
+    const s = new M.DealTasksStore(d);
+    await s.refresh();
+    d.read.mockClear();
+    d.read.mockReturnValueOnce(new Promise(() => {})); // the read that follows is still out
+    const said: string[] = [];
+    await M.answerFromBanner(s, "q1", true, (t) => said.push(t));
+    expect(d.answer).toHaveBeenCalledWith("q1", true);
+    expect(M.firstDealTask(s.getSnapshot().data)?.dealId).toBe("q2");
+    expect(d.read).toHaveBeenCalledTimes(1);
+    expect(said).toEqual([]);
+    expect(s.getSnapshot().busy).toBeNull();
+  });
+
+  it("one call at a time; a row it no longer holds sends nothing and says so", async () => {
+    const d = doors();
+    const s = new M.DealTasksStore(d);
+    await s.refresh();
+    let hold!: (v: ApiResult<unknown>) => void;
+    d.answer.mockReturnValueOnce(new Promise((r) => (hold = r)));
+    const first = s.answer("q1", false);
+    expect(s.getSnapshot().busy).toBe("q1");
+    expect(await s.answer("q2", true)).toBeNull();
+    expect(await s.rate("r1", 5, "")).toBeNull();
+    hold(okDeal());
+    await first;
+    expect(d.answer).toHaveBeenCalledTimes(1);
+    expect(d.review).not.toHaveBeenCalled();
+    expect(await s.answer("r1", true)).toBe(M.DEAL_TASK_GONE);
+    expect(await s.rate("q2", 5, "")).toBe(M.DEAL_TASK_GONE);
+    expect(d.answer).toHaveBeenCalledTimes(1);
+    expect(d.review).not.toHaveBeenCalled();
+  });
+
+  it("a refusal keeps the row, is said in the deal's words, and the lists are read again", async () => {
+    const d = doors({ toAnswer: [row("q1", { kind: "good" })], toRate: [row("r1", { kind: "good" })] });
+    const s = new M.DealTasksStore(d);
+    await s.refresh();
+    d.read.mockClear();
+    d.answer.mockResolvedValueOnce(refused(409, "conflict", "deal_settled"));
+    expect(await s.answer("q1", true)).toBe("سبق الرد على هذا الطلب");
+    expect(d.read).toHaveBeenCalledTimes(1);
+    d.review.mockResolvedValueOnce(refused(409, "conflict", "already_rated"));
+    expect(await s.rate("r1", 4, "")).toBe(M.DEAL_GOOD_REASON_MESSAGES.already_rated);
+    expect(s.lastFailure).toEqual({ status: 409, error: { code: "conflict", reason: "already_rated" } });
+    d.review.mockResolvedValueOnce({ ok: true, status: 200, data: { deal: { id: "d", kind: "good", propertyId: "x", mine: "taker" } } });
+    expect(await s.rate("r1", 4, "")).toBe(M.dealFailureText({ code: "network" }));
+    expect(s.lastFailure?.status).toBe(0);
+  });
+});
+
+describe("the sign-in (followSignIn)", () => {
+  it("a sign-in begun reads, one ended clears, the same sign-in on the next page reads nothing", async () => {
+    const d = doors();
+    const s = new M.DealTasksStore(d);
+    expect(M.followSignIn(s, null, false)).toBe(false);
+    expect(d.read).not.toHaveBeenCalled();
+    expect(M.followSignIn(s, false, true)).toBe(true);
+    expect(d.read).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(M.followSignIn(s, true, true)).toBe(true);
+    expect(d.read).toHaveBeenCalledTimes(1);
+    expect(M.dealTasksTotal(s.getSnapshot().data)).toBe(3);
+    expect(M.followSignIn(s, true, false)).toBe(false);
+    expect(s.getSnapshot().data).toEqual(M.NO_DEAL_TASKS);
+  });
+});
+
+describe("refusals (dealFailureText) and the box's send (_rate)", () => {
+  it("a reason by the thing, then 404 and 429, then the API's table", async () => {
+    const { apiMessage } = await import("@/lib/api/messages");
+    expect(M.dealFailureText({ code: "conflict", reason: "not_confirmed" }, "good")).toBe("لا يمكن التقييم إلا بعد تأكيد أخذ السلعة");
+    expect(M.dealFailureText({ code: "conflict", reason: "not_confirmed" })).toBe("لا يمكن التقييم إلا بعد تأكيد أخذ العقار");
+    expect(M.dealFailureText({ code: "conflict", reason: "voided" }, "good")).toBe(M.DEAL_REASON_MESSAGES.voided);
+    expect(M.dealFailureText({ code: "not_found" })).toBe(M.DEAL_NOT_FOUND);
+    expect(M.dealFailureText({ code: "rate_limited" })).toBe(M.DEAL_RATE_LIMITED);
+    expect(M.dealFailureText({ code: "conflict", reason: "who" })).toBe(apiMessage({ code: "conflict", reason: "who" }));
+    expect(M.mayBeTriedAgain({ status: 0, error: { code: "network" } })).toBe(true);
+    expect(M.mayBeTriedAgain({ status: 503, error: { code: "unavailable" } })).toBe(true);
+    expect(M.mayBeTriedAgain({ status: 429, error: { code: "rate_limited" } })).toBe(true);
+    expect(M.mayBeTriedAgain({ status: 409, error: { code: "conflict" } })).toBe(false);
+    expect(M.mayBeTriedAgain({ status: 499, error: { code: "x" } })).toBe(false);
+  });
+
+  it("a try worth repeating stays in the box; a refusal or a gone row closes it and is said; a rating taken is thanked", async () => {
+    const d = doors();
+    const s = new M.DealTasksStore(d);
+    await s.refresh();
+    const said: string[] = [];
+    d.review.mockResolvedValueOnce(refused(0, "network"));
+    expect(await M.rateFromBox(s, "r1", 5, "ممتاز", (t) => said.push(t))).toBe(M.dealFailureText({ code: "network" }));
+    expect(said).toEqual([]);
+    d.review.mockResolvedValueOnce(refused(409, "conflict", "already_rated"));
+    expect(await M.rateFromBox(s, "r1", 5, "", (t) => said.push(t))).toBeNull();
+    expect(said).toEqual([M.DEAL_REASON_MESSAGES.already_rated]);
+    expect(await M.rateFromBox(s, "r1", 4.5, "x", (t) => said.push(t))).toBeNull();
+    expect(d.review).toHaveBeenLastCalledWith("r1", 4.5, "x");
+    expect(said[1]).toBe(M.DEAL_RATE_THANKS);
+    await M.answerFromBanner(s, "nope", true, (t) => said.push(t));
+    expect(said[2]).toBe(M.DEAL_TASK_GONE);
+  });
+});
+
+describe("the doors", () => {
+  beforeEach(() => vi.stubGlobal("document", { cookie: "mk_in=1" }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("GET /me/deal-tasks; the answer's {accept}; the rating's words trimmed, cut to 400 code points, left out when none", async () => {
+    const { readDealTasks, answerDeal, reviewDeal } = await import("@/lib/api/dealTasks");
+    const sent: { url: string; method?: string; body?: unknown }[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      sent.push({ url: String(url), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({ toAnswer: [], toRate: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as unknown as typeof fetch;
+    await readDealTasks(f);
+    await answerDeal("d/1", false, f);
+    await reviewDeal("d1", 5, "   ", f);
+    await reviewDeal("d1", 4, ` ${"😀".repeat(401)} `, f);
+    expect(sent.map((s) => [s.method, s.url.replace(/^.*\/api\/v1/, "")])).toEqual([
+      ["GET", "/me/deal-tasks"], ["POST", "/deals/d%2F1/answer"], ["POST", "/deals/d1/review"], ["POST", "/deals/d1/review"],
+    ]);
+    expect(sent[1].body).toEqual({ accept: false });
+    expect(sent[2].body).toEqual({ rate: 5 });
+    expect(Array.from((sent[3].body as { body: string }).body)).toHaveLength(400);
+  });
+});
+
+describe("what the banner draws (deal_tasks_banner.dart)", () => {
+  const snap = (data: unknown, extra: Partial<M.DealTasksSnapshot> = {}): M.DealTasksSnapshot =>
+    ({ data: M.dealTasksFromJson(data), dismissed: false, busy: null, ...extra });
+  const draw = async (s: M.DealTasksSnapshot) => {
+    const { DealTasksBannerView } = await import("@/components/deals/DealTasksBanner");
+    const noop = () => {};
+    return renderToStaticMarkup(createElement(DealTasksBannerView, { snap: s, onYes: noop, onNo: noop, onRate: noop, onDismiss: noop }));
+  };
+
+  it("the first question, its note, yes and no, «+N أخرى», the ×, and the words open its chat", async () => {
+    const html = await draw(snap({ toAnswer: [row("q1", { title: "شقة" }), row("q2")], toRate: [row("r1")] }));
+    expect(html).toContain("هل أخذت العقار «شقة»؟");
+    expect(html).toContain(M.DEAL_TASK_WAITING);
+    expect(html).toContain("نعم، أخذت العقار");
+    expect(html).toContain(`>${M.DEAL_NO}</button>`);
+    expect(html).toContain("+2 أخرى");
+    expect(html).toContain(`aria-label="${M.DEAL_TASK_DISMISS}"`);
+    expect(html).toContain('href="/me/chats/t-q1"');
+    expect(html).not.toContain(M.DEAL_RATE_NOTE);
+  });
+
+  it("a rating when no question waits: «قيّم ناشر …», its note and «قيّم»; no «أخرى» for one row; buttons wait while busy", async () => {
+    const html = await draw(snap({ toAnswer: [], toRate: [row("r1", { title: "" })] }, { busy: "r1" }));
+    expect(html).toContain("قيّم ناشر الإعلان");
+    expect(html).toContain(M.DEAL_RATE_NOTE);
+    expect(html).toMatch(/data-deal-rate="" disabled=""/);
+    expect(await draw(snap({ toAnswer: [], toRate: [row("r1")] }))).not.toMatch(/data-deal-rate="" disabled=""/);
+    const asked = await draw(snap({ toAnswer: [row("q1")], toRate: [] }, { busy: "q1" }));
+    expect(asked).toMatch(/data-deal-yes="" disabled=""/);
+    expect(asked).toMatch(/data-deal-no="" disabled=""/);
+    expect(await draw(snap({ toAnswer: [row("q1")], toRate: [] }))).not.toMatch(/disabled=""/);
+    expect(html).not.toContain("أخرى");
+    expect(html).not.toContain(M.DEAL_TASK_WAITING);
+  });
+
+  it("nothing when nothing waits, or when it was closed", async () => {
+    expect(await draw(snap({ toAnswer: [], toRate: [] }))).toBe("");
+    expect(await draw(snap({ toAnswer: [row("q1")], toRate: [] }, { dismissed: true }))).toBe("");
+  });
+
+  it("the rating box: its title, the hint, the note, and «أرسل التقييم» off until a star is chosen", async () => {
+    const { DealReviewBox } = await import("@/components/deals/DealTasksBanner");
+    const html = renderToStaticMarkup(createElement(DealReviewBox, { name: "ناشر «شقة»", onClose: () => {}, onSend: async () => null }));
+    expect(html).toContain("قيّم ناشر «شقة»");
+    expect(html).toContain(M.DEAL_REVIEW_HINT);
+    expect(html).toContain(M.DEAL_REVIEW_NOTE);
+    expect(html).toMatch(/disabled=""[^>]*>أرسل التقييم<\/button>/);
+  });
+});
