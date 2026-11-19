@@ -20,6 +20,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../main.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/badges/official_badge.dart';
 import '../widgets/own_content_banner.dart';
 import '../../styles/my_style.dart';
 import 'chat_room_page.dart';
@@ -552,8 +553,6 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     final List<Widget> badges = <Widget>[
       if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired)
         const AppChip(key: ValueKey<String>('propertyVerifiedAd'), label: kVerifiedAd, icon: Icons.verified),
-      if (!moderating && property.falVerified)
-        const AppChip(key: ValueKey<String>('propertyFalLicensed'), label: kFalLicensed, icon: Icons.badge_outlined),
       if (!moderating && extraBadge != null)
         AppChip(
           key: const ValueKey<String>('propertyExtraLicensed'),
@@ -569,8 +568,6 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           ),
       if (who?.verified ?? false)
         const AppChip(key: ValueKey<String>('propertyPublisherVerified'), label: kPublicVerified, icon: Icons.verified),
-      if (who?.nafathVerified ?? false)
-        const AppChip(key: ValueKey<String>('propertyPublisherNafath'), label: kPublicNafath, icon: Icons.shield_outlined),
     ];
     // The viewer, on their own advert only: the «المعلن» row below names them from their account.
     final bool mine = _isMine || _mineOnServer;
@@ -620,6 +617,14 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                   Icons.person_outline,
                   'المعلن',
                   '$publisher — ${property.advertiserRole.label}',
+                  // Beside the name, the official marks (the owner, 19 Nov 2026): «نفاذ» from the publisher's profile, «فال»
+                  // for a broker's advert whose account FAL is current. Never a number.
+                  after: <Widget>[
+                    if (_publisherProfile?.nafathVerified ?? false)
+                      OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('propertyPublisherNafath'), size: 16.r),
+                    if (!_moderating && property.falVerified)
+                      OfficialBadge(OfficialMark.fal, key: const ValueKey<String>('propertyFalLicensed'), size: 16.r),
+                  ],
                   awaited: nameAwaited
                       ? SkeletonBox(key: const ValueKey<String>('propertyPublisherAwaited'), width: 96.w, height: 11.r, radius: 4.r)
                       : null,
@@ -652,7 +657,10 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // The ad licence's number, to every viewer (REGA; the owner, 18 Nov 2026), while it is live.
           if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired) ...<Widget>[
             SizedBox(height: 8.h),
-            _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber.trim()),
+            // REGA's mark beside the number (the owner, 19 Nov 2026).
+            _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber.trim(),
+                lead: OfficialBadge(OfficialMark.rega,
+                    key: const ValueKey<String>('propertyAdLicenceRega'), size: 18.r, labelled: false)),
           ],
           if (badges.isNotEmpty) ...<Widget>[
             SizedBox(height: 8.h),
@@ -708,7 +716,8 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
       ];
 
   /// [awaited], when given, stands in for [value] while it is read.
-  Widget _disclosureRow(IconData icon, String label, String value, {Widget? lead, Widget? awaited}) {
+  Widget _disclosureRow(IconData icon, String label, String value,
+      {Widget? lead, Widget? awaited, List<Widget> after = const <Widget>[]}) {
     // The label may take at most half the line, so at a large text size it wraps instead of pushing the row past the edge.
     return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) => Row(
       crossAxisAlignment: lead == null && awaited == null ? CrossAxisAlignment.start : CrossAxisAlignment.center,
@@ -729,11 +738,21 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         Expanded(
           child: awaited != null
               ? Align(alignment: AlignmentDirectional.centerStart, child: awaited)
-              : Text(
-                  value,
-                  textAlign: TextAlign.start,
-                  style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
-                ),
+              : after.isEmpty
+                  ? Text(
+                      value,
+                      textAlign: TextAlign.start,
+                      style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
+                    )
+                  : Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8.w,
+                      runSpacing: 4.h,
+                      children: <Widget>[
+                        Text(value, style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary)),
+                        ...after,
+                      ],
+                    ),
         ),
       ],
     ));

@@ -13,6 +13,7 @@
 // there are projects ratings , remove projects rating below all the ratings and add it to the projects ratings in the rating page
 // when pressing on the rating card»): the rating card opens the ratings page, whose projects tab carries each review's criteria
 // and their summary, and the contractor answers a review there. «اكتب تقييمًا» and the rule under it stay, under the card.
+import '../widgets/badges/official_badge.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -483,6 +484,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
               ],
             ],
           ),
+          // Under the name, «نفاذ» for a contractor verified through النفاذ الوطني (the owner, 19 Nov 2026).
+          if (eachWorker!.nafathVerified) ...[
+            SizedBox(height: 6.h),
+            const OfficialBadge(OfficialMark.nafath, key: ValueKey<String>('workerNafath')),
+          ],
           // No city, no pin: with none set, the pin stood alone under the name (15 Nov 2026, the directory card's twin).
           if (eachWorker!.location.trim().isNotEmpty) ...[
             SizedBox(height: 4.h),

@@ -228,6 +228,22 @@ void main() {
 
   // The owner, 14 Nov 2026: «remove projects rating below all the ratings and add it to the projects ratings in the rating page».
   // The page lists no review, so it reads none: the rating card on it opens the ratings page, which reads them.
+  testWidgets('a contractor verified through Nafath: the badge with «نفاذ» under the name; none without (the owner, 19 Nov 2026)',
+      (WidgetTester tester) async {
+    final UserModel verified = UserModel.fromJson(<String, dynamic>{
+      'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': '', 'wasCustomer': false, 'nafathVerified': true});
+    await _pump(tester, _Customer(_Stand(), fetched: verified), verified);
+    expect(find.byKey(const ValueKey<String>('workerNafath'), skipOffstage: false), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('workerNafath'), skipOffstage: false),
+        matching: find.text('نفاذ', skipOffstage: false)), findsOneWidget);
+    await _drainToasts(tester);
+    final UserModel plain = _apiCard();
+    await _pump(tester, _Customer(_Stand(), fetched: plain), plain);
+    expect(find.text('مقاول الاختبار', skipOffstage: false), findsWidgets, reason: 'CONTROL: the page is drawn');
+    expect(find.byKey(const ValueKey<String>('workerNafath'), skipOffstage: false), findsNothing);
+    await _drainToasts(tester);
+  });
+
   testWidgets('NO REVIEW IS READ by the contractor\'s page: a directory card whose profile arrives, and C2\'s detail handed in whole',
       (WidgetTester tester) async {
     final _Customer card = _Customer(_Stand(), fetched: _apiProfile());

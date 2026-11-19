@@ -40,6 +40,7 @@ import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
+import 'package:real_state/ui/widgets/badges/official_badge.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 const String kPublicProfileTitle = 'الملف الشخصي';
@@ -227,6 +228,21 @@ class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWh
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 20.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                   ),
+                  // Under the name, the official marks (the owner, 19 Nov 2026): «نفاذ» for an account verified through
+                  // النفاذ الوطني, «فال» for a broker whose FAL is current.
+                  if (p.nafathVerified || p.falVerified) ...<Widget>[
+                    SizedBox(height: 6.h),
+                    Wrap(
+                      key: const ValueKey<String>('publicProfileMarks'),
+                      alignment: WrapAlignment.center,
+                      spacing: 12.w,
+                      runSpacing: 6.h,
+                      children: <Widget>[
+                        if (p.nafathVerified) const OfficialBadge(OfficialMark.nafath),
+                        if (p.falVerified) const OfficialBadge(OfficialMark.fal),
+                      ],
+                    ),
+                  ],
                   SizedBox(height: 8.h),
                   Wrap(
                     alignment: WrapAlignment.center,
@@ -235,9 +251,6 @@ class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWh
                     children: <Widget>[
                       AppChip(label: p.isContractor ? kPublicContractor : kPublicCustomer),
                       if (p.verified) const AppChip(label: kPublicVerified, icon: Icons.verified),
-                      if (p.nafathVerified) const AppChip(label: kPublicNafath, icon: Icons.shield_outlined),
-                      if (p.falVerified)
-                        const AppChip(key: ValueKey<String>('publicProfileFal'), label: kFalLicensed, icon: Icons.badge_outlined),
                     ],
                   ),
                   SizedBox(height: 10.h),

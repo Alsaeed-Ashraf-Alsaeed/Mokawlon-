@@ -1,0 +1,90 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../styles/app_theme.dart';
+
+/// The three marks an official check gives a person or an advert (the owner, 19 Nov 2026, first-hand): «نفاذ» for an
+/// account verified through النفاذ الوطني, «فال» for a broker whose FAL licence is current, and الهيئة العامة للعقار's
+/// mark beside an advert's ad licence number.
+enum OfficialMark {
+  nafath('نفاذ', 'موثّق عبر النفاذ الوطني', 'assets/images/official/nafath.png', Icons.fingerprint),
+  fal('فال', 'مرخّص من فال', 'assets/images/official/fal.png', Icons.badge_outlined),
+  rega('الهيئة العامة للعقار', 'ترخيص إعلان من الهيئة العامة للعقار', 'assets/images/official/rega.png', Icons.apartment);
+
+  const OfficialMark(this.label, this.meaning, this.asset, this.stand);
+
+  /// The word beside the badge.
+  final String label;
+
+  /// What a screen reader says of it.
+  final String meaning;
+
+  /// The organisation's own logo. It is drawn once its file is in the app; until then [stand] holds its place. The
+  /// files are the owner's to supply, from the organisations themselves: none is drawn here by hand.
+  final String asset;
+  final IconData stand;
+}
+
+/// A verified badge with the organisation's logo in place of the tick (the owner, 19 Nov 2026: «you see the
+/// verification icon with the true sign inside it, you have to make the same but instead of the true sign you put
+/// nafath official icon and beside it nafath»), and [OfficialMark.label] beside it unless [labelled] is false.
+class OfficialBadge extends StatelessWidget {
+  const OfficialBadge(this.mark, {super.key, this.size, this.labelled = true});
+
+  final OfficialMark mark;
+
+  /// The badge's side; 20 logical pixels at the 400-wide design when null.
+  final double? size;
+  final bool labelled;
+
+  @override
+  Widget build(BuildContext context) {
+    final double side = size ?? 20.r;
+    final Color ink = AppTheme.accent;
+    final Widget badge = SizedBox(
+      width: side,
+      height: side,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          Icon(Icons.verified, size: side, color: ink),
+          // The tick's place, emptied, and the logo in it.
+          Container(
+            width: side * 0.58,
+            height: side * 0.58,
+            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+            child: ClipOval(
+              child: Image.asset(
+                mark.asset,
+                key: ValueKey<String>('officialBadgeLogo-${mark.name}'),
+                fit: BoxFit.contain,
+                errorBuilder: (BuildContext _, Object __, StackTrace? ___) =>
+                    Icon(mark.stand, key: ValueKey<String>('officialBadgeStand-${mark.name}'), size: side * 0.42, color: ink),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      label: mark.meaning,
+      container: true,
+      child: ExcludeSemantics(
+        child: Row(
+          key: ValueKey<String>('officialBadge-${mark.name}'),
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            badge,
+            if (labelled) ...<Widget>[
+              SizedBox(width: 4.w),
+              Text(mark.label, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: ink)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -6,6 +6,7 @@
 // the messages press here, then redirect the user to that messages page», and «show the rating of that property … the client rated
 // you with … based on this property»): how GET /me/properties' `taker` and `rating` are read, what the box says, where its link goes,
 // and that «عقاراتي» and the ad's page opened from it both draw it, to the owner only.
+import 'package:real_state/ui/widgets/badges/official_badge.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -492,15 +493,20 @@ void main() {
             PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55', extra: 'X-99', falVerified: true, extraLicensed: true),
                 profiles: _Profiles(null)),
             const <Property>[]);
-        for (final String badge in <String>[kVerifiedAd, kFalLicensed, extraBadge]) {
+        for (final String badge in <String>[kVerifiedAd, extraBadge]) {
           expect(find.text(badge), findsOneWidget, reason: '$offer: $badge');
         }
+        // «فال» beside the publisher's name, and REGA's mark beside the licence number (the owner, 19 Nov 2026).
+        expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: '$offer: the FAL badge');
+        expect(find.descendant(of: find.byKey(const ValueKey<String>('propertyAdLicenceRega')),
+            matching: find.byKey(const ValueKey<String>('officialBadge-rega'))), findsOneWidget, reason: '$offer: REGA\'s mark beside the number');
+        expect(find.bySemanticsLabel(OfficialMark.rega.meaning), findsOneWidget, reason: '$offer: read aloud as REGA\'s');
         expect(find.text('L-77'), findsOneWidget, reason: '$offer: the ad licence\'s number, shown');
         expect(find.textContaining('رقم ترخيص الإعلان', findRichText: true), findsOneWidget);
         for (final String hidden in <String>['F-55', 'X-99', '2027-05-01', 'رخصة فال', 'ينتهي في']) {
           expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden');
         }
-        for (final String key in <String>['propertyVerifiedAd', 'propertyFalLicensed', 'propertyExtraLicensed']) {
+        for (final String key in <String>['propertyVerifiedAd', 'propertyExtraLicensed']) {
           await tester.ensureVisible(find.byKey(ValueKey<String>(key)));
           await tester.tap(find.byKey(ValueKey<String>(key)));
           await tester.pumpAndSettle();
@@ -515,15 +521,16 @@ void main() {
     testWidgets("0484: the FAL and extra badges are the server's marks, not a number the row happens to hold; a lapsed ad "
         "licence shows neither its badge nor its number", (WidgetTester tester) async {
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(fal: 'F-55'), profiles: _Profiles(null)), const <Property>[]);
-      expect(find.text(kFalLicensed), findsNothing, reason: 'a FAL number with no verified mark');
+      expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsNothing, reason: 'a FAL number with no verified mark');
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(falVerified: true), profiles: _Profiles(null)), const <Property>[]);
-      expect(find.text(kFalLicensed), findsOneWidget, reason: "the public detail's mark, with its number ''");
+      expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: "the public detail's mark, with its number ''");
       await _pump(tester,
           PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, extraLicensed: true), profiles: _Profiles(null)),
           const <Property>[]);
       expect(find.text('مرخّص من وزارة السياحة'), findsOneWidget);
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(expiry: '2020-01-01'), profiles: _Profiles(null)), const <Property>[]);
       expect(<int>[find.text('L-77').evaluate().length, find.text(kVerifiedAd).evaluate().length], <int>[0, 0]);
+      expect(find.byKey(const ValueKey<String>('propertyAdLicenceRega')), findsNothing, reason: 'REGA\'s mark on a lapsed licence');
     });
 
     testWidgets('a moderator, who checks them, reads every number and the ad\'s expiry in the badges\' place: on the review '
@@ -542,6 +549,7 @@ void main() {
         for (final String badge in <String>[kVerifiedAd, kFalLicensed, 'مرخّص من وزارة السياحة']) {
           expect(find.text(badge), findsNothing, reason: '$how: the number, not the badge «$badge»');
         }
+        expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsNothing, reason: '$how: the FAL number, not its badge');
       }
     });
 
@@ -551,13 +559,14 @@ void main() {
           const <Property>[]);
       await tester.pump();
       expect(find.text(kPublicVerified), findsOneWidget);
-      expect(find.text(kPublicNafath), findsOneWidget);
+      // «نفاذ» beside the publisher's name (the owner, 19 Nov 2026).
+      expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsOneWidget);
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(), profiles: _Profiles(PublicProfile.tryParse(_who()))),
           const <Property>[]);
       await tester.pump();
       expect(find.text(kVerifiedAd), findsOneWidget, reason: 'CONTROL: the badges are built');
       expect(find.text(kPublicVerified), findsNothing);
-      expect(find.text(kPublicNafath), findsNothing);
+      expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsNothing);
     });
 
     testWidgets('a lapsed licence: no «إعلان موثّق» for a viewer, as on the board\'s card; a moderator still reads the '

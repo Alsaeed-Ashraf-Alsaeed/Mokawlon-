@@ -42,14 +42,14 @@ Map<String, dynamic> _summary({int count = 2, double? avg = 4.5}) => <String, dy
       'good': <String, dynamic>{'count': 0, 'avg': null},
     };
 
-Map<String, dynamic> _body({String kind = 'customer', Object? slug, bool fal = false}) => <String, dynamic>{
+Map<String, dynamic> _body({String kind = 'customer', Object? slug, bool fal = false, bool nafath = false}) => <String, dynamic>{
       'name': 'سلطان',
       'imageUrl': null,
       'kind': kind,
       'city': 'الرياض',
       'joinedAt': '2026-10-01',
       'verified': true,
-      'nafathVerified': false,
+      'nafathVerified': nafath,
       'falVerified': fal,
       'contractorSlug': slug,
       'ratings': _summary(),
@@ -306,8 +306,8 @@ void main() {
     expect(find.text('الرياض'), findsOneWidget);
     expect(find.text('عضو منذ 2026-10-01'), findsOneWidget);
     expect(find.text(kPublicVerified), findsOneWidget);
-    expect(find.text(kPublicNafath), findsNothing);
-    expect(find.text(kFalLicensed), findsNothing, reason: 'no FAL, no «مرخّص من فال»');
+    expect(find.byKey(const ValueKey<String>('officialBadge-nafath')), findsNothing, reason: 'not verified, no «نفاذ»');
+    expect(find.byKey(const ValueKey<String>('officialBadge-fal')), findsNothing, reason: 'no FAL, no «فال»');
     expect(find.byType(RatingsOverallCard), findsOneWidget);
     expect(find.text('4.5'), findsOneWidget);
     expect(find.text('من تقييمين'), findsOneWidget);
@@ -763,9 +763,23 @@ void main() {
       (WidgetTester tester) async {
     final _Store store = _Store(PublicProfile.tryParse(_body(fal: true)));
     await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
-    expect(find.byKey(const ValueKey<String>('publicProfileFal')), findsOneWidget);
-    expect(find.text(kFalLicensed), findsOneWidget);
-    expect(kFalLicensed, 'مرخّص من فال', reason: 'the property page\'s own words');
+    // Under the name (the owner, 19 Nov 2026): the badge and «فال» beside it.
+    expect(find.byKey(const ValueKey<String>('officialBadge-fal')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('publicProfileMarks')), matching: find.text('فال')), findsOneWidget);
+    expect(find.bySemanticsLabel(kFalLicensed), findsOneWidget, reason: 'read aloud in the property page\'s words');
     expect(PublicProfile.tryParse(_body())!.falVerified, isFalse, reason: 'CONTROL: the parse');
+  });
+
+  testWidgets('verified through Nafath: the badge with «نفاذ» under the name, above the other chips (the owner, 19 Nov 2026)',
+      (WidgetTester tester) async {
+    final _Store store = _Store(PublicProfile.tryParse(_body(nafath: true)));
+    await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
+    expect(find.byKey(const ValueKey<String>('officialBadge-nafath')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('publicProfileMarks')), matching: find.text('نفاذ')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('officialBadge-fal')), findsNothing, reason: 'CONTROL: no FAL, no «فال»');
+    final double name = tester.getTopLeft(find.text('سلطان')).dy;
+    final double marks = tester.getTopLeft(find.byKey(const ValueKey<String>('publicProfileMarks'))).dy;
+    final double kind = tester.getTopLeft(find.text(kPublicCustomer)).dy;
+    expect(<bool>[marks > name, marks < kind], <bool>[true, true], reason: 'under the name, above the chips');
   });
 }
