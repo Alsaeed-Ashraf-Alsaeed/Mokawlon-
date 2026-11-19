@@ -18,6 +18,7 @@ import { MeShell } from "@/components/me/MeShell";
 import { OfferCard } from "@/components/me/myOffers/OfferCard";
 import { OfferCardsList } from "@/components/me/myOffers/OfferCardsList";
 import { EmptyOffers, OffersBoard } from "@/components/me/myOffers/OffersBoard";
+import { RemembersBids } from "@/components/me/myOffers/RemembersBids";
 import { OffersSkeleton } from "@/components/me/myOffers/OffersSkeleton";
 import { ReadsAgainOnReturn } from "@/components/me/myOffers/ReadsAgainOnReturn";
 import { myOffers as myOwnOffers } from "../../../../../backend/core/src/application-read.ts";
@@ -85,13 +86,20 @@ async function ApiOffers({ filter, sort, cursor }: { filter: OfferFilter; sort: 
   // The server's chips agree with its filter; an offer under another is not drawn here (the app's `wanted.matches`).
   const shown = cards.filter((c) => matchesFilter(filter, c.standing));
   return (
-    <OffersBoard
-      filter={filter}
-      sort={sort}
-      counts={offerCountsFrom(page.counts)}
-      items={shown.map(cardItem)}
-      more={page.nextCursor ? myOffersHref(filter, sort, page.nextCursor) : null}
-    />
+    <>
+      {/* «عروضك السابقة» in the quote sheet: what this page drew, priced and accepted, as the app weighs «عروضي»'s rows. */}
+      <RemembersBids
+        first={cursor === null}
+        offers={shown.map((c) => ({ key: c.key, price: c.quote.price, approved: c.quote.status === "approved" }))}
+      />
+      <OffersBoard
+        filter={filter}
+        sort={sort}
+        counts={offerCountsFrom(page.counts)}
+        items={shown.map(cardItem)}
+        more={page.nextCursor ? myOffersHref(filter, sort, page.nextCursor) : null}
+      />
+    </>
   );
 }
 

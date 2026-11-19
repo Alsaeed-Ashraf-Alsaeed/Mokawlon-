@@ -19,7 +19,7 @@
  * («مجموع البنود لا يساوي المبلغ المعلن», «إرسال كما هو» / «تعديل»): in the sheet's footer, in place of the send, with
  * the sections behind it out of reach until it is answered.
  */
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { QuoteDraft } from "@/lib/api/quotes";
 import { MAX_PROPOSED_STAGES, codePoints, type Application, type QuoteMaterials } from "@/lib/models/application";
@@ -28,6 +28,7 @@ import { formatRiyals } from "@/lib/models/priceTalk";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import { QuoteIcon, type QuoteIconName } from "./quoteIcons";
 import { RollingNumber } from "./RollingNumber";
+import { bidHistoryNone, bidHistoryNow, hearBidHistory, historyLines, isUseful } from "./bidHistory";
 import { SendButton, type SendPhase } from "./SendButton";
 import { SHEET_SPRING, SheetFrame } from "./SheetFrame";
 import {
@@ -111,6 +112,31 @@ export function QuoteSheet({
         <QuoteSheetWaiting editing={editing} failed={loadFailed} onRetry={onRetry} onClose={onClose} />
       )}
     </SheetFrame>
+  );
+}
+
+/**
+ * «عروضك السابقة» under «السعر الإجمالي» (the app's `_historyHint`): the contractor's own range, and the accepted ones',
+ * from what «عروضي» has drawn in this tab — nothing read for it, and only with two priced offers or more.
+ */
+function HistoryHint() {
+  const h = useSyncExternalStore(hearBidHistory, bidHistoryNow, bidHistoryNone);
+  if (!isUseful(h)) return null;
+  const lines = historyLines(h);
+  return (
+    <motion.div
+      data-bid-history
+      initial={{ opacity: 0, y: -4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={FADE}
+      className="mb-2 flex items-start gap-2 rounded-xl bg-tint/70 px-3 py-2 text-xs leading-relaxed"
+    >
+      <QuoteIcon name="history" className="mt-0.5 size-3.5 shrink-0 text-accent" />
+      <div className="min-w-0">
+        <p className="text-ink">{lines.range}</p>
+        {lines.won && <p className="mt-0.5 text-ink-muted">{lines.won}</p>}
+      </div>
+    </motion.div>
   );
 }
 
@@ -364,6 +390,7 @@ export function QuoteSheetBody({
       <div inert={question !== null} className={`space-y-3 px-3.5 py-3.5 transition-opacity duration-medium sm:px-5 ${question ? "opacity-40" : ""}`}>
         <Section icon="payments" title={SHEET.priceSection} index={0}>
           <Label htmlFor={staged ? undefined : "offer-price"}>{SHEET.totalLabel}</Label>
+          <HistoryHint />
           {staged ? (
             <LockedSum name="total" icon="sum" value={total} format={formatRiyals} empty={SHEET.stagedTotalEmpty} caption={SHEET.stagedTotalCaption} large />
           ) : (

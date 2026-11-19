@@ -32,6 +32,7 @@ const PATHS = {
   undo: "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2",
   cancel: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6",
   minusCircle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12h8",
+  history: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4.5V9H8M12 7.5V12l3 2",
 } as const;
 
 export type QuoteIconName = keyof typeof PATHS;

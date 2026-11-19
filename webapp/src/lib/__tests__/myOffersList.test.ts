@@ -341,3 +341,25 @@ describe("«عروضي» on a Firebase build", () => {
     expect(rendered.flatMap((r) => all(r, WithdrawMyOffer))).toEqual([]);
   });
 });
+
+describe("«عروضك السابقة»'s feed (quote_form.dart `history: BidHistory.of(_usersCubit.myOffers)`)", () => {
+  it("each page hands the quote sheet the offers it drew, priced and accepted; the first page starts the list again", async () => {
+    const { RemembersBids } = await import("@/components/me/myOffers/RemembersBids");
+    database([ROW(1, "open", { price: "20000", status: "approved" }), ROW(2, "open", { price: "0" }), ROW(3, null)]);
+    const { page, cards } = await run("api");
+    const fed = all(page, RemembersBids);
+    expect(fed.map((f) => f.props.first)).toEqual([true]);
+    expect(fed[0].props.offers).toEqual([
+      { key: Q(1), price: 20000, approved: true },
+      { key: Q(2), price: 0, approved: false },
+      { key: Q(3), price: 15000, approved: false },
+    ]);
+    // The same offers the board draws, and nothing else of them.
+    expect((fed[0].props.offers as { key: string }[]).map((o) => o.key)).toEqual(cards.map((c) => c.key));
+    // A later page adds to it.
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    database([ROW(4, "open")]);
+    const later = await run("api", { cursor: encodeCursor("filed", "2026-10-21 08:00:00+00", Q(3)) });
+    expect(all(later.page, RemembersBids).map((f) => [f.props.first, (f.props.offers as unknown[]).length])).toEqual([[false, 1]]);
+  });
+});
