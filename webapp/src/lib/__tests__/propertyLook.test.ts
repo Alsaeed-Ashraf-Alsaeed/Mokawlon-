@@ -102,19 +102,32 @@ describe("the gallery", () => {
     expect(cls(alone)).not.toContain("sm:grid-rows-1");
   });
 
-  it("past the fourth photo: «+n صورة» on the last tile, and the rest below, an odd one out drawn across the row on a phone", () => {
+  it("past the fourth photo: «+n صورة» on the last tile, and the rest below — one row that swipes on a phone, four a row from sm", () => {
     expect(text(drawGallery(photos(4), "فيلا"))).not.toContain("صورة");
+    expect(all(drawGallery(photos(4), "فيلا"), (el) => el.props["data-more-photos"] !== undefined)).toEqual([]);
     const tree = drawGallery(photos(7), "فيلا");
     expect(text(tree)).toContain("+3 صورة");
     // Once, on the last tile.
     const [mosaic] = all(tree, (el) => el.props["data-mosaic"] !== undefined);
     const tiles = all(mosaic, (el) => el.type === "li");
     expect(tiles.map((li) => text(li).includes("+3 صورة"))).toEqual([false, false, true]);
-    const lists = all(tree, (el) => el.type === "ul");
-    const below = all(lists[lists.length - 1], (el) => el.type === "li");
-    expect(below).toHaveLength(3);
-    expect(below.map((li) => cls(li).includes("col-span-2"))).toEqual([false, false, true]);
-    const even = all(drawGallery(photos(6), "فيلا"), (el) => el.type === "ul");
-    expect(all(even[even.length - 1], (el) => el.type === "li").some((li) => cls(li).includes("col-span-2"))).toBe(false);
+    // V's snap row (globals.css `.snap-row`): below sm one row, each photo 44% of it so the next peeks; no grid-cols and no
+    // col-span below sm, which as utilities would beat it; from sm four a row.
+    const [below] = all(tree, (el) => el.props["data-more-photos"] !== undefined);
+    expect(below.type).toBe("ul");
+    const tokens = cls(below).split(/\s+/);
+    expect(tokens).toEqual(expect.arrayContaining(["snap-row", "grid", "sm:grid-cols-4"]));
+    expect(tokens.filter((t) => /^grid-cols-|^col-span-/.test(t))).toEqual([]);
+    expect((below.props.style as Record<string, string>)["--snap-item"]).toBe("44%");
+    for (const n of [5, 6, 7, 10]) {
+      const [more] = all(drawGallery(photos(n), "فيلا"), (el) => el.props["data-more-photos"] !== undefined);
+      const items = all(more, (el) => el.type === "li");
+      expect(items, `${n} photos`).toHaveLength(n - 4);
+      for (const li of items) expect(cls(li).split(/\s+/), `${n} photos`).toEqual(["rise-in"]);
+      const images = all(more, (el) => typeof el.props.src === "string");
+      for (const img of images) {
+        expect(cls(img).split(/\s+/).sort(), `${n} photos`).toEqual(["aspect-[4/3]", "bg-tint", "object-cover", "rounded-2xl", "w-full"]);
+      }
+    }
   });
 });

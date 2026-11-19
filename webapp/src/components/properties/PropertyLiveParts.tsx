@@ -43,7 +43,7 @@ export const mosaicTiles = (count: number): number => Math.max(0, Math.min(3, co
  * the other at any width: the box's one row is `minmax(0, 1fr)` (`sm:grid-rows-1`), so the photo's and the column's
  * `h-full` are the box's height — in an `auto` row they were their own (at 1440 the tiles drew as 397px squares and the box
  * cut the column after the first; C9's render). Photos past the fourth are counted in a pill on the last tile («+n صورة»), and drawn below — a
- * listing's fifth photo is often the floor plan — just below the fold, an odd one out on a phone drawn across the row.
+ * listing's fifth photo is often the floor plan — just below the fold: on a phone one row that swipes, from sm a grid of four.
  */
 export function drawGallery(images: readonly string[], title: string): ReactNode {
   if (images.length === 0) return null;
@@ -89,25 +89,25 @@ export function drawGallery(images: readonly string[], title: string): ReactNode
         )}
       </div>
       {more.length > 0 && (
-        <ul className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          {more.map((src, i) => {
-            const across = more.length % 2 === 1 && i === more.length - 1;
-            return (
-              <li
-                key={src}
-                className={`rise-in ${across ? "col-span-2 sm:col-span-1" : ""}`}
-                style={{ "--i": i } as React.CSSProperties}
-              >
-                <Image
-                  src={safeImageUrl(src)}
-                  alt=""
-                  width={600}
-                  height={450}
-                  className={`w-full rounded-2xl bg-tint object-cover sm:aspect-[4/3] ${across ? "aspect-[2/1]" : "aspect-[4/3]"}`}
-                />
-              </li>
-            );
-          })}
+        // One row that swipes photo by photo on a phone (V's `.snap-row`, the next photo peeking at the far edge), so they
+        // cost one row's height above «مراسلة», not two; from sm the grid of four. No grid-cols below sm: a utility would
+        // beat the snap row (globals.css).
+        <ul
+          data-more-photos
+          className="snap-row mt-2.5 grid gap-2.5 sm:grid-cols-4"
+          style={{ "--snap-item": "44%" } as React.CSSProperties}
+        >
+          {more.map((src, i) => (
+            <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
+              <Image
+                src={safeImageUrl(src)}
+                alt=""
+                width={600}
+                height={450}
+                className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover"
+              />
+            </li>
+          ))}
         </ul>
       )}
     </>
