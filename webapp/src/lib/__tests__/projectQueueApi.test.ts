@@ -132,11 +132,16 @@ describe("the half and the page", () => {
     expect(half).not.toMatch(/href=|[`"']\/(contractor|requests|projects)\//);
     const detail = readFileSync(join(REPO, "backend/core/src/request-detail.ts"), "utf8");
     expect(detail).toContain("FROM request_shown r");
-    // The base table is read ONCE (0390, «ملغي»): for the cancel time alone, and only for the row the view already returned
-    // (`q.id = r.id`), so it publishes no project the view withholds. Any other read of it would; the party test that
-    // gates the value is pinned by backend/api/test/request-cancelled-band.db.test.ts, by value.
-    expect(detail.match(/FROM requests\s/g)).toHaveLength(1);
+    // The base table is read TWICE, each time only for the row the view already returned (`q.id = r.id`), so neither
+    // publishes a project the view withholds: the cancel time (0390, «ملغي»; its party test is
+    // backend/api/test/request-cancelled-band.db.test.ts, by value), and the site's location, to the contractor whose
+    // offer was accepted alone (bf93571e; the owner, 16 Nov 2026: «the location should be available only after the offer
+    // accepted»). Any other read of it would.
+    expect(detail.match(/FROM requests\s/g)).toHaveLength(2);
     expect(detail).toMatch(/\(SELECT q\.cancelled_at FROM requests q\s+WHERE q\.id = r\.id /);
+    expect(detail).toMatch(
+      /CASE WHEN EXISTS \(SELECT 1 FROM engagements e\s+WHERE e\.request_id = r\.id AND e\.contractor_id = app_account_id\(\) AND e\.cancelled_at IS NULL\)\s+THEN \(SELECT jsonb_build_object\('lat', q\.location\[1\], 'lng', q\.location\[0\], 'url', q\.location_url\)\s+FROM requests q\s+WHERE q\.id = r\.id /,
+    );
   });
 
   it("the page on the new backend reads core's queue, never Firebase's, under the same guidance, and says when it is full", () => {
