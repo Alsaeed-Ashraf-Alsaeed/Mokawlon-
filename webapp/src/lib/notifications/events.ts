@@ -120,27 +120,14 @@ const riyals = (amount: number): string => {
 // Contractor profile
 // ===========================================================================
 
-// An answer to a rating («رد على تقييمك», the app's `reviewReplied`) is not composed here: the database tells the rater in the
-// answer's own transaction (its review_reply door, 0461: `newComment`, opening that rating), from «تقييماتي» on either front end.
-// Its Firebase composer went with its one caller, the contractor's-page reply (38afd9c27).
-
-/** Somebody opened call or WhatsApp on a contractor's profile. → the
- *  contractor.
- *
- *  The site cannot know whether the call was actually placed — only that the
- *  dialler was opened — so the copy claims no more than that. */
-export const contractorContacted = (a: {
-  customerName: string;
-  customerPhone: string;
-  workerPhone: string;
-}): NotificationEvent => ({
-  type: "contactRequest",
-  title: "تواصل جديد",
-  body: `${name(a.customerName)} فتح تواصلًا معك من خلال ملفك في مقاولون`,
-  targetId: a.workerPhone,
-  targetType: "worker",
-  actorPhone: a.customerPhone,
-});
+// Nothing on a contractor's profile composes a notice here any more.
+// * An answer to a rating («رد على تقييمك», the app's `reviewReplied`): the database tells the rater in the answer's own
+//   transaction (its review_reply door, 0461: `newComment`, opening that rating), from «تقييماتي» on either front end. Its
+//   Firebase composer went with its one caller, the contractor's-page reply (38afd9c27).
+// * The lead «تواصل جديد» of a call or a WhatsApp opened on the profile (the app's `contractorContacted`): gone with those
+//   buttons (contact is through the app only). No client sends it: the app's `tellContacted` has no caller, and the site's lead
+//   counter, this composer's one caller, went in 956c065c4. `contactRequest` stays a live wire type: the database's notice of a
+//   chat opened and not written in (0477) and of a profile saved (0454).
 
 // ===========================================================================
 // Goods marketplace
