@@ -113,7 +113,7 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
       {/* A rejection is only useful if the reason reaches the author. The note
           is the one thing a moderator writes for them specifically. */}
       {rejected.length > 0 && (
-        <section className="flex flex-col gap-3">
+        <section className="stagger-in flex flex-col gap-3">
           {rejected.map((a) => (
             <Notice
               key={a.id}
@@ -159,7 +159,12 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
                 <MyAdActions
                   ad={{ id: a.id, isActive: a.isActive, approved, ended: standing.ended, renewable: onApi && approved && standing.ended }}
                 />
-                {a.views > 0 && <span className="text-xs text-ink-faint tabular-nums">{a.views} مشاهدة</span>}
+                {a.views > 0 && (
+                  <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-card-edge bg-ground px-2.5 py-1 text-xs text-ink-faint tabular-nums">
+                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                    {a.views} مشاهدة
+                  </span>
+                )}
               </li>
             );
           })}

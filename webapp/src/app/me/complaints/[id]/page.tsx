@@ -26,18 +26,29 @@ export default async function MyComplaintPage({ params }: { params: Promise<{ id
 
   return (
     <MeShell title={MY_COMPLAINT_COPY.title}>
-      <dl className="panel grid gap-5 p-6 sm:grid-cols-2">
+      <dl className="stagger-in grid gap-3 sm:grid-cols-2">
         {caseFacts(c).map((f) => (
-          <div key={f.label}>
+          <div key={f.label} className="rounded-2xl border border-card-edge bg-card p-5 shadow-[var(--shadow-inset-light),var(--shadow-soft)]">
             <dt className="text-sm text-ink-faint">{f.label}</dt>
             {/* The number and the dates keep their left-to-right order inside the Arabic line; the status is Arabic. */}
-            <dd className="mt-1 font-semibold tabular-nums">
-              {f.label === MY_COMPLAINT_COPY.status ? f.value : <bdi dir="ltr">{f.value}</bdi>}
+            <dd className="mt-1.5 font-semibold tabular-nums">
+              {f.label === MY_COMPLAINT_COPY.status ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-sm text-accent">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
+                  {f.value}
+                </span>
+              ) : (
+                <bdi dir="ltr">{f.value}</bdi>
+              )}
             </dd>
           </div>
         ))}
       </dl>
-      <p className="mt-5 text-sm leading-relaxed text-ink-soft">
+      <p className="rise-in mt-5 flex items-start gap-2.5 rounded-2xl border border-card-edge bg-ground-warm px-4 py-3.5 text-sm leading-relaxed text-ink-soft [--i:2]">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0 text-accent">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5M12 8h.01" />
+        </svg>
         {c.role === "complainant" ? MY_COMPLAINT_COPY.complainant : MY_COMPLAINT_COPY.respondent}
       </p>
       {c.role === "complainant" && (

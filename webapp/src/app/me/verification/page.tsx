@@ -12,6 +12,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { verificationStatusFrom } from "@/lib/models/user";
 import { VerificationForm } from "@/components/me/VerificationForm";
 import { MeShell } from "@/components/me/MeShell";
+import { EmptyState } from "@/components/layout/EmptyState";
 import { asString } from "@/lib/models/parse";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +32,15 @@ async function ApiVerificationPage() {
       {found.me.role === "contractor" ? (
         <ApiVerificationForm status={status} note={status === "rejected" ? found.also?.note ?? "" : ""} />
       ) : (
-        <p className="card p-8 text-center text-sm text-ink-muted">التوثيق متاح للمقاولين فقط</p>
+        <EmptyState
+          title="التوثيق متاح للمقاولين فقط"
+          icon={
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          }
+        />
       )}
     </MeShell>
   );
