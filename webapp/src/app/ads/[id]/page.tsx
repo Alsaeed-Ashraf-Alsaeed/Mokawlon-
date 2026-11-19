@@ -17,6 +17,7 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
@@ -101,6 +102,12 @@ export default async function AdPage({ params }: Params) {
             { label: "إعلان ممول" },
           ]}
         />
+
+        {/* «إعلانك», to its publisher only (sponsored_ad_page.dart's OwnContentBanner.advert(), first on the page), by the same
+            read «مراسلة» is hidden by (`/me/ads/{id}`, one read for both). */}
+        {signInFrom(process.env) === "api" && ad.advertKey && (
+          <OwnAdvertBanner owned={{ adId: ad.advertKey }} className="mt-6" />
+        )}
 
         <div className="mt-7 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           {/* The side card first: below lg the title, the price and «مراسلة» come before every photo, and DOM order is

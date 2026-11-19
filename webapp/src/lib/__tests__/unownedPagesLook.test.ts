@@ -51,6 +51,10 @@ vi.mock("@/lib/data/adSurfaces", () => ({
     reportKey: null, advertKey: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a10",
   } }),
 }));
+// «إعلانك» asks in the browser and draws nothing on the server: here it draws what it was asked about, to be found.
+vi.mock("@/components/marketplace/OwnAdvertBanner", () => ({
+  OwnAdvertBanner: ({ owned, className }: { owned: unknown; className?: string }) => h("p", { "data-own-banner": JSON.stringify(owned), className }),
+}));
 // The /me rail reads the account's role while it draws, an async component a sync render cannot wait for: it is the
 // chrome, not the page under test, so it stands in as its children, as unownedLook.test.ts does.
 vi.mock("@/components/me/MeShell", async (original) => ({
@@ -176,6 +180,21 @@ describe("the advert and the quote request", () => {
     // At lg the card takes the second column of the first row, the gallery's column the first.
     expect(side.cls).toEqual(expect.arrayContaining(["lg:col-start-2", "lg:row-start-1"]));
     expect(gallery.parent?.cls).toEqual(expect.arrayContaining(["lg:col-start-1", "lg:row-start-1"]));
+  });
+
+  it("«إعلانك» to its publisher: asked by the advert's id, first under the breadcrumbs, before the card and the photos", async () => {
+    const html = (await pages()).ad;
+    const [, owned, cls] = /<p data-own-banner="([^"]*)" class="([^"]*)"/.exec(html) ?? [];
+    expect(JSON.parse((owned ?? "null").replace(/&quot;/g, '"'))).toEqual({ adId: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a10" });
+    expect(cls).toBe("mt-6");
+    expect(html.split("data-own-banner")).toHaveLength(2);
+    const at = html.indexOf("data-own-banner");
+    expect(html.indexOf('<nav aria-label="مسار التنقل"')).toBeLessThan(at);
+    expect(at).toBeLessThan(html.indexOf("lg:sticky"));
+    expect(at).toBeLessThan(html.indexOf('<ul class="grid grid-cols-2'));
+    // sponsored_ad_page.dart draws it first on the page, to the publisher only, by the row or by the server's word.
+    const dart = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/pages/sponsored_ad_page.dart"), "utf8");
+    expect(dart).toContain("if (_isMine || _mineOnServer) const OwnContentBanner.advert(),");
   });
 
   it("the quote form never sits under a blur, and the three steps beside it arrive as a wave", async () => {
