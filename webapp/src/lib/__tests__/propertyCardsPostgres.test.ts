@@ -186,13 +186,14 @@ describe("what comes back is a card, and nothing more", () => {
     expect(cardOfferLabel((await cardsFromPostgres(db2, places, {})).cards[0])).not.toBeNull();
   });
 
-  it("the link falls back to the id and is encoded; zero, blank and unknown are null", async () => {
+  it("the link falls back to the id and is encoded; zero, blank and unknown are null — but an unknown deal is «متاح»", async () => {
     const { db } = fakeDb([row({
       slug: null, price: "0", cover_image: "", property_type: "", offer_type: "", deal_status: "sold",
     })]);
     const [card] = (await cardsFromPostgres(db, places, {})).cards;
     expect(card.href).toBe("/properties/01890a5d-ac96-774b-bcce-b302099a9001");
-    expect(card).toMatchObject({ price: null, coverImage: null, propertyType: null, offerType: null, dealStatus: null });
+    // The deal as the app's `_dealStatusFrom` reads it (property_model.dart): a word it does not know is «متاح».
+    expect(card).toMatchObject({ price: null, coverImage: null, propertyType: null, offerType: null, dealStatus: "available" });
     const { db: db2 } = fakeDb([row({ slug: "فيلا للبيع/الرياض" })]);
     expect((await cardsFromPostgres(db2, places, {})).cards[0].href)
       .toBe(`/properties/${encodeURIComponent("فيلا للبيع/الرياض")}`);
@@ -201,9 +202,10 @@ describe("what comes back is a card, and nothing more", () => {
   it("the names, the slug link, and absence as null — never an invented value", async () => {
     const { db } = fakeDb([row({ offer_group: "bogus", deal_status: null, price: null, area: "0", ad_license_number: "" })]);
     const [card] = (await cardsFromPostgres(db, places, {})).cards;
+    // Absent, the deal is «متاح»: the app's API build fills it so (properties_api.dart's `a['dealStatus'] ?? 'available'`).
     expect(card).toMatchObject({
       href: "/properties/villa-sale-riyadh-7h3k9q", city: "الرياض", district: "العليا",
-      offerGroup: null, dealStatus: null, price: null, area: null, adLicenseNumber: null,
+      offerGroup: null, dealStatus: "available", price: null, area: null, adLicenseNumber: null,
       rooms: 3, bathrooms: 2,
     });
   });

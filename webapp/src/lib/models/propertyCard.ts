@@ -32,10 +32,12 @@
  * ## Absence is `null`
  *
  * Firestore stores "not given" as `0` or `""`; core returns `null`. The card says
- * `null` for both, so a price of zero is never a price.
+ * `null` for both, so a price of zero is never a price. The deal is the one field read
+ * the app's way instead (`dealStatusFromCore`): absent is «متاح», as the app reads it.
  */
 import { roomCountsOf, type OfferGroup, type Property, type PropertyDealStatus } from "./property";
 import { hasAreaQuestion } from "./propertyAsked";
+import { asString } from "./parse";
 import type { PropertyCard as CoreCard } from "../../../../backend/core/src/properties.ts";
 
 export interface PropertyCardView {
@@ -49,6 +51,7 @@ export interface PropertyCardView {
   /** `null` when the row does not say — never defaulted, because a card rendering
    *  «للبيع» or «متاح» for a value it was not given is a claim nobody made. */
   offerGroup: OfferGroup | null;
+  /** Never null from either database: the app reads an absent, blank or unknown word as «متاح» (`dealStatusFromCore`). */
   dealStatus: PropertyDealStatus | null;
   city: string | null;
   district: string | null;
@@ -101,9 +104,20 @@ export function cardFromProperty(p: Property): PropertyCardView {
 }
 
 const OFFER_GROUPS: readonly OfferGroup[] = ["sale", "rent", "wanted", "other"];
-const DEAL_STATUSES: readonly PropertyDealStatus[] = ["available", "reserved", "closed"];
 const oneOf = <T extends string>(allowed: readonly T[], v: string | null): T | null =>
   v !== null && (allowed as readonly string[]).includes(v) ? (v as T) : null;
+
+/**
+ * Where the deal stands, as the app's `_dealStatusFrom` reads every advert (property_model.dart): the word trimmed, a word
+ * it knows is itself, and absent, blank or ANY other word «متاح» — the app's API build fills an absent one with
+ * 'available' before it gets there (properties_api.dart, properties_owner.dart). For core's card here, core's page
+ * (detailFromCore) and the page's island (propertyLive.ts). Not the goods' rule (listing.ts `dealStatusFrom`), under
+ * which an unknown word is «محجوز»: the app reads the two apart.
+ */
+export function dealStatusFromCore(v: unknown): PropertyDealStatus {
+  const s = asString(v).trim();
+  return s === "available" || s === "reserved" || s === "closed" ? s : "available";
+}
 
 /**
  * A Postgres listing, as a card: core's G1 card (`backend/core/src/properties.ts`)
@@ -129,7 +143,7 @@ export function cardFromCore(
     propertyType: c.propertyType === "" ? null : c.propertyType,
     offerType: c.offerType === "" ? null : c.offerType,
     offerGroup: oneOf(OFFER_GROUPS, c.offerGroup),
-    dealStatus: oneOf(DEAL_STATUSES, c.dealStatus),
+    dealStatus: dealStatusFromCore(c.dealStatus),
     city: place.city,
     district: place.district,
     price: c.price !== null && c.price > 0 ? c.price : null,
