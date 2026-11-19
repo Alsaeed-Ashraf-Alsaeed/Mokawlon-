@@ -190,8 +190,9 @@ function layoutScriptHashes(): Promise<string[]> {
 const SHARED_DIRECTIVES = [
   "default-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  // The new backend's store, its public prefix alone (W-2c; `STORE_ORIGIN` in `@/lib/safe`).
-  "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://*.firebasestorage.app https://files.mokawlon.com/public/",
+  // The new backend's store, its public prefix alone (W-2c; `STORE_ORIGIN` in `@/lib/safe`). Mapbox's API host alone,
+  // for the map card on «عرضي على هذا المشروع» (/me/offers/[id], bf93571e): no tile wildcard, no events host.
+  "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://*.firebasestorage.app https://files.mokawlon.com/public/ https://api.mapbox.com",
   "font-src 'self' data:",
   // The new backend's store, its signed prefix alone: a photo's PUT, straight from the browser (W-2d).
   "connect-src 'self' https://files.mokawlon.com/private/ https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app https://securetoken.googleapis.com https://api.mapbox.com https://events.mapbox.com https://*.tiles.mapbox.com",
