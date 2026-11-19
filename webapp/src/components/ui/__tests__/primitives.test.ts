@@ -5,6 +5,9 @@ import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   dialogMotion,
+  focusOrphaned,
+  isToastKey,
+  toastKeyTarget,
   magneticOffset,
   morphAccepts,
   morphNext,
@@ -15,7 +18,7 @@ import {
   type MorphEvent,
   type MorphState,
 } from "../logic";
-import { createToastStore, TOAST_DURATION } from "../toastStore";
+import { createToastStore, TOAST_DURATION, TOAST_RESUME_MIN, type ToastCloseReason } from "../toastStore";
 import { cssLengthPx } from "../cssLength";
 import { MorphButton } from "../MorphButton";
 import { Marquee } from "../Marquee";
@@ -138,6 +141,7 @@ describe("toasts", () => {
           t.live = false;
         };
       },
+      now: () => now,
       advance(ms: number) {
         now += ms;
         for (const t of pending.filter((p) => p.live && p.at <= now)) {
@@ -172,6 +176,103 @@ describe("toasts", () => {
     expect(store.snapshot().map((t) => t.message)).toEqual(["يبقى"]);
     store.dismiss(kept);
     expect(store.snapshot()).toEqual([]);
+  });
+
+  // The inbox's «تم حذف الإشعار» with «تراجع» (notifications_page.dart: a 4-second undo; the delete goes out only when
+  // the bar closes un-actioned).
+  const undoToast = (store: ReturnType<typeof createToastStore>, why: ToastCloseReason[], ran: { n: number }, message = "تم حذف الإشعار") =>
+    store.push(message, { tone: "info", duration: 4000, action: { label: "تراجع", onAction: () => ran.n++ }, onClose: (r) => why.push(r) });
+
+  it("an action is offered while the toast shows: pressed, it runs once and closes it; after it has gone, nothing runs", () => {
+    const c = clock();
+    const store = createToastStore({ schedule: c.schedule, now: c.now });
+    const why: ToastCloseReason[] = [];
+    const ran = { n: 0 };
+    const id = undoToast(store, why, ran);
+    expect(store.snapshot()[0].action?.label).toBe("تراجع");
+    store.act(id);
+    store.act(id);
+    expect([ran.n, why, store.snapshot()]).toEqual([1, ["action"], []]);
+    const late = undoToast(store, why, ran);
+    c.advance(4000);
+    store.act(late);
+    expect([ran.n, why]).toEqual([1, ["action", "timeout"]]);
+    // A toast with no action has nothing to run, and pressing at it does not close it.
+    const plain = store.push("تم الحفظ");
+    store.act(plain);
+    expect(store.snapshot().map((t) => [t.message, t.action])).toEqual([["تم الحفظ", undefined]]);
+  });
+
+  it("onClose says how each left, once: run out, closed, the same sentence again, pushed out by newer ones", () => {
+    const c = clock();
+    const store = createToastStore({ max: 3, schedule: c.schedule, now: c.now });
+    const why: Record<string, ToastCloseReason[]> = {};
+    const tell = (m: string) => ({ onClose: (r: ToastCloseReason) => (why[m] ??= []).push(r) });
+    store.push("انتهى", { duration: 100, ...tell("انتهى") });
+    c.advance(100);
+    const shut = store.push("أُغلق", tell("أُغلق"));
+    store.dismiss(shut);
+    store.dismiss(shut);
+    store.push("مكرر", tell("مكرر"));
+    store.push("مكرر", tell("مكرر2"));
+    for (const m of ["ب", "ج", "د"]) store.push(m);
+    c.advance(60_000);
+    expect(why).toEqual({ انتهى: ["timeout"], "أُغلق": ["dismissed"], مكرر: ["replaced"], مكرر2: ["replaced"] });
+  });
+
+  it("one still offering its action is the last a newer toast pushes out", () => {
+    const store = createToastStore({ max: 3, schedule: () => () => {} });
+    const why: ToastCloseReason[] = [];
+    const ran = { n: 0 };
+    undoToast(store, why, ran);
+    for (const m of ["أ", "ب", "ج"]) store.push(m);
+    expect(store.snapshot().map((t) => t.message)).toEqual(["تم حذف الإشعار", "ب", "ج"]);
+    expect(why).toEqual([]);
+    // Every one offering: the oldest goes, and the newest, plain or not, is never the one pushed out.
+    const all = createToastStore({ max: 3, schedule: () => () => {} });
+    for (const m of ["١", "٢", "٣"]) undoToast(all, why, ran, m);
+    all.push("تم الحفظ");
+    expect(all.snapshot().map((t) => t.message)).toEqual(["٢", "٣", "تم الحفظ"]);
+    expect(why).toEqual(["replaced"]);
+  });
+
+  it("held while the pointer or focus is on it: its time stops, and runs on from where it was once both let go", () => {
+    const c = clock();
+    const store = createToastStore({ schedule: c.schedule, now: c.now });
+    const id = store.push("تم الحفظ");
+    c.advance(1000);
+    store.hold(id);
+    store.hold(id);
+    c.advance(60_000);
+    store.release(id);
+    c.advance(60_000);
+    expect(store.snapshot()).toHaveLength(1);
+    store.release(id);
+    c.advance(TOAST_DURATION.success - 1000 - 1);
+    expect(store.snapshot()).toHaveLength(1);
+    c.advance(1);
+    expect(store.snapshot()).toEqual([]);
+    // Let go with a moment left, it still stays long enough to be seen leaving on purpose.
+    const brief = store.push("تم الحفظ");
+    c.advance(TOAST_DURATION.success - 100);
+    store.hold(brief);
+    store.release(brief);
+    c.advance(TOAST_RESUME_MIN - 1);
+    expect(store.snapshot()).toHaveLength(1);
+    c.advance(1);
+    expect(store.snapshot()).toEqual([]);
+  });
+
+  it("Alt+T by the key's place, on any layout; it lands on the newest action, else the newest close; focus left in a gone toast is given back", () => {
+    const key = (o: Partial<{ altKey: boolean; ctrlKey: boolean; metaKey: boolean; code: string }>) =>
+      isToastKey({ altKey: false, ctrlKey: false, metaKey: false, code: "KeyT", ...o });
+    expect([key({ altKey: true }), key({}), key({ altKey: true, ctrlKey: true }), key({ altKey: true, metaKey: true }), key({ altKey: true, code: "KeyY" })])
+      .toEqual([true, false, false, false, false]);
+    const act = { label: "تراجع", onAction: () => {} };
+    expect(toastKeyTarget([])).toBeNull();
+    expect(toastKeyTarget([{ id: 1 }, { id: 2 }])).toEqual({ id: 2, part: "close" });
+    expect(toastKeyTarget([{ id: 1, action: act }, { id: 2 }, { id: 3, action: act }, { id: 4 }])).toEqual({ id: 3, part: "action" });
+    expect([focusOrphaned("3", [{ id: 3 }]), focusOrphaned("3", [{ id: 4 }]), focusOrphaned(null, [])]).toEqual([false, true, false]);
   });
 
   it("the snapshot changes identity only when the list does, and listeners hear each change", () => {

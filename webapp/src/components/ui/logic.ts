@@ -142,3 +142,20 @@ export function dialogMotion(reduced: boolean) {
     transition: SPRING.sheet,
   };
 }
+
+/**
+ * Alt+T among the toasts: the key's place, not its letter, so it is the same key on an Arabic layout (which types
+ * «ف» there). Alt alone: Ctrl+Alt is AltGr on many keyboards, and Cmd+Alt+T is the browser's.
+ */
+export const isToastKey = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; code: string }): boolean =>
+  e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyT";
+
+/** Where Alt+T lands: the newest toast that offers an action, at its action; else the newest toast, at its close. */
+export function toastKeyTarget(items: ReadonlyArray<{ id: number; action?: unknown }>): { id: number; part: "action" | "close" } | null {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].action) return { id: items[i].id, part: "action" };
+  return items.length ? { id: items[items.length - 1].id, part: "close" } : null;
+}
+
+/** Focus sits in the toast `at` (its id as the DOM carries it), which is no longer on the list: it has to be given back. */
+export const focusOrphaned = (at: string | null, items: ReadonlyArray<{ id: number }>): boolean =>
+  at !== null && !items.some((t) => String(t.id) === at);
