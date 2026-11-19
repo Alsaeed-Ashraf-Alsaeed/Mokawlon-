@@ -32,7 +32,8 @@ export interface MilestonesBoardProps {
   onClosing: (action: MilestoneAction) => void;
 }
 
-const RISE = "transition-[opacity,transform] duration-[var(--duration-slow)] ease-[var(--ease-emphasized)] starting:translate-y-2 starting:opacity-0";
+/** The board's pieces rise in on first paint; `translate` named beside `transform`, as the timeline's ENTER says why. */
+const RISE = "transition-[opacity,transform,translate] duration-[var(--duration-slow)] ease-[var(--ease-emphasized)] starting:translate-y-2 starting:opacity-0";
 
 function PlusMark() {
   return <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>;
@@ -109,7 +110,8 @@ function Closing({ closing, busy, onClosing }: { closing: ClosingView | null; bu
 function Empty({ empty, onAdd, busy }: { empty: EmptyView; onAdd: () => void; busy: boolean }) {
   return (
     <div data-empty="" className={`rounded-[var(--radius-panel)] border border-dashed border-line bg-ground/60 px-6 py-14 text-center ${RISE}`}>
-      <div aria-hidden="true" className="mx-auto grid size-16 place-items-center rounded-full bg-accent-soft text-accent shadow-[var(--shadow-ring)]">
+      {/* The flag settles in once, after the block: a small pop (still under reduced motion, as every transition is). */}
+      <div aria-hidden="true" data-empty-mark="" className="mx-auto grid size-16 place-items-center rounded-full bg-accent-soft text-accent shadow-[var(--shadow-ring)] transition-[opacity,scale] delay-[var(--duration-fast)] duration-[var(--duration-deliberate)] ease-[var(--ease-pop)] starting:scale-50 starting:opacity-0 motion-reduce:delay-0">
         <svg viewBox="0 0 24 24" className="size-7"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </div>
       <h2 className="mt-5 text-h3 font-extrabold text-ink">{empty.title}</h2>

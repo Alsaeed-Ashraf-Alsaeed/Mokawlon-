@@ -29,9 +29,11 @@ export interface MilestonesTimelineProps {
   onAction: (item: MilestoneCardView, action: MilestoneAction) => void;
 }
 
-/** The entrance every timeline piece shares: transitions that run from `starting:` on first paint, staggered by `--i`. */
+/** The entrance every timeline piece shares: transitions that run from `starting:` on first paint, staggered by `--i`. Tailwind's
+ *  `translate-*` and `scale-*` write the `translate` and `scale` properties, not `transform`, so both are named here: without them
+ *  the rise, the dots' pop and the line's draw jumped to their end and only the fade played (D10, 19 Nov). */
 const ENTER = [
-  "transition-[opacity,transform] duration-[var(--duration-slow)] ease-[var(--ease-emphasized)]",
+  "transition-[opacity,transform,translate,scale] duration-[var(--duration-slow)] ease-[var(--ease-emphasized)]",
   "delay-[calc(min(var(--i),var(--stagger-max))*var(--stagger-step))] motion-reduce:delay-0",
 ].join(" ");
 
@@ -42,7 +44,8 @@ function Dot({ state }: { state: MilestoneState }) {
     return (
       <span data-dot="done" className={`${base} bg-[#2e7d32] shadow-[0_0_0_4px_rgba(46,125,50,0.14)]`}>
         <svg viewBox="0 0 16 16" className="size-2.5 text-white" aria-hidden="true">
-          <path d="M3.5 8.3l2.7 2.7L12.5 4.8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          {/* The tick draws itself in once (V's check-draw; drawn whole under reduced motion). */}
+          <path className="check-draw" d="M3.5 8.3l2.7 2.7L12.5 4.8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </span>
     );
@@ -113,6 +116,8 @@ export function MilestonesTimeline({ items, busy, landed, onAction }: Milestones
     <ul role="list" aria-busy={busy !== null || undefined} className="relative">
       {items.map((item, i) => {
         const last = i === items.length - 1;
+        // The line on from a done milestone to another done one is green: the finished stretch of the timeline reads as finished.
+        const doneRun = item.state === "done" && items[i + 1]?.state === "done";
         const actions = item.actions;
         return (
           <li
@@ -126,7 +131,8 @@ export function MilestonesTimeline({ items, busy, landed, onAction }: Milestones
               {!last && (
                 <span
                   aria-hidden="true"
-                  className={`absolute bottom-0 top-10 w-0.5 origin-top rounded-full bg-linear-to-b from-accent/35 to-line ${ENTER} starting:scale-y-0`}
+                  data-rail={doneRun ? "done" : "on"}
+                  className={`absolute bottom-0 top-10 w-0.5 origin-top rounded-full bg-linear-to-b ${doneRun ? "from-[#2e7d32]/60 to-[#2e7d32]/30" : "from-accent/35 to-line"} ${ENTER} starting:scale-y-0`}
                 />
               )}
               <Dot state={item.state} />

@@ -1,0 +1,62 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+// «مراحل المشروع»'s motion, as a browser gets the page (react-dom/server): every entrance written with `starting:` names the
+// property it starts from in its transition (Tailwind's `translate-*` and `scale-*` write `translate` and `scale`, not
+// `transform`, so a list of `opacity,transform` jumped the rise, the dots' pop and the line's draw to their end); a done
+// milestone's tick draws itself in; the line between two done milestones is green; the empty page's flag settles in.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { MilestonesBoard } from "@/components/milestones/MilestonesBoard";
+import { milestonesPage, milestonesPageView, type MilestonesPage } from "@/lib/models/projectMilestones";
+import type { Milestone as CoreMilestone, ProjectMilestones as CorePage } from "../../../../backend/core/src/milestones.ts";
+
+const M = (n: number, o: Partial<CoreMilestone> = {}): CoreMilestone => ({
+  id: `01a0c1d2-0000-7000-8000-00000000b00${n}`, title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 12000,
+  state: "active", mine: false, fromOffer: false, createdAt: "2026-12-14T09:00:00.000Z", ask: null, ...o,
+});
+const page = (milestones: CoreMilestone[]): MilestonesPage => milestonesPage({
+  requestId: "01a0c1d2-0000-7000-8000-00000000a481", role: "customer", hire: "hired", otherGone: false, closing: null, canReview: false, milestones,
+} satisfies CorePage)!;
+const board = (p: MilestonesPage) => renderToStaticMarkup(createElement(MilestonesBoard, {
+  view: milestonesPageView(p, { otherName: "مؤسسة فوز", projectTitle: "", agreedPrice: 50000, today: "2026-12-15", now: new Date("2026-12-15T09:00:00.000Z") }),
+  busy: null, landed: null, onAdd: () => {}, onAction: () => {}, onClosing: () => {},
+}));
+const classes = (html: string) => [...html.matchAll(/class="([^"]*)"/g)].map((m) => m[1]);
+/** The properties a class list transitions: Tailwind's `transition-[a,b]`. */
+const transitioned = (cls: string) => (cls.match(/(?:^|\s)transition-\[([^\]]+)\]/)?.[1] ?? "").split(",");
+
+const FOUR = page([M(4, { state: "proposed", mine: true }), M(3), M(2, { state: "done" }), M(1, { state: "done" })]);
+
+describe("«مراحل المشروع»: every entrance plays the property it starts from", () => {
+  it("a class that starts from a translate or a scale transitions that property (the timeline, the board, the empty page)", () => {
+    const all = [...classes(board(FOUR)), ...classes(board(page([])))];
+    const starting = all.filter((c) => /starting:(-?translate|scale)/.test(c));
+    // The cards, the dots, the line, the board's pieces and the empty page's flag: none of them left out.
+    expect(starting.length).toBeGreaterThanOrEqual(10);
+    for (const c of starting) {
+      if (/starting:-?translate/.test(c)) expect(transitioned(c), c).toContain("translate");
+      if (/starting:scale/.test(c)) expect(transitioned(c), c).toContain("scale");
+    }
+  });
+
+  it("a done milestone's tick draws itself in; the line between two done ones is green, every other line the brand's", () => {
+    const html = board(FOUR);
+    const done = [...html.matchAll(/data-dot="done"[^>]*>([\s\S]*?)<\/span>/g)].map((m) => m[1]);
+    expect(done).toHaveLength(2);
+    for (const d of done) expect(d).toMatch(/<path class="check-draw" /);
+    // Four milestones, three lines: proposed → active, active → done, done → done.
+    expect([...html.matchAll(/data-rail="([a-z]+)"/g)].map((m) => m[1])).toEqual(["on", "on", "done"]);
+    const rail = (kind: string) => html.match(new RegExp(`data-rail="${kind}" class="([^"]*)"`))![1];
+    expect(rail("done")).toContain("from-[#2e7d32]/60 to-[#2e7d32]/30");
+    expect(rail("on")).toContain("from-accent/35 to-line");
+  });
+
+  it("the empty page's flag settles in after its block, and starts at once under reduced motion", () => {
+    const mark = board(page([])).match(/data-empty-mark="" class="([^"]*)"/)![1];
+    expect(mark).toContain("starting:scale-50 starting:opacity-0");
+    expect(mark).toContain("ease-[var(--ease-pop)]");
+    expect(mark).toContain("motion-reduce:delay-0");
+  });
+});
