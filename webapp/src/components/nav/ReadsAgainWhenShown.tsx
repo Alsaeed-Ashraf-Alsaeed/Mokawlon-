@@ -142,6 +142,22 @@ function forgetOldest(pages: Map<string, ShownPage>): void {
   }
 }
 
+/**
+ * `read`, held while the browser says it is offline. Next 16.3.4 turns a `router.refresh()` whose fetch fails into a browser
+ * navigation (fetch-server-response.js, its MPA fallback), and the browser then swaps the whole page for its own offline page:
+ * a page kept as it was is better than that. `navigator.onLine` false is certain (no network at all); true only means maybe, so
+ * only false holds the read. Asked at each read, not once: the connection comes and goes while the page stays.
+ */
+export function unlessOffline(
+  read: () => void,
+  nav: () => { onLine?: boolean } | undefined = () => (typeof navigator === "undefined" ? undefined : navigator),
+): () => void {
+  return () => {
+    if (nav()?.onLine === false) return;
+    read();
+  };
+}
+
 /** Reads again (`read`) each time this component's page is shown again: the tab back in view, a back-forward restore, and a
  *  return inside the site. The latest `read` is called, so a closure over new props is never stale. */
 export function useReadsAgainWhenShown(read: () => void): void {
@@ -154,9 +170,10 @@ export function useReadsAgainWhenShown(read: () => void): void {
   const bfcacheId = (router as { bfcacheId?: string }).bfcacheId;
   useEffect(() => {
     // This caller's own mount, by the id it mounted with: a return is heard by every caller on the page, each for itself.
+    const read = unlessOffline(() => latest.current());
     const mine = shownAgain(path, bfcacheId);
-    if (mine.returned) latest.current();
-    const stop = watchShown(() => latest.current(), document, window);
+    if (mine.returned) read();
+    const stop = watchShown(read, document, window);
     return () => {
       stop();
       mine.gone();

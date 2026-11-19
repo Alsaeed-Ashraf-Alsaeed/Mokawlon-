@@ -96,8 +96,44 @@ describe("restoredFromCache: a return inside the site, never a fresh visit", () 
     const src = readFileSync(join(__dirname, "..", "ReadsAgainWhenShown.tsx"), "utf8");
     expect(src.split("\n")[3]).toBe('"use client";');
     expect(src).toContain("useReadsAgainWhenShown(() => router.refresh());");
-    expect(src).toContain("const mine = shownAgain(path, bfcacheId);\n    if (mine.returned) latest.current();");
-    expect(src).toContain("const stop = watchShown(() => latest.current(), document, window);");
+    expect(src).toContain("const read = unlessOffline(() => latest.current());\n    const mine = shownAgain(path, bfcacheId);\n    if (mine.returned) read();");
+    expect(src).toContain("const stop = watchShown(read, document, window);");
     expect(src).toMatch(/return \(\) => \{\s*stop\(\);\s*mine\.gone\(\);\s*\};/);
+  });
+});
+
+describe("unlessOffline: no read again while the browser says it is offline (worker V13, 19 Nov 2026)", () => {
+  it("offline holds the read; online, and a browser that does not say, read; each read asks again", async () => {
+    const { unlessOffline } = await import("../ReadsAgainWhenShown");
+    let onLine: boolean | undefined = false;
+    const reads: number[] = [];
+    const read = unlessOffline(() => reads.push(1), () => ({ onLine }));
+    read();
+    expect(reads).toHaveLength(0);
+    onLine = true;
+    read();
+    expect(reads).toHaveLength(1);
+    onLine = undefined;
+    read();
+    expect(reads).toHaveLength(2);
+    onLine = false;
+    read();
+    expect(reads).toHaveLength(2);
+    // No navigator at all (the server, a test): reads.
+    unlessOffline(() => reads.push(1), () => undefined)();
+    expect(reads).toHaveLength(3);
+  });
+
+  it("by default it asks the browser's own navigator at each read", async () => {
+    const { unlessOffline } = await import("../ReadsAgainWhenShown");
+    const reads: number[] = [];
+    const read = unlessOffline(() => reads.push(1));
+    vi.stubGlobal("navigator", { onLine: false });
+    read();
+    expect(reads).toHaveLength(0);
+    vi.stubGlobal("navigator", { onLine: true });
+    read();
+    expect(reads).toHaveLength(1);
+    vi.unstubAllGlobals();
   });
 });
