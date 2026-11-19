@@ -56,7 +56,7 @@ const PAGE: CorePage = {
 };
 function thread(over: Partial<Thread> = {}, about: Record<string, unknown> | null = {}): Thread {
   return {
-    id: CHAT, otherId: "x", otherName: "مؤسسة ضحى", otherImageUrl: "", otherGone: false, projectSummary: "  ترميم حمام  ",
+    id: CHAT, otherId: "x", otherName: "مؤسسة فوز", otherImageUrl: "", otherGone: false, projectSummary: "  ترميم حمام  ",
     requestId: null, advertKind: "request", advertId: "r", lastMessageText: "", lastMessageAt: null, lastMessageMine: false, unread: 0,
     createdAt: "2026-11-01T09:00:00.000Z", closedAt: null, closedAs: null, person: null,
     about: about === null ? null : ({
@@ -110,14 +110,14 @@ describe("/me/chats/[id]/milestones", () => {
     const [view] = named(tree, "MilestonesPageView");
     const props = view.props as { chatId: string; otherName: string; agreedPrice: number | null; now: string; initial: { milestones: { id: string; fromOffer: boolean }[] } };
     expect(props.chatId).toBe(CHAT);
-    expect(props.otherName).toBe("مؤسسة ضحى");
+    expect(props.otherName).toBe("مؤسسة فوز");
     expect(props.agreedPrice).toBe(50000);
     expect(Number.isFinite(Date.parse(props.now))).toBe(true);
     expect(props.initial.milestones.map((m) => [m.id, m.fromOffer])).toEqual([[M1, true]]);
     // The way back to the chat, named as the chat names the other one.
     const html = renderToStaticMarkup(shell);
     expect(html).toContain(`href="/me/chats/${CHAT}"`);
-    expect(html).toContain("مؤسسة ضحى");
+    expect(html).toContain("مؤسسة فوز");
   });
 
   it("an account that is gone is «حساب غير موجود»; a chat no longer reading its project falls back to its summary, with no price", async () => {

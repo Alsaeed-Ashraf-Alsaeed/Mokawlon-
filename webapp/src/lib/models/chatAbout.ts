@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /**
  * THE CHAT ROOM'S PART OF A PROJECT'S MILESTONES AND OF THE END OF A HIRE, without React: the site's half of the app's

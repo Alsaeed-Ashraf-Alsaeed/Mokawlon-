@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /**
  * The sponsored-ad form's words and its two small rules, as the app's `sponsored_ad_form_page.dart` has them: the

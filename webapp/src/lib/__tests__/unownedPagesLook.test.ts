@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 // The last pages no area owns, in the 2026 look (worker V5): a sponsored advert, the quote request's frame, a member's
 // complaint, the verification page for a customer, the moderators' hub and the queues' pills, and the rule they rest on.

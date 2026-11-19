@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE DEAL IN THE CHAT ROOM (S-A, S-G2), on the new backend, as the app's DealApi asks it (mobile-app/lib/data/api/deals_api.dart):

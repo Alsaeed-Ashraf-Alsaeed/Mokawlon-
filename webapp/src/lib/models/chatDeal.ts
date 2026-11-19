@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE PROPERTY AND GOOD DEAL IN THE CHAT (S-A, S-G2; the owner, 10 and 12 Nov 2026: in the chat opened from an ad, the publisher

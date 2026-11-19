@@ -31,7 +31,7 @@ describe("the two steps, in the app's words", () => {
     const literals = DART.match(/return 'انتبه: قبلت عرض \$who\. ([^']*)'\s*\n\s*'([^']*)';/);
     expect(literals).not.toBeNull();
     const [, first, second] = literals!;
-    expect(cancelProjectWarning(" مؤسسة ضحى ")).toBe(`انتبه: قبلت عرض مؤسسة ضحى. ${first}${second}`);
+    expect(cancelProjectWarning(" مؤسسة فوز ")).toBe(`انتبه: قبلت عرض مؤسسة فوز. ${first}${second}`);
     expect(cancelProjectWarning("  ")).toBe(`انتبه: قبلت عرض المقاول. ${first}${second}`);
     expect(DART).toContain("final String who = contractorName.trim().isEmpty ? 'المقاول' : contractorName.trim();");
   });

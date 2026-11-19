@@ -15,7 +15,7 @@ import {
   confirmCloseWords, confirmDoneWords, milestonesPage, sheetRefusal, sheetVerdict, type MilestoneSheetMode, type MilestoneValues,
 } from "@/lib/models/projectMilestones";
 
-const NAME = "مؤسسة ضحى";
+const NAME = "مؤسسة فوز";
 const TODAY = "2026-12-15";
 const WAS: MilestoneValues = { title: "التبليط", details: "بلاط الدور الأرضي", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 4500.5 };
 const never = async () => null;

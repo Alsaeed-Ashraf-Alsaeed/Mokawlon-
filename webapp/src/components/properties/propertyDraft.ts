@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // The property form's draft, as property_form_page.dart keeps it (`_draftJson`, `_saveDraft`, `_restoreDraft`, 83ddc56a):
