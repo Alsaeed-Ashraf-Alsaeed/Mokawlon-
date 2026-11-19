@@ -20,6 +20,7 @@ import { SaveToggle } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
 import { OwnRatingsLink } from "@/components/ratings/OwnRatingsLink";
+import { ContractorLists } from "@/components/ratings/ContractorLists";
 import { RATINGS_OPEN, REVIEW_RULE } from "@/lib/models/ratings";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
@@ -364,6 +365,10 @@ export default async function ContractorPage({ params }: Params) {
               {worker.allWorks && <SeeAll href={worker.allWorks.href} label={worker.allWorks.label} />}
             </Section>
           )}
+
+          {/* «إعلانات المقاول» under the works, as the app draws them (each_worker_page.dart, f753d180): for a contractor with a
+              slug only, read in the browser as the visitor (this page is one cached render; see ContractorLists). */}
+          {worker.listsKey && <ContractorLists slug={worker.listsKey} />}
 
         </div>
 

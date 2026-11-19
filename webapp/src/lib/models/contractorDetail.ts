@@ -85,6 +85,9 @@ export interface ContractorDetailView {
   overall: RatingTally | null;
   /** Where the card goes: the contractor's ratings, through the door their slug opens (`by-contractor`); null without one. */
   ratingsPath: string | null;
+  /** The key «إعلانات المقاول» is read by: the contractor's slug, the thing the door `contractor` opens (each_worker_page.dart
+   *  mounts PublicListsSection only for a contractor with a slug); null without one, and off Postgres. */
+  listsKey: string | null;
   /** «خلال ساعة»…, or `null` below the evidence floor. */
   response: string | null;
   respondsFast: boolean;
@@ -188,6 +191,7 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
     rating: earnedRating(u),
     overall: null,
     ratingsPath: null,
+    listsKey: null,
     response: responseLabel(u),
     respondsFast: respondsFast(u),
     joinedAt: parseStamp(u.date),
@@ -241,6 +245,7 @@ export function contractorDetailFromCore(
       ? { value: d.ratingAvg, count: d.ratingCount } : null,
     overall: tally(d.overall),
     ratingsPath: d.slug ? `/contractor/${encodeURIComponent(d.slug)}/reviews` : null,
+    listsKey: d.slug ? d.slug : null,
     response: labelOf(minutes),
     respondsFast: fastResponse(minutes),
     joinedAt: riyadhDay(d.joinedAt),
