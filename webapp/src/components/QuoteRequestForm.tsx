@@ -92,6 +92,8 @@ import { DETAILS_FLOOR, detailsTooShort, loadQuoteEngine } from "@/components/qu
 import type { Channel } from "@/components/auth/signInEngine";
 import { OtpChannelPicker, SmsAnchor } from "@/components/auth/OtpChannelPicker";
 import { sentToLine } from "@/components/auth/otpChannel";
+import { CUSTOMER_PROJECTS } from "@/lib/models/boardOwn";
+import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
 
 /** The rules cap `services` at five, and the picker enforces the same number so
  *  a customer is told before the write fails rather than after. */
@@ -494,8 +496,10 @@ export function QuoteRequestForm({
             </Link>
           )}
           <div className="flex flex-wrap justify-center gap-4 text-sm">
-            <Link href="/requests" className="text-accent underline">
-              تصفح الطلبات
+            {/* The customer's own projects, not the board: a customer is never shown the board (the app's
+                seesProjectsBoard), and «مشاريعي» on «حسابي» is where theirs are. */}
+            <Link href={CUSTOMER_PROJECTS} className="text-accent underline">
+              {MY_PROJECTS_TITLE}
             </Link>
             <Link href="/contractors" className="text-accent underline">
               تصفح المقاولين

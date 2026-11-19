@@ -20,6 +20,7 @@ import { AppendList, type MorePage } from "@/components/layout/AppendList";
 import { withCursor } from "@/lib/cursorUrl";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
+import { NoBoardForCustomers } from "@/components/requests/NoBoardForCustomers";
 
 /**
  * The project-requests board.
@@ -293,6 +294,8 @@ export default async function RequestsPage({
         primary={{ href: "/join", label: "سجّل كمقاول" }}
         secondary={{ href: "/trades", label: "تصفح التخصصات" }}
       />
+      {/* Not a customer's board (the app's seesProjectsBoard): a signed-in customer is sent to «مشاريعي». */}
+      <NoBoardForCustomers />
       {/* The board read again, quietly, when the page is shown again (the app's AskedServicesPage is ReadsAgainWhenShown). */}
       <ReadsAgainWhenShown />
     </main>
