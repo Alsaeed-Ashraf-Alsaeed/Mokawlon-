@@ -168,7 +168,7 @@ export const COMMON_FIELDS: SpecField[] =
   },
   {
     "key": "utilities",
-    "label": "الخدمات المتوفرة",
+    "label": "الخدمات الواصلة",
     "kind": "multiChoice",
     "options": [
       "كهرباء",
@@ -247,7 +247,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "fields": [
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -277,7 +277,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "floorNumber",
-        "label": "رقم الدور",
+        "label": "الدور",
         "kind": "integer",
         "min": 0,
         "max": 200,
@@ -374,7 +374,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "roofRights",
-        "label": "حق استخدام السطح",
+        "label": "سطح خاص",
         "kind": "boolean"
       }
     ],
@@ -397,7 +397,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "fields": [
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -427,7 +427,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "floorNumber",
-        "label": "رقم الدور",
+        "label": "الدور",
         "kind": "integer",
         "min": 0,
         "max": 200,
@@ -524,7 +524,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "roofRights",
-        "label": "حق استخدام السطح",
+        "label": "سطح خاص",
         "kind": "boolean"
       }
     ],
@@ -555,7 +555,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -600,7 +600,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
@@ -635,7 +635,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "garden",
-        "label": "حديقة",
+        "label": "حديقة / حوش",
         "kind": "boolean"
       },
       {
@@ -752,7 +752,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -797,7 +797,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
@@ -832,7 +832,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "garden",
-        "label": "حديقة",
+        "label": "حديقة / حوش",
         "kind": "boolean"
       },
       {
@@ -949,7 +949,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -994,7 +994,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
@@ -1029,7 +1029,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "garden",
-        "label": "حديقة",
+        "label": "حديقة / حوش",
         "kind": "boolean"
       },
       {
@@ -1146,7 +1146,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -1191,7 +1191,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
@@ -1226,7 +1226,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "garden",
-        "label": "حديقة",
+        "label": "حديقة / حوش",
         "kind": "boolean"
       },
       {
@@ -1401,7 +1401,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
@@ -1469,7 +1469,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "fields": [
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -1499,7 +1499,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "floorNumber",
-        "label": "رقم الدور",
+        "label": "الدور",
         "kind": "integer",
         "min": 0,
         "max": 200,
@@ -1596,7 +1596,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "roofRights",
-        "label": "حق استخدام السطح",
+        "label": "سطح خاص",
         "kind": "boolean"
       }
     ],
@@ -1619,7 +1619,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "fields": [
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -1649,7 +1649,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "floorNumber",
-        "label": "رقم الدور",
+        "label": "الدور",
         "kind": "integer",
         "min": 0,
         "max": 200,
@@ -1746,7 +1746,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "roofRights",
-        "label": "حق استخدام السطح",
+        "label": "سطح خاص",
         "kind": "boolean"
       }
     ],
@@ -1779,7 +1779,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "allowedOccupants",
-        "label": "المسموح",
+        "label": "الفئة",
         "kind": "choice",
         "options": [
           "عوائل",
@@ -1828,7 +1828,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "floorNumber",
-        "label": "رقم الدور",
+        "label": "الدور",
         "kind": "integer",
         "min": 0,
         "max": 200,
@@ -1854,7 +1854,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "fields": [
       {
         "key": "bedsInRoom",
-        "label": "عدد الأسرّة في الغرفة",
+        "label": "عدد الأشخاص في الغرفة",
         "kind": "integer",
         "min": 1,
         "max": 50,
@@ -1862,7 +1862,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "allowedOccupants",
-        "label": "المسموح",
+        "label": "الفئة",
         "kind": "choice",
         "options": [
           "عوائل",
@@ -1914,7 +1914,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "fields": [
       {
         "key": "rooms",
-        "label": "عدد الغرف",
+        "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -1952,7 +1952,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "floorNumber",
-        "label": "رقم الدور",
+        "label": "الدور",
         "kind": "integer",
         "min": 0,
         "max": 200,
@@ -2065,7 +2065,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
@@ -2611,7 +2611,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "fields": [
       {
         "key": "floorNumber",
-        "label": "رقم الدور",
+        "label": "الدور",
         "kind": "integer",
         "min": 0,
         "max": 200,
@@ -2840,7 +2840,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
@@ -2974,7 +2974,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
@@ -3402,7 +3402,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "floorNumber",
-        "label": "رقم الدور",
+        "label": "الدور",
         "kind": "integer",
         "min": 0,
         "max": 200,
@@ -4657,7 +4657,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       },
       {
         "key": "builtArea",
-        "label": "مساحة البناء",
+        "label": "مسطحات البناء",
         "kind": "decimal",
         "unit": "م²",
         "min": 1,
