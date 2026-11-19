@@ -351,7 +351,7 @@ export default async function ContractorPage({ params }: Params) {
                   ))}
               </HiddenFromOwner>
               {/* «ادعُ للتقديم على مشروع» (W-8l): the app's invite-to-bid action, on the new backend only, by the
-                  contractor's account id — the same key the save, the review form and the lead counter use. */}
+                  contractor's account id — the same key the save and the review form use. */}
               {/* Nor, on their own profile, what makes no sense aimed at yourself — the invitation to bid, the save,
                   and report or block below — each refused with 409 `self` behind it, and each hidden by the app
                   already (PRE-2c): one /me read answers all four places. */}
