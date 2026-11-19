@@ -27,6 +27,8 @@
  * and `RateInChat`), for as long as the hire's page says this person may.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { shownAgain } from "@/components/nav/ReadsAgainWhenShown";
@@ -43,7 +45,7 @@ import { photoRetry } from "@/lib/photoRetry";
 import { safeImageUrl } from "@/lib/safe";
 import { answerProjectAsk, askProjectClose, proposeMilestone, readMilestones, withdrawProjectAsk } from "@/lib/api/milestones";
 import {
-  RoomRating, STEP_DONE_MS, bandView, cardHolding, hireEndedOf, landedStep, milestoneRefuseHeading, plansLive, rateStart, roomAboutOf,
+  PROJECT_CANCELLED, RoomRating, STEP_DONE_MS, bandView, cardHolding, hireEndedOf, landedStep, milestoneRefuseHeading, plansLive, rateStart, roomAboutOf,
   roomCards, type RateOn, type RateView, type RoomAbout,
 } from "@/lib/models/chatAbout";
 import { askIsEnd, riyadhDay, type ConfirmWords, type Day } from "@/lib/models/projectMilestones";
@@ -511,6 +513,11 @@ export function ChatRoomApi({
           )}
         </ChatAboutBand>
 
+        {/* «تم إلغاء هذا المشروع» under the top card, to both sides, above the messages (the app's ProjectCancelledBanner): from the
+            same J3 the card is drawn from, and from each J3 after it, so a cancel made while the room is open arrives with the next
+            read. */}
+        <ProjectCancelledBand on={about?.cancelled === true} />
+
         {/* `polite` so an arriving message is announced without interrupting; `additions` so the whole
             conversation is not re-read when the list re-renders. */}
         <ol className="flex-1 overflow-y-auto px-5 py-5" aria-live="polite" aria-relevant="additions">
@@ -816,6 +823,35 @@ function ReadsAgainOnReturn({ read }: { read: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, bfcacheId]);
   return null;
+}
+
+/** The red band of a cancelled project (project_cancelled_banner.dart: Icons.block and the words, bold, red.shade800 on
+ *  red.shade50), sliding in when a read brings it; a fade only under reduced motion. */
+function ProjectCancelledBand({ on }: { on: boolean }) {
+  const reduced = useReducedMotion() ?? false;
+  return (
+    <AnimatePresence initial={false}>
+      {on && (
+        <motion.p
+          key="cancelled"
+          role="status"
+          data-project-cancelled=""
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
+          className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-4 py-2 text-[13px] font-bold text-red-800"
+        >
+          <svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+            strokeLinecap="round" className="shrink-0">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M5.6 5.6l12.8 12.8" />
+          </svg>
+          {PROJECT_CANCELLED}
+        </motion.p>
+      )}
+    </AnimatePresence>
+  );
 }
 
 /** The few marks the closing draws, in outline as the app's Material ones are (W1's card draws the same): a lock, a

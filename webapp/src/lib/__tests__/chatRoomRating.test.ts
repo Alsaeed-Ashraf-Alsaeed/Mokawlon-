@@ -123,7 +123,7 @@ import { RATE_CUSTOMER_ALREADY, RATE_CUSTOMER_TITLE } from "@/components/RateCus
 import { ALREADY_REVIEWED } from "@/components/reviewForm/apiReviewFormEngine";
 import { apiMessage } from "@/lib/api/messages";
 import {
-  RATE_SEND_FAILED, RATE_THANKS, RATE_TITLE, RoomRating, STEP_DONE_MS, mayBeTriedAgain, rateOnOf, rateStart, roomAboutOf,
+  PROJECT_CANCELLED, RATE_SEND_FAILED, RATE_THANKS, RATE_TITLE, RoomRating, STEP_DONE_MS, mayBeTriedAgain, rateOnOf, rateStart, roomAboutOf,
   type RateDoors, type RateSent, type RateView, type RoomAbout,
 } from "@/lib/models/chatAbout";
 import { milestonesPage, type MessageAsk, type MilestonesPage } from "@/lib/models/projectMilestones";
@@ -839,6 +839,48 @@ describe("each sender's picture beside their message, at the page's edge, and th
     const others = all(tree, named("PersonAvatar")).map((f) => f.props).filter((f) => f.who === "other");
     expect(others.length).toBeGreaterThan(0);
     expect(others.every((f) => f.picture === "" && f.name === "حساب غير موجود")).toBe(true);
+  });
+});
+
+describe("«تم إلغاء هذا المشروع» over a cancelled project's conversation, both sides (the app's ProjectCancelledBanner)", () => {
+  const BANNER = dart("ui/widgets/project_cancelled_banner.dart");
+  const cancelledWire = (o: { mine?: boolean; status?: string; kind?: string } = {}) => {
+    const w = wire("cancelled", { mine: o.mine });
+    return { ...w, advertKind: o.kind ?? "request", about: { ...w.about, kind: o.kind ?? "request", status: o.status ?? "cancelled" } };
+  };
+  const band = (tree: unknown) => all(tree, named("ProjectCancelledBand"))[0].props.on;
+
+  it("the app's words, and where the room draws them: under the top card, above the messages", () => {
+    expect(BANNER).toContain(`const String kProjectCancelledBanner = '${PROJECT_CANCELLED}';`);
+    expect(ROOM).toContain("if (_projectCancelled) const ProjectCancelledBanner(),");
+    // The app's `isCancelled`: closed with the cancel's stamp, which core names `cancelled` in J3's about.
+    expect(dart("data/models/asked_service_model.dart")).toContain("bool get isCancelled => status == AskedServiceStatus.closed && cancelledAt.isNotEmpty;");
+  });
+
+  it("read from J3's about: a project cancelled, to its customer and to its contractor; closed or finished, or another kind, not", () => {
+    expect(roomAboutOf(cancelledWire())!.cancelled).toBe(true);
+    expect(roomAboutOf(cancelledWire({ mine: false }))!.cancelled).toBe(true);
+    for (const status of ["closed", "completed", "inProgress", "open"]) expect(roomAboutOf(cancelledWire({ status }))!.cancelled).toBe(false);
+    // One fact, two records: an about of another kind than the chat's says nothing.
+    expect(roomAboutOf({ ...cancelledWire(), advertKind: "property" })!.cancelled).toBe(false);
+    expect(roomAboutOf(cancelledWire({ kind: "property" }))!.cancelled).toBe(false);
+  });
+
+  it("the room draws the band while the project is cancelled, and a J3 that brings the cancel brings the band", async () => {
+    open({ hire: "hired" });
+    expect(band(draw())).toBe(false);
+    props = { ...props, about: roomAboutOf(cancelledWire())! };
+    fresh();
+    expect(band(draw())).toBe(true);
+    // Opened under way; the next read of the thread (the tab back) says it was cancelled meanwhile.
+    fresh();
+    open({ hire: "hired" });
+    api.calls = [];
+    tabIs("hidden");
+    tabIs("visible");
+    expect(api.calls).toContain("J3");
+    await j3(cancelledWire());
+    expect(band(draw())).toBe(true);
   });
 });
 

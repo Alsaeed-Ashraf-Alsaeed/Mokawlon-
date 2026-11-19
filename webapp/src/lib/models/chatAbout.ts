@@ -55,7 +55,15 @@ export interface RoomAbout {
   gone: boolean;
   /** A project's quote and hire; null on any other kind, and when `about` is not the chat's own kind. */
   request: AboutRequest | null;
+  /** The project was cancelled (0390: the customer's «إلغاء المشروع»; J3's `about.status` 'cancelled', the app's `isCancelled`,
+   *  closed with the cancel's stamp): «تم إلغاء هذا المشروع» over the conversation, to both sides. False on any other kind;
+   *  absent reads as false (a value built by hand, not read). */
+  cancelled?: boolean;
 }
+
+/** The band over a cancelled project's conversation, both sides (project_cancelled_banner.dart `kProjectCancelledBanner`; the
+ *  owner, 10 Nov 2026: «… put a status on the top of this project, both sides, even the chat, both sides»). */
+export const PROJECT_CANCELLED = "تم إلغاء هذا المشروع";
 
 const KINDS: readonly AdvertKind[] = ["property", "listing", "sponsoredAd", "request"];
 const QUOTES = ["pending", "approved", "rejected", "withdrawn"] as const;
@@ -103,6 +111,7 @@ export function roomAboutOf(thread: unknown): RoomAbout | null {
     request: kind === "request" && own !== null && !gone
       ? { quote: oneOf(QUOTES, own.quote), hire: oneOf(HIRES, own.hire), agreedPrice: price, milestones: milestonesOf(own.milestones) }
       : null,
+    cancelled: kind === "request" && own?.status === "cancelled",
   };
 }
 
