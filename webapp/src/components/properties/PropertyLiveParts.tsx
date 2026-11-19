@@ -40,7 +40,9 @@ export const mosaicTiles = (count: number): number => Math.max(0, Math.min(3, co
  * on its pictures, so the best one is drawn at the size it deserves without hiding the others behind an interaction; the
  * first is the page's first paint (`priority`). On a phone the tiles are one full row under it (never one alone on a row
  * of two); from sm they are a column beside it exactly as tall as it is, the row's height fixed, so neither side outgrows
- * the other at any width. Photos past the fourth are counted in a pill on the last tile («+n صورة»), and drawn below — a
+ * the other at any width: the box's one row is `minmax(0, 1fr)` (`sm:grid-rows-1`), so the photo's and the column's
+ * `h-full` are the box's height — in an `auto` row they were their own (at 1440 the tiles drew as 397px squares and the box
+ * cut the column after the first; C9's render). Photos past the fourth are counted in a pill on the last tile («+n صورة»), and drawn below — a
  * listing's fifth photo is often the floor plan — just below the fold, an odd one out on a phone drawn across the row.
  */
 export function drawGallery(images: readonly string[], title: string): ReactNode {
@@ -52,7 +54,7 @@ export function drawGallery(images: readonly string[], title: string): ReactNode
       <div
         data-mosaic={tiles.length}
         className={`mt-6 grid gap-2.5 overflow-hidden rounded-panel ${
-          tiles.length === 0 ? "grid-cols-1" : "sm:h-[26rem] sm:grid-cols-[2fr_1fr] lg:h-[32rem] lg:grid-cols-[2.2fr_1fr]"
+          tiles.length === 0 ? "grid-cols-1" : "sm:h-[26rem] sm:grid-cols-[2fr_1fr] sm:grid-rows-1 lg:h-[32rem] lg:grid-cols-[2.2fr_1fr]"
         }`}
       >
         <Image

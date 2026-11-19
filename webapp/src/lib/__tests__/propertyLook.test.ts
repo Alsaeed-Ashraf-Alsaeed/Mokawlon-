@@ -44,11 +44,12 @@ describe("an advert's page, on a phone and at lg", () => {
     return i;
   };
 
-  it("the title, then the price and «مراسلة», then the details, then the invitation and the reports: DOM order is reading order", () => {
+  it("the price and «مراسلة» first after the photos, then the title, the details, the invitation and the reports: DOM order is reading order (V8)", () => {
     const order = [
-      at('<header className="min-w-0 lg:col-start-1 lg:row-start-1">'),
+      at("<aside "),
       at("<LivePrice unit="),
       at(">\n                      مراسلة\n"),
+      at('<header className="min-w-0 lg:col-start-1 lg:row-start-1">'),
       at('<DetailSection title="المواصفات">'),
       at('<DetailSection title="بيانات المعلن والترخيص">'),
       at("عندك عقار مثل هذا؟"),
@@ -87,6 +88,9 @@ describe("the gallery", () => {
     const [mosaic] = all(tree, (el) => el.props["data-mosaic"] !== undefined);
     expect(cls(mosaic)).toContain("sm:h-[26rem]");
     expect(cls(mosaic)).toContain("lg:h-[32rem]");
+    // Its one row is the box's height (minmax(0, 1fr)), so `h-full` below is the box's: in an `auto` row the tiles drew as
+    // squares at 1440 and the box cut the column after the first (C9's render, 19 Nov).
+    expect(cls(mosaic).split(/\s+/)).toContain("sm:grid-rows-1");
     const images = all(mosaic, (el) => typeof el.props.src === "string");
     expect(cls(images[0])).toContain("sm:h-full");
     for (const tile of images.slice(1)) expect(cls(tile)).toContain("sm:h-full");
@@ -95,6 +99,7 @@ describe("the gallery", () => {
     // One photo: no row to fix, the photo at 16:9.
     const [alone] = all(drawGallery(photos(1), "فيلا"), (el) => el.props["data-mosaic"] !== undefined);
     expect(cls(alone)).not.toContain("sm:h-[26rem]");
+    expect(cls(alone)).not.toContain("sm:grid-rows-1");
   });
 
   it("past the fourth photo: «+n صورة» on the last tile, and the rest below, an odd one out drawn across the row on a phone", () => {

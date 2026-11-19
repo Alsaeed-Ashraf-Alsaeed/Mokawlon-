@@ -234,50 +234,9 @@ export default async function PropertyPage({ params }: Params) {
             BODY — the listing beside a sticky price-and-contact rail.
         --------------------------------------------------------------- */}
         <div className="grid gap-x-10 gap-y-9 pb-[var(--section-y-tight)] pt-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <header className="min-w-0 lg:col-start-1 lg:row-start-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {offer && (
-                <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
-                  {offer}
-                </span>
-              )}
-              <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
-                {typeLabel(p)}
-              </span>
-              <LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>
-            </div>
-
-            <h1 className="mt-4 text-balance text-h1 font-extrabold">{p.title}</h1>
-
-            <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ink-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
-                  <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
-                  <circle cx="12" cy="10" r="2.4" />
-                </svg>
-                {p.city}
-                {p.city && p.district && <> — </>}
-                {p.district}
-              </span>
-              {maps && (
-                <a
-                  href={maps}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="link-rule font-semibold text-accent"
-                >
-                  افتح في الخرائط
-                </a>
-              )}
-            </p>
-
-            {meta && (
-              <p className="mt-2 text-ink-muted">{meta}</p>
-            )}
-          </header>
-
-          {/* The price and «مراسلة» second: below lg they come right after the title, before the details — DOM order is
-              reading order (V6's 0bdfcf28 on /ads/[id]); at lg the second column, beside the title and the details, sticky. */}
+          {/* The price and «مراسلة» first (V6/V8's line, as /ads/[id]'s side card, 0bdfcf28): below lg they come right after the
+              photos, «مراسلة» on the first screen as the app keeps its contact bar in view, then the title and the details; at
+              lg the second column beside the title and the details, sticky. */}
           <aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             <div className="panel p-6 shadow-lift">
               {offer && <p className="text-sm text-ink-faint">{offer}</p>}
@@ -336,6 +295,48 @@ export default async function PropertyPage({ params }: Params) {
               </p>
             </div>
           </aside>
+
+          <header className="min-w-0 lg:col-start-1 lg:row-start-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {offer && (
+                <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
+                  {offer}
+                </span>
+              )}
+              <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
+                {typeLabel(p)}
+              </span>
+              <LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>
+            </div>
+
+            <h1 className="mt-4 text-balance text-h1 font-extrabold">{p.title}</h1>
+
+            <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ink-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
+                  <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
+                  <circle cx="12" cy="10" r="2.4" />
+                </svg>
+                {p.city}
+                {p.city && p.district && <> — </>}
+                {p.district}
+              </span>
+              {maps && (
+                <a
+                  href={maps}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="link-rule font-semibold text-accent"
+                >
+                  افتح في الخرائط
+                </a>
+              )}
+            </p>
+
+            {meta && (
+              <p className="mt-2 text-ink-muted">{meta}</p>
+            )}
+          </header>
 
           <div className="min-w-0 space-y-9 lg:col-start-1 lg:row-start-2">
             {specs.length > 0 && (
