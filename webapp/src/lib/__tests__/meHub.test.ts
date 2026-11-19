@@ -55,12 +55,20 @@ describe("the hub's read on the new backend (currentMe)", () => {
   });
 
   it("only the hub adds to it: every other page's read is the account and the gate, as before (W-12m)", () => {
-    const callers = ["src/app/me/ads/new/page.tsx", "src/app/me/profile/page.tsx", "src/app/me/properties/new/page.tsx", "src/app/me/requests/new/page.tsx"];
+    const callers = ["src/app/me/ads/new/page.tsx", "src/app/me/profile/page.tsx", "src/app/me/requests/new/page.tsx"];
     for (const f of callers) {
       const src = webapp(f);
       expect(src, f).toContain("currentMe()");
       expect(src, f).not.toMatch(/currentMe\([^)]/);
     }
+  });
+
+  // The property composer adds ONE thing since phase 2: the count of the visitor's ads waiting for review, which the
+  // app's form says first (83ddc56a, the cap of five), bounded by the cap, in the same transaction.
+  it("and the property composer the cap's count alone", () => {
+    const src = webapp("src/app/me/properties/new/page.tsx");
+    expect(src.match(/currentMe\(/g)).toHaveLength(1);
+    expect(src).toMatch(/currentMe\(async \(tx\) => \{\s*const \{ rows: \[waiting\] \} = await tx\.query\(PROPERTY_PENDING_CAP_SQL, \[MAX_PENDING_PROPERTIES\]\);\s*return Number\(waiting\?\.n \?\? 0\);\s*\}\);/);
   });
 });
 
