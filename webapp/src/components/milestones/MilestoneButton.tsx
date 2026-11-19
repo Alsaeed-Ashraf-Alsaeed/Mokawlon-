@@ -81,7 +81,7 @@ export function MilestoneButton({
       disabled={disabled || working}
       aria-busy={phase === "busy" || undefined}
       className={[
-        "relative inline-flex select-none items-center justify-center gap-1.5 rounded-full font-bold leading-tight",
+        "relative inline-flex max-w-full select-none items-center justify-center gap-1.5 rounded-full font-bold leading-tight",
         "transition-[transform,scale,background-color,border-color,color,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-emphasized)]",
         "active:scale-[0.97] disabled:cursor-not-allowed",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
@@ -92,11 +92,15 @@ export function MilestoneButton({
         disabled && !working ? "opacity-45 shadow-none" : "",
         className ?? "",
       ].join(" ")}
+      // The whole label on hover, where a narrow card cuts it (a caller's own title wins).
+      title={label}
       {...rest}
     >
-      <span className={`inline-flex items-center gap-1.5 transition-opacity duration-[var(--duration-fast)] ${working ? "opacity-0" : "opacity-100"}`}>
+      {/* One line, cut at its end where the pill cannot hold it (V13's audit: a long «قيّم …» with a company's full name wrapped
+          inside the pill in RateInChat's 270px card); its words stay whole for a screen reader, and in the title. */}
+      <span className={`inline-flex max-w-full items-center gap-1.5 transition-opacity duration-[var(--duration-fast)] ${working ? "opacity-0" : "opacity-100"}`}>
         {icon}
-        {label}
+        <span className="min-w-0 truncate">{label}</span>
       </span>
       <AnimatePresence initial={false}>
         {working && (

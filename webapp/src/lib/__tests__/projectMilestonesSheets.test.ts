@@ -133,6 +133,18 @@ describe("THE REASON SHEET and THE QUESTIONS, as drawn", () => {
     expect(idle).not.toMatch(/\sdisabled=""/);
     expect(idle).not.toContain("aria-busy");
   });
+
+  it("a long label stays on one line, cut at its end where the pill cannot hold it, and whole in the title (V13's audit)", () => {
+    // RateInChat's 270px card: a long «قيّم …» with a company's full name wrapped inside the pill at both widths.
+    const label = "قيّم مؤسسة السباكة الحديثة للمقاولات العامة";
+    const html = renderToStaticMarkup(createElement(MilestoneButton, { label, tone: "filled" }));
+    // The pill may not grow past its container, nor the words' line past the pill; the words shrink and are cut.
+    expect(html).toMatch(/^<button [^>]*class="[^"]*(?<![\w-])max-w-full(?![\w-])[^"]*"[^>]*title="قيّم مؤسسة السباكة الحديثة للمقاولات العامة"/);
+    expect(html).toMatch(/<span class="inline-flex max-w-full items-center[^"]*">/);
+    expect(html).toContain(`<span class="min-w-0 truncate">${label}</span>`);
+    // A caller's own title wins.
+    expect(renderToStaticMarkup(createElement(MilestoneButton, { label, tone: "filled", title: "x" }))).toMatch(/title="x"/);
+  });
 });
 
 describe("the sheets' own words are the app's", () => {
