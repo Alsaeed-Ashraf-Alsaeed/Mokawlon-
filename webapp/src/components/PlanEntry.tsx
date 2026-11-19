@@ -4,6 +4,11 @@
 "use client";
 
 /**
+ * RETIRED (the owner, 18 Nov 2026; the app's 55877fb5): the app draws its PlanEntryCard nowhere now, the milestones agreed
+ * in the project's chat replacing the payment plan, and the site's project page (design F, bc23216b) mounts this door no
+ * more. The door, its card, its words, planHrefFor and the plan pages stay as they are, reached from nowhere, as the app
+ * keeps plan_entry_card.dart; what follows is how the door behaves wherever a page mounts it.
+ *
  * The door into a project's payment schedule from the project's own page, for its two parties: the app's PlanEntryCard
  * (plan_entry_card.dart), drawn on the project once the customer approved a contractor — on the owner's view for the
  * customer, under the hired contractor's own quote for them. A plan notice (a milestone moved, photographs, the

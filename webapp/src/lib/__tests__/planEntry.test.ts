@@ -1,7 +1,9 @@
-// منصة مقاولون — «مراحل المشروع والدفعات» on a project's own page (SITE-PLAN-E): the app's PlanEntryCard for the project's
-// two parties, decided in the browser on the one cached page — the customer by their own read of the project (D10), the
-// hired contractor by their own approved quote (D12) — each led to their own schedule, a guest asked nothing, and the
-// door drawn only on a project being worked on or finished, on a build for the new backend.
+// منصة مقاولون — «مراحل المشروع والدفعات», the project's door into its payment schedule (SITE-PLAN-E), RETIRED with the app's
+// 55877fb5 (the owner, 18 Nov 2026: the milestones agreed in the chat replace the payment plan): the app draws its PlanEntryCard
+// nowhere, and the site's project page (design F, bc23216b) mounts the door no more, so it is drawn nowhere and asks
+// nothing. What the project's other doors share stays and is held here: whose side the visitor is on (the customer by D10,
+// the hired contractor by their approved quote, D12), each side's schedule address, and the card's words, kept like the
+// app keeps plan_entry_card.dart.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -80,14 +82,21 @@ describe("the door", () => {
     expect(contractor).toContain(PLAN_ENTRY_FROM_PRICE);
     expect(contractor).not.toContain(PLAN_ENTRY_LEDE);
     expect(draw("contractor", 0)).toContain(PLAN_ENTRY_LEDE);
-    // The app's words (plan_entry_card.dart).
+    // The app's words (plan_entry_card.dart, kept and reached from nowhere since 55877fb5).
     const dart = repo("mobile-app/lib/ui/widgets/project_plan/plan_entry_card.dart");
     expect(dart).toContain(`'${PLAN_ENTRY_TITLE}',`);
     expect(dart).toContain(`quotedTotal > 0\n                            ? '${PLAN_ENTRY_FROM_PRICE}'\n                            : '${PLAN_ENTRY_LEDE}',`);
-    // The app draws it for the contractor on an approved quote, on a project being worked on or finished — the page's
-    // own rule (inProgress|completed): a cancelled project keeps its approved quote and has no schedule (walk C1, 9 Nov).
-    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("if (_mine != null && _mine!.isApproved && _planDoorOpen)\n            PlanEntryCard(");
-    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("bool get _planDoorOpen => widget.askedService.isInProgress || widget.askedService.isCompleted;");
+  });
+
+  it("the app draws the payment plan's card nowhere (55877fb5): not under the hired offer, not under the approved quote", () => {
+    const section = repo("mobile-app/lib/ui/widgets/applications_section.dart");
+    expect(section).not.toContain("PlanEntryCard(");
+    expect(section).not.toContain("_planDoorOpen");
+    // No page or widget of the app builds it any more; only its own file names its constructor.
+    const { execFileSync } = require("node:child_process") as typeof import("node:child_process");
+    const lib = join(SRC, "..", "..", "mobile-app", "lib");
+    const found = execFileSync("/usr/bin/grep", ["-rl", "PlanEntryCard(", lib], { encoding: "utf8" }).trim().split("\n");
+    expect(found.map((f) => f.slice(lib.length + 1))).toEqual(["ui/widgets/project_plan/plan_entry_card.dart"]);
   });
 
   it("the cached page carries no door: a guest's render, and the server's, draw nothing", async () => {
@@ -106,5 +115,12 @@ describe("the door", () => {
     // Still one cached page for everybody: nothing on the server reads who is looking.
     expect(page).toContain("export const revalidate = 900;");
     expect(page).not.toMatch(/from "next\/headers"|currentPhone|asVisitor/);
+  });
+
+  it("no page of the site mounts the door, as no page of the app builds its card: only its own file names it", () => {
+    const { execFileSync } = require("node:child_process") as typeof import("node:child_process");
+    const found = execFileSync("/usr/bin/grep", ["-rlE", "<PlanEntry(Card)? ", join(SRC, "app"), join(SRC, "components")], { encoding: "utf8" })
+      .trim().split("\n");
+    expect(found.map((f) => f.slice(SRC.length + 1))).toEqual(["components/PlanEntry.tsx"]);
   });
 });
