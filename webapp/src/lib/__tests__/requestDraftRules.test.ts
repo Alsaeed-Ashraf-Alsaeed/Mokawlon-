@@ -26,8 +26,9 @@ const FORM = readFileSync(join(__dirname, "..", "..", "components/me/RequestForm
 
 const spec = Object.values(PROJECT_TYPES).find((t) => t.scopes.length > 0)!;
 const scope = spec.scopes[0];
-const fine = {
-  spec, scope, specs: {} as Record<string, unknown>, cityChosen: true, lat: null, lng: null, budgetMin: "", budgetMax: "",
+type Draft = Parameters<typeof requestProblems>[0];
+const fine: Draft = {
+  spec, scope, specs: {}, cityChosen: true, lat: null, lng: null, budgetMin: "", budgetMax: "",
   trades: ["سباك"], details: "ترميم حمامين في شقة مسكونة بالكامل", sitePhotos: [], inspiration: [], creating: true,
   rejects: () => null,
 };
@@ -113,11 +114,11 @@ describe("every problem, on its field, in the form's order", () => {
 
   it("the city, a pin outside the Kingdom or half a pin, the budgets, the trades, the description, the galleries", () => {
     const ok = answered();
-    const at = (d: Partial<typeof fine>) => requestProblems({ ...fine, specs: ok, ...d });
+    const at = (d: Partial<Draft>) => requestProblems({ ...fine, specs: ok, ...d });
     expect(at({ cityChosen: false })).toEqual([{ field: "city", message: "اختر مدينة المشروع" }]);
     expect(at({ lat: 24.7, lng: 46.6 })).toEqual([]);
     for (const pin of [{ lat: 14.9, lng: 46 }, { lat: 24, lng: 56.1 }, { lat: 24, lng: null }]) {
-      expect(at(pin as Partial<typeof fine>)).toEqual([{ field: "pin", message: REQUEST_PROBLEM.pinRefused }]);
+      expect(at(pin)).toEqual([{ field: "pin", message: REQUEST_PROBLEM.pinRefused }]);
     }
     expect(at({ budgetMin: "500000", budgetMax: "300000" })).toEqual([{ field: "budgetMin", message: REQUEST_PROBLEM.budgetBackwards }]);
     expect(at({ budgetMin: "100000001", budgetMax: "100000002" }).map((p) => p.field)).toEqual(["budgetMin", "budgetMax"]);
