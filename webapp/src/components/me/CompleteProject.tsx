@@ -134,14 +134,10 @@ function HireEndedCard({ ended, projectId, hire }: { ended: HireEnded; projectId
     >
       <span aria-hidden="true" className="pointer-events-none absolute -end-20 -top-24 size-60 rounded-full bg-accent/12 opacity-60 blur-3xl" />
       <h2 id={titleId} className="relative flex items-center gap-2.5 text-base font-bold text-ink">
-        <motion.span
-          className="grid size-8 place-items-center rounded-xl bg-tint text-accent"
-          initial={reduced ? false : { scale: 0.6, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: "spring", stiffness: 420, damping: 22 }}
-        >
+        {/* Drawn by the server as it stands (no hidden first frame): the done mark's tick draws itself in (V's check-draw). */}
+        <span className="grid size-8 place-items-center rounded-xl bg-tint text-accent">
           {ended === "completed" ? <VerifiedIcon /> : <EndedIcon />}
-        </motion.span>
+        </span>
         {HIRE_ENDED_TITLE[ended]}
       </h2>
       <LineSwap line={line} reduced={reduced} />
@@ -473,7 +469,7 @@ function VerifiedIcon() {
   return (
     <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 3l2.2 1.6 2.7-.2.9 2.6 2.3 1.5-.8 2.6.8 2.6-2.3 1.5-.9 2.6-2.7-.2L12 21l-2.2-1.6-2.7.2-.9-2.6-2.3-1.5.8-2.6-.8-2.6 2.3-1.5.9-2.6 2.7.2z" />
-      <path d="m8.8 12.2 2.2 2.2 4.3-4.6" />
+      <g className="check-draw"><path d="m8.8 12.2 2.2 2.2 4.3-4.6" /></g>
     </svg>
   );
 }
