@@ -11,7 +11,6 @@ vi.mock("@/lib/data/contractors", async () => {
   return {
     allContractorPhones: async () => [],
     getContractor: async (phone: string) => { state.asked.push(["contractor", phone]); return userFromJson({ name: "مؤسسة البناء" }, phone); },
-    listReviews: async (...a: unknown[]) => { state.asked.push(["reviews", ...a]); return []; },
   };
 });
 vi.mock("@/lib/data/contractorPagePostgres", () => ({
