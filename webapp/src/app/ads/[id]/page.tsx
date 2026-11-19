@@ -17,7 +17,7 @@ import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
-import { AdOwnerLineBox, LiveAdOwnerLine } from "@/components/AdOwnerLine";
+import { AdOwnerLineBox, LiveAdOwnerLine, OwnAdBanner } from "@/components/AdOwnerLine";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
@@ -108,6 +108,8 @@ export default async function AdPage({ params }: Params) {
         {signInFrom(process.env) === "api" && ad.advertKey && (
           <OwnAdvertBanner owned={{ adId: ad.advertKey }} className="mt-6" />
         )}
+        {/* Its owner's own page of an advert off the board is drawn for them alone (`ownAdDetail`): the server draws it. */}
+        {ad.ownerLine && <OwnAdBanner className="mt-6" />}
 
         <div className="mt-7 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           {/* The side card first: below lg the title, the price and «مراسلة» come before every photo, and DOM order is
