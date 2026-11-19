@@ -259,12 +259,18 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     }
   });
 
-  // D10 — one of them, by id.
+  // D10 — one of them, by id, with the chat its close is asked in (A-a; the owner, 19 Nov 2026): core's `hireChatId`, null when
+  // there is none. Named here or the serializer drops it; the list (D9) does not carry it.
+  const MY_REQUEST_ONE = {
+    ...MY_REQUEST,
+    properties: { ...MY_REQUEST.properties, hireChatId: { type: ['string', 'null'] } },
+    required: [...MY_REQUEST.required, 'hireChatId'],
+  } as const;
   app.get('/api/v1/me/requests/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
         properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
-      response: { 200: MY_REQUEST, ...REFUSALS },
+      response: { 200: MY_REQUEST_ONE, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;

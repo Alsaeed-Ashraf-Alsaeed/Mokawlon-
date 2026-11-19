@@ -472,12 +472,33 @@ export async function myRequests(
   return { items: page.map(myRequest), nextCursor: rows.length > limit && last ? cursorFor(last, 'D9') : null };
 }
 
+/** D10's one row: the list's, and the chat the project's close is asked in. */
+export interface MyRequestDetail extends MyRequest {
+  /** A-a (the owner, 19 Nov 2026, first-hand: «A-a»: «تم إنجاز المشروع» sends the close request the contractor accepts): the
+   *  pair's chat about this project for its hire not cancelled, the one its close is asked in (0481's project_close_ask, by
+   *  `engagement_chat`'s rule); null before a hire, once it is cancelled, and for a hire whose two people have no chat about it
+   *  (approving a quote opens one, 0259, so only a hire made where none opened lacks it). D10's alone: the list does not carry it. */
+  hireChatId: string | null;
+}
+
+/**
+ * The hire's chat, as the caller reads it (row security: the customer is a party to both rows). WRITTEN TWICE: `engagement_chat`
+ * (0481, revoked from the app) is this rule in SQL, which project_ask_tell writes the close's card by; the milestones test holds
+ * the two to one fixture. One probe of `engagements_one_live` (the one hire not cancelled), then one of
+ * `conversations_pair_advert` by all four of its columns.
+ */
+const HIRE_CHAT = `(SELECT c.id FROM engagements e
+                      JOIN conversations c ON c.advert_kind = 'request' AND c.advert_id = e.request_id
+                                          AND c.party_low = least(e.customer_id, e.contractor_id)
+                                          AND c.party_high = greatest(e.customer_id, e.contractor_id)
+                     WHERE e.request_id = r.id AND e.cancelled_at IS NULL) AS hire_chat_id`;
+
 /** D10. One of them, by id. `null` is "not yours or not there" — one answer. */
-export async function myRequestById(tx: Queryer, id: string): Promise<MyRequest | null> {
+export async function myRequestById(tx: Queryer, id: string): Promise<MyRequestDetail | null> {
   const { rows: [row] } = await tx.query(
-    `SELECT ${MY_COLUMNS} FROM requests r
+    `SELECT ${MY_COLUMNS}, ${HIRE_CHAT} FROM requests r
       WHERE r.id = $1 AND r.customer_id = app_account_id() AND r.deleted_at IS NULL`, [id]);
-  return row ? myRequest(row) : null;
+  return row ? { ...myRequest(row), hireChatId: row.hire_chat_id === null || row.hire_chat_id === undefined ? null : String(row.hire_chat_id) } : null;
 }
 
 // ---------------------------------------------------------------------------------------

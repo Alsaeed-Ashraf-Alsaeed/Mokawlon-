@@ -27,7 +27,9 @@
 //   M14 the older page (J4) and the stream's one message (messageById) carry the same card;
 //   M15 the order and the one at hand, where the wrong pick exists: two milestones on one start day, the newest made first; an
 //       agreed milestone is the one at hand before an earlier proposal; with none agreed left, the earliest proposal is; with none
-//       left at all, every one is done.
+//       left at all, every one is done;
+//   M17 D10 names the chat the project's close is asked in (A-a, the owner, 19 Nov 2026: «تم إنجاز المشروع» asks the contractor),
+//       the hire's and not an earlier hire's, to the customer alone; none before a hire, with no chat, or once cancelled; D9 none.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -530,6 +532,55 @@ describe('a project\'s milestones over HTTP (0481, 0482)', () => {
         'none agreed is left: the earliest proposal, the older of the two on its day');
       ok(await withdraw(app, who.C, a.ask.id)); ok(await withdraw(app, who.C, b.ask.id));
       assert.deepEqual(await top(), { current: null, allDone: true, waitsForMe: false }, 'every milestone left is done');
+    } finally { await app.close(); }
+  });
+
+  test('M17 (A-a; the owner, 19 Nov 2026): D10 names the chat the project\'s close is asked in, to its customer alone — the hire\'s, '
+    + 'not an earlier hire\'s; none before a hire, none for a pair with no chat about it, none once the hire is cancelled; the list '
+    + 'carries none', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const mine = (w: Who, req: string) => app.inject({ method: 'GET', url: `/api/v1/me/requests/${req}`, headers: w.headers });
+      const open = (await owner!.query(
+        `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+         VALUES ($1, $2, $3, 'open', now(), now()) RETURNING id`, [who.C.id, `${TAG}${++n}`, DETAILS])).rows[0].id as string;
+      assert.equal(ok(await mine(who.C, open)).hireChatId, null, 'no hire yet: no chat named');
+
+      // The hire, and an earlier one on the same project, of another contractor, un-hired, whose pair has a chat about the project
+      // too: the wrong pick exists, and it is the customer's to read.
+      const h = await hire(who.K);
+      await owner!.query(
+        `INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, cancelled_at, cancelled_by, cancel_reason)
+         VALUES ($1, $2, $3, now() - interval '2 days', now() - interval '1 day', $2, 'un-hired earlier')`, [h.req, who.C.id, who.G.id]);
+      const earlier = (await owner!.query(
+        `INSERT INTO conversations (party_low, party_high, advert_kind, advert_id, request_id)
+         VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'request', $3, $3) RETURNING id`, [who.C.id, who.G.id, h.req])).rows[0].id as string;
+      const named = ok(await mine(who.C, h.req)).hireChatId;
+      assert.equal(named, h.chat, 'the chat engagement_chat names for the hire');
+      assert.notEqual(named, earlier);
+      // The app's «تم إنجاز المشروع»: the close asked in the chat D10 named reaches the contractor.
+      const asked = ok(await close(app, who.C, named));
+      assert.deepEqual([asked.closing.kind, asked.closing.mine], ['close', true]);
+      assert.deepEqual([ok(await page(app, who.K, h.chat)).closing.id, ok(await page(app, who.K, h.chat)).closing.mine], [asked.closing.id, false]);
+      ok(await withdraw(app, who.C, asked.closing.id));
+
+      // D10 is the customer's door: the contractor and a stranger have one 404.
+      for (const w of [who.K, who.S]) assert.deepEqual(refusal(await mine(w, h.req)), { status: 404, code: 'not_found' });
+      // The list (D9) carries none.
+      const listed = (ok(await app.inject({ method: 'GET', url: '/api/v1/me/requests?limit=50', headers: who.C.headers })).items as any[])
+        .find((r) => r.id === h.req);
+      assert.ok(listed, 'the project is in its customer\'s list');
+      assert.equal('hireChatId' in listed, false, 'the list does not carry the hire\'s chat');
+
+      // A hire whose two people have no chat about it (one made where none opened): none named.
+      const bare = await hire(who.G);
+      await inEtl('DELETE FROM conversations WHERE id = $1', [bare.chat]);
+      assert.equal(ok(await mine(who.C, bare.req)).hireChatId, null, 'no chat about the project: none named');
+
+      // Cancelled: the hire is over, and no chat is named for it.
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/requests/${h.req}/cancel`, headers: who.C.headers })).statusCode, 200);
+      const cancelled = ok(await mine(who.C, h.req));
+      assert.deepEqual([cancelled.status, cancelled.cancelledAt === null, cancelled.hireChatId], ['closed', false, null]);
     } finally { await app.close(); }
   });
 });
