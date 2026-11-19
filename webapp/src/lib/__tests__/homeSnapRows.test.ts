@@ -20,7 +20,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/data/siteStats", () => ({ stripStats: async () => ({ contractors: 1240, cities: 186 }) }));
 vi.mock("@/lib/data/contractorCards", async () => {
   const { contractorCardFromCore } = await import("@/lib/models/contractorCard");
-  const cards = ["مؤسسة ضحى القمة للمقاولات", "شركة البناء الحديث", "ورشة الإتقان للسباكة"].map((name, i) => contractorCardFromCore({
+  const cards = ["مؤسسة فوز المدنية", "شركة البناء الحديث", "ورشة الإتقان للسباكة"].map((name, i) => contractorCardFromCore({
     id: `01890a5d-ac96-774b-bcce-b302099d000${i}`, slug: `c-${i}`, name, imageUrl: "", aboutMe: "", cityId: 1, regionId: 1, verified: i === 0,
     isAvailable: true, ratingCount: 4, ratingAvg: 4.5, overall: { count: 4, avg: 4.5 }, trades: [7], portfolioCount: i, responseMinutes: null,
     joinedAt: "2025-01-02",
@@ -47,7 +47,7 @@ import { contractorCardFromCore } from "@/lib/models/contractorCard";
 const css = readFileSync(join(__dirname, "..", "..", "app", "globals.css"), "utf8");
 /** A contractor as core serves one: rated overall, in a city, with a long name. */
 const contractor = (over: Partial<CoreCard> = {}): CoreCard => ({
-  id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "doha-alqimma-7h3k", name: "مؤسسة ضحى القمة للمقاولات العامة",
+  id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "doha-alqimma-7h3k", name: "مؤسسة فوز المدنية العامة",
   imageUrl: "", aboutMe: "", cityId: 1, regionId: 1, verified: true, isAvailable: true, ratingCount: 4, ratingAvg: 4.5,
   overall: { count: 4, avg: 4.5 }, trades: [7, 9], portfolioCount: 3, responseMinutes: 42.5, joinedAt: "2025-01-02", ...over,
 });
@@ -154,7 +154,7 @@ describe("the snap row in globals.css", () => {
 });
 
 describe("a contractor card in a snap row: the stars under the name, so the name keeps the column", () => {
-  // At the card's end the stars left the name 69–92px in an 88% card at 390 and cut «مؤسسة ضحى…» (V8's measure, 19 Nov 2026).
+  // At the card's end the stars left the name 69–92px in an 88% card at 390 and cut «مؤسسة فوز…» (V8's measure, 19 Nov 2026).
   const render = (over: Partial<CoreCard> = {}) =>
     renderToStaticMarkup(createElement("ul", null, createElement(ContractorCard, { worker: contractorCard(over), index: 0 })));
   const column = (html: string) => element(html, '<div class="min-w-0 flex-1">');
@@ -165,7 +165,7 @@ describe("a contractor card in a snap row: the stars under the name, so the name
     expect(col).toContain("data-card-name");
     expect(col).toContain(">4.5 (4)<");
     expect(col).toContain(">التقييم العام<");
-    expect(col.indexOf("مؤسسة ضحى القمة للمقاولات العامة")).toBeLessThan(col.indexOf(">4.5 (4)<"));
+    expect(col.indexOf("مؤسسة فوز المدنية العامة")).toBeLessThan(col.indexOf(">4.5 (4)<"));
     expect(col.indexOf("الرياض")).toBeLessThan(col.indexOf(">4.5 (4)<"));
     // Nothing of the stars is left beside the column, in the avatar's row.
     expect(html.split(">4.5 (4)<")).toHaveLength(2);

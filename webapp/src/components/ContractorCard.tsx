@@ -89,7 +89,7 @@ export function ContractorCard({
             )}
 
             {/* The stars under the name, not at the card's end: there they left the name 69–92px in a phone's snap card (88%
-                of 390) and cut «مؤسسة ضحى…»; under it the name has the whole column, 147–170px (V8's measure, 19 Nov 2026). */}
+                of 390) and cut «مؤسسة فوز…»; under it the name has the whole column, 147–170px (V8's measure, 19 Nov 2026). */}
             <RatingPill stars={worker.rating} />
           </div>
         </div>
