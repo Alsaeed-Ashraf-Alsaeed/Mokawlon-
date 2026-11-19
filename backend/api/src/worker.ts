@@ -508,6 +508,30 @@ export function startPushLoop(
   return () => { stopped = true; if (timer) clearTimeout(timer); };
 }
 
+/**
+ * Nafath's binding on a clock of its own. `startWorker` binds in its five-minute round, and the app's Nafath sheet waits
+ * on the binding: «تمت الموافقة، جارٍ إكمال التوثيق…» stayed up to five minutes after Nafath approved, and past four and a
+ * half the sheet said the request had expired (the owner, 19 Nov 2026: «the sheet does not go»; on the test server the
+ * three bindings of 11:41-11:42 all landed at 11:44:39). This claims the binding events every few seconds; the round's
+ * own call stays as a backstop, and the two never take one event twice (the claim is SKIP LOCKED). Rounds never overlap.
+ * Answers a stop function.
+ */
+export function startBindLoop(db: Db, report: (line: string) => void, everyMs = 3_000): () => void {
+  let stopped = false;
+  let timer: NodeJS.Timeout | null = null;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      await bindIdentities(db, report);
+    } catch {
+      /* the next tick is still scheduled below */
+    }
+    if (!stopped) timer = setTimeout(tick, everyMs);
+  };
+  void tick();
+  return () => { stopped = true; if (timer) clearTimeout(timer); };
+}
+
 if (import.meta.main) {
   const url = process.env.DATABASE_URL;
   if (!url) { console.error('DATABASE_URL is required: this never guesses a database'); process.exit(2); }
@@ -533,9 +557,13 @@ if (import.meta.main) {
   const lanes = Number(process.env.PUSH_LANES ?? 4);
   if (!Number.isFinite(pushEvery) || pushEvery < 1_000 || pushEvery > 300_000) { console.error('PUSH_EVERY_SECONDS must be 1 to 300'); process.exit(2); }
   if (!Number.isInteger(lanes) || lanes < 1 || lanes > 16) { console.error('PUSH_LANES must be 1 to 16'); process.exit(2); }
+  // Nafath's binding gets a clock of its own too: the app's sheet waits on it (startBindLoop).
+  const bindEvery = Number(process.env.NAFATH_BIND_EVERY_SECONDS ?? 3) * 1000;
+  if (!Number.isFinite(bindEvery) || bindEvery < 1_000 || bindEvery > 300_000) { console.error('NAFATH_BIND_EVERY_SECONDS must be 1 to 300'); process.exit(2); }
   const stopSweeps = startWorker(pool, every, (line) => console.log(line), null);
   const stopPushes = push ? startPushLoop(pool, push, (line) => console.log(line), { everyMs: pushEvery, lanes }) : () => {};
+  const stopBinds = startBindLoop(pool, (line) => console.log(line), bindEvery);
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-    process.on(sig, () => { stopSweeps(); stopPushes(); void pool.end().then(() => process.exit(0)); });
+    process.on(sig, () => { stopSweeps(); stopPushes(); stopBinds(); void pool.end().then(() => process.exit(0)); });
   }
 }
