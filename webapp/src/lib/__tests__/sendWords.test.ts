@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { SEND_TERMS, SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const dart = (path: string) => readFileSync(join(ROOT, "mobile-app/lib", path), "utf8");
@@ -32,6 +32,18 @@ describe("the sponsored-ad form (sponsored_ad_form_page.dart)", () => {
     expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.advert\);\n\s*setSent\(true\);\n\s*router\.replace\("\/me\/ads"\);/);
     expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
     expect(form).toContain("doneLabel={SENT_FACE.sent}");
+  });
+
+  it("ends on the app's line under its send, word for word, and no longer on the site's own", () => {
+    // The Dart's two adjacent literals joined, as the sentence reads on screen: the Text right under the send.
+    const page = dart("ui/pages/sponsored_ad_form_page.dart").replace(/'\s*\n\s*'/g, "");
+    expect(page).toMatch(new RegExp(
+      `onTap: _submit,\\n\\s*\\),\\n\\s*SizedBox\\(height: 10\\.h\\),\\n\\s*Text\\(\\n\\s*'${SEND_TERMS.advert.replace(/[.]/g, "\\.")}',`,
+    ));
+    expect(form.match(/\{SEND_TERMS\.advert\}/g)).toHaveLength(1);
+    // After the send (and its wait line), the form's last element, as the app's last widget.
+    expect(form).toMatch(/<UploadWaitLine [^\n]*\n(?:\s*\{\/\*[^\n]*\*\/\}\n)?\s*<p [^>]*>\{SEND_TERMS\.advert\}<\/p>\n\s*<\/form>/);
+    expect(form).not.toContain("يُراجَع الإعلان قبل نشره");
   });
 });
 

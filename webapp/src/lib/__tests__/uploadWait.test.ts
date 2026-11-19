@@ -281,7 +281,7 @@ describe("«إضافة مشروع سابق» waits for its pictures (profile_she
     expect(form).toMatch(/setPhotoBusy\(true\);\n\s*uploadingNow\(take\.length\);/);
     expect(form).toMatch(/setPhotoBusy\(false\);\n\s*uploadingNow\(0\);/);
     // The shared send, never held for a picture on its way (the press says to wait); ✓ «تم إضافة المشروع» once added.
-    expect(form).toMatch(/type="button"\n\s*onClick=\{add\}\n\s*phase=\{sendPhase\(\{ sent: added, busy, uploading: wait\.uploading > 0 \}\)\}\n\s*label="أضف المشروع"\n\s*busyLabel="جارٍ الإضافة…"\n\s*doneLabel=\{PORTFOLIO_COPY\.added\}\n/);
+    expect(form).toMatch(/type="button"\n\s*onClick=\{add\}\n\s*phase=\{sendPhase\(\{ sent: added, busy, uploading: wait\.uploading > 0 \}\)\}\n\s*label=\{PORTFOLIO_COPY\.send\}\n\s*busyLabel="جارٍ الإضافة…"\n\s*doneLabel=\{PORTFOLIO_COPY\.added\}\n/);
     expect(form).toMatch(/setPhotos\(\[\]\);\n\s*setAdded\(true\);/);
     expect(form).toContain("const settle = setTimeout(() => setAdded(false), MORPH_HOLD);");
     expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.portfolio}</UploadWaitLine>");

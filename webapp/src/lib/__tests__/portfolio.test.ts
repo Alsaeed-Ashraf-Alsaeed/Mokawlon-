@@ -99,6 +99,9 @@ describe("the page's words and caps are the app's (profile_sheets.dart, profile_
     expect(photoRow).toContain(`'${PORTFOLIO_COPY.imageFailure}'`);
     // The confirm's sentence, with the title where the app interpolates it.
     expect(page).toContain(`'${PORTFOLIO_COPY.confirm("${project.title}")}'`);
+    // The send's label, as the Dart spells it — «تاكيد», not «تأكيد» — on the sheet's button.
+    expect(PORTFOLIO_COPY.send).toBe("تاكيد");
+    expect(sheets).toContain(`text: uploading > 0 ? 'جارٍ رفع الصور…' : '${PORTFOLIO_COPY.send}',`);
   });
 
   it("the name and the details are capped where the app caps them", async () => {

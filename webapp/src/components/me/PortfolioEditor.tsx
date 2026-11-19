@@ -44,6 +44,8 @@ export const PORTFOLIO_COPY = {
   required: "يجب وضع أسم و وصف للمشروع مع إرفاق صوره له",
   imageFailure: "تعذر رفع الصور، تحقق من الاتصال وحاول مرة أخرى",
   added: "تم إضافة المشروع",
+  /** The sheet's send, as the Dart spells it (`text: uploading > 0 ? 'جارٍ رفع الصور…' : 'تاكيد'`). */
+  send: "تاكيد",
   removed: "تم حذف المشروع",
   removeFailure: "تعذر حذف المشروع, برجاء المحاولة مرة أخرى",
   hidden: "مخفي عن الزوار",
@@ -78,11 +80,11 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<Array<{ url: string; upload: string }>>([]);
   const [photoBusy, setPhotoBusy] = useState(false);
-  /** Pictures still uploading (the app's 10875792): «أضف المشروع» reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
+  /** Pictures still uploading (the app's 10875792): «تاكيد» reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
   const wait = useUploadWait();
   const uploadingNow = wait.reporter("photos");
   const [busy, setBusy] = useState(false);
-  /** Just added: «أضف المشروع» shows its ✓ «تم إضافة المشروع» for the shared button's hold, then reads as before. */
+  /** Just added: «تاكيد» shows its ✓ «تم إضافة المشروع» for the shared button's hold, then reads as before. */
   const [added, setAdded] = useState(false);
   useEffect(() => {
     if (!added) return;
@@ -328,7 +330,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
           type="button"
           onClick={add}
           phase={sendPhase({ sent: added, busy, uploading: wait.uploading > 0 })}
-          label="أضف المشروع"
+          label={PORTFOLIO_COPY.send}
           busyLabel="جارٍ الإضافة…"
           doneLabel={PORTFOLIO_COPY.added}
           className="mt-6"

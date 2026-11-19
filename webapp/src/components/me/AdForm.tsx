@@ -21,7 +21,7 @@ import {
 import { ACCEPTED } from "@/lib/imageAccept";
 import { UploadRefused } from "@/lib/uploadRefused";
 import { SendButton, sendPhase } from "./SendButton";
-import { SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { SEND_TERMS, SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
 import { toast } from "@/components/ui/toastStore";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
@@ -368,10 +368,6 @@ export function AdForm({
         </p>
       )}
 
-      <p className="text-sm text-ink-faint">
-        يُراجَع الإعلان قبل نشره. ستجده في «إعلاناتي الممولة» بحالة «قيد المراجعة».
-      </p>
-
       {/* Never held for a photo on its way: the press is what says to wait. */}
       <SendButton
         phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}
@@ -380,6 +376,8 @@ export function AdForm({
         doneLabel={SENT_FACE.sent}
       />
       <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.advert}</UploadWaitLine>
+      {/* Under the send, small, faint and centred, as the app's form ends (sponsored_ad_form_page.dart). */}
+      <p className="-mt-2 text-center text-xs leading-relaxed text-ink-faint">{SEND_TERMS.advert}</p>
     </form>
   );
 }

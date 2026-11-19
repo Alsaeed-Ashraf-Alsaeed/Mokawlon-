@@ -21,3 +21,9 @@ export const SENT_TOAST = {
   /** sponsored_ad_form_page.dart, _submit. */
   advert: "تم إرسال إعلانك للمراجعة",
 } as const;
+
+/** The line under a form's send, word for word: what sending it agrees to. Only the sponsored-ad form has one
+ *  (sponsored_ad_form_page.dart, the Text under its ProfileActionButton; the property form's is C's). */
+export const SEND_TERMS = {
+  advert: "بإرسال الإعلان فإنك توافق على شروط الاستخدام. الإعلانات المخالفة تُرفض ويتم إيقاف الحساب المتكرر.",
+} as const;
