@@ -174,10 +174,24 @@ describe("the send's phases", () => {
     expect(sendPhase({ sent: false, busy: false, uploading: false })).toBe("idle");
   });
 
-  it("is never disabled for a photo on its way — the tap is what says to wait", () => {
+  it("is never held for a photo on its way — the tap is what says to wait; a save out or in takes no second press", async () => {
+    const { sendMorphState } = await import("@/components/me/SendButton");
+    const { morphAccepts } = await import("@/components/ui/logic");
+    expect(sendMorphState("uploading")).toBe("idle");
+    expect(morphAccepts(sendMorphState("uploading"))).toBe(true);
+    expect(morphAccepts(sendMorphState("idle"))).toBe(true);
+    expect(sendMorphState("busy")).toBe("busy");
+    expect(morphAccepts(sendMorphState("busy"))).toBe(false);
+    expect(sendMorphState("done")).toBe("done");
+    expect(morphAccepts(sendMorphState("done"))).toBe(false);
+  });
+
+  it("is the site's one morphing button, its busy words shown beside the spinner, never a `disabled` of its own", () => {
     const button = site("components/me/SendButton.tsx");
-    expect(button).toContain('disabled={phase === "busy" || phase === "done"}');
-    expect(button).toContain('{phase === "uploading" ? PHOTOS_UPLOADING : phase === "busy" ? busyLabel : label}');
+    expect(button).toContain('import { MorphButton } from "@/components/ui/MorphButton";');
+    expect(button).toMatch(/<MorphButton\n\s*type=\{type\}\n\s*state=\{sendMorphState\(phase\)\}\n\s*busyLabel=\{busyLabel\}\n\s*showBusyLabel\n/);
+    expect(button).not.toMatch(/\bdisabled=/);
+    expect(button).not.toContain("AnimatePresence");
   });
 });
 
@@ -194,15 +208,31 @@ describe("drawn", () => {
     expect(picker).toContain('src="https://x/a.jpg"');
     expect(picker).toContain("إضافة صورة");
     expect(picker).not.toContain("data-uploading");
-    const idle = renderToStaticMarkup(createElement(SendButton, { phase: "idle", label: "أنشر طلبك", busyLabel: "جارٍ الحفظ…" }));
+    const send = (phase: "idle" | "uploading" | "busy" | "done") =>
+      renderToStaticMarkup(createElement(SendButton, { phase, label: "أنشر طلبك", busyLabel: "جارٍ الحفظ…", doneLabel: "تم الإرسال" }));
+    const idle = send("idle");
     expect(idle).toContain("أنشر طلبك");
+    expect(idle).toContain('data-state="idle"');
+    expect(idle).not.toContain("aria-disabled");
     expect(idle).not.toContain(' disabled=""');
-    const uploading = renderToStaticMarkup(createElement(SendButton, { phase: "uploading", label: "أنشر طلبك", busyLabel: "جارٍ الحفظ…" }));
+    // The photos' words are said only while a photo is on its way; the name at rest is the label.
+    expect(idle).toMatch(/<span class="sr-only" aria-live="polite">أنشر طلبك<\/span>/);
+    const uploading = send("uploading");
     expect(uploading).toContain(PHOTOS_UPLOADING);
+    expect(uploading).toMatch(new RegExp(`<span class="sr-only" aria-live="polite">${PHOTOS_UPLOADING}</span>`));
+    expect(uploading).toContain('data-state="idle"');
+    expect(uploading).toContain('data-phase="uploading"');
+    expect(uploading).not.toContain("aria-disabled");
     expect(uploading).not.toContain(' disabled=""');
-    const busy = renderToStaticMarkup(createElement(SendButton, { phase: "busy", label: "أنشر طلبك", busyLabel: "جارٍ الحفظ…" }));
-    expect(busy).toContain("جارٍ الحفظ…");
-    expect(busy).toContain(' disabled=""');
+    const busy = send("busy");
+    // Shown beside the spinner (`showBusyLabel`), not only read out.
+    expect(busy).toMatch(/<span aria-hidden="true" class="[^"]*"><span aria-hidden="true" class="[^"]*animate-spin[^"]*"><\/span>جارٍ الحفظ…<\/span>/);
+    expect(busy).toContain('data-state="busy"');
+    expect(busy).toContain('aria-disabled="true"');
+    const done = send("done");
+    expect(done).toContain('data-state="done"');
+    expect(done).toContain("تم الإرسال");
+    expect(done).toContain('aria-disabled="true"');
     expect(renderToStaticMarkup(createElement(UploadWaitLine, { said: false, taps: 0, children: UPLOAD_WAIT.request }))).toBe("");
     expect(renderToStaticMarkup(createElement(UploadWaitLine, { said: true, taps: 1, children: UPLOAD_WAIT.request }))).toContain(UPLOAD_WAIT.request);
   });

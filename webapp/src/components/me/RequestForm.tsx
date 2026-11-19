@@ -9,6 +9,7 @@ import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react
 import { ImagePicker } from "@/components/ImagePicker";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { SendButton, sendPhase } from "./SendButton";
+import { SENT_FACE } from "@/lib/models/sendWords";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isPlace } from "@/lib/cities";
@@ -888,6 +889,7 @@ export function RequestForm({
           phase={sendPhase({ sent: isSent, busy, uploading: wait.uploading > 0 })}
           label={existing ? "حفظ التعديلات" : "أنشر طلبك"}
           busyLabel="جارٍ الحفظ…"
+          doneLabel={existing ? SENT_FACE.saved : SENT_FACE.sent}
         />
         <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.request}</UploadWaitLine>
       </div>

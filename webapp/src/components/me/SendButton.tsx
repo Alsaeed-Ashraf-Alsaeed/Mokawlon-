@@ -3,9 +3,10 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import type { MouseEventHandler } from "react";
+import { MorphButton } from "@/components/ui/MorphButton";
+import type { MorphState } from "@/components/ui/logic";
 import { PHOTOS_UPLOADING } from "@/lib/uploadWait";
-import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 
 /** What the send is doing, in the order it can happen. */
 export type SendPhase = "idle" | "uploading" | "busy" | "done";
@@ -16,61 +17,68 @@ export function sendPhase({ sent, busy, uploading }: { sent: boolean; busy: bool
 }
 
 /**
- * A form's send that morphs with what it is doing: its own label; «جارٍ رفع الصور…» under a turning ring while a
- * photo is still on its way (the app's 931ad3dd — still a button, so a tap says why it waits); a spinner and the busy
- * label while the save is out; a ✓ drawing itself once the save is in, while the page moves on. Each state slides in
- * over the last (transform and opacity), the ✓'s stroke draws; under reduced motion each simply replaces the last.
- *
- * The area's own until worker V's shared morphing button is integrated (BRIEF: duplicates are swapped at integration).
+ * The shared button's state for a phase. A photo on its way is still AT REST: the press has to reach the form, whose
+ * wait answers it with «انتظر حتى يكتمل رفع الصور …» (the app's 931ad3dd) — a busy button would swallow it, and the
+ * visitor would press a button that says nothing.
+ */
+export function sendMorphState(phase: SendPhase): MorphState {
+  return phase === "busy" ? "busy" : phase === "done" ? "done" : "idle";
+}
+
+/**
+ * A form's send, on the site's one morphing button (V's `ui/MorphButton`): its own label; «جارٍ رفع الصور…» beside a
+ * turning ring while a photo is still on its way, as the app's button reads then (still pressable, so a press says why
+ * it waits); a spinner and the send's own busy words while the save is out (`showBusyLabel`); a drawn ✓ and its short
+ * line once the save is in. The label and the photos' words share one cell inside the button's own, so it is as wide
+ * as the widest of its faces from the first paint and nothing beside it moves; each glides by opacity and transform,
+ * and under reduced motion the site's rule collapses the glide and stops the ring.
  */
 export function SendButton({
   phase,
   label,
   busyLabel,
+  doneLabel,
+  type = "submit",
+  onClick,
   className = "",
 }: {
   phase: SendPhase;
   label: string;
+  /** Beside the spinner while the save is out: «جارٍ الحفظ…», «جارٍ الإرسال…». */
   busyLabel: string;
+  /** Beside the ✓ once the save is in: «تم الإرسال». */
+  doneLabel: string;
+  type?: "submit" | "button";
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   className?: string;
 }) {
-  const reduced = useReducedMotion();
-  const enter = reduced ? { opacity: 0 } : { opacity: 0, y: 10 };
-  const leave = reduced ? { opacity: 0 } : { opacity: 0, y: -10 };
+  const uploading = phase === "uploading";
+  const face =
+    "col-start-1 row-start-1 inline-flex items-center justify-center gap-2 transition-[opacity,transform] duration-medium ease-[var(--ease-glide)]";
+  const off = "pointer-events-none opacity-0";
   return (
-    <button
-      type="submit"
-      // Never disabled for a photo on its way: the tap is what says «انتظر…». Disabled while the save is out, and
-      // once it is in — a second send would be a second project.
-      disabled={phase === "busy" || phase === "done"}
-      aria-busy={phase === "busy" || phase === "uploading"}
+    <MorphButton
+      type={type}
+      state={sendMorphState(phase)}
+      busyLabel={busyLabel}
+      showBusyLabel
+      doneLabel={doneLabel}
+      onClick={onClick}
       data-phase={phase}
-      className={`btn btn-primary relative min-w-44 overflow-hidden px-6 py-3 transition-[transform,opacity] duration-fast active:scale-[0.98] disabled:active:scale-100 ${className}`}
+      className={`min-w-44 px-6 py-3 ${className}`}
     >
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span
-          key={phase}
-          initial={enter}
-          animate={{ opacity: 1, y: 0 }}
-          exit={leave}
-          transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
-          className="inline-flex items-center justify-center gap-2"
-        >
-          {phase === "uploading" && <Ring />}
-          {phase === "busy" && (
-            <span aria-hidden="true" className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-          )}
-          {phase === "done" ? (
-            <>
-              <Check reduced={!!reduced} />
-              <span className="sr-only">{label}</span>
-            </>
-          ) : (
-            <span aria-live="polite">{phase === "uploading" ? PHOTOS_UPLOADING : phase === "busy" ? busyLabel : label}</span>
-          )}
-        </motion.span>
-      </AnimatePresence>
-    </button>
+      <span aria-hidden="true" className="grid">
+        <span className={`${face} ${uploading ? `${off} -translate-y-2` : ""}`}>{label}</span>
+        <span className={`${face} ${uploading ? "" : `${off} translate-y-2`}`}>
+          <Ring />
+          {PHOTOS_UPLOADING}
+        </span>
+      </span>
+      {/* What the button is called, said again when a photo starts or stops its way (the faces above are drawn only). */}
+      <span className="sr-only" aria-live="polite">
+        {uploading ? PHOTOS_UPLOADING : label}
+      </span>
+    </MorphButton>
   );
 }
 
@@ -80,20 +88,6 @@ function Ring() {
     <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4 animate-spin [animation-duration:1.1s]">
       <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" strokeOpacity="0.3" strokeWidth="2.5" />
       <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="14 48" />
-    </svg>
-  );
-}
-
-/** The ✓, its stroke drawn once (a 20px path: no layout, nothing else repaints). */
-function Check({ reduced }: { reduced: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-      <motion.path
-        d="M5 12.5l4.5 4.5L19 7.5"
-        initial={reduced ? false : { pathLength: 0 }}
-        animate={{ pathLength: 1 }}
-        transition={{ duration: seconds(MEDIUM + FAST), ease: EASE.enter, delay: reduced ? 0 : seconds(FAST) }}
-      />
     </svg>
   );
 }
