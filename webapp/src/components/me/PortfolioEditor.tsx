@@ -49,6 +49,10 @@ export const PORTFOLIO_COPY = {
   heading: " أضافة مشروع سابق",
   /** The sheet's send, as the Dart spells it (`text: uploading > 0 ? 'جارٍ رفع الصور…' : 'تاكيد'`). */
   send: "تاكيد",
+  /** The add sheet's two hints, in its boxes (CustomField `hint`), as the Dart writes them — «أسم», the dots and all;
+   *  the site keeps its labels over them (the lead, 19 Nov 2026). */
+  titleHint: "أسم المشروع......",
+  noteHint: "أضف تفاصيل أكثر عن المشروع......",
   removed: "تم حذف المشروع",
   removeFailure: "تعذر حذف المشروع, برجاء المحاولة مرة أخرى",
   hidden: "مخفي عن الزوار",
@@ -275,6 +279,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={PROJECT_TITLE_MAX}
+            placeholder={PORTFOLIO_COPY.titleHint}
             className={`mt-2 ${FIELD}`}
           />
         </label>
@@ -285,6 +290,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={PROJECT_NOTE_MAX}
+            placeholder={PORTFOLIO_COPY.noteHint}
             rows={5}
             className={`mt-2 leading-relaxed ${FIELD}`}
           />
