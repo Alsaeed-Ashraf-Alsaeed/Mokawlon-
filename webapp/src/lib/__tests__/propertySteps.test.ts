@@ -26,6 +26,8 @@ import {
 import { LAST_STEP, STEP_TITLES, stepLine } from "@/components/properties/PropertySteps";
 import { AD_CHECK_KEPT_FOR_MS, adCheckKey } from "@/lib/rega";
 import { fieldsFor, MAX_PROPERTY_IMAGES, typeSpec } from "@/lib/generated/propertySchema";
+import { FORM_HINTS, OFFER_HINTS, priceHint, specHint, TYPE_DESCRIPTIONS } from "@/lib/models/propertyHints";
+import { REGA_WORDS } from "@/lib/rega";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const FORM = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_form_page.dart"), "utf8");
@@ -154,8 +156,10 @@ describe("the five steps are the app's", () => {
       "سطر واحد يظهر على البطاقة: النوع، أهم ميزة، الحي", "يشترط النظام تحديد صفة المعلن في كل إعلان عقاري"]) {
       expect(FORM, w).toContain(`'${w}'`);
     }
-    // The title's hint as the app's aedc0800 reworded it, drawn beside «عنوان الإعلان» on the site's form too.
-    expect(SITE).toContain("— سطر واحد يظهر على البطاقة: النوع، أهم ميزة، الحي</span>");
+    // The title's hint as the app's aedc0800 reworded it, drawn under «عنوان الإعلان» on the site's form too, as the
+    // app's `_label(text, hint)` draws it (propertyHints.test.ts holds every FORM_HINTS line to its `_label`).
+    expect(FORM_HINTS.title).toBe("سطر واحد يظهر على البطاقة: النوع، أهم ميزة، الحي");
+    expect(SITE).toMatch(/<FieldHeading htmlFor="prop-title" hintId="prop-title-hint" hint=\{FORM_HINTS\.title\}>\s*عنوان الإعلان\s*<\/FieldHeading>/);
   });
 });
 
@@ -198,11 +202,17 @@ describe("the form walks them", () => {
     expect(sets.calls).toEqual(["اختر نوع العقار"]);
   });
 
-  it("the specs step asks every question of the type under the offer, each ending with «أخرى» (`allowOther: true`)", async () => {
+  it("the specs step asks every question of the type under the offer, each with its line and ending with «أخرى» (`allowOther: true`)", async () => {
     const tree = await form({ existing: edited });
-    const inputs = all(tree, (e) => name(e.type) === "SpecInput");
-    expect(inputs.map((i) => (i.props.field as { key: string }).key)).toEqual(fieldsFor(typeSpec("villa")!, "sale").map((f) => f.key));
-    expect(inputs.filter((i) => i.props.allowOther !== true)).toEqual([]);
+    const questions = all(tree, (e) => name(e.type) === "SpecQuestion");
+    expect(questions.map((q) => (q.props.field as { key: string }).key)).toEqual(fieldsFor(typeSpec("villa")!, "sale").map((f) => f.key));
+    for (const q of questions) {
+      const key = (q.props.field as { key: string }).key;
+      expect(q.props.hint, key).toBe(specHint("villa", key));
+      expect(q.props.hint, key).toBeTruthy();
+      const [input] = all((q.type as (p: unknown) => unknown)(q.props), (e) => name(e.type) === "SpecInput");
+      expect(input.props.allowOther, key).toBe(true);
+    }
   });
 
   it("the send checks every step and goes back to the first wrong one, saying why", async () => {
@@ -214,5 +224,46 @@ describe("the form walks them", () => {
     // The photo wait is asked first (the app's _submit: uploads, then the cap, then every step): its own state update.
     expect(typeof sets.calls[0]).toBe("function");
     expect(sets.calls.slice(1)).toEqual(["اختر المدينة من القائمة", 1, 1, "اختر المدينة من القائمة"]);
+  });
+});
+
+describe("the form draws the app's hints (aedc0800), each under its own label", () => {
+  afterEach(() => { vi.unstubAllEnvs(); sets.calls = []; });
+  const lines = (tree: unknown) =>
+    all(tree, (e) => name(e.type) === "ChosenLine").map((l) => [l.props.name, l.props.children]);
+  const heads = (tree: unknown) => all(tree, (e) => name(e.type) === "FieldHeading").map((h) => h.props.hint);
+
+  it("under the type chips, what the picked type is; under the offer chips, what the offer means", async () => {
+    expect(lines(await form({ existing: edited }))).toEqual([["type", TYPE_DESCRIPTIONS.villa], ["offer", OFFER_HINTS.sale.hint]]);
+    // A new form has picked nothing: no line under either.
+    expect(lines(await form())).toEqual([]);
+  });
+
+  it("no offer line on «مطلوب», whose own box says the same and more", async () => {
+    const tree = await form({ existing: { ...edited, offerType: "wantedBuy" } });
+    expect(lines(tree)).toEqual([["type", TYPE_DESCRIPTIONS.villa]]);
+    expect(all(tree, (e) => e.type === "p" && String(e.props.children).includes("إعلان «مطلوب» يصف ما تبحث عنه"))).toHaveLength(1);
+  });
+
+  it("the form's own fields, in the app's order: the classification, the type, the offer, the price by its offer, the area, the title, the description, the role, the ad licence", async () => {
+    expect(heads(await form({ existing: edited }))).toEqual([
+      FORM_HINTS.group, FORM_HINTS.type, FORM_HINTS.offer, priceHint("villa", "sale"), FORM_HINTS.area,
+      FORM_HINTS.title, FORM_HINTS.description, FORM_HINTS.role, REGA_WORDS.adLabelHint,
+    ]);
+    expect(priceHint("villa", "sale")).toBe("السعر الإجمالي المطلوب للعقار — اتركه فارغًا ليظهر «على السوم»");
+  });
+
+  it("a daily rent's tourism licence says who issues it and that a viewer reads a badge; a bed is priced per bed", async () => {
+    const daily = heads(await form({ existing: { ...edited, propertyType: "apartment", offerType: "dailyRent" } }));
+    expect(daily.at(-1)).toBe(OFFER_HINTS.dailyRent.extraLicenceHint);
+    expect(daily[3]).toBe("سعر الليلة الواحدة — اتركه فارغًا ليظهر «على السوم»");
+    const bed = heads(await form({ existing: { ...edited, propertyType: "bedSpace", offerType: "monthlyRent" } }));
+    expect(bed[3]).toBe("سعر السرير الواحد — اتركه فارغًا ليظهر «على السوم»");
+  });
+
+  it("«السعر قابل للتفاوض» says what it shows the viewer, beside its switch", async () => {
+    const tree = await form({ existing: edited });
+    const [negotiable] = all(tree, (e) => e.type === "span" && e.props.children === FORM_HINTS.negotiable);
+    expect(negotiable).toBeDefined();
   });
 });

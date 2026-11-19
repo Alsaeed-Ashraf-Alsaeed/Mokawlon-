@@ -54,8 +54,9 @@ import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { keepDigits } from "@/lib/digits";
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
-import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
+import type { SpecValue } from "@/components/catalogue/SpecInput";
 import { validatePropertySpecs } from "@/lib/models/propertySpecs";
+import { extraLicenceHint, FORM_HINTS, offerLine, priceHint, specHint, typeDescription } from "@/lib/models/propertyHints";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { placeIdsFor } from "@/lib/api/placeIds";
 import {
@@ -69,6 +70,7 @@ import { RegaCheckRow } from "./RegaCheckRow";
 import { clearDraft, DRAFT_SAVE_AFTER_MS, draftOf, readDraft, writeDraft, type DraftFields } from "./propertyDraft";
 import { LAST_STEP, StepNav, StepPanel, StepProgress } from "./PropertySteps";
 import { PropertyPreview } from "./PropertyPreview";
+import { ChosenLine, FieldHeading, SpecQuestion } from "./FieldHints";
 import { previewCardOf } from "./previewCard";
 import { NafathSheet } from "@/components/me/nafath/NafathSheet";
 import { currentAttempt, NAFATH_SHEET_WORDS } from "@/lib/nafathMfa";
@@ -625,7 +627,7 @@ export function PropertyForm({
 
       {/* 1 — النوع والعرض */}
       <StepPanel index={0} {...panel}>
-        <p className={label}>التصنيف</p>
+        <FieldHeading hint={FORM_HINTS.group}>التصنيف</FieldHeading>
         <div className="flex flex-wrap gap-2">
           {PROPERTY_GROUPS.map((g) => (
             <button
@@ -646,7 +648,7 @@ export function PropertyForm({
             </button>
           ))}
         </div>
-        <p className={`${label} mt-4`}>نوع العقار</p>
+        <FieldHeading className="mt-4" hint={FORM_HINTS.type}>نوع العقار</FieldHeading>
         <div className="flex flex-wrap gap-2">
           {PROPERTY_TYPES.filter((t) => t.group === group).map((t) => (
             <button
@@ -666,9 +668,13 @@ export function PropertyForm({
             </button>
           ))}
         </div>
+        {/* What the picked type is (PropertyTypeSpec.description), under its chips; a new pick rises in afresh. */}
+        {spec && typeDescription(spec.key) && (
+          <ChosenLine key={spec.key} name="type">{typeDescription(spec.key)}</ChosenLine>
+        )}
         {spec && (
           <>
-            <p className={`${label} mt-4`}>نوع العرض</p>
+            <FieldHeading className="mt-4" hint={FORM_HINTS.offer}>نوع العرض</FieldHeading>
             <div className="flex flex-wrap gap-2">
               {spec.offerTypes.map((key) => {
                 const o = OFFER_TYPES.find((x) => x.key === key);
@@ -686,6 +692,10 @@ export function PropertyForm({
                 );
               })}
             </div>
+            {/* What the picked offer means; none on «مطلوب», whose own box below says the same and more. */}
+            {offerLine(offer, isWanted) && (
+              <ChosenLine key={offer} name="offer">{offerLine(offer, isWanted)!}</ChosenLine>
+            )}
             {isWanted && (
               <p className="mt-3 rounded-2xl bg-accent-soft p-4 text-xs leading-relaxed text-accent">
                 إعلان «مطلوب» يصف ما تبحث عنه — لا يحتاج صورًا ولا ترخيص إعلان
@@ -785,13 +795,13 @@ export function PropertyForm({
           </p>
           <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
             {fields.map((f) => (
-              <SpecInput
+              <SpecQuestion
                 key={`${spec.key}|${f.key}`}
                 field={f}
+                hint={specHint(spec.key, f.key)}
                 value={specs[f.key]}
                 disabled={busy}
                 onChange={(v) => setSpec(f.key, v)}
-                allowOther
               />
             ))}
           </div>
@@ -803,48 +813,54 @@ export function PropertyForm({
 
       {/* 4 — السعر والصور */}
       <StepPanel index={3} {...panel}>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className={label} htmlFor="prop-price">
+        {/* Two columns on a wide screen, their label, line and box on shared rows (subgrid), so two lines of
+            different lengths never stagger the boxes. */}
+        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2 sm:grid-rows-[auto_auto_auto]">
+          <div className="sm:row-span-3 sm:grid sm:grid-rows-subgrid">
+            <FieldHeading htmlFor="prop-price" hintId="prop-price-hint" hint={priceHint(typeKey, offer)}>
               {offerMeta?.group === "rent" ? "قيمة الإيجار" : "السعر"}{" "}
-              <span className="font-normal text-ink-faint">
-                ({offerMeta?.priceUnitLabel ?? "ريال"} — فارغ = «على السوم»)
-              </span>
-            </label>
+              <span className="font-normal text-ink-faint">({offerMeta?.priceUnitLabel ?? "ريال"})</span>
+            </FieldHeading>
             <input
               id="prop-price"
               className={input}
               dir="ltr"
               inputMode="numeric"
+              aria-describedby="prop-price-hint"
               value={price}
               disabled={busy}
               maxLength={12}
-              placeholder="850000"
+              placeholder="مثال: 850000"
               onChange={(e) => setPrice(keepDigits(e.target.value))}
             />
-            <label className="mt-2 flex items-center gap-2 text-sm">
+            <label className="mt-2 flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
+                className="mt-1"
                 checked={negotiable}
                 disabled={busy}
                 onChange={(e) => setNegotiable(e.target.checked)}
               />
-              السعر قابل للتفاوض
+              <span>
+                السعر قابل للتفاوض
+                <span className="block text-xs text-ink-faint">{FORM_HINTS.negotiable}</span>
+              </span>
             </label>
           </div>
-          <div>
-            <label className={label} htmlFor="prop-area">
+          <div className="mt-3 sm:row-span-3 sm:mt-0 sm:grid sm:grid-rows-subgrid">
+            <FieldHeading htmlFor="prop-area" hintId="prop-area-hint" hint={FORM_HINTS.area}>
               المساحة <span className="font-normal text-ink-faint">(م²)</span>
-            </label>
+            </FieldHeading>
             <input
               id="prop-area"
               className={input}
               dir="ltr"
               inputMode="numeric"
+              aria-describedby="prop-area-hint"
               value={area}
               disabled={busy}
               maxLength={9}
-              placeholder="180"
+              placeholder="مثال: 180"
               onChange={(e) => setArea(keepDigits(e.target.value))}
             />
           </div>
@@ -888,13 +904,13 @@ export function PropertyForm({
           </div>
         )}
         <div>
-          <label className={label} htmlFor="prop-title">
-            عنوان الإعلان{" "}
-            <span className="font-normal text-ink-faint">— سطر واحد يظهر على البطاقة: النوع، أهم ميزة، الحي</span>
-          </label>
+          <FieldHeading htmlFor="prop-title" hintId="prop-title-hint" hint={FORM_HINTS.title}>
+            عنوان الإعلان
+          </FieldHeading>
           <input
             id="prop-title"
             className={input}
+            aria-describedby="prop-title-hint"
             value={title}
             disabled={busy}
             maxLength={PROPERTY_LIMITS.title}
@@ -903,12 +919,13 @@ export function PropertyForm({
           />
         </div>
         <div className="mt-3">
-          <label className={label} htmlFor="prop-desc">
+          <FieldHeading htmlFor="prop-desc" hintId="prop-desc-hint" hint={FORM_HINTS.description}>
             وصف العقار
-          </label>
+          </FieldHeading>
           <textarea
             id="prop-desc"
             className={`${input} min-h-28`}
+            aria-describedby="prop-desc-hint"
             value={description}
             disabled={busy}
             maxLength={PROPERTY_LIMITS.description}
@@ -916,10 +933,7 @@ export function PropertyForm({
             onChange={(e) => setDescription(e.target.value)}
           />
         </div>
-        <p className={`${label} mt-4`}>
-          صفة المعلن{" "}
-          <span className="font-normal text-ink-faint">— يشترط النظام تحديد صفة المعلن في كل إعلان عقاري</span>
-        </p>
+        <FieldHeading className="mt-4" hint={FORM_HINTS.role}>صفة المعلن</FieldHeading>
         <div className="flex flex-wrap gap-2">
           {(api ? licence.roles : (Object.keys(ADVERTISER_ROLE_LABEL) as AdvertiserRole[])).map((r) => (
             <button
@@ -936,14 +950,14 @@ export function PropertyForm({
 
         {!isWanted && api && (
           <div className="mt-4" data-field="adLicence">
-            <label className={label} htmlFor="prop-licence">
+            <FieldHeading htmlFor="prop-licence" hintId="prop-licence-hint" hint={REGA_WORDS.adLabelHint}>
               رقم ترخيص الإعلان العقاري
-            </label>
-            <p className="-mt-1 mb-2 text-xs leading-relaxed text-ink-faint">{REGA_WORDS.adLabelHint}</p>
+            </FieldHeading>
             <input
               id="prop-licence"
               className={input}
               dir="ltr"
+              aria-describedby="prop-licence-hint"
               value={adLicense}
               disabled={busy}
               maxLength={PROPERTY_LIMITS.licence}
@@ -1009,13 +1023,14 @@ export function PropertyForm({
 
         {(api ? role === "agent" : role !== "owner") && (
           <div className="mt-3">
-            <label className={label} htmlFor="prop-fal">
+            <FieldHeading htmlFor="prop-fal" hintId="prop-fal-hint" hint={FORM_HINTS.fal}>
               رقم رخصة فال للوساطة العقارية
-            </label>
+            </FieldHeading>
             <input
               id="prop-fal"
               className={input}
               dir="ltr"
+              aria-describedby="prop-fal-hint"
               value={falLicense}
               disabled={busy}
               maxLength={PROPERTY_LIMITS.licence}
@@ -1027,13 +1042,14 @@ export function PropertyForm({
 
         {offerMeta?.extraLicenceLabel && (
           <div className="mt-3">
-            <label className={label} htmlFor="prop-extra">
+            <FieldHeading htmlFor="prop-extra" hintId="prop-extra-hint" hint={extraLicenceHint(offer)}>
               {offerMeta.extraLicenceLabel}
-            </label>
+            </FieldHeading>
             <input
               id="prop-extra"
               className={input}
               dir="ltr"
+              aria-describedby="prop-extra-hint"
               value={extraLicense}
               disabled={busy}
               maxLength={PROPERTY_LIMITS.licence}
@@ -1079,9 +1095,7 @@ export function PropertyForm({
           />
           <span>
             يوجد نزاع أو حقوق على العقار
-            <span className="block text-xs text-ink-faint">
-              يشترط النظام الإفصاح عن النزاعات والحقوق المرتبطة بالعقار
-            </span>
+            <span className="block text-xs text-ink-faint">{FORM_HINTS.disputes}</span>
           </span>
         </label>
         {hasDisputes && (
