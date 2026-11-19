@@ -1,13 +1,14 @@
-// منصة مقاولون — the sign-in's sentences are the app's, word for word, and every code the sign-in routes answer
-// has one: held to the Dart table and to the API's route file by reading both, so a sentence changed on either
-// side, or a code added to the routes, turns this red.
+// منصة مقاولون — the site's refusals are the app's, word for word and code for code: every table held to the Dart's
+// both ways (every code the app has, and none it lacks), and every code the sign-in routes and the offers' doors
+// (D13–D17) answer has a sentence, read from the API's route files — so a sentence changed on either side, a code added
+// to the app's table, or one added to the routes, turns this red.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { filesWhere, names } from "./codeScan";
 import {
   FIREBASE_DOOR_MESSAGES, GENERIC_MESSAGE, SIGN_IN_CONFLICTS, SIGN_IN_FIELDS, SIGN_IN_MESSAGES, apiMessage, attemptsLeft, doorMessage,
-  photoMessage, secondsLeft, smsMessage,
+  photoMessage, secondsLeft, smsMessage, writeFailureText,
 } from "../api/messages";
 
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
@@ -18,7 +19,7 @@ function dartTable(name: string): Record<string, string> {
   const start = dart.indexOf(`const Map<String, String> ${name} = <String, String>{`);
   expect(start, name).toBeGreaterThanOrEqual(0);
   const body = dart.slice(start, dart.indexOf("\n};", start));
-  return Object.fromEntries([...body.matchAll(/^\s*'([a-z_]+)':\s*'([^']*)',/gm)].map((m) => [m[1], m[2]]));
+  return Object.fromEntries([...body.matchAll(/^\s*'([A-Za-z_]+)':\s*'([^']*)',/gm)].map((m) => [m[1], m[2]]));
 }
 
 /** The string literals a function's `return` statements give, in order, with `$n` and `${n}` read alike. */
@@ -30,16 +31,19 @@ function returns(src: string, fn: RegExp): string[] {
 }
 
 describe("the sentences are the app's", () => {
-  it("every sign-in sentence is kApiMessages' for the same code", () => {
+  it("every sentence is kApiMessages' for the same code, and every code of kApiMessages is here", () => {
     const app = dartTable("kApiMessages");
     for (const [code, sentence] of Object.entries(SIGN_IN_MESSAGES)) expect({ code, sentence }).toEqual({ code, sentence: app[code] });
-    // CONTROL: the reading found the table, not an empty one.
-    expect(Object.keys(app).length).toBeGreaterThan(50);
+    for (const [code, sentence] of Object.entries(app)) expect({ code, sentence }).toEqual({ code, sentence: SIGN_IN_MESSAGES[code] });
+    // CONTROL: the reading found the table, not an empty one, and a camel-cased key would have been read.
+    expect(Object.keys(app).length).toBeGreaterThan(80);
+    expect(Object.keys(dartTable("kApiFieldMessages"))).toContain("cityId");
   });
 
   it("the conflicts' reasons, the field and the generic line are the app's too", () => {
     const conflicts = dartTable("kApiConflictMessages");
     for (const [reason, sentence] of Object.entries(SIGN_IN_CONFLICTS)) expect({ reason, sentence }).toEqual({ reason, sentence: conflicts[reason] });
+    for (const [reason, sentence] of Object.entries(conflicts)) expect({ reason, sentence }).toEqual({ reason, sentence: SIGN_IN_CONFLICTS[reason] });
     // CONTROL: both of A3's (a number registered meanwhile; a text no longer the published one, T-1), U2's two (a
     // photo the store does not hold, or not the one signed for; W-2i), the customer's offers' eleven (D16's four, D15's
     // four with 0356's turn and its decline, D17's three; W-2o), a contractor's own quote's four (D13's three, D14's one; W-2s), and one's own account, as
@@ -47,12 +51,16 @@ describe("the sentences are the app's", () => {
     // R22-W13-2), a verification request's three (P1; VERIFY-API, and FR23's already_verified), B4's three (PORTFOLIO-site), H4i's two
     // keep refusals (B6, GALLERY-EDIT; the listing edits answer them too), and J5's into a chat closed with its advert (0448; W2 of
     // the closed-chats plan), were compared.
-    expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual([
+    expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual(expect.arrayContaining([
       "advert_closed", "already_approved", "already_hired", "already_registered", "already_used", "already_verified", "blocked", "duplicate_document", "legal_changed", "no_number",
       "not_a_contractor", "not_a_customer", "not_cancellable", "not_open", "not_pending", "not_renewable", "not_undecided", "not_what_was_signed", "not_your_turn",
       "nothing_proposed", "nothing_to_accept", "nothing_to_decline", "nothing_uploaded", "own_project", "own_proposal", "photo_gone",
       "photo_has_upload", "quote_not_live", "request_cancelled", "request_hired", "rounds_full", "self", "too_many_documents", "unknown_city", "unknown_photo",
-    ]);
+      // 0485's closed offer, and 0489's price talk (the app's 7ae3a4f6).
+      "not_picked", "same_price", "already_agreed", "stages_mismatch",
+    ]));
+    for (const [code, sentence] of Object.entries(dartTable("kApiFieldMessages"))) expect({ code, sentence }).toEqual({ code, sentence: SIGN_IN_FIELDS[code] });
+    expect(Object.keys(SIGN_IN_FIELDS).sort()).toEqual(Object.keys(dartTable("kApiFieldMessages")).sort());
     expect(SIGN_IN_FIELDS.name).toBe(dartTable("kApiFieldMessages").name);
     expect(GENERIC_MESSAGE).toBe(/const String kApiGenericMessage = '([^']*)';/.exec(dart)?.[1]);
   });
@@ -93,9 +101,30 @@ describe("apiMessage chooses as the app's does", () => {
     expect(apiMessage({ code: "wrong_code" })).toBe(SIGN_IN_MESSAGES.wrong_code);
   });
 
-  it("a refused name is named; another field reads as invalid", () => {
+  it("a refused field the app names is named; another field reads as invalid", () => {
     expect(apiMessage({ code: "invalid", field: "name" })).toBe(SIGN_IN_FIELDS.name);
-    expect(apiMessage({ code: "invalid", field: "cityId" })).toBe(SIGN_IN_MESSAGES.invalid);
+    expect(apiMessage({ code: "invalid", field: "cityId" })).toBe("المدينة غير معروفة، اختر مدينة من القائمة");
+    expect(apiMessage({ code: "invalid", field: "aboutMe" })).toBe("النبذة أطول من المسموح");
+    expect(apiMessage({ code: "invalid", field: "description" })).toBe(SIGN_IN_MESSAGES.invalid);
+    expect(apiMessage({ code: "invalid", field: "constructor" })).toBe(SIGN_IN_MESSAGES.invalid);
+  });
+
+  it("a bare code is read as a code, then as a conflict's reason; the twelve both tables hold say one sentence", () => {
+    expect(apiMessage("note_required")).toBe("اكتب رسالة مع السعر");
+    expect(apiMessage("not_picked")).toBe("اختار العميل عرضًا آخر، ولا يمكن تعديل هذا العرض");
+    expect(apiMessage("same_price")).toBe("هذا هو السعر الحالي، اكتب سعرًا مختلفًا");
+    for (const code of ["teapot", "constructor", "__proto__", ""]) expect(apiMessage(code), code).toBe(GENERIC_MESSAGE);
+    const both = Object.keys(SIGN_IN_MESSAGES).filter((k) => Object.hasOwn(SIGN_IN_CONFLICTS, k));
+    expect(both.length).toBeGreaterThanOrEqual(12);
+    for (const k of both) expect({ k, s: SIGN_IN_MESSAGES[k] }).toEqual({ k, s: SIGN_IN_CONFLICTS[k] });
+  });
+
+  it("writeFailureText: the token's own sentence in kApiMessages, else the page's words, as the app's", () => {
+    expect(writeFailureText("withdraw_limit", "تعذر")).toBe(SIGN_IN_MESSAGES.withdraw_limit);
+    expect(writeFailureText("not_picked", "تعذر")).toBe("تعذر"); // a conflict-only reason: kApiMessages has none, as in the app
+    for (const t of [null, undefined, "", "toString", "teapot"]) expect(writeFailureText(t, "تعذر"), String(t)).toBe("تعذر");
+    const dartFn = /String writeFailureText\(String\? error, \{required String otherwise\}\) =>\s*kApiMessages\[error\] \?\? otherwise;/;
+    expect(dart).toMatch(dartFn);
   });
 
   it("by code, never by status; an unknown code, or one that is a property of every object, is the generic line", () => {
@@ -109,7 +138,7 @@ describe("every code the sign-in routes answer has a sentence", () => {
   // The moderator's step-up (A7, `/api/v1/auth/elevate`) and the guard of the moderator's routes answer these,
   // and their screens are later batches; a page on the same origin never meets `cross_site`. Each reads as the
   // generic line until its screen exists.
-  const NOT_ON_THESE_SCREENS = new Set(["cross_site", "forbidden", "not_enrolled", "elevation_unavailable", "already_elevated"]);
+  const NOT_ON_THESE_SCREENS = new Set(["cross_site", "not_enrolled", "elevation_unavailable", "already_elevated"]);
 
   it("each literal code and conflict reason in the route file is in the table, or named as not on these screens", () => {
     const codes = new Set([
@@ -169,6 +198,32 @@ describe("every code the sign-in routes answer has a sentence", () => {
     expect(routes).toContain("default: return fail(reply, 400, out.outcome);");
     for (const code of ["expired", "invalid_code", "no_pending_code", "token_expired", "token_invalid", "session_revoked", "network", "internal"]) {
       expect(SIGN_IN_MESSAGES[code], code).toBeTruthy();
+    }
+  });
+});
+
+describe("every refusal the offers' doors answer has a sentence (D13–D17)", () => {
+  it("each literal code and conflict reason from quoteRefusal to the visit's door, and the visit's own reasons", () => {
+    const routes = repo("backend/api/src/request-routes.ts");
+    const start = routes.indexOf("const quoteRefusal = ");
+    const end = routes.indexOf("app.post('/api/v1/requests/:id/status'", start);
+    expect(start, "quoteRefusal").toBeGreaterThan(0);
+    expect(end, "the status door, after the visit's").toBeGreaterThan(start);
+    const body = routes.slice(start, end);
+    const found = [...body.matchAll(/fail\(reply, \d+, '([a-z_]+)'(?:, \{ reason: '([a-z_]+)')?/g)].map((m) => ({ code: m[1], reason: m[2] }))
+      // The one conflict whose reason is not a literal, the visit's `out.outcome`, is read by name below.
+      .filter((f) => f.code !== "conflict" || f.reason !== undefined);
+    // CONTROL: D13's, D14's, D16's and D15's refusals were read, 0489's among them.
+    expect(found.length).toBeGreaterThan(30);
+    expect(found.map((f) => f.reason ?? f.code)).toEqual(expect.arrayContaining(["not_picked", "same_price", "already_agreed", "note_required", "withdraw_limit"]));
+    // The visit's door (D17) answers its outcome as the reason (`reason: out.outcome`): core's three, by name.
+    expect(body).toContain("default: return fail(reply, 409, 'conflict', { reason: out.outcome });");
+    for (const reason of ["quote_not_live", "nothing_proposed", "own_proposal"]) found.push({ code: "conflict", reason });
+    for (const f of found) {
+      const table = f.code === "conflict" ? SIGN_IN_CONFLICTS : SIGN_IN_MESSAGES;
+      const key = f.code === "conflict" ? f.reason! : f.code;
+      expect({ ...f, said: Object.hasOwn(table, key) }).toEqual({ ...f, said: true });
+      expect(apiMessage({ code: f.code, reason: f.reason }), key).not.toBe(GENERIC_MESSAGE);
     }
   });
 });

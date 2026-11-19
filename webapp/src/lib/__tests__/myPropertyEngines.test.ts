@@ -84,9 +84,9 @@ describe("the new backend's writes to an owner's ad", () => {
     for (const [code, sentence, reload] of [
       ["licence_expired", "انتهت صلاحية رخصة الإعلان", true],
       ["run_ended", "انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد", true],
-      ["licence_required", "أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر", false],
+      ["licence_required", "أدخل رقم ترخيص الإعلان العقاري قبل النشر", false],
       ["licence_expiry_required", "أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر", false],
-      ["fal_licence_required", "الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان", false],
+      ["fal_licence_required", "الوسيط يحتاج إلى رخصة فال موثّقة — تحقق منها عبر «تحقق الآن»", false],
     ] as const) {
       api({ "PATCH /api/v1/properties/p-1/flags": [422, { error: { code, field: "adLicenseExpiry" } }] });
       expect(await apiMyPropertyEngine.setFlags("p-1", { isActive: true }), code)
