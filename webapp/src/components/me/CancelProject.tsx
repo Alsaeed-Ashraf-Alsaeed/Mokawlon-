@@ -23,7 +23,7 @@
  * button says what the cancel is doing (a spinner, then ✓ «تم إلغاء المشروع») and the page reads itself again.
  */
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cancelProject } from "@/lib/api/offers";
@@ -84,6 +84,15 @@ export function cancelAnswer(step: 1 | 2, yes: boolean): { next: 0 | 1 | 2; send
   return step === 1 ? { next: 2, send: false } : { next: 2, send: true };
 }
 
+/**
+ * Who waits while a cancel is out: the close card around the button (E1's HireCloseCard, CompleteProject.tsx) hands its
+ * setter here, as the app's card holds both of its exits under `_cancelling` («إلغاء المشروع» under way: both of the card's
+ * exits wait for it). Told `true` when the cancel is sent and `false` when it is refused. A cancel that landed is never let
+ * go: the page reads itself again and the card goes with the hire, as the app's card offers neither exit once the hire has
+ * ended. With no card around it (no accepted quote: the cancel stands alone) nobody is told.
+ */
+export const CancelSending = createContext<((sending: boolean) => void) | null>(null);
+
 export function CancelProject({ projectId, contractorName = "" }: {
   projectId: string;
   /** The contractor whose offer was accepted, named by the first step's warning; «المقاول» when the page names nobody. */
@@ -92,6 +101,7 @@ export function CancelProject({ projectId, contractorName = "" }: {
   const router = useRouter();
   const reduced = useReducedMotion() ?? false;
   const heading = useDialogId();
+  const tell = useContext(CancelSending);
   // Which step is asked (0: none), and what the cancel is doing.
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [phase, setPhase] = useState<StepPhase>("idle");
@@ -112,11 +122,13 @@ export function CancelProject({ projectId, contractorName = "" }: {
     if (!answer.send || phase !== "idle") return;
     setPhase("busy");
     setError(null);
+    tell?.(true);
     const done = await sendCancel(projectId);
     if (!done.ok) {
       setPhase("idle");
       setStep(0);
       setError(done.message);
+      tell?.(false);
       // Cancelled or finished in another tab meanwhile: read again.
       router.refresh();
       return;
@@ -131,10 +143,13 @@ export function CancelProject({ projectId, contractorName = "" }: {
 
   return (
     <div className="mt-3">
+      {/* Held once its cancel is out, and after one landed until the page reads again (the app's `busy ? null`; an ended
+          hire offers no exit). */}
       <button
         type="button"
+        disabled={phase !== "idle"}
         onClick={() => { setError(null); setStep(1); }}
-        className="rounded-xl border border-red-700/30 px-4 py-2.5 text-sm font-semibold text-red-700 transition-[background-color,scale] duration-fast hover:bg-red-700/[0.06] active:scale-[0.97]"
+        className="rounded-xl border border-red-700/30 px-4 py-2.5 text-sm font-semibold text-red-700 transition-[background-color,scale] duration-fast hover:bg-red-700/[0.06] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
         {CANCEL_PROJECT_BUTTON}
       </button>
