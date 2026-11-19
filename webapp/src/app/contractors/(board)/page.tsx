@@ -186,6 +186,12 @@ export default async function ContractorsPage({
   }
 
   const filtered = Boolean(service || city || verifiedOnly || minRating !== null || joinedAfter);
+  // «الأفضل تقييماً» asked for from its top with nothing narrowing it, and nobody in it: the app's page of that order
+  // says so in its own two lines (workers_by_rating_page.dart, its empty list with no filter). That order lists the
+  // unrated after the rated (core's NULLS LAST), so the list is empty only when the directory is, and nobody is rated
+  // yet; asked while nobody is rated, `?sort=rating` is not honoured (`rated`) and the same empty list is the newest
+  // one. A filter that matches nobody, or a later page, keeps the directory's words below.
+  const noneRatedYet = sort === "rating" && !filtered && !after;
   // Only the facets that *name* something change the heading. A rating floor,
   // a joined-since window or the verified toggle narrow the list without giving
   // it a new name, and "مقاولون" alone read as a heading that had lost its
@@ -257,18 +263,27 @@ export default async function ContractorsPage({
           {workers.length === 0 ? (
             <EmptyState
               icon={
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="8" r="3.6" />
-                  <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
-                </svg>
+                noneRatedYet ? (
+                  // The app's star for this state (Icons.star_outline).
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" />
+                  </svg>
+                ) : (
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="8" r="3.6" />
+                    <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
+                  </svg>
+                )
               }
-              title="لا يوجد مقاولون مطابقون"
+              title={noneRatedYet ? "لا يوجد مقاولون مقيّمون بعد" : "لا يوجد مقاولون مطابقون"}
               hint={
-                byRating
-                  ? "الترتيب بالتقييم يعرض من لديهم تقييمات فقط — جرّب «الأحدث»."
-                  : filtered
-                    ? "جرّب مدينة أو تخصصاً آخر، أو انشر طلبك ويصلك من يناسبه."
-                    : "لا توجد نتائج حالياً."
+                noneRatedYet
+                  ? "بمجرد أن يقيّم العملاء المقاولين سيظهر هنا أفضلهم تقييماً."
+                  : byRating
+                    ? "الترتيب بالتقييم يعرض من لديهم تقييمات فقط — جرّب «الأحدث»."
+                    : filtered
+                      ? "جرّب مدينة أو تخصصاً آخر، أو انشر طلبك ويصلك من يناسبه."
+                      : "لا توجد نتائج حالياً."
               }
               action={
                 <div className="flex flex-wrap justify-center gap-3">
