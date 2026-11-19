@@ -364,6 +364,34 @@ The policy text is the owner's, and the owner handles it manually. So:
 If a review or a checklist flags it, say it is a known and accepted decision
 and move on.
 
+## The establishment is مؤسسة فوز المدنية. The previous name never comes back
+
+**The owner, 19 November 2026: the app «should never have» the previous
+establishment's name, «but should have مؤسسة فوز المدنية».** The commercial
+registration certificate is `docs/company/commercial-registration.pdf`
+(الرقم الوطني الموحد 7055348895), described in `docs/company/README.md`.
+
+* **Every new source file** opens with the three-line header, and its second
+  line names the new establishment: `// © 2026 مؤسسة فوز المدنية. جميع الحقوق
+  محفوظة.` (`-- ` instead of `// ` in SQL). `backend/tools/copyright_headers.mjs`
+  stamps it.
+* **The previous name appears in no tracked file, in any stack.** Not in a
+  header, a fixture, a doc or a commit you push.
+  `backend/etl/test/retired-name.test.mjs` reads every tracked text file and
+  refuses the push if it finds the previous name, or the short forms fixtures
+  were cut from. It runs in the pre-push hook's fast subset and prints the
+  one-line fix. The usual cause is a file copied from an old branch or worktree.
+  Re-run the fix on unpushed work after every rebase.
+* **The one exception is the migrations already applied when the name
+  changed, numbered up to the test's `FROZEN`.** Each is
+  locked by sha256 on every database that ran it, the shared server's included,
+  so even a comment edit breaks that database's drift check. Their headers keep
+  the previous name, and the guard exempts them by number. Never edit a pushed
+  migration to change its header. A new migration carries the new name like
+  every other file.
+* **This file names only the new establishment, on purpose.** The guard reads
+  it too.
+
 ## Performance is the user's phone, not your laptop
 
 The people using this are on Saudi mobile networks and mid-range Android
