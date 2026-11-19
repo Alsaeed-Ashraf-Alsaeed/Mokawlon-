@@ -11,6 +11,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { EmptyState } from "@/components/layout/EmptyState";
 import { apiPost } from "@/lib/api/client";
 import { PROPERTY_DURATION_DAYS, PROPERTY_REJECT_REASONS } from "@/lib/generated/propertySchema";
 import { NOTE_MAX } from "@/lib/models/adminDecision";
@@ -78,7 +79,22 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
     return (
       <>
         {above}
-        <p className="mt-10 text-center text-ink-faint">{COPY.empty}</p>
+        {/* The app's empty queue: its fact-check mark over the sentence (property_queue_api_page.dart's
+            PropertiesEmptyState, Icons.fact_check_outlined), on V's EmptyState plate. */}
+        <div className="mt-10" data-queue-empty>
+          <EmptyState
+            title={COPY.empty}
+            icon={
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                <path d="M7 9.5l1.5 1.5L11 8.5" />
+                <path d="M13.5 10h3.5" />
+                <path d="M7 15.5l1.5 1.5 2.5-2.5" />
+                <path d="M13.5 16h3.5" />
+              </svg>
+            }
+          />
+        </div>
       </>
     );
   }
@@ -87,7 +103,8 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
     <>
       <ul className="flex flex-col gap-4">
         {withLeft(rows.map((p) => (
-          <li key={p.id} className="card p-6">
+          // Each card rises in, one after another (the site's `rise-in`, capped so a long queue does not wait).
+          <li key={p.id} className="rise-in card p-6" style={{ "--i": Math.min(rows.indexOf(p), 8) } as React.CSSProperties}>
             <p className="text-xs text-ink-faint">
               {p.typeLabel}
               {p.offerLabel && <> · {p.offerLabel}</>}
