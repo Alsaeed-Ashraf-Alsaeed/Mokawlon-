@@ -182,7 +182,7 @@ export function SpecInput({
   const label = (
     <span className={`${said ? "" : "mb-2 "}block text-sm font-bold text-ink-muted`}>
       {field.label}
-      {field.required && <span className="text-red-600"> *</span>}
+      {field.required && <span className="text-danger"> *</span>}
       {field.unit && (
         <span className="font-normal text-ink-faint"> ({field.unit})</span>
       )}

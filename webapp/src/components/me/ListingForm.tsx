@@ -302,7 +302,7 @@ export function ListingForm({
   return (
     <form onSubmit={submit} className="space-y-10">
       {error && (
-        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
           {error}
         </p>
       )}
@@ -313,7 +313,7 @@ export function ListingForm({
 
         <label className="mt-4 block">
           <span className="mb-2 block text-sm font-bold text-ink-muted">
-            القسم <span className="text-red-600">*</span>
+            القسم <span className="text-danger">*</span>
           </span>
           <select
             className={input}
@@ -338,7 +338,7 @@ export function ListingForm({
         {group && (
           <label className="mt-4 block">
             <span className="mb-2 block text-sm font-bold text-ink-muted">
-              الصنف <span className="text-red-600">*</span>
+              الصنف <span className="text-danger">*</span>
             </span>
             <select
               className={input}
@@ -365,7 +365,7 @@ export function ListingForm({
         {spec && (
           <div className="mt-4">
             <span className="mb-2 block text-sm font-bold text-ink-muted">
-              نوع العرض <span className="text-red-600">*</span>
+              نوع العرض <span className="text-danger">*</span>
             </span>
             <div className="flex flex-wrap gap-2">
               {offersForType.map((o) => (
@@ -436,7 +436,7 @@ export function ListingForm({
             <>
                 <label className="block">
                   <span className="mb-2 block text-sm font-bold text-ink-muted">
-                    وحدة البيع {!isWanted && <span className="text-red-600">*</span>}
+                    وحدة البيع {!isWanted && <span className="text-danger">*</span>}
                   </span>
                   <select
                     className={input}
@@ -634,7 +634,7 @@ function Field({
     <label className="block">
       <span className="mb-2 block text-sm font-bold text-ink-muted">
         {label}
-        {required && <span className="text-red-600"> *</span>}
+        {required && <span className="text-danger"> *</span>}
       </span>
       {children}
     </label>

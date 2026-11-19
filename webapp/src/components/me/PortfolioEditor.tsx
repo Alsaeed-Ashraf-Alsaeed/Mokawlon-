@@ -204,7 +204,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
   return (
     <div className="space-y-8">
       {error && (
-        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p role="alert" className="rounded-xl bg-danger/5 px-4 py-3 text-sm text-danger">
           {error}
         </p>
       )}
@@ -229,14 +229,14 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{r.title}</p>
                 {r.photoCount > 1 && <p className="mt-1 text-xs text-ink-faint tabular-nums">{GALLERY_COPY.photos(r.photoCount)}</p>}
-                {r.isHidden && <p className="mt-1 text-xs text-red-600">{PORTFOLIO_COPY.hidden}</p>}
+                {r.isHidden && <p className="mt-1 text-xs text-danger">{PORTFOLIO_COPY.hidden}</p>}
                 <p className="mt-1 line-clamp-3 text-sm text-ink-muted">{r.note}</p>
               </div>
               <button
                 type="button"
                 onClick={() => remove(r)}
                 disabled={removing !== null || busy}
-                className="shrink-0 rounded-xl border border-line px-3 py-2 text-sm text-red-600 disabled:opacity-60"
+                className="shrink-0 rounded-xl border border-line px-3 py-2 text-sm text-danger disabled:opacity-60"
               >
                 <BusyLabel busy={removing === r.id} busyText="جارٍ الحذف…">حذف</BusyLabel>
               </button>

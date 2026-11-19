@@ -556,7 +556,7 @@ export function RequestForm({
         </p>
       )}
       {error && shown.length === 0 && (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p role="alert" className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
           {error}
         </p>
       )}
@@ -604,7 +604,7 @@ export function RequestForm({
           <Framed said={said("scope")} frameRef={frameRef("scope")}>
           <fieldset className="mt-6">
             <legend className="mb-1 text-sm font-bold text-ink-muted">
-              نطاق التعاقد <span className="text-red-600">*</span>
+              نطاق التعاقد <span className="text-danger">*</span>
             </legend>
             <p className="mb-3 text-sm text-ink-faint">
               ما الذي تريد من المقاول أن يشمله السعر؟ هذا ما يجعل عرضين قابلين
@@ -761,7 +761,7 @@ export function RequestForm({
           <Framed said={said("trades")} frameRef={frameRef("trades")}>
           <fieldset className="mt-6">
             <legend className="mb-1 text-sm font-bold text-ink-muted">
-              التخصصات المطلوبة <span className="text-red-600">*</span>
+              التخصصات المطلوبة <span className="text-danger">*</span>
             </legend>
             <p className="mb-3 text-sm text-ink-faint">
               اخترناها من نوع مشروعك — عدّلها إن أردت. هي التي تحدد من يصله طلبك.
@@ -916,7 +916,7 @@ function Field({
     <label className="block">
       <span className="mb-2 block text-sm font-bold text-ink-muted">
         {label}
-        {required && <span className="text-red-600"> *</span>}
+        {required && <span className="text-danger"> *</span>}
       </span>
       {children}
     </label>
@@ -929,7 +929,7 @@ function StepHeading({ n, red = false, children }: { n: string; red?: boolean; c
     <h2 className="flex items-center gap-3 text-h3 font-bold text-ink">
       <span
         className={`grid size-8 shrink-0 place-items-center rounded-full text-sm transition-colors duration-medium ${
-          red ? "bg-red-600 text-white" : "bg-accent/10 text-accent"
+          red ? "bg-danger text-white" : "bg-accent/10 text-accent"
         }`}
       >
         {n}
@@ -959,7 +959,7 @@ function Framed({
     <div
       ref={frameRef}
       className={`-mx-2 rounded-2xl border-[1.5px] px-2 pb-2 transition-colors duration-medium ${
-        red ? "border-red-600/80 bg-red-50/60" : "border-transparent"
+        red ? "border-danger/80 bg-danger/5" : "border-transparent"
       }`}
     >
       {children}
@@ -971,7 +971,7 @@ function Framed({
             animate={{ opacity: 1, y: 0 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
             transition={{ duration: seconds(FAST), ease: EASE.enter }}
-            className="mt-2 flex items-start gap-1.5 text-sm leading-relaxed text-red-700"
+            className="mt-2 flex items-start gap-1.5 text-sm leading-relaxed text-danger"
           >
             <ProblemIcon />
             <span className="whitespace-pre-line">{said.join("\n")}</span>
@@ -1009,9 +1009,9 @@ function ProblemList({
           animate={{ opacity: 1, y: 0 }}
           exit={reduced ? { opacity: 0 } : { opacity: 0, y: -10 }}
           transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
-          className="sticky top-[calc(var(--header-h)+0.5rem)] z-20 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 shadow-soft backdrop-blur-md"
+          className="sticky top-[calc(var(--header-h)+0.5rem)] z-20 rounded-2xl border border-danger/30 bg-surface/90 px-4 py-3 shadow-soft backdrop-blur-md"
         >
-          <p className="flex items-center gap-2 text-sm font-bold text-red-700">
+          <p className="flex items-center gap-2 text-sm font-bold text-danger">
             <ProblemIcon />
             {problemsHead(shown.length)}
           </p>
@@ -1027,7 +1027,7 @@ function ProblemList({
                   type="button"
                   disabled={busy}
                   onClick={() => onPick(p)}
-                  className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm text-red-700 transition-colors duration-fast hover:bg-red-100 focus-visible:bg-red-100"
+                  className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm text-danger transition-colors duration-fast hover:bg-danger/10 focus-visible:bg-danger/10"
                 >
                   <span className="flex-1">{problemRow(stepOf(p), p.message)}</span>
                   <span aria-hidden className="transition-transform duration-fast group-hover:-translate-x-1">←</span>
