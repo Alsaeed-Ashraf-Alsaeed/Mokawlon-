@@ -5,6 +5,8 @@
 // Where a property ad's deal stands, on its card (property_card.dart's `_cover`, f753d180): «محجوز» on every board, and
 // «متاح» only where the caller asks for it (`showAvailable`: a person's public lists; the owner, 12 Nov 2026: «with the
 // status of all the listings»), drawn where «محجوز» is. The author's own «عقاراتي» passes `status` and gets neither.
+// Where they are drawn is the app's (and the goods card's): the photo's top row, the offer first and the deal beside it
+// (the status in the deal's place), and the type alone in the photo's bottom corner.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -41,13 +43,37 @@ const draw = (c: PropertyCardView, o: { showAvailable?: boolean; status?: OwnerS
 const deals = (html: string) =>
   [...html.matchAll(/<span class="([^"]*)" data-card-deal="([^"]*)">([^<]*)<\/span>/g)].map((m) => [m[2], m[1], m[3]]);
 const OWN: OwnerStatus = { label: "منشور", tone: "live" } as OwnerStatus;
+/** The photo's top row: each chip in it, in order, as [its part, its text]; [] when the card draws no row. */
+const topRow = (html: string) => {
+  const row = /<div class="absolute inset-x-3 top-3 flex flex-wrap items-center gap-1\.5">([\s\S]*?)<\/div>/.exec(html);
+  return row ? [...row[1].matchAll(/<span\b([^>]*)>([^<]*)<\/span>/g)].map((m) => [/data-card-(\w+)/.exec(m[1])?.[1] ?? "?", m[2]]) : [];
+};
+/** The chips in the photo's bottom corner, as [their part, their text]. */
+const bottomCorner = (html: string) =>
+  [...html.matchAll(/<span\b([^>]*)class="absolute bottom-3 end-3 [^"]*"[^>]*>([^<]*)<\/span>/g)]
+    .map((m) => [/data-card-(\w+)/.exec(m[1])?.[1] ?? "?", m[2]]);
 
 describe("where a property ad's deal stands, on its card", () => {
-  it("«محجوز» on every board — no switch needed — white on #B8860B at .92, in the photo's bottom corner", () => {
-    const [chip, ...rest] = deals(draw(card({ dealStatus: "reserved" })));
+  it("«محجوز» on every board — no switch needed — white on #B8860B at .92, beside the offer in the photo's top row", () => {
+    const html = draw(card({ dealStatus: "reserved" }));
+    const [chip, ...rest] = deals(html);
     expect(rest).toEqual([]);
     expect([chip[0], chip[2]]).toEqual(["reserved", "محجوز"]);
-    expect(chip[1]).toMatch(/^absolute bottom-3 end-3 .*\btext-white\b.* bg-\[#B8860B\]\/92$/);
+    expect(chip[1]).toMatch(/^rounded-full .*\btext-white\b.* bg-\[#B8860B\]\/92$/);
+    expect(chip[1]).not.toMatch(/\babsolute\b/);
+    expect(topRow(html)).toEqual([["offer", "للبيع"], ["deal", "محجوز"]]);
+    // The type alone in the photo's bottom corner, where the deal used to be.
+    expect(bottomCorner(html)).toEqual([["type", "فيلا"]]);
+  });
+
+  it("the row is the chips there are: the deal first on an ad with no offer word, and no row with neither", () => {
+    expect(topRow(draw(card({ offerType: null, offerGroup: null, dealStatus: "reserved" })))).toEqual([["deal", "محجوز"]]);
+    const bare = draw(card({ offerType: null, offerGroup: null }));
+    expect(topRow(bare)).toEqual([]);
+    expect(bare).not.toContain("top-3");
+    expect(bottomCorner(bare)).toEqual([["type", "فيلا"]]);
+    // CONTROL: an available ad on a board still draws its offer alone in the row.
+    expect(topRow(draw(card()))).toEqual([["offer", "للبيع"]]);
   });
 
   it("«متاح» only with showAvailable, only on an available ad, on the accent at .92", () => {
@@ -56,7 +82,8 @@ describe("where a property ad's deal stands, on its card", () => {
     const [chip, ...rest] = deals(draw(card(), { showAvailable: true }));
     expect(rest).toEqual([]);
     expect([chip[0], chip[2]]).toEqual(["available", "متاح"]);
-    expect(chip[1]).toMatch(/^absolute bottom-3 end-3 .*\btext-white\b.* bg-accent\/92$/);
+    expect(chip[1]).toMatch(/^rounded-full .*\btext-white\b.* bg-accent\/92$/);
+    expect(topRow(draw(card(), { showAvailable: true }))).toEqual([["offer", "للبيع"], ["deal", "متاح"]]);
     // A reserved ad says «محجوز» with the switch too; a closed one, or one whose state the site does not know, says nothing.
     expect(deals(draw(card({ dealStatus: "reserved" }), { showAvailable: true })).map((d) => d[2])).toEqual(["محجوز"]);
     expect(deals(draw(card({ dealStatus: "closed" }), { showAvailable: true }))).toEqual([]);
@@ -68,7 +95,12 @@ describe("where a property ad's deal stands, on its card", () => {
       const html = draw(card({ dealStatus }), { showAvailable: true, status: OWN });
       expect(deals(html), dealStatus).toEqual([]);
       expect(html).toContain(">منشور</span>");
+      // The status moves with the deal: beside the offer, in the photo's top row; the bottom corner keeps the type.
+      expect(topRow(html), dealStatus).toEqual([["offer", "للبيع"], ["status", "منشور"]]);
+      expect(bottomCorner(html), dealStatus).toEqual([["type", "فيلا"]]);
     }
+    // With no offer word, the status alone makes the row.
+    expect(topRow(draw(card({ offerType: null, offerGroup: null }), { status: OWN }))).toEqual([["status", "منشور"]]);
   });
 });
 
@@ -83,5 +115,17 @@ describe("the app's property card, read from its Dart", () => {
     expect([DEAL_STATUS_LABEL.available, DEAL_STATUS_LABEL.reserved]).toEqual(["متاح", "محجوز"]);
     expect(row).toContain("Color(0xFFB8860B).withValues(alpha: .92)");
     expect(row).toContain("AppTheme.accent.withValues(alpha: .92)");
+  });
+
+  it("the places are the app's: one row at the top start, the offer then «متاح» then «محجوز»; the type at the bottom end", () => {
+    const cover = DART.slice(DART.indexOf("Widget _cover()"), DART.indexOf("Widget _coverImage()"));
+    const top = cover.indexOf("top: 8.w,");
+    expect(cover.slice(top, top + 80)).toMatch(/top: 8\.w,\s+start: 8\.w,\s+child: Row\(/);
+    const order = ["PropertyOfferChip(offerType: property.offerType)", "'متاح'", "'محجوز'"].map((w) => cover.indexOf(w));
+    expect(order.every((at) => at > top)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    const bottom = cover.indexOf("bottom: 8.w,");
+    expect(bottom).toBeGreaterThan(order[2]);
+    expect(cover.slice(bottom)).toMatch(/^bottom: 8\.w,\s+end: 8\.w,[\s\S]*property\.typeLabel/);
   });
 });

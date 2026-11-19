@@ -103,7 +103,8 @@ export interface Board {
   badge: RegExp;
   /**
    * The offer and type chips, where a board's card does not draw them in the photo's top corners (`CORNER_OFFER`,
-   * `CORNER_TYPE`): a goods card draws its type in the bottom corner, as the app's does, and names each chip by its part.
+   * `CORNER_TYPE`): a goods card draws its type in the bottom corner, as the app's does, and names each chip by its part;
+   * so does a property card since 19 Nov 2026.
    */
   offer?: RegExp;
   type?: RegExp;
@@ -121,7 +122,12 @@ export const PROPERTY_BOARD: Board = {
   price: /<span class="[^"]*text-xl[^"]*font-extrabold[^"]*"[^>]*>([\s\S]*?)<\/span>/,
   meta: /<p class="mt-2 line-clamp-1[^"]*"[^>]*>([\s\S]*?)<\/p>/,
   place: /<span class="truncate"[^>]*>([\s\S]*?)<\/span>/,
-  badge: /<span class="absolute bottom-3 end-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/,
+  // Where the deal stands: «محجوز» beside the offer, in the photo's top row (property_card.dart's `_cover`, and the goods
+  // card's since B4); a card that says nothing is open.
+  badge: /<span\b[^>]*\bdata-card-deal="[^"]*"[^>]*>([\s\S]*?)<\/span>/,
+  // The offer at the start of that row and the type in the photo's bottom corner, each named by its part (19 Nov 2026).
+  offer: /<span data-card-offer=""[^>]*>([\s\S]*?)<\/span>/,
+  type: /<span data-card-type=""[^>]*>([\s\S]*?)<\/span>/,
 };
 
 /**
@@ -207,7 +213,8 @@ const field = (body: string, region: RegExp, part: RegExp | undefined) => {
   return [...m[1].matchAll(part)].map((x) => text(x)).filter((t) => t !== "").join(" | ");
 };
 
-/** A card's offer chip and type chip in the photo's top corners: the property card's, and every board's without its own. */
+/** A card's offer chip and type chip in the photo's top corners, for a board that names neither: where the property card
+ *  drew them until 19 Nov 2026 (the streamed board captured in 8d is that card's). */
 const CORNER_OFFER = /<span class="absolute start-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/;
 const CORNER_TYPE = /<span class="absolute end-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/;
 

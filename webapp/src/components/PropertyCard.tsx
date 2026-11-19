@@ -36,15 +36,19 @@ import { safeImageUrl } from "@/lib/safe";
  * foot — the regulation requires the number displayed *with* the ad, not merely
  * stored, and 'wanted' posts carry none so the line collapses.
  *
+ * The photo's chips sit where the app's card has them (property_card.dart's `_cover`), as the goods card's do: at the
+ * top, the offer and then where the deal stands; the type in the photo's bottom corner. Each chip names its part
+ * (`data-card-*`), which is how the board-diff tool reads it (`diffBoards.ts`'s PROPERTY_BOARD).
+ *
  * It takes a `PropertyCardView`, not a `Property`: both databases map into that
  * shape, and it is the card's whole public surface (see `propertyCard.ts`). The
- * author's own «عقاراتي» passes `status` beside it; a public surface passes none.
+ * author's own «عقاراتي» passes `status` beside it, drawn in the deal's place; a public surface passes none.
  *
  * Where the deal stands, on a public surface: «محجوز» on every board, and «متاح» where
  * the caller asks for it (`showAvailable`: a person's public lists, where each ad shows
  * its status; property_card.dart draws it «where «محجوز» shows», the owner, 12 Nov 2026:
  * «with the status of all the listings»). Both in the app's colours, white on #B8860B
- * and on the accent, at .92.
+ * and on the accent, at .92, beside the offer.
  */
 export function PropertyCard({
   property,
@@ -60,6 +64,7 @@ export function PropertyCard({
 }) {
   const p = property;
   const meta = formatMetaLine(p);
+  const offer = cardOfferLabel(p);
   const deal = status
     ? null
     : p.dealStatus === "reserved"
@@ -103,38 +108,45 @@ export function PropertyCard({
             className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-linear-to-b from-black/35 to-transparent"
           />
 
-          {cardOfferLabel(p) !== null && (
-            <span className="absolute start-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-accent shadow-sm backdrop-blur-sm">
-              {cardOfferLabel(p)}
-            </span>
+          {/* The top row, as the app's card and the goods card draw it: the offer, then «متاح»/«محجوز» — or, on
+              «عقاراتي», the ad's own status in the deal's place. It wraps rather than running past the photo. */}
+          {(offer !== null || deal || status) && (
+            <div className="absolute inset-x-3 top-3 flex flex-wrap items-center gap-1.5">
+              {offer !== null && (
+                <span data-card-offer="" className="rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-accent shadow-sm backdrop-blur-sm">
+                  {offer}
+                </span>
+              )}
+              {deal && (
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-semibold text-white shadow-sm backdrop-blur-sm ${
+                    deal === "reserved" ? "bg-[#B8860B]/92" : "bg-accent/92"
+                  }`}
+                  data-card-deal={deal}
+                >
+                  {DEAL_STATUS_LABEL[deal]}
+                </span>
+              )}
+              {status && (
+                <span
+                  data-card-status=""
+                  className={`rounded-full px-3 py-1 text-xs font-semibold shadow-sm backdrop-blur-sm ${
+                    status.tone === "live"
+                      ? "bg-accent text-white"
+                      : status.tone === "rejected"
+                        ? "bg-black/55 text-white"
+                        : "bg-white/90 text-accent"
+                  }`}
+                >
+                  {status.label}
+                </span>
+              )}
+            </div>
           )}
-          <span className="absolute end-3 top-3 rounded-full bg-black/45 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm">
+          {/* The type in the photo's bottom corner, as the app's card has it (black at .55). */}
+          <span data-card-type="" className="absolute bottom-3 end-3 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm">
             {typeLabel(p)}
           </span>
-
-          {deal && (
-            <span
-              className={`absolute bottom-3 end-3 rounded-full px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm ${
-                deal === "reserved" ? "bg-[#B8860B]/92" : "bg-accent/92"
-              }`}
-              data-card-deal={deal}
-            >
-              {DEAL_STATUS_LABEL[deal]}
-            </span>
-          )}
-          {status && (
-            <span
-              className={`absolute bottom-3 end-3 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur-sm ${
-                status.tone === "live"
-                  ? "bg-accent text-white"
-                  : status.tone === "rejected"
-                    ? "bg-black/55 text-white"
-                    : "bg-white/90 text-accent"
-              }`}
-            >
-              {status.label}
-            </span>
-          )}
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col p-5">

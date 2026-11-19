@@ -20,7 +20,7 @@ vi.mock("next/image", async () => {
 import { PropertyCard } from "@/components/PropertyCard";
 import type { PropertyCardView } from "@/lib/models/propertyCard";
 import {
-  CONTRACTOR_BOARD, MARKETPLACE_BOARD, REQUESTS_BOARD, UNPRICED, UNRATED, boardUrls, contractorUrls,
+  CONTRACTOR_BOARD, MARKETPLACE_BOARD, PROPERTY_BOARD, REQUESTS_BOARD, UNPRICED, UNRATED, boardUrls, contractorUrls,
   diffBoard, marketplaceUrls, nextPageHref, parseCards, requestUrls, resolveStream, type BoardCard,
 } from "@/lib/diffBoards";
 import { readFileSync } from "node:fs";
@@ -70,6 +70,9 @@ describe("reading cards from a rendered board", () => {
     ]));
     expect([plain.offer, plain.type, plain.badge, plain.cover]).toEqual(["", "فيلا", "محجوز", "yes"]);
     expect([other.offer, other.badge, other.cover]).toEqual(["للبيع", "", "no"]);
+    // «محجوز» stands beside the offer, as the app's card has it, and the type in the bottom corner: all three still read.
+    const [both] = parseCards(page([view({ dealStatus: "reserved" })]));
+    expect([both.offer, both.type, both.badge]).toEqual(["للبيع", "فيلا", "محجوز"]);
   });
   it("only the card's own li counts: a link-only li, or one with no title, is not a card", () => {
     const html = `<ul><li class="rise-in"><a href="/properties/map">خريطة</a></li>`
@@ -558,7 +561,9 @@ describe("A CARD REACT STREAMED IN PIECES is read whole (8d, mokawlon-47)", () =
   });
 
   it("every card on the page parses, titled, and the split one with the others", () => {
-    const cards = parseCards(raw);
+    // Captured on 18 Sep, from the card that drew its offer and type in the photo's top corners: read with the corners
+    // (CORNER_OFFER, CORNER_TYPE), as a page an older build drew is.
+    const cards = parseCards(raw, { ...PROPERTY_BOARD, offer: undefined, type: undefined });
     expect(cards).toHaveLength(12);
     expect(cards.every((c) => c.title !== "" && c.type !== "")).toBe(true);
     expect(new Set(cards.map((c) => c.segment)).size).toBe(12);
