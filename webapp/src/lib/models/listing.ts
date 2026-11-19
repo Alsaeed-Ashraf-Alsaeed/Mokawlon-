@@ -251,9 +251,18 @@ function statusFrom(v: unknown): ListingStatus {
   return s === "approved" || s === "rejected" ? s : "pending";
 }
 
-function dealStatusFrom(v: unknown): ListingDealStatus {
-  const s = asString(v);
-  return s === "reserved" || s === "sold" ? s : "available";
+/**
+ * Where the deal stands, as the app's `_dealStatusFrom` reads it (listing_model.dart), for every reader of a listing —
+ * a Firestore document, the seller's own row, and core's card and page (`listingCard.ts`): a word it knows is itself,
+ * absent or blank is a listing written before the field existed, for sale, and ANY OTHER WORD is «محجوز». An unknown
+ * word is a newer state an older reader does not know yet, and the wrong direction to be wrong in is «متاح»: it shows,
+ * marked reserved, and is never presented as available — and never vanishes from the board either (`isLive` drops only
+ * `sold`). It read «متاح» here, and nothing at all on core's card.
+ */
+export function dealStatusFrom(v: unknown): ListingDealStatus {
+  const s = asString(v).trim();
+  if (s === "available" || s === "reserved" || s === "sold") return s;
+  return s === "" ? "available" : "reserved";
 }
 
 function offerGroupFrom(v: unknown): ListingOfferGroup {

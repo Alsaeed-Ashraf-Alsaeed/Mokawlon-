@@ -25,6 +25,8 @@ import {
 } from "@/lib/models/listingCard";
 import { listingFromJson, metaLine, offerLabel, priceLabel, typeLabel, type Listing } from "@/lib/models/listing";
 import type { ListingCard as CoreCard } from "../../../../backend/core/src/listings.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * THE MARKETPLACE CARD'S PUBLIC SURFACE (6a). Written out, not derived from the interface:
@@ -127,11 +129,11 @@ describe("the card carries its pinned keys and nothing about the seller", () => 
 
   it("a Postgres label with no wire twin is null, never passed through: unstated, and anything unknown", () => {
     const pg = listingCardFromCore({
-      ...core, condition: "unstated", priceUnit: "unstated", deliveryScope: "unstated", dealStatus: "gone",
+      ...core, condition: "unstated", priceUnit: "unstated", deliveryScope: "unstated",
       quantity: null, unitKey: null, unitRaw: "كرتونة", price: null, priceText: "", coverImage: "", slug: null,
     }, { city: null });
-    expect([pg.condition, pg.priceUnit, pg.deliveryScope, pg.dealStatus, pg.quantity, pg.price, pg.coverImage, pg.city])
-      .toEqual([null, null, null, null, null, null, null, null]);
+    expect([pg.condition, pg.priceUnit, pg.deliveryScope, pg.quantity, pg.price, pg.coverImage, pg.city])
+      .toEqual([null, null, null, null, null, null, null]);
     expect(pg.unit).toBe("كرتونة");
     expect(pg.href).toBe(`/marketplace/${core.id}`);
     expect(listingCardFromCore({ ...core, condition: "new" }, { city: null }).condition).toBeNull();
@@ -140,6 +142,26 @@ describe("the card carries its pinned keys and nothing about the seller", () => 
     // 0216 makes a zero price unstorable; the card still reads one as unpriced, never as
     // the cheapest listing on the board.
     expect(listingCardFromCore({ ...core, price: 0 }, { city: null }).price).toBeNull();
+  });
+
+  it("where the deal stands, as the app's _dealStatusFrom reads it on both: a known word, blank «متاح», any other «محجوز»", () => {
+    const app = readFileSync(join(__dirname, "../../../../mobile-app/lib/data/models/listing_model.dart"), "utf8");
+    expect(app).toContain("final String raw = asString(value).trim();");
+    expect(app).toContain("return raw.isEmpty ? ListingDealStatus.available : ListingDealStatus.reserved;");
+    const cases: [string | null, string][] = [
+      ["available", "available"], ["reserved", "reserved"], ["sold", "sold"], [" sold ", "sold"],
+      [null, "available"], ["", "available"], ["  ", "available"],
+      // A newer state this reader does not know: shown reserved, never offered as available, never dropped.
+      ["gone", "reserved"], ["Sold", "reserved"], ["toString", "reserved"],
+    ];
+    for (const [wire, read] of cases) {
+      expect(listingCardFromCore({ ...core, dealStatus: wire }, { city: null }).dealStatus, String(wire)).toBe(read);
+      expect(cardFromListing(listing({ dealStatus: wire ?? undefined })).dealStatus, String(wire)).toBe(read);
+    }
+    // The card draws it: an unknown word is the «محجوز» chip, on a board that shows no «متاح».
+    const drawn = (dealStatus: string) =>
+      renderToStaticMarkup(createElement(ListingCard, { listing: listingCardFromCore({ ...core, dealStatus }, { city: null }) }));
+    expect([drawn("gone").includes("محجوز"), drawn("available").includes("محجوز")]).toEqual([true, false]);
   });
 
   it("the unit key wins over the raw unit; an unknown offer key labels as nothing, not as itself", () => {

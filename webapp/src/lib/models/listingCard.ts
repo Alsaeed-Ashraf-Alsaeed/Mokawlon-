@@ -28,6 +28,7 @@
 import { offerInfo, typeSpec } from "@/lib/generated/listingSchema";
 import {
   CONDITION_LABEL,
+  dealStatusFrom,
   deliveryLabel,
   type DeliveryScope,
   type Listing,
@@ -97,7 +98,6 @@ const CONDITIONS: Record<string, Stated<ListingCondition>> = {
 };
 const PRICE_UNITS: readonly Stated<PriceUnit>[] = ["total", "perUnit", "perHour", "perDay", "perWeek", "perMonth"];
 const SCOPES: readonly Stated<DeliveryScope>[] = ["none", "city", "region", "kingdom"];
-const DEAL_STATUSES: readonly ListingDealStatus[] = ["available", "reserved", "sold"];
 const oneOf = <T extends string>(allowed: readonly T[], v: string | null): T | null =>
   v !== null && (allowed as readonly string[]).includes(v) ? (v as T) : null;
 
@@ -107,6 +107,12 @@ export const conditionFromCore = (v: string | null): Stated<ListingCondition> | 
 
 /** A Postgres price unit, as the site names it (null for one it does not know). */
 export const priceUnitFromCore = (v: string | null): Stated<PriceUnit> | null => oneOf(PRICE_UNITS, v);
+
+/**
+ * A Postgres deal status, as the app's `_dealStatusFrom` reads every listing (`dealStatusFrom`): a word it knows is
+ * itself, absent or blank «متاح», any other word «محجوز» — never null, so an unknown word still draws the card's chip.
+ */
+export const dealStatusFromCore = (v: string | null): ListingDealStatus => dealStatusFrom(v);
 
 /**
  * A Postgres listing, as a card: core's H1 card plus the city name `cardPlaceNames`
@@ -124,7 +130,7 @@ export function listingCardFromCore(c: CoreCard, place: { city: string | null })
     coverImage: given(c.coverImage),
     category: given(c.categoryKey),
     offerType: given(c.offerType),
-    dealStatus: oneOf(DEAL_STATUSES, c.dealStatus),
+    dealStatus: dealStatusFromCore(c.dealStatus),
     quantity: c.quantity !== null && c.quantity > 0 ? c.quantity : null,
     unit: given(c.unitKey) ?? given(c.unitRaw),
     condition: conditionFromCore(c.condition),
