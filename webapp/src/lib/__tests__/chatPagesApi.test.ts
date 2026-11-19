@@ -40,6 +40,8 @@ vi.mock("@/lib/auth/account", () => ({
           return { rows: server.threads.slice(0, Number(values?.[values.length - 1])) };
         }
         if (text.includes("FROM messages m")) return { rows: server.messages.slice(0, Number(values?.[2])) };
+        // Whose chats these are: the session's own account (the contract dialog's box is kept under it).
+        if (text === "SELECT app_account_id()::text AS me") return { rows: [{ me: ME }] };
         return { rows: [] };
       },
     };
@@ -71,6 +73,7 @@ vi.mock("@/components/me/MeShell", () => ({
   Empty: function Empty(p: { text: string }) { return createElement("p", { "data-empty": "" }, p.text); },
 }));
 vi.mock("@/components/motion/Reveal", () => ({ Reveal: function Reveal(p: { children?: unknown }) { return p.children ?? null; } }));
+vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ ReadsAgainWhenShown: function ReadsAgainWhenShown() { return null; } }));
 vi.mock("@/components/nav/AppLink", () => ({
   AppLink: function AppLink(p: { href: string; children?: ReactNode; className?: string; "aria-current"?: string }) {
     return createElement("a", { href: p.href, "aria-current": p["aria-current"], "data-class": p.className }, p.children);
@@ -180,7 +183,9 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
   it("reads the tab's page, then every tab's count, in the visitor's one transaction, and nothing from Firebase", async () => {
     await inbox();
     expect(server.asked).toEqual(["asVisitor"]);
-    expect(server.tx).toHaveLength(2);
+    // J1, J8, then whose chats they are (the contract dialog's account, 440069ff): a function call that reads no table.
+    expect(server.tx).toHaveLength(3);
+    expect(server.tx[2].text).toBe("SELECT app_account_id()::text AS me");
     // J1, «نشطة» «الكل»: the open chats, no kind, a page of 20 asked as 21 (the app's page).
     expect(server.tx[0].text).toContain("FROM chat_threads_open t");
     expect(server.tx[0].text).toContain("t.closed_at IS NULL");
@@ -282,9 +287,12 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
       for (const other of (["open", "agreed", "readOnly"] as const).filter((s) => s !== state)) {
         expect(html.includes(CHATS_STATE_HINT[other]), `${other}'s hint under ${state}`).toBe(false);
       }
-      // Above the top tabs, and under the contract line.
+      // Above the top tabs, and the first words on the page: no contract card above it any more, the contract line is a
+      // dialog (the app's 440069ff: «the hint is now the first words on the page (no card, no title)»).
       expect(at, state).toBeLessThan(html.indexOf('aria-label="المحادثات"'));
-      expect(at, state).toBeGreaterThan(html.indexOf("محادثتك مع المستخدم هي العقد بينكما"));
+      expect(html, state).not.toContain("محادثتك مع المستخدم هي العقد بينكما");
+      const main = html.indexOf(">", html.indexOf('data-title="المحادثات"')) + 1;
+      expect(text(html.slice(main, at).replace(/<[^>]*$/, "")), state).toBe("");
     }
   });
 
@@ -529,22 +537,32 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     expect(await inbox()).toContain('<p data-empty="">لا توجد محادثات نشطة</p>');
   });
 
-  it("the contract line, the app's words, at the top of every tab, an empty one too, and in no card", async () => {
-    const { CHATS_CONTRACT_TEXT } = await import("@/components/chat/ChatsContract");
-    const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
+  it("the contract line is a dialog now, once (440069ff): on every tab, an empty one too, for the visitor's own account; no card", async () => {
+    const { CHATS_CONTRACT_TEXT, CHATS_CONTRACT_NEVER, CHATS_CONTRACT_OK } = await import("@/components/chat/ChatsContract");
     const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/chat/chats_contract.dart"), "utf8");
     expect(app).toContain(`const String chatsContractText = '${CHATS_CONTRACT_TEXT}';`);
+    expect(app).toContain(`const String kChatsContractNever = '${CHATS_CONTRACT_NEVER}';`);
+    expect(app).toContain(`const String kChatsContractOk = '${CHATS_CONTRACT_OK}';`);
     expect(CHATS_CONTRACT_TEXT).toBe("محادثتك مع المستخدم هي العقد بينكما");
-    server.threads = [threadRow(1, { id: uuid(4, 1), name: "مقاول" })];
-    for (const query of [{}, { state: "readOnly" }, { state: "agreed" }, { state: "open", kind: "people" }] as Record<string, string>[]) {
-      const html = await inbox(query);
-      expect(html.split(CHATS_CONTRACT_TEXT), JSON.stringify(query)).toHaveLength(2);
-      // Above the tabs, under the page's title.
-      expect(html.indexOf(CHATS_CONTRACT_TEXT), JSON.stringify(query)).toBeLessThan(html.indexOf('<nav aria-label="المحادثات"'));
-      expect(html.indexOf('data-title="المحادثات"')).toBeLessThan(html.indexOf(CHATS_CONTRACT_TEXT));
-      for (const card of links(html).filter((l) => l.href.startsWith("/me/chats/"))) expect(card.html).not.toContain(CHATS_CONTRACT_TEXT);
+    // The card is gone from the app: the dialog replaces it.
+    expect(app).not.toContain("class ChatsContractCard");
+    expect(app).toContain("class ChatsContractDialog extends StatefulWidget");
+    const { default: ChatsPage } = await import("@/app/me/chats/page");
+    for (const rows of [[threadRow(1, { id: uuid(4, 1), name: "مقاول" })], []]) {
+      server.threads = rows;
+      for (const query of [{}, { state: "readOnly" }, { state: "agreed" }, { state: "open", kind: "people" }] as Record<string, string>[]) {
+        const tree = elements(await resolved(await ChatsPage({ searchParams: Promise.resolve(query) })));
+        const dialogs = named(tree, "ChatsContractDialog");
+        expect(dialogs, JSON.stringify(query)).toHaveLength(1);
+        expect((dialogs[0].props as { account: string }).account).toBe(ME);
+        // Nothing of it in the page as drawn: it opens in the visitor's browser, once, and never above the cards as a card.
+        const html = await inbox(query);
+        expect(html, JSON.stringify(query)).not.toContain(CHATS_CONTRACT_TEXT);
+        expect(html).not.toContain(CHATS_CONTRACT_NEVER);
+      }
     }
+    // The account is asked in the visitor's own transaction, reading no table.
+    expect(server.tx.some((q) => q.text === "SELECT app_account_id()::text AS me")).toBe(true);
   });
 
   it("nobody signed in goes to the sign-in page, and back to the tab after", async () => {

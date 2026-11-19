@@ -14,7 +14,8 @@ import { chatsEmptyText, chatsHref, chatsTabFrom, threadsQueryOf, type ChatsTab 
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { Reveal } from "@/components/motion/Reveal";
 import { ChatCard } from "@/components/chat/ChatCard";
-import { ChatsContract } from "@/components/chat/ChatsContract";
+import { ChatsContractDialog } from "@/components/chat/ChatsContract";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ChatsTabs } from "@/components/chat/ChatsTabs";
 import {
   BadCursorError, chatUnreadTabs, myThreads as inbox, type Page, type Thread, type UnreadTabs,
@@ -55,11 +56,13 @@ async function firebaseThreads(): Promise<FirebaseRow[] | null> {
   });
 }
 
-/** One tab on the new backend: its cards, its next page, and every tab's count. */
+/** One tab on the new backend: its cards, its next page, every tab's count, and whose they are. */
 interface Listed {
   counts: UnreadTabs["tabs"];
   cards: ChatCardView[];
   next: string | null;
+  /** The visitor's account, as their own transaction names it: what the contract dialog's box is kept under. */
+  account: string;
 }
 
 /**
@@ -78,14 +81,18 @@ async function apiThreads(tab: ChatsTab, cursor: string | null): Promise<Listed 
       if (error instanceof BadCursorError) return null;
       throw error;
     }
-    return { page, counts: await chatUnreadTabs(tx) };
+    const counts = await chatUnreadTabs(tx);
+    // Whose chats these are, for the contract dialog's box (kept per account, as the app keeps it): the session's own
+    // account, a function call in this transaction that reads no table.
+    const { rows: [me] } = await tx.query("SELECT app_account_id()::text AS me");
+    return { page, counts, account: typeof me?.me === "string" ? me.me : "" };
   });
   if (!found) return null;
   if (!found.value) return "again";
-  const { counts, page } = found.value;
+  const { counts, page, account } = found.value;
   const names = await namesFor(page.items);
   const now = new Date();
-  return { counts: counts.tabs, cards: page.items.map((t, i) => chatCardView(t, names[i], now)), next: page.nextCursor };
+  return { counts: counts.tabs, cards: page.items.map((t, i) => chatCardView(t, names[i], now)), next: page.nextCursor, account };
 }
 
 /**
@@ -114,12 +121,15 @@ export default async function ChatsPage({ searchParams }: { searchParams: Promis
   const listed = await apiThreads(tab, cursor);
   if (!listed) redirect(`/login?next=${encodeURIComponent(chatsHref(tab))}`);
   if (listed === "again") redirect(chatsHref(tab));
-  const { counts, cards, next } = listed;
+  const { counts, cards, next, account } = listed;
 
   return (
     <MeShell title="المحادثات">
-      {/* The contract line, at the top of the page on every tab and never inside a room, as the app's (W3). */}
-      <ChatsContract />
+      {/* «محادثتك مع المستخدم هي العقد بينكما», once, in a dialog over the chats on every tab and never inside a room (the
+          owner, 16 Nov 2026; the app's 440069ff): the card that said it above the conversations is gone. */}
+      <ChatsContractDialog account={account} />
+      {/* The list read again, quietly, when the page is shown again (the app's ChatsPage is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
       <ChatsTabs tab={tab} counts={counts} />
       <div className="mt-5">
         {cards.length === 0 ? (
