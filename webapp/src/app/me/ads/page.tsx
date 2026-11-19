@@ -17,6 +17,7 @@ import { AD_STATUS_LABEL, myAdStanding, statusFrom, type AdStatus } from "@/lib/
 import { parseStamp } from "@/lib/models/askedService";
 import { Notice } from "@/components/me/Notice";
 import { MyAdActions } from "@/components/me/MyAdActions";
+import { ViewsChip } from "@/components/me/ViewsChip";
 import { TakenDownCard } from "@/components/me/TakenDownCard";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
@@ -160,12 +161,7 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
                 <MyAdActions
                   ad={{ id: a.id, isActive: a.isActive, approved, ended: standing.ended, renewable: onApi && approved && standing.ended }}
                 />
-                {a.views > 0 && (
-                  <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-card-edge bg-ground px-2.5 py-1 text-xs text-ink-faint tabular-nums">
-                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
-                    {a.views} مشاهدة
-                  </span>
-                )}
+                <ViewsChip views={a.views} />
               </li>
             );
           })}
