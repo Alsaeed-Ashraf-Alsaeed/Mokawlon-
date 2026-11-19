@@ -176,7 +176,7 @@ export const DEAL_STATUS_LABEL: Record<PropertyDealStatus, string> = {
 
 export const ADVERTISER_ROLE_LABEL: Record<AdvertiserRole, string> = {
   owner: "مالك العقار",
-  broker: "وسيط عقاري مرخّص",
+  broker: "وسيط عقاري",
   agent: "مفوّض عن المالك",
 };
 

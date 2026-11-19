@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  ADVERTISER_ROLE_LABEL,
   isLicenceExpired,
   isLive,
   isRunEnded,
@@ -364,5 +365,19 @@ describe("drift against the Dart catalogue", () => {
     for (const key of ["rooms", "livingRooms", "bathrooms", "floorNumber", "elevator", "facing"]) {
       expect(apartment!.fields.some((f) => f.key === key)).toBe(true);
     }
+  });
+});
+
+describe("«صفة المعلن» is the app's, word for word", () => {
+  // b5043e46 dropped «مرخّص» from the broker's label (property_model.dart's AdvertiserRole.label): the form's chips, the
+  // advert's publisher line and the moderators' queue all read this one record.
+  it("each role's label is AdvertiserRole.label's, and no role more or less", () => {
+    const model = readFileSync(join(process.cwd(), "../mobile-app/lib/data/models/property_model.dart"), "utf8");
+    const body = model.slice(model.indexOf("enum AdvertiserRole {"), model.indexOf("AdvertiserRole _roleFrom("));
+    const dart: Record<string, string> = {};
+    for (const m of body.matchAll(/case AdvertiserRole\.(\w+):\s*return '([^']+)';/g)) dart[m[1]] = m[2];
+    expect(Object.keys(dart).length).toBe(3);
+    expect(ADVERTISER_ROLE_LABEL).toEqual(dart);
+    expect(ADVERTISER_ROLE_LABEL.broker).toBe("وسيط عقاري");
   });
 });

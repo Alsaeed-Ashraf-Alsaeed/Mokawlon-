@@ -54,7 +54,7 @@ describe("what a row carries to the browser", () => {
     expect(row).toEqual({
       id: QUEUED.id, title: QUEUED.title, description: QUEUED.description, photos: QUEUED.photos,
       typeLabel: "فيلا", offerLabel: row.offerLabel, city: "الرياض", district: "النرجس",
-      price: "1,800,000", meta: "5 غرف · 4 دورات مياه · 400 م²", advertiser: "مكتب النرجس العقاري (وسيط عقاري مرخّص)",
+      price: "1,800,000", meta: "5 غرف · 4 دورات مياه · 400 م²", advertiser: "مكتب النرجس العقاري (وسيط عقاري)",
       contactPhone: "+966552170093", licence: { lapsed: false, number: "7000012345", until: "2027-06-30" },
       fal: "1100012345", dispute: "نزاع على حد الأرض مع الجار",
       checks: [{ label: "نفاذ", ok: true }, { label: "ترخيص الإعلان لدى الهيئة", ok: true }, { label: "فال", ok: false }],
