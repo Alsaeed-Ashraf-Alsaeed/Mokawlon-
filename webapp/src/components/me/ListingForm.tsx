@@ -252,7 +252,9 @@ export function ListingForm({
       const sending: ListingFields = {
         category, offerType, specs: clean,
         condition: (specs.condition as string) ? conditionFromOption(specs.condition as string) : "",
-        deliveryScope, vatIncluded: specs.vatIncluded === true,
+        // No tax is asked (the app's 36c9ebfd; the owner, 18 Nov 2026): «السعر شامل ضريبة القيمة المضافة» left the catalogue,
+        // so a new advert files none and an edit keeps what the advert already held, as listing_form_page.dart does.
+        deliveryScope, vatIncluded: existing?.vatIncluded ?? false,
         title, description, quantity, unit, minOrder, price, priceUnit, priceNegotiable, brand, model,
         city, district, contactPhone,
         photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),

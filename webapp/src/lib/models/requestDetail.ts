@@ -197,12 +197,20 @@ export function briefOf(
   };
 }
 
-/** One answer as the page prints it: a boolean as نعم/لا, a list joined, a number with its unit. */
-function answerText(value: unknown, unit?: string): string {
+/**
+ * Answers the form no longer offers and a reader never sees: no tax is asked or shown (the app's
+ * `kRetiredProjectAnswers`, project_schema.dart; the owner, 18 Nov 2026). A project stored before keeps the value in its
+ * record; the page leaves it out of the list.
+ */
+export const RETIRED_PROJECT_ANSWERS: ReadonlySet<string> = new Set(["شهادة زكاة"]);
+
+/** One answer as the page prints it (the app's `projectAnswerText`): a boolean as نعم/لا, a list joined without a retired
+ *  answer, a number with its unit. */
+export function answerText(value: unknown, unit?: string): string {
   if (value === undefined || value === null) return "";
   if (typeof value === "boolean") return value ? "نعم" : "لا";
   if (Array.isArray(value)) {
-    const parts = value.filter((v): v is string => typeof v === "string");
+    const parts = value.filter((v): v is string => typeof v === "string" && !RETIRED_PROJECT_ANSWERS.has(v));
     return parts.length > 0 ? parts.join("، ") : "";
   }
   const text = String(value).trim();

@@ -337,17 +337,11 @@ export const EXECUTION_FIELDS: SpecField[] = [
     ]
   },
   {
-    "key": "invoiceRequired",
-    "label": "مطلوب فاتورة ضريبية",
-    "kind": "boolean"
-  },
-  {
     "key": "contractorRequirements",
     "label": "متطلبات المقاول",
     "kind": "multiChoice",
     "options": [
       "سجل تجاري",
-      "شهادة زكاة",
       "تأمينات اجتماعية",
       "شهادة سعودة",
       "تأمين ضد الأخطار",

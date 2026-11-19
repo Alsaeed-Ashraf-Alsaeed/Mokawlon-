@@ -504,16 +504,6 @@ export const SUPPLY_FIELDS: SpecField[] =
     "unit": "شهر",
     "min": 0,
     "max": 240
-  },
-  {
-    "key": "vatIncluded",
-    "label": "السعر شامل ضريبة القيمة المضافة",
-    "kind": "boolean"
-  },
-  {
-    "key": "hasInvoice",
-    "label": "تُصدر فاتورة ضريبية",
-    "kind": "boolean"
   }
 ];
 
