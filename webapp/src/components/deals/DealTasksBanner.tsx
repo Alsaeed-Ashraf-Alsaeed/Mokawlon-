@@ -43,25 +43,27 @@ export const dealTaskChatHref = (task: DealTask): string => `/me/chats/${encodeU
 export function DealTasksBanner({ store = shared }: { store?: DealTasksStore }) {
   const pathname = usePathname();
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  // A gate that listens, as the site's others do: a sign-in or out navigates and every page drawn reads the mark again
+  // (`usePathname` draws this banner again with each page), and a refresh refused in place tells it (`subscribeToMark`).
+  const signedIn = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   const held = useRef<boolean | null>(null);
+  const signedInNow = useRef(signedIn);
+  signedInNow.current = signedIn;
+  void pathname;
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
   const [rating, setRating] = useState<DealTask | null>(null);
 
-  // A sign-in or out navigates; the mark is read with each page, and when a refresh is refused in place. Only a change reads.
+  // Only a change of sign-in reads (or clears): a page drawn under the same sign-in reads nothing.
   useEffect(() => {
     if (builtSignIn !== "api") return;
-    const check = () => {
-      held.current = followSignIn(store, held.current, holdsSignIn(document.cookie));
-    };
-    check();
-    return subscribeToMark(check);
-  }, [pathname, store]);
+    held.current = followSignIn(store, held.current, signedIn);
+  }, [signedIn, store]);
 
   // The app reads the list again when it comes back to the front; the site, when the tab comes back into view.
   useEffect(() => {
     if (builtSignIn !== "api") return;
     return readAgainOnReturn(() => {
-      if (holdsSignIn(document.cookie)) void store.refresh();
+      if (signedInNow.current) void store.refresh();
     });
   }, [store]);
 
