@@ -97,18 +97,18 @@ export default async function AdPage({ params }: Params) {
           ]}
         />
 
-        <div className="mt-7 grid gap-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="mt-7 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <div className="min-w-0">
             {ad.images.length > 0 ? (
-              <ul className="grid gap-3">
+              <ul className="grid grid-cols-2 gap-3">
                 {ad.images.map((src, i) => (
-                  <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
+                  <li key={src} className={`rise-in overflow-hidden bg-tint ${i === 0 ? "col-span-2 rounded-[var(--radius-hero)] shadow-overlay" : "rounded-2xl shadow-[var(--shadow-inset-light),var(--shadow-soft)]"}`} style={{ "--i": i } as React.CSSProperties}>
                     <Image
                       src={safeImageUrl(src)}
                       alt=""
                       width={1200}
                       height={900}
-                      className="w-full rounded-panel bg-tint object-cover shadow-soft"
+                      className={`w-full object-cover ${i === 0 ? "" : "aspect-[4/3]"}`}
                       priority={i === 0}
                     />
                   </li>
@@ -117,9 +117,9 @@ export default async function AdPage({ params }: Params) {
             ) : (
               <div
                 aria-hidden="true"
-                className="grid aspect-[16/9] w-full place-items-center rounded-panel bg-[radial-gradient(80%_120%_at_50%_0%,var(--color-tint),transparent)] text-accent/40"
+                className="mesh grain relative grid aspect-[16/9] w-full place-items-center overflow-hidden rounded-[var(--radius-hero)] border border-card-edge text-accent/45 shadow-soft"
               >
-                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" className="animate-float-y">
                   <path d="M3 11l18-5v12L3 14v-3z" />
                   <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
                 </svg>
@@ -127,7 +127,7 @@ export default async function AdPage({ params }: Params) {
             )}
 
             {ad.details && (
-              <section className="in-view mt-9">
+              <section className="in-view mt-9 rounded-[var(--radius-panel)] border border-card-edge bg-card p-6 shadow-[var(--shadow-inset-light),var(--shadow-soft)] sm:p-7">
                 <h2 className="text-h3 font-bold">تفاصيل الإعلان</h2>
                 <p className="mt-4 whitespace-pre-line border-t border-line/60 pt-5 text-lede leading-relaxed text-ink-muted">
                   {ad.details}
@@ -136,12 +136,13 @@ export default async function AdPage({ params }: Params) {
             )}
           </div>
 
-          <div className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+          <div className="rise-in min-w-0 rounded-[var(--radius-hero)] border border-card-edge bg-card p-6 shadow-[var(--shadow-inset-light),var(--shadow-raised)] [--i:1] sm:p-7 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-black/70 px-3 py-1 text-xs font-bold text-white">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-deep px-3 py-1 text-xs font-bold text-white shadow-soft">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-tint" />
                 ممول
               </span>
-              <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
+              <span className="rounded-full border border-accent/15 bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
                 {ad.kindLabel}
               </span>
               {agoLabel(ad.postedAt) && (
@@ -151,19 +152,27 @@ export default async function AdPage({ params }: Params) {
 
             <h1 className="mt-4 text-balance text-h2 font-extrabold">{ad.title}</h1>
 
-            <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line/60 pb-5">
               {ad.price && (
-                <span className="text-3xl font-extrabold text-accent">{ad.price}</span>
+                <span className="text-gradient text-3xl font-extrabold">{ad.price}</span>
               )}
-              {ad.place && <span className="text-ink-muted">{ad.place}</span>}
+              {ad.place && (
+                <span className="inline-flex items-center gap-1.5 text-ink-muted">
+                  <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent">
+                    <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" />
+                    <circle cx="12" cy="9.5" r="2.5" />
+                  </svg>
+                  {ad.place}
+                </span>
+              )}
             </div>
 
             {ad.trades.length > 0 && (
-              <ul className="mt-5 flex flex-wrap gap-2">
+              <ul className="stagger-in mt-5 flex flex-wrap gap-2">
                 {ad.trades.map((s) => (
                   <li
                     key={s}
-                    className="rounded-full bg-accent-soft px-3.5 py-1.5 text-sm font-medium text-accent"
+                    className="rounded-full border border-card-edge bg-ground px-3.5 py-1.5 text-sm font-medium text-accent shadow-soft"
                   >
                     {s}
                   </li>
@@ -197,14 +206,14 @@ export default async function AdPage({ params }: Params) {
               <Link
                 href={publisher.href}
                 spinner={false}
-                className="panel lift mt-6 flex items-center gap-4 p-4"
+                className="lift group mt-6 flex items-center gap-4 rounded-2xl border border-card-edge bg-ground p-4"
               >
                 <Image
                   src={safeImageUrl(publisher.imageUrl)}
                   alt=""
                   width={56}
                   height={56}
-                  className="size-12 shrink-0 rounded-2xl bg-tint object-cover"
+                  className="size-12 shrink-0 rounded-2xl bg-tint object-cover ring-2 ring-surface shadow-raised"
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs text-ink-faint">الناشر</span>
@@ -212,13 +221,17 @@ export default async function AdPage({ params }: Params) {
                     {publisher.name}
                   </span>
                 </span>
-                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent">
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent transition-transform duration-fast ease-[var(--ease-emphasized)] group-hover:-translate-x-1">
                   <path d="M15 6l-6 6 6 6" />
                 </svg>
               </Link>
             )}
 
-            <p className="mt-8 text-xs leading-relaxed text-ink-faint">
+            <p className="mt-7 flex items-start gap-2 text-xs leading-relaxed text-ink-faint">
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-px shrink-0">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5M12 8h.01" />
+              </svg>
               إعلان ممول — المحتوى من مسؤولية المعلن.
             </p>
 
