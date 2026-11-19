@@ -22,7 +22,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
-  fieldsFor,
   offerInfo,
   typeSpec,
   MAX_PROPERTY_IMAGES,
@@ -56,6 +55,7 @@ import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
 import type { SpecValue } from "@/components/catalogue/SpecInput";
 import { validatePropertySpecs } from "@/lib/models/propertySpecs";
+import { areaProblem, areaQuestion, areaToSend, askedAnswers, askedFields, askedRule } from "@/lib/models/propertyAsked";
 import { extraLicenceHint, FORM_HINTS, offerLine, priceHint, specHint, typeDescription } from "@/lib/models/propertyHints";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { placeIdsFor } from "@/lib/api/placeIds";
@@ -268,9 +268,19 @@ export function PropertyForm({
   const spec = typeKey ? typeSpec(typeKey) : undefined;
   const offerMeta = offer ? offerInfo(offer) : undefined;
   const isWanted = offerMeta?.group === "wanted";
+  // What this type is asked under this offer, given the answers so far (`askedFields`): a «نعم» to مسبح opens مسبح مدفأ.
   const fields = useMemo(
-    () => (spec && offer ? fieldsFor(spec, offer) : []),
-    [spec, offer],
+    () => (spec && offer ? askedFields(spec, offer, specs) : []),
+    [spec, offer, specs],
+  );
+  // The area question «المواصفات» opens with, in the type's words; the seeker's for a «مطلوب» ad; none for a bed.
+  const areaQ = spec && offer ? areaQuestion(spec, offer) : null;
+  // The answers this write sends and step 3 checks (`_askedSpecs`): only what it asked, and never an empty one.
+  const askedSpecs = useMemo(
+    () => spec && offer
+      ? Object.fromEntries(Object.entries(askedAnswers(spec, offer, specs)).filter(([, v]) => v !== null && v !== undefined))
+      : {},
+    [spec, offer, specs],
   );
   const licence = licenceState({ existing, number: adLicense, typeKey, city, role, isWanted, check: adCheck, fal });
   // The key the ad is sent with now, for an answer that lands after the number, type or city changed.
@@ -436,7 +446,8 @@ export function PropertyForm({
   /** Step 3 (`_validateStep`'s case 2): the app's `validateSpecs`, «أخرى» answers included. */
   function specProblem(): string | null {
     if (!spec || !offer) return "اختر نوع العقار أولًا";
-    return validatePropertySpecs(spec, offer, specs);
+    // In the order the step draws them: the area first.
+    return areaProblem(areaQ, area) ?? validatePropertySpecs(spec, offer, askedSpecs);
   }
 
   function pricePhotoProblem(): string | null {
@@ -444,12 +455,6 @@ export function PropertyForm({
       const n = Number(price.trim());
       if (!Number.isFinite(n) || n < 0 || n > 100000000000) {
         return "أدخل سعرًا صحيحًا بالريال، أو اتركه فارغًا («على السوم»)";
-      }
-    }
-    if (area.trim()) {
-      const n = Number(area.trim());
-      if (!Number.isFinite(n) || n < 0 || n > 10000000) {
-        return "أدخل مساحة صحيحة بالمتر المربع";
       }
     }
     if (!isWanted && images.length < MIN_PROPERTY_IMAGES) {
@@ -545,7 +550,9 @@ export function PropertyForm({
     setError(null);
     try {
       const fields: PropertyFields = {
-        typeKey, offer, city, district, locationUrl, lat, lng, specs, price, negotiable, area,
+        typeKey, offer, city, district, locationUrl, lat, lng, specs: askedSpecs, price, negotiable,
+        // A type with no area question sends none; an edit of the same type keeps the one the advert holds, unseen.
+        area: String(areaToSend(areaQ, area, typeKey, existing ?? null)),
         photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
         title, description, role,
         // No field asks for a number on the new backend (owner, 10 Nov 2026: contact through the app only): a new ad
@@ -793,10 +800,35 @@ export function PropertyForm({
       <StepPanel index={2} {...panel}>
       {spec && offer ? (
         <>
-          <h3 className="text-h3 font-bold">مواصفات {spec.label}</h3>
+          <h3 className="text-h3 font-bold">{isWanted ? `مواصفات ${spec.label} المطلوب` : `مواصفات ${spec.label}`}</h3>
+          {/* «مطلوب» requires nothing, so it draws no «*» to explain. */}
           <p className="mt-1 text-xs text-ink-faint">
-            الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح إعلانك
+            {isWanted
+              ? "كل الحقول اختيارية — اذكر ما يهمك فيما تبحث عنه"
+              : "الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح إعلانك"}
           </p>
+          {areaQ && (
+            <div data-question="area" className="mt-3 sm:max-w-sm">
+              <FieldHeading htmlFor="prop-area" hintId="prop-area-hint" hint={areaQ.hint}>
+                {areaQ.label}
+                {areaQ.required && <span className="text-danger"> *</span>}{" "}
+                <span className="font-normal text-ink-faint">(م²)</span>
+              </FieldHeading>
+              <input
+                id="prop-area"
+                className={input}
+                dir="ltr"
+                inputMode="numeric"
+                aria-describedby="prop-area-hint"
+                aria-required={areaQ.required === true}
+                value={area}
+                disabled={busy}
+                maxLength={9}
+                placeholder="مثال: 180"
+                onChange={(e) => setArea(keepDigits(e.target.value))}
+              />
+            </div>
+          )}
           <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
             {fields.map((f) => (
               <SpecQuestion
@@ -806,6 +838,8 @@ export function PropertyForm({
                 value={specs[f.key]}
                 disabled={busy}
                 onChange={(v) => setSpec(f.key, v)}
+                optional={isWanted}
+                retired={askedRule(spec.key, f.key).retired}
               />
             ))}
           </div>
@@ -850,23 +884,6 @@ export function PropertyForm({
                 <span className="block text-xs text-ink-faint">{FORM_HINTS.negotiable}</span>
               </span>
             </label>
-          </div>
-          <div className="mt-3 sm:row-span-3 sm:mt-0 sm:grid sm:grid-rows-subgrid">
-            <FieldHeading htmlFor="prop-area" hintId="prop-area-hint" hint={FORM_HINTS.area}>
-              المساحة <span className="font-normal text-ink-faint">(م²)</span>
-            </FieldHeading>
-            <input
-              id="prop-area"
-              className={input}
-              dir="ltr"
-              inputMode="numeric"
-              aria-describedby="prop-area-hint"
-              value={area}
-              disabled={busy}
-              maxLength={9}
-              placeholder="مثال: 180"
-              onChange={(e) => setArea(keepDigits(e.target.value))}
-            />
           </div>
         </div>
         {!isWanted && (

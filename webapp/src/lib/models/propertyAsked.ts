@@ -184,11 +184,11 @@ export function askedFields(
 }
 
 /** `askedAnswers`: the answers cut to the keys `askedFields` asks, which is what the form sends. */
-export function askedAnswers(
+export function askedAnswers<V>(
   spec: PropertyTypeSpec,
   offerKey: string,
-  answers: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
+  answers: Readonly<Record<string, V>>,
+): Record<string, V> {
   const keys = new Set(askedFields(spec, offerKey, answers).map((f) => f.key));
   return Object.fromEntries(Object.entries(answers).filter(([k]) => keys.has(k)));
 }

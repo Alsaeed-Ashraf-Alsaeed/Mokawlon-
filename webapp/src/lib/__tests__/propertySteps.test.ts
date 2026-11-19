@@ -2,6 +2,7 @@
 // (83ddc56a: `_draftJson`, `_saveDraft`, `_restoreDraft`, A9's kept check; `_stepTitles`, `_validateStep`, `_next`,
 // `_submit`'s jump to the first wrong step). The draft is pure functions over a store; the form is called as a function,
 // its state held by stand-ins that record each set, as propertyFormLicence.test.ts does.
+import { askedFields, TYPE_AREA } from "@/lib/models/propertyAsked";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +26,7 @@ import {
 } from "@/components/properties/propertyDraft";
 import { LAST_STEP, STEP_TITLES, stepLine } from "@/components/properties/PropertySteps";
 import { AD_CHECK_KEPT_FOR_MS, adCheckKey } from "@/lib/rega";
-import { fieldsFor, MAX_PROPERTY_IMAGES, typeSpec } from "@/lib/generated/propertySchema";
+import { MAX_PROPERTY_IMAGES, typeSpec } from "@/lib/generated/propertySchema";
 import { FORM_HINTS, OFFER_HINTS, priceHint, specHint, TYPE_DESCRIPTIONS } from "@/lib/models/propertyHints";
 import { REGA_WORDS } from "@/lib/rega";
 
@@ -205,7 +206,7 @@ describe("the form walks them", () => {
   it("the specs step asks every question of the type under the offer, each with its line and ending with «أخرى» (`allowOther: true`)", async () => {
     const tree = await form({ existing: edited });
     const questions = all(tree, (e) => name(e.type) === "SpecQuestion");
-    expect(questions.map((q) => (q.props.field as { key: string }).key)).toEqual(fieldsFor(typeSpec("villa")!, "sale").map((f) => f.key));
+    expect(questions.map((q) => (q.props.field as { key: string }).key)).toEqual(askedFields(typeSpec("villa")!, "sale", edited.specs).map((f) => f.key));
     for (const q of questions) {
       const key = (q.props.field as { key: string }).key;
       expect(q.props.hint, key).toBe(specHint("villa", key));
@@ -245,9 +246,9 @@ describe("the form draws the app's hints (aedc0800), each under its own label", 
     expect(all(tree, (e) => e.type === "p" && String(e.props.children).includes("إعلان «مطلوب» يصف ما تبحث عنه"))).toHaveLength(1);
   });
 
-  it("the form's own fields, in the app's order: the classification, the type, the offer, the price by its offer, the area, the title, the description, the role, the ad licence", async () => {
+  it("the form's own fields, in the app's order: the classification, the type, the offer, the type's own area question opening «المواصفات», the price by its offer, the title, the description, the role, the ad licence", async () => {
     expect(heads(await form({ existing: edited }))).toEqual([
-      FORM_HINTS.group, FORM_HINTS.type, FORM_HINTS.offer, priceHint("villa", "sale"), FORM_HINTS.area,
+      FORM_HINTS.group, FORM_HINTS.type, FORM_HINTS.offer, TYPE_AREA.villa!.hint, priceHint("villa", "sale"),
       FORM_HINTS.title, FORM_HINTS.description, FORM_HINTS.role, REGA_WORDS.adLabelHint,
     ]);
     expect(priceHint("villa", "sale")).toBe("السعر الإجمالي المطلوب للعقار — اتركه فارغًا ليظهر «على السوم»");
@@ -256,7 +257,9 @@ describe("the form draws the app's hints (aedc0800), each under its own label", 
   it("a daily rent's tourism licence says who issues it and that a viewer reads a badge; a bed is priced per bed", async () => {
     const daily = heads(await form({ existing: { ...edited, propertyType: "apartment", offerType: "dailyRent" } }));
     expect(daily.at(-1)).toBe(OFFER_HINTS.dailyRent.extraLicenceHint);
-    expect(daily[3]).toBe("سعر الليلة الواحدة — اتركه فارغًا ليظهر «على السوم»");
+    // A flat's area question opens «المواصفات», before the price; a bed is asked no area, so its price follows the offer.
+    expect(daily[3]).toBe(TYPE_AREA.apartment!.hint);
+    expect(daily[4]).toBe("سعر الليلة الواحدة — اتركه فارغًا ليظهر «على السوم»");
     const bed = heads(await form({ existing: { ...edited, propertyType: "bedSpace", offerType: "monthlyRent" } }));
     expect(bed[3]).toBe("سعر السرير الواحد — اتركه فارغًا ليظهر «على السوم»");
   });

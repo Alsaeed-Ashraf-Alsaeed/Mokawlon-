@@ -51,7 +51,14 @@ describe("the app's validateSpecs, on the site's form", () => {
     const input = FORM.slice(FORM.indexOf("SpecFieldInput("), FORM.indexOf("onChanged:", FORM.indexOf("SpecFieldInput(")));
     expect(input).toContain("allowOther: true,");
     // The site's step 3 is this function, and nothing of its own.
-    expect(SITE).toContain("return validatePropertySpecs(spec, offer, specs);");
+    expect(SITE).toContain("return areaProblem(areaQ, area) ?? validatePropertySpecs(spec, offer, askedSpecs);");
+    // It draws, checks and sends only what it asked, a «مطلوب» ad's questions optional, as the Dart's form does.
+    expect(FORM).toContain("final List<SpecField> fields = askedFields(spec, _offer!, _specs);");
+    expect(SITE).toContain("askedFields(spec, offer, specs)");
+    expect(FORM).toContain("specs: _askedSpecs,");
+    expect(SITE).toContain("specs: askedSpecs,");
+    expect(FORM).toContain("optional: _isWanted,");
+    expect(SITE).toContain("optional={isWanted}");
   });
 
   it("a whole step passes; a required question left empty is asked for by its name", () => {
