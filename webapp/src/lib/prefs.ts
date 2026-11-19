@@ -204,6 +204,15 @@ export const CHANNEL_OF: Record<string, NotificationChannel> = {
   // be muted. The site's inbox reads Firebase today and nothing there writes
   // this type; the line exists so the day it arrives it is not `myWork`'s.
   moderation: "moderation",
+
+  // The property deal (0395) and a project's milestones (0481), as notification_prefs.dart files them: a proposal waiting on
+  // your answer and a milestone's ask are a person waiting, the messages' channel, which cannot be muted; a rating of the
+  // publisher is reputation; the answer to your own proposal is your work moving.
+  dealProposed: "messages",
+  projectMilestone: "messages",
+  propertyRated: "reputationAndLeads",
+  dealConfirmed: "myWork",
+  dealDeclined: "myWork",
 };
 
 /** An unknown type is treated as `myWork` — visible rather than swallowed. */

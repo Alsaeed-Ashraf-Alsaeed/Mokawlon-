@@ -149,7 +149,9 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     server.rows = [coreRow(6, ["request", ID(91)]), coreRow(5, ["good", ID(92)]), coreRow(4, ["worker", ID(93)]), coreRow(3, ["sponsoredAd", ID(94)])];
     const [list] = listOf(await page());
     expect((list.props.initial as Array<{ href: string | null }>).map((v) => v.href))
-      .toEqual([`/requests/${ID(91)}`, `/marketplace/${ID(92)}`, `/contractor/${ID(93)}`, `/ads/${ID(94)}`]);
+      // A shown project may be the reader's or the board's, with a quote of theirs on it or not: the app reads that on tap
+      // (resolveNotificationTarget, 0e6c9866), so its row opens the inbox's door that reads it then, with the notice's kind.
+      .toEqual([`/me/notifications/project/${ID(91)}?type=applicationUpdate&n=${ID(6)}`, `/marketplace/${ID(92)}`, `/contractor/${ID(93)}`, `/ads/${ID(94)}`]);
   });
 
   it("a target that is the visitor's own and not shown opens their own page, in the same transaction (NOTIFICATION TAPS)", async () => {
@@ -157,7 +159,8 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     server.own = [ID(91), ID(94)];
     const [list] = listOf(await page());
     expect((list.props.initial as Array<{ href: string | null }>).map((v) => v.href))
-      .toEqual([`/me/requests/${ID(91)}`, "/me/ads", `/requests/${ID(95)}`]);
+      // The reader's own project, not shown: a notice about its offers opens «العروض على هذا المشروع» (the owner, 17 Nov).
+      .toEqual([`/me/requests/${ID(91)}/offers`, "/me/ads", `/me/notifications/project/${ID(95)}?type=applicationUpdate&n=${ID(4)}`]);
     expect(server.asked).toEqual(["asVisitor"]);
     expect(server.tx.filter((q) => q.text.includes(" AS shown"))).toHaveLength(1);
   });
@@ -211,7 +214,9 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
   it("the list is handed no phone: only the rows", async () => {
     server.rows = [coreRow(1, ["property", ID(90)])];
     const [list] = listOf(await page());
-    expect(Object.keys(list.props).sort()).toEqual(["initial"]);
+    // `gone` is a notice's own id, which a project's door hands back when it found nothing to open: no phone.
+    expect(Object.keys(list.props).sort()).toEqual(["gone", "initial"]);
+    expect(list.props.gone).toBeNull();
   });
 });
 
@@ -222,7 +227,7 @@ describe("a Firebase build reads as before", () => {
     expect(server.asked).toEqual(["currentPhone", "myNotifications (Firebase) +966590008011"]);
     expect(server.tx).toEqual([]);
     expect((list.props.initial as Array<{ href: string | null }>)[0].href).toBe(`/requests/${encodeURIComponent("2024-03-11 09:42:17.123456")}`);
-    expect(Object.keys(list.props)).toEqual(["initial"]);
+    expect(Object.keys(list.props).sort()).toEqual(["gone", "initial"]);
   });
 
   it("nobody signed in goes to the sign-in page", async () => {
@@ -281,8 +286,8 @@ describe("the list asks only its engine (NotificationList)", () => {
   afterEach(() => { vi.doUnmock("@/components/me/notifications/notificationChoice"); });
 
   const views = [
-    { id: ID(1), title: "إشعار 1", body: "", type: "applicationUpdate", read: false, createdAtMs: null, href: `/properties/${ID(90)}`, gone: false },
-    { id: ID(2), title: "إشعار 2", body: "", type: "system", read: false, createdAtMs: null, href: null, gone: false },
+    { id: ID(1), title: "إشعار 1", body: "", type: "applicationUpdate", read: false, createdAtMs: null, href: `/properties/${ID(90)}`, gone: false, opens: true, reply: false },
+    { id: ID(2), title: "إشعار 2", body: "", type: "system", read: false, createdAtMs: null, href: null, gone: false, opens: false, reply: false },
   ];
   async function list() {
     const { NotificationList } = await import("@/components/me/NotificationList");
@@ -302,7 +307,7 @@ describe("the list asks only its engine (NotificationList)", () => {
     await (rowsDrawn(draw())[0].props.onClick as () => Promise<void>)();
     await settle();
     expect(engine.markRead.mock.calls).toEqual([[ID(1)]]);
-    const dots = all(draw(), (e) => e.type === "span" && String(e.props.className ?? "").includes("bg-accent"));
+    const dots = all(draw(), (e) => e.type === "span" && e.props["data-unread"] === true);
     expect(dots).toHaveLength(1);
   });
 
@@ -312,11 +317,11 @@ describe("the list asks only its engine (NotificationList)", () => {
     await (rowsDrawn(draw())[1].props.onClick as () => Promise<void>)();
     await settle();
     expect(engine.markRead.mock.calls).toEqual([[ID(2)]]);
-    const dots = all(draw(), (e) => e.type === "span" && String(e.props.className ?? "").includes("bg-accent"));
+    const dots = all(draw(), (e) => e.type === "span" && e.props["data-unread"] === true);
     expect(dots).toHaveLength(2);
   });
 
-  const dotsOf = (tree: unknown) => all(tree, (e) => e.type === "span" && String(e.props.className ?? "").includes("bg-accent")).length;
+  const dotsOf = (tree: unknown) => all(tree, (e) => e.type === "span" && e.props["data-unread"] === true).length;
   const saidOf = (tree: unknown) => all(tree, (e) => e.props.role === "status").map((e) => wordsOf(e.props.children));
   const markAllOf = (tree: unknown) => all(tree, (e) => e.type === "button" && wordsOf(e.props.children) === "تحديد الكل كمقروء")[0];
   const deletesOf = (tree: unknown) => all(tree, (e) => e.type === "button" && e.props["aria-label"] === "حذف الإشعار");
@@ -435,8 +440,8 @@ describe("G9: an old notice whose item never loaded", () => {
     vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => ({ markRead: async () => true }) }));
     const { NotificationList } = await import("@/components/me/NotificationList");
     const views = [
-      { id: ID(4), title: "قديم", body: "", type: "propertyUpdate", read: false, createdAtMs: null, href: null, gone: true },
-      { id: ID(5), title: "عام", body: "", type: "system", read: false, createdAtMs: null, href: null, gone: false },
+      { id: ID(4), title: "قديم", body: "", type: "propertyUpdate", read: false, createdAtMs: null, href: null, gone: true, opens: false, reply: false },
+      { id: ID(5), title: "عام", body: "", type: "system", read: false, createdAtMs: null, href: null, gone: false, opens: false, reply: false },
     ];
     hooks.states = [];
     const draw = () => { hooks.i = 0; return NotificationList({ initial: views }) as ReactElement; };

@@ -9,6 +9,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { myNotifications } from "@/lib/data/me";
 import { viewFromCore, viewFromFirestoreRow, type NotificationView } from "@/lib/models/notification";
 import { NotificationList } from "@/components/me/NotificationList";
+import { NoticesReadAgain } from "@/components/me/notifications/NoticesReadAgain";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { BadCursorError, myNotifications as inbox, standingOf, targetStandings } from "../../../../../backend/core/src/notifications.ts";
 import { moderatorStanding } from "../../../../../backend/core/src/me.ts";
@@ -52,8 +53,11 @@ async function apiNotifications(cursor: string | null): Promise<Listed | "again"
   return { rows: found.value.items.map((n) => viewFromCore(n, { standing: standingOf(standings, n), moderator })), next: found.value.nextCursor };
 }
 
-export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {
-  const raw = (await searchParams).cursor;
+export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[]; gone?: string | string[] }> }) {
+  const asked = await searchParams;
+  const raw = asked.cursor;
+  // A project's notice whose door found nothing to open (/me/notifications/project/[id]): said on its row, as the app's toast.
+  const gone = typeof asked.gone === "string" && asked.gone !== "" ? asked.gone : null;
   const cursor = typeof raw === "string" && raw !== "" ? raw : null;
   const listed = signInFrom(process.env) === "api" ? await apiNotifications(cursor) : await firebaseNotifications();
   if (!listed) redirect("/login?next=%2Fme%2Fnotifications");
@@ -62,11 +66,12 @@ export default async function NotificationsPage({ searchParams }: { searchParams
 
   return (
     <MeShell title="الإشعارات">
+      <NoticesReadAgain />
       {rows.length === 0 ? (
         <Empty text="لا توجد إشعارات" />
       ) : (
         // Keyed by the page: the list holds its rows in state, which a client navigation to the next page would keep.
-        <NotificationList key={cursor ?? ""} initial={rows} />
+        <NotificationList key={cursor ?? ""} initial={rows} gone={gone} />
       )}
       {next && (
         <div className="mt-6 text-center">

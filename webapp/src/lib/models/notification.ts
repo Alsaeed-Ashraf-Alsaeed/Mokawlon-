@@ -87,6 +87,7 @@ function splitComposed(targetId: string): { owner: string; date: string } | null
  * the URL.
  */
 import type { TargetStanding } from "../../../../backend/core/src/notifications.ts";
+import { UUID_PATTERN } from "../../../../backend/core/src/ids.ts";
 export function notificationHref(
   n: { targetType: string | null; targetId: string | null },
 ): string | null {
@@ -142,7 +143,87 @@ export const PLACE_MINE: Readonly<Record<string, string>> = {
   // ChatsPage(initialState: ChatTabState.closed)); the page's own address for that tab (chatTabs.ts's chatsHref). Since the
   // three tabs (14 Nov), «مغلقة» is the read-only chats alone, the only ones a closing notice is sent about.
   myClosedChats: "/me/chats?state=readOnly",
+  // 0451 (the app's c8b331c7): «عروضي», every quote the contractor filed, where a notice opens when the project of a quote
+  // went out of their reach (0452), as «حسابي» opens it.
+  myOffers: "/me/offers",
 };
+
+/** The API's id (core's UUID_PATTERN): what the app's `isApiId` asks of a chat's, a rating's and a reply's id before a tap
+ *  opens them. */
+const API_ID = new RegExp(UUID_PATTERN);
+const isApiId = (id: string | null): id is string => id !== null && API_ID.test(id);
+
+/** Whether a row is a notice of ONE rating the reader was given (0458; the app's `NotificationTarget.namesARating`, f423c1d9):
+ *  the ratings place with the rating's id. Its row offers «رد», which opens what its tap opens: the rating, its answer box open. */
+export function namesARating(n: { targetType: string | null; targetId: string | null }): boolean {
+  return n.targetType === "ratings" && isApiId(n.targetId);
+}
+
+/** The places that need no id: the page is the place itself (the app's `NotificationTarget.withoutId`). */
+const WITHOUT_ID = new Set(["account", "ratings"]);
+
+/** Whether a row names something a tap can open (the app's `NotificationTarget.opens`): a place, or a target with an id. A row
+ *  that does and finds nothing says «لم يعد هذا العنصر متاحا», as the app's tap does when its target resolves to nothing. */
+export function namesATarget(n: { targetType: string | null; targetId: string | null }): boolean {
+  if (!n.targetType) return false;
+  const place = Object.hasOwn(PLACE_QUEUES, n.targetType) || Object.hasOwn(PLACE_MINE, n.targetType) || WITHOUT_ID.has(n.targetType);
+  return place || (n.targetId !== null && n.targetId !== "");
+}
+
+/** What a tapped notice says when what it names is gone or will not open (notifications_page.dart `notificationGoneMessage`). */
+export const NOTICE_GONE = "لم يعد هذا العنصر متاحا";
+
+/** The «رد» a notice of one rating carries (notification_tile.dart `kNoticeReply`), and the hint on any other row that opens
+ *  something (its «اضغط للعرض»). */
+export const NOTICE_REPLY = "رد";
+export const NOTICE_OPENS = "اضغط للعرض";
+
+/**
+ * Where a notice about a project opens, once what it is about has been read (the app's request branch of
+ * `resolveNotificationTarget`: the reader's own project first, D10, then the board, D2, for whoever is shown it):
+ *
+ * * the reader's own: «العروض على هذا المشروع» for a notice about one of its offers (`opensProjectOffers`, the owner, 17 Nov:
+ *   `applicationUpdate`, or `serviceRequested` while the project is open), the project otherwise;
+ * * a board project: «عرضي على هذا المشروع» for a notice about the contractor's quote (`opensMyQuote`, 0e6c9866, 4c7d7457:
+ *   `applicationUpdate` always; `serviceRequested`, or a finished project's `requestUpdate`/`system`, when they have a quote
+ *   there), the project's page otherwise;
+ * * neither (someone else's project a customer is not shown the board for, or one gone since the inbox was drawn): nothing,
+ *   and the inbox says «لم يعد هذا العنصر متاحا», as the app's tap does.
+ */
+export type ProjectFound =
+  | { mine: { status: string } }
+  | { board: { status: string }; hasQuote: boolean }
+  | { none: true };
+
+const FINISHED = new Set(["completed", "closed"]);
+
+/** Whether a notice of `type` on a board project in `status` asks whether the contractor has a quote there (one read, on tap). */
+export function asksForQuote(type: string | null, status: string): boolean {
+  return type === "serviceRequested" || ((type === "requestUpdate" || type === "system") && FINISHED.has(status));
+}
+
+export function projectNoticeHref(id: string, type: string | null, found: ProjectFound): string | null {
+  const at = encodeURIComponent(id);
+  if ("mine" in found) {
+    const offers = type === "applicationUpdate" || (type === "serviceRequested" && found.mine.status === "open");
+    return offers ? `/me/requests/${at}/offers` : `/me/requests/${at}`;
+  }
+  if ("board" in found) {
+    const quote = type === "applicationUpdate" || (asksForQuote(type, found.board.status) && found.hasQuote);
+    return quote ? `/me/offers/${at}` : `/requests/${at}`;
+  }
+  return null;
+}
+
+/** The inbox's door to a project's notice: read on tap, as the app reads it (`/me/notifications/project/[id]`), with the
+ *  notice's kind and its own id, which the inbox marks «لم يعد هذا العنصر متاحا» when the door finds nothing to open. */
+export function projectNoticeDoor(id: string, type: string | null, notice?: string | null): string {
+  const query = new URLSearchParams();
+  if (type) query.set("type", type);
+  if (notice) query.set("n", notice);
+  const asked = query.toString();
+  return `/me/notifications/project/${encodeURIComponent(id)}${asked ? `?${asked}` : ""}`;
+}
 
 /** Each moderator queue a place opens (0374), and the site's page for it. */
 export const PLACE_QUEUES: Readonly<Record<string, string>> = {
@@ -163,7 +244,7 @@ export const PLACE_QUEUES: Readonly<Record<string, string>> = {
  * comes with no id, or a case's, and is answered first, below.
  */
 export function apiNotificationHref(
-  n: { targetType: string | null; targetId: string | null },
+  n: { targetType: string | null; targetId: string | null; type?: string | null; id?: string | null },
   at: { standing?: TargetStanding; moderator?: boolean } = {},
 ): string | null {
   // TAP GAP (owner, 7 Nov, first-hand, app and site: "pressing any notification … should redirect the user to the
@@ -172,12 +253,31 @@ export function apiNotificationHref(
   // `complaint` is one case, by its id: its page answers a party to it and nobody else (TAP GAP part 2).
   if (n.targetType !== null && Object.hasOwn(PLACE_QUEUES, n.targetType)) return at.moderator ? PLACE_QUEUES[n.targetType] : null;
   if (n.targetType !== null && Object.hasOwn(PLACE_MINE, n.targetType)) return PLACE_MINE[n.targetType];
-  // `ratings` (0409/0410) is the app's ratings page, which the site does not have while it is paused (owner, 10 Nov): the
-  // profile, where the account's ratings are, stands in for it until the site gains the page.
-  if (n.targetType === "account" || n.targetType === "ratings") return "/me/profile";
+  if (n.targetType === "account") return "/me/profile";
+  // `ratings` (0409/0410): the reader's own ratings page; on the rating a notice of one names (0458, the app's f423c1d9), its
+  // answer box open when it is unanswered. One written before 0458 has no id and opens the page alone.
+  if (n.targetType === "ratings") return namesARating(n) ? `/me/ratings?rating=${encodeURIComponent(n.targetId as string)}` : "/me/ratings";
+  // `ratingGiven` (0460, the app's 7ddf337e): a reply to a rating the reader GAVE opens the rated person's ratings page, read
+  // only, on that rating with the reply under it. An item target: nothing without its id.
+  if (n.targetType === "ratingGiven") {
+    if (!isApiId(n.targetId)) return null;
+    const rating = encodeURIComponent(n.targetId);
+    return `/people/by-rated/${rating}/ratings?rating=${rating}`;
+  }
   if (n.targetType === "complaint") return n.targetId ? `/me/complaints/${encodeURIComponent(n.targetId)}` : null;
   if (!n.targetId) return null;
   const id = encodeURIComponent(n.targetId);
+  // A notice about a conversation opens it (the app's ba00e0ec, the owner, 14 Nov: «… you should opne the chat»): a deal
+  // proposed, confirmed or declined, a chat closed or opened again with its advert, a project's milestone (0481: each step is a
+  // card in the chat, where the app's tap opens it). Only by the API's id, as the app's.
+  if (n.targetType === "chat") return isApiId(n.targetId) ? `/me/chats/${id}` : null;
+  // A project: the reader's own and not shown opens their page for it at once (on «العروض على هذا المشروع» for a notice about
+  // its offers); a shown one may be theirs or the board's, and a contractor's quote may be on it, which the app reads on tap, so
+  // the row opens the door that reads it then (projectNoticeHref). One not shown to anyone keeps the queue-or-nothing below.
+  if (n.targetType === "request" && at.standing !== "unseen") {
+    if (at.standing === "own") return projectNoticeHref(n.targetId, n.type ?? null, { mine: { status: "" } });
+    return projectNoticeDoor(n.targetId, n.type ?? null, n.id ?? null);
+  }
   // NOTIFICATION TAPS (owner, 6 Nov; phone's resolveNotificationTarget): a target not shown to everyone opens the
   // caller's own page for it, a listed moderator's queue for it, or nothing — never a public page that 404s.
   if (at.standing === "own" || at.standing === "unseen") {
@@ -222,6 +322,11 @@ export interface NotificationView {
   href: string | null;
   /** G9: the notice was about an item that no longer exists — a tap says «لم يعد هذا العنصر متاحا», as the app's does. */
   gone: boolean;
+  /** It names something a tap can open (`namesATarget`): with no `href`, its tap says «لم يعد هذا العنصر متاحا»; with one, the
+   *  row says «اضغط للعرض», as the app's tile. */
+  opens: boolean;
+  /** A notice of one rating (`namesARating`): its row offers «رد», which opens the rating with its answer box. */
+  reply: boolean;
 }
 
 /** The content kinds a notice can be about (`notification_target`) — as against a place (0374), which has no row. */
@@ -236,7 +341,8 @@ export function noticeGone(n: { targetType: string | null; targetId: string | nu
 export function viewFromFirestoreRow(
   n: { id: string; title: string; body: string; type: string; read: boolean; createdAtMs: number | null; targetType: string | null; targetId: string | null },
 ): NotificationView {
-  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: n.createdAtMs, href: notificationHref(n), gone: false };
+  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: n.createdAtMs, href: notificationHref(n), gone: false,
+    opens: n.targetType !== null && n.targetId !== null && n.targetId !== "", reply: false };
 }
 
 /** A row of the new backend's inbox (core's K1), pointed by `apiNotificationHref` — with where its target stands for the
@@ -247,5 +353,19 @@ export function viewFromCore(
 ): NotificationView {
   const when = Date.parse(n.createdAt);
   return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: Number.isNaN(when) ? null : when, href: apiNotificationHref(n, at),
-    gone: noticeGone(n) };
+    gone: noticeGone(n), opens: namesATarget(n), reply: namesARating(n) };
 }
+
+/**
+ * Each notice type's accent (notification_tile.dart `notificationTypeColor`), the colour of its row's rail and its unread glow,
+ * so the inbox reads as the same product. `MyStyles.c2`, the brand green, is the site's accent token. An unknown type wears
+ * the generic notice's grey (`system`).
+ */
+const C2 = "var(--color-accent)";
+export const NOTICE_TONE: Readonly<Record<string, string>> = {
+  newRating: "#E0A612", newComment: "#2E6FA8", serviceRequested: C2, matchingProject: C2, goodInterest: "#C1612B",
+  applicationUpdate: "#2F8F5B", requestUpdate: "#7A5AA8", contactRequest: "#1F7A8C", newMessage: "#2E6FA8",
+  sponsoredAdUpdate: "#B8860B", propertyUpdate: C2, listingUpdate: C2, system: "#5B6B60", dealProposed: C2,
+  dealConfirmed: "#2F8F5B", dealDeclined: "#B3402B", propertyRated: "#E0A612", moderation: "#8E3B5A", projectMilestone: "#2E7D5B",
+};
+export const noticeTone = (type: string): string => (Object.hasOwn(NOTICE_TONE, type) ? NOTICE_TONE[type] : NOTICE_TONE.system);

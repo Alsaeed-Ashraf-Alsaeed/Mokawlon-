@@ -122,7 +122,9 @@ describe("a notification from the new backend (W-2y): every target a row id, eac
 
   it.each([
     ["worker", `/contractor/${ID}`],
-    ["request", `/requests/${ID}`],
+    // A project's notice opens the inbox's door that reads, on tap, whose project it is and whether a quote of the reader's is
+    // on it (the app's resolveNotificationTarget, 0e6c9866): notificationRouting.test.ts holds where the door then goes.
+    ["request", `/me/notifications/project/${ID}`],
     ["property", `/properties/${ID}`],
     ["listing", `/marketplace/${ID}`],
     // A pre-rebuild good resolved to its listing in the ETL (load/notifications.mjs): the same page.
@@ -144,7 +146,8 @@ describe("a notification from the new backend (W-2y): every target a row id, eac
 
   it("a row whose target did not resolve, and a type the API does not send, link nowhere", () => {
     expect(apiNotificationHref({ targetType: null, targetId: null })).toBeNull();
-    expect(apiNotificationHref(row("chat", ID))).toBeNull();
+    // A conversation opens only by the API's id (ba00e0ec): a uuid's is notificationRouting.test.ts's.
+    expect(apiNotificationHref(row("chat", "fs-thread-1"))).toBeNull();
     expect(apiNotificationHref(row("request", ""))).toBeNull();
   });
 
@@ -152,7 +155,7 @@ describe("a notification from the new backend (W-2y): every target a row id, eac
     // notificationHref reads a request's id as `{phone}/{date}` and links nothing for a bare id; the API's row has a
     // bare id, so the Firestore arm on it would leave every project notification unlinked.
     expect(notificationHref(row("request", ID))).toBeNull();
-    expect(apiNotificationHref(row("request", ID))).toBe(`/requests/${ID}`);
+    expect(apiNotificationHref(row("request", ID))).toBe(`/me/notifications/project/${ID}`);
   });
 });
 
@@ -172,8 +175,9 @@ describe("a target not shown to everyone opens the page that will answer (NOTIFI
     ["sponsoredAd", "unseen", true, "/admin/ads"],
     ["request", "unseen", false, null],
     ["sponsoredAd", "unseen", false, null],
-    // Shown to everyone: its public page, the caller's own included, as the app opens the board's first.
-    ["request", "public", false, `/requests/${ID}`],
+    // Shown to everyone: its public page; a project's through the door that reads, on tap, whether it is the caller's own
+    // (the app reads the caller's own first, D10, then the board's, D2).
+    ["request", "public", false, `/me/notifications/project/${ID}`],
     ["sponsoredAd", "public", true, `/ads/${ID}`],
   ] as const)("%s, %s, moderator %s -> %s", (type, standing, moderator, href) => {
     expect(apiNotificationHref(row(type, ID), { standing, moderator })).toBe(href);
@@ -181,7 +185,7 @@ describe("a target not shown to everyone opens the page that will answer (NOTIFI
 
   it("a type the standing does not concern keeps its page whatever it is told", () => {
     expect(apiNotificationHref(row("worker", ID), { standing: "unseen", moderator: false })).toBe(`/contractor/${ID}`);
-    expect(apiNotificationHref(row("chat", ID), { standing: "own" })).toBeNull();
+    expect(apiNotificationHref(row("chat", ID), { standing: "own" })).toBe(`/me/chats/${ID}`);
   });
 
   it("the inbox reads the standings in its own transaction, once for the page, with the moderator's listing", async () => {
@@ -198,7 +202,7 @@ describe("the list draws one shape from either database, its link decided by the
     expect(viewFromFirestoreRow({ id: "n1", title: "عرض جديد", body: "على مشروعك", type: "applicationUpdate", read: false,
       createdAtMs: 1729760000000, targetType: "request", targetId: `${PHONE}/${DATE}` }))
       .toEqual({ id: "n1", title: "عرض جديد", body: "على مشروعك", type: "applicationUpdate", read: false,
-        createdAtMs: 1729760000000, href: `/requests/${requestSlugFor(DATE)}`, gone: false });
+        createdAtMs: 1729760000000, href: `/requests/${requestSlugFor(DATE)}`, gone: false, opens: true, reply: false });
   });
 
   it("a row of the new backend: its time from the ISO stamp, and the id's link", () => {
@@ -206,7 +210,7 @@ describe("the list draws one shape from either database, its link decided by the
     expect(viewFromCore({ id: "n2", title: "تمت الموافقة", body: "", type: "propertyUpdate", read: true,
       createdAt: "2026-10-24T09:00:00.000Z", targetType: "property", targetId: ID }))
       .toEqual({ id: "n2", title: "تمت الموافقة", body: "", type: "propertyUpdate", read: true,
-        createdAtMs: Date.parse("2026-10-24T09:00:00.000Z"), href: `/properties/${ID}`, gone: false });
+        createdAtMs: Date.parse("2026-10-24T09:00:00.000Z"), href: `/properties/${ID}`, gone: false, opens: true, reply: false });
     expect(viewFromCore({ id: "n3", title: "x", body: "", type: "system", read: false, createdAt: "not a time",
       targetType: null, targetId: null })).toMatchObject({ createdAtMs: null, href: null });
   });
@@ -218,9 +222,10 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
     const { PLACE_QUEUES, PLACE_MINE } = await import("@/lib/models/notification");
     const { existsSync } = await import("node:fs");
     const { join } = await import("node:path");
-    // `complaint` is a case (TAP GAP part 2, /me/complaints/[id]); the rest open a queue or the reader's profile, which
-    // `ratings` (0409) opens too while the site has no ratings page.
-    expect([...Object.keys(PLACE_QUEUES), ...Object.keys(PLACE_MINE), "account", "complaint", "ratings"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
+    // `complaint` is a case (TAP GAP part 2, /me/complaints/[id]); `ratings` the reader's ratings page, on a rating when the
+    // notice names one (0458), and `ratingGiven` the rated person's, on the rating the reader gave (0460): pages of area A's, not
+    // asked for here; the rest open a queue, the reader's profile or one of their own lists («عروضي» among them, 0451).
+    expect([...Object.keys(PLACE_QUEUES), ...Object.keys(PLACE_MINE), "account", "complaint", "ratings", "ratingGiven"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
     for (const path of [...Object.values(PLACE_QUEUES), ...Object.values(PLACE_MINE)]) {
       // The page is the path's: a place may open one of its tabs (`?state=readOnly`), which is the page's query, not a route.
       const [route] = path.split("?");
@@ -271,8 +276,8 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
 
   it("the welcome opens the reader's own profile; a case opens its page (a party's, by id); a prototype key is no place", () => {
     expect(apiNotificationHref({ targetType: "account", targetId: null })).toBe("/me/profile");
-    // A rating's notice (0410): the app opens its ratings page; the site, paused without one, the profile.
-    expect(apiNotificationHref({ targetType: "ratings", targetId: null })).toBe("/me/profile");
+    // A rating's notice written before 0458 names no rating: the ratings page alone (f423c1d9).
+    expect(apiNotificationHref({ targetType: "ratings", targetId: null })).toBe("/me/ratings");
     expect(apiNotificationHref({ targetType: "complaint", targetId: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b" }))
       .toBe("/me/complaints/01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b");
     expect(apiNotificationHref({ targetType: "complaint", targetId: null })).toBeNull();
