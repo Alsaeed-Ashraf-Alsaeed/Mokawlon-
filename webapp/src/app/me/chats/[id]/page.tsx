@@ -19,6 +19,7 @@ import { decodeSegment } from "@/lib/safe";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { threadWithMessages } from "../../../../../../backend/core/src/chat.ts";
 import { threadMilestones } from "../../../../../../backend/core/src/milestones.ts";
+import { readMe } from "../../../../../../backend/core/src/me.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,12 @@ export default async function ChatRoomPage({ params }: Params) {
  * R3: once the project's hire has ended (done or cancelled, as J3's `about.hire` says) and the other account is here, the same
  * transaction reads the hire's page (core's threadMilestones, the API's GET /chats/:id/milestones) for whether the visitor may rate
  * the other side now (`canReview`) and from which side; nothing is read for it while the hire is under way, on any other chat, or
- * about an account that is gone. Core calls per page: one (threadWithMessages), two for a chat whose hire has ended.
+ * about an account that is gone.
+ *
+ * Each message has its sender's picture beside it (the app's 1052c855): the other party's is J3's (`otherImageUrl`, blanked for an
+ * account that is gone), the visitor's own their account's (core's readMe, the same transaction, as «تقييماتي» and an own ad's
+ * page read it), read only for a conversation that is theirs. Core calls per page: two (threadWithMessages, readMe), three for a
+ * chat whose hire has ended.
  */
 async function apiRoom(chatId: string) {
   if (!UUID.test(chatId)) notFound();
@@ -64,11 +70,13 @@ async function apiRoom(chatId: string) {
     const room = await threadWithMessages(tx, chatId, FIRST_PAGE);
     if (!room) return null;
     const ended = hireEndedOf(roomAboutOf(room.thread)) && !room.thread.otherGone;
-    return { ...room, hire: ended ? await threadMilestones(tx, chatId) : null };
+    const hire = ended ? await threadMilestones(tx, chatId) : null;
+    const me = await readMe(tx);
+    return { ...room, hire, me: { name: me?.name ?? "", picture: me?.imageUrl ?? "" } };
   });
   if (!found) redirect(signIn(chatId));
   if (!found.value) notFound();
-  const { thread, messages, hire } = found.value;
+  const { thread, messages, hire, me } = found.value;
   const name = partyName(thread.otherName);
   const closure = roomClosure(thread);
   const about = roomAboutOf(thread);
@@ -85,6 +93,8 @@ async function apiRoom(chatId: string) {
         closure={closure}
         about={about ?? undefined}
         rating={rateOnOf(about, milestonesPage(hire), closure.gone) ?? undefined}
+        otherPicture={closure.gone ? "" : thread.otherImageUrl}
+        me={me}
       />
     </MeShell>
   );

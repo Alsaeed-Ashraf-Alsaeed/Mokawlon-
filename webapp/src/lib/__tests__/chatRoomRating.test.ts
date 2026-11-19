@@ -127,6 +127,7 @@ import {
   type RateDoors, type RateSent, type RateView, type RoomAbout,
 } from "@/lib/models/chatAbout";
 import { milestonesPage, type MessageAsk, type MilestonesPage } from "@/lib/models/projectMilestones";
+import { personAvatar } from "@/lib/models/chatCard";
 
 const REPO = join(__dirname, "..", "..", "..", "..");
 const dart = (p: string) => readFileSync(join(REPO, "mobile-app/lib", p), "utf8");
@@ -759,6 +760,101 @@ describe("a message and a request's card sit on their sender's side, as the app'
     expect(side(SAID[0].id)).toContain("justify-end");
     expect(side("0199b001-0000-7000-8000-000000000002")).toContain("justify-start");
     expect(side("0199b001-0000-7000-8000-000000000003")).toContain("justify-start");
+  });
+});
+
+describe("each sender's picture beside their message, at the page's edge, and the other's in the header (1052c855)", () => {
+  const ask: MessageAsk = {
+    id: "k9", step: "asked", kind: "add", state: "open", mine: true, latest: true, milestoneId: "m1",
+    values: { title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 12000 }, was: null, reason: "", revision: 1,
+  };
+  const MINE = "0199b001-0000-7000-8000-000000000002";
+  const CARD = "0199b001-0000-7000-8000-000000000003";
+  const END = "0199b001-0000-7000-8000-000000000004";
+  const THEIRS = "https://firebasestorage.googleapis.com/v0/b/mk/o/their-face.webp";
+  const OWN = "https://firebasestorage.googleapis.com/v0/b/mk/o/my-face.webp";
+  function room(o: { gone?: boolean } = {}) {
+    open({ hire: "hired", gone: o.gone, initial: [...SAID,
+      { id: MINE, mine: true, text: "تم", imageUrl: null, sentAt: "2026-11-19T09:01:00.000Z" },
+      { id: CARD, mine: true, text: "طلب مرحلة", imageUrl: null, sentAt: "2026-11-19T09:02:00.000Z", ask },
+      { id: END, mine: false, text: "", imageUrl: null, sentAt: "2026-11-19T09:03:00.000Z", ask: { ...ask, step: "accepted", state: "accepted", mine: false } }] });
+    props = { ...props, otherPicture: THEIRS, me: { name: "سلمان", picture: OWN } };
+    return draw();
+  }
+  /** A row's own children in order, by what each is: a picture (whose), the bubble, a request's card. */
+  function rowOf(tree: unknown, key: string): string[] {
+    const li = all(tree, (e) => e.type === "li" && (e as unknown as { key: string }).key === key)[0];
+    const kids = ([] as unknown[]).concat(li.props.children).filter((k) => k && typeof k === "object") as El[];
+    return kids.map((k) => named("PersonAvatar")(k) ? `face:${k.props.who as string}` : named("MilestoneAskCard")(k) ? "card"
+      : named("MilestoneEndLine")(k) ? "line" : "bubble");
+  }
+
+  it("the Dart's row: the picture at the edge, the bubble beside it, its clipped corner the one beside the picture", () => {
+    expect(ROOM).toContain("children: mine ? <Widget>[avatar, gap, bubble] : <Widget>[bubble, gap, avatar],");
+    expect(ROOM).toContain("bottomStart: Radius.circular(mine ? 2.r : 14.r),");
+    expect(ROOM).toContain("bottomEnd: Radius.circular(mine ? 14.r : 2.r),");
+    expect(ROOM).toContain("crossAxisAlignment: CrossAxisAlignment.end,");
+  });
+
+  it("one's own: the visitor's picture first, at the start edge; the other's: the bubble, then their picture at the end edge", () => {
+    const tree = room();
+    expect(rowOf(tree, MINE)).toEqual(["face:mine", "bubble"]);
+    expect(rowOf(tree, SAID[0].id)).toEqual(["bubble", "face:other"]);
+    // A request's card has its sender's picture too; an answer's line across the chat has none.
+    expect(rowOf(tree, CARD)).toEqual(["face:mine", "card"]);
+    expect(rowOf(tree, END)).toEqual(["line"]);
+    // At the bubble's foot.
+    const li = all(tree, (e) => e.type === "li" && (e as unknown as { key: string }).key === MINE)[0];
+    expect(li.props.className).toContain("items-end");
+  });
+
+  it("the clipped corner is the one beside the picture: one's own bottom-start, the other's bottom-end", () => {
+    const tree = room();
+    const bubble = (key: string) => {
+      const li = all(tree, (e) => e.type === "li" && (e as unknown as { key: string }).key === key)[0];
+      return (all(li, (e) => e.type === "div" && typeof e.props.className === "string" && (e.props.className as string).includes("rounded-2xl"))[0]
+        .props.className as string);
+    };
+    expect(bubble(MINE)).toContain("rounded-es-md");
+    expect(bubble(MINE)).not.toContain("rounded-ee-md");
+    expect(bubble(SAID[0].id)).toContain("rounded-ee-md");
+    expect(bubble(SAID[0].id)).not.toContain("rounded-es-md");
+  });
+
+  it("whose picture: the visitor's own from their account, the other's from J3, at 30; the header's at 34, a way to their profile", () => {
+    const tree = room();
+    const faces = all(tree, named("PersonAvatar")).map((f) => f.props);
+    expect(faces.filter((f) => f.who === "mine").every((f) => f.picture === OWN && f.name === "سلمان" && f.size === 30)).toBe(true);
+    const others = faces.filter((f) => f.who === "other");
+    expect(others.map((f) => f.size).sort()).toEqual([30, 34]);
+    expect(others.every((f) => f.picture === THEIRS && f.name === "سلطان")).toBe(true);
+    const header = all(tree, (e) => e.props["data-room-header"] === "")[0];
+    expect(header.props.href).toBe(`/people/by-thread/${T}`);
+    expect(all(header, named("PersonAvatar"))[0].props).toMatchObject({ size: 34, who: "other" });
+    expect(textOf(header)).toBe("سلطان");
+  });
+
+  it("an account that is gone: no picture, the letter of «حساب غير موجود», as the app's room draws it", () => {
+    const tree = room({ gone: true });
+    const others = all(tree, named("PersonAvatar")).map((f) => f.props).filter((f) => f.who === "other");
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every((f) => f.picture === "" && f.name === "حساب غير موجود")).toBe(true);
+  });
+});
+
+describe("personAvatar: their picture, else their first letter, else a person (chat_room_page.dart `_PersonAvatar`)", () => {
+  it("the Dart's rule", () => {
+    expect(ROOM).toContain("return RegExp(r'[0-9+]').hasMatch(first) ? null : first;");
+  });
+  it("a picture the site loads; a letter with its marks; a person for none, a number, or a picture the site would not load", () => {
+    expect(personAvatar("سلطان", "https://firebasestorage.googleapis.com/v0/b/mk/o/a.webp"))
+      .toEqual({ kind: "photo", src: "https://firebasestorage.googleapis.com/v0/b/mk/o/a.webp" });
+    expect(personAvatar("  سلطان", "")).toEqual({ kind: "letter", letter: "س" });
+    expect(personAvatar("ضُحى", "")).toEqual({ kind: "letter", letter: "ضُ" });
+    expect(personAvatar("", "")).toEqual({ kind: "person" });
+    expect(personAvatar("+9665XXXXXXXX", "")).toEqual({ kind: "person" });
+    expect(personAvatar("5 نجوم", "")).toEqual({ kind: "person" });
+    expect(personAvatar("سلطان", "http://evil.example/x.png")).toEqual({ kind: "letter", letter: "س" });
   });
 });
 

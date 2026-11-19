@@ -388,12 +388,25 @@ export interface ChatCardView {
 }
 
 /** The first letter of a name, a whole letter with its marks; null for none, or for a name that is really a number. */
-function initialOf(name: string): string | null {
+export function initialOf(name: string): string | null {
   const trimmed = name.trim();
   if (trimmed === "") return null;
   const [first] = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(trimmed);
   const letter = first?.segment ?? "";
   return letter === "" || /[0-9+]/.test(letter) ? null : letter;
+}
+
+/**
+ * A person in a circle in the chat room (chat_room_page.dart `_PersonAvatar`, the app's 1052c855): their picture when they have one,
+ * else the first letter of their name, else a person for no name or a name that is really a number. No mark for a deleted account:
+ * the room names one «حساب غير موجود» and draws that name's letter, as the app's does. `picture` is the account's own address, ''
+ * for none; one the site would not load is none.
+ */
+export function personAvatar(name: string, picture: string): Exclude<CardAvatar, { kind: "gone" }> {
+  const src = safeImageUrl(picture, "");
+  if (src !== "") return { kind: "photo", src };
+  const letter = initialOf(name);
+  return letter !== null ? { kind: "letter", letter } : { kind: "person" };
 }
 
 /** Whom the card names (ChatApi's thread): «حساب غير موجود» once they deleted their account, «أحد المستخدمين» for an account

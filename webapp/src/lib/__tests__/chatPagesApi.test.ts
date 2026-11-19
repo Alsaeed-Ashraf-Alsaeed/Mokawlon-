@@ -15,6 +15,7 @@ const server = vi.hoisted(() => ({
   tx: [] as Array<{ text: string; values?: unknown[] }>,
   threads: [] as Record<string, unknown>[], messages: [] as Record<string, unknown>[],
   counts: {} as Record<string, number>,
+  me: [] as Record<string, unknown>[],
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
@@ -40,6 +41,8 @@ vi.mock("@/lib/auth/account", () => ({
           return { rows: server.threads.slice(0, Number(values?.[values.length - 1])) };
         }
         if (text.includes("FROM messages m")) return { rows: server.messages.slice(0, Number(values?.[2])) };
+        // Core's readMe: the visitor's own account, for the picture beside their own messages.
+        if (text.includes("FROM accounts a") && text.includes("WHERE a.id = app_account_id()")) return { rows: server.me };
         return { rows: [] };
       },
     };
@@ -126,7 +129,7 @@ function counts(given: Record<string, number> = {}): Record<string, number> {
 }
 
 beforeEach(() => {
-  server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0;
+  server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0; server.me = [];
   server.threads = []; server.messages = []; server.counts = counts();
 });
 
@@ -590,8 +593,11 @@ describe("one conversation on the new backend: J3, as the visitor", () => {
   };
 
   it("hands the room J3's thread and messages, oldest first, and no more than the room draws", async () => {
-    server.threads = [threadRow(1, { id: uuid(4, 1), name: "مؤسسة فوز" }, { low: false, unread: [3, 9] })];
+    const theirs = "https://firebasestorage.googleapis.com/v0/b/mk/o/their-face.webp";
+    const mine = "https://firebasestorage.googleapis.com/v0/b/mk/o/my-face.webp";
+    server.threads = [threadRow(1, { id: uuid(4, 1), name: "مؤسسة فوز" }, { low: false, unread: [3, 9], image: theirs })];
     server.messages = [messageRow(3, false), messageRow(2, true), messageRow(1, false)];
+    server.me = [{ id: ME, phone: null, name: "سلمان", image_url: mine, role: "customer", created_at: "2026-10-01T09:00:00Z", has_profile: false }];
     const tree = await chat(T(1));
     expect(server.asked).toEqual(["asVisitor"]);
     expect(room(tree)).toEqual({
@@ -601,6 +607,9 @@ describe("one conversation on the new backend: J3, as the visitor", () => {
       })),
       // Open, about no project, nobody gone (W2: chatRoomClosed.test.ts holds the rest).
       closure: { closedAs: "", project: false, gone: false },
+      // Each sender's picture (1052c855): the other party's from J3, the visitor's own from their account, in the same transaction.
+      otherPicture: theirs,
+      me: { name: "سلمان", picture: mine },
     });
     const [shell] = named(tree, "MeShell");
     expect(props<{ title: string; lede?: string }>(shell)).toMatchObject({ title: "مؤسسة فوز", lede: "ترميم حمام" });

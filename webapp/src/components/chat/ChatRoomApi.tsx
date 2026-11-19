@@ -53,6 +53,9 @@ import { MilestoneMenu } from "@/components/milestones/MilestoneMenu";
 import { MilestoneSheet } from "@/components/milestones/MilestoneSheet";
 import { ReasonSheet } from "@/components/milestones/ReasonSheet";
 import { ChatAboutBand } from "./ChatAboutBand";
+import { PersonAvatar } from "./PersonAvatar";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { profileHref } from "@/lib/models/publicProfile";
 import { DealBands, DealDialogs } from "./DealStrip";
 import { refreshDealTasks, sayDealToast } from "@/components/deals/DealTasksBanner";
 import { chatDealDoors } from "@/lib/api/chatDeal";
@@ -66,6 +69,9 @@ import {
   COPY_UNSENT, GONE_NOTICE, RoomClosing, closedNotice, closingPlan, isAdvertClosed, roomClosure, roomName, type ClosingView,
   type RoomClosure,
 } from "./roomClosure";
+
+/** No name and no picture: a person in the circle, until the page hands the visitor's own. */
+const NOBODY = { name: "", picture: "" } as const;
 
 /** The Firebase room's sentence for a photo that did not go (ChatRoom's sendImage). */
 export const PHOTO_FAILED = "تعذر رفع الصورة";
@@ -106,6 +112,8 @@ export function ChatRoomApi({
   about: initialAbout = null,
   rating = null,
   today = riyadhDay(),
+  otherPicture = "",
+  me = NOBODY,
 }: {
   chatId: string;
   /** The other party's account, for «إبلاغ» and «حظر» (J3's `otherId`). Kept for a deleted account too — J3 blanks
@@ -131,6 +139,12 @@ export function ChatRoomApi({
   rating?: RateOn | null;
   /** Riyadh's day as the page drew it, so the server's render and the browser's name the same day. */
   today?: Day;
+  /** The other party's picture as J3 named it (`otherImageUrl`), '' for none and for an account that is gone: beside each of
+   *  their messages and in the header (the app's 1052c855). */
+  otherPicture?: string;
+  /** The visitor's own name and picture, from their account (core's readMe, the page's same transaction): beside each of their
+   *  own messages, as the app's room takes them from the profile. */
+  me?: { name: string; picture: string };
 }) {
   const [view, setView] = useState<RoomView>({ messages: initial, notice: null, ended: false });
   const room = useRef<LiveRoom | null>(null);
@@ -435,12 +449,29 @@ export function ChatRoomApi({
   const dealBands = closing.closure.gone || closing.closure.closedAs === "readOnly" ? [] : dealBandsOf(deal.data);
   const closedLine = plan.line && !(plan.line.agreed && dealBands.some((b) => b.kind === "confirmed")) ? plan.line : null;
   const dealWho = dealName(otherName);
+  // Each sender's picture (the app's _PersonAvatar at 30): the other party's under the name the room gives them, «حساب غير موجود»'s
+  // letter once they are gone, whose picture J3 blanks; the visitor's own from their account.
+  const otherFace = closing.closure.gone ? "" : otherPicture;
+  const mineFace = <PersonAvatar name={me.name} picture={me.picture} size={30} who="mine" />;
+  const otherFaceAt = <PersonAvatar name={name} picture={otherFace} size={30} who="other" />;
 
   return (
     <>
       <div className="panel flex h-[calc(100dvh-var(--header-h)-15rem)] min-h-[26rem] flex-col overflow-hidden">
+        {/* Who this is: their picture beside their name (1052c855), the whole a way to their public profile THROUGH this chat (the
+            app's header, S-C1: the door `by-thread`, answered to the chat's two parties only). */}
         <div className="flex items-center justify-between gap-3 border-b border-black/5 px-5 py-3">
-          <span className="truncate text-sm font-semibold">{name}</span>
+          <Link
+            href={profileHref("thread", chatId)}
+            spinner={false}
+            data-room-header=""
+            className="group flex min-w-0 items-center gap-2.5 rounded-full pe-2 transition-colors duration-fast hover:text-accent"
+          >
+            <span className="transition-transform duration-fast group-hover:scale-105">
+              <PersonAvatar name={name} picture={otherFace} size={34} who="other" />
+            </span>
+            <span className="truncate text-sm font-semibold">{name}</span>
+          </Link>
         </div>
 
         {/* ONE card at the top (the app's DealStrip `_Card`; the owner, 13 Nov 2026): what the chat is about, and a project's
@@ -528,7 +559,8 @@ export function ChatRoomApi({
             <li key={m.id} className="mt-3 flex justify-center"><MilestoneEndLine messageId={m.id} ask={m.ask} /></li>
           ) : m.ask ? (
             // A request: a card on its sender's side; buttons only on the newest card of one still open.
-            <li key={m.id} className={`mt-3 flex ${sideOf(m.mine)}`}>
+            <li key={m.id} className={`mt-3 flex items-end gap-1.5 ${sideOf(m.mine)}`}>
+              {m.mine && mineFace}
               <MilestoneAskCard
                 messageId={m.id}
                 ask={m.ask}
@@ -545,15 +577,18 @@ export function ChatRoomApi({
                 onReject={() => s.refuse(m.ask!)}
                 onWithdraw={() => s.withdraw(m.ask!)}
               />
+              {!m.mine && otherFaceAt}
             </li>
           ) : (
-            // A message on its sender's side: one's own from the right of the Arabic page, the other's at its left.
-            <li key={m.id} className={`mt-3 flex ${sideOf(m.mine)}`}>
+            // A message on its sender's side: one's own from the right of the Arabic page, the other's at its left; the sender's
+            // picture beside it at the page's edge, at the bubble's foot, where its clipped corner points (the app's _MessageRow).
+            <li key={m.id} className={`mt-3 flex items-end gap-1.5 ${sideOf(m.mine)}`}>
+              {m.mine && mineFace}
               <div
-                className={`max-w-[78%] px-4 py-2.5 ${
+                className={`min-w-0 max-w-[78%] px-4 py-2.5 ${
                   m.mine
-                    ? "rounded-2xl rounded-ee-md bg-accent text-white shadow-soft"
-                    : "rounded-2xl rounded-es-md border border-line bg-surface"
+                    ? "rounded-2xl rounded-es-md bg-accent text-white shadow-soft"
+                    : "rounded-2xl rounded-ee-md border border-line bg-surface"
                 }`}
               >
                 {m.imageUrl && <MessagePhoto url={m.imageUrl} chatId={chatId} messageId={m.id} />}
@@ -565,6 +600,7 @@ export function ChatRoomApi({
                   {messageTime(m.sentAt)}
                 </time>
               </div>
+              {!m.mine && otherFaceAt}
             </li>
           ))}
           {foot && (
