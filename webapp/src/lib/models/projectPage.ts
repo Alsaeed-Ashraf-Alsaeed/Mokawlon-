@@ -40,6 +40,8 @@ export const PROJECT_PAGE = {
   delete: "حذف",
   deleteTitle: "حذف المشروع",
   deleteBody: "هل تريد حذف هذا المشروع؟ لا يمكن التراجع عن ذلك.",
+  /** The question's other answer, beside the red «حذف». */
+  deleteCancel: "إلغاء",
   deleteFailed: "تعذر حذف الطلب، حاول مرة أخرى",
 } as const;
 
