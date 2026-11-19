@@ -88,12 +88,11 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
         return await (await loadQuoteEngine()).respond(
           { customerPhone, id: requestId, customerName: "", projectSummary: "", projectLocation: "" }, offer, round);
       }
-      // The customer's move never carries milestones: those are the contractor's to re-split.
-      const mine = { kind: round.kind, price: round.price, durationDays: round.durationDays, note: round.note };
+      // The customer's sheets build no milestones (they are the contractor's to re-split), and their engine sends none.
       const engine = await loadOffersEngine();
       const project = { customerPhone, id: requestId, customerName: offer.customerName };
-      if (engine.respond) return await engine.respond(project, offer, mine);
-      return round.kind === "counter" ? await engine.counter(project, offer, mine) : { ok: false, message: failed };
+      if (engine.respond) return await engine.respond(project, offer, round);
+      return round.kind === "counter" ? await engine.counter(project, offer, round) : { ok: false, message: failed };
     } catch {
       // The engine itself did not arrive: nothing was sent.
       return { ok: false, message: failed };
