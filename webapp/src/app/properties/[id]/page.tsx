@@ -3,7 +3,6 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { cache } from "react";
-import Image from "next/image";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { loadPropertyPage } from "@/lib/data/propertyPage";
 import { agoLabel } from "@/lib/models/time";
@@ -11,14 +10,14 @@ import {
   ADVERTISER_ROLE_LABEL,
   cardOfferLabel,
   formatMetaLine,
-  priceLabel,
   priceUnitLabel,
   roomCountsOf,
   typeLabel,
 } from "@/lib/models/property";
 import {
-  adLicenceLive, licenceBadgesOf, pageWidgets, PROPERTY_HIDDEN_NOTICE, type PropertyDetailView,
+  licenceBadgesOf, otherLicenceBadges, pageWidgets, PROPERTY_HIDDEN_NOTICE, type PropertyDetailView,
 } from "@/lib/models/propertyDetail";
+import { liveOf } from "@/lib/models/propertyLive";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { fieldsFor, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
@@ -36,6 +35,12 @@ import { adPublisherHref } from "@/lib/models/publicProfile";
 import { SaveToggle } from "@/components/SaveToggle";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import {
+  LiveAdLicence, LiveDealChips, LiveGallery, LiveLicenceBadges, LivePrice, PropertyLiveIsland, type LiveTarget,
+} from "@/components/properties/PropertyLive";
+import {
+  drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawPrice, Fact,
+} from "@/components/properties/PropertyLiveParts";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -111,7 +116,8 @@ function answeredSpecs(p: PropertyDetailView): { field: SpecField; value: string
 }
 
 export default async function PropertyPage({ params }: Params) {
-  const result = await load((await params).id);
+  const segment = (await params).id;
+  const result = await load(segment);
   if (result.kind === "missing") notFound();
   // For good from an old address, for now from the ad's own id — its owner's page once it leaves the board.
   if (result.kind === "redirect") {
@@ -131,8 +137,17 @@ export default async function PropertyPage({ params }: Params) {
   const mapImage = staticMapUrl({ lat: p.lat, lng: p.lng });
   // Every licence as a badge, never its number — but the ad licence's own, which every viewer reads while it is live
   // (REGA; the owner, 18 Nov 2026). The numbers and the expiry are the moderators', in their queue.
-  const adLicenceShown = p.adLicenseNumber.trim() !== "" && adLicenceLive(p);
-  const licenceBadges = licenceBadgesOf(p);
+  // What follows the advert while it is open (PropertyLive): drawn here first, read again in the browser.
+  const live = liveOf(p);
+  // Read again by the listing's id on the new backend; the owner's own page off the board by its address, the id, by its
+  // owner alone.
+  const target: LiveTarget | null = signIn !== "api"
+    ? null
+    : p.saveKey
+      ? { id: p.saveKey, ownOnly: false }
+      : p.hidden !== null
+        ? { id: decodeSegment(segment), ownOnly: true }
+        : null;
   // advert_age.dart's advertResponsibilityNote: an ad still waiting or refused has not been reviewed into publication.
   const reviewed = p.hidden === null || (p.hidden.status !== "pending" && p.hidden.status !== "rejected");
   const offer = cardOfferLabel(p);
@@ -198,78 +213,9 @@ export default async function PropertyPage({ params }: Params) {
           ]}
         />
 
-        {/* ---------------------------------------------------------------
-            GALLERY
-
-            A property is decided on its pictures, and the page used to show
-            them *below* the licence block in a plain two-up grid at 600px
-            wide. A mosaic — the first image large, the rest banked beside it —
-            is the shape every property portal converged on because it puts the
-            best photo at the size it deserves without hiding the others behind
-            an interaction.
-        --------------------------------------------------------------- */}
-        {p.images.length > 0 && (
-          <div
-            className={`mt-6 grid gap-2.5 overflow-hidden rounded-panel ${
-              p.images.length === 1
-                ? "grid-cols-1"
-                : "sm:grid-cols-[2fr_1fr] lg:grid-cols-[2.2fr_1fr]"
-            }`}
-          >
-            <Image
-              src={safeImageUrl(p.images[0])}
-              alt={p.title}
-              width={1200}
-              height={800}
-              priority
-              className={`w-full bg-tint object-cover ${
-                p.images.length === 1
-                  ? "aspect-[16/9] rounded-panel"
-                  : "aspect-[4/3] rounded-3xl sm:aspect-auto sm:h-full sm:max-h-[32rem]"
-              }`}
-            />
-
-            {p.images.length > 1 && (
-              <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-1 sm:content-start">
-                {p.images.slice(1, 4).map((src, i) => (
-                  <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
-                    <Image
-                      src={safeImageUrl(src)}
-                      alt=""
-                      width={600}
-                      height={450}
-                      className="aspect-[4/3] w-full rounded-3xl bg-tint object-cover"
-                    />
-                  </li>
-                ))}
-                {p.images.length > 4 && (
-                  <li className="grid aspect-[4/3] place-items-center rounded-3xl bg-accent-soft text-sm font-bold text-accent">
-                    +{p.images.length - 4} صورة
-                  </li>
-                )}
-              </ul>
-            )}
-          </div>
-        )}
-
-        {/* The images beyond the mosaic. Still rendered — a listing's fifth
-            photo is often the floor plan — just below the fold rather than
-            competing with the first four. */}
-        {p.images.length > 4 && (
-          <ul className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {p.images.slice(4).map((src, i) => (
-              <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
-                <Image
-                  src={safeImageUrl(src)}
-                  alt=""
-                  width={600}
-                  height={450}
-                  className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover"
-                />
-              </li>
-            ))}
-          </ul>
-        )}
+        <PropertyLiveIsland key={p.canonicalPath} initial={live} target={target} mine={p.hidden !== null}>
+        {/* The gallery first: a property is decided on its pictures (PropertyLiveParts' drawGallery). */}
+        <LiveGallery title={p.title}>{drawGallery(live.images, p.title)}</LiveGallery>
 
         {/* ---------------------------------------------------------------
             BODY — the listing beside a sticky price-and-contact rail.
@@ -286,16 +232,7 @@ export default async function PropertyPage({ params }: Params) {
                 <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
                   {typeLabel(p)}
                 </span>
-                {p.priceNegotiable && (
-                  <span className="rounded-full border border-line px-3 py-1 text-xs text-ink-muted">
-                    قابل للتفاوض
-                  </span>
-                )}
-                {p.dealStatus === "reserved" && (
-                  <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                    محجوز
-                  </span>
-                )}
+                <LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>
                 {posted && <span className="text-xs text-ink-faint">{posted}</span>}
               </div>
 
@@ -406,33 +343,10 @@ export default async function PropertyPage({ params }: Params) {
                     {p.advertiserRole && <> — {ADVERTISER_ROLE_LABEL[p.advertiserRole]}</>}
                   </PublisherLine>
                 </Fact>
-                {adLicenceShown && (
-                  <Fact label="رقم ترخيص الإعلان">
-                    {/* REGA's mark beside the number (the owner, 19 Nov 2026), the seal alone. */}
-                    <span className="flex items-center gap-2">
-                      <OfficialBadge mark="rega" size={18} labelled={false} />
-                      <span dir="ltr">{p.adLicenseNumber.trim()}</span>
-                    </span>
-                  </Fact>
-                )}
+                {/* REGA's mark beside the number (the owner, 19 Nov 2026), the seal alone. */}
+                <LiveAdLicence>{drawAdLicence(live)}</LiveAdLicence>
               </dl>
-              {licenceBadges.length > 0 && (
-                <ul className="mt-4 flex flex-wrap gap-2" data-licence-badges>
-                  {licenceBadges.map((b, i) => (
-                    <li
-                      key={b.key}
-                      data-badge={b.key}
-                      className="rise-in inline-flex items-center gap-1.5 rounded-full border border-accent/15 bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent shadow-soft transition-transform duration-200 hover:-translate-y-0.5"
-                      style={{ "--i": i } as React.CSSProperties}
-                    >
-                      <svg aria-hidden viewBox="0 0 20 20" className="size-4 shrink-0" fill="currentColor">
-                        <path d="M10 1.5l2.2 1.6 2.7-.1.9 2.6 2.2 1.6-.8 2.6.8 2.6-2.2 1.6-.9 2.6-2.7-.1L10 18.5l-2.2-1.6-2.7.1-.9-2.6-2.2-1.6.8-2.6-.8-2.6 2.2-1.6.9-2.6 2.7.1L10 1.5zm3.3 6.2a.9.9 0 00-1.3-1.2L8.9 9.6 7.9 8.6a.9.9 0 10-1.3 1.3l1.6 1.6c.4.4.9.4 1.3 0l3.8-3.8z" />
-                      </svg>
-                      {b.label}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <LiveLicenceBadges others={otherLicenceBadges(p)}>{drawLicenceBadges(licenceBadgesOf(p))}</LiveLicenceBadges>
               <p className="mt-4 text-xs text-ink-faint">
                 {reviewed
                   ? "المحتوى من نشر المعلن وعلى مسؤوليته، وتمت مراجعته قبل النشر."
@@ -452,14 +366,7 @@ export default async function PropertyPage({ params }: Params) {
           <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             <div className="panel p-6 shadow-lift">
               {offer && <p className="text-sm text-ink-faint">{offer}</p>}
-              <p className="mt-1 flex flex-wrap items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-accent">
-                  {priceLabel(p)}
-                </span>
-                {p.price !== null && (
-                  <span className="text-sm text-ink-faint">{priceUnitLabel(p)}</span>
-                )}
-              </p>
+              <LivePrice unit={priceUnitLabel(p)}>{drawPrice(live, priceUnitLabel(p))}</LivePrice>
 
               <div className="mt-6 space-y-2.5">
                 {/* None of the three to the ad's own publisher (PRE-2): on the new backend the visitor's browser asks
@@ -536,6 +443,7 @@ export default async function PropertyPage({ params }: Params) {
 
           </aside>
         </div>
+        </PropertyLiveIsland>
       </Container>
 
       {similar.length > 0 && (
@@ -569,14 +477,5 @@ function DetailSection({
       <h2 className="text-h3 font-bold">{title}</h2>
       <div className="mt-4 border-t border-line/60 pt-5">{children}</div>
     </section>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-2xl bg-ground px-4 py-3">
-      <dt className="text-xs font-semibold text-ink-faint">{label}</dt>
-      <dd className="mt-1 text-sm font-medium">{children}</dd>
-    </div>
   );
 }

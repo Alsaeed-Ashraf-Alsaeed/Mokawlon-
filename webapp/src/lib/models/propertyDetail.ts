@@ -202,8 +202,14 @@ export function adLicenceLive(v: Pick<PropertyDetailView, "offerGroup" | "adLice
  * official badge beside «المعلن» (`falVerified`, `publisherNafath`).
  */
 export function licenceBadgesOf(v: PropertyDetailView, now = Date.now()): { key: string; label: string }[] {
+  return withAdLicenceBadge(v.adLicenseNumber.trim() !== "" && adLicenceLive(v, now), otherLicenceBadges(v));
+}
+
+/** Every chip but the ad licence's, in the app's order: what an advert's page draws whatever its ad licence is doing. */
+export function otherLicenceBadges(
+  v: Pick<PropertyDetailView, "offerType" | "extraLicensed" | "specLicences" | "publisherVerified">,
+): { key: string; label: string }[] {
   const badges: { key: string; label: string }[] = [];
-  if (v.adLicenseNumber.trim() !== "" && adLicenceLive(v, now)) badges.push({ key: "verifiedAd", label: VERIFIED_AD });
   const extra = v.extraLicensed ? extraLicenceBadge(v.offerType) : null;
   if (extra !== null) badges.push({ key: "extra", label: extra });
   for (const key of v.specLicences) {
@@ -212,6 +218,13 @@ export function licenceBadgesOf(v: PropertyDetailView, now = Date.now()): { key:
   }
   if (v.publisherVerified) badges.push({ key: "publisherVerified", label: PUBLISHER_VERIFIED });
   return badges;
+}
+
+/** «إعلان موثّق» first while the ad licence is live, then the others. */
+export function withAdLicenceBadge(
+  licensed: boolean, others: readonly { key: string; label: string }[],
+): { key: string; label: string }[] {
+  return licensed ? [{ key: "verifiedAd", label: VERIFIED_AD }, ...others] : [...others];
 }
 
 /** A Firestore listing, as its page. */
