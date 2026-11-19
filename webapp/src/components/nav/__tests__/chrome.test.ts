@@ -111,3 +111,35 @@ describe("the footer's link groups fold on a phone (worker V12, 19 Nov 2026)", (
     expect(html.match(/<nav aria-label="روابط قانونية"[\s\S]*?<\/nav>/)?.[0].match(/<a /g)).toHaveLength(4);
   });
 });
+
+describe("the footer's brand block on a phone (worker V13, 19 Nov 2026)", () => {
+  /** How deep `at` sits inside the element that opens at `from`: 0 = outside it. */
+  const depthAt = (html: string, from: number, at: number) => {
+    let depth = 0;
+    for (const m of html.slice(from, at).matchAll(/<(\/?)div\b/g)) depth += m[1] ? -1 : 1;
+    return depth;
+  };
+
+  it("the store badge and the support line share one row that wraps: side by side wherever the column holds both", async () => {
+    vi.resetModules();
+    const { SiteFooter } = await import("@/components/SiteFooter");
+    const html = renderToStaticMarkup(createElement(SiteFooter));
+    const row = html.indexOf("<div data-footer-reach");
+    expect(row).toBeGreaterThan(-1);
+    const rowClass = (/class="([^"]*)"/.exec(html.slice(row))?.[1] ?? "").split(/\s+/);
+    expect(rowClass).toEqual(expect.arrayContaining(["mt-7", "flex", "flex-wrap", "items-center", "gap-3"]));
+    const badge = html.indexOf("Google Play", row);
+    const whatsapp = html.indexOf('href="https://wa.me/', row);
+    // Both inside the row: the badge's own wrapper and the support link are its children, in that order.
+    expect(badge).toBeGreaterThan(row);
+    expect(whatsapp).toBeGreaterThan(badge);
+    expect(depthAt(html, row, badge)).toBeGreaterThanOrEqual(2);
+    expect(depthAt(html, row, whatsapp)).toBe(1);
+    // Neither keeps a margin of its own: the row's gap is the only space between them, on one line or two.
+    const badgeWrap = html.lastIndexOf("<div", badge);
+    const tagOf = (i: number) => html.slice(i, html.indexOf(">", i));
+    expect(tagOf(html.indexOf("<div", row + 1))).not.toMatch(/\bm[tsbe]?-\d/);
+    expect(badgeWrap).toBeGreaterThan(row);
+    expect(tagOf(html.lastIndexOf("<a ", whatsapp))).not.toMatch(/\bm[tsbe]?-\d/);
+  });
+});
