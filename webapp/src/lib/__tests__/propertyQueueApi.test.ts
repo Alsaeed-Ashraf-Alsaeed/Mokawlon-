@@ -113,6 +113,9 @@ describe("what the publisher checks say (0484, the app's 650525ef): ✓ checked,
     expect(line({})).toBe("✓ نفاذ · ✓ ترخيص الإعلان لدى الهيئة · ✗ فال");
     expect(line({ ...checks({ nafathVerified: false, adLicenceChecked: false, falVerified: true }) })).toBe("✗ نفاذ · ✗ ترخيص الإعلان لدى الهيئة · ✓ فال");
     expect(line({ advertiserRole: "owner" })).toBe("✓ نفاذ · ✓ ترخيص الإعلان لدى الهيئة");
+    // Each mark from its own check: one checked beside one not (a mark read from its neighbour's check agrees nowhere here).
+    expect(line({ ...checks({ adLicenceChecked: false }) })).toBe("✓ نفاذ · ✗ ترخيص الإعلان لدى الهيئة · ✗ فال");
+    expect(line({ ...checks({ nafathVerified: false, falVerified: true }) })).toBe("✗ نفاذ · ✓ ترخيص الإعلان لدى الهيئة · ✓ فال");
     expect(line({ offerGroup: "wanted", offerType: "wanted" })).toBe("✓ نفاذ");
     expect(line({ ...checks({ falHidden: true }) })).toBe("✓ نفاذ · ✓ ترخيص الإعلان لدى الهيئة · ✗ فال · مخفي حتى تجديد رخصة فال");
     expect(propertyQueueChecks({ ...QUEUED, ...checks({ falHidden: true }) }).at(-1)).toEqual({ label: "مخفي حتى تجديد رخصة فال", ok: null });
