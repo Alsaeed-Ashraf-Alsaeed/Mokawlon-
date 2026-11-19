@@ -176,6 +176,11 @@ describe("a target not shown to everyone opens the page that will answer (NOTIFI
     ["request", "unseen", true, "/admin/projects"],
     ["property", "unseen", true, "/admin/properties"],
     ["listing", "unseen", true, "/admin/listings"],
+    // A pre-rebuild good is a listing by its id: its queue for a moderator, nothing for anyone else — never the public page.
+    ["good", "unseen", true, "/admin/listings"],
+    ["good", "unseen", false, null],
+    ["property", "unseen", false, null],
+    ["listing", "unseen", false, null],
     ["sponsoredAd", "unseen", true, "/admin/ads"],
     ["request", "unseen", false, null],
     ["sponsoredAd", "unseen", false, null],
