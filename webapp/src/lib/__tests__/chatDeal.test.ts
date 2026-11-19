@@ -424,3 +424,49 @@ describe("what the card draws (DealStrip.tsx)", () => {
     expect(rated).not.toContain('data-deal-note="rate"');
   });
 });
+
+describe("the strip's modals (DealDialogs)", () => {
+  type P = { open: boolean; title: unknown; children: unknown; actions?: unknown };
+  async function dialogs(view: Partial<M.DealView>) {
+    vi.resetModules();
+    vi.doMock("@/components/ui/Dialog", () => ({
+      Dialog: (p: P) => createElement("div", { "data-dialog": "", "data-open": String(p.open) }, createElement("h2", null, p.title as never), p.children as never, p.actions as never),
+    }));
+    const { DealDialogs } = await import("@/components/chat/DealStrip");
+    const noop = () => {};
+    return renderToStaticMarkup(createElement(DealDialogs, {
+      view: { ...M.NO_DEAL, ...view }, name: "سعد", onPick: noop, onBack: noop, onAnswer: noop, onLater: noop, onCloseRating: noop,
+      onSendRating: async () => null,
+    }));
+  }
+  afterEach(() => {
+    vi.doUnmock("@/components/ui/Dialog");
+    vi.resetModules();
+  });
+
+  it("«تأكيد أخذ …»: one ad named; several to pick from, the newest chosen, an untitled one said so; «تأكيد» and «رجوع»", async () => {
+    const one = await dialogs({ picking: { of: [{ thing: "good", advertId: "g1", title: "كنبة" }], open: true } });
+    expect(one).toContain(`<h2>${M.dealDialogTitle("good")}</h2>`);
+    expect(one).toContain("«كنبة»");
+    expect(one).not.toContain(M.DEAL_DIALOG_PICK);
+    expect(one).toContain(M.dealDialogBody("سعد"));
+    expect(one).toContain(`>${M.DEAL_DIALOG_CONFIRM}<`);
+    expect(one).toContain(`>${M.DEAL_DIALOG_BACK}<`);
+    const several = await dialogs({ picking: { of: [{ thing: "property", advertId: "p1", title: "فيلا" }, { thing: "good", advertId: "g1", title: "" }], open: true } });
+    expect(several).toContain(`<h2>${M.dealDialogTitle("property")}</h2>`);
+    expect(several).toContain(M.DEAL_DIALOG_PICK);
+    expect(several).toContain(M.DEAL_UNTITLED_AD);
+    expect(several.match(/checked=""/g)).toHaveLength(1);
+    expect(several.indexOf('checked=""')).toBeLessThan(several.indexOf(M.DEAL_UNTITLED_AD));
+  });
+
+  it("E6: the band's question, the ad's title, its two answers and «لاحقًا»; nothing drawn while nothing is held", async () => {
+    const deal = M.parseDeal(wireDeal({ kind: "good", goodId: "g1", goodTitle: "كنبة" }))!;
+    const asked = await dialogs({ asking: { of: deal, open: true } });
+    expect(asked).toContain(`<h2>${M.dealAnswerTitle("سعد", "good")}</h2>`);
+    expect(asked).toContain("«كنبة»");
+    expect(asked).toContain("نعم، أخذت السلعة");
+    expect(asked).toContain(`>${M.DEAL_LATER}<`);
+    expect(await dialogs({})).toBe("");
+  });
+});
