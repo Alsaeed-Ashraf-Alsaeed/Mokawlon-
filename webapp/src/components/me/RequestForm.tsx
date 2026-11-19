@@ -38,7 +38,6 @@ import {
 } from "@/lib/prefs";
 import { TRADES } from "@/lib/generated/services";
 import { MAX_REQUEST_IMAGES, type AskedServiceModel } from "@/lib/models/askedService";
-import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { tradesFromSaved, tradesOnTypeChange } from "@/lib/models/tradesFollowType";
 import { loadRequestEngine } from "./requestChoice";
 import { copyUnsent, fetchPhotoForCopy, type CopyGallery, type HeldPhoto } from "@/lib/photoCopy";
@@ -61,7 +60,6 @@ const MAX_TRADES = 5;
 
 /** The type a key names, or none: a key read back from a draft is the browser's, not the catalogue's. */
 const typeOf = (key: string) => (Object.hasOwn(PROJECT_TYPES, key) ? PROJECT_TYPES[key] : undefined);
-const MAX_LOCATION_URL = 500;
 
 /**
  * The site's half of the project brief — the same six steps the phone asks, as
@@ -255,15 +253,6 @@ export function RequestForm({
     [spec, scope],
   );
 
-  /** The site's pasted link, which the app's form no longer draws (owner, 10 Nov), gated by the very function its draft
-   *  sends it through, so a link the form accepts is a link the draft keeps (the W-2k review's F1); on the pin's frame. */
-  function linkProblems(): RequestProblem[] {
-    if (locationUrl.trim() && mapsUrlOrEmpty(locationUrl) === "") {
-      return [{ field: "pin", message: "رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل" }];
-    }
-    return [];
-  }
-
   /** A photo as the form holds it: its address, beside the upload behind it (none for one held by its address alone). */
   const held = (url: string): HeldPhoto => ({ url, uploadId: uploads[url] ?? null });
   type Galleries = { sitePhotos: HeldPhoto[]; inspiration: HeldPhoto[]; uncopied: ReadonlySet<CopyGallery> };
@@ -275,7 +264,6 @@ export function RequestForm({
       sitePhotos: g.sitePhotos, inspiration: g.inspiration, creating: !existing, uncopied: g.uncopied,
       rejects: rejectionReason,
     }),
-    ...linkProblems(),
   ];
   const problems = problemsWith({ sitePhotos: images.map(held), inspiration: inspiration.map(held), uncopied });
   const stepOf = (p: RequestProblem) => requestProblemStep(p, spec, scope);
@@ -641,7 +629,9 @@ export function RequestForm({
 
           {/* The app's map (the owner, 6 Nov: "make it like publish a property where they pick the location then
               mapbox"): a pin, optional; the camera follows the city above, which stays the step's own field, so a
-              place Mapbox names is not taken for it. The pasted link is kept as an option below. */}
+              place Mapbox names is not taken for it. No pasted link (the owner, 10 Nov 2026: "google map link remove
+              it"; the app's 00a0fd7f): one an old draft or an edited project carries is kept, not shown and not wiped,
+              and refuses nothing — the customer can neither see nor fix it; mapsUrlOrEmpty cleans it on the way out. */}
           <Framed said={said("pin")} frameRef={frameRef("pin")}>
           <div className="mt-4">
             <p className="text-sm font-medium text-ink">{PIN.label}</p>
@@ -663,23 +653,6 @@ export function RequestForm({
                 }}
               />
             </div>
-          </div>
-
-          <div className="mt-4">
-            <Field label={PIN.linkLabel}>
-              <input
-                className={input}
-                dir="ltr"
-                type="url"
-                inputMode="url"
-                maxLength={MAX_LOCATION_URL}
-                value={locationUrl}
-                disabled={busy}
-                placeholder="https://maps.app.goo.gl/…"
-                onChange={(e) => setLocationUrl(e.target.value)}
-              />
-              <span className="mt-1 block text-sm text-ink-faint">{PIN.linkHint}</span>
-            </Field>
           </div>
           </Framed>
 

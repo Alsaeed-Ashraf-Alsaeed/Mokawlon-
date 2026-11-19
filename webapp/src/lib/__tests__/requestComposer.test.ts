@@ -354,15 +354,19 @@ describe("the form", () => {
     expect(form).toContain("upload={pickPhoto}");
   });
 
-  it("gates the maps link with the very function the draft sends it through, as the app does (the W-2k review's F1)", async () => {
-    expect(form).toContain('if (locationUrl.trim() && mapsUrlOrEmpty(locationUrl) === "") {');
-    expect(form).not.toContain("isMapsUrl");
-    // The review's differential: each of these passed the form's old gate and was sent as "". Now the form refuses
-    // every link the draft would drop, because the two are one function.
+  it("draws no pasted maps link and refuses none, as the app's form since 00a0fd7f: a link it opened with is kept, sent cleaned", async () => {
+    // The owner, 10 Nov 2026: "google map link remove it". The pin is the location.
+    expect(form).not.toMatch(/linkProblems|PIN\.linkLabel|PIN\.linkHint|type="url"|setLocationUrl\(e\.target/);
+    expect(form).not.toContain("رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل");
+    // Kept, not shown and not wiped: what an edit or an old draft carries travels on, through the engine's own gate.
+    expect(form).toContain('const [locationUrl, setLocationUrl] = useState(existingLink ?? existing?.locationUrl ?? "");');
+    expect(form).toContain('setLocationUrl(str("locationUrl"));');
+    expect(form).toContain("city, locationUrl, lat, lng, budgetMin, budgetMax, services, isUrgent,");
+    const page = repo("mobile-app/lib/ui/pages/request_form_page.dart");
+    expect(page).not.toMatch(/_locationUrl\.text\.trim\(\)[\s\S]{0,120}mapsUrlOrEmpty/);
+    expect(page).not.toContain("رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل");
     const { mapsUrlOrEmpty } = await import("@/lib/api/mapsUrl");
-    for (const link of ["https://www.google.com/search?q=x", "https://google.com/", "https://goo.gl/AbCd", "https://www.google.com/MAPS/place/x", "https://www.google.com/url?q=https://maps.google.com"]) {
-      expect(mapsUrlOrEmpty(link), link).toBe("");
-    }
+    expect(mapsUrlOrEmpty("https://www.google.com/search?q=x")).toBe("");
     expect(mapsUrlOrEmpty("https://maps.app.goo.gl/r")).toBe("https://maps.app.goo.gl/r");
   });
 
@@ -454,23 +458,20 @@ describe("the project form's pin, as the app's form takes it", () => {
   const APP = (p: string) => readFileSync(join(SRC_DIR, "..", "..", "mobile-app", p), "utf8");
   const FORM = () => readFileSync(join(SRC_DIR, "components/me/RequestForm.tsx"), "utf8");
 
-  it("the app's words: the step's label and hint, the map's line placed and not, the link's label and hint", async () => {
+  it("the app's words: the step's label and hint, the map's line placed and not; no link's label or hint", async () => {
     const { REQUEST_PIN_COPY } = await import("@/lib/models/requestPin");
     expect(REQUEST_PIN_COPY).toEqual({
       label: "موقع المشروع على الخريطة",
       hint: "اختياري — المسافة نصف التسعير",
       placed: "تم تحديد الموقع على الخريطة",
       empty: "اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه",
-      linkLabel: "رابط الموقع من الخرائط",
-      linkHint: "اختياري — الصق رابطًا من خرائط قوقل أو آبل",
     });
     expect(APP("lib/ui/pages/request_form_page.dart")).toContain("_label('موقع المشروع على الخريطة', 'اختياري — المسافة نصف التسعير'),");
     expect(APP("lib/ui/pages/request_form_page.dart")).toContain("showPlaceField: false,");
     const picker = APP("lib/ui/widgets/properties/location_picker.dart");
     for (const said of ["'تم تحديد الموقع على الخريطة'", "'اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه'"]) expect(picker).toContain(said);
-    // The app's picker has no pasted-link box any more (owner, 10 Nov 2026: "google map link remove it", for
-    // every form). The site's form still draws one until its parked half lands (the owner paused the site until
-    // the app ships), so linkLabel and linkHint above are the site's words for now, no longer the app's.
+    // The app's picker has no pasted-link box any more (owner, 10 Nov 2026: "google map link remove it"), and
+    // neither has the site's form.
     for (const gone of ["'رابط الموقع من الخرائط'", "'اختياري — الصق رابطًا من خرائط قوقل أو آبل'"]) expect(picker).not.toContain(gone);
   });
 
@@ -525,10 +526,7 @@ describe("the project form's pin, as the app's form takes it", () => {
     // The draft's own call, not the effect's dependencies, which name the same words.
     expect(form).toMatch(/writeRequestDraft\(phone, \{\s*typeKey, scope, specs, city, locationUrl, lat, lng,\n/);
     expect(form).toMatch(/if \(typeof d\.lat === "number" && typeof d\.lng === "number"\) \{\s*setLat\(d\.lat\);\s*setLng\(d\.lng\);/);
-    expect(form).toContain("<Field label={PIN.linkLabel}>");
-    expect(form).toContain('<span className="mt-1 block text-sm text-ink-faint">{PIN.linkHint}</span>');
-    // The map comes before the link, as the app's.
-    expect(form.indexOf("<LocationPicker")).toBeLessThan(form.indexOf("<Field label={PIN.linkLabel}>"));
+    expect(form).not.toContain("PIN.linkLabel");
   });
 
   it("the picker's line is the caller's when given, the property form's otherwise", () => {
