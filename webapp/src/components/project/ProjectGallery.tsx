@@ -8,15 +8,22 @@
  * its words (`children`, drawn on the server). A project with no photo of either kind draws the same words on the
  * app's green, so it never opens on an empty frame (the owner, 18 Nov 2026).
  *
+ * A tap on the photo opens it at full size (PhotoViewer: the app's `SitePhotoViewer.open(context, urls: photos,
+ * initialIndex: i)`); a swipe moves through them and opens nothing.
+ *
  * Only the photo on show is in the page, through Next's image sizes for the width it is drawn at; the first is the
  * page's largest paint and is fetched first. Transform and opacity only; with reduced motion, a cut. Named for the
  * lead to swap in worker V's primitives at integration.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, SLOW, seconds } from "@/lib/motion";
 import { photoCount } from "@/lib/models/projectPage";
+import { PhotoViewer, swipeStep } from "./PhotoViewer";
+
+/** The tap that opens the photo at full size: a press that did not travel (a swipe opens nothing). */
+export const isTap = (dx: number): boolean => Math.abs(dx) <= 8;
 
 const ROUND =
   "pointer-events-auto grid size-11 place-items-center rounded-full bg-white/85 text-ink shadow-soft backdrop-blur-md transition-transform duration-fast hover:scale-105 active:scale-95";
@@ -24,6 +31,10 @@ const ROUND =
 export function ProjectGallery({ photos, alt, children }: { photos: string[]; alt: string; children: React.ReactNode }) {
   const [at, setAt] = useState(0);
   const [from, setFrom] = useState<number | null>(null);
+  // The photo open at full size; null while none is.
+  const [viewing, setViewing] = useState<number | null>(null);
+  // Whether the press that ends in a click travelled: a swipe's click opens nothing.
+  const swiped = useRef(false);
   const reduce = useReducedMotion();
   const n = photos.length;
   if (n === 0) {
@@ -44,10 +55,12 @@ export function ProjectGallery({ photos, alt, children }: { photos: string[]; al
       className="relative isolate aspect-[4/3] touch-pan-y select-none overflow-hidden rounded-3xl bg-tint shadow-lift sm:aspect-[16/9]"
       onPointerDown={(e) => setFrom(e.clientX)}
       onPointerUp={(e) => {
-        if (from === null || n < 2) return;
+        if (from === null) return;
         const dx = e.clientX - from;
         setFrom(null);
-        if (Math.abs(dx) > 40) go(dx > 0 ? 1 : -1);
+        swiped.current = !isTap(dx);
+        const step = swipeStep(dx);
+        if (n > 1 && step !== 0) go(step);
       }}
       onKeyDown={(e) => {
         if (n < 2) return;
@@ -66,17 +79,29 @@ export function ProjectGallery({ photos, alt, children }: { photos: string[]; al
           exit={{ opacity: 0 }}
           transition={{ duration: reduce ? 0 : seconds(SLOW), ease: EASE.enter }}
         >
-          <Image
-            src={photos[i]}
-            alt={alt}
-            fill
-            priority={i === 0}
-            sizes="(min-width: 1280px) 1200px, 100vw"
-            className="object-cover"
-            draggable={false}
-          />
+          <button
+            type="button"
+            data-photo-open
+            aria-label="عرض الصورة"
+            className="absolute inset-0 cursor-zoom-in"
+            onClick={() => {
+              if (swiped.current) return;
+              setViewing(i);
+            }}
+          >
+            <Image
+              src={photos[i]}
+              alt={alt}
+              fill
+              priority={i === 0}
+              sizes="(min-width: 1280px) 1200px, 100vw"
+              className="object-cover"
+              draggable={false}
+            />
+          </button>
         </motion.div>
       </AnimatePresence>
+      <PhotoViewer photos={photos} alt={alt} start={viewing} onClose={() => setViewing(null)} />
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent from-30% to-black/80" />
       {n > 1 && (
         <>
