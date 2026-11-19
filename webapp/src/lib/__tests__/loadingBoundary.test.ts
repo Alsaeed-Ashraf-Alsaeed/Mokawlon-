@@ -121,6 +121,8 @@ describe("a loading boundary wraps no public page that answers 404 or redirects 
       "app/marketplace/(board)/loading.tsx",
       "app/me/loading.tsx",
       "app/properties/(board)/loading.tsx",
+      // The map's own skeleton (the whole screen, not the list's cards), under the same group: it wraps the map only.
+      "app/properties/(board)/map/loading.tsx",
       "app/requests/(board)/loading.tsx",
     ]);
     expect(throwing.map(rel)).toEqual(expect.arrayContaining([
