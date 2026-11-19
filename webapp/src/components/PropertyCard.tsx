@@ -4,6 +4,7 @@
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import {
+  DEAL_STATUS_LABEL,
   formatMetaLine,
   cardOfferLabel,
   priceLabel,
@@ -38,18 +39,34 @@ import { safeImageUrl } from "@/lib/safe";
  * It takes a `PropertyCardView`, not a `Property`: both databases map into that
  * shape, and it is the card's whole public surface (see `propertyCard.ts`). The
  * author's own «عقاراتي» passes `status` beside it; a public surface passes none.
+ *
+ * Where the deal stands, on a public surface: «محجوز» on every board, and «متاح» where
+ * the caller asks for it (`showAvailable`: a person's public lists, where each ad shows
+ * its status; property_card.dart draws it «where «محجوز» shows», the owner, 12 Nov 2026:
+ * «with the status of all the listings»). Both in the app's colours, white on #B8860B
+ * and on the accent, at .92.
  */
 export function PropertyCard({
   property,
   index = 0,
   status,
+  showAvailable = false,
 }: {
   property: PropertyCardView;
   index?: number;
   status?: OwnerStatus;
+  /** Draw «متاح» on an available ad too (the app's `showAvailable`): a person's public lists only. */
+  showAvailable?: boolean;
 }) {
   const p = property;
   const meta = formatMetaLine(p);
+  const deal = status
+    ? null
+    : p.dealStatus === "reserved"
+      ? "reserved"
+      : showAvailable && p.dealStatus === "available"
+        ? "available"
+        : null;
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
@@ -95,9 +112,14 @@ export function PropertyCard({
             {typeLabel(p)}
           </span>
 
-          {p.dealStatus === "reserved" && !status && (
-            <span className="absolute bottom-3 end-3 rounded-full bg-amber-500/95 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
-              محجوز
+          {deal && (
+            <span
+              className={`absolute bottom-3 end-3 rounded-full px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm ${
+                deal === "reserved" ? "bg-[#B8860B]/92" : "bg-accent/92"
+              }`}
+              data-card-deal={deal}
+            >
+              {DEAL_STATUS_LABEL[deal]}
             </span>
           )}
           {status && (
