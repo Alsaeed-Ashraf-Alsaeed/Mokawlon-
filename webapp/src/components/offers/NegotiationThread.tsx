@@ -53,8 +53,7 @@ export function NegotiationThread({
   ];
 
   return (
-    <section
-      aria-label="التفاوض على السعر"
+    <div
       className="relative mt-3 overflow-hidden rounded-2xl border border-black/[0.06] bg-gradient-to-b from-[#f3f7f4] to-white p-4 text-ink shadow-[var(--shadow-soft)]"
     >
       {/* The keyframes, once per page however many cards draw a talk (React hoists a style by its href and keeps one). */}
@@ -98,7 +97,7 @@ export function NegotiationThread({
           </li>
         ))}
       </ol>
-    </section>
+    </div>
   );
 }
 
