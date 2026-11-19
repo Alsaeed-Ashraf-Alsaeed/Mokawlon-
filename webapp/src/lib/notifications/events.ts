@@ -120,19 +120,9 @@ const riyals = (amount: number): string => {
 // Contractor profile
 // ===========================================================================
 
-/** A contractor answered a review somebody left them. → the reviewer. */
-export const reviewReplied = (a: {
-  contractorName: string;
-  contractorPhone: string;
-  reply: string;
-}): NotificationEvent => ({
-  type: "newComment",
-  title: "رد على تقييمك",
-  body: `${name(a.contractorName)}: ${excerpt(a.reply)}`,
-  targetId: a.contractorPhone,
-  targetType: "worker",
-  actorPhone: a.contractorPhone,
-});
+// An answer to a rating («رد على تقييمك», the app's `reviewReplied`) is not composed here: the database tells the rater in the
+// answer's own transaction (its review_reply door, 0461: `newComment`, opening that rating), from «تقييماتي» on either front end.
+// Its Firebase composer went with its one caller, the contractor's-page reply (38afd9c27).
 
 /** Somebody opened call or WhatsApp on a contractor's profile. → the
  *  contractor.

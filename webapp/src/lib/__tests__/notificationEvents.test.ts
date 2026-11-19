@@ -50,11 +50,6 @@ const ID = "abc123";
 
 /** Every event this site can raise, built once. */
 const built: Record<string, NotificationEvent> = {
-  reviewReplied: events.reviewReplied({
-    contractorName: NAME,
-    contractorPhone: PHONE,
-    reply: TITLE,
-  }),
   contractorContacted: events.contractorContacted({
     customerName: NAME,
     customerPhone: OTHER,
