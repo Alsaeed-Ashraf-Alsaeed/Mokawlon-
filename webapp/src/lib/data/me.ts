@@ -3,7 +3,6 @@
 // المؤلف: السيد بدير
 import "server-only";
 import { askedServiceFromJson, awaitingReview, requestSlugFor } from "@/lib/models/askedService";
-import { requestCompleteness, type RequestReadiness } from "@/lib/models/completeness";
 import { projectCardPlace, projectCardTitle, projectPriceSentence } from "@/lib/models/requestCard";
 
 /**
@@ -130,13 +129,6 @@ export interface RequestRow {
   /** «إلغاء المشروع» (0390), the new backend's alone: the customer cancelled this hired project. Its status is then
    *  `closed`; this makes it «ملغي» and takes the reopen away (D5 refuses it). Absent on Firebase's rows. */
   cancelled?: boolean;
-  /** Which of the three readiness buckets this request is in.
-   *
-   *  Computed HERE rather than shipped as raw fields: the projection exists to
-   *  keep the payload small, and `specs` on fifty requests is a lot of bytes to
-   *  send a browser so it can derive one word. The read cost is unchanged
-   *  either way — the documents are already fetched. */
-  readiness: RequestReadiness;
   /** What «مشاريعي»'s card draws (design D, cab3fd12): the board card's title, the price as one line, the place line
    *  and the first site photo, each by the app's rule (requestCard.ts). */
   card: MyProjectCardBits;
@@ -154,8 +146,8 @@ export interface MyProjectCardBits {
 }
 
 function requestRow(id: string, v: Record<string, unknown>): RequestRow {
-  // The full model, only to score it. Nothing else here needs it, and none of
-  // it is returned.
+  // The full model, for the card's bits and the public page's address; none of it is returned. No readiness is scored
+  // (it was, for a nudge the app's «مشاريعي» never had, removed with it — d1640352).
   const full = askedServiceFromJson(v, { id });
   const services = Array.isArray(v.services)
     ? v.services.filter((s): s is string => typeof s === "string" && s.trim() !== "")
@@ -172,7 +164,6 @@ function requestRow(id: string, v: Record<string, unknown>): RequestRow {
     applicationsCount: typeof v.applicationsCount === "number" ? v.applicationsCount : 0,
     views: typeof v.views === "number" ? v.views : 0,
     services,
-    readiness: requestCompleteness(full).readiness,
     isUrgent: v.isUrgent === true,
     reviewNote: typeof v.reviewNote === "string" ? v.reviewNote : "",
     publicPath: awaitingReview(full.status) ? null : `/requests/${requestSlugFor(id)}`,

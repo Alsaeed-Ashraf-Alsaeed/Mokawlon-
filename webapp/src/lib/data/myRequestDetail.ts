@@ -2,7 +2,6 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { askedServiceFromJson, awaitingReview, type AskedServiceModel } from "@/lib/models/askedService";
-import { requestCompleteness } from "@/lib/models/completeness";
 import { projectCardPlace, projectCardTitle, projectPriceSentence } from "@/lib/models/requestCard";
 import type { RequestKept } from "@/components/me/requestEngine";
 import type { RequestRow } from "./me";
@@ -56,8 +55,9 @@ export function requestFromMine(
 /**
  * One of the visitor's own projects as «طلباتي» lists it (W-2n): core's myRequests row (D9 — the API's GET
  * /me/requests: every state, the ones no board shows included) read as the app's API build reads its list
- * (requestJsonFromMine), into the list's row — the city and the trades by name, the status as it is, and the
- * readiness scored on the very model the edit draws, and D8's view count, which D9 serves its owner (VIEW-COUNTS).
+ * (requestJsonFromMine), into the list's row — the city and the trades by name, the status as it is, and D8's view
+ * count, which D9 serves its owner (VIEW-COUNTS). No readiness: the app's «مشاريعي» draws none, and the owner took
+ * readiness off the publisher's own views (16 Nov), so nothing on the list reads one.
  */
 export function requestRowFromMine(
   m: MyRequest, city: string | null, labels: ReadonlyMap<number, string>, phone: string, district: string | null = null,
@@ -66,7 +66,7 @@ export function requestRowFromMine(
   return {
     id: m.id, serviceDetails: m.details, location: city ?? "", date: m.postedAt, isOpen: m.status === "open",
     status: m.status, applicationsCount: m.applicationsCount, views: m.views, services: request.services,
-    isUrgent: m.isUrgent, reviewNote: m.reviewNote, readiness: requestCompleteness(request).readiness,
+    isUrgent: m.isUrgent, reviewNote: m.reviewNote,
     // The public page's own address, the slug (the API's canonicalPath, as /me/properties and /me/goods link theirs):
     // by the id the page answers a redirect, and a prefetched redirect looped (the W-2n review's F1). None where the
     // public page shows none (its N1).

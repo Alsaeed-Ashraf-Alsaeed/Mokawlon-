@@ -36,7 +36,7 @@ vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.pu
 vi.mock("@/lib/data/me", () => ({
   myRequests: async () => {
     server.asked.push("myRequests (Firebase)");
-    return [{ id: "2026-10-23 09:00:00.000000", serviceDetails: "تسريب", location: "الرياض", date: "2026-10-23 09:00:00.000000", isOpen: true, status: "open", applicationsCount: 1, views: 7, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: "thin", publicPath: "/requests/2026-10-23%2009%3A00%3A00.000000", card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } }];
+    return [{ id: "2026-10-23 09:00:00.000000", serviceDetails: "تسريب", location: "الرياض", date: "2026-10-23 09:00:00.000000", isOpen: true, status: "open", applicationsCount: 1, views: 7, services: ["سباك"], isUrgent: false, reviewNote: "", publicPath: "/requests/2026-10-23%2009%3A00%3A00.000000", card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } }];
   },
 }));
 vi.mock("@/components/me/MyRequestActions", () => ({ MyRequestActions: function MyRequestActions() { return null; } }));
@@ -93,7 +93,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("a project as the list shows it (requestRowFromMine)", () => {
-  it("its own id, the city and the trades by name, the status as it is, readiness scored, and the board's own view count (VIEW-COUNTS)", async () => {
+  it("its own id, the city and the trades by name, the status as it is, and the board's own view count (VIEW-COUNTS) — no readiness", async () => {
     const { requestRowFromMine } = await import("@/lib/data/myRequestDetail");
     const { myRequests } = await import("../../../../backend/core/src/request-write.ts");
     database([ROW(A, "pending", { review_note: "" }), ROW(B, "open", { views: "4" })]);
@@ -102,11 +102,22 @@ describe("a project as the list shows it (requestRowFromMine)", () => {
     expect(listed).toEqual([
       // A project awaiting review has no public page; an open one is linked by its slug, never its id (the W-2n
       // review's F1 and N1).
-      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null, takenDown: false, cancelled: false, card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } },
-      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}`, takenDown: false, cancelled: false, card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } },
+      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", publicPath: null, takenDown: false, cancelled: false, card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } },
+      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}`, takenDown: false, cancelled: false, card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } },
     ]);
-    // The same score the model gives: a project with no type, no budget and no photo is thin.
-    expect(listed[1].readiness).toBe("thin");
+    // No readiness is scored or carried: nothing on «مشاريعي» reads one (the app's list draws none, and the owner took
+    // readiness off the publisher's own views, 16 Nov) — toEqual above would pass over an undefined one, so asked here.
+    for (const row of listed) expect(Object.keys(row)).not.toContain("readiness");
+  });
+
+  it("neither row builder scores a readiness, and the row has no field for one (Firebase's requestRow, requestRowFromMine)", () => {
+    const me = read("lib/data/me.ts");
+    const row = /export interface RequestRow \{([\s\S]*?)\n\}/.exec(me)?.[1] ?? "";
+    expect(row).toContain("card: MyProjectCardBits;");
+    expect(row).not.toMatch(/^\s*readiness\??:/m);
+    for (const file of ["lib/data/me.ts", "lib/data/myRequestDetail.ts"]) {
+      expect(read(file), file).not.toContain("requestCompleteness");
+    }
   });
 });
 
