@@ -4,7 +4,6 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { keepDigits } from "@/lib/digits";
 import {
   CHANNELS,
   CHANNEL_DESCRIPTION,
@@ -80,7 +79,9 @@ export function SettingsPanel() {
     setSaid(null);
   }
   function saveBids() {
-    saveBidDefaults(bids);
+    // No validity window is asked any more — an offer never expires (6ebdb435; the owner, 16 Nov 2026: «the offer should
+    // never expire») — and one an older version saved is cleared on this save, as the app removes its key.
+    saveBidDefaults({ ...bids, validDays: 0 });
     setDraft(null);
     setSaid("تم حفظ عرضك الافتراضي");
   }
@@ -152,21 +153,6 @@ export function SettingsPanel() {
           </span>
         </label>
 
-        <label className="mt-4 block">
-          <span className="mb-1.5 block font-medium">مدة سريان السعر الافتراضية</span>
-          <span className="flex items-center gap-2">
-            <input
-              value={bids.validDays > 0 ? String(bids.validDays) : ""}
-              onChange={(e) => edit({ ...bids, validDays: Number(keepDigits(e.target.value)) || 0 })}
-              inputMode="numeric"
-              maxLength={4}
-              placeholder="اختياري"
-              dir="ltr"
-              className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"
-            />
-            <span className="text-sm text-ink-faint">يوم</span>
-          </span>
-        </label>
 
         <div className="mt-4">
           <span className="mb-1.5 block font-medium">المواد</span>
