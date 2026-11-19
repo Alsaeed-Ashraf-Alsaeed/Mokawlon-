@@ -24,6 +24,8 @@ import {
   type ListingFamily,
 } from "@/lib/generated/listingSchema";
 import { CONDITION_LABEL, type ListingCondition, type ListingOfferGroup } from "@/lib/models/listing";
+import type { ListingsOptions } from "@/lib/data/listings";
+import { sinceDate } from "@/lib/since";
 import {
   POSTED_SINCE,
   groupDigits,
@@ -259,4 +261,26 @@ export function marketSearch(f: MarketFilters): URLSearchParams {
 export function marketHref(base: string, f: MarketFilters): string {
   const s = marketSearch(f).toString();
   return s ? `${base}?${s}` : base;
+}
+
+/**
+ * The filters as the goods board's data layer takes them (`ListingsOptions`): the place, a حي only under it, the
+ * category key, the condition, the «المزيد» set (the brand to H1, matched from its first letters), the window as its
+ * first day, the order.
+ */
+export function marketOptions(f: MarketFilters): ListingsOptions {
+  return {
+    offerGroup: f.offerGroup,
+    place: f.city || undefined,
+    district: f.city && f.district ? f.district : undefined,
+    category: f.category || undefined,
+    condition: f.condition ?? undefined,
+    brand: f.ranges.brand || undefined,
+    deliveryOnly: f.ranges.deliveryOnly,
+    qtyMin: f.ranges.qtyMin,
+    priceMin: f.ranges.priceMin,
+    priceMax: f.ranges.priceMax,
+    postedAfter: sinceDate(f.since ? String(f.since) : null),
+    sort: f.sort,
+  };
 }

@@ -1,7 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { PageSkeleton } from "@/components/PageSkeleton";
+import { BoardPageSkeleton } from "@/components/boards/BoardSkeleton";
 
 /**
  * The board's skeleton, and only the board's. It sits in the `(board)` route group so it
@@ -14,5 +14,5 @@ import { PageSkeleton } from "@/components/PageSkeleton";
  * `loadingBoundary.test.ts` holds every `loading.tsx` to this.
  */
 export default function Loading() {
-  return <PageSkeleton />;
+  return <BoardPageSkeleton tabs={3} />;
 }
