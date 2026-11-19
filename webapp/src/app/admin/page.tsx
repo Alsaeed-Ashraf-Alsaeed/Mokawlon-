@@ -72,24 +72,40 @@ export default async function AdminHub() {
   return (
     <main>
       <Container className="pb-[var(--section-y)] pt-8">
-        <p className="eyebrow mb-3">للمشرفين</p>
-        <h1 className="border-b border-line/70 pb-6 text-h2 font-extrabold">
+        <p className="eyebrow rise-in mb-3">للمشرفين</p>
+        <h1 className="rise-in border-b border-line/70 pb-6 text-h2 font-extrabold [--i:1]">
           لوحة الإشراف
         </h1>
-
-        <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {queues.map((q, i) => (
+        {/* The queues arrive as one wave, and the pointer lifts the card inside each item: a reveal holds its end
+            transform, so a lift on the element that arrives would never move. A queue with work in it says so with
+            a beating dot beside its line. */}
+        <ul className="stagger-in mt-8 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
+          {queues.map((q) => (
             <li key={q.href}>
               <Link
                 href={q.href}
-                className="panel lift rise-in block p-7"
-                style={{ "--i": i } as React.CSSProperties}
+                className="lift group relative isolate block overflow-hidden rounded-[var(--radius-panel)] border border-card-edge bg-card p-5 shadow-[var(--shadow-inset-light),var(--shadow-soft)] sm:p-7"
               >
-                <span className="block text-4xl font-extrabold tabular-nums text-accent" dir="ltr">
+                <span
+                  aria-hidden="true"
+                  className="absolute -end-12 -top-12 -z-10 size-44 rounded-full bg-[radial-gradient(closest-side,var(--color-accent-soft),transparent)] opacity-0 transition-opacity duration-medium group-hover:opacity-100"
+                />
+                <span className="inline-block text-3xl font-extrabold tabular-nums text-accent sm:text-4xl" dir="ltr">
                   {q.count.more ? `${q.count.count}+` : q.count.count}
                 </span>
-                <span className="mt-2 block font-bold">{q.title}</span>
-                <span className="mt-1 block text-sm text-ink-faint">
+                <span className="mt-2 flex items-center justify-between gap-3 font-bold">
+                  {q.title}
+                  <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent transition-transform duration-fast ease-[var(--ease-emphasized)] group-hover:-translate-x-1">
+                    <path d="M15 6l-6 6 6 6" />
+                  </svg>
+                </span>
+                <span className="mt-1 flex items-center gap-2 text-sm text-ink-faint">
+                  {q.count.count > 0 && (
+                    <span aria-hidden="true" className="relative flex size-2 shrink-0">
+                      <span className="absolute inset-0 rounded-full bg-accent opacity-60 motion-safe:animate-ping" />
+                      <span className="relative size-2 rounded-full bg-accent" />
+                    </span>
+                  )}
                   {q.count.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}
                 </span>
               </Link>
