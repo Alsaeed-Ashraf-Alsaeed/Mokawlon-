@@ -461,6 +461,35 @@ describe("once the hire has ended, and the review of the contractor (the app's _
     expect(after(door(may, true), "refused")).toEqual(door(may));
   });
 
+  it("the box opens by itself once a step of the card finished the project: the app's _openReviewComposer after _finishAlone and _acceptCloseFromCard", async () => {
+    const { reviewDoorFirst: first, reviewOpensAfter } = await import("@/lib/models/hireClose");
+    /** A method of the section's state, up to its closing brace. */
+    const method = (name: string) => {
+      const at = SECTION.indexOf(`Future<void> ${name}(`);
+      expect(at, name).toBeGreaterThan(-1);
+      return SECTION.slice(at, SECTION.indexOf("\n  }\n", at));
+    };
+    const opens = (name: string) => method(name).includes("await _openReviewComposer(approved);");
+    expect(["_finishAlone", "_acceptCloseFromCard", "_askCloseFromCard", "_withdrawCloseFromCard", "_confirmCancel"].map(opens))
+      .toEqual([true, true, false, false, false]);
+    expect((["alone", "accept", "ask", "withdraw"] as const).map(reviewOpensAfter)).toEqual([true, true, false, false]);
+    // Open from the first draw only when asked AND the composer is offered: one may be written, and the account is named.
+    const offered = { ...may, account: "acc-1" };
+    const shut = (standing: unknown) => ({ standing, open: false, sending: false });
+    expect(first(offered, true)).toEqual({ standing: offered, open: true, sending: false });
+    expect(first(offered, false)).toEqual(shut(offered));
+    expect(first({ ...may, account: null }, true)).toEqual(shut({ ...may, account: null }));
+    expect(first({ ...written, account: "acc-1" }, true)).toEqual(shut({ ...written, account: "acc-1" }));
+    expect(first(null, true)).toEqual(shut(null));
+    // The card asks for it when such a step lands, and the ended card it turns into after the read again opens with it.
+    const card = readFileSync(join(__dirname, "..", "..", "components/me/CompleteProject.tsx"), "utf8");
+    expect(card).toMatch(/if \(!done\) return settle\(\);\n\s+if \(reviewOpensAfter\(step\)\) onFinished\?\.\(\);/);
+    expect(card).toContain("onFinished={() => setRateNext(true)}");
+    expect(card).toContain("<HireEndedCard ended={hire.ended} projectId={serviceDate} hire={hire} rateFirst={rateNext} />");
+    expect(card).toContain("const [door, act] = useReviewDoor(hire.review ?? null, rateFirst);");
+    expect(card).toContain("useState<ReviewDoor>(() => reviewDoorFirst(review, asked))");
+  });
+
   it("the card once ended: its title and line, «قيّم المقاول» only while offered, and no step and no cancel", async () => {
     const { CompleteProject } = await import("@/components/me/CompleteProject");
     const m = await import("@/lib/models/hireClose");

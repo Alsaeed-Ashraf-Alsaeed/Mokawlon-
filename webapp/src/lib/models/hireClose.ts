@@ -146,6 +146,21 @@ export interface ReviewDoor { standing: ReviewStanding | null; open: boolean; se
  *  review filed; refused by name («already», or another refusal). */
 export type ReviewEvent = "open" | "close" | "sending" | "settled" | "reviewed" | "refused";
 
+/** The card's steps, by their buttons: state 1's ask, state 2's withdraw, state 3's accept, state 4's finish alone. */
+export type HireStep = "ask" | "withdraw" | "accept" | "alone";
+
+/** Whether the app opens the review composer by itself once this step lands (`_openReviewComposer` after `_finishAlone` and
+ *  after `_acceptCloseFromCard`): the project is finished, and the customer has just said so, «the one moment a rating is most
+ *  likely to actually get written». Asking or taking back a close finishes nothing; a cancel only asks the store again. */
+export const reviewOpensAfter = (step: HireStep): boolean => step === "alone" || step === "accept";
+
+/** The door as the ended card first draws it: the box open at once when the step that finished the project asked for the review
+ *  and the composer is offered (the store says one may be written, and names the account), shut otherwise. */
+export function reviewDoorFirst(review: ReviewOnCard, asked: boolean): ReviewDoor {
+  const shut: ReviewDoor = { standing: review, open: false, sending: false };
+  return asked && review !== null && review.account !== null ? reviewDoorAfter(shut, "open") : shut;
+}
+
 /**
  * The door after each event (the app's `_openReviewComposer`): the box opens only while the composer is offered and no send is
  * out (a box closed while its send was out waits for its answer, as the app waits for `outcome.settled`); filed, the review is

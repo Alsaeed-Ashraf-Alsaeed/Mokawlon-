@@ -22,6 +22,9 @@
  * written (`hire.review`, F2, read with the project), the card offers «قيّم المقاول»: the box the project's chat opens (RateInChat's
  * RateBox: the contractor page's review form, ReviewFormLive, handed THIS project), fetched the first time it opens. Filed, the card
  * thanks, for good; refused by name, it says why, and after «already» the page is read again (the app's `_openReviewComposer`).
+ * Right after a step of the card finished the project (D6 alone, or the contractor's close accepted), the box opens by itself
+ * once the page is read again, while one may be written: the app opens its composer then, after `_finishAlone` and
+ * `_acceptCloseFromCard` (a cancel only asks the store again).
  *
  * On Firebase it stays the card it was: the status, the job credit and the notice (`offers/offersChoice.ts`, W-2o), ported from
  * `completeAskedServiceFromCubit` in `user_cubit.dart`, in the order that function commits things and for the same reasons.
@@ -45,7 +48,8 @@ import { RATE_THANKS, STEP_DONE_MS, rateStart } from "@/lib/models/chatAbout";
 import type { ChatWith } from "@/lib/models/chatOpen";
 import {
   FINISH_ALONE_WORDS, HIRE_CLOSE_LABELS, HIRE_CLOSE_TITLE, HIRE_ENDED_TITLE, RATE_CONTRACTOR, hireCloseLine, hireCloseOf,
-  hireEndedLine, mayReview, reviewDoorAfter, type HireEnded, type ReviewDoor, type ReviewEvent, type ReviewOnCard,
+  hireEndedLine, mayReview, reviewDoorAfter, reviewDoorFirst, reviewOpensAfter, type HireEnded, type HireStep, type ReviewDoor,
+  type ReviewEvent, type ReviewOnCard,
 } from "@/lib/models/hireClose";
 import type { MilestonesPage } from "@/lib/models/projectMilestones";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
@@ -100,6 +104,10 @@ export function CompleteProject({
   /** «إلغاء المشروع», drawn under the card's own buttons. */
   children?: ReactNode;
 }) {
+  // A step that finished the project (D6 alone, or the contractor's close accepted) asks for the review next: the app opens its
+  // composer right after (`_openReviewComposer`). Kept here, above both cards, so it outlives the read again that turns the card
+  // into the ended one.
+  const [rateNext, setRateNext] = useState(false);
   if (hire === null) {
     return (
       <FirebaseComplete
@@ -111,9 +119,15 @@ export function CompleteProject({
       />
     );
   }
-  if (hire.ended) return <HireEndedCard ended={hire.ended} projectId={serviceDate} hire={hire} />;
+  if (hire.ended) return <HireEndedCard ended={hire.ended} projectId={serviceDate} hire={hire} rateFirst={rateNext} />;
   return (
-    <HireCloseCard project={{ customerPhone, id: serviceDate, customerName }} details={serviceDetails} contractorPhone={contractorPhone} hire={hire}>
+    <HireCloseCard
+      project={{ customerPhone, id: serviceDate, customerName }}
+      details={serviceDetails}
+      contractorPhone={contractorPhone}
+      hire={hire}
+      onFinished={() => setRateNext(true)}
+    >
       {children}
     </HireCloseCard>
   );
@@ -121,10 +135,16 @@ export function CompleteProject({
 
 /** The card once the hire has ended (the app's `_completionCard` for a completed or cancelled project): how it ended and with
  *  whom, or the review's thanks or question, and «قيّم المقاول» while the review may be written. No step, and no cancel. */
-function HireEndedCard({ ended, projectId, hire }: { ended: HireEnded; projectId: string; hire: HireOnCard }) {
+function HireEndedCard({ ended, projectId, hire, rateFirst = false }: {
+  ended: HireEnded;
+  projectId: string;
+  hire: HireOnCard;
+  /** The step that ended the hire here asked for the review: the box opens at once while one may be written. */
+  rateFirst?: boolean;
+}) {
   const reduced = useReducedMotion() ?? false;
   const titleId = useId();
-  const [door, act] = useReviewDoor(hire.review ?? null);
+  const [door, act] = useReviewDoor(hire.review ?? null, rateFirst);
   const line = hireEndedLine(ended, hire.contractorName, door.standing);
   return (
     <section
@@ -165,10 +185,11 @@ function LineSwap({ line, reduced }: { line: string; reduced: boolean }) {
   );
 }
 
-/** The review's door, kept by the card: the server's standing (a read again of the page replaces it), the box, a send out. */
-function useReviewDoor(review: ReviewOnCard): [ReviewDoor, (event: ReviewEvent) => void] {
+/** The review's door, kept by the card: the server's standing (a read again of the page replaces it), the box, a send out; open
+ *  from the first draw when the step that finished the project asked for it. */
+function useReviewDoor(review: ReviewOnCard, asked = false): [ReviewDoor, (event: ReviewEvent) => void] {
   const [served, setServed] = useState<ReviewOnCard>(review);
-  const [door, setDoor] = useState<ReviewDoor>({ standing: review, open: false, sending: false });
+  const [door, setDoor] = useState<ReviewDoor>(() => reviewDoorFirst(review, asked));
   if (review !== served) {
     setServed(review);
     setDoor((d) => ({ ...d, standing: review }));
@@ -236,16 +257,18 @@ function ReviewDoorView({ door, act, review, name, projectId, projectTitle }: {
 }
 
 /** A step of the card's, by its button. */
-type Step = "ask" | "withdraw" | "accept" | "alone";
+type Step = HireStep;
 
 /** What a step left to do once it settles: the page it drew last, and whether the project is read again. */
 interface Left { page?: MilestonesPage; refresh: boolean }
 
-function HireCloseCard({ project, details, contractorPhone, hire, children }: {
+function HireCloseCard({ project, details, contractorPhone, hire, onFinished, children }: {
   project: { customerPhone: string; id: string; customerName: string };
   details: string;
   contractorPhone: string;
   hire: HireOnCard;
+  /** A step finished the project here (`reviewOpensAfter`): the ended card then opens the review's box. */
+  onFinished?: () => void;
   children?: ReactNode;
 }) {
   const router = useRouter();
@@ -313,6 +336,7 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
       if (left.refresh) router.refresh();
     };
     if (!done) return settle();
+    if (reviewOpensAfter(step)) onFinished?.();
     setLanded(step);
     hold.current = window.setTimeout(settle, reduced ? 300 : STEP_DONE_MS);
   }
