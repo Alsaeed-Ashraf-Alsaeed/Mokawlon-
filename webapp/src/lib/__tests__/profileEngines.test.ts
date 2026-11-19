@@ -461,7 +461,8 @@ describe("the profile page, run on the new backend", () => {
 
   it("a contractor: the editor is handed the account's fields and no other, the banner and the prompt its نفاذ state and the gate; Firebase is never asked", async () => {
     const { ProfileEditor } = await import("@/components/me/ProfileEditor");
-    const { NafathBanner, NafathPrompt } = await import("@/components/me/NafathNotice");
+    const { NafathBanner } = await import("@/components/me/NafathNotice");
+    const { NafathPrompt } = await import("@/components/me/nafath/NafathPrompt");
     const page = await run(ME);
     expect(find(page, ProfileEditor)?.props.initial).toStrictEqual({
       phone: "+966590008006", name: "حساب تجربة", location: "جدة", aboutMe: "نبذة", imageUrl: "https://img.example/a.jpg",

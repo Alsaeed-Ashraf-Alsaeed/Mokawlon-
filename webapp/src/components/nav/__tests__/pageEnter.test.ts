@@ -23,7 +23,8 @@ import { join } from "node:path";
 const read = (file: string) => readFileSync(join(process.cwd(), file), "utf8");
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 const css = read("src/app/globals.css").replace(/\/\*[\s\S]*?\*\//g, "");
-const nafath = read("src/components/me/NafathNotice.tsx").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+const bare = (f: string) => read(f).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+const MODALS = ["src/components/ui/Sheet.tsx", "src/components/ui/Dialog.tsx"];
 
 describe("the page wrapper's entrance", () => {
   it("is the one rule that names the wrapper, and it does not hold its last frame", () => {
@@ -48,32 +49,26 @@ describe("the page wrapper's entrance", () => {
     expect(read("src/components/nav/PageTransition.tsx")).toContain('<div key={pathname} className="page-enter">');
   });
 
-  it("leaves the Nafath prompt, which can open while it runs, outside the wrapper", () => {
-    // While the entrance runs the wrapper is transformed; the prompt is portalled to <body> so that it covers the
-    // window from its first frame. The picker's full-screen view opens on a press, after the entrance.
-    expect(nafath).toMatch(/return createPortal\(\s*<div\s+ref=\{focusOnOpen\}\s+role="dialog"\s/);
-    expect(nafath).toMatch(/<\/div>,\s*document\.body,\s*\);/);
+  it("leaves the Nafath introduction, which can open while it runs, outside the wrapper", () => {
+    // The home asks for it on arrival (components/me/nafath/NafathPrompt), while the entrance runs. It opens in V's Sheet
+    // below WIDE and V's Dialog at WIDE, both portalled to <body>, so it covers the window from its first frame.
+    const sheet = bare("src/components/me/nafath/NafathSheet.tsx");
+    expect(sheet).toContain('import { Dialog } from "@/components/ui/Dialog";');
+    expect(sheet).toContain('import { Sheet } from "@/components/ui/Sheet";');
+    for (const f of MODALS) {
+      expect(bare(f), f).toMatch(/return createPortal\(/);
+      expect(bare(f), f).toMatch(/document\.body,\s*\);/);
+    }
   });
 
-  it("moves focus into the portalled prompt when it opens, and not again when it re-renders", () => {
-    // In <body> the prompt comes after every link of the footer, so Tab no longer reaches it early. Focus moves to
-    // the dialog as it mounts, through a callback that never changes: a new one on each render would be detached
-    // and attached again, and the checkbox's re-render would take focus back from it.
-    expect(nafath).toMatch(/const focusOnOpen = useCallback\(\(dialog: HTMLDivElement \| null\) => \{\s*dialog\?\.focus\(\);\s*\}, \[\]\);/);
-    const dialog = nafath.match(/return createPortal\(\s*(<div\s[^>]*>)/);
-    expect(dialog).not.toBeNull();
-    expect(squash(dialog![1])).toBe(
-      '<div ref={focusOnOpen} role="dialog" aria-modal="true" aria-labelledby="nafath-prompt-title" tabIndex={-1} ' +
-        'className="fixed inset-0 z-50 overflow-y-auto bg-ink/40 outline-none" >',
-    );
+  it("moves focus into the introduction when it opens", () => {
+    // In <body> it comes after every link of the footer: useModal, shared by both, moves focus to the panel's
+    // [data-autofocus], else its first focusable, else the panel.
+    for (const f of MODALS) expect(bare(f), f).toContain("useModal(open, onClose, panel);");
+    expect(bare("src/components/ui/useModal.ts")).toContain('root.querySelector<HTMLElement>("[data-autofocus]") ?? focusableIn(root)[0] ?? root');
   });
 
-  it("scrolls the prompt's own content, so a card taller than the window starts at its top", () => {
-    // Inside the page, the page scrolled the card; fixed to the window, the overlay has to. The overlay scrolls (the
-    // dialog's tag, above), and a box at least as tall as the window holds the card at the bottom, centred from sm up,
-    // while it fits; one taller than the window (a phone held sideways, the text enlarged) starts at the top instead.
-    expect(nafath).toMatch(
-      /tabIndex=\{-1\}\s+className="fixed inset-0 z-50 overflow-y-auto bg-ink\/40 outline-none"\s*>\s*<div className="flex min-h-full items-end justify-center p-4 sm:items-center">\s*<div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl">\s*<p id="nafath-prompt-title"/,
-    );
+  it("scrolls the dialog's own content, so a card taller than the window starts at its top", () => {
+    expect(bare("src/components/ui/Dialog.tsx")).toContain('className="fixed inset-0 z-[80] grid place-items-end overflow-y-auto p-4 sm:place-items-center"');
   });
 });
