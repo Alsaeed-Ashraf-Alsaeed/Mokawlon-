@@ -1982,13 +1982,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
     if (!ok) {
       // The server says WHICH refusal (H4h-3): a plan still unpaid, a schedule
-      // the contractor has not accepted — each its own sentence.
+      // the contractor has not accepted — each its own sentence. And 0491's,
+      // close_by_both: the contractor can answer again (a suspension lifted
+      // since the card read the page), so the close request is the door.
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(writeFailureText(_usersCubit.lastRequestFailure, otherwise: 'تعذر تأكيد الإنجاز، حاول مرة أخرى'))),
       );
       // The page's copy may be the stale one: the server completes a project
-      // itself when its last stage is paid (O-5).
+      // itself when its last stage is paid (O-5). And so may the card's: where
+      // the hire's close stands is read again, so it draws what the server said.
       await _refreshProject();
+      if (mounted) await _readHirePage();
       return;
     }
 

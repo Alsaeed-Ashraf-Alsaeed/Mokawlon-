@@ -13,7 +13,8 @@
 // sends the close request the contractor accepts, in the hire's chat (D10's hireChatId, else the pair's project chat opened then),
 // and never finishes the project alone while they can answer; the card follows where the close stands — mine waiting («سحب
 // الطلب»), theirs waiting («تأكيد الإغلاق», C-a's warning, the answer naming the close's revision; «فتح المحادثة») — and only a
-// contractor who can no longer answer (left or suspended) lets it finish alone (D6), after its own warning.
+// contractor who can no longer answer (left or suspended) lets it finish alone (D6), after its own warning. Part 2 (0491): the
+// server refuses that finish while the contractor can answer (close_by_both): the card says so and reads the page again.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966552160053, +966552160052).
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -91,10 +92,14 @@ class _Writes implements RequestsWrites {
     if (refuse != null) throw refuse!;
     cancelled.add(request.apiId);
   }
-  /// D6, the one-sided finish (A-a: the card's state 4 alone).
+  /// D6, the one-sided finish (A-a: the card's state 4 alone); [refuseComplete] is what it answers instead.
   final List<String> completed = <String>[];
+  ApiException? refuseComplete;
   @override
-  Future<void> complete(AskedService request, {required String completedAt, String? title}) async => completed.add(request.apiId);
+  Future<void> complete(AskedService request, {required String completedAt, String? title}) async {
+    if (refuseComplete != null) throw refuseComplete!;
+    completed.add(request.apiId);
+  }
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -711,6 +716,27 @@ void main() {
       expect(_snack('لا يمكن التواصل مع هذا الحساب'), findsOneWidget);
       expect(find.text('إرسال طلب إغلاق المشروع؟'), findsNothing);
       expect(shut.calls, <String>['page $_chat', 'page $_chat']);
+    });
+
+    testWidgets('0491: A CONTRACTOR WHO CAN ANSWER AGAIN (a suspension lifted after the card read the page): D6 refuses '
+        'close_by_both — its sentence is said, nothing is completed, and the card reads the page again and offers the close '
+        'request', (WidgetTester tester) async {
+      final _Writes writes = _Writes()
+        ..refuseComplete = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'close_by_both'});
+      final _Plans plans = _Plans(_hirePage(otherGone: true));
+      final AskedService project = _project('inProgress')..hireChatId = _chat;
+      await _pump(tester, cubit(writes, _Mine(null)), project, milestones: plans);
+      expect(_closeButtons(), <int>[0, 0, 0, 0, 1]);
+
+      await _tapKey(tester, 'hireFinishAlone');
+      plans.now = _hirePage();
+      await _tap(tester, 'نعم، اكتمل');
+      expect(_snack('يُغلق المشروع بموافقة المقاول: أرسل له طلب الإغلاق أولًا'), findsOneWidget);
+      expect(<Object>[writes.completed, project.isCompleted], <Object>[<String>[], false]);
+      expect(plans.calls, <String>['page $_chat', 'page $_chat'], reason: 'the refusal reads where the close stands again');
+      expect(_line(tester), nothingAsked);
+      expect(_closeButtons(), <int>[1, 0, 0, 0, 0]);
+      await _toastGone(tester);
     });
   });
 }
