@@ -1,0 +1,98 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The price talk in words, for either side (the owner, 18 Nov 2026, first-hand: «in the offers page of the one who
+// published the project these details has to be displayed to the card related to it … fill it with all the details with
+// proper understandable details»): one sentence per move, the same on the customer's offer card (NegotiationThread) and
+// on the contractor's own page («عرضي على هذا المشروع»'s path): who did what, at what price. The app's
+// negotiation_thread.dart at 74970d0a (talkOfferSentence, talkRoundSentence, talkStateLine, talkAgo), its
+// quote_journey.dart's quoteDaysLabel and service_application_model.dart's offeredTerms, word for word. Pure: no React.
+import { arabicCount } from "@/lib/arabicCount";
+import { riyals } from "@/lib/models/offerBreakdown";
+import { arabicRelativeTime } from "@/lib/models/time";
+import { MAX_QUOTE_ROUNDS, awaitingRoundFrom, isAgreed, latestRound, type Application, type QuoteRound } from "./application";
+
+/** «200,000 ريال»: the app's formatRiyals (plan_widgets.dart). */
+export const formatRiyals = (amount: number): string => `${riyals(amount)} ريال`;
+
+/** «45 يومًا», «يوم واحد», «يومان»: the app's quoteDaysLabel. */
+export const quoteDaysLabel = (n: number): string => arabicCount(n, { one: "يوم واحد", two: "يومان", few: "أيام", many: "يومًا" });
+
+/**
+ * The offer's own terms as filed, or null where nobody can say any more: the price that stands while no round has moved
+ * it — the contractor's own new price, or any price agreed, moves it (0489's `application_round`); the customer's price
+ * does not. (The app reads the server's `filedPrice` first; today's server sends none, so the site has none to read.)
+ */
+export function offeredTerms(a: Pick<Application, "price" | "durationDays" | "rounds">): { price: number; days: number } | null {
+  const moved = a.rounds.some((r) => r.kind === "accepted" || (r.kind === "counter" && r.by === "contractor"));
+  return moved ? null : { price: a.price, days: a.durationDays };
+}
+
+/** The offer's own move, first in the talk: «أرسل المقاول عرضه بـ 200,000 ريال · 45 يومًا» to the customer, «أرسلتَ عرضك
+ *  بـ …» to the contractor. The price and the days only where offeredTerms still knows them. */
+export function talkOfferSentence(a: Pick<Application, "price" | "durationDays" | "rounds">, viewerIsCustomer: boolean): string {
+  const terms = offeredTerms(a);
+  return [
+    viewerIsCustomer ? "أرسل المقاول عرضه" : "أرسلتَ عرضك",
+    terms && terms.price > 0 ? ` بـ ${formatRiyals(terms.price)}` : "",
+    terms && terms.days > 0 ? ` · ${quoteDaysLabel(terms.days)}` : "",
+  ].join("");
+}
+
+/** The price a round answered: the latest counter before `i` by the other side, or 0 when there is none. */
+function answeredPrice(rounds: readonly QuoteRound[], i: number): number {
+  const by = rounds[i].by;
+  for (let j = i - 1; j >= 0; j--) {
+    if (rounds[j].kind === "counter" && rounds[j].by !== by) return rounds[j].price;
+  }
+  return 0;
+}
+
+/**
+ * Round `i` of `rounds` as one sentence, to the reader `viewerIsCustomer` names:
+ *   a new price — «اقترحتَ 190,000 ريال» / «اقترح المقاول 195,000 ريال» / «اقترح العميل …» (+ «· 30 يومًا»);
+ *   an agreement — «وافق المقاول على سعرك 195,000 ريال» / «وافقتَ على سعر المقاول 195,000 ريال»;
+ *   a refusal — «رفض المقاول السعر المقترح 190,000 ريال» / «رفضتَ السعر المقترح …», naming the price it refused.
+ */
+export function talkRoundSentence(rounds: readonly QuoteRound[], i: number, viewerIsCustomer: boolean): string {
+  const r = rounds[i];
+  const mine = (r.by === "customer") === viewerIsCustomer;
+  const who = r.by === "customer" ? "العميل" : "المقاول";
+  const other = r.by === "customer" ? "المقاول" : "العميل";
+  const money = (price: number) => (price > 0 ? ` ${formatRiyals(price)}` : "");
+  switch (r.kind) {
+    case "counter": {
+      const days = r.durationDays > 0 ? ` · ${quoteDaysLabel(r.durationDays)}` : "";
+      return `${mine ? "اقترحتَ" : `اقترح ${who}`}${money(r.price)}${days}`;
+    }
+    case "accepted": {
+      const price = r.price > 0 ? r.price : answeredPrice(rounds, i);
+      return mine ? `وافقتَ على سعر ${other}${money(price)}` : `وافق ${who} على سعرك${money(price)}`;
+    }
+    case "declined": {
+      const price = answeredPrice(rounds, i);
+      return mine ? `رفضتَ السعر المقترح${money(price)}` : `رفض ${who} السعر المقترح${money(price)}`;
+    }
+  }
+}
+
+/** Where the talk stands, to `viewerIsCustomer`: «تم الاتفاق على X ريال», «انتهت جولات التفاوض» at twenty, «بانتظار ردك»,
+ *  «بانتظار رد المقاول», «بانتظار رد العميل» — or null when nobody's price waits (none yet, or after a refusal). */
+export function talkStateLine(a: Application, viewerIsCustomer: boolean): string | null {
+  if (isAgreed(a)) {
+    const agreed = latestRound(a)!;
+    return `تم الاتفاق على ${formatRiyals(agreed.price > 0 ? agreed.price : a.price)}`;
+  }
+  if (a.rounds.length >= MAX_QUOTE_ROUNDS) return "انتهت جولات التفاوض";
+  const owed = awaitingRoundFrom(a);
+  if (owed === null) return null;
+  if ((owed === "customer") === viewerIsCustomer) return "بانتظار ردك";
+  return owed === "contractor" ? "بانتظار رد المقاول" : "بانتظار رد العميل";
+}
+
+/** «منذ 3 ساعات», or "" for a moment that does not parse (the app's talkAgo). */
+export function talkAgo(at: string, now: Date = new Date()): string {
+  const d = new Date(at);
+  return at === "" || Number.isNaN(d.getTime()) ? "" : arabicRelativeTime(d, now);
+}

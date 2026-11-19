@@ -122,10 +122,10 @@ export const VAT_LABEL: Record<QuoteVat, string> = {
  *  contractor who ticked «غير شامل الضريبة» and left the rate blank meant the
  *  ordinary one, and reading it as zero would make their offer look cheaper
  *  than the one that spelled it out. */
-/** How many rounds one negotiation may run to. Eight, and the cap is the
- *  feature working rather than a limit on it: a price that has moved four
- *  times each way is two people who should be talking. */
-export const MAX_QUOTE_ROUNDS = 8;
+/** How many rounds one negotiation may run to: twenty (0489; the owner, 18 Nov 2026, «… and so on till one agrees», with
+ *  twenty as the bound picked for it — the app's kMaxQuoteRounds). The round door refuses a twenty-first round of ANY
+ *  kind (`rounds_full`), an acceptance or a refusal included, so at twenty nothing more is offered. */
+export const MAX_QUOTE_ROUNDS = 20;
 
 /** How many milestones a contractor may propose with one offer. Twelve: a bid
  *  broken into more than that is a schedule, not a bid. */
@@ -209,9 +209,14 @@ const statusFrom = (raw: unknown): ApplicationStatus =>
 const materialsFrom = (raw: unknown): QuoteMaterials =>
   raw === "included" || raw === "excluded" ? raw : "unspecified";
 
-/** Collapses whitespace and truncates, exactly as `clampRoundNote` does. */
+/** Collapses whitespace and truncates, exactly as the app's `clampRoundNote` does: counted in CODE POINTS, as the round
+ *  door counts it (0489's `round_note_long`, Ajv's `maxLength`) — cut in UTF-16 units, a message of 280 that carried an
+ *  emoji lost its last letter on the way out (the app's 7ae3a4f6). */
 export const clampRoundNote = (raw: string): string =>
-  raw.trim().replace(/\s+/g, " ").slice(0, MAX_ROUND_NOTE);
+  Array.from(raw.trim().replace(/\s+/g, " ")).slice(0, MAX_ROUND_NOTE).join("");
+
+/** A message's length as the round door counts it: code points, not UTF-16 units. */
+export const codePoints = (text: string): number => Array.from(text).length;
 
 const roundByFrom = (raw: unknown): RoundBy =>
   // An unknown side reads as the contractor: the customer's moves are the ones
@@ -477,9 +482,14 @@ export const hasNegotiation = (a: Application): boolean => a.rounds.length > 0;
 const negotiable = (a: Application, build: SignIn): boolean =>
   a.status === "pending" || (build === "firebase" && a.status === "rejected");
 
-/** Whether another round may be filed at all: under the cap, on an open offer (`negotiable`, by build). */
+/** Whether the price is agreed: the latest round is an acceptance. An agreement ends the talk (0489, `round_agreed`): the
+ *  agreed price stands until the customer hires on it or refuses the offer (the app's `isAgreed`). */
+export const isAgreed = (a: Application): boolean => latestRound(a)?.kind === "accepted";
+
+/** Whether another round may be filed at all: under the cap, on an open offer (`negotiable`, by build), and not agreed
+ *  (0489: nothing after an acceptance, `round_agreed`). */
 export const canCounter = (a: Application, build: SignIn = builtSignIn): boolean =>
-  a.rounds.length < MAX_QUOTE_ROUNDS && negotiable(a, build);
+  a.rounds.length < MAX_QUOTE_ROUNDS && negotiable(a, build) && !isAgreed(a);
 
 /** Whose move it is, or null when nobody owes one. The other side always owes
  *  the reply to a `counter`; an `accepted` or `declined` round ends the
@@ -523,6 +533,10 @@ export const stagedDurationDays = (a: Application): number =>
  *  the card, never enforced — the same call the cost breakdown makes. */
 export const stagedMatchesPrice = (a: Application): boolean =>
   !isStaged(a) || !hasPrice(a) || Math.abs(stagedTotal(a) - a.price) <= 1;
+
+/** Whether the milestones carry amounts, so a price the contractor proposes or anyone agrees must be met by them (0489,
+ *  `stages_mismatch`: the door asks only when they sum above zero) — the app's `stagesPriced`. */
+export const stagesPriced = (a: Application): boolean => isStaged(a) && stagedTotal(a) > 0;
 
 /** What a list keys an offer by: its address on the new backend, else the contractor's phone (Firebase's document id). */
 export const offerKey = (a: Application): string => a.apiId || a.contractorPhone;
