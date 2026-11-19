@@ -173,6 +173,16 @@ export const MY_OFFERS_EMPTY_CAPTION = "تصفح المشاريع المعروض
 export const MY_OFFERS_MORE = "عرض المزيد";
 export const MY_OFFERS_END = "لا توجد عروض أخرى";
 
+/** my_offers_page.dart's `_open`: an offer whose project is no longer shown (the customer deleted it, or it left the
+ *  board) is said so in the app's alert toast, and the contractor stays on «عروضي» — «an ordinary outcome», never a
+ *  failure. */
+export const MY_OFFERS_PROJECT_GONE = "لم يعد هذا المشروع متاحا";
+
+/** «عرضي على هذا المشروع» on a project no longer shown sends the visitor back to «عروضي» to be told so, once: an address
+ *  that names no chip, order or page, so «عروضي» opens on the session's (myOffersAsked). */
+export const MY_OFFERS_GONE_PARAM = "gone";
+export const MY_OFFERS_GONE_HREF = `/me/offers?${MY_OFFERS_GONE_PARAM}=1`;
+
 /** Riyadh is UTC+3 all year: the Kingdom keeps no daylight saving (riyadh_time.dart). */
 const RIYADH_MS = 3 * 60 * 60 * 1000;
 

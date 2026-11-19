@@ -11,6 +11,7 @@ import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { MY_QUOTE_TITLE } from "@/components/me/myQuote/myQuotePage";
 import { MyQuoteView } from "@/components/me/myQuote/MyQuoteView";
 import { readMyQuotePage } from "@/components/me/myQuote/readMyQuotePage";
+import { MY_OFFERS_GONE_HREF } from "@/lib/models/myOffers";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { decodeSegment } from "@/lib/safe";
 
@@ -32,7 +33,9 @@ type Params = { params: Promise<{ id: string }> };
  * The new backend's alone (a Firebase build has no such page, as the schedule's). The shell and a skeleton shaped like
  * the page come first; the read — ONE transaction as the visitor (readMyQuotePage) — streams in behind them. Read again
  * when the tab comes back into view and after every action on it (router.refresh()). A visitor not signed in is sent to
- * sign in and back; a project the visitor may not open is not found.
+ * sign in and back. A project no longer shown to the visitor sends them back to «عروضي», told «لم يعد هذا المشروع متاحا»
+ * (the app's my_offers_page.dart, which opens the quote's page only once the project's read found it); an address that
+ * names no project at all is not found.
  */
 export default async function MyQuotePage({ params }: Params) {
   if (signInFrom(process.env) !== "api") notFound();
@@ -57,6 +60,7 @@ export default async function MyQuotePage({ params }: Params) {
 async function MyQuote({ id }: { id: string }) {
   const read = await readMyQuotePage(id);
   if (read.kind === "signedOut") redirect(`/login?next=${encodeURIComponent(`/me/offers/${encodeURIComponent(id)}`)}`);
+  if (read.kind === "gone") redirect(MY_OFFERS_GONE_HREF);
   if (read.kind === "missing") notFound();
   return <MyQuoteView view={read.view} now={new Date()} />;
 }

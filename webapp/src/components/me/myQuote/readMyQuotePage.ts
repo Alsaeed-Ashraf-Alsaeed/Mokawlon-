@@ -19,7 +19,8 @@
  * the browser but the cards that ask their own (the rating's F5).
  *
  * Not signed in: `signedOut`, and the page sends the visitor to sign in. A project the caller may not open (pending,
- * refused, deleted, or not an id at all): `missing`, one answer for all of them.
+ * refused, deleted): `gone`, one answer for all of them, which the page says as the app's «عروضي» does. Not an id at
+ * all: `missing`, nothing asked.
  */
 import { asVisitor } from "@/lib/auth/account";
 import { applicationFromMine } from "@/lib/api/quotes";
@@ -38,7 +39,7 @@ const AN_ID = new RegExp(UUID_PATTERN);
 
 const SHOWN: readonly ShownStatus[] = ["open", "closed", "inProgress", "completed"];
 
-export type MyQuoteRead = { kind: "signedOut" } | { kind: "missing" } | { kind: "page"; view: MyQuotePageView };
+export type MyQuoteRead = { kind: "signedOut" } | { kind: "missing" } | { kind: "gone" } | { kind: "page"; view: MyQuotePageView };
 
 /** core's D12 row as the page's quote: the app's API build's reading (applicationFromMine), with lostToHire. */
 export function quoteFromCore(row: Record<string, unknown>): MyQuote {
@@ -60,7 +61,7 @@ export async function readMyQuotePage(id: string): Promise<MyQuoteRead> {
   });
   if (!found) return { kind: "signedOut" };
   const v = found.value;
-  if (!v || !SHOWN.includes(v.detail.status as ShownStatus)) return { kind: "missing" };
+  if (!v || !SHOWN.includes(v.detail.status as ShownStatus)) return { kind: "gone" };
   const d = v.detail;
   const [names, tradeNames] = await Promise.all([
     places().cardPlaceNames({ cityId: d.cityId, districtId: d.districtId, districtRaw: null }),

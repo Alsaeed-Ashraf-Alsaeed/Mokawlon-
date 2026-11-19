@@ -441,12 +441,15 @@ describe("the page's reads: one transaction as the visitor, D2 then D12", () => 
     expect(db.calls).toEqual(["asVisitor", `D2 ${P}`, `D12 ${P}`, "B1"]);
   });
 
-  it("not signed in: told so; a project the caller may not open, or no id at all: missing, the quote never asked", async () => {
+  it("not signed in: told so; a project the caller may not open: gone, the quote never asked; no id at all: missing", async () => {
     db.signedIn = false;
     expect(await readMyQuotePage(P)).toEqual({ kind: "signedOut" });
     db.signedIn = true; db.calls = []; db.detail = null;
-    expect(await readMyQuotePage(P)).toEqual({ kind: "missing" });
+    expect(await readMyQuotePage(P)).toEqual({ kind: "gone" });
     expect(db.calls).toEqual(["asVisitor", `D2 ${P}`]);
+    // Read, but in a state no page shows (still before the moderators, or refused): the same answer.
+    db.detail = detail({ status: "pending" });
+    expect(await readMyQuotePage(P)).toEqual({ kind: "gone" });
     db.calls = [];
     expect(await readMyQuotePage("2026-10-23 09:00:00.000000")).toEqual({ kind: "missing" });
     expect(db.calls).toEqual([]);
@@ -457,7 +460,7 @@ describe("the page's reads: one transaction as the visitor, D2 then D12", () => 
     expect(page).toContain('export const dynamic = "force-dynamic";');
     expect(page).toContain('if (signInFrom(process.env) !== "api") notFound();');
     expect(page).toContain('if (read.kind === "signedOut") redirect(`/login?next=${encodeURIComponent(`/me/offers/${encodeURIComponent(id)}`)}`);');
-    expect(page).toContain('if (read.kind === "missing") notFound();');
+    expect(page).toContain('if (read.kind === "gone") redirect(MY_OFFERS_GONE_HREF);\n  if (read.kind === "missing") notFound();');
     expect(page).toContain("<Suspense fallback={<MyQuoteSkeleton />}>");
     expect(page).toContain("<ReadsAgainWhenShown />");
     // The schedule beside it keeps its own page, its own reads.

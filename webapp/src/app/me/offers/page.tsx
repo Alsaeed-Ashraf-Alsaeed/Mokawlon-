@@ -19,6 +19,7 @@ import { OfferCard } from "@/components/me/myOffers/OfferCard";
 import { OfferCardsList } from "@/components/me/myOffers/OfferCardsList";
 import { EmptyOffers, OffersBoard } from "@/components/me/myOffers/OffersBoard";
 import { RemembersBids } from "@/components/me/myOffers/RemembersBids";
+import { SaysProjectGone } from "@/components/me/myOffers/SaysProjectGone";
 import { OffersSkeleton } from "@/components/me/myOffers/OffersSkeleton";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { myOffers as myOwnOffers } from "../../../../../backend/core/src/application-read.ts";
@@ -31,13 +32,14 @@ const SHOWN = 50;
 
 const SIGN_IN = "/login?next=%2Fme%2Foffers";
 
-type Params = { chip?: string | string[]; sort?: string | string[]; cursor?: string | string[] };
+type Params = { chip?: string | string[]; sort?: string | string[]; cursor?: string | string[]; gone?: string | string[] };
 
 /**
  * «عروضي» (/me/offers), the signed-in contractor's own offers, as the app's my_offers_page.dart draws them: the chip and
  * the order the address asks for (`?chip=` `?sort=`), else the ones the contractor last asked for in this browser's
  * session (the app's UsersCubit keeps them while it runs: `MY_OFFERS_VIEW_COOKIE`), else «الكل» and «الأحدث»; a page at a
- * time (`?cursor=`).
+ * time (`?cursor=`). Sent back from «عرضي على هذا المشروع» on a project no longer shown (`?gone=1`), it says «لم يعد هذا
+ * المشروع متاحا» once, as the app does when an offer's project is gone and the contractor stays on «عروضي».
  *
  * The page answers at once with its frame and a skeleton shaped like the chips and the cards, and the offers stream in
  * behind it (the Suspense below); a press on a chip keeps the list on screen until the next one is there.
@@ -50,6 +52,7 @@ export default async function MyOffersPage({ searchParams }: { searchParams: Pro
     <MeShell title={MY_OFFERS_TITLE}>
       {/* Names this answer, so a copy of it shown again (the back button's) is read again. */}
       <ReadsAgainWhenShown />
+      {params.gone !== undefined ? <SaysProjectGone /> : null}
       <Suspense fallback={<OffersSkeleton />}>
         {signInFrom(process.env) === "api" ? <ApiOffers filter={filter} sort={sort} cursor={cursor} /> : <FirebaseOffers />}
       </Suspense>
