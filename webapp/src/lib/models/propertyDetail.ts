@@ -67,6 +67,7 @@ import { fieldsFor, typeSpec } from "@/lib/generated/propertySchema";
 import {
   extraLicenceBadge, LICENCE_SPEC_BADGES, licenceNumberGiven, PUBLISHER_VERIFIED, VERIFIED_AD,
 } from "@/lib/models/licenceBadges";
+import { hasAreaQuestion } from "@/lib/models/propertyAsked";
 import { summaryOf, type RatingSummary } from "@/lib/models/ratings";
 import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
 import type { PublicProfile } from "../../../../backend/core/src/profiles.ts";
@@ -255,7 +256,7 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     lng: p.lng,
     specs: licences.specs,
     price: p.price > 0 ? p.price : null,
-    area: p.area > 0 ? p.area : null,
+    area: p.area > 0 && hasAreaQuestion(p.propertyType) ? p.area : null,
     adLicenseNumber: p.adLicenseNumber,
     adLicenseExpiry: expiry
       ? `${expiry.getFullYear()}-${pad(expiry.getMonth() + 1)}-${pad(expiry.getDate())}`

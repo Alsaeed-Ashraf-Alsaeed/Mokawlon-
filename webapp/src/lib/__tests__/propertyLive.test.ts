@@ -205,6 +205,11 @@ describe("the island over the page", () => {
     expect([s.own, s.mine, s.live.price]).toEqual([true, false, 1_700_000]);
     const { price, chips, licence, badges } = parts();
     expect(text(price.props.children)).toContain("1,700,000");
+    // What a square metre costs follows the price, over the area the page handed the island (property_page.dart's
+    // `pricePerMeter`, the app's price row).
+    const priced = LivePrice({ unit: "ريال", area: 400, children: CHILD } as never) as unknown as El;
+    expect(text(priced.props.children)).toContain("4250 ريال/م²");
+    expect(text(price.props.children)).not.toContain("ريال/م²");
     expect(text(chips.props.children)).toContain("محجوز");
     expect(text(licence.props.children)).toContain("7200077777");
     expect(text(badges.props.children)).toContain(VERIFIED_AD);
@@ -278,7 +283,7 @@ describe("the island over the page", () => {
       "<LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>",
       "<LiveAdLicence>{drawAdLicence(live)}</LiveAdLicence>",
       "<LiveLicenceBadges others={otherLicenceBadges(p)}>{drawLicenceBadges(licenceBadgesOf(p))}</LiveLicenceBadges>",
-      "<LivePrice unit={priceUnitLabel(p)}>{drawPrice(live, priceUnitLabel(p))}</LivePrice>",
+      "<LivePrice unit={priceUnitLabel(p)} area={counts.area}>{drawPrice(live, priceUnitLabel(p), counts.area)}</LivePrice>",
     ]) expect(SITE_PAGE, part).toContain(part);
     expect(SITE_PAGE.indexOf("<PropertyLiveIsland")).toBeLessThan(SITE_PAGE.indexOf("<LiveGallery"));
     expect(SITE_PAGE.indexOf("</PropertyLiveIsland>")).toBeGreaterThan(SITE_PAGE.indexOf("<LivePrice"));

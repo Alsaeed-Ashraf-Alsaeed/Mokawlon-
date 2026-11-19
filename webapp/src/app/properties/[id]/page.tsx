@@ -163,7 +163,9 @@ export default async function PropertyPage({ params }: Params) {
     fallback: "إعلان عقاري",
   });
   const offer = cardOfferLabel(p);
-  const meta = formatMetaLine(roomCountsOf({ propertyType: p.propertyType ?? "", specs: p.specs, area: p.area ?? 0 }));
+  // The counts and the area as the card reads them: no area of a type the form asks none (a bed, a parking bay).
+  const counts = roomCountsOf({ propertyType: p.propertyType ?? "", specs: p.specs, area: p.area ?? 0 });
+  const meta = formatMetaLine(counts);
   // The board filtered to this listing's offer and city, for the breadcrumb and the rail.
   const boardHref = `/properties?${new URLSearchParams({
     ...(p.offerGroup ? { offer: p.offerGroup } : {}),
@@ -243,7 +245,7 @@ export default async function PropertyPage({ params }: Params) {
           <aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             <div className="panel p-6 shadow-lift">
               {offer && <p className="text-sm text-ink-faint">{offer}</p>}
-              <LivePrice unit={priceUnitLabel(p)}>{drawPrice(live, priceUnitLabel(p))}</LivePrice>
+              <LivePrice unit={priceUnitLabel(p)} area={counts.area}>{drawPrice(live, priceUnitLabel(p), counts.area)}</LivePrice>
 
               <div className="mt-6 space-y-2.5">
                 {/* None of the three to the ad's own publisher (PRE-2): on the new backend the visitor's browser asks

@@ -133,13 +133,32 @@ export function drawDealChips(live: PropertyLive, mine: boolean, drawn: Property
   );
 }
 
-/** The price, large, and its unit beside it while there is a price. */
-export function drawPrice(live: PropertyLive, unit: string, drawn: PropertyLive = live): ReactNode {
+/**
+ * Riyals per square metre, as the app's price row ends (property_model.dart's `pricePerMeter`, rounded): none while either
+ * is unstated. `area` is the one the page draws, already none for a type the form asks no area of (`roomCountsOf`): a
+ * bed's price is not priced by the metre.
+ */
+export function pricePerMetreLabel(price: number | null, area: number | null): string | null {
+  return price !== null && price > 0 && area !== null && area > 0 ? `${Math.round(price / area)} ريال/م²` : null;
+}
+
+/** The price, large, its unit beside it while there is a price, and at the row's end what a square metre costs. */
+export function drawPrice(live: PropertyLive, unit: string, area: number | null = null, drawn: PropertyLive = live): ReactNode {
   const label = priceLabel(live);
+  const perMetre = pricePerMetreLabel(live.price, area);
   return (
     <p className="mt-1 flex flex-wrap items-baseline gap-2">
       <span key={label} className={`${rise(label !== priceLabel(drawn))}text-3xl font-extrabold text-accent`}>{label}</span>
       {live.price !== null && <span className="text-sm text-ink-faint">{unit}</span>}
+      {perMetre && (
+        <span
+          key={perMetre}
+          data-price-per-metre
+          className={`${rise(perMetre !== pricePerMetreLabel(drawn.price, area))}ms-auto text-xs tabular-nums text-ink-faint`}
+        >
+          {perMetre}
+        </span>
+      )}
     </p>
   );
 }

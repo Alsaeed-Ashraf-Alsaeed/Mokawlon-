@@ -11,6 +11,7 @@ import type { ApiResult } from "../api/client";
 import { PROPERTY_DURATION_DAYS } from "../generated/propertySchema";
 import { ADVERTISER_ROLE_LABEL, cardOfferLabel, formatMetaLine, priceLabel, typeLabel, type AdvertiserRole, type OfferGroup } from "./property";
 import { decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
+import { hasAreaQuestion } from "./propertyAsked";
 
 /**
  * One row as the page draws it: only what is shown, so nothing else reaches the browser — not the owner's id, the
@@ -96,7 +97,9 @@ export function propertyRow(
     district: place.district,
     price: priceLabel({ price: p.price }),
     meta: formatMetaLine({
-      rooms: p.rooms, bedrooms: p.bedrooms, bathrooms: p.bathrooms, floors: p.floors, area: p.area > 0 ? p.area : null,
+      rooms: p.rooms, bedrooms: p.bedrooms, bathrooms: p.bathrooms, floors: p.floors,
+      // The card's scan line, as the app's queue draws its card: no area of a type the form asks none.
+      area: p.area > 0 && hasAreaQuestion(p.propertyType) ? p.area : null,
     }),
     advertiser: `${given(p.ownerName) ?? PROPERTY_QUEUE_COPY.noName}${role === null ? "" : ` (${ADVERTISER_ROLE_LABEL[role]})`}`,
     contactPhone: given(p.contactPhone),

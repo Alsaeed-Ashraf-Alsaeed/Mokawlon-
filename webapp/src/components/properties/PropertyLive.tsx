@@ -139,10 +139,10 @@ export function LiveDealChips({ children }: { children: ReactNode }) {
   return <>{s.own ? drawDealChips(s.live, s.mine, s.drawn) : children}</>;
 }
 
-/** The price and its unit. */
-export function LivePrice({ unit, children }: { unit: string; children: ReactNode }) {
+/** The price, its unit and what a square metre costs; `area` is the page's, which no read changes. */
+export function LivePrice({ unit, area = null, children }: { unit: string; area?: number | null; children: ReactNode }) {
   const s = useShown();
-  return <>{s.own ? drawPrice(s.live, unit, s.drawn) : children}</>;
+  return <>{s.own ? drawPrice(s.live, unit, area, s.drawn) : children}</>;
 }
 
 /** «رقم ترخيص الإعلان», with REGA's seal. */

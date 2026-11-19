@@ -18,6 +18,7 @@ import { parseStamp } from "./askedService";
 import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import { specCount } from "./specCount";
 import { OFFER_GROUP_LABEL, offerInfo, typeSpec } from "@/lib/generated/propertySchema";
+import { hasAreaQuestion } from "@/lib/models/propertyAsked";
 
 export type PropertyStatus = "pending" | "approved" | "rejected";
 export type PropertyDealStatus = "available" | "reserved" | "closed";
@@ -285,7 +286,9 @@ export function roomCountsOf(p: Pick<Property, "propertyType" | "specs" | "area"
     bedrooms: n("bedrooms"),
     bathrooms: n("bathrooms"),
     floors: n("floors"),
-    area: p.area > 0 ? p.area : null,
+    // Not for a type the form asks no area of (a bed, a parking bay, an advertising board), though an older advert may
+    // hold one (property_card.dart's `property.area > 0 && property.hasAreaQuestion`).
+    area: p.area > 0 && hasAreaQuestion(p.propertyType) ? p.area : null,
   };
 }
 
