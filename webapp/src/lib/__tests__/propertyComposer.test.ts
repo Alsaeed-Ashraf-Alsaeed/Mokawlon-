@@ -458,7 +458,8 @@ describe("the form", () => {
     expect(form).toMatch(/const engine = await loadPropertyEngine\(\);\s+const sent = await engine\.upload\(file\);\s+if \(sent\.uploadId\) uploads\.current\.set\(sent\.url, sent\.uploadId\);/);
     expect(form).toContain("photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),");
     expect(form).toMatch(/const done = existing\s+\? await engine\.resubmit\(existing, fields, owner\)\s+: await engine\.publish\(fields, owner\);/);
-    expect(form).toMatch(/if \(done\.ok\) \{\s+router\.replace\("\/me\/properties"\);\s+return;\s+\}\s+setError\(done\.message\);/);
+    // Sent: the draft goes first (83ddc56a's `_clearDraft`), then the list.
+    expect(form).toMatch(/if \(done\.ok\) \{\s+(?:\/\/[^\n]*\s+)?sent\.current = true;\s+if \(drafts\) clearDraft\(drafts\);\s+router\.replace\("\/me\/properties"\);\s+return;\s+\}\s+setError\(done\.message\);/);
     expect(form).toContain("upload={pickPhoto}");
     // An edit's photos start with the uploads behind them (W-2j), and its licence's day is read as written.
     expect(form).toContain("const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));");

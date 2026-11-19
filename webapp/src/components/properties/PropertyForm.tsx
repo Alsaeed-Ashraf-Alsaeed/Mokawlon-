@@ -64,6 +64,8 @@ import { MAX_PENDING_PROPERTIES, TOO_MANY_PENDING_PROPERTIES } from "./propertyC
 import type { PropertyFields, PropertyOwner } from "./propertyEngine";
 import { FalCheckCard } from "./FalCheckCard";
 import { RegaCheckRow } from "./RegaCheckRow";
+import { clearDraft, DRAFT_SAVE_AFTER_MS, draftOf, readDraft, writeDraft, type DraftFields } from "./propertyDraft";
+import { LAST_STEP, StepNav, StepPanel, StepProgress } from "./PropertySteps";
 
 /** A valid «تحقق الآن», with what it was for (`adCheckKey`) and when (the draft keeps it 24 h: AD_CHECK_KEPT_FOR_MS). */
 export interface AdCheck { checkId: string; expiresOn: string | null; key: string; at: number }
@@ -105,6 +107,7 @@ export function PropertyForm({
   existing,
   existingUploads,
   pendingCount = 0,
+  draftKey,
 }: {
   /**
    * The advertiser's own number. In a Firebase build, the contact field's placeholder, which an empty field stands for
@@ -122,6 +125,11 @@ export function PropertyForm({
   existingUploads?: Readonly<Record<string, string>>;
   /** The visitor's ads waiting for review, read with the page (a new ad, on the new backend): the cap is said first. */
   pendingCount?: number;
+  /**
+   * Whose draft this form keeps (`propertyDraft|<draftKey>`): the phone on a Firebase build, as the app keys it; the
+   * account's id on the new backend, whose form is handed no number. None: no draft. An edit keeps none either way.
+   */
+  draftKey?: string;
 }) {
   const router = useRouter();
   // The checks at الهيئة العامة للعقار are the new backend's (0484): a Firebase build keeps its date and its FAL field.
@@ -178,6 +186,9 @@ export function PropertyForm({
   const [adAnswer, setAdAnswer] = useState<string | null>(null);
   const [adChecking, setAdChecking] = useState(false);
   const [fal, setFal] = useState<FalView | null>(null);
+  // The five steps (`_step`), and which way the last move went: a panel slides in from the side the visitor travels to.
+  const [step, setStep] = useState(0);
+  const [travel, setTravel] = useState<1 | -1>(1);
 
   const spec = typeKey ? typeSpec(typeKey) : undefined;
   const offerMeta = offer ? offerInfo(offer) : undefined;
@@ -190,6 +201,68 @@ export function PropertyForm({
   // The key the ad is sent with now, for an answer that lands after the number, type or city changed.
   const keyNow = useRef(licence.key);
   useEffect(() => { keyNow.current = licence.key; }, [licence.key]);
+
+  // The draft (`_saveDraft`, `_restoreDraft`): a new ad's only, under the account's key; `sent` is `_draftDone`.
+  const drafts = !existing && draftKey ? draftKey : null;
+  const sent = useRef(false);
+  const draftFields: DraftFields = {
+    typeKey, offer, title, description, city, district, lat, lng, locationUrl, specs, price, area, negotiable,
+    photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
+    role, adLicense, falLicense, extraLicense, rightsNotes, hasDisputes,
+  };
+  const saveDraft = () => {
+    if (drafts && !sent.current) writeDraft(drafts, draftOf(draftFields, adCheck, Date.now()));
+  };
+  const saveLatest = useRef(saveDraft);
+  useEffect(() => { saveLatest.current = saveDraft; });
+  // Kept as it is typed, a moment after the last change (`_saveSoon`): a tab closed on the last step loses nothing.
+  const typed = drafts ? JSON.stringify([draftFields, adCheck]) : "";
+  useEffect(() => {
+    if (!typed) return;
+    const soon = window.setTimeout(() => saveLatest.current(), DRAFT_SAVE_AFTER_MS);
+    return () => window.clearTimeout(soon);
+  }, [typed]);
+  // Leaving the page, or closing the tab, keeps what the last moment typed (`dispose` saves).
+  useEffect(() => {
+    if (!drafts) return;
+    const flush = () => saveLatest.current();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [drafts]);
+  // Back as it was left (7 days at most); «مفوّض» comes back as the owner, a kept check only while it fits (A9).
+  useEffect(() => {
+    if (!drafts) return;
+    const d = readDraft(drafts, Date.now());
+    if (!d) return;
+    if (d.typeKey) {
+      setTypeKey(d.typeKey);
+      if (d.group) setGroup(d.group);
+    }
+    if (d.offer) setOffer(d.offer);
+    setTitle(d.title);
+    setDescription(d.description);
+    if (d.city) setCity(d.city);
+    setDistrict(d.district);
+    setLat(d.lat);
+    setLng(d.lng);
+    setLocationUrl(d.locationUrl);
+    setSpecs((now) => ({ ...now, ...d.specs }));
+    setPrice(d.price);
+    setArea(d.area);
+    setNegotiable(d.negotiable);
+    for (const p of d.photos) if (p.uploadId) uploads.current.set(p.url, p.uploadId);
+    setImages(d.photos.map((p) => p.url));
+    setRole(d.role);
+    setAdLicense(d.adLicense);
+    setFalLicense(d.falLicense);
+    setExtraLicense(d.extraLicense);
+    setRightsNotes(d.rightsNotes);
+    setHasDisputes(d.hasDisputes);
+    if (d.adCheck) setAdCheck(d.adCheck);
+  }, [drafts]);
 
   /** «تحقق الآن» on the ad licence: for the number, type and city id it is sent with; an edit names its ad. */
   async function checkAd() {
@@ -247,17 +320,46 @@ export function PropertyForm({
     return { url: sent.url };
   }
 
-  /** The first thing wrong, or null — one message, like every form here. */
-  function validate(): string | null {
-    if (!typeKey || !spec) return "اختر نوع العقار";
-    if (!offer) return "اختر نوع العرض";
-    if (!city || !isPlace(city)) return "اختر المنطقة والمدينة من القائمة";
+  /** The first thing wrong with one step (`_validateStep`), or null — one message, like every form here. */
+  function validateStep(n: number): string | null {
+    switch (n) {
+      case 0:
+        if (!typeKey || !spec) return "اختر نوع العقار";
+        if (!offer) return "اختر نوع العرض";
+        return null;
+      case 1: return placeProblem();
+      case 2: return specProblem();
+      case 3: return pricePhotoProblem();
+      default: return licenceProblem();
+    }
+  }
+
+  function placeProblem(): string | null {
+    if (!city || !isPlace(city)) return "اختر المدينة من القائمة";
     // A district that is not one of the city's listed ones cannot have come
     // from the picker — it is a stale value left over from an edit whose city
     // changed, and stored it would be a `placeTags` entry no filter produces.
     if (district && !isDistrictOf(city, district)) {
       return `اختر حياً من أحياء ${city}`;
     }
+    // The pin, not the city, is what puts a listing on the map.
+    //
+    // It used to be optional, and the write below simply omitted lat/lng when
+    // it was missing. A seller who skipped the map got a listing that looked
+    // published everywhere except the one place buyers browse — and nothing
+    // ever told them. «مطلوب» is exempt for the same reason it is exempt from
+    // the photo floor and the ad licence: there is no property yet to point at.
+    // `mapsConfigured()` guards the guard: `LocationPicker` renders nothing
+    // without a token, and a required field that is not on the screen is an
+    // unsubmittable form with no way out.
+    if (!isWanted && mapsConfigured() && !insideKingdom(lat, lng)) {
+      return "حدد موقع العقار على الخريطة — بالبحث عن العنوان أو بالضغط على الخريطة";
+    }
+    return null;
+  }
+
+  function specProblem(): string | null {
+    if (!spec || !offer) return "اختر نوع العقار أولًا";
     for (const f of fields) {
       const v = specs[f.key];
       const missing =
@@ -276,6 +378,10 @@ export function PropertyForm({
     if (Object.keys(specs).length > MAX_SPEC_ENTRIES) {
       return "عدد المواصفات أكبر من المسموح";
     }
+    return null;
+  }
+
+  function pricePhotoProblem(): string | null {
     if (price.trim()) {
       const n = Number(price.trim());
       if (!Number.isFinite(n) || n < 0 || n > 100000000000) {
@@ -288,22 +394,13 @@ export function PropertyForm({
         return "أدخل مساحة صحيحة بالمتر المربع";
       }
     }
-    // The pin, not the city, is what puts a listing on the map.
-    //
-    // It used to be optional, and the write below simply omitted lat/lng when
-    // it was missing. A seller who skipped the map got a listing that looked
-    // published everywhere except the one place buyers browse — and nothing
-    // ever told them. «مطلوب» is exempt for the same reason it is exempt from
-    // the photo floor and the ad licence: there is no property yet to point at.
-    // `mapsConfigured()` guards the guard: `LocationPicker` renders nothing
-    // without a token, and a required field that is not on the screen is an
-    // unsubmittable form with no way out.
-    if (!isWanted && mapsConfigured() && !insideKingdom(lat, lng)) {
-      return "حدد موقع العقار على الخريطة — بالبحث عن العنوان أو بالضغط على الخريطة";
-    }
     if (!isWanted && images.length < MIN_PROPERTY_IMAGES) {
       return `أضف ${MIN_PROPERTY_IMAGES} صور على الأقل توضح العقار`;
     }
+    return null;
+  }
+
+  function licenceProblem(): string | null {
     if (title.trim().length < PROPERTY_LIMITS.titleMin) {
       return `اكتب عنوانًا واضحًا للإعلان — ${PROPERTY_LIMITS.titleMin} أحرف على الأقل`;
     }
@@ -362,11 +459,16 @@ export function PropertyForm({
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    const problem = validate();
-    if (problem) {
-      setError(problem);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
+    // Every step, not just the last — a restored draft can carry a stale answer behind a step already passed — and the
+    // form goes back to the first one that is wrong (`_submit`).
+    for (let n = 0; n <= LAST_STEP; n++) {
+      const problem = validateStep(n);
+      if (problem) {
+        setError(problem);
+        if (n !== step) goTo(n, problem);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
     }
     setBusy(true);
     setError(null);
@@ -391,6 +493,9 @@ export function PropertyForm({
         ? await engine.resubmit(existing, fields, owner)
         : await engine.publish(fields, owner);
       if (done.ok) {
+        // Sent: the draft is gone for good, and neither a pending save nor leaving the page writes it back.
+        sent.current = true;
+        if (drafts) clearDraft(drafts);
         router.replace("/me/properties");
         return;
       }
@@ -405,6 +510,25 @@ export function PropertyForm({
     }
   }
 
+  /** To another step (`_goTo`): the error goes (unless the move is the send's, which says why), the draft is kept. */
+  function goTo(n: number, why: string | null = null) {
+    setTravel(n >= step ? 1 : -1);
+    setStep(n);
+    setError(why);
+    saveDraft();
+    if (why === null) window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  /** «التالي» (`_next`): this step's first problem, or the next step. */
+  function next() {
+    const problem = validateStep(step);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (step < LAST_STEP) goTo(step + 1);
+  }
+
   // `border-edge` was a dead class: no `--color-edge` token exists, Tailwind
   // generated no rule for it, and `border` alone falls back to `currentColor` —
   // so every input and chip in the site's most important form was drawing a
@@ -413,15 +537,7 @@ export function PropertyForm({
   const input =
     "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent";
   const label = "mb-2 block text-sm font-bold text-ink-muted";
-  const section = "card mt-6 p-7";
-
-  // Section 3 renders only once a property type is chosen, so a fixed set of
-  // labels showed "١ ٢ ٤ ٥" on the composer's first paint — a form that looks
-  // like it has lost a step before you have filled in anything. The numbers are
-  // positions, so they are counted from what is actually on the page.
-  const hasSpecStep = Boolean(spec && offer);
-  const AR = ["١", "٢", "٣", "٤", "٥"];
-  const stepNo = (index: number) => AR[hasSpecStep || index < 2 ? index : index - 1];
+  const panel = { step, travel };
   const chip = (active: boolean) =>
     `rounded-full border px-4 py-2 text-sm font-medium transition-colors duration-fast ${
       active
@@ -431,16 +547,20 @@ export function PropertyForm({
 
   return (
     <form noValidate onSubmit={submit}>
+      <StepProgress step={step} />
       {error && (
-        <p className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm leading-relaxed text-red-800">
+        <p
+          key={error}
+          role="alert"
+          className="rise-in mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm leading-relaxed text-red-800"
+        >
           {error}
         </p>
       )}
 
       {/* 1 — النوع والعرض */}
-      <section className={section}>
-        <StepHeading n={stepNo(0)}>النوع والعرض</StepHeading>
-        <p className={`${label} mt-3`}>التصنيف</p>
+      <StepPanel index={0} {...panel}>
+        <p className={label}>التصنيف</p>
         <div className="flex flex-wrap gap-2">
           {PROPERTY_GROUPS.map((g) => (
             <button
@@ -509,11 +629,10 @@ export function PropertyForm({
             )}
           </>
         )}
-      </section>
+      </StepPanel>
 
       {/* 2 — الموقع */}
-      <section className={section}>
-        <StepHeading n={stepNo(1)}>الموقع</StepHeading>
+      <StepPanel index={1} {...panel}>
         {/* Picked, never typed — all three rungs. The district was a free-text
             box, which is the same defect the city field was fixed for one level
             down: «النرجس», «حي النرجس» and «النرجس » are three districts to an
@@ -521,7 +640,6 @@ export function PropertyForm({
             filed under a typo is invisible to the search that wants it. */}
         <PlaceCascade
           mode="form"
-          className="mt-3"
           disabled={busy}
           selectClassName={input}
           labelClassName={label}
@@ -590,12 +708,13 @@ export function PropertyForm({
             }
           }}
         />
-      </section>
+      </StepPanel>
 
       {/* 3 — المواصفات */}
-      {spec && offer && (
-        <section className={section}>
-          <StepHeading n={stepNo(2)}>مواصفات {spec.label}</StepHeading>
+      <StepPanel index={2} {...panel}>
+      {spec && offer ? (
+        <>
+          <h3 className="text-h3 font-bold">مواصفات {spec.label}</h3>
           <p className="mt-1 text-xs text-ink-faint">
             الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح إعلانك
           </p>
@@ -610,13 +729,15 @@ export function PropertyForm({
               />
             ))}
           </div>
-        </section>
+        </>
+      ) : (
+        <p className="py-10 text-center text-sm text-ink-muted">اختر نوع العقار ونوع العرض أولًا</p>
       )}
+      </StepPanel>
 
       {/* 4 — السعر والصور */}
-      <section className={section}>
-        <StepHeading n={stepNo(3)}>السعر والصور</StepHeading>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <StepPanel index={3} {...panel}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className={label} htmlFor="prop-price">
               {offerMeta?.group === "rent" ? "قيمة الإيجار" : "السعر"}{" "}
@@ -675,14 +796,14 @@ export function PropertyForm({
             />
           </div>
         )}
-      </section>
+      </StepPanel>
 
       {/* 5 — الترخيص والإرسال */}
-      <section className={section}>
-        <StepHeading n={stepNo(4)}>العنوان والترخيص</StepHeading>
-        <div className="mt-3">
+      <StepPanel index={4} {...panel}>
+        <div>
           <label className={label} htmlFor="prop-title">
-            عنوان الإعلان
+            عنوان الإعلان{" "}
+            <span className="font-normal text-ink-faint">— سطر واحد يظهر على البطاقة</span>
           </label>
           <input
             id="prop-title"
@@ -708,7 +829,10 @@ export function PropertyForm({
             onChange={(e) => setDescription(e.target.value)}
           />
         </div>
-        <p className={`${label} mt-4`}>صفة المعلن</p>
+        <p className={`${label} mt-4`}>
+          صفة المعلن{" "}
+          <span className="font-normal text-ink-faint">— يشترط النظام تحديد صفة المعلن في كل إعلان عقاري</span>
+        </p>
         <div className="flex flex-wrap gap-2">
           {(api ? licence.roles : (Object.keys(ADVERTISER_ROLE_LABEL) as AdvertiserRole[])).map((r) => (
             <button
@@ -883,19 +1007,15 @@ export function PropertyForm({
             onChange={(e) => setRightsNotes(e.target.value)}
           />
         )}
-      </section>
+      </StepPanel>
 
-      <button
-        type="submit"
-        disabled={busy}
-        className="btn btn-primary mt-5 w-full disabled:opacity-60"
-      >
-        {busy
-          ? "جارٍ الإرسال…"
-          : existing
-            ? "إعادة الإرسال للمراجعة"
-            : "إرسال للمراجعة"}
-      </button>
+      <StepNav
+        step={step}
+        busy={busy}
+        sendLabel={busy ? "جارٍ الإرسال…" : existing ? "إعادة الإرسال للمراجعة" : "إرسال للمراجعة"}
+        onBack={() => goTo(step - 1)}
+        onNext={next}
+      />
       <p className="mt-3 text-center text-xs leading-relaxed text-ink-faint">
         تتم مراجعة كل إعلان قبل نشره. بإرسال الإعلان فإنك تقر بصحة البيانات
         وبمسؤوليتك النظامية عن الإعلان وترخيصه، وتوافق على شروط الاستخدام.
@@ -903,21 +1023,3 @@ export function PropertyForm({
     </form>
   );
 }
-
-/** A numbered section heading. The step number was part of the heading string
- *  ("١ · الموقع"), which reads as decoration; as its own badge it reads as
- *  progress through a long form. */
-function StepHeading({ n, children }: { n: string; children: React.ReactNode }) {
-  return (
-    <h2 className="flex items-center gap-3 text-h3 font-bold">
-      <span
-        aria-hidden="true"
-        className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-bold text-accent"
-      >
-        {n}
-      </span>
-      {children}
-    </h2>
-  );
-}
-

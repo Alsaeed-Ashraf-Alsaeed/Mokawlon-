@@ -44,6 +44,8 @@ interface Composer {
   existingUploads?: Record<string, string>;
   /** A new ad, on the new backend: the visitor's ads waiting for review, so the form says the cap first (83ddc56a). */
   pendingCount?: number;
+  /** Whose draft a new ad's form keeps: the phone on Firebase's build (as the app keys it), the account's id on the new backend. */
+  draftKey?: string;
   nafathVerified: boolean;
   nafathGate: NafathGate;
 }
@@ -87,6 +89,7 @@ async function firebaseComposer(edit: string | undefined): Promise<Composer | nu
     phone,
     owner: { phone, name, imageUrl: image },
     existing: editable,
+    draftKey: phone,
     nafathVerified: badgeFrom(v.nafathVerified),
     nafathGate: gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF,
   };
@@ -118,6 +121,8 @@ async function apiComposer(edit: string | undefined): Promise<Composer | null> {
       nafathVerified: found.me.nafathVerified,
       nafathGate: found.gate,
       pendingCount: found.also,
+      // The account's id, never its number: the HTML of this form carries no number of the visitor's (W-5d).
+      draftKey: found.me.id,
     };
   }
   const found = await asVisitor(async (tx) => {
@@ -150,7 +155,7 @@ export default async function NewPropertyPage({
   const edit = typeof raw === "string" ? raw : undefined;
   const composer = signInFrom(process.env) === "api" ? await apiComposer(edit) : await firebaseComposer(edit);
   if (!composer) redirect("/login?next=%2Fme%2Fproperties%2Fnew");
-  const { phone, owner, existing, existingUploads, nafathVerified, nafathGate, pendingCount } = composer;
+  const { phone, owner, existing, existingUploads, nafathVerified, nafathGate, pendingCount, draftKey } = composer;
 
   // Refused before the form is drawn, and refused again by `firestore.rules`
   // for anyone who skips the page. This check is courtesy; that one is the
@@ -185,6 +190,7 @@ export default async function NewPropertyPage({
           existing={existing ?? undefined}
           existingUploads={existingUploads}
           pendingCount={pendingCount}
+          draftKey={draftKey}
         />
         </>
         )}
