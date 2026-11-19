@@ -246,6 +246,9 @@ describe("reading cards from a rendered MARKETPLACE board", () => {
     expect(c.place).toContain("الرياض");
     expect([c.offer, c.type, c.cover]).toEqual(["للبيع", "أسمنت", "no"]);
     expect(parseCards(listingPage([{ dealStatus: "sold" }]), MARKETPLACE_BOARD)[0].badge).toBe("تم البيع");
+    // «محجوز» stands beside the offer, as the app's card has it, and the type in the bottom corner: both still read.
+    const [reserved] = parseCards(listingPage([{ dealStatus: "reserved" }]), MARKETPLACE_BOARD);
+    expect([reserved.offer, reserved.type, reserved.badge]).toEqual(["للبيع", "أسمنت", "محجوز"]);
   });
 
   it("THE DESCRIPTOR IS NOT OPTIONAL: property selectors read a listing card as empty fields", () => {

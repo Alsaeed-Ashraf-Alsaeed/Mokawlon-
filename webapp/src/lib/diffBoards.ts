@@ -102,6 +102,12 @@ export interface Board {
   place: RegExp;
   badge: RegExp;
   /**
+   * The offer and type chips, where a board's card does not draw them in the photo's top corners (`CORNER_OFFER`,
+   * `CORNER_TYPE`): a goods card draws its type in the bottom corner, as the app's does, and names each chip by its part.
+   */
+  offer?: RegExp;
+  type?: RegExp;
+  /**
    * Where `meta` or `badge` holds SEVERAL things, the element each one is (8d): read as
    * their texts joined with " | ", so a difference names its part. Without it the text of
    * nested tags runs together — two trade chips «سباك» and «كهربائي» read «سباككهربائي»,
@@ -141,7 +147,11 @@ export const MARKETPLACE_BOARD: Board = {
   meta: /<p class="mt-1\.5 truncate[^"]*"[^>]*>([\s\S]*?)<\/p>/,
   // The city and the relative time share one line on a listing card.
   place: /<p class="shrink-0 text-xs[^"]*"[^>]*>([\s\S]*?)<\/p>/,
-  badge: /<span class="absolute bottom-3 start-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/,
+  // Where the deal stands: «محجوز» beside the offer, or «تم البيع» in the photo's bottom corner (listing_card.dart's
+  // `_cover`); a card that says neither is open.
+  badge: /<span data-card-deal="[^"]*"[^>]*>([\s\S]*?)<\/span>/,
+  offer: /<span data-card-offer=""[^>]*>([\s\S]*?)<\/span>/,
+  type: /<span data-card-type=""[^>]*>([\s\S]*?)<\/span>/,
 };
 
 /**
@@ -197,6 +207,10 @@ const field = (body: string, region: RegExp, part: RegExp | undefined) => {
   return [...m[1].matchAll(part)].map((x) => text(x)).filter((t) => t !== "").join(" | ");
 };
 
+/** A card's offer chip and type chip in the photo's top corners: the property card's, and every board's without its own. */
+const CORNER_OFFER = /<span class="absolute start-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/;
+const CORNER_TYPE = /<span class="absolute end-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/;
+
 /**
  * The cards on a rendered board page, in order. A card is the board component's own `<li
  * class="rise-in">` holding a link to `/<base>/<one segment>` and an `<h3>` title;
@@ -217,8 +231,8 @@ export function parseCards(html: string, board: Board = PROPERTY_BOARD): BoardCa
       price: text(board.price.exec(body)),
       meta: field(body, board.meta, board.parts?.meta),
       place: text(board.place.exec(body)),
-      offer: text(/<span class="absolute start-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
-      type: text(/<span class="absolute end-3 top-3 [^"]*"[^>]*>([\s\S]*?)<\/span>/.exec(body)),
+      offer: text((board.offer ?? CORNER_OFFER).exec(body)),
+      type: text((board.type ?? CORNER_TYPE).exec(body)),
       badge: field(body, board.badge, board.parts?.badge),
       cover: /<img\b/.test(body) ? "yes" : "no",
     });
