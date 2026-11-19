@@ -157,22 +157,9 @@ export default async function ListingPage({ params }: Params) {
   const specs = answeredSpecs(l);
   const spec = typeSpec(l.category);
   const family = groupInfo(spec?.group ?? "")?.family;
-  // NO FALLBACK TO THE OWNER'S LOGIN NUMBER. This was
-  // `(l.contactPhone || l.ownerPhone)`, so whenever a seller left the advert's
-  // contact blank the page published the number they LOG IN with — a credential
-  // chosen for authentication, not for publication, and a different number from
-  // the one they chose to advertise.
-  //
-  // `backend/core/src/listing-detail.ts:228` refuses exactly this in capitals:
-  // "A null contact means no call button, not the login." The API had the same
-  // trap and it was closed there; the fallback survived here, where
-  // `diff_boards` cannot see it — that gate compares which rows a LIST serves
-  // and in what order, and this is a detail-page column.
-  //
-  // It also only fired on the SUBSET of adverts with a blank contact, so a spot
-  // check landing on populated rows saw nothing. (`mokawlon-e6`, who found it on
-  // both sides.)
-  const contact = l.contactDigits;
+  // NO CALL AND NO WHATSAPP, on either build: the owner, 10 Nov 2026, «so that the contact should be through the app
+  // only». The app's listing page has «مراسلة» alone, and so has this page, as ads/[id] does: a Firestore page's
+  // `contactDigits` (the advertised number, never the login: `mokawlon-e6`) is no longer drawn by anything here.
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -301,42 +288,23 @@ export default async function ListingPage({ params }: Params) {
 
             {meta && <p className="mt-4 text-ink-muted">{meta}</p>}
 
-            {/* None of the three to the listing's own seller (PRE-2): on the new backend the visitor's browser asks
-                whether it is theirs, by its id. */}
+            {/* Neither to the listing's own seller (PRE-2): on the new backend the visitor's browser asks whether it is
+                theirs, by its id. */}
             {signInFrom(process.env) === "api" && l.advertKey && <BumpAdvertViews kind="listing" id={l.advertKey} />}
-            <HiddenFromOwner owned={signInFrom(process.env) === "api" && l.advertKey ? { listingId: l.advertKey } : null}>
-              <div className="mt-6 grid gap-3">
-                {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the seller by this listing's id,
-                    and the conversation is about its title, as the app's API build opens it — with no number, the
-                    advert's one door. */}
-                {signInFrom(process.env) === "api" && l.advertKey && (
-                  <StartChatApi
-                    to={{ listingId: l.advertKey }}
-                    projectSummary={l.title}
-                    back={l.canonicalPath}
-                    className="btn btn-primary w-full"
-                  >
-                    مراسلة
-                  </StartChatApi>
-                )}
-                {/* A Firestore page's number only: the new backend sends none (`listingDetail.ts`). No number, no
-                    buttons — rather than a `tel:` to nothing. */}
-                {contact && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <a
-                      href={`https://wa.me/${contact}`}
-                      className="btn btn-outline"
-                      rel="nofollow"
-                    >
-                      تواصل عبر واتساب
-                    </a>
-                    <a href={`tel:${contact}`} className="btn btn-outline">
-                      اتصال
-                    </a>
-                  </div>
-                )}
-              </div>
-            </HiddenFromOwner>
+            {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the seller by this listing's id, and the
+                conversation is about its title, as the app's API build opens it — with no number, the advert's one door. */}
+            {signInFrom(process.env) === "api" && l.advertKey && (
+              <HiddenFromOwner owned={{ listingId: l.advertKey }}>
+                <StartChatApi
+                  to={{ listingId: l.advertKey }}
+                  projectSummary={l.title}
+                  back={l.canonicalPath}
+                  className="btn btn-primary mt-6 w-full"
+                >
+                  مراسلة
+                </StartChatApi>
+              </HiddenFromOwner>
+            )}
 
             {/* The app's bar: the heart and «مشاركة». The heart (SITE-SAVE-LISTING) to everyone signed in, the seller too,
                 by the API's id (L2/L3, kind listing); the gate draws nothing to a visitor signed out, as on every page. */}

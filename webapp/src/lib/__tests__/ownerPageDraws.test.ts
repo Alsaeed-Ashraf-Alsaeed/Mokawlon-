@@ -3,7 +3,9 @@
 // contact bar for its owner (listing_page.dart and property_page.dart, `_isMine`) — and a banner that names who sees
 // it as the build lets them: the seller alone on the new backend's sign-in, the seller or a moderator on Firebase's.
 // Each page is called with its loader stood in, and what it returns is walked unrendered: every string it carries, in a
-// prop or as text. The control puts the number back and the walk finds the link.
+// prop or as text. On the property's page the control puts the number back and the walk finds the link. The listing's page
+// draws no call or WhatsApp to anyone since the owner's 10 Nov 2026 rule («contact through the app only»), so its arm puts
+// the number back and the walk STILL finds none: the control that shows the walk can find a link is the property's.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ found: null as unknown, signIn: "api" as "api" | "firebase" }));
@@ -51,12 +53,17 @@ const propertyPage = async () => (await import("@/app/properties/[id]/page")).de
 beforeEach(() => { state.signIn = "api"; });
 
 describe("the owner's own page", () => {
-  it("the listing's: hidden, its banner, and no call or WhatsApp to the seller's number — the control finds them", async () => {
+  it("the listing's: hidden, its banner, and no call or WhatsApp — not even with the seller's number in the view", async () => {
     expect(LISTING.hidden?.status).toBe("paused");
     state.found = { kind: "page", view: LISTING };
     expect(links(await listingPage())).toEqual([]);
-    state.found = { kind: "page", view: { ...LISTING, contactDigits: NUMBER.replace(/\D/g, "") } };
-    expect(links(await listingPage()).length).toBeGreaterThan(0);
+    // The number put back, as a Firestore page carries it, on the owner's view and on everybody else's: still no link.
+    for (const view of [{ ...LISTING, contactDigits: NUMBER.replace(/\D/g, "") }, { ...LISTING, hidden: null, contactDigits: NUMBER.replace(/\D/g, "") }]) {
+      state.found = { kind: "page", view };
+      const tree = await listingPage();
+      expect(links(tree)).toEqual([]);
+      expect(strings(tree).some((t) => t.includes(NUMBER.replace(/\D/g, "").slice(3)))).toBe(false);
+    }
   });
 
   it("the property's: hidden, and no call or WhatsApp to the owner's number — the control finds them", async () => {
