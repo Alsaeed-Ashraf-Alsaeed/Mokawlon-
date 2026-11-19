@@ -65,20 +65,16 @@ echo "pre-push:"
 # binary, which is the failure this should have. Found while wiring the same
 # check for `backend/api` and hitting the stub there.
 #
-# THE SITE IS PHASE 2 (the owner, 14 November 2026, first-hand: «never touch the site all the agents should work on
-# the app only the site we will do it phase 2»; and on whether this check should stop running the site's checks until
-# then: «off yes»). Nobody changes webapp/ now, and 68 of its test files read 116 of the app's Dart files to hold the
-# site's words to the app's: run here, an app change to one of those words would refuse an APP push whose only fix is
-# a site change nobody may make. Its typecheck goes with its tests, for the same reason one step back: it compiles
-# against backend/core's types, so a server change could refuse a push the same way. So both are OFF, and say so.
-# MK_PREPUSH_WEBAPP=1 runs them; phase 2 turns them back on by deleting this gate, not by setting the variable.
-if [ "${MK_PREPUSH_WEBAPP:-0}" = 1 ]; then
-  run "webapp typecheck"    sh -c 'cd webapp && npx --no-install tsc --noEmit'
-  run "webapp tests"        sh -c 'cd webapp && npm test --silent'
-else
-  printf '  %-34s%s\n' "webapp typecheck + tests" \
-    "OFF — the site is phase 2 (owner, 14 Nov 2026); MK_PREPUSH_WEBAPP=1 runs them"
-fi
+# THE SITE'S CHECKS RUN AGAIN, FOR EVERY LANE (the owner, 19 November 2026, first-hand to the site lane: «yes», to
+# turning the site checks back on in this hook for every lane, so the app and the site cannot drift apart). From 14
+# to 19 November they were off (the owner, 14 Nov: «off yes»), because nobody could change webapp/ to answer them.
+# 68 of the site's test files read the app's Dart files to hold the site's words to the app's, so an app change to
+# one of those words is refused here until its site half is in the same push. Only the site lane edits webapp/ (the
+# owner, 19 Nov: «the site is yours»): send it the commit, and push its site half with yours (root AGENTS.md,
+# «A feature is not done until it is in both»). A worktree with no webapp/node_modules fails here too, on `--no-install`: link the main
+# checkout's (`ln -s /Users/elsaid/me/Mokawlon-/webapp/node_modules webapp/node_modules`), never npm install.
+run "webapp typecheck"    sh -c 'cd webapp && npx --no-install tsc --noEmit'
+run "webapp tests"        sh -c 'cd webapp && npm test --silent'
 run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
 # THE APP'S TESTS, BOTH BUILDS (owner, 6 November 2026: one full run per push, this one). The root AGENTS.md
 # has always asked for `flutter test` and the API build's own run before a push; until now only an agent's own

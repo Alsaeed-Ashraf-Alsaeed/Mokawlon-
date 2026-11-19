@@ -158,11 +158,27 @@ fantastic ones».** The site lane is bringing `webapp/` level with every app
 change since the site froze on 14 November (45f00ea7): the same screens,
 fields, validation, Arabic copy and permissions, as a modern animated website
 inside the site's own chrome. Its plan, and which worker owns which site file,
-are in `.git/mokawlon-2a/site-phase2/PLAN.md`. While the port runs, only the
-site lane edits `webapp/`, and every other lane keeps to the app as the rule of
-14 November below says. The pre-push hook still skips the site's typecheck and
-tests until the site's suite is green again; turning that gate back on for
-every lane is the owner's call.
+are in `.git/mokawlon-2a/site-phase2/PLAN.md`. **Only the site lane edits
+`webapp/`.** The owner, 19 November 2026, to the site lane: «the site is
+yours». Every other lane keeps to the app and the backend, as the rule of 14
+November below says. The rest of this section is the product rule. Its
+`webapp/` half is the site lane's work.
+
+**The pre-push hook runs the site's typecheck and tests again, for every lane.
+The owner, 19 November 2026: «yes», to turning the site checks back on in the
+push hook for every lane so the app and the site cannot drift apart.** 68 of the
+site's test files read the app's Dart files to hold the site's words to the
+app's. So an app change to one of those words is refused until its site half is
+in the same push.
+
+* Before you push, run `npx vitest run --maxWorkers=2` from `webapp/`.
+* If a site test fails, do not edit `webapp/`. Send the commit's sha to the site
+  lane. The site lane writes the site half as a commit that touches only
+  `webapp/` and sends you its sha. You pick it onto your branch and push both
+  together.
+* A worktree with no `webapp/node_modules` fails the hook's site checks. Link
+  the main checkout's: `ln -s /Users/elsaid/me/Mokawlon-/webapp/node_modules
+  webapp/node_modules`. Never `npm install` it.
 
 **Until phase 2, the app only** (the rule from 14 to 19 November, kept as
 written for its reasons). **The owner's rule, 14 November 2026: "never touch

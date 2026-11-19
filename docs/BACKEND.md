@@ -322,8 +322,8 @@ backend/api        npm test                 everything; the db and store ones sk
 ```
 
 **What actually runs before every push**, and it is not everything above: the
-webapp typecheck and tests (OFF since 14 November 2026: the site is phase 2, and
-the hook prints so; `MK_PREPUSH_WEBAPP=1` runs them), `flutter analyze`, the app's tests in both builds
+webapp typecheck and tests (off from 14 to 19 November 2026, on again for every
+lane since the owner's «yes» of 19 November), `flutter analyze`, the app's tests in both builds
 (`flutter test`, and the API build's own run), the workflow files, the legacy
 JavaScript, the ETL suite including the scan for real phone numbers, the API
 tests and typecheck, a scan of the commits being pushed, and two backup-drill
