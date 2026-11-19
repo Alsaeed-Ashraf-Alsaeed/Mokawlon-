@@ -13,12 +13,11 @@ import { readMe } from "../../../../../backend/core/src/me.ts";
 import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../../backend/core/src/places.ts";
 import { BadCursorError, myRequests as myOwnRequests } from "../../../../../backend/core/src/request-write.ts";
 import { MeShell } from "@/components/me/MeShell";
-import { requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
+import type { AskedServiceStatus } from "@/lib/models/askedService";
 import { MyRequestActions } from "@/components/me/MyRequestActions";
 import { MyProjectsFilter } from "@/components/me/MyProjectsFilter";
 import { AddProjectFab } from "@/components/me/AddProjectFab";
 import { TakenDownCard } from "@/components/me/TakenDownCard";
-import { READINESS_LABEL } from "@/lib/models/completeness";
 import { arabicRelativeTime } from "@/lib/models/time";
 import {
   MY_PROJECTS_EMPTY, MY_PROJECTS_TITLE, MY_PROJECT_NO_BUDGET, projectNotices, projectSearchText, type MyProjectNotice,
@@ -218,24 +217,15 @@ function projectCard(r: RequestRow, phone: string, plan: boolean) {
         </div>
       </div>
 
-      {(notices.length > 0 || (r.isOpen && r.readiness !== "quotable")) && (
+      {/* No readiness nudge here: the app's «مشاريعي» has none, and the owner took readiness off the publisher's own
+          views (16 Nov, full_asked_service_page.dart); the lead's call, 19 Nov. */}
+      {notices.length > 0 && (
         <div className="space-y-2 px-3 pb-3 sm:px-4">
           {notices.map((n) => (
             <p key={n.kind} className={`rounded-xl px-3 py-2 text-[12.5px] font-bold leading-relaxed ${NOTICE_TONE[n.kind]}`}>
               {n.text}
             </p>
           ))}
-          {r.isOpen && r.readiness !== "quotable" && (
-            // The owner's own list is the one place the thin buckets earn their space: this is the person who can fix
-            // it, and the link goes straight to the form that asks.
-            <Link
-              href={`/me/requests/${requestSlugFor(r.id)}/edit?enrich=1`}
-              className="block rounded-xl bg-ground px-3 py-2 text-[12.5px] font-semibold text-accent transition-colors duration-fast hover:bg-accent-soft"
-            >
-              {READINESS_LABEL[r.readiness]} — أكمل التفاصيل لتصلك أسعار
-              بدل «السعر بعد المعاينة»
-            </Link>
-          )}
         </div>
       )}
 

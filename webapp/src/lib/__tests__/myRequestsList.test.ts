@@ -153,9 +153,16 @@ describe("the list page, run with its server reads stood in", () => {
       { phone: "+966590008020", date: B, status: "open", cancelled: false, applicationsCount: 3 },
     ]);
     const hrefs = all(page, AppLink).map((e) => String(e.props.href));
-    // The thin open project's brief, by its id; its public page by its slug, the address the page answers without a
-    // redirect — a link in view is prefetched, and a prefetched redirect looped (the W-2n review's F1).
-    expect(hrefs).toContain(`/me/requests/${B}/edit?enrich=1`);
+    // No readiness nudge, even on the thin open project: the app's «مشاريعي» draws none (my_requests_page.dart and
+    // its card name no readiness at all), and the owner took readiness off the publisher's own views (16 Nov).
+    expect(hrefs.filter((h) => h.includes("enrich"))).toEqual([]);
+    expect(words(page).join("")).not.toContain("أكمل التفاصيل");
+    for (const dartFile of ["ui/pages/my_requests_page.dart", "ui/widgets/my_project_card.dart"]) {
+      const said = readFileSync(join(SRC, "..", "..", "mobile-app/lib", dartFile), "utf8");
+      expect(said, dartFile).not.toMatch(/readiness|enrich|أكمل التفاصيل/i);
+    }
+    // Its public page by its slug, the address the page answers without a redirect — a link in view is prefetched, and
+    // a prefetched redirect looped (the W-2n review's F1).
     expect(hrefs).toContain(`/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}`);
     // GUARD: no public link by an id at all, and none for the project awaiting review (its N1).
     expect(hrefs.filter((h) => /^\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/.test(h))).toEqual([]);
