@@ -113,7 +113,7 @@ export function PropertySearch() {
           value={place}
           onChange={setPlace}
           names={{ city: "city", district: "district" }}
-          selectClassName="w-full appearance-none rounded-xl border border-line bg-ground px-3 py-2.5 text-[15px] font-medium text-ink outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-60"
+          selectClassName="w-full rounded-xl border border-line bg-ground px-3 py-2.5 text-[15px] font-medium text-ink outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-60"
           labelClassName="mb-1 block text-[11px] font-bold text-ink-faint"
         />
       </div>

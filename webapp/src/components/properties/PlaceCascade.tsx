@@ -156,10 +156,15 @@ export function PlaceCascade({
     });
   }
 
+  // The browser's own arrow stays: a select drawn without one reads as a text box, and these sit in bars beside
+  // FilterSelect's and SinceSelect's, which keep theirs.
   const sel =
     selectClassName ??
-    "w-full appearance-none rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-ink transition-colors duration-fast hover:border-accent/50 focus:border-accent focus:outline-none disabled:opacity-60";
-  const lab = labelClassName ?? "mb-1 block text-[11px] font-bold text-ink-faint";
+    "w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-ink transition-colors duration-fast hover:border-accent/50 focus:border-accent focus:outline-none disabled:opacity-60";
+  // In a filter bar the rung's name is for a screen reader only, as FilterSelect's and SinceSelect's are: each first
+  // option already says what the select narrows («كل المناطق»), and a visible label lifts these three onto a second
+  // baseline beside their neighbours. A form asks a question, so there the label shows.
+  const lab = labelClassName ?? (filtering ? "sr-only" : "mb-1 block text-[11px] font-bold text-ink-faint");
 
   return (
     <div className={className}>
