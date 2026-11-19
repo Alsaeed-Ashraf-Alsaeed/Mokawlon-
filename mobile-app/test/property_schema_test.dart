@@ -130,35 +130,39 @@ void main() {
     }
   });
 
-  // OWNER DECISION Q, «Buildings and units only». «حالة العقار» offers
-  // جديد / مستعمل / تحت الإنشاء / عظم, and none of those is true of a plot of
-  // land, a parking bay or an advertising hoarding — an honest seller had to
-  // pick something false. So the built groups are asked and the rest are not.
-  //
-  // Keyed on the GROUP rather than on the three types the owner named: the
-  // label they chose says what DOES state a condition, and `space` holds one
-  // further type they did not name — rooftop, سطح للإيجار — which is no more a
-  // building than a parking bay is.
-  // The set below is hardcoded ON PURPOSE: it is the decision record, not a
-  // copy of the rule. If a group is deliberately moved, this reds SECOND —
-  // after the mirror cross-check in the webapp — and the two mean different
-  // things: that one says "the generated mirror is stale, regenerate", this one
-  // says "nobody approved this group changing sides". Update it as a decision,
-  // not as a build fix (`mokawlon-2f`).
-  test('only built types are asked the condition question', () {
-    const Set<PropertyGroup> unbuilt = <PropertyGroup>{
-      PropertyGroup.land,
-      PropertyGroup.space,
+  // OWNER DECISION Q, «Buildings and units only», and the owner's 19 Nov 2026 «the details we ask should be precisely
+  // details that are only related to this type». Q kept «حالة العقار» off land, a parking bay and a hoarding, by group.
+  // Since 19 Nov it is no shared block at all: each type that has a condition worth stating lists it (plan §4), and a
+  // camp, a farm, a warehouse, a bed in a shared room, a plan still on paper do not.
+  // The two sets below are hardcoded ON PURPOSE: they are the decision record, not a copy of the rule. A type moved in
+  // or out reds here, and that is a decision to take with the owner, not a build fix (`mokawlon-2f`).
+  test('the condition question is asked of exactly the types the owner\'s 19 Nov decision names', () {
+    // Homes and whole buildings, where the condition decides the price: answered, except on a «مطلوب» ad.
+    const Set<String> required = <String>{
+      'apartment', 'floor', 'villa', 'duplex', 'townhouse', 'traditionalHouse', 'palace', 'residentialBuilding',
+      'annex', 'studio', 'hotelApartment', 'compound', 'workerHousing', 'restHouse', 'chalet', 'commercialBuilding',
+      'tower',
     };
+    // Commercial premises: asked, never required.
+    const Set<String> optional = <String>{
+      'shop', 'showroom', 'office', 'mall', 'hotel', 'restaurant', 'weddingHall', 'gym', 'clinic', 'school',
+    };
+    // Everything else: a room or a bed (the home's condition is not the tenant's), a camp, a farm, a fuel station,
+    // the industrial stock, the land, the spaces, and what is still being built.
+    const Set<String> never = <String>{
+      'room', 'bedSpace', 'camp', 'farm', 'gasStation', 'warehouse', 'workshop', 'factory', 'storageUnit', 'shed',
+      'residentialLand', 'commercialLand', 'mixedUseLand', 'industrialLand', 'agriculturalLand', 'landBlock',
+      'parking', 'rooftop', 'adSpace', 'offPlanProject', 'shellStructure',
+    };
+    expect(<String>{...required, ...optional, ...never}, kPropertyTypes.keys.toSet(), reason: 'every type is decided');
+    expect(required.length + optional.length + never.length, kPropertyTypes.length, reason: 'no type is in two sets');
     kPropertyTypes.forEach((String key, PropertyTypeSpec spec) {
       for (final PropertyOfferType offer in spec.offerTypes) {
-        final bool asks =
-            fieldsFor(spec, offer).any((SpecField f) => f.key == 'condition');
-        expect(asks, !unbuilt.contains(spec.group),
-            reason: unbuilt.contains(spec.group)
-                ? '$key (${spec.group.name}) is not built, so the form must not '
-                    'ask it حالة العقار'
-                : '$key (${spec.group.name}) is built and must still be asked');
+        final List<SpecField> asked = fieldsFor(spec, offer).where((SpecField f) => f.key == 'condition').toList();
+        expect(asked.length, never.contains(key) ? 0 : 1, reason: '$key under ${offer.name}');
+        if (asked.isNotEmpty) {
+          expect(asked.single.required, required.contains(key), reason: '$key: required or not, as decided');
+        }
       }
     });
   });

@@ -108,7 +108,8 @@ describe("G5's statements are valid against the schema they describe", () => {
 
     const owners = [...cat.byOwner.keys()];
     const pseudo = owners.filter((o) => !cat.groupOf.has(o)).sort();
-    assert.deepEqual(pseudo, ['BUILT', 'COMMON', 'RENT'],
+    // RENT alone since 19 Nov 2026: BUILT and COMMON hold no question (the arm below says why).
+    assert.deepEqual(pseudo, ['RENT'],
       `spec_fields owners that are not property types: ${pseudo}`);
 
     // The 8 keys `mokawlon-fa` measured — declared under a pseudo-group and
@@ -157,75 +158,44 @@ describe("G5's statements are valid against the schema they describe", () => {
     assert.deepEqual(leaked, [], `these SALE adverts were given a rental deposit: ${leaked}`);
   });
 
-  test('AND THE BUILT ARM, WHICH ONLY REAL DATA CAN TEST', async (t) => {
+  test('«حالة العقار» IS DECLARED FOR EXACTLY THE TYPES THE OWNER\'S 19 NOV DECISION NAMES', async (t) => {
     if (needDb(t)) return;
-    // `mokawlon-fa`'s gap, and the reason it is a db test rather than a unit
-    // test is a distinction worth keeping. Pseudo-group addressability is a
-    // property of the CODE — "an owner that is not a type publishes nothing" —
-    // and holds whatever the catalogue contains, so a fabricated catalogue tests
-    // it honestly. `UNBUILT_GROUPS` is not that: it is a hardcoded PROJECTION of
-    // catalogue data, so a fabricated catalogue can only ever agree with it.
-    //
-    // Measured before this existed: dropping `'space'` from UNBUILT_GROUPS
-    // changed nothing in the entire api suite. The unit fixture's only unbuilt
-    // group is `land`, and the db test above iterates all 45 real types but asks
-    // only the RENT question. This is the same loop, the other arm.
+    // Until 19 Nov 2026 `condition` was the one key under BUILT, composed for every type outside `land` and `space`
+    // (UNBUILT_GROUPS), and this test held that arm with real data (`mokawlon-fa`'s gap). The owner's word that day —
+    // «the details we ask should be precisely details that are only related to this type» — moved it into the lists of
+    // the types it fits: a camp, a farm, a warehouse, a bed in a shared room, a plan on paper state no condition. BUILT
+    // and COMMON are empty in the seeded catalogue. The composition is still the code's, and the unit suite holds it on
+    // a fabricated catalogue (property-detail.test.ts); what real data can hold now is WHICH types the server lets state
+    // a condition. The set is written here by hand — again, after the app's property_schema_test.dart and the plan — so
+    // that a seed moving a type in or out reds with that type's name instead of agreeing with itself.
     resetSpecCatalogue();
     const cat = await loadSpecCatalogue(via(pool!));
+    assert.equal(cat.byOwner.get('BUILT')?.size ?? 0, 0, 'BUILT declares a question for every built type again');
+    assert.equal(cat.byOwner.get('COMMON')?.size ?? 0, 0, 'COMMON declares a question for every type again');
 
-    // `condition` is the only key declared under BUILT, so it is the whole
-    // observable surface of that arm. It is a `choice`, so the probe value has
-    // to be one of its declared options or the options check drops it and every
-    // built type reads as unreachable — which is exactly what the first version
-    // of this test reported, all 37 of them, on a value of `'new'` against an
-    // option list that is in Arabic.
-    //
-    // The literal is written here rather than read from the catalogue, and then
-    // checked AGAINST the catalogue, so that a seed that renames the option reds
-    // with that sentence instead of quietly making the reachability question
-    // untestable.
-    const BUILT_PROBE = 'جديد';
-    //
-    // TWO SEED EDITS, TWO MESSAGES. `condition` leaving BUILT and the option
-    // being renamed are different repairs with different fixes, and a single
-    // assertion reports both as "no longer declares جديد: undefined" with the
-    // `undefined` as the only tell. BUILT holds exactly one key, so the first
-    // case empties this arm entirely — worth its own sentence for whoever meets
-    // it at 2am (`mokawlon-2f`).
-    const builtField = cat.byOwner.get('BUILT')?.get('condition');
-    assert.ok(builtField,
-      'BUILT no longer declares `condition` at all; this arm now tests nothing');
-    assert.ok(builtField.options.includes(BUILT_PROBE),
-      `BUILT.condition no longer declares ${BUILT_PROBE}: ${builtField.options}`);
-
-    const wrongly = [], missing = [];
-    let built = 0, unbuiltSeen = 0;
-    for (const [type, group] of cat.groupOf) {
-      if (!cat.byOwner.has(type)) continue;
-      const got = 'condition' in filterSpecs(cat, type, 'sale', { condition: BUILT_PROBE });
-      const unbuilt = group === 'land' || group === 'space';
-      if (unbuilt) unbuiltSeen += 1; else built += 1;
-      if (unbuilt && got) wrongly.push(`${type}(${group})`);
-      if (!unbuilt && !got) missing.push(`${type}(${group})`);
+    // A declared option, written here and not read from the catalogue, so a renamed option reds rather than making
+    // every type read as one that cannot state a condition.
+    const PROBE = 'جديد';
+    const STATES_A_CONDITION = new Set([
+      // homes and whole buildings (required in the app's form)
+      'apartment', 'floor', 'villa', 'duplex', 'townhouse', 'traditionalHouse', 'palace', 'residentialBuilding',
+      'annex', 'studio', 'hotelApartment', 'compound', 'workerHousing', 'restHouse', 'chalet', 'commercialBuilding',
+      'tower',
+      // commercial premises (asked, not required)
+      'shop', 'showroom', 'office', 'mall', 'hotel', 'restaurant', 'weddingHall', 'gym', 'clinic', 'school',
+    ]);
+    const wrongly: string[] = [], missing: string[] = [];
+    let judged = 0;
+    for (const type of cat.groupOf.keys()) {
+      judged += 1;
+      const got = 'condition' in filterSpecs(cat, type, 'sale', { condition: PROBE });
+      if (got && !STATES_A_CONDITION.has(type)) wrongly.push(type);
+      if (!got && STATES_A_CONDITION.has(type)) missing.push(type);
     }
-    // THE CONTROL FIRST, and it counts what the LOOP saw rather than what the
-    // catalogue holds — the same ∀-over-empty hole `mokawlon-2f` found in the
-    // deposit loop above. Counting `cat.groupOf.values()` would be a fact about
-    // the catalogue and would stay true while the `continue` skipped every type.
-    // BOTH arms must have judged something, or one of the two arrays below is an
-    // assertion about nothing.
-    assert.ok(built > 0 && unbuiltSeen > 0,
-      `the loop judged ${built} built and ${unbuiltSeen} unbuilt of ${cat.groupOf.size} types; `
-      + 'an arm with nothing in it passes whatever the rule does');
-    assert.deepEqual(wrongly, [], `these have no structure and were given its condition: ${wrongly}`);
-    assert.deepEqual(missing, [], `these are built and cannot state their condition: ${missing}`);
-
-    // The literals `land` and `space` are written here a SECOND time on purpose,
-    // rather than imported from `UNBUILT_GROUPS`. A test that reads its expected
-    // list from the declaration it guards cannot catch that declaration changing.
-    assert.deepEqual(
-      [...new Set([...cat.groupOf.values()])].filter((g) => g === 'land' || g === 'space').sort(),
-      ['land', 'space'], 'a group named in the isBuilt rule is no longer in property_types');
+    // THE CONTROL FIRST: the loop judged every type there is (48 since D2), not a catalogue that came back empty.
+    assert.equal(judged, 48, `the loop judged ${judged} types`);
+    assert.deepEqual(wrongly, [], `these were given a condition the owner\'s decision does not ask of them: ${wrongly}`);
+    assert.deepEqual(missing, [], `these cannot state the condition they are asked: ${missing}`);
   });
 
   test('NO KEY SPANS A TYPE AND A PSEUDO-GROUP, so the merge arbitrates nothing', async (t) => {

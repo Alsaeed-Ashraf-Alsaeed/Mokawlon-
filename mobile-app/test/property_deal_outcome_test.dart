@@ -643,14 +643,20 @@ void main() {
       'educationLicense': ('school', 'EL-4477', 'رقم ترخيص التعليم', 'ترخيص تعليمي'),
     };
     final Finder specsBuilt = find.text('عمر العقار');
+    // What else each advert of the loop below holds, so its specs table has a row besides the licence: «عمر العقار» —
+    // except a farm's, which is not asked its age (owner, 19 Nov 2026: each type its own questions) and whose well
+    // licence is asked only once «بئر» is yes; it holds «بئر» and draws that row.
+    Map<String, dynamic> alongside(String type) =>
+        type == 'farm' ? <String, dynamic>{'well': true} : <String, dynamic>{'ageYears': 7};
+    Finder builtFor(String type) => type == 'farm' ? find.text('بئر') : specsBuilt;
 
     testWidgets('a licence the specs hold: a viewer reads its badge, and its number neither in the specs table nor anywhere, '
         'not even on a tap', (WidgetTester tester) async {
       for (final MapEntry<String, (String, String, String, String)> l in licences.entries) {
         final (String type, String number, String question, String badge) = l.value;
-        await _pump(tester, PropertyPage(key: UniqueKey(), property: typed(type, <String, dynamic>{l.key: number, 'ageYears': 7}),
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: typed(type, <String, dynamic>{l.key: number, ...alongside(type)}),
             profiles: _Profiles(null)), const <Property>[]);
-        expect(specsBuilt, findsOneWidget, reason: '${l.key}: CONTROL, the specs table is built');
+        expect(builtFor(type), findsOneWidget, reason: '${l.key}: CONTROL, the specs table is built');
         final Finder chip = find.byKey(ValueKey<String>('propertySpecLicence-${l.key}'));
         expect(chip, findsOneWidget, reason: l.key);
         expect(find.text(badge), findsOneWidget, reason: '${l.key}: «$badge»');
@@ -662,6 +668,30 @@ void main() {
         expect(find.byType(BottomSheet), findsNothing, reason: '${l.key}: the badge opens nothing');
         expect(find.textContaining(number, findRichText: true), findsNothing, reason: '${l.key}: $number, not even on a tap');
       }
+    });
+
+    // Owner, 19 Nov 2026: each type its own questions. The page reads what the form asks this type under this offer
+    // (`askedFields`), so an answer the advert still holds from an offer it no longer has, or under a «نعم» since
+    // turned «لا», is not drawn — not even a licence's badge.
+    testWidgets('the specs table draws what the form asks this type under this offer, and nothing it holds besides',
+        (WidgetTester tester) async {
+      final Map<String, dynamic> held = <String, dynamic>{'ageYears': 7, 'pool': false, 'heatedPool': true, 'deposit': 5000};
+      await _pump(tester, PropertyPage(property: typed('villa', held), profiles: _Profiles(null)), const <Property>[]);
+      expect(specsBuilt, findsOneWidget, reason: 'CONTROL: the specs table is built');
+      expect(find.text('مسبح مدفأ'), findsNothing, reason: 'a heated pool under «مسبح: لا»');
+      expect(find.text('مبلغ التأمين'), findsNothing, reason: 'a deposit on a sale');
+      await _pump(tester, PropertyPage(key: UniqueKey(),
+          property: typed('villa', <String, dynamic>{...held, 'pool': true}, offer: PropertyOfferType.yearlyRent),
+          profiles: _Profiles(null)), const <Property>[]);
+      expect(find.text('مسبح مدفأ'), findsOneWidget, reason: 'CONTROL: asked once the pool is yes');
+      expect(find.text('مبلغ التأمين'), findsOneWidget, reason: 'CONTROL: asked under a yearly lease');
+      // A farm's well licence is asked only once «بئر» is yes: held without it, it earns no badge.
+      await _pump(tester, PropertyPage(key: UniqueKey(),
+          property: typed('farm', <String, dynamic>{'wellLicense': 'WL-4474', 'palmsCount': 7}), profiles: _Profiles(null)),
+          const <Property>[]);
+      expect(find.text('عدد النخيل'), findsOneWidget, reason: 'CONTROL: the farm\'s table is built');
+      expect(find.byKey(const ValueKey<String>('propertySpecLicence-wellLicense')), findsNothing);
+      expect(find.textContaining('WL-4474', findRichText: true), findsNothing);
     });
 
     testWidgets('a licence answer with no number in it stays as written and earns no badge; Arabic-Indic digits are a number',

@@ -82,7 +82,8 @@ String propertyMetaLine(Property property) {
   }
   if (bathrooms > 0) parts.add('$bathrooms دورات مياه');
   if (parts.isEmpty && floors > 0) parts.add('$floors أدوار');
-  if (property.area > 0) {
+  // Not for a type the form asks no area of (a bed, a parking bay): see [Property.hasAreaQuestion].
+  if (property.area > 0 && property.hasAreaQuestion) {
     final String area = property.area == property.area.roundToDouble()
         ? '${property.area.toInt()}'
         : '${property.area}';

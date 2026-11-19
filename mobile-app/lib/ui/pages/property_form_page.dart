@@ -271,6 +271,45 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       _typeKey == null ? null : kPropertyTypes[_typeKey];
   bool get _isWanted => _offer?.group == PropertyOfferGroup.wanted;
 
+  /// The area question «المواصفات» opens with, in the type's words ([PropertyTypeSpec.area]): «مساحة الشقة», «مساحة
+  /// الأرض». A «مطلوب» ad asks what the seeker needs, roughly ([kWantedArea]). Null before a type and an offer are
+  /// picked, and for a type that has no area (a bed, a parking bay, an advertising board): no area is asked of it.
+  AreaQuestion? get _areaQuestion {
+    final PropertyTypeSpec? spec = _typeSpec;
+    if (spec == null || _offer == null || spec.area == null) return null;
+    return _isWanted ? kWantedArea : spec.area;
+  }
+
+  /// What is wrong with the area typed at the top of «المواصفات», or null. Required only where the type says so
+  /// (land, a farm, a warehouse, a factory: sold by their area), and never on a «مطلوب» ad ([kWantedArea]).
+  String? _areaProblem() {
+    final AreaQuestion? q = _areaQuestion;
+    if (q == null) return null;
+    final String text = _area.text.trim();
+    final num? area = text.isEmpty ? null : num.tryParse(text);
+    if (text.isNotEmpty && (area == null || area < 0 || area > 10000000)) {
+      return 'أدخل مساحة صحيحة بالمتر المربع';
+    }
+    if (q.required && (area == null || area <= 0)) return 'أدخل ${q.label} بالمتر المربع';
+    return null;
+  }
+
+  /// The area this write sends. A type with no area question sends none, except that an edit of the same type keeps
+  /// the area the advert already holds, unseen, as the server keeps the answers a type no longer asks (batch 3a).
+  num get _areaToSend {
+    if (_areaQuestion != null) return num.tryParse(_area.text.trim()) ?? 0;
+    final Property? existing = widget.existing;
+    return existing != null && existing.propertyType == _typeKey ? existing.area : 0;
+  }
+
+  /// The answers this write sends and step 3 checks: only what it asked ([askedAnswers]) — an answer left from another
+  /// offer, or under a «نعم» since turned «لا», never reaches the advert — and never an empty one.
+  Map<String, dynamic> get _askedSpecs {
+    final PropertyTypeSpec? spec = _typeSpec;
+    if (spec == null || _offer == null) return <String, dynamic>{};
+    return askedAnswers(spec, _offer!, _specs)..removeWhere((String key, dynamic value) => value == null);
+  }
+
   /// النفاذ الوطني الموحد, as the API will apply it to this write (`nafath_required`).
   ///
   /// Off until the document says otherwise, and read lazily HERE rather than at
@@ -692,20 +731,14 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       case 2:
         final PropertyTypeSpec? spec = _typeSpec;
         if (spec == null || _offer == null) return 'اختر نوع العقار أولًا';
-        return validateSpecs(spec, _offer!, _specs);
+        // In the order the step draws them: the area first.
+        return _areaProblem() ?? validateSpecs(spec, _offer!, _askedSpecs);
       case 3:
         final String priceText = _price.text.trim();
         if (priceText.isNotEmpty) {
           final num? price = num.tryParse(priceText);
           if (price == null || price < 0 || price > 100000000000) {
             return 'أدخل سعرًا صحيحًا بالريال، أو اتركه فارغًا («على السوم»)';
-          }
-        }
-        final String areaText = _area.text.trim();
-        if (areaText.isNotEmpty) {
-          final num? area = num.tryParse(areaText);
-          if (area == null || area < 0 || area > 10000000) {
-            return 'أدخل مساحة صحيحة بالمتر المربع';
           }
         }
         if (!_isWanted && _images.length < kMinPropertyImages) {
@@ -844,13 +877,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       lat: _location.lat,
       lng: _location.lng,
       locationUrl: _location.locationUrl.trim(),
-      area: num.tryParse(_area.text.trim()) ?? 0,
+      area: _areaToSend,
       price: num.tryParse(_price.text.trim()) ?? 0,
       priceNegotiable: _negotiable,
       images: _isWanted ? <String>[] : _images.urls,
       uploadIds: _isWanted ? const <String?>[] : _images.uploadIds,
-      specs: Map<String, dynamic>.from(_specs)
-        ..removeWhere((String key, dynamic value) => value == null),
+      specs: _askedSpecs,
       adLicenseNumber: _isWanted ? '' : _adLicense.text.trim(),
       // REGA's end date comes from the check, on the server; the edit of a standing check names none.
       adLicenseExpiry: '',
@@ -1310,13 +1342,22 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         ),
       ]);
     }
-    final List<SpecField> fields = fieldsFor(spec, _offer!);
+    // What this type is asked under this offer, given the answers so far: a «نعم» to مسبح opens مسبح مدفأ.
+    final List<SpecField> fields = askedFields(spec, _offer!, _specs);
+    final AreaQuestion? area = _areaQuestion;
     return _stepBody(<Widget>[
       _label(
-        'مواصفات ${spec.label}',
-        'الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح إعلانك',
+        _isWanted ? 'مواصفات ${spec.label} المطلوب' : 'مواصفات ${spec.label}',
+        // «مطلوب» requires nothing, so it draws no «*» to explain.
+        _isWanted
+            ? 'كل الحقول اختيارية — اذكر ما يهمك فيما تبحث عنه'
+            : 'الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح إعلانك',
       ),
       SizedBox(height: 12.h),
+      if (area != null) ...<Widget>[
+        _areaInput(area),
+        SizedBox(height: 14.h),
+      ],
       for (final SpecField field in fields) ...<Widget>[
         SpecFieldInput(
           // Keyed by type+field so switching types rebuilds inputs rather
@@ -1326,6 +1367,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
           value: _specs[field.key],
           enabled: !_busy,
           allowOther: true,
+          optional: _isWanted,
           // setState, not a bare mutation: [SpecFieldInput] is controlled —
           // it draws its chips and its switch from `widget.value` and keeps no
           // copy of its own. Writing into the map without rebuilding stored
@@ -1345,6 +1387,55 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         SizedBox(height: 14.h),
       ],
     ]);
+  }
+
+  /// The area question, drawn as the generated questions are: its words, a red «*» where it must be answered, and its
+  /// hint under it. Stored in the advert's own `area`, which the board's area filter and sort read, not in `specs`.
+  Widget _areaInput(AreaQuestion q) {
+    return Column(
+      key: const ValueKey<String>('areaQuestion'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Flexible(
+              child: Text(
+                q.label,
+                textAlign: TextAlign.start,
+                style: TextStyle(fontSize: 13.r, color: Colors.black54, fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (q.required)
+              Text(' *', style: TextStyle(fontSize: 13.r, color: const Color(0xFFB3261E))),
+          ],
+        ),
+        SizedBox(height: 2.h),
+        Text(
+          q.hint,
+          key: const ValueKey<String>('areaHint'),
+          textAlign: TextAlign.start,
+          style: TextStyle(fontSize: 11.r, height: 1.5, color: AppTheme.textFaint),
+        ),
+        SizedBox(height: 8.h),
+        CustomField(
+          key: const ValueKey<String>('areaField'),
+          width: double.infinity,
+          height: 52.h,
+          maxLength: 9,
+          controller: _area,
+          enabled: !_busy,
+          perText: 'م²',
+          keyType: TextInputType.number,
+          inputFormatters: <TextInputFormatter>[
+            FilteringTextInputFormatter.digitsOnly,
+          ],
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.left,
+          hint: 'مثال: 180',
+          onTap: () => adjustCursor(_area, setState),
+        ),
+      ],
+    );
   }
 
   // ------------------------------------------------------------------ step 4
@@ -1401,25 +1492,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
                 },
           ),
         ],
-      ),
-      SizedBox(height: 14.h),
-      _label('المساحة', 'بالمتر المربع، كما في الصك أو العقد — اتركها فارغة إن لم تنطبق على العقار'),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: 9,
-        controller: _area,
-        enabled: !_busy,
-        perText: 'م²',
-        keyType: TextInputType.number,
-        inputFormatters: <TextInputFormatter>[
-          FilteringTextInputFormatter.digitsOnly,
-        ],
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        hint: 'مثال: 180',
-        onTap: () => adjustCursor(_area, setState),
       ),
       if (!_isWanted) ...<Widget>[
         SizedBox(height: 18.h),

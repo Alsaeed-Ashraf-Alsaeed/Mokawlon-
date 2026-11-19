@@ -432,10 +432,20 @@ class Property {
   bool get priceOnRequest => price <= 0;
 
   /// Riyals per square metre, for land cards, or `null` when either side is
-  /// unstated.
+  /// unstated — or when the type asks no area ([hasAreaQuestion]): a bed's
+  /// price is not priced by the metre.
   num? get pricePerMeter {
-    if (price <= 0 || area <= 0) return null;
+    if (price <= 0 || area <= 0 || !hasAreaQuestion) return null;
     return price / area;
+  }
+
+  /// Whether the form asks this type an area ([PropertyTypeSpec.area]). A
+  /// type that has none (a bed, a parking bay, an advertising board) draws no
+  /// area even when an older advert holds one, which an edit keeps unseen. A
+  /// type this build does not know draws what it holds, as before.
+  bool get hasAreaQuestion {
+    final PropertyTypeSpec? spec = typeSpec;
+    return spec == null || spec.area != null;
   }
 
   /// Whether the listing's own 60-day run is over. String comparison on the

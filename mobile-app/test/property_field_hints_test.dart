@@ -108,7 +108,7 @@ void main() {
         if (hint.isEmpty) missing.add(q.where);
         if (hint.length > 90) long.add('${q.where} (${hint.length})');
       }
-      // A floor for the walk itself: 45 types, each with a dozen-odd questions under several offers. A walk that
+      // A floor for the walk itself: 48 types, each with a dozen-odd questions under several offers. A walk that
       // found nothing would pass the two checks below by having nothing to check.
       expect(asked, greaterThan(1000));
       expect(missing, isEmpty, reason: 'questions with no hint');
@@ -116,7 +116,8 @@ void main() {
     });
 
     test('every type says what it is, and every offer what it means', () {
-      expect(kPropertyTypes, hasLength(45));
+      // 45, and since 19 Nov 2026 (D2) تاون هاوس, سكن عمال and أرض سكنية تجارية.
+      expect(kPropertyTypes, hasLength(48));
       for (final PropertyTypeSpec type in kPropertyTypes.values) {
         expect(type.description.trim(), isNotEmpty, reason: type.key);
         expect(type.description.length, lessThanOrEqualTo(100), reason: type.key);
@@ -133,15 +134,20 @@ void main() {
     test('the hints and labels say what was agreed', () {
       expect(_field('apartment', 'rooms').label, 'عدد غرف النوم');
       expect(_field('apartment', 'rooms').hint, 'غرف النوم فقط — لا تحسب الصالات والمجالس ودورات المياه والمطبخ');
-      // An office's rooms are rooms, not bedrooms: the same key and range under its own label.
+      // An office's rooms are rooms, not bedrooms: the same key and range under its own label. A home must give its
+      // bedrooms; an office may leave its rooms out (plan §4, 19 Nov 2026).
       expect(_field('office', 'rooms').label, 'عدد الغرف');
-      expect(_field('office', 'rooms').required, _field('apartment', 'rooms').required);
+      expect(_field('apartment', 'rooms').required, isTrue);
+      expect(_field('office', 'rooms').required, isFalse);
       expect(_field('office', 'rooms').max, _field('apartment', 'rooms').max);
       expect(_field('apartment', 'floorNumber').label, 'الدور');
       expect(_field('apartment', 'floorNumber').hint, 'الدور الذي تقع فيه الوحدة — اكتب 0 للدور الأرضي');
       expect(_field('bedSpace', 'bedsInRoom').label, 'عدد الأشخاص في الغرفة');
-      expect(_field('bedSpace', 'bedsInRoom').hint, 'كم شخصًا ينام في الغرفة نفسها، بمن فيهم المستأجر الجديد');
-      expect(_field('room', 'allowedOccupants').label, 'الفئة');
+      expect(_field('bedSpace', 'bedsInRoom').hint, 'كم شخصًا ينام في الغرفة نفسها، بمن فيهم المستأجر الجديد — مثال: 3');
+      // A home for rent says who it is let to (D3); a room and a bed say who lives there.
+      expect(_field('apartment', 'allowedOccupants').label, 'الفئة');
+      expect(_field('room', 'allowedOccupants').label, 'السكن مخصص لـ');
+      expect(_field('bedSpace', 'allowedOccupants').label, 'السكن مخصص لـ');
       expect(_field('villa', 'streetsCount').hint, 'كم شارعًا يحيط بالعقار — شارعان أو أكثر يعني موقع زاوية');
       expect(kPropertyTypes['room']!.description, contains('سرير في سكن مشترك'));
       expect(PropertyOfferType.keyMoney.hint, 'تتنازل عن محل مستأجر بتجهيزاته، ويكمل المشتري عقد الإيجار');

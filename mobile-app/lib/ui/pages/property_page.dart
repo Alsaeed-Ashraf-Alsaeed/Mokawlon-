@@ -702,7 +702,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     final PropertyTypeSpec? spec = property.typeSpec;
     if (spec == null) return const <MapEntry<String, String>>[];
     return <MapEntry<String, String>>[
-      for (final SpecField field in fieldsFor(spec, property.offerType))
+      for (final SpecField field in askedFields(spec, property.offerType, property.specs))
         if (kLicenceSpecBadges[field.key] case final String badge
             when badge != shown && licenceNumberGiven(property.specs[field.key]))
           MapEntry<String, String>(field.key, badge),
@@ -818,13 +818,16 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   }
 
   /// The answered questions, in the catalogue's own order — so two listings
-  /// of the same type always read in the same order.
+  /// of the same type always read in the same order. Only what the form asks
+  /// this type under this offer ([askedFields]): an answer the advert still
+  /// holds from an offer it no longer has, or under a «نعم» since turned «لا»,
+  /// is not drawn.
   List<MapEntry<SpecField, String>> _answeredSpecs() {
     final PropertyTypeSpec? spec = property.typeSpec;
     if (spec == null) return const <MapEntry<SpecField, String>>[];
     final List<MapEntry<SpecField, String>> rows =
         <MapEntry<SpecField, String>>[];
-    for (final SpecField field in fieldsFor(spec, property.offerType)) {
+    for (final SpecField field in askedFields(spec, property.offerType, property.specs)) {
       final dynamic value = property.specs[field.key];
       if (value == null) continue;
       // A licence's number, to a viewer: its badge in the licence strip instead ([_specLicenceBadges]).

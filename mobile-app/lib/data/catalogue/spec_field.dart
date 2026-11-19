@@ -30,6 +30,10 @@ class SpecField {
     this.max,
     this.required = false,
     this.hint,
+    this.offers,
+    this.whenTrue,
+    this.forWanted = true,
+    this.retired = const <String>[],
   });
 
   /// The `specs` map key. Latin, stable, never renamed once documents carry it
@@ -61,6 +65,28 @@ class SpecField {
   /// validation reads it. Every question of the property catalogue has one (`property_field_hints_test.dart`); the
   /// project and marketplace catalogues have none yet, and a question without one is drawn as before.
   final String? hint;
+
+  // WHEN A QUESTION IS ASKED (owner, 19 Nov 2026: «the details we ask should be precisely details that are only
+  // related to this type»). Read by the property catalogue's `fieldsFor` / `askedFields`; the project and marketplace
+  // catalogues leave all four at their defaults, so their forms are unchanged. The server never reads them: it keeps
+  // what a type declares under any offer (spec_fields), and the form sends only what it asked.
+
+  /// The offers, by enum name, this question is asked under; `null` asks it under every offer of the type. A weekend
+  /// price is a nightly rental's (`['dailyRent']`), an expiring lease is a تقبيل's (`['keyMoney']`). Names rather
+  /// than the enum because this class is shared with catalogues whose offers are other enums.
+  final List<String>? offers;
+
+  /// The key of a yes/no question that must be answered yes before this one is asked: مسبح مدفأ after مسبح.
+  final String? whenTrue;
+
+  /// Whether a «مطلوب» ad — a need, not a property — is asked this. A seeker has no licence number to give, no deed
+  /// to read a plan number from.
+  final bool forWanted;
+
+  /// Options still valid in stored answers but never offered again by the form: the catalogue's options are
+  /// append-only, so an answer that no longer fits a type is retired, not removed («يومية» for a yearly lease's
+  /// payments; «عوائل» for a bed in a shared room).
+  final List<String> retired;
 }
 
 /// «أخرى» — the choice every select of the property and project forms ends with (owner, 10 Nov 2026: "add

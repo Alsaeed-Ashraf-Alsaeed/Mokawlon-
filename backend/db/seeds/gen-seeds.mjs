@@ -287,6 +287,21 @@ table('spec_fields',
    'min_value', 'max_value', 'required', 'ordinal'],
   specRows, ['catalogue', 'owner_key', 'key']);
 
+// The property questions the catalogue no longer asks a type (owner, 19 Nov 2026: «the details we ask should be
+// precisely details that are only related to this type»). Every statement above is an upsert, so on a database seeded
+// before, a question taken off a type would stay declared there: the server would go on publishing a stored answer to
+// it, and an edit would drop that answer as one the form cleared (core `keptSpecs`) instead of keeping it unseen.
+// Deleted in the same transaction, for the property catalogue only — the listing and project catalogues are other
+// lanes', and keep what an older seed left. Nothing references these rows; the adverts' own answers
+// (`properties.specs`) are not touched: an answer to a question no longer declared is kept, unpublished and
+// unfilterable (batch 3a). `test/0010_reference.test.mjs` holds it.
+const propertyDeclared = specRows.filter((r) => r[0] === lit('property')).map((r) => `(${r[1]}, ${r[2]})`);
+if (!propertyDeclared.length) throw new Error('spec_fields: no property questions, refusing to delete them all');
+chunks.push(
+  `-- spec_fields: the property catalogue's ${propertyDeclared.length} questions above, and no other\n` +
+  `DELETE FROM spec_fields WHERE catalogue = 'property'\n` +
+  `  AND (owner_key, key) NOT IN (VALUES\n    ${propertyDeclared.join(',\n    ')});\n`);
+
 table('reject_reasons', ['catalogue', 'ordinal', 'text_ar'], [
   ...prop.PROPERTY_REJECT_REASONS.map((r, i) => [lit('property'), num(i + 1), lit(r)]),
   ...list.LISTING_REJECT_REASONS.map((r, i) => [lit('listing'), num(i + 1), lit(r)]),
@@ -314,5 +329,6 @@ SET CONSTRAINTS ALL DEFERRED;
 
 writeFileSync(OUT, header + chunks.join('\n') + '\nCOMMIT;\n');
 
-const rows = chunks.reduce((n, c) => n + Number(/: (\d+) (?:row|spelling)/.exec(c)[1]), 0);
-console.log(`wrote ${OUT.split('/').slice(-2).join('/')} — ${chunks.length} tables, ${rows} rows`);
+// Rows written; the deletion above writes none and says no count.
+const rows = chunks.reduce((n, c) => n + Number(/: (\d+) (?:row|spelling)/.exec(c)?.[1] ?? 0), 0);
+console.log(`wrote ${OUT.split('/').slice(-2).join('/')} — ${chunks.filter((c) => c.includes("INSERT INTO")).length} tables, ${rows} rows`);

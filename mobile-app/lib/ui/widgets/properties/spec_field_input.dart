@@ -51,12 +51,17 @@ class SpecFieldInput extends StatefulWidget {
     required this.onChanged,
     this.enabled = true,
     this.allowOther = false,
+    this.optional = false,
   });
 
   final SpecField field;
   final dynamic value;
   final ValueChanged<dynamic> onChanged;
   final bool enabled;
+
+  /// Every question answered or not as the customer likes, whatever the catalogue says: a «مطلوب» ad states what
+  /// matters to a seeker and requires nothing (`validateSpecs`), so it draws no «*», and a tapped chosen chip clears.
+  final bool optional;
 
   /// Adds «أخرى» as the last choice of a choice or multi-choice question, with a box to say what it is
   /// (owner, 10 Nov 2026: "add other with every select"). The property and project forms pass true; the
@@ -69,6 +74,9 @@ class SpecFieldInput extends StatefulWidget {
 
 class _SpecFieldInputState extends State<SpecFieldInput> {
   TextEditingController? _controller;
+
+  /// Whether this question must be answered here: the catalogue's word, unless the form asks nothing as required.
+  bool get _required => widget.field.required && !widget.optional;
 
   /// The box under a chosen «أخرى». Made once, from what is stored, and never reset from outside while the
   /// customer types (a reset would move their cursor); the parent keeps the answer, this only edits it.
@@ -160,7 +168,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
             ),
           ),
         ),
-        if (widget.field.required)
+        if (_required)
           Text(
             ' *',
             style: TextStyle(fontSize: 13.r, color: const Color(0xFFB3261E)),
@@ -205,14 +213,24 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
         : <String>[if (widget.value is String) widget.value as String];
     // The answers that are «أخرى», written or not: they are shown by one chip, not by a chip each.
     final bool otherPicked = widget.allowOther && selected.any(isOtherAnswer);
+    // What the question offers: its options less the reserved «أخرى» (drawn last, with its box) and less each retired
+    // one ([SpecField.retired]) — unless it is the stored answer, which stays on screen so it can be seen and changed.
+    final List<String> offered = <String>[
+      for (final String o in widget.field.options)
+        if (!(widget.allowOther && o == kOtherOption) && (!widget.field.retired.contains(o) || selected.contains(o))) o,
+    ];
     // A long question is searched: a chip shows while it matches, and always while it is chosen, so an answer never
     // disappears from under the customer. «أخرى» always shows: it is where a choice that is not listed goes.
-    final bool searchable = widget.field.options.length >= kSearchableChoices;
+    // Counted as it always was (a listed «أخرى» included), less the retired options it no longer draws.
+    final bool searchable = widget.field.options
+            .where((String o) => !widget.field.retired.contains(o) || selected.contains(o))
+            .length >=
+        kSearchableChoices;
     final String query = searchable ? _search.text : '';
     bool shown(String option) => selected.contains(option) || choiceMatches(option, query);
     final bool none = searchable &&
         searchFold(query).isNotEmpty &&
-        !widget.field.options.any((String o) => !(widget.allowOther && o == kOtherOption) && choiceMatches(o, query));
+        !offered.any((String o) => choiceMatches(o, query));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -236,8 +254,8 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
           children: <Widget>[
             // A question that already lists a plain «أخرى» is drawn with the reserved one at the end instead,
             // so there is one «أخرى» chip, and it has the box.
-            for (final String option in widget.field.options)
-              if (!(widget.allowOther && option == kOtherOption) && shown(option))
+            for (final String option in offered)
+              if (shown(option))
               ChoiceChip(
                 label: Text(option, style: TextStyle(fontSize: 12.r)),
                 selected: selected.contains(option),
@@ -264,7 +282,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
                           widget.onChanged(
                             picked
                                 ? option
-                                : (widget.field.required ? option : null),
+                                : (_required ? option : null),
                           );
                         }
                       },
@@ -327,7 +345,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
                 if (on) next.add(otherAnswer(_otherController.text));
                 widget.onChanged(next);
               } else {
-                widget.onChanged(on ? otherAnswer(_otherController.text) : (widget.field.required ? kOtherOption : null));
+                widget.onChanged(on ? otherAnswer(_otherController.text) : (_required ? kOtherOption : null));
               }
             },
     );

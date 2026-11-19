@@ -268,9 +268,12 @@ describe('spec fields are scoped per owner, and have to be', () => {
     assert.equal(await count('spec_fields', 'WHERE min_value > max_value'), 0);
   });
 
-  test('every shared block the forms append is present', async () => {
+  test('every shared block the forms append is present, and the property catalogue\'s is the rent block alone', async () => {
     const shared = {
-      property: ['COMMON', 'RENT', 'BUILT'],
+      // Owner, 19 Nov 2026: «the details we ask should be precisely details that are only related to this type». No
+      // property question fits every type, or every built one: «حالة العقار», «عمر العقار» and «الخدمات الواصلة» moved
+      // into the lists of the types they fit, and the BUILT and COMMON blocks are empty.
+      property: ['RENT'],
       listing: ['COMMON', 'UNIT', 'MACHINE', 'SUPPLY', 'RENT', 'WANTED'],
       project: ['COMMON', 'SITE', 'TIMELINE', 'EXECUTION', 'SUPPLY_SCOPE', 'PROFESSIONAL'],
     };
@@ -281,6 +284,48 @@ describe('spec fields are scoped per owner, and have to be', () => {
           `${catalogue}/${owner} has no fields`);
       }
     }
+    for (const owner of ['BUILT', 'COMMON']) {
+      assert.equal(await count('spec_fields', `WHERE catalogue = 'property' AND owner_key = '${owner}'`), 0,
+        `property/${owner} is asked of every type again`);
+    }
+  });
+
+  test('re-seeding takes off the property questions the catalogue dropped, and only those', async () => {
+    // The seed's rows are upserts, so a database seeded before 19 Nov still holds what the catalogue no longer asks:
+    // BUILT's «حالة العقار», COMMON's «عمر العقار», «عدد أدوار المبنى» on a flat. Left there, the server would publish
+    // a stored answer to them and drop it on an edit instead of keeping it (core keptSpecs). Rows as an older seed left
+    // them, then the seed as the deploy applies it to a database that has one (backend/staging/deploy-staging.sh).
+    const stale = [['property', 'BUILT', 'condition'], ['property', 'COMMON', 'ageYears'],
+                   ['property', 'apartment', 'buildingFloors'], ['listing', 'cement', 'pfieldsRetired']];
+    const held = async () => (await db.query(
+      `SELECT catalogue || '/' || owner_key || '/' || key AS k FROM spec_fields
+        WHERE (catalogue, owner_key, key) IN (SELECT * FROM unnest($1::text[], $2::text[], $3::text[]))
+        ORDER BY 1`, [stale.map((r) => r[0]), stale.map((r) => r[1]), stale.map((r) => r[2])])).rows.map((r) => r.k);
+    try {
+      for (const [i, [catalogue, owner, key]] of stale.entries()) {
+        await db.query(`INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, required, ordinal)
+                        VALUES ($1, $2, $3, 'سؤال من بذرة أقدم', 'text', false, $4)`, [catalogue, owner, key, 901 + i]);
+      }
+      assert.deepEqual(await held(), stale.map((r) => r.join('/')).sort(), 'CONTROL: the old rows are there');
+      await db.query(readFileSync(SEED, 'utf8'));
+      // Another catalogue's leftover is another lane's to retire.
+      assert.deepEqual(await held(), ['listing/cement/pfieldsRetired']);
+      const declared = src.prop.RENT_FIELDS.length + src.prop.BUILT_FIELDS.length + src.prop.COMMON_FIELDS.length +
+        src.prop.PROPERTY_TYPES.reduce((n, t) => n + t.fields.length, 0);
+      assert.equal(await count('spec_fields', "WHERE catalogue = 'property'"), declared,
+        'the property rows are the catalogue\'s, no more and no fewer');
+    } finally {
+      await db.query(`DELETE FROM spec_fields WHERE catalogue = 'listing' AND owner_key = 'cement' AND key = 'pfieldsRetired'`);
+    }
+  });
+
+  test('the seed deletes nothing but the property questions it no longer declares: no advert\'s answer is touched', () => {
+    const sql = readFileSync(SEED, 'utf8');
+    // Every statement that takes or changes rows, but the upserts' own «ON CONFLICT … DO UPDATE».
+    const writes = [...sql.matchAll(/\b(?:DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|(?<!DO\s+)UPDATE)\s+\w+[^;]*/gi)]
+      .map((m) => m[0].split('\n')[0]);
+    assert.deepEqual(writes, ["DELETE FROM spec_fields WHERE catalogue = 'property'"]);
+    assert.doesNotMatch(sql, /\bproperties\b\s*(SET|WHERE)/i);
   });
 
   test('every per-type owner names a type that exists', async () => {

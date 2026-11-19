@@ -367,6 +367,14 @@ PropertyOfferType propertyOfferTypeFrom(dynamic value, {dynamic group}) {
 
 // Shared questions, declared once and reused across types so two types can
 // never ask the same thing with different keys.
+//
+// EACH TYPE LISTS ITS OWN QUESTIONS (owner, 19 Nov 2026: «the details we ask should be precisely details that are only
+// related to this type»; plan .git/mokawlon-2a/pfields/PLAN-property-fields.md §2–§4). A question is in a type's list
+// only if the thing exists for that type and someone choosing it decides by it. No block is appended blindly any
+// more: «حالة العقار», «عمر العقار» and «الخدمات الواصلة» sit in the lists of the types they fit, and [kBuiltFields] and
+// [kCommonFields] are empty. A key may be declared by several types with a different label, hint, range or `required`
+// (`rooms` is bedrooms on a home and rooms on an office); its kind and stored option strings stay one meaning.
+// Variants of one key are named for where they are used.
 
 // `rooms` on a home means its bedrooms, as Saudi listings count them («غرف النوم»); on an office or a clinic it means its
 // rooms. One key, one kind, one range, two labels: the label is the form's and the detail page's copy, the rest is what
@@ -379,9 +387,13 @@ const SpecField _roomsUnit = SpecField(
     key: 'rooms', label: 'عدد الغرف', kind: SpecKind.integer,
     min: 0, max: 500, required: true,
     hint: 'الغرف المغلقة داخل الوحدة، دون دورات المياه والممرات');
-const SpecField _bedrooms = SpecField(
+const SpecField _roomsUnitOptional = SpecField(
+    key: 'rooms', label: 'عدد الغرف', kind: SpecKind.integer,
+    min: 0, max: 500,
+    hint: 'الغرف المغلقة داخل الوحدة، دون دورات المياه والممرات');
+const SpecField _bedroomsOptional = SpecField(
     key: 'bedrooms', label: 'عدد غرف النوم', kind: SpecKind.integer,
-    min: 0, max: 100, required: true,
+    min: 0, max: 100,
     hint: 'الغرف المخصصة للمبيت فقط');
 const SpecField _livingRooms = SpecField(
     key: 'livingRooms', label: 'عدد الصالات', kind: SpecKind.integer,
@@ -395,21 +407,36 @@ const SpecField _bathrooms = SpecField(
     key: 'bathrooms', label: 'عدد دورات المياه', kind: SpecKind.integer,
     min: 0, max: 100, required: true,
     hint: 'كل دورات المياه في العقار، الكاملة منها والصغيرة');
+const SpecField _bathroomsOptional = SpecField(
+    key: 'bathrooms', label: 'عدد دورات المياه', kind: SpecKind.integer,
+    min: 0, max: 100,
+    hint: 'كل دورات المياه في المكان، الكاملة منها والصغيرة');
 const SpecField _kitchens = SpecField(
     key: 'kitchens', label: 'عدد المطابخ', kind: SpecKind.integer,
     min: 0, max: 20,
     hint: 'يشمل المطبخ الداخلي والخارجي إن وُجد');
+const SpecField _kitchenInstalled = SpecField(
+    key: 'kitchenInstalled', label: 'المطبخ راكب', kind: SpecKind.boolean,
+    hint: 'خزائن المطبخ ومغسلته مركّبة وجاهزة للاستخدام');
 const SpecField _floorNumber = SpecField(
     key: 'floorNumber', label: 'الدور', kind: SpecKind.integer,
     min: 0, max: 200, required: true,
     hint: 'الدور الذي تقع فيه الوحدة — اكتب 0 للدور الأرضي');
-const SpecField _buildingFloors = SpecField(
-    key: 'buildingFloors', label: 'عدد أدوار المبنى', kind: SpecKind.integer,
-    min: 1, max: 200,
-    hint: 'كم دورًا في المبنى كله فوق الأرض');
+const SpecField _floorNumberOptional = SpecField(
+    key: 'floorNumber', label: 'الدور', kind: SpecKind.integer,
+    min: 0, max: 200,
+    hint: 'الدور الذي تقع فيه الوحدة — اكتب 0 للدور الأرضي');
+const SpecField _floorNumberOfFloor = SpecField(
+    key: 'floorNumber', label: 'الدور', kind: SpecKind.integer,
+    min: 0, max: 200, required: true,
+    hint: 'اكتب 0 للدور الأرضي — والعلوي هو آخر دور في المبنى');
 const SpecField _floors = SpecField(
     key: 'floors', label: 'عدد الأدوار', kind: SpecKind.integer,
     min: 1, max: 200, required: true,
+    hint: 'أدوار المبنى فوق الأرض، دون الملحق العلوي والقبو');
+const SpecField _floorsOptional = SpecField(
+    key: 'floors', label: 'عدد الأدوار', kind: SpecKind.integer,
+    min: 1, max: 200,
     hint: 'أدوار المبنى فوق الأرض، دون الملحق العلوي والقبو');
 const SpecField _elevator = SpecField(
     key: 'elevator', label: 'مصعد', kind: SpecKind.boolean,
@@ -456,13 +483,15 @@ const SpecField _streetsCount = SpecField(
 const SpecField _separateMeter = SpecField(
     key: 'separateMeter', label: 'عداد كهرباء مستقل', kind: SpecKind.boolean,
     hint: 'للوحدة عداد كهرباء خاص بها لا تتقاسمه مع غيرها');
+const SpecField _separateMetersFlats = SpecField(
+    key: 'separateMeter', label: 'عدادات كهرباء مستقلة للشقق', kind: SpecKind.boolean,
+    hint: 'لكل شقة في المبنى عداد كهرباء خاص بها');
+const SpecField _separateMetersUnits = SpecField(
+    key: 'separateMeter', label: 'عدادات كهرباء مستقلة للوحدات', kind: SpecKind.boolean,
+    hint: 'لكل وحدة في المبنى عداد كهرباء خاص بها');
 const SpecField _roofRights = SpecField(
     key: 'roofRights', label: 'سطح خاص', kind: SpecKind.boolean,
     hint: 'يحق لساكن الوحدة وحده استخدام السطح');
-const SpecField _landArea = SpecField(
-    key: 'landArea', label: 'مساحة الأرض', kind: SpecKind.decimal,
-    unit: 'م²', min: 1, max: 10000000,
-    hint: 'مساحة الأرض كما في الصك');
 const SpecField _builtArea = SpecField(
     key: 'builtArea', label: 'مسطحات البناء', kind: SpecKind.decimal,
     unit: 'م²', min: 1, max: 10000000,
@@ -474,9 +503,15 @@ const SpecField _annexesCount = SpecField(
 const SpecField _pool = SpecField(
     key: 'pool', label: 'مسبح', kind: SpecKind.boolean,
     hint: 'مسبح داخل حدود العقار');
+const SpecField _heatedPool = SpecField(
+    key: 'heatedPool', label: 'مسبح مدفأ', kind: SpecKind.boolean, whenTrue: 'pool',
+    hint: 'يمكن تدفئة ماء المسبح في الشتاء');
 const SpecField _garden = SpecField(
     key: 'garden', label: 'حديقة / حوش', kind: SpecKind.boolean,
     hint: 'مساحة مفتوحة داخل سور العقار');
+const SpecField _gardenYard = SpecField(
+    key: 'garden', label: 'حوش', kind: SpecKind.boolean,
+    hint: 'ساحة مكشوفة داخل سور البيت');
 const SpecField _basement = SpecField(
     key: 'basement', label: 'قبو', kind: SpecKind.boolean,
     hint: 'دور تحت مستوى الأرض');
@@ -486,30 +521,39 @@ const SpecField _internalStairs = SpecField(
 const SpecField _finishing = SpecField(
     key: 'finishing', label: 'التشطيب', kind: SpecKind.choice,
     options: <String>['عظم', 'تشطيب عادي', 'لوكس', 'سوبر لوكس'],
-    required: true,
     hint: 'مستوى التشطيب الآن — عظم: هيكل بلا تشطيب');
 const SpecField _buildingPermit = SpecField(
-    key: 'buildingPermit', label: 'رقم رخصة البناء', kind: SpecKind.text,
+    key: 'buildingPermit', label: 'رقم رخصة البناء', kind: SpecKind.text, forWanted: false,
     hint: 'اختياري — يرى الزائر شارة «رخصة بناء» لا الرقم');
 const SpecField _apartmentsCount = SpecField(
     key: 'apartmentsCount', label: 'عدد الشقق', kind: SpecKind.integer,
     min: 0, max: 5000, required: true,
     hint: 'عدد الشقق في المبنى كله');
+const SpecField _apartmentsCountOptional = SpecField(
+    key: 'apartmentsCount', label: 'عدد الشقق', kind: SpecKind.integer,
+    min: 0, max: 5000,
+    hint: 'الشقق السكنية في المبنى، إن وُجدت');
 const SpecField _shopsCount = SpecField(
     key: 'shopsCount', label: 'عدد المحلات', kind: SpecKind.integer,
     min: 0, max: 5000,
     hint: 'المحلات في الدور الأرضي أو على الواجهة');
+const SpecField _officesCount = SpecField(
+    key: 'officesCount', label: 'عدد المكاتب', kind: SpecKind.integer,
+    min: 0, max: 5000,
+    hint: 'الوحدات المكتبية في المبنى كله');
 const SpecField _elevatorsCount = SpecField(
     key: 'elevatorsCount', label: 'عدد المصاعد', kind: SpecKind.integer,
     min: 0, max: 100,
     hint: 'المصاعد العاملة في المبنى');
+// What a building earns is a buyer's question, or an investor's: a tenant does not rent the income.
+const List<String> _incomeOffers = <String>['sale', 'auction', 'investment', 'partnership'];
 const SpecField _annualIncome = SpecField(
     key: 'annualIncome', label: 'الدخل السنوي', kind: SpecKind.decimal,
-    unit: 'ريال', min: 0, max: 100000000000,
+    unit: 'ريال', min: 0, max: 100000000000, offers: _incomeOffers, forWanted: false,
     hint: 'إجمالي ما يدرّه العقار من إيجارات في السنة الآن');
 const SpecField _occupancyRate = SpecField(
     key: 'occupancyRate', label: 'نسبة الإشغال', kind: SpecKind.decimal,
-    unit: '٪', min: 0, max: 100,
+    unit: '٪', min: 0, max: 100, offers: _incomeOffers, forWanted: false,
     hint: 'نسبة الوحدات المؤجرة الآن — مثال: 90');
 const SpecField _ceilingHeight = SpecField(
     key: 'ceilingHeight', label: 'ارتفاع السقف', kind: SpecKind.decimal,
@@ -526,8 +570,157 @@ const SpecField _capacity = SpecField(
 const SpecField _mezzanine = SpecField(
     key: 'mezzanine', label: 'ميزانين', kind: SpecKind.boolean,
     hint: 'دور نصفي داخل المحل فوق مستوى الأرض');
+const SpecField _twoSections = SpecField(
+    key: 'twoSections', label: 'قسمان (رجال ونساء)', kind: SpecKind.boolean,
+    hint: 'مجلسان أو قاعتان بمدخلين منفصلين');
+const SpecField _municipalLicense = SpecField(
+    key: 'municipalLicense', label: 'رقم الرخصة البلدية', kind: SpecKind.text, forWanted: false,
+    hint: 'اختياري — يرى الزائر شارة «رخصة بلدية» لا الرقم');
+const SpecField _permittedActivity = SpecField(
+    key: 'permittedActivity', label: 'النشاط المسموح', kind: SpecKind.text,
+    hint: 'النشاط الذي تسمح به البلدية للموقع — مثال: مطعم، صيدلية');
+const SpecField _hasBathroom = SpecField(
+    key: 'hasBathroom', label: 'دورة مياه', kind: SpecKind.boolean, hint: 'دورة مياه داخل المكان');
+const SpecField _hasStorage = SpecField(
+    key: 'hasStorage', label: 'مستودع ملحق', kind: SpecKind.boolean, hint: 'مستودع صغير ملحق بالمكان');
+const SpecField _equippedKitchen = SpecField(
+    key: 'equippedKitchen', label: 'مطبخ مجهز', kind: SpecKind.boolean, hint: 'مطبخ بمعداته وجاهز للتشغيل');
+const SpecField _reception = SpecField(
+    key: 'reception', label: 'استقبال', kind: SpecKind.boolean, hint: 'مكتب استقبال للضيوف أو المراجعين');
+const SpecField _sittingAreas = SpecField(
+    key: 'sittingAreas', label: 'جلسات خارجية', kind: SpecKind.boolean, hint: 'جلسات في الهواء الطلق داخل المكان');
+const SpecField _power = SpecField(
+    key: 'power', label: 'كهرباء / مولد', kind: SpecKind.boolean, hint: 'تتوفر كهرباء أو مولد في الموقع');
+const SpecField _powerOnly = SpecField(
+    key: 'power', label: 'كهرباء', kind: SpecKind.boolean, hint: 'تتوفر كهرباء في الموقع');
+const SpecField _water = SpecField(
+    key: 'water', label: 'ماء', kind: SpecKind.boolean, hint: 'يتوفر ماء في الموقع');
+const SpecField _walled = SpecField(
+    key: 'walled', label: 'مسوّرة', kind: SpecKind.boolean, hint: 'يحيط بها سور من كل الجهات');
+const SpecField _well = SpecField(
+    key: 'well', label: 'بئر', kind: SpecKind.boolean, hint: 'بئر ماء داخل حدود العقار');
+const SpecField _deedType = SpecField(
+    key: 'deedType', label: 'نوع الصك', kind: SpecKind.choice,
+    options: <String>['إلكتروني', 'موحّد', 'زراعي', 'حجة استحكام', 'غير ذلك'],
+    hint: 'نوع صك الملكية الحالي');
+const SpecField _planNumber = SpecField(
+    key: 'planNumber', label: 'رقم المخطط', kind: SpecKind.text, forWanted: false, hint: 'رقم المخطط كما في الصك');
+const SpecField _approvedPlan = SpecField(
+    key: 'approvedPlan', label: 'مخطط معتمد', kind: SpecKind.boolean,
+    hint: 'داخل مخطط معتمد من الأمانة أو البلدية');
+const SpecField _tourismLicense = SpecField(
+    key: 'tourismLicense', label: 'رقم الترخيص السياحي', kind: SpecKind.text, forWanted: false,
+    hint: 'اختياري — يرى الزائر شارة «مرخّص من وزارة السياحة» لا الرقم');
+
+// Asked of a built thing; not of a plot, a bay, a camp, a farm, a bed. Required on homes and buildings (as it was),
+// optional on the commercial and industrial premises the plan lists without a star.
+const SpecField _condition = SpecField(
+    key: 'condition', label: 'حالة العقار', kind: SpecKind.choice,
+    options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'],
+    required: true,
+    hint: 'جديد: لم يُستخدم من قبل · مستعمل: سُكن أو استُخدم');
+const SpecField _conditionOptional = SpecField(
+    key: 'condition', label: 'حالة العقار', kind: SpecKind.choice,
+    options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'],
+    hint: 'جديد: لم يُستخدم من قبل · مستعمل: سُكن أو استُخدم');
+const SpecField _ageYears = SpecField(
+    key: 'ageYears', label: 'عمر العقار', kind: SpecKind.integer,
+    unit: 'سنة', min: 0, max: 200,
+    hint: 'كم سنة مضت على اكتمال البناء — اكتب 0 إن كان جديدًا');
+const SpecField _utilities = SpecField(
+    key: 'utilities', label: 'الخدمات الواصلة', kind: SpecKind.multiChoice,
+    options: <String>['كهرباء', 'ماء', 'صرف صحي', 'ألياف بصرية', 'غاز مركزي'],
+    hint: 'الخدمات المتصلة بالعقار فعلًا اليوم');
+
+// «الفئة» on a home for rent (owner, 19 Nov 2026, D3): who the landlord lets to. Not a buyer's question.
+const SpecField _occupants = SpecField(
+    key: 'allowedOccupants', label: 'الفئة', kind: SpecKind.choice,
+    options: <String>['عوائل', 'عزّاب', 'الجميع'],
+    offers: <String>['yearlyRent', 'monthlyRent', 'dailyRent'],
+    hint: 'لمن تؤجر: عوائل أو عزّاب أو الجميع');
+
+// A nightly rental's own prices (dailyRent only).
+const SpecField _weekendPrice = SpecField(
+    key: 'weekendPrice', label: 'سعر نهاية الأسبوع', kind: SpecKind.decimal,
+    unit: 'ريال', min: 0, max: 10000000, offers: <String>['dailyRent'],
+    hint: 'سعر الليلة يومي الخميس والجمعة، إن اختلف عن السعر العادي');
+const SpecField _holidayPrice = SpecField(
+    key: 'holidayPrice', label: 'سعر أيام الأعياد والإجازات', kind: SpecKind.decimal,
+    unit: 'ريال', min: 0, max: 10000000, offers: <String>['dailyRent'],
+    hint: 'سعر الليلة في الأعياد والإجازات الرسمية');
+
+// A تقبيل's own questions (keyMoney only): the lease the buyer takes over, and what goes with the shop.
+const List<SpecField> _keyMoneyFields = <SpecField>[
+  SpecField(
+      key: 'currentLeaseEnd', label: 'نهاية عقد الإيجار الحالي', kind: SpecKind.text,
+      offers: <String>['keyMoney'],
+      hint: 'متى ينتهي عقد المستأجر الحالي — مثال: رمضان 1448'),
+  SpecField(
+      key: 'currentRent', label: 'الإيجار السنوي للمالك', kind: SpecKind.decimal,
+      unit: 'ريال', min: 0, max: 100000000, offers: <String>['keyMoney'],
+      hint: 'ما يدفعه المستأجر الحالي للمالك في السنة'),
+  SpecField(
+      key: 'includesFixtures', label: 'شامل الديكور والمعدات', kind: SpecKind.boolean,
+      offers: <String>['keyMoney'],
+      hint: 'الديكور والتجهيزات والمعدات تنتقل مع المحل'),
+];
+
+const SpecField _parcelNumber = SpecField(
+    key: 'parcelNumber', label: 'رقم القطعة', kind: SpecKind.text, forWanted: false,
+    hint: 'رقم القطعة داخل المخطط كما في الصك');
+const SpecField _levelled = SpecField(
+    key: 'levelled', label: 'مستوية', kind: SpecKind.boolean, hint: 'الأرض مستوية لا تحتاج إلى دفن أو تسوية');
+const SpecField _buildRatio = SpecField(
+    key: 'buildRatio', label: 'نسبة البناء المسموحة', kind: SpecKind.decimal,
+    unit: '٪', min: 0, max: 100,
+    hint: 'أقصى نسبة من مساحة الأرض يُسمح بالبناء عليها');
+const SpecField _allowedFloors = SpecField(
+    key: 'allowedFloors', label: 'عدد الأدوار المسموح', kind: SpecKind.integer,
+    min: 0, max: 200,
+    hint: 'أقصى عدد أدوار تسمح به أنظمة البناء في الموقع');
+
+// The four borders, as the deed states them. A seeker has no deed to read them from.
+const List<SpecField> _landLengths = <SpecField>[
+  SpecField(
+      key: 'northLength', label: 'طول الحد الشمالي', kind: SpecKind.decimal,
+      unit: 'م', min: 0, max: 100000, forWanted: false,
+      hint: 'طول حد الأرض من جهة الشمال بالمتر، كما في الصك'),
+  SpecField(
+      key: 'southLength', label: 'طول الحد الجنوبي', kind: SpecKind.decimal,
+      unit: 'م', min: 0, max: 100000, forWanted: false,
+      hint: 'طول حد الأرض من جهة الجنوب بالمتر، كما في الصك'),
+  SpecField(
+      key: 'eastLength', label: 'طول الحد الشرقي', kind: SpecKind.decimal,
+      unit: 'م', min: 0, max: 100000, forWanted: false,
+      hint: 'طول حد الأرض من جهة الشرق بالمتر، كما في الصك'),
+  SpecField(
+      key: 'westLength', label: 'طول الحد الغربي', kind: SpecKind.decimal,
+      unit: 'م', min: 0, max: 100000, forWanted: false,
+      hint: 'طول حد الأرض من جهة الغرب بالمتر، كما في الصك'),
+];
 
 // ---------------------------------------------------------------- catalogue
+
+/// The area question of a type: its own words, and whether it must be answered. Asked at the top of «المواصفات» and
+/// stored in the advert's top-level `area` (the board's area filter and sort read it), not in `specs`. A type whose
+/// [PropertyTypeSpec.area] is null is not asked one: a bed, a parking bay, an advertising board.
+class AreaQuestion {
+  const AreaQuestion(this.label, this.hint, {this.required = false});
+
+  /// «مساحة الأرض», «مساحة الشقة» — what is measured, in this type's words.
+  final String label;
+  final String hint;
+
+  /// Land, a farm, a warehouse and a factory are sold by their area; never for a «مطلوب» ad.
+  final bool required;
+}
+
+const String _deedArea = 'كما في الصك، بالمتر المربع';
+const String _unitArea = 'من الداخل كما في الصك أو العقد، بالمتر المربع';
+const String _placeArea = 'بالمتر المربع، كما في الصك أو العقد';
+
+/// What a «مطلوب» ad is asked instead of its type's area question: what the seeker needs, roughly, never required.
+const AreaQuestion kWantedArea = AreaQuestion('المساحة المطلوبة تقريبًا', 'بالمتر المربع — تقريبًا');
 
 /// One property type: its Arabic name, its group, and its questions.
 class PropertyTypeSpec {
@@ -536,6 +729,7 @@ class PropertyTypeSpec {
     required this.label,
     required this.group,
     required this.fields,
+    required this.area,
     this.offerTypes = PropertyOfferType.values,
     this.description = '',
   });
@@ -551,8 +745,11 @@ class PropertyTypeSpec {
   final String description;
   final PropertyGroup group;
 
-  /// The questions, asked in this order after the common block.
+  /// This type's questions, in the order the form asks them. Each type lists its own: see the note above `_rooms`.
   final List<SpecField> fields;
+
+  /// The area question, or null when the type has none. Required, not defaulted, so a type cannot forget to say.
+  final AreaQuestion? area;
 
   /// Which offers make sense for this type. A bed space is not sold at
   /// auction; a land parcel has no daily rent. The form only shows these.
@@ -610,192 +807,199 @@ const List<PropertyOfferType> _leisureOffers = <PropertyOfferType>[
   PropertyOfferType.partnership,
 ];
 
-// Apartment-shaped questions, shared by شقة / دور / استوديو / ملحق / شقة فندقية.
-const List<SpecField> _apartmentFields = <SpecField>[
-  _rooms, _livingRooms, _bathrooms, _kitchens,
-  _floorNumber, _buildingFloors, _elevator, _privateEntrance, _parkingCount,
-  _furnished, _aircon, _balcony, _maidRoom, _driverRoom,
-  _facing, _streetWidth, _separateMeter, _roofRights,
-];
-
-// Villa-shaped questions, shared by فيلا / دوبلكس / بيت / قصر.
+// A house on its own land: فيلا and قصر. دوبلكس and تاون هاوس list theirs below, each without what it cannot have.
 const List<SpecField> _villaFields = <SpecField>[
-  _floors, _rooms, _majlis, _livingRooms, _bathrooms, _kitchens,
-  _landArea, _builtArea, _annexesCount, _maidRoom, _driverRoom,
-  _pool, _elevator, _garden, _basement, _internalStairs,
+  _floorsOptional, _rooms, _majlis, _livingRooms, _bathrooms, _kitchens,
+  _builtArea, _annexesCount, _maidRoom, _driverRoom,
+  _pool, _heatedPool, _garden, _basement, _internalStairs, _elevator,
   _parkingCount, _finishing, _buildingPermit,
   _streetsCount, _streetWidth, _facing, _furnished, _aircon,
+  _occupants, _condition, _ageYears, _utilities,
 ];
 
-// Building-shaped questions, shared by عمارة سكنية / تجارية / برج.
-const List<SpecField> _buildingFields = <SpecField>[
-  _floors, _apartmentsCount, _shopsCount, _elevatorsCount,
-  _annualIncome, _occupancyRate, _separateMeter, _parkingCount,
-  _landArea, _builtArea, _streetsCount, _streetWidth, _facing, _finishing,
+// A whole building of offices, shops or both: عمارة تجارية and برج.
+const List<SpecField> _commercialBuildingFields = <SpecField>[
+  _floors, _officesCount, _shopsCount, _apartmentsCountOptional, _elevatorsCount,
+  _parkingCount, _separateMetersUnits, _builtArea, _streetsCount, _streetWidth, _facing,
+  _finishing, _annualIncome, _occupancyRate, _condition, _ageYears, _utilities,
 ];
 
-// Land-shaped questions, shared by every أرض and the block/مخطط.
+// A plot to build on: سكنية، تجارية، صناعية، سكنية تجارية.
 const List<SpecField> _landFields = <SpecField>[
-  SpecField(key: 'planNumber', label: 'رقم المخطط', kind: SpecKind.text, hint: 'رقم المخطط كما في الصك'),
-  SpecField(key: 'parcelNumber', label: 'رقم القطعة', kind: SpecKind.text, hint: 'رقم القطعة داخل المخطط كما في الصك'),
-  SpecField(
-      key: 'northLength', label: 'طول الحد الشمالي', kind: SpecKind.decimal,
-      unit: 'م', min: 0, max: 100000,
-      hint: 'طول حد الأرض من جهة الشمال بالمتر، كما في الصك'),
-  SpecField(
-      key: 'southLength', label: 'طول الحد الجنوبي', kind: SpecKind.decimal,
-      unit: 'م', min: 0, max: 100000,
-      hint: 'طول حد الأرض من جهة الجنوب بالمتر، كما في الصك'),
-  SpecField(
-      key: 'eastLength', label: 'طول الحد الشرقي', kind: SpecKind.decimal,
-      unit: 'م', min: 0, max: 100000,
-      hint: 'طول حد الأرض من جهة الشرق بالمتر، كما في الصك'),
-  SpecField(
-      key: 'westLength', label: 'طول الحد الغربي', kind: SpecKind.decimal,
-      unit: 'م', min: 0, max: 100000,
-      hint: 'طول حد الأرض من جهة الغرب بالمتر، كما في الصك'),
-  _streetsCount, _streetWidth, _facing,
-  SpecField(key: 'levelled', label: 'مستوية', kind: SpecKind.boolean, hint: 'الأرض مستوية لا تحتاج إلى دفن أو تسوية'),
-  SpecField(key: 'walled', label: 'مسوّرة', kind: SpecKind.boolean, hint: 'يحيط بها سور من كل الجهات'),
-  SpecField(key: 'approvedPlan', label: 'مخطط معتمد', kind: SpecKind.boolean, hint: 'داخل مخطط معتمد من الأمانة أو البلدية'),
-  SpecField(
-      key: 'buildRatio', label: 'نسبة البناء المسموحة', kind: SpecKind.decimal,
-      unit: '٪', min: 0, max: 100,
-      hint: 'أقصى نسبة من مساحة الأرض يُسمح بالبناء عليها'),
-  SpecField(
-      key: 'allowedFloors', label: 'عدد الأدوار المسموح', kind: SpecKind.integer,
-      min: 0, max: 200,
-      hint: 'أقصى عدد أدوار تسمح به أنظمة البناء في الموقع'),
-  SpecField(
-      key: 'deedType', label: 'نوع الصك', kind: SpecKind.choice,
-      options: <String>['إلكتروني', 'موحّد', 'زراعي', 'حجة استحكام', 'غير ذلك'],
-      hint: 'نوع صك الملكية الحالي'),
+  _facing, _streetWidth, _streetsCount, _planNumber, _parcelNumber, ..._landLengths,
+  _levelled, _walled, _approvedPlan, _buildRatio, _allowedFloors, _deedType, _utilities,
 ];
 
-// Rest-house-shaped questions, shared by استراحة / شاليه / مخيم.
+// A place let by the day for gatherings: استراحة and شاليه.
 const List<SpecField> _restHouseFields = <SpecField>[
-  _capacity, _bedrooms, _bathrooms,
-  SpecField(key: 'heatedPool', label: 'مسبح مدفأ', kind: SpecKind.boolean, hint: 'يمكن تدفئة ماء المسبح في الشتاء'),
-  _pool,
+  _capacity, _bedroomsOptional, _majlis, _bathrooms, _twoSections,
+  _pool, _heatedPool,
   SpecField(key: 'playground', label: 'ملعب', kind: SpecKind.boolean, hint: 'ملعب كرة قدم أو طائرة أو ألعاب داخل المكان'),
-  SpecField(key: 'sittingAreas', label: 'جلسات خارجية', kind: SpecKind.boolean, hint: 'جلسات في الهواء الطلق داخل المكان'),
-  _kitchens, _parkingCount, _aircon,
-  SpecField(
-      key: 'weekendPrice', label: 'سعر نهاية الأسبوع', kind: SpecKind.decimal,
-      unit: 'ريال', min: 0, max: 10000000,
-      hint: 'سعر الليلة يومي الخميس والجمعة، إن اختلف عن السعر العادي'),
-  SpecField(
-      key: 'holidayPrice', label: 'سعر أيام الأعياد والإجازات',
-      kind: SpecKind.decimal, unit: 'ريال', min: 0, max: 10000000,
-      hint: 'سعر الليلة في الأعياد والإجازات الرسمية'),
+  _sittingAreas, _kitchens, _parkingCount, _aircon,
+  _occupants, _weekendPrice, _holidayPrice, _condition, _ageYears,
 ];
 
-// Warehouse-shaped questions, shared by مستودع / مصنع / ورشة / حظيرة.
-const List<SpecField> _industrialFields = <SpecField>[
-  _ceilingHeight,
-  SpecField(
-      key: 'doorsCount', label: 'عدد الأبواب', kind: SpecKind.integer,
-      min: 0, max: 100,
-      hint: 'أبواب الدخول والتحميل في المبنى'),
-  SpecField(
-      key: 'floorType', label: 'نوع الأرضية', kind: SpecKind.choice,
-      options: <String>['خرسانة', 'إيبوكسي', 'بلاط', 'ترابية', 'أخرى'],
-      hint: 'مادة أرضية المبنى'),
-  SpecField(key: 'loadingYard', label: 'ساحة تحميل', kind: SpecKind.boolean, hint: 'ساحة لوقوف الشاحنات وتحميلها'),
-  SpecField(key: 'officeAnnex', label: 'مكتب ملحق', kind: SpecKind.boolean, hint: 'مكتب إداري داخل المبنى أو ملحق به'),
-  SpecField(
-      key: 'threePhasePower', label: 'كهرباء ثلاثية الأطوار',
-      kind: SpecKind.boolean,
-      hint: 'كهرباء صناعية لتشغيل المكائن الكبيرة'),
-  SpecField(
-      key: 'powerCapacity', label: 'القدرة الكهربائية', kind: SpecKind.decimal,
-      unit: 'ك.ف.أ', min: 0, max: 100000,
-      hint: 'قدرة الكهرباء الواصلة للمبنى بالكيلو فولت أمبير'),
-  SpecField(key: 'coldStorage', label: 'تبريد / تجميد', kind: SpecKind.boolean, hint: 'غرف تبريد أو تجميد للأغذية أو الأدوية'),
-  SpecField(
-      key: 'industrialLicense', label: 'رقم الرخصة الصناعية',
-      kind: SpecKind.text,
-      hint: 'اختياري — يرى الزائر شارة «رخصة صناعية» لا الرقم'),
-  SpecField(
-      key: 'highwayDistance', label: 'المسافة لأقرب طريق رئيسي',
-      kind: SpecKind.decimal, unit: 'كم', min: 0, max: 1000,
-      hint: 'المسافة بالكيلومتر إلى أقرب طريق رئيسي'),
-];
+// What a warehouse and a factory share; the factory adds its licence, the workshop takes fewer.
+const SpecField _doorsCount = SpecField(
+    key: 'doorsCount', label: 'عدد الأبواب', kind: SpecKind.integer,
+    min: 0, max: 100,
+    hint: 'أبواب الدخول والتحميل في المبنى');
+const SpecField _floorType = SpecField(
+    key: 'floorType', label: 'نوع الأرضية', kind: SpecKind.choice,
+    options: <String>['خرسانة', 'إيبوكسي', 'بلاط', 'ترابية', 'أخرى'],
+    hint: 'مادة أرضية المبنى');
+const SpecField _loadingYard = SpecField(
+    key: 'loadingYard', label: 'ساحة تحميل', kind: SpecKind.boolean, hint: 'ساحة لوقوف الشاحنات وتحميلها');
+const SpecField _officeAnnex = SpecField(
+    key: 'officeAnnex', label: 'مكتب ملحق', kind: SpecKind.boolean, hint: 'مكتب إداري داخل المبنى أو ملحق به');
+const SpecField _threePhasePower = SpecField(
+    key: 'threePhasePower', label: 'كهرباء ثلاثية الأطوار', kind: SpecKind.boolean,
+    hint: 'كهرباء صناعية لتشغيل المكائن الكبيرة');
+const SpecField _powerCapacity = SpecField(
+    key: 'powerCapacity', label: 'القدرة الكهربائية', kind: SpecKind.decimal,
+    unit: 'ك.ف.أ', min: 0, max: 100000,
+    hint: 'قدرة الكهرباء الواصلة للمبنى بالكيلو فولت أمبير');
+const SpecField _coldStorage = SpecField(
+    key: 'coldStorage', label: 'تبريد / تجميد', kind: SpecKind.boolean, hint: 'غرف تبريد أو تجميد للأغذية أو الأدوية');
+const SpecField _highwayDistance = SpecField(
+    key: 'highwayDistance', label: 'المسافة لأقرب طريق رئيسي', kind: SpecKind.decimal,
+    unit: 'كم', min: 0, max: 1000,
+    hint: 'المسافة بالكيلومتر إلى أقرب طريق رئيسي');
 
 /// The catalogue itself. Keyed by [PropertyTypeSpec.key]; iteration order is
 /// display order inside each group's grid.
 ///
 /// **Append-only in both key and option strings** — stored documents point at
-/// these — but labels may be reworded and fields may be added freely.
+/// these — but labels may be reworded and fields may be added freely. A question
+/// taken off a type stays in the stored answers (an edit keeps it, batch 3a); it
+/// is simply no longer asked or shown.
 const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
   // ------------------------------------------------------------- residential
   'apartment': PropertyTypeSpec(
     description: 'وحدة سكنية داخل عمارة، تشاركها المدخل مع غيرها',
     key: 'apartment', label: 'شقة', group: PropertyGroup.residential,
-    fields: _apartmentFields, offerTypes: _residentialOffers,
+    area: AreaQuestion('مساحة الشقة', _unitArea),
+    fields: <SpecField>[
+      _rooms, _livingRooms, _bathrooms, _kitchenInstalled, _floorNumber, _elevator, _parkingCount,
+      _furnished, _aircon, _balcony, _maidRoom, _roofRights, _separateMeter, _facing,
+      _occupants, _condition, _ageYears,
+    ],
+    offerTypes: _residentialOffers,
   ),
   'floor': PropertyTypeSpec(
     description: 'دور كامل في فيلا أو مبنى، غالبًا بمدخل خاص',
     key: 'floor', label: 'دور', group: PropertyGroup.residential,
-    fields: _apartmentFields, offerTypes: _residentialOffers,
+    area: AreaQuestion('مساحة الدور', _unitArea),
+    fields: <SpecField>[
+      _floorNumberOfFloor, _rooms, _majlis, _livingRooms, _bathrooms, _kitchenInstalled, _privateEntrance,
+      _parkingCount, _maidRoom, _driverRoom, _roofRights, _elevator, _furnished, _aircon, _separateMeter, _facing,
+      _occupants, _condition, _ageYears,
+    ],
+    offerTypes: _residentialOffers,
   ),
   'villa': PropertyTypeSpec(
     description: 'بيت مستقل على أرضه، بدور أو أكثر',
     key: 'villa', label: 'فيلا', group: PropertyGroup.residential,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
     fields: _villaFields, offerTypes: _residentialOffers,
   ),
   'duplex': PropertyTypeSpec(
     description: 'وحدة سكنية بدورين يصل بينهما درج داخلي',
     key: 'duplex', label: 'دوبلكس', group: PropertyGroup.residential,
-    fields: _villaFields, offerTypes: _residentialOffers,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
+    fields: <SpecField>[
+      _rooms, _majlis, _livingRooms, _bathrooms, _kitchens, _builtArea, _annexesCount, _maidRoom, _driverRoom,
+      _pool, _heatedPool, _garden, _elevator, _parkingCount, _finishing, _buildingPermit,
+      _streetsCount, _streetWidth, _facing, _furnished, _aircon, _occupants, _condition, _ageYears, _utilities,
+    ],
+    offerTypes: _residentialOffers,
+  ),
+  'townhouse': PropertyTypeSpec(
+    description: 'بيت متلاصق مع جيرانه في صف واحد، غالبًا بدورين وحوش صغير',
+    key: 'townhouse', label: 'تاون هاوس', group: PropertyGroup.residential,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
+    fields: <SpecField>[
+      _floorsOptional, _rooms, _majlis, _livingRooms, _bathrooms, _kitchens, _builtArea, _annexesCount,
+      _maidRoom, _driverRoom, _garden, _internalStairs, _elevator, _parkingCount, _finishing, _buildingPermit,
+      _streetsCount, _streetWidth, _facing, _furnished, _aircon, _occupants, _condition, _ageYears, _utilities,
+    ],
+    offerTypes: _residentialOffers,
   ),
   'traditionalHouse': PropertyTypeSpec(
     description: 'بيت قديم الطراز، غالبًا بحوش ومجالس',
     key: 'traditionalHouse', label: 'بيت شعبي',
     group: PropertyGroup.residential,
-    fields: _villaFields, offerTypes: _residentialOffers,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
+    fields: <SpecField>[
+      _floorsOptional, _rooms, _majlis, _livingRooms, _bathrooms, _kitchens, _gardenYard, _annexesCount,
+      _streetsCount, _streetWidth, _facing, _occupants, _condition, _ageYears, _utilities,
+    ],
+    offerTypes: _residentialOffers,
   ),
   'palace': PropertyTypeSpec(
     description: 'فيلا كبيرة بمساحات ومرافق واسعة',
     key: 'palace', label: 'قصر', group: PropertyGroup.residential,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
     fields: _villaFields, offerTypes: _residentialOffers,
   ),
   'residentialBuilding': PropertyTypeSpec(
     description: 'مبنى كامل من الشقق السكنية',
     key: 'residentialBuilding', label: 'عمارة سكنية',
     group: PropertyGroup.residential,
-    fields: _buildingFields, offerTypes: _commercialOffers,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
+    fields: <SpecField>[
+      _floors, _apartmentsCount, _shopsCount, _elevatorsCount, _parkingCount, _separateMetersFlats, _builtArea,
+      _streetsCount, _streetWidth, _facing, _finishing, _annualIncome, _occupancyRate,
+      _condition, _ageYears, _utilities,
+    ],
+    offerTypes: _commercialOffers,
   ),
   'annex': PropertyTypeSpec(
     description: 'وحدة صغيرة على السطح أو في الحوش',
     key: 'annex', label: 'ملحق / روف', group: PropertyGroup.residential,
-    fields: _apartmentFields, offerTypes: _residentialOffers,
+    area: AreaQuestion('مساحة الملحق', _unitArea),
+    fields: <SpecField>[
+      _rooms, _bathrooms, _kitchenInstalled, _privateEntrance, _roofRights, _elevator, _furnished, _aircon,
+      _separateMeter, _occupants, _condition, _ageYears,
+    ],
+    offerTypes: _residentialOffers,
   ),
   'studio': PropertyTypeSpec(
     description: 'غرفة واحدة مع دورة مياه ومطبخ صغير',
     key: 'studio', label: 'استوديو', group: PropertyGroup.residential,
-    fields: _apartmentFields, offerTypes: _residentialOffers,
+    area: AreaQuestion('مساحة الاستوديو', _unitArea),
+    fields: <SpecField>[
+      _bathroomsOptional, _kitchenInstalled, _floorNumberOptional, _elevator, _privateEntrance, _furnished,
+      _aircon, _balcony, _separateMeter, _occupants, _condition, _ageYears,
+    ],
+    offerTypes: _residentialOffers,
   ),
+  // A room: «الجميع» is retired from «السكن مخصص لـ», as a room is let to a family, a man or a woman (stored
+  // answers keep it).
   'room': PropertyTypeSpec(
     description: 'غرفة كاملة لمستأجر داخل شقة أو بيت — لسرير في غرفة مشتركة اختر «سرير في سكن مشترك»',
     key: 'room', label: 'غرفة', group: PropertyGroup.residential,
+    area: AreaQuestion('مساحة الغرفة', _unitArea),
     fields: <SpecField>[
       SpecField(
-          key: 'sharingType', label: 'نوع السكن', kind: SpecKind.choice,
-          options: <String>['غرفة خاصة', 'غرفة مشتركة'], required: true,
-          hint: 'غرفة خاصة: لمستأجر واحد · مشتركة: يتقاسمها أكثر من شخص'),
-      SpecField(
-          key: 'allowedOccupants', label: 'الفئة', kind: SpecKind.choice,
-          options: <String>['عوائل', 'عزّاب', 'عازبات', 'الجميع'],
+          key: 'allowedOccupants', label: 'السكن مخصص لـ', kind: SpecKind.choice,
+          options: <String>['عوائل', 'عزّاب', 'عازبات', 'الجميع'], retired: <String>['الجميع'],
           required: true,
-          hint: 'لمن السكن: عوائل أو عزّاب أو عازبات أو الجميع'),
+          hint: 'عوائل، أو عزّاب، أو عازبات'),
       SpecField(
-          key: 'privateBathroom', label: 'دورة مياه خاصة',
-          kind: SpecKind.boolean,
-          hint: 'دورة مياه داخل الغرفة، لا تُشارَك مع بقية السكن'),
-      SpecField(key: 'mealsIncluded', label: 'وجبات', kind: SpecKind.boolean, hint: 'وجبات يومية ضمن قيمة الإيجار'),
-      SpecField(key: 'internet', label: 'إنترنت', kind: SpecKind.boolean, hint: 'إنترنت ضمن قيمة الإيجار'),
-      _furnished, _aircon, _floorNumber, _privateEntrance,
+          key: 'residentsCount', label: 'عدد السكان الآخرين في السكن', kind: SpecKind.integer,
+          min: 0, max: 50,
+          hint: 'كم شخصًا يسكن الشقة أو البيت غير المستأجر الجديد'),
+      SpecField(
+          key: 'privateBathroom', label: 'دورة مياه خاصة بالغرفة', kind: SpecKind.boolean,
+          hint: 'دورة مياه داخل الغرفة لا يشاركها أحد'),
+      _privateEntrance,
+      SpecField(
+          key: 'kitchenAccess', label: 'يمكن استخدام المطبخ', kind: SpecKind.boolean,
+          hint: 'يحق للمستأجر الطبخ في مطبخ السكن'),
+      _furnished, _aircon,
+      SpecField(key: 'internet', label: 'إنترنت مشمول', kind: SpecKind.boolean, hint: 'إنترنت ضمن قيمة الإيجار'),
+      SpecField(key: 'mealsIncluded', label: 'وجبات مشمولة', kind: SpecKind.boolean, hint: 'وجبات يومية ضمن قيمة الإيجار'),
     ],
     offerTypes: <PropertyOfferType>[
       PropertyOfferType.yearlyRent,
@@ -804,26 +1008,44 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
       PropertyOfferType.wantedRent,
     ],
   ),
+  // A bed space has no area, as a bed has none: the area of the whole home is asked as `homeArea` (owner, 19 Nov
+  // 2026: «the apartment area»). A shared room is for men or for women, so «عوائل» and «الجميع» are retired from
+  // «السكن مخصص لـ» (stored answers keep them).
   'bedSpace': PropertyTypeSpec(
     description: 'سرير في غرفة يتقاسمها أكثر من شخص',
     key: 'bedSpace', label: 'سرير في سكن مشترك',
     group: PropertyGroup.residential,
+    area: null,
     fields: <SpecField>[
+      SpecField(
+          key: 'allowedOccupants', label: 'السكن مخصص لـ', kind: SpecKind.choice,
+          options: <String>['عوائل', 'عزّاب', 'عازبات', 'الجميع'], retired: <String>['عوائل', 'الجميع'],
+          required: true,
+          hint: 'سكن للعزّاب أو للعازبات'),
       SpecField(
           key: 'bedsInRoom', label: 'عدد الأشخاص في الغرفة',
           kind: SpecKind.integer, min: 1, max: 50, required: true,
-          hint: 'كم شخصًا ينام في الغرفة نفسها، بمن فيهم المستأجر الجديد'),
+          hint: 'كم شخصًا ينام في الغرفة نفسها، بمن فيهم المستأجر الجديد — مثال: 3'),
       SpecField(
-          key: 'allowedOccupants', label: 'الفئة', kind: SpecKind.choice,
-          options: <String>['عوائل', 'عزّاب', 'عازبات', 'الجميع'],
-          required: true,
-          hint: 'لمن السكن: عوائل أو عزّاب أو عازبات أو الجميع'),
+          key: 'residentKind', label: 'نوع السكن', kind: SpecKind.choice,
+          options: <String>['موظفون', 'طلاب', 'عمال', 'الجميع'],
+          hint: 'من يسكن عادةً: موظفون أو طلاب أو عمال'),
       SpecField(
-          key: 'privateBathroom', label: 'دورة مياه خاصة',
-          kind: SpecKind.boolean,
-          hint: 'دورة مياه داخل الغرفة، لا تُشارَك مع بقية السكن'),
-      SpecField(key: 'mealsIncluded', label: 'وجبات', kind: SpecKind.boolean, hint: 'وجبات يومية ضمن قيمة الإيجار'),
-      SpecField(key: 'internet', label: 'إنترنت', kind: SpecKind.boolean, hint: 'إنترنت ضمن قيمة الإيجار'),
+          key: 'residentsCount', label: 'عدد السكان في السكن كاملًا', kind: SpecKind.integer,
+          min: 1, max: 200,
+          hint: 'كل من يسكن الشقة أو البيت، في كل الغرف'),
+      SpecField(
+          key: 'homeArea', label: 'مساحة السكن كاملًا', kind: SpecKind.decimal,
+          unit: 'م²', min: 1, max: 100000,
+          hint: 'مساحة الشقة أو البيت كله بالمتر المربع — اختياري'),
+      SpecField(
+          key: 'privateBathroom', label: 'دورة مياه داخل الغرفة', kind: SpecKind.boolean,
+          hint: 'دورة مياه داخل الغرفة يشاركها من فيها فقط'),
+      SpecField(
+          key: 'kitchenAccess', label: 'يمكن استخدام المطبخ', kind: SpecKind.boolean,
+          hint: 'يحق للمستأجر الطبخ في مطبخ السكن'),
+      SpecField(key: 'mealsIncluded', label: 'وجبات مشمولة', kind: SpecKind.boolean, hint: 'وجبات يومية ضمن قيمة الإيجار'),
+      SpecField(key: 'internet', label: 'إنترنت مشمول', kind: SpecKind.boolean, hint: 'إنترنت ضمن قيمة الإيجار'),
       _aircon,
     ],
     offerTypes: <PropertyOfferType>[
@@ -833,19 +1055,21 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
       PropertyOfferType.wantedRent,
     ],
   ),
+  // A hotel apartment: under a daily rent the licence of the offer itself asks for the tourism licence
+  // (extraLicenceLabel), so `tourismLicense` is not asked twice.
   'hotelApartment': PropertyTypeSpec(
     description: 'شقة مفروشة بخدمات فندقية، غالبًا للإيجار اليومي',
     key: 'hotelApartment', label: 'شقة فندقية',
     group: PropertyGroup.residential,
+    area: AreaQuestion('مساحة الشقة', _unitArea),
     fields: <SpecField>[
-      _rooms, _bathrooms, _furnished, _aircon, _floorNumber, _elevator,
-      _parkingCount,
-      SpecField(
-          key: 'tourismLicense', label: 'رقم الترخيص السياحي',
-          kind: SpecKind.text,
-          hint: 'اختياري — يرى الزائر شارة «مرخّص من وزارة السياحة» لا الرقم'),
-      SpecField(key: 'reception', label: 'استقبال', kind: SpecKind.boolean, hint: 'مكتب استقبال للضيوف أو المراجعين'),
+      _roomsUnit, _bathrooms, _floorNumberOptional, _elevator, _parkingCount, _aircon, _reception,
       SpecField(key: 'housekeeping', label: 'تنظيف دوري', kind: SpecKind.boolean, hint: 'تنظيف دوري للوحدة ضمن السعر'),
+      SpecField(
+          key: 'tourismLicense', label: 'رقم الترخيص السياحي', kind: SpecKind.text, forWanted: false,
+          offers: <String>['monthlyRent', 'yearlyRent', 'sale', 'investment', 'auction', 'partnership'],
+          hint: 'اختياري — يرى الزائر شارة «مرخّص من وزارة السياحة» لا الرقم'),
+      _weekendPrice, _holidayPrice, _condition, _ageYears,
     ],
     offerTypes: _leisureOffers,
   ),
@@ -853,6 +1077,7 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
     description: 'وحدات سكنية داخل سور واحد بمرافق مشتركة',
     key: 'compound', label: 'مجمع سكني (كمباوند)',
     group: PropertyGroup.residential,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
     fields: <SpecField>[
       SpecField(
           key: 'unitsCount', label: 'عدد الوحدات', kind: SpecKind.integer,
@@ -869,56 +1094,79 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
             'مواقف مظللة', 'صالة مناسبات', 'مسجد', 'سوبرماركت',
           ],
           hint: 'المرافق المشتركة المتاحة للسكان'),
-      _annualIncome, _occupancyRate, _landArea, _builtArea,
+      _builtArea, _annualIncome, _occupancyRate, _condition, _ageYears,
     ],
     offerTypes: _commercialOffers,
+  ),
+  // Worker housing counts its rooms as `rooms`, not as `roomsCount` like a hotel: the rooms filter of the board and
+  // the card count `rooms` for every type but the hotel (migration 0209, held by its test), so these rooms are
+  // counted with everyone else.
+  'workerHousing': PropertyTypeSpec(
+    description: 'مبنى مجهز لسكن العمال بغرف وأسرّة ومرافق مشتركة',
+    key: 'workerHousing', label: 'سكن عمال', group: PropertyGroup.residential,
+    area: AreaQuestion('مساحة السكن', _placeArea),
+    fields: <SpecField>[
+      SpecField(
+          key: 'capacity', label: 'عدد الأسرّة', kind: SpecKind.integer,
+          min: 1, max: 100000, required: true,
+          hint: 'كم سريرًا في السكن كله'),
+      SpecField(
+          key: 'rooms', label: 'عدد الغرف', kind: SpecKind.integer,
+          min: 1, max: 10000,
+          hint: 'غرف النوم في السكن كله'),
+      _bathroomsOptional, _kitchens, _aircon, _municipalLicense, _condition, _ageYears,
+    ],
+    offerTypes: <PropertyOfferType>[
+      PropertyOfferType.yearlyRent,
+      PropertyOfferType.monthlyRent,
+      PropertyOfferType.sale,
+      PropertyOfferType.investment,
+      PropertyOfferType.wantedRent,
+      PropertyOfferType.wantedBuy,
+    ],
   ),
 
   // ----------------------------------------------------------------- leisure
   'restHouse': PropertyTypeSpec(
     description: 'مكان للجلسات والمناسبات بمسبح أو ملاعب، غالبًا يؤجر باليوم',
     key: 'restHouse', label: 'استراحة', group: PropertyGroup.leisure,
+    area: AreaQuestion('مساحة الاستراحة', _placeArea),
     fields: _restHouseFields, offerTypes: _leisureOffers,
   ),
   'chalet': PropertyTypeSpec(
     description: 'وحدة ترفيهية للعائلات، غالبًا بمسبح أو على البحر',
     key: 'chalet', label: 'شاليه', group: PropertyGroup.leisure,
+    area: AreaQuestion('مساحة الشاليه', _placeArea),
     fields: _restHouseFields, offerTypes: _leisureOffers,
   ),
   'camp': PropertyTypeSpec(
     description: 'موقع خيام أو بيوت شعر موسمي في البر',
     key: 'camp', label: 'مخيم', group: PropertyGroup.leisure,
+    area: AreaQuestion('مساحة الموقع', _placeArea),
     fields: <SpecField>[
       _capacity,
       SpecField(
           key: 'tentsCount', label: 'عدد الخيام / الأجنحة',
           kind: SpecKind.integer, min: 0, max: 500,
           hint: 'عدد الخيام أو بيوت الشعر أو الأجنحة'),
-      SpecField(key: 'power', label: 'كهرباء / مولد', kind: SpecKind.boolean, hint: 'تتوفر كهرباء أو مولد في الموقع'),
-      SpecField(key: 'water', label: 'ماء', kind: SpecKind.boolean, hint: 'يتوفر ماء في الموقع'),
-      _bathrooms,
-      SpecField(key: 'sittingAreas', label: 'جلسات خارجية', kind: SpecKind.boolean, hint: 'جلسات في الهواء الطلق داخل المكان'),
-      SpecField(
-          key: 'weekendPrice', label: 'سعر نهاية الأسبوع',
-          kind: SpecKind.decimal, unit: 'ريال', min: 0, max: 10000000,
-          hint: 'سعر الليلة يومي الخميس والجمعة، إن اختلف عن السعر العادي'),
+      _power, _water, _bathroomsOptional, _sittingAreas, _occupants, _weekendPrice, _holidayPrice,
     ],
     offerTypes: _leisureOffers,
   ),
   'farm': PropertyTypeSpec(
     description: 'أرض زراعية عاملة بآبار أو نخيل أو أشجار',
     key: 'farm', label: 'مزرعة', group: PropertyGroup.leisure,
+    area: AreaQuestion('مساحة المزرعة', _deedArea, required: true),
     fields: <SpecField>[
-      _landArea,
       SpecField(
           key: 'plantedArea', label: 'المساحة المزروعة', kind: SpecKind.decimal,
           unit: 'م²', min: 0, max: 10000000,
           hint: 'المساحة المزروعة فعلًا من المزرعة'),
-      SpecField(key: 'well', label: 'بئر', kind: SpecKind.boolean, hint: 'بئر ماء داخل حدود العقار'),
+      _well,
       SpecField(
-          key: 'wellLicense', label: 'رقم رخصة البئر', kind: SpecKind.text,
+          key: 'wellLicense', label: 'رقم رخصة البئر', kind: SpecKind.text, whenTrue: 'well', forWanted: false,
           hint: 'اختياري — يرى الزائر شارة «رخصة بئر» لا الرقم'),
-      SpecField(key: 'pump', label: 'مضخة', kind: SpecKind.boolean, hint: 'مضخة لسحب الماء من البئر'),
+      SpecField(key: 'pump', label: 'مضخة', kind: SpecKind.boolean, whenTrue: 'well', hint: 'مضخة لسحب الماء من البئر'),
       SpecField(
           key: 'palmsCount', label: 'عدد النخيل', kind: SpecKind.integer,
           min: 0, max: 1000000,
@@ -927,10 +1175,11 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
           key: 'treesCount', label: 'عدد الأشجار', kind: SpecKind.integer,
           min: 0, max: 1000000,
           hint: 'عدد الأشجار غير النخيل'),
-      SpecField(key: 'power', label: 'كهرباء / مولد', kind: SpecKind.boolean, hint: 'تتوفر كهرباء أو مولد في الموقع'),
+      _power,
       SpecField(key: 'housing', label: 'سكن داخل المزرعة', kind: SpecKind.boolean, hint: 'بيت أو استراحة أو سكن عمال داخل المزرعة'),
-      SpecField(key: 'walled', label: 'مسوّرة', kind: SpecKind.boolean, hint: 'يحيط بها سور من كل الجهات'),
+      _walled,
       SpecField(key: 'barns', label: 'حظائر مواشي', kind: SpecKind.boolean, hint: 'حظائر لتربية المواشي'),
+      _deedType, _weekendPrice,
     ],
     offerTypes: _leisureOffers,
   ),
@@ -939,50 +1188,34 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
   'shop': PropertyTypeSpec(
     description: 'وحدة تجارية بواجهة على شارع أو داخل مركز',
     key: 'shop', label: 'محل تجاري', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة المحل', _unitArea),
     fields: <SpecField>[
-      _frontageWidth, _ceilingHeight, _mezzanine,
+      _frontageWidth, _streetWidth, _ceilingHeight, _mezzanine,
       SpecField(
           key: 'locationKind', label: 'موقع المحل', kind: SpecKind.choice,
           options: <String>['شارع تجاري', 'داخل مول', 'ممر تجاري', 'حي سكني'],
           hint: 'أين يقع المحل'),
-      SpecField(
-          key: 'permittedActivity', label: 'النشاط المسموح',
-          kind: SpecKind.text,
-          hint: 'النشاط الذي تسمح به البلدية للموقع — مثال: مطعم، صيدلية'),
-      SpecField(key: 'hasBathroom', label: 'دورة مياه', kind: SpecKind.boolean, hint: 'دورة مياه داخل المكان'),
-      SpecField(key: 'hasStorage', label: 'مستودع ملحق', kind: SpecKind.boolean, hint: 'مستودع صغير ملحق بالمكان'),
-      SpecField(
-          key: 'municipalLicense', label: 'رقم الرخصة البلدية',
-          kind: SpecKind.text,
-          hint: 'اختياري — يرى الزائر شارة «رخصة بلدية» لا الرقم'),
-      SpecField(
-          key: 'currentLeaseEnd', label: 'نهاية عقد الإيجار الحالي',
-          kind: SpecKind.text,
-          hint: 'متى ينتهي عقد المستأجر الحالي — مثال: رمضان 1448'),
-      _aircon,
+      _permittedActivity, _hasBathroom, _hasStorage, _municipalLicense, _aircon,
+      ..._keyMoneyFields, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
   'showroom': PropertyTypeSpec(
     description: 'مساحة عرض تجارية بواجهة واسعة',
     key: 'showroom', label: 'معرض', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة المعرض', _unitArea),
     fields: <SpecField>[
-      _frontageWidth, _ceilingHeight, _mezzanine,
-      SpecField(
-          key: 'permittedActivity', label: 'النشاط المسموح',
-          kind: SpecKind.text,
-          hint: 'النشاط الذي تسمح به البلدية للموقع — مثال: مطعم، صيدلية'),
-      SpecField(key: 'hasBathroom', label: 'دورة مياه', kind: SpecKind.boolean, hint: 'دورة مياه داخل المكان'),
-      SpecField(key: 'hasStorage', label: 'مستودع ملحق', kind: SpecKind.boolean, hint: 'مستودع صغير ملحق بالمكان'),
-      _parkingCount, _aircon, _streetWidth,
+      _frontageWidth, _ceilingHeight, _mezzanine, _permittedActivity, _hasBathroom, _hasStorage,
+      _parkingCount, _aircon, _streetWidth, ..._keyMoneyFields, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
   'office': PropertyTypeSpec(
     description: 'وحدة مكتبية في مبنى تجاري أو مركز أعمال',
     key: 'office', label: 'مكتب', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة المكتب', _unitArea),
     fields: <SpecField>[
-      _floorNumber, _roomsUnit, _bathrooms, _furnished, _elevator, _parkingCount,
+      _floorNumberOptional, _roomsUnitOptional, _bathroomsOptional, _furnished, _elevator, _parkingCount,
       SpecField(
           key: 'sharedServices', label: 'خدمات مشتركة (استقبال، اجتماعات)',
           kind: SpecKind.boolean,
@@ -991,13 +1224,14 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
           key: 'businessCenter', label: 'داخل مركز أعمال',
           kind: SpecKind.boolean,
           hint: 'المكتب داخل مركز أعمال مُدار'),
-      _aircon,
+      _aircon, ..._keyMoneyFields, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
   'mall': PropertyTypeSpec(
     description: 'مركز تسوق كامل بمحلاته',
     key: 'mall', label: 'مركز تجاري (مول)', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
     fields: <SpecField>[
       SpecField(
           key: 'unitsCount', label: 'عدد المحلات', kind: SpecKind.integer,
@@ -1007,10 +1241,11 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
           key: 'leasableArea', label: 'المساحة القابلة للتأجير',
           kind: SpecKind.decimal, unit: 'م²', min: 0, max: 10000000,
           hint: 'مجموع مساحات المحلات القابلة للتأجير'),
-      _floors, _parkingCount, _occupancyRate, _annualIncome, _elevatorsCount,
+      _floorsOptional, _parkingCount, _elevatorsCount,
       SpecField(
           key: 'anchorTenants', label: 'مستأجر رئيسي', kind: SpecKind.text,
           hint: 'أكبر مستأجر في المركز — مثال: سوبرماركت'),
+      _annualIncome, _occupancyRate, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
@@ -1018,16 +1253,19 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
     description: 'مبنى كامل من المكاتب أو المحلات',
     key: 'commercialBuilding', label: 'عمارة تجارية',
     group: PropertyGroup.commercial,
-    fields: _buildingFields, offerTypes: _commercialOffers,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
+    fields: _commercialBuildingFields, offerTypes: _commercialOffers,
   ),
   'tower': PropertyTypeSpec(
     description: 'مبنى تجاري متعدد الأدوار',
     key: 'tower', label: 'برج', group: PropertyGroup.commercial,
-    fields: _buildingFields, offerTypes: _commercialOffers,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
+    fields: _commercialBuildingFields, offerTypes: _commercialOffers,
   ),
   'hotel': PropertyTypeSpec(
     description: 'فندق كامل بغرفه ومرافقه',
     key: 'hotel', label: 'فندق', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
     fields: <SpecField>[
       SpecField(
           key: 'roomsCount', label: 'عدد الغرف', kind: SpecKind.integer,
@@ -1037,30 +1275,20 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
           key: 'starRating', label: 'التصنيف', kind: SpecKind.choice,
           options: <String>['نجمة', 'نجمتان', '3 نجوم', '4 نجوم', '5 نجوم'],
           hint: 'تصنيف الفندق الرسمي من وزارة السياحة'),
-      SpecField(
-          key: 'tourismLicense', label: 'رقم الترخيص السياحي',
-          kind: SpecKind.text,
-          hint: 'اختياري — يرى الزائر شارة «مرخّص من وزارة السياحة» لا الرقم'),
-      _floors, _elevatorsCount, _parkingCount, _occupancyRate, _annualIncome,
+      _tourismLicense, _floorsOptional, _elevatorsCount, _parkingCount,
       SpecField(key: 'restaurant', label: 'مطعم', kind: SpecKind.boolean, hint: 'مطعم داخل الفندق'),
+      _annualIncome, _occupancyRate, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
   'restaurant': PropertyTypeSpec(
     description: 'مكان مجهز لمطعم أو مقهى',
     key: 'restaurant', label: 'مطعم / كافيه', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة المطعم', _unitArea),
     fields: <SpecField>[
-      _capacity, _frontageWidth,
-      SpecField(
-          key: 'equippedKitchen', label: 'مطبخ مجهز', kind: SpecKind.boolean,
-          hint: 'مطبخ بمعداته وجاهز للتشغيل'),
+      _capacity, _frontageWidth, _equippedKitchen,
       SpecField(key: 'outdoorSeating', label: 'جلسات خارجية', kind: SpecKind.boolean, hint: 'جلسات خارج المطعم أو على الرصيف'),
-      SpecField(
-          key: 'municipalLicense', label: 'رقم الرخصة البلدية',
-          kind: SpecKind.text,
-          hint: 'اختياري — يرى الزائر شارة «رخصة بلدية» لا الرقم'),
-      SpecField(key: 'hasStorage', label: 'مستودع ملحق', kind: SpecKind.boolean, hint: 'مستودع صغير ملحق بالمكان'),
-      _parkingCount, _aircon,
+      _municipalLicense, _hasStorage, _parkingCount, _aircon, ..._keyMoneyFields, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
@@ -1068,27 +1296,22 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
     description: 'قاعة للأفراح والمناسبات',
     key: 'weddingHall', label: 'قاعة أفراح ومناسبات',
     group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة القاعة', _placeArea),
     fields: <SpecField>[
       _capacity,
       SpecField(
           key: 'hallsCount', label: 'عدد القاعات', kind: SpecKind.integer,
           min: 1, max: 50,
           hint: 'عدد القاعات المستقلة في المبنى'),
-      SpecField(
-          key: 'equippedKitchen', label: 'مطبخ مجهز', kind: SpecKind.boolean,
-          hint: 'مطبخ بمعداته وجاهز للتشغيل'),
-      _parkingCount,
-      SpecField(
-          key: 'municipalLicense', label: 'رقم الرخصة البلدية',
-          kind: SpecKind.text,
-          hint: 'اختياري — يرى الزائر شارة «رخصة بلدية» لا الرقم'),
-      _aircon,
+      _twoSections, _equippedKitchen, _parkingCount, _municipalLicense, _aircon,
+      ..._keyMoneyFields, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
   'gasStation': PropertyTypeSpec(
     description: 'محطة وقود بأرضها ومرافقها',
     key: 'gasStation', label: 'محطة وقود', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
     fields: <SpecField>[
       SpecField(
           key: 'pumpsCount', label: 'عدد المضخات', kind: SpecKind.integer,
@@ -1096,53 +1319,56 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
           hint: 'عدد مضخات الوقود العاملة'),
       SpecField(key: 'hasStore', label: 'سوبرماركت', kind: SpecKind.boolean, hint: 'سوبرماركت أو بقالة داخل المحطة'),
       SpecField(key: 'hasWorkshop', label: 'ورشة / مغسلة', kind: SpecKind.boolean, hint: 'ورشة صيانة أو مغسلة سيارات في المحطة'),
-      _annualIncome, _landArea, _streetsCount,
+      _streetsCount,
       SpecField(
           key: 'operatingCompany', label: 'الشركة المشغلة', kind: SpecKind.text,
           hint: 'الشركة التي تشغّل المحطة الآن، إن وُجدت'),
+      _annualIncome,
     ],
     offerTypes: _commercialOffers,
   ),
   'gym': PropertyTypeSpec(
     description: 'صالة مجهزة للتمارين الرياضية',
     key: 'gym', label: 'صالة رياضية', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة الصالة', _unitArea),
     fields: <SpecField>[
       _capacity, _bathrooms,
       SpecField(key: 'equipped', label: 'مجهزة بالأجهزة', kind: SpecKind.boolean, hint: 'الأجهزة الرياضية موجودة وتبقى مع الصالة'),
       SpecField(key: 'sauna', label: 'ساونا / سباحة', kind: SpecKind.boolean, hint: 'ساونا أو مسبح داخل الصالة'),
-      _parkingCount, _aircon,
+      _parkingCount, _aircon, ..._keyMoneyFields, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
   'clinic': PropertyTypeSpec(
     description: 'عيادة أو مجمع طبي مجهز',
     key: 'clinic', label: 'عيادة / مجمع طبي', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة العيادة', _unitArea),
     fields: <SpecField>[
       _roomsUnit, _bathrooms, _floorNumber, _elevator, _parkingCount,
       SpecField(
           key: 'healthLicense', label: 'رقم الترخيص الصحي',
-          kind: SpecKind.text,
+          kind: SpecKind.text, forWanted: false,
           hint: 'اختياري — يرى الزائر شارة «ترخيص صحي» لا الرقم'),
-      SpecField(key: 'reception', label: 'استقبال', kind: SpecKind.boolean, hint: 'مكتب استقبال للضيوف أو المراجعين'),
-      _aircon,
+      _reception, _aircon, ..._keyMoneyFields, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
   'school': PropertyTypeSpec(
     description: 'مبنى مدرسة أو حضانة',
     key: 'school', label: 'مدرسة / حضانة', group: PropertyGroup.commercial,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
     fields: <SpecField>[
       SpecField(
           key: 'classroomsCount', label: 'عدد الفصول', kind: SpecKind.integer,
           min: 1, max: 500,
           hint: 'عدد الفصول الدراسية في المبنى'),
-      _capacity, _floors, _landArea,
+      _capacity, _floors,
       SpecField(key: 'playground', label: 'ملعب / فناء', kind: SpecKind.boolean, hint: 'فناء أو ملعب للطلاب داخل المبنى'),
       SpecField(
           key: 'educationLicense', label: 'رقم ترخيص التعليم',
-          kind: SpecKind.text,
+          kind: SpecKind.text, forWanted: false,
           hint: 'اختياري — يرى الزائر شارة «ترخيص تعليمي» لا الرقم'),
-      _parkingCount, _aircon,
+      _parkingCount, _aircon, _conditionOptional, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
@@ -1151,38 +1377,58 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
   'warehouse': PropertyTypeSpec(
     description: 'مبنى للتخزين والتوزيع',
     key: 'warehouse', label: 'مستودع', group: PropertyGroup.industrial,
-    fields: _industrialFields, offerTypes: _commercialOffers,
+    area: AreaQuestion('مساحة المستودع', _placeArea, required: true),
+    fields: <SpecField>[
+      _ceilingHeight, _doorsCount, _floorType, _loadingYard, _officeAnnex, _threePhasePower, _powerCapacity,
+      _coldStorage, _highwayDistance, _ageYears,
+    ],
+    offerTypes: _commercialOffers,
   ),
   'workshop': PropertyTypeSpec(
     description: 'مكان للصيانة أو التصنيع الخفيف',
     key: 'workshop', label: 'ورشة', group: PropertyGroup.industrial,
-    fields: _industrialFields, offerTypes: _commercialOffers,
+    area: AreaQuestion('مساحة الورشة', _placeArea),
+    fields: <SpecField>[
+      _ceilingHeight, _doorsCount, _floorType, _threePhasePower, _powerCapacity, _officeAnnex,
+      ..._keyMoneyFields, _ageYears,
+    ],
+    offerTypes: _commercialOffers,
   ),
   'factory': PropertyTypeSpec(
     description: 'منشأة صناعية بمكائنها أو مجهزة لها',
     key: 'factory', label: 'مصنع', group: PropertyGroup.industrial,
-    fields: _industrialFields, offerTypes: _commercialOffers,
+    area: AreaQuestion('مساحة المصنع', _placeArea, required: true),
+    fields: <SpecField>[
+      _ceilingHeight, _doorsCount, _floorType, _loadingYard, _officeAnnex, _threePhasePower, _powerCapacity,
+      _coldStorage,
+      SpecField(
+          key: 'industrialLicense', label: 'رقم الرخصة الصناعية',
+          kind: SpecKind.text, forWanted: false,
+          hint: 'اختياري — يرى الزائر شارة «رخصة صناعية» لا الرقم'),
+      _highwayDistance, _ageYears,
+    ],
+    offerTypes: _commercialOffers,
   ),
   'storageUnit': PropertyTypeSpec(
     description: 'مخزن صغير للأغراض أو البضائع',
     key: 'storageUnit', label: 'مخزن', group: PropertyGroup.industrial,
+    area: AreaQuestion('مساحة المخزن', _unitArea),
     fields: <SpecField>[
       _ceilingHeight,
       SpecField(key: 'groundFloor', label: 'دور أرضي', kind: SpecKind.boolean, hint: 'المخزن في الدور الأرضي'),
       SpecField(key: 'ventilated', label: 'تهوية', kind: SpecKind.boolean, hint: 'فتحات تهوية أو شفاطات هواء'),
-      _separateMeter,
+      _separateMeter, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
   'shed': PropertyTypeSpec(
     description: 'مساحة مسقوفة أو مسوّرة للمواشي أو المعدات',
     key: 'shed', label: 'حظيرة / سقيفة', group: PropertyGroup.industrial,
+    area: AreaQuestion('مساحة الحظيرة', _placeArea),
     fields: <SpecField>[
       _ceilingHeight,
       SpecField(key: 'covered', label: 'مسقوفة بالكامل', kind: SpecKind.boolean, hint: 'السقف يغطي المساحة كلها'),
-      SpecField(key: 'walled', label: 'مسوّرة', kind: SpecKind.boolean, hint: 'يحيط بها سور من كل الجهات'),
-      SpecField(key: 'water', label: 'ماء', kind: SpecKind.boolean, hint: 'يتوفر ماء في الموقع'),
-      SpecField(key: 'power', label: 'كهرباء', kind: SpecKind.boolean, hint: 'تتوفر كهرباء في الموقع'),
+      _walled, _water, _powerOnly, _ageYears,
     ],
     offerTypes: _commercialOffers,
   ),
@@ -1191,33 +1437,47 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
   'residentialLand': PropertyTypeSpec(
     description: 'أرض مخصصة للبناء السكني',
     key: 'residentialLand', label: 'أرض سكنية', group: PropertyGroup.land,
+    area: AreaQuestion('مساحة الأرض', _deedArea, required: true),
     fields: _landFields, offerTypes: _landOffers,
   ),
   'commercialLand': PropertyTypeSpec(
     description: 'أرض مخصصة للنشاط التجاري',
     key: 'commercialLand', label: 'أرض تجارية', group: PropertyGroup.land,
+    area: AreaQuestion('مساحة الأرض', _deedArea, required: true),
+    fields: _landFields, offerTypes: _landOffers,
+  ),
+  'mixedUseLand': PropertyTypeSpec(
+    description: 'أرض يُسمح فيها بالبناء السكني والتجاري معًا',
+    key: 'mixedUseLand', label: 'أرض سكنية تجارية', group: PropertyGroup.land,
+    area: AreaQuestion('مساحة الأرض', _deedArea, required: true),
     fields: _landFields, offerTypes: _landOffers,
   ),
   'industrialLand': PropertyTypeSpec(
     description: 'أرض في منطقة صناعية',
     key: 'industrialLand', label: 'أرض صناعية', group: PropertyGroup.land,
+    area: AreaQuestion('مساحة الأرض', _deedArea, required: true),
     fields: _landFields, offerTypes: _landOffers,
   ),
   'agriculturalLand': PropertyTypeSpec(
     description: 'أرض للزراعة بصك زراعي',
     key: 'agriculturalLand', label: 'أرض زراعية', group: PropertyGroup.land,
-    fields: _landFields, offerTypes: _landOffers,
+    area: AreaQuestion('مساحة الأرض', _deedArea, required: true),
+    fields: <SpecField>[
+      _facing, _streetWidth, _streetsCount, _planNumber, _parcelNumber, ..._landLengths,
+      _levelled, _walled, _well, _deedType, _utilities,
+    ],
+    offerTypes: _landOffers,
   ),
   'landBlock': PropertyTypeSpec(
     description: 'مجموعة قطع أراضٍ أو مخطط كامل',
     key: 'landBlock', label: 'مخطط / بلوك أراضٍ', group: PropertyGroup.land,
+    area: AreaQuestion('المساحة الإجمالية', _deedArea, required: true),
     fields: <SpecField>[
       SpecField(
           key: 'parcelsCount', label: 'عدد القطع', kind: SpecKind.integer,
           min: 1, max: 100000, required: true,
           hint: 'عدد القطع المعروضة في المخطط'),
-      SpecField(key: 'planNumber', label: 'رقم المخطط', kind: SpecKind.text, hint: 'رقم المخطط كما في الصك'),
-      SpecField(key: 'approvedPlan', label: 'مخطط معتمد', kind: SpecKind.boolean, hint: 'داخل مخطط معتمد من الأمانة أو البلدية'),
+      _planNumber, _approvedPlan,
       SpecField(
           key: 'servicesReady', label: 'الخدمات واصلة',
           kind: SpecKind.boolean,
@@ -1228,9 +1488,11 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
   ),
 
   // ------------------------------------------------------------------- space
+  // A parking has no area: a bay is counted in cars.
   'parking': PropertyTypeSpec(
     description: 'موقف سيارات أو كراج',
     key: 'parking', label: 'موقف / كراج', group: PropertyGroup.space,
+    area: null,
     fields: <SpecField>[
       SpecField(
           key: 'carsCount', label: 'عدد السيارات', kind: SpecKind.integer,
@@ -1248,20 +1510,21 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
   'rooftop': PropertyTypeSpec(
     description: 'سطح مبنى يؤجر لاستخدام محدد',
     key: 'rooftop', label: 'سطح للإيجار', group: PropertyGroup.space,
+    area: AreaQuestion('مساحة السطح', _placeArea),
     fields: <SpecField>[
       SpecField(
           key: 'permittedActivity', label: 'الاستخدام المسموح',
           kind: SpecKind.text,
           hint: 'ما يُسمح باستخدام السطح فيه — مثال: أبراج اتصالات، جلسات'),
-      SpecField(key: 'power', label: 'كهرباء', kind: SpecKind.boolean, hint: 'تتوفر كهرباء في الموقع'),
-      SpecField(key: 'water', label: 'ماء', kind: SpecKind.boolean, hint: 'يتوفر ماء في الموقع'),
-      _privateEntrance,
+      _powerOnly, _water, _privateEntrance,
     ],
     offerTypes: _commercialOffers,
   ),
+  // An ad space has no area: a board is its width × height, asked among its questions.
   'adSpace': PropertyTypeSpec(
     description: 'مساحة للوحة إعلانية على مبنى أو أرض',
     key: 'adSpace', label: 'مساحة إعلانية', group: PropertyGroup.space,
+    area: null,
     fields: <SpecField>[
       SpecField(
           key: 'boardWidth', label: 'عرض اللوحة', kind: SpecKind.decimal,
@@ -1285,6 +1548,7 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
     description: 'مشروع عقاري يباع قبل اكتمال بنائه',
     key: 'offPlanProject', label: 'مشروع على الخارطة',
     group: PropertyGroup.underConstruction,
+    area: AreaQuestion('مساحة المشروع', _deedArea),
     fields: <SpecField>[
       SpecField(
           key: 'developer', label: 'المطوّر العقاري', kind: SpecKind.text,
@@ -1317,7 +1581,9 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
     description: 'مبنى اكتمل هيكله الإنشائي دون تشطيب',
     key: 'shellStructure', label: 'عظم (هيكل إنشائي)',
     group: PropertyGroup.underConstruction,
+    area: AreaQuestion('مساحة الأرض', _deedArea),
     fields: <SpecField>[
+      _builtArea,
       SpecField(
           key: 'completionRatio', label: 'نسبة الإنجاز', kind: SpecKind.decimal,
           unit: '٪', min: 0, max: 100,
@@ -1326,87 +1592,94 @@ const Map<String, PropertyTypeSpec> kPropertyTypes = <String, PropertyTypeSpec>{
           key: 'completedFloors', label: 'الأدوار المنجزة',
           kind: SpecKind.integer, min: 0, max: 200,
           hint: 'عدد الأدوار التي اكتمل هيكلها'),
-      _buildingPermit, _landArea, _builtArea, _floors, _streetsCount, _facing,
+      _floorsOptional, _buildingPermit, _streetsCount, _facing,
     ],
     offerTypes: _landOffers,
   ),
 };
 
-// -------------------------------------------------------------- common block
+// ------------------------------------------------------------ shared blocks
 
-/// «حالة العقار», asked only of types that are BUILT.
-///
-/// Owner decision Q, «Buildings and units only»: جديد / مستعمل / تحت الإنشاء /
-/// عظم has no true answer for a plot of land, a parking bay or an advertising
-/// hoarding, and the field is `required`, so an honest seller had to pick
-/// something false to submit at all. It is keyed on the group rather than on
-/// the three types the decision named, because the label chosen says what DOES
-/// state a condition — and `space` holds one more type nobody named, rooftop
-/// (سطح للإيجار), which is no more a building than a parking bay is.
-///
-/// This is a FORM rule and not a constraint: `properties.specs` is jsonb with a
-/// key-count cap, no migration validates it against this catalogue, and the
-/// database will still accept a `condition` on a land advert. Making it refuse
-/// one is separate work that nothing here begins.
-const List<SpecField> kBuiltFields = <SpecField>[
-  SpecField(
-      key: 'condition', label: 'حالة العقار', kind: SpecKind.choice,
-      options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'],
-      required: true,
-      hint: 'جديد: لم يُستخدم من قبل · مستعمل: سُكن أو استُخدم'),
-];
+/// Questions asked of every BUILT type. Empty since 19 Nov 2026: «حالة العقار» moved into the lists of the types it fits
+/// (a camp, a farm, a warehouse, a bed are built and have no condition worth asking). Kept, empty, because the
+/// generator and the server's composition still read a BUILT block by name.
+const List<SpecField> kBuiltFields = <SpecField>[];
 
-/// Whether a group's types are built structures, and so have a condition.
+/// Whether a group's types are built structures (the server's composition of [kBuiltFields] reads this).
 bool isBuilt(PropertyGroup group) =>
     group != PropertyGroup.land && group != PropertyGroup.space;
 
-/// The questions every type answers, asked before the per-type block.
-///
-/// City, price, area, photos and the licence block are *not* here — they are
-/// top-level document fields with their own form steps and their own rules
-/// validation. This list is only the shared tail of the `specs` map.
-const List<SpecField> kCommonFields = <SpecField>[
-  SpecField(
-      key: 'ageYears', label: 'عمر العقار', kind: SpecKind.integer,
-      unit: 'سنة', min: 0, max: 200,
-      hint: 'كم سنة مضت على اكتمال البناء — اكتب 0 إن كان جديدًا'),
-  SpecField(
-      key: 'utilities', label: 'الخدمات الواصلة', kind: SpecKind.multiChoice,
-      options: <String>['كهرباء', 'ماء', 'صرف صحي', 'ألياف بصرية', 'غاز مركزي'],
-      hint: 'الخدمات المتصلة بالعقار فعلًا اليوم'),
-];
+/// Questions asked of every type. Empty since 19 Nov 2026 («عمر العقار» and «الخدمات الواصلة» moved into the lists of
+/// the types they fit). City, price, area, photos and the licences are top-level fields, never here.
+const List<SpecField> kCommonFields = <SpecField>[];
 
-/// The extra questions rent offers add ([PropertyOfferGroup.rent] only).
+/// The rent block ([PropertyOfferGroup.rent] only), each question under the rent offers it fits. A تقبيل asks none of
+/// them: the buyer takes over a lease, the shop's own questions ask about it. «يومية» is retired from «دفعات الإيجار»:
+/// a yearly lease is not paid by the day (stored answers keep it).
 const List<SpecField> kRentFields = <SpecField>[
   SpecField(
       key: 'paymentSchedule', label: 'دفعات الإيجار', kind: SpecKind.choice,
       options: <String>['سنوية', 'نصف سنوية', 'ربع سنوية', 'شهرية', 'يومية'],
+      retired: <String>['يومية'], offers: <String>['yearlyRent', 'investment'],
       hint: 'كيف تُقسَّط قيمة الإيجار خلال مدة العقد'),
   SpecField(
       key: 'deposit', label: 'مبلغ التأمين', kind: SpecKind.decimal,
-      unit: 'ريال', min: 0, max: 100000000,
+      unit: 'ريال', min: 0, max: 100000000, offers: <String>['yearlyRent', 'monthlyRent', 'dailyRent'],
       hint: 'مبلغ يُرد عند نهاية العقد إذا سُلِّم العقار سليمًا'),
   SpecField(
       key: 'billsIncluded', label: 'الإيجار شامل الفواتير',
-      kind: SpecKind.boolean,
+      kind: SpecKind.boolean, offers: <String>['yearlyRent', 'monthlyRent'],
       hint: 'الكهرباء والماء ضمن قيمة الإيجار'),
   SpecField(
       key: 'availableFrom', label: 'متاح من تاريخ', kind: SpecKind.text,
+      offers: <String>['yearlyRent', 'monthlyRent'],
       hint: 'أول يوم يمكن السكن فيه — مثال: فورًا، أو 1 رجب'),
   SpecField(
       key: 'minimumTermMonths', label: 'أقل مدة إيجار', kind: SpecKind.integer,
-      unit: 'شهر', min: 0, max: 600,
+      unit: 'شهر', min: 0, max: 600, offers: <String>['monthlyRent'],
       hint: 'أقل عدد أشهر تقبل التأجير له'),
 ];
 
-/// Every question the form asks for [spec] under [offer], in display order.
+/// Every question the type may be asked under [offer], in display order: its own list and the blocks, less what the
+/// offer does not ask ([SpecField.offers]) and, for a «مطلوب» ad, what a seeker cannot know ([SpecField.forWanted]).
+/// A question that waits on another ([SpecField.whenTrue]) is still in here; [askedFields] is what the form draws.
 List<SpecField> fieldsFor(PropertyTypeSpec spec, PropertyOfferType offer) {
+  final bool wanted = offer.group == PropertyOfferGroup.wanted;
   return <SpecField>[
-    ...spec.fields,
-    if (isBuilt(spec.group)) ...kBuiltFields,
-    ...kCommonFields,
-    if (offer.group == PropertyOfferGroup.rent) ...kRentFields,
+    for (final SpecField f in <SpecField>[
+      ...spec.fields,
+      if (isBuilt(spec.group)) ...kBuiltFields,
+      ...kCommonFields,
+      if (offer.group == PropertyOfferGroup.rent) ...kRentFields,
+    ])
+      if ((f.offers == null || f.offers!.contains(offer.name)) && (!wanted || f.forWanted)) f,
   ];
+}
+
+/// What the form asks for [spec] under [offer] given the [answers] so far: [fieldsFor], less each question whose
+/// parent is not answered yes (مسبح مدفأ after مسبح = نعم). The form draws these, validates these, and sends only these;
+/// the advert's page reads these too. The parent must itself be asked, earlier in the list: a stale «نعم» kept from an
+/// offer that asked the parent opens nothing (`property_type_questions_test.dart` holds each parent before its child).
+List<SpecField> askedFields(PropertyTypeSpec spec, PropertyOfferType offer, Map<String, dynamic> answers) {
+  final Set<String> asked = <String>{};
+  final List<SpecField> out = <SpecField>[];
+  for (final SpecField f in fieldsFor(spec, offer)) {
+    final String? parent = f.whenTrue;
+    if (parent != null && !(asked.contains(parent) && answers[parent] == true)) continue;
+    asked.add(f.key);
+    out.add(f);
+  }
+  return out;
+}
+
+/// [answers] cut to the keys [askedFields] asks — what the form sends (plan §2.8: «only visible answers are sent»), so
+/// an answer hidden by a change of offer, or by a parent answered no, never reaches the advert.
+Map<String, dynamic> askedAnswers(PropertyTypeSpec spec, PropertyOfferType offer, Map<String, dynamic> answers) {
+  final Set<String> keys = <String>{for (final SpecField f in askedFields(spec, offer, answers)) f.key};
+  return <String, dynamic>{
+    for (final MapEntry<String, dynamic> e in answers.entries)
+      if (keys.contains(e.key)) e.key: e.value,
+  };
 }
 
 /// The licences a type's questions hold, each one's number written as text, and the badge a viewer reads in the
@@ -1448,7 +1721,10 @@ String? validateSpecs(
   if (specs.length > kMaxSpecEntries) {
     return 'عدد المواصفات أكبر من المسموح';
   }
-  for (final SpecField field in fieldsFor(spec, offer)) {
+  // A «مطلوب» ad states what matters to the seeker: nothing in it is required (plan §2.7).
+  final bool wanted = offer.group == PropertyOfferGroup.wanted;
+  for (final SpecField field in askedFields(spec, offer, specs)) {
+    if (wanted && specAnswerMissing(specs[field.key])) continue;
     // One field, one message, in `catalogue/spec_field.dart` — the marketplace
     // catalogue asks the same questions of its own answers, and two copies of
     // this switch would be two dialects of the same refusal.

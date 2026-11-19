@@ -39,6 +39,7 @@ import {
   parseSpecField,
   collectNamedFields,
   makeFieldListParser,
+  stripLineComments,
   collectNamedFieldLists,
   collectNamedEnumLists,
   switchPairs as switchPairsIn,
@@ -62,8 +63,11 @@ const src = readFileSync(DART, 'utf8');
 // ------------------------------------------------ resolved from the source
 
 const namedFields = collectNamedFields(src);
-const parseFieldList = makeFieldListParser(namedFields);
-const namedFieldLists = collectNamedFieldLists(src, parseFieldList);
+// Filled as the lists are read, so a list may spread one declared before it (`..._landLengths`, `..._keyMoneyFields`;
+// since 19 Nov 2026 each type lists its own questions and shares blocks this way), as the marketplace generator does.
+const namedFieldLists = {};
+const parseFieldList = makeFieldListParser(namedFields, namedFieldLists);
+collectNamedFieldLists(src, parseFieldList, namedFieldLists);
 const namedOfferLists = collectNamedEnumLists(src, 'PropertyOfferType');
 
 // -------------------------------------------------------------- the enums
@@ -108,7 +112,9 @@ const types = [];
 {
   const mapStart = src.indexOf(
       'const Map<String, PropertyTypeSpec> kPropertyTypes');
-  const mapBody = balanced(src, src.indexOf('{', mapStart), '{', '}');
+  // Comments stripped first, as the field lists' parser does: a type's arguments may explain themselves («No area: a
+  // bed has none»), and an apostrophe in a comment would otherwise flip `splitArgs` into a string.
+  const mapBody = stripLineComments(balanced(src, src.indexOf('{', mapStart), '{', '}'));
   const re = /'(\w+)': PropertyTypeSpec\(/g;
   let m;
   while ((m = re.exec(mapBody)) !== null) {
