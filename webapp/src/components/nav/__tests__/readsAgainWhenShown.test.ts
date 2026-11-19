@@ -96,7 +96,8 @@ describe("restoredFromCache: a return inside the site, never a fresh visit", () 
     const src = readFileSync(join(__dirname, "..", "ReadsAgainWhenShown.tsx"), "utf8");
     expect(src.split("\n")[3]).toBe('"use client";');
     expect(src).toContain("useReadsAgainWhenShown(() => router.refresh());");
-    expect(src).toContain("if (restoredFromCache(path, bfcacheId)) latest.current();");
-    expect(src).toContain("return watchShown(() => latest.current(), document, window);");
+    expect(src).toContain("const mine = shownAgain(path, bfcacheId);\n    if (mine.returned) latest.current();");
+    expect(src).toContain("const stop = watchShown(() => latest.current(), document, window);");
+    expect(src).toMatch(/return \(\) => \{\s*stop\(\);\s*mine\.gone\(\);\s*\};/);
   });
 });

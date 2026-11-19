@@ -29,7 +29,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { restoredFromCache } from "@/components/nav/ReadsAgainWhenShown";
+import { shownAgain } from "@/components/nav/ReadsAgainWhenShown";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { refresh } from "@/lib/api/auth";
 import {
@@ -756,16 +756,18 @@ export function ChatRoomApi({
  * A RETURN INSIDE THE SITE: the visitor comes back to the room by the router's back or forward, which restores the page as its
  * cache kept it — the messages the stream then brings up to date, the closing, the top card and R3 as they stood. The room reads J3
  * once then (`read`: RoomClosing.readAgain, which hands the thread to the top card and to R3). A fresh visit was read on the server
- * just now and reads nothing (`restoredFromCache`: the router keeps a page's bfcacheId for a back or forward, and makes a new one for
- * every fresh visit). One read per return, from this mount alone: the tab coming back into view is the room's own listener, and a
- * second one here would read twice.
+ * just now and reads nothing (`shownAgain`: the router keeps a page's bfcacheId for a back or forward, and makes a new one for
+ * every fresh visit; this mount's own record, so another caller on the path never answers for it). One read per return, from this
+ * mount alone: the tab coming back into view is the room's own listener, and a second one here would read twice.
  */
 function ReadsAgainOnReturn({ read }: { read: () => void }) {
   const router = useRouter();
   const path = usePathname();
   const bfcacheId = (router as { bfcacheId?: string }).bfcacheId;
   useEffect(() => {
-    if (restoredFromCache(path, bfcacheId)) read();
+    const mine = shownAgain(path, bfcacheId);
+    if (mine.returned) read();
+    return mine.gone;
     // Once per mount, by the page's own id: a new `read` each render is the same read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, bfcacheId]);

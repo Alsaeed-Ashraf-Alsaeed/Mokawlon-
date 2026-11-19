@@ -15,7 +15,9 @@
  *  - the visitor comes BACK to it inside the site (the router's back or forward): Next.js restores that page from its client
  *    cache, as it was, so the page's segment keeps the `bfcacheId` it had (the router's docs: it «stays the same for
  *    back/forward navigations» and changes on every fresh push). A fresh visit has just been read on the server and is not read
- *    twice.
+ *    twice. Each caller is told about its OWN mount (`shownAgain`), so callers on one path never answer for each other: a page's
+ *    and one in the layout above it (whose id is the layout's) each hear the same back navigation, and two on one fresh visit
+ *    (a page and a form it loads after it) are both a fresh visit.
  *
  * Quietly: the read is `router.refresh()`, which merges the server's new render without losing what the visitor typed, scrolled
  * or opened. At most one read per `QUIET_MS`, so a return heard twice (visibility and pageshow) costs one read. After the
@@ -68,16 +70,76 @@ export function watchShown(
   };
 }
 
-/** The `bfcacheId` each page path last showed in this tab: the same one again on a mount is a back or forward restore. */
-const seen = new Map<string, string>();
-
 /** Whether a page at `path` mounting with `bfcacheId` is one the router restored from its cache (true), or a fresh visit
- *  (false), and remembers it. A path with no id (a router before bfcacheId) is never taken for a restore. */
-export function restoredFromCache(path: string, bfcacheId: string | undefined, memory: Map<string, string> = seen): boolean {
+ *  (false), and remembers it in `memory`, which is ONE caller's own: the same id again on a path is a back or forward restore.
+ *  A path with no id (a router before bfcacheId) is never taken for a restore. Callers that share a path go through
+ *  `shownAgain`, which keeps each caller's mount apart. */
+export function restoredFromCache(path: string, bfcacheId: string | undefined, memory: Map<string, string>): boolean {
   if (!bfcacheId) return false;
   const before = memory.get(path);
   memory.set(path, bfcacheId);
   return before === bfcacheId;
+}
+
+/** A page shown in this tab, by its path and the `bfcacheId` a caller mounted with: how many callers show it now, and whether
+ *  what they show is a return. */
+export interface ShownPage {
+  now: number;
+  returned: boolean;
+}
+
+/** The pages remembered: past this many, the oldest one no caller shows now is forgotten (a return to it reads as a fresh visit). */
+export const SHOWN_KEPT = 200;
+
+/** Every caller's pages in this tab (`shownAgain`). */
+const shown = new Map<string, ShownPage>();
+
+/**
+ * A caller mounting on `path` with `bfcacheId` (the id of the segment the caller is in: the page's, or the layout's above it):
+ * whether this is a return — that page was shown here before and nobody shows it now, so the router brought it back by its back
+ * or forward — and `gone`, which the caller calls on its unmount. A caller joining one that shows the page now is on the same
+ * visit, and is told what that one was told. A caller with no id is never told of a return.
+ *
+ * Kept by path AND id, so no caller's id stands over another's: a layout's caller and a page's on one path each hear the same
+ * back navigation. A layout's id stays while the layout does, so its caller hears every arrival at a path it was shown on: its own
+ * data is not drawn again by the page's server render.
+ */
+export function shownAgain(
+  path: string,
+  bfcacheId: string | undefined,
+  pages: Map<string, ShownPage> = shown,
+): { returned: boolean; gone: () => void } {
+  if (!bfcacheId) return { returned: false, gone: () => {} };
+  const key = `${path}\n${bfcacheId}`;
+  let page = pages.get(key);
+  if (page === undefined) {
+    page = { now: 0, returned: false };
+    pages.set(key, page);
+    forgetOldest(pages);
+  } else if (page.now === 0) {
+    page.returned = true;
+  }
+  page.now++;
+  const mine = page;
+  let left = false;
+  return {
+    returned: mine.returned,
+    gone: () => {
+      if (left) return;
+      left = true;
+      mine.now--;
+    },
+  };
+}
+
+function forgetOldest(pages: Map<string, ShownPage>): void {
+  if (pages.size <= SHOWN_KEPT) return;
+  for (const [key, page] of pages) {
+    if (page.now === 0) {
+      pages.delete(key);
+      return;
+    }
+  }
 }
 
 /** Reads again (`read`) each time this component's page is shown again: the tab back in view, a back-forward restore, and a
@@ -91,8 +153,14 @@ export function useReadsAgainWhenShown(read: () => void): void {
   });
   const bfcacheId = (router as { bfcacheId?: string }).bfcacheId;
   useEffect(() => {
-    if (restoredFromCache(path, bfcacheId)) latest.current();
-    return watchShown(() => latest.current(), document, window);
+    // This caller's own mount, by the id it mounted with: a return is heard by every caller on the page, each for itself.
+    const mine = shownAgain(path, bfcacheId);
+    if (mine.returned) latest.current();
+    const stop = watchShown(() => latest.current(), document, window);
+    return () => {
+      stop();
+      mine.gone();
+    };
   }, [path, bfcacheId]);
 }
 
