@@ -28,7 +28,17 @@ export interface ProjectOffer extends Application {
   contractorFair: number | null;
   /** Turned out by the customer's hire of another quote (0479's `lost_to_hire_at`): «لم يُختر», not «مرفوض». */
   lostToHire: boolean;
+  /** The contractor's public page's address (D11's `contractor.slug`, which the API's QUOTE_ROW publishes): «الملف». */
+  contractorSlug: string;
 }
+
+/** An offer read by a build that carries none of design C's extras (Firebase's): no stars, nothing lost to a hire. */
+export const asProjectOffer = (a: Application): ProjectOffer =>
+  ({ contractorRating: null, contractorRatingCount: 0, contractorFair: null, lostToHire: false, contractorSlug: "", ...a });
+
+/** «الملف»: the contractor's public page (the app's EachWorkerPage), or null with no address to open it by. */
+export const contractorHref = (a: Pick<ProjectOffer, "contractorSlug">): string | null =>
+  a.contractorSlug.trim() === "" ? null : `/contractor/${encodeURIComponent(a.contractorSlug.trim())}`;
 
 /** Whether the customer can still act on the offer: pending or accepted, however old (the app's isActionableAt). */
 export const offerLive = (a: Pick<Application, "status">): boolean => a.status === "pending" || a.status === "approved";
@@ -268,6 +278,31 @@ export const OFFERS_PAGE = {
 /** The hint under the accepted offer's state, by the project's state. */
 export const acceptedHint = (p: ProjectStanding): string =>
   p.cancelled ? OFFERS_PAGE.acceptedCancelledHint : p.status === "completed" ? OFFERS_PAGE.acceptedDoneHint : OFFERS_PAGE.acceptedHint;
+
+/** The offer card's own words (quote_widgets.dart's QuoteLine and CommissionNote, applications_section.dart's `_approve`). */
+export const OFFER_CARD = {
+  noPrice: "السعر بعد المعاينة",
+  duration: (days: number) => `مدة التنفيذ ${days} يوم`,
+  staged: (n: number) => `عرض على ${n} مراحل`,
+  stagesDiffer: (total: number) => `مجموع المراحل ${formatRiyals(total)} ويختلف عن المبلغ المعلن`,
+  linesDiffer: (total: number) => `مجموع البنود ${formatRiyals(total)} ويختلف عن المبلغ المعلن`,
+  commission: (amount: number) => `عمولة مقاولون ١٪ على هذا الاتفاق: ${formatRiyals(amount)}`,
+  acceptTitle: "قبول المقاول",
+  alreadyHired: "سبق أن قبلت عرضًا على هذا الطلب",
+} as const;
+
+/** The breakdown's four lines in the app's order; a line of zero is not broken out, so not drawn. */
+export const COST_LINES = [
+  ["المصنعية", "costLabour"],
+  ["المواد", "costMaterials"],
+  ["المعدات", "costEquipment"],
+  ["أخرى", "costOther"],
+] as const;
+
+/** The footer's price door (applications_section.dart at HEAD): «ردّ على السعر» once a talk has begun, «سعر مقابل»
+ *  before; null where the customer may not counter. */
+export const counterDoor = (hasTalk: boolean, mayCounter: boolean): string | null =>
+  mayCounter ? (hasTalk ? OFFER_DOOR.answer : OFFER_DOOR.counter) : null;
 
 /** The icons that end an offer (design C), each its word. */
 export const OFFER_DOOR = {

@@ -4,146 +4,169 @@
 "use client";
 
 /**
- * The offers on one of my projects, and the decision that ends the auction.
+ * «العروض على هذا المشروع» in design C (the owner, 17 Nov 2026, first-hand: «do C»), and «العرض المقبول»'s hired card:
+ * the app's ApplicationsSection, customer side (applications_section.dart's `_ownerView`, `_hiredView` and
+ * `_applicationTile`; quotes/offer_card_parts.dart; quotes/quote_widgets.dart's QuoteLine; quotes/accepted_offer_band.dart).
+ *
+ * No project card on top; the count and one «ترتيب» menu (with «الأفضل تقييماً») at the very top; the offers one after
+ * another with no line down their side, each: who (the avatar, the name, their stars, how the offer stands, the report
+ * menu); the price in a tinted strip with «قبول» beside it while it can be accepted; its marks and terms; the breakdown and
+ * the stages; the budget's verdict; the contractor's words; a site visit while one is in play; the price talk; and a row of
+ * icons that ends it — «الملف», «مراسلة», «سعر مقابل» (or «ردّ على السعر»), «معاينة», «رفض» — each only where it can be
+ * done. An offer never expires (6ebdb435): it is judged by `offerLive`, and no validity line is drawn.
  *
  * ## Accepting is one decision, not three writes
  *
- * The build's engine's (`offers/offersChoice.ts`, W-2o): on Firebase the batch
- * below, on the new backend the API's D16, which decides the rivals and moves
- * the project in its own transaction and tells everyone (0259).
+ * The build's engine's (`offers/offersChoice.ts`, W-2o): on Firebase one batch, on the new backend the API's D16, which
+ * decides the rivals and moves the project in its own transaction and tells everyone (0259). On the new backend it goes on
+ * to the conversation with the contractor hired (J2 with `requestId`), as the app's API build does after a hire.
  *
- * The chosen offer goes `approved`, every other live offer goes `rejected`, and
- * the project moves to `inProgress` and stops taking offers. These are not three
- * decisions, they are three spellings of the same one — and the app shipped
- * every combination of them landing without the others before it was a batch: a
- * hired contractor on a project still advertised as open, rivals waiting forever
- * on offers that had already lost. `approveApplication` in
- * `users_firestore.dart` was the same batch (the app's Firebase build, removed in API-ONLY f4894927); nothing is left to move with it.
+ * ## Motion
  *
- * The hire record that entitles the customer to review this contractor is NOT
- * written here. `users/{customer}/hires` is `allow write: if false` to every
- * client; `onApplicationApproved` writes it from the approval, which is a fact
- * the customer cannot author.
- *
- * ## Telling people is part of the decision
- *
- * A hire nobody is told about is not a hire. Both branches announce themselves
- * exactly as `approveApplicationFromCubit` does — the winner first, the rivals
- * in one batch after — so a contractor learns they won on their phone whether
- * the customer decided here or in the app.
- *
- * ## The conversation, on the new backend (W-14c)
- *
- * As the app's API build (applications_section.dart): each offer opens a conversation with its contractor by their
- * account, about this project (J2 with `requestId`) — «مراسلة» before a hire, «فتح المحادثة» on the hired offer — and
- * accepting an offer goes on to that conversation. One conversation per pair, so a question asked first and a hire
- * later land in one. The Firebase build offers none, as before.
+ * The cards arrive staggered by the stylesheet's `.rise-in` (visible in the server's HTML, still under reduced motion), on
+ * an inner block so its fill never pins the transform the re-order animates: a change of «ترتيب» moves each card to its
+ * new place with `motion`'s layout animation (transform only). `MotionConfig reducedMotion="user"` drops the movement for
+ * a reader who asked for less.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { loadOffersEngine } from "@/components/offers/offersChoice";
 import { StartChatApi } from "@/components/chat/StartChatApi";
-import { openChat } from "@/lib/api/chat";
-import { builtSignIn } from "@/lib/auth/builtSignIn";
-import { offerChatWith, openedTo } from "@/lib/models/chatOpen";
+import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
 import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
 import { CounterOfferForm } from "@/components/offers/CounterOfferForm";
+import { openChat } from "@/lib/api/chat";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { offerChatWith, openedTo } from "@/lib/models/chatOpen";
 import { safeImageUrl } from "@/lib/safe";
-import { agoLabel } from "@/lib/models/time";
 import { OFFER_REJECT_COPY, confirmReject } from "@/lib/models/offerReject";
-import { parseStamp } from "@/lib/models/askedService";
+import { EASE, MEDIUM, SLOW, seconds } from "@/lib/motion";
 import {
   MATERIALS_LABEL,
-  VAT_LABEL,
   breakdownMatchesPrice,
   breakdownTotal,
   canCounterAs,
   hasBreakdown,
+  hasNegotiation,
+  hasPrice,
   isStaged,
+  offerKey,
   stagedMatchesPrice,
   stagedTotal,
-  payablePrice,
-  vatMixed,
-  STATUS_LABEL,
-  commission,
-  hasPrice,
-  hasQuote,
-  isActionableAt,
-  isExpiredAt,
-  lowestPrice,
-  offerKey,
-  validUntil,
-  visitsOver,
   type Application,
 } from "@/lib/models/application";
-
-const STATUS_TONE: Record<string, string> = {
-  pending: "bg-tint text-accent",
-  approved: "bg-accent text-white",
-  rejected: "bg-black/5 text-ink-faint",
-  withdrawn: "bg-black/5 text-ink-faint",
-};
+import {
+  COST_LINES,
+  EMPTY_SUMMARY,
+  OFFERS_PAGE,
+  OFFER_CARD,
+  OFFER_DOOR,
+  OFFER_MARK_LABEL,
+  QUOTE_SORTS,
+  QUOTE_SORT_LABEL,
+  acceptConfirm,
+  acceptedHint,
+  asProjectOffer,
+  budgetVerdict,
+  canAccept,
+  canReject,
+  canSort,
+  contractorHref,
+  counterDoor,
+  formatRiyals,
+  offerLive,
+  offerMarks,
+  offerStandingWord,
+  offerStars,
+  offersCountLabel,
+  quoteSummary,
+  sortOffers,
+  visitsOpen,
+  type Budget,
+  type OfferMark,
+  type ProjectOffer,
+  type QuoteSort,
+  type QuoteSummary,
+} from "@/lib/models/projectOffers";
 
 export function OffersList({
-  offers,
+  offers: handed,
   customerPhone,
   serviceDate,
   requestIsOpen,
   projectStatus,
+  projectCancelled = false,
+  budget = { budgetMin: 0, budgetMax: 0 },
+  hasTrades = true,
   projectSummary = "",
   wholeList = true,
+  total,
+  focusContractorId = "",
+  hiredOnly = false,
 }: {
-  offers: Application[];
+  /** The project's offers, D11's as read (with design C's extras), or Firebase's (with none: `asProjectOffer`). */
+  offers: readonly Application[];
   customerPhone: string;
   /** The project's own id: Firebase's document (its date), or the new backend's. */
   serviceDate: string;
   requestIsOpen: boolean;
-  /** Where the project stands: no visit is offered once its work has ended (`visitsOver`). */
+  /** Where the project stands: no visit is offered once its work has ended (`visitsOpen`). */
   projectStatus: string;
+  /** The customer cancelled the project after the hire (0390): the hired offer's word is «ملغي». */
+  projectCancelled?: boolean;
+  /** The customer's budget, for each offer's verdict (theirs alone to see). */
+  budget?: Budget;
+  /** Whether the project names its trades: which hint «لا توجد عروض بعد» carries. */
+  hasTrades?: boolean;
   /** The project's line in a conversation about it (`projectLabelOf`), on the new backend. */
   projectSummary?: string;
   /** Whether `offers` is every quote on the project, or one page of more (D11-PAGE): no cursor came in, none goes out. */
   wholeList?: boolean;
+  /** The project's own count while pages are left (applicationsCount), the list's once it is whole. */
+  total?: number;
+  /** Opened from a conversation's «عرض المقاول»: that contractor's offer, scrolled into view and marked. */
+  focusContractorId?: string;
+  /** «العرض المقبول»: the band and the hired offer alone, its «مراسلة» in the band (the app's `hiredOnly`). */
+  hiredOnly?: boolean;
 }) {
   const router = useRouter();
+  // Only useState here: two suites draw the list by calling it, and any other hook needs a renderer (the focus is its own
+  // component below, the sort menu and each card theirs).
+  const offers = handed.map(asProjectOffer);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // What landed, said as the app's toast says it («تم رفض العرض»): a status, not an alert.
   const [notice, setNotice] = useState<string | null>(null);
+  const [sort, setSort] = useState<QuoteSort>("newest");
 
-  // One instant for the whole list, taken once on mount. Judging each card
-  // against its own `Date.now()` lets two offers that expire in the same second
-  // disagree with each other; reading the clock during render is impure and
-  // makes the badge flicker on any re-render that happens to cross a boundary.
-  const [now] = useState(() => Date.now());
-  // The badge and the note judge the list they are handed. When that list is one
-  // page of a longer one (D11-PAGE), its cheapest is the page's and not the
-  // project's, and its mixture the page's: neither is said on a paged project,
-  // where two pages each marked their own cheapest (rev11's D11P-a, FR16).
-  const floor = wholeList ? lowestPrice(offers, now) : null;
-  // The prices on the cards are raw figures; the badge is a payable one. When
-  // the offers disagree about VAT, the cards are not saying the same kind of
-  // thing, and the reader should not have to work that out.
-  const mixedVat = wholeList && vatMixed(offers, now);
-  const anyApproved = offers.some((o) => o.status === "approved");
+  // One page of more is not the project: its cheapest is the page's. The order and the marks are drawn only on the whole
+  // list (D11-PAGE, rev11's FR16), and only where two live offers rank (canSort).
+  const summary: QuoteSummary = wholeList ? quoteSummary(offers) : EMPTY_SUMMARY;
+  const sorts = canSort(summary);
+  const ordered = sortOffers(offers, sorts ? sort : "newest");
+  const hired = offers.find((o) => o.status === "approved") ?? null;
+  const standing = { status: projectStatus, cancelled: projectCancelled };
+  const count = wholeList ? offers.length : Math.max(total ?? 0, offers.length);
 
-  // The customer's own name, for the notifications below. Read off an offer
-  // rather than fetched: every offer carries it, denormalised by the form that
-  // filed it, so this costs nothing. Blank falls back to «أحد المستخدمين» in
-  // the catalogue, which is the same thing the app does.
+  // The customer's own name, for Firebase's notifications: read off an offer, where the form that filed it denormalised it.
   const customerName = offers.find((o) => o.customerName)?.customerName ?? "";
   const project = { customerPhone, id: serviceDate, customerName };
+  // Whom an offer's conversation is with, on the new backend: its contractor's account, about this project.
+  const chatWith = (o: ProjectOffer) => offerChatWith(o.contractorId, serviceDate, builtSignIn);
+  const back = `/me/requests/${encodeURIComponent(serviceDate)}/offers`;
 
-  async function accept(chosen: Application) {
-    if (
-      !window.confirm(
-        `سيتم قبول عرض ${chosen.contractorName} ورفض بقية العروض، وإغلاق المشروع أمام العروض الجديدة. متابعة؟`,
-      )
-    ) {
+
+  async function accept(chosen: ProjectOffer) {
+    if (hired) {
+      setError(OFFER_CARD.alreadyHired);
       return;
     }
+    const rivals = offers.some((o) => offerKey(o) !== offerKey(chosen) && offerLive(o));
+    const body = acceptConfirm(chosen, { rivals, opensChat: chatWith(chosen) !== null });
+    if (!window.confirm(`${OFFER_CARD.acceptTitle}\n\n${body}`)) return;
     setBusy(offerKey(chosen));
     setError(null);
     setNotice(null);
@@ -177,7 +200,7 @@ export function OffersList({
   }
 
   // «رفض»: this offer alone, after the customer agrees, in the app's words (applications_section.dart's `_reject`).
-  async function reject(offer: Application) {
+  async function reject(offer: ProjectOffer) {
     if (!window.confirm(`${OFFER_REJECT_COPY.title}\n\n${confirmReject(offer.contractorName)}`)) return;
     setBusy(offerKey(offer));
     setError(null);
@@ -200,292 +223,441 @@ export function OffersList({
     }
   }
 
-  // Whom an offer's conversation is with, on the new backend: its contractor's account, about this project.
-  const chatWith = (o: Application) => offerChatWith(o.contractorId, serviceDate, builtSignIn);
-
-  if (offers.length === 0) {
-    return (
-      <p className="rounded-2xl border border-dashed border-line px-5 py-10 text-center text-ink-faint">
-        {/* The second half only for an open project: one awaiting review or turned down is shown to nobody (the W-2o
-            review's N1), and a closed one no longer is. */}
-        لم يصلك أي عرض بعد.{requestIsOpen ? " المشروع يظهر للمقاولين في تخصصه ومدينته." : ""}
-      </p>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
+  const said = (
+    <>
       {error && (
-        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p role="alert" className="rise-in rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </p>
       )}
       {notice && !error && (
-        <p role="status" className="rounded-xl bg-tint px-4 py-3 text-sm text-accent">
+        <p role="status" className="rise-in rounded-xl bg-tint px-4 py-3 text-sm text-accent">
           {notice}
         </p>
       )}
+    </>
+  );
 
-      {mixedVat && (
-        <p className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink-muted">
-          بعض العروض شاملة الضريبة وبعضها غير شاملة. شارة «الأقل سعراً» محسوبة
-          على المبلغ المدفوع فعلياً، لا على الرقم المعلن.
-        </p>
-      )}
+  const card = (o: ProjectOffer, i: number, messageInBand = false) => (
+    <OfferCard
+      offer={o}
+      index={i}
+      summary={summary}
+      word={offerStandingWord(o, standing)}
+      verdict={budgetVerdict(budget, o)}
+      acceptable={canAccept(o, hired !== null)}
+      rejectable={canReject(o, requestIsOpen, hired !== null)}
+      visits={visitsOpen(o, projectStatus)}
+      working={busy === offerKey(o)}
+      focused={focusContractorId !== "" && o.contractorId === focusContractorId}
+      chat={messageInBand ? null : chatWith(o)}
+      back={back}
+      projectSummary={projectSummary}
+      customerPhone={customerPhone}
+      serviceDate={serviceDate}
+      onAccept={() => accept(o)}
+      onReject={() => reject(o)}
+      onWritten={() => router.refresh()}
+    />
+  );
 
-      <ul className="flex flex-col gap-4">
-        {offers.map((o) => {
-          const actionable = isActionableAt(o, now);
-          const expired = isExpiredAt(o, now);
-          const until = validUntil(o);
-          const cheapest =
-            // `payablePrice`, because `floor` is one: a VAT-exclusive 100,000
-            // and a VAT-inclusive 110,000 are the same money, and comparing raw
-            // figures puts this badge on the dearer offer.
-            floor !== null &&
-            hasPrice(o) &&
-            payablePrice(o) === floor &&
-            actionable;
-          const working = busy === offerKey(o);
+  if (hiredOnly) {
+    if (!hired) {
+      return <p className="rise-in py-10 text-center text-ink-muted">{OFFERS_PAGE.noAccepted}</p>;
+    }
+    const chat = chatWith(hired);
+    return (
+      <MotionConfig reducedMotion="user">
+        <div className="flex flex-col gap-4">
+          {said}
+          <AcceptedBand
+            state={offerStandingWord(hired, standing) ?? "مقبول - جارٍ"}
+            hint={acceptedHint(standing)}
+            cancelled={projectCancelled}
+            message={chat && (
+              <StartChatApi to={chat} projectSummary={projectSummary} back={back.replace(/\/offers$/, "/accepted")}
+                className="btn btn-primary mt-4 w-full justify-center gap-2 py-3 text-sm">
+                <Icon name="chat" />
+                {OFFERS_PAGE.acceptedMessage}
+              </StartChatApi>
+            )}
+          />
+          <ul className="flex flex-col gap-4">
+            <li id={`offer-${hired.contractorId ?? offerKey(hired)}`}>{card(hired, 0, true)}</li>
+          </ul>
+        </div>
+      </MotionConfig>
+    );
+  }
 
-          return (
-            <li key={offerKey(o)} className="card p-6">
-              <div className="flex items-start gap-3">
-                <Image
-                  src={safeImageUrl(o.contractorImageUrl)}
-                  alt=""
-                  width={44}
-                  height={44}
-                  className="size-11 shrink-0 rounded-full bg-tint object-cover"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate font-bold">{o.contractorName}</p>
-                    {cheapest && (
-                      <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent">
-                        الأقل سعراً
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 text-xs text-ink-faint">
-                    {agoLabel(parseStamp(o.date))}
-                  </p>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
-                    STATUS_TONE[o.status] ?? STATUS_TONE.pending
-                  }`}
+  if (offers.length === 0) {
+    return (
+      <div className="rise-in rounded-3xl border border-dashed border-line px-6 py-12 text-center">
+        <p className="font-semibold text-ink-muted">{OFFERS_PAGE.none}</p>
+        {/* The app's hint, in every state its page is reachable in: past review (the door is hidden before), so never on
+            a project an admin still holds or turned down (the W-2o review's N1). */}
+        {projectStatus !== "pending" && projectStatus !== "rejected" && (
+          <p className="mt-2 text-sm text-ink-faint">{hasTrades ? OFFERS_PAGE.noneWithTrades : OFFERS_PAGE.noneNoTrades}</p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="flex flex-col gap-4">
+        {/* Design C's top: the count and the one «ترتيب» menu, held under the header as the reader scrolls. */}
+        <div className="sticky top-[calc(var(--header-h,4rem)+0.5rem)] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line/70 bg-card/80 px-4 py-2.5 shadow-soft backdrop-blur-md supports-[backdrop-filter]:bg-card/65">
+          <p className="text-base font-extrabold text-ink" data-offers-count>{offersCountLabel(count)}</p>
+          {sorts && <SortMenu sort={sort} onChange={setSort} />}
+        </div>
+        {said}
+        {focusContractorId !== "" && <FocusOnce id={`offer-${focusContractorId}`} />}
+        <ul className="flex flex-col gap-4">
+          {ordered.map((o, i) => (
+            <motion.li
+              key={offerKey(o)}
+              id={`offer-${o.contractorId ?? offerKey(o)}`}
+              layout="position"
+              initial={false}
+              transition={{ layout: { duration: seconds(SLOW), ease: EASE.emphasized } }}
+              className="scroll-mt-32"
+            >
+              {card(o, i)}
+            </motion.li>
+          ))}
+        </ul>
+      </div>
+    </MotionConfig>
+  );
+}
+
+/** Opened from a conversation's «عرض المقاول»: that offer comes into view once, when the offers first draw it. */
+function FocusOnce({ id }: { id: string }) {
+  const done = useRef(false);
+  useEffect(() => {
+    const card = done.current ? null : document.getElementById(id);
+    if (!card) return;
+    done.current = true;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    card.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  }, [id]);
+  return null;
+}
+
+/** «ترتيب: <the order> ▾», which opens the four orders, the current one checked (the app's OffersSortButton). */
+function SortMenu({ sort, onChange }: { sort: QuoteSort; onChange: (s: QuoteSort) => void }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div ref={root} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={OFFERS_PAGE.sortTooltip}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-sm font-bold text-accent transition-[transform,background-color] duration-fast hover:bg-tint active:scale-[0.97]"
+      >
+        <Icon name="sort" />
+        <span>{OFFERS_PAGE.sortPrefix}{QUOTE_SORT_LABEL[sort]}</span>
+        <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }} aria-hidden>
+          ▾
+        </motion.span>
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            role="menu"
+            initial={{ opacity: 0, scale: 0.96, y: -6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -6 }}
+            transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
+            className="absolute end-0 top-full z-30 mt-2 min-w-48 origin-top-left rounded-2xl border border-line bg-card p-1.5 shadow-lift"
+          >
+            {QUOTE_SORTS.map((option) => (
+              <li key={option} role="none">
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={option === sort}
+                  onClick={() => { onChange(option); setOpen(false); }}
+                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start text-sm transition-colors duration-fast hover:bg-tint ${option === sort ? "font-bold text-accent" : "text-ink"}`}
                 >
-                  {STATUS_LABEL[o.status]}
-                </span>
-              </div>
-
-              {o.message && (
-                <p className="mt-4 whitespace-pre-line leading-relaxed text-ink-muted">
-                  {o.message}
-                </p>
-              )}
-
-              {hasQuote(o) && (
-                <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-ink-muted">
-                  <div className="flex gap-1.5">
-                    <dt>السعر</dt>
-                    <dd className="font-semibold tabular-nums text-accent">
-                      {/* `price: 0` is not a price — it is "after a site visit". */}
-                      {hasPrice(o)
-                        ? `${o.price.toLocaleString("en-US")} ريال`
-                        : "بعد المعاينة"}
-                    </dd>
-                  </div>
-                  {o.durationDays > 0 && (
-                    <div className="flex gap-1.5">
-                      <dt>المدة</dt>
-                      <dd className="tabular-nums">{o.durationDays} يوم</dd>
-                    </div>
-                  )}
-                  <div className="flex gap-1.5">
-                    <dt className="sr-only">المواد</dt>
-                    <dd>{MATERIALS_LABEL[o.materials]}</dd>
-                  </div>
-                  {o.vat !== "unspecified" && (
-                    <div className="flex gap-1.5">
-                      <dt className="sr-only">الضريبة</dt>
-                      <dd>{VAT_LABEL[o.vat]}</dd>
-                    </div>
-                  )}
-                  {hasPrice(o) && payablePrice(o) !== o.price && (
-                    <div className="flex gap-1.5">
-                      <dt>شامل الضريبة</dt>
-                      <dd className="font-semibold tabular-nums text-accent">
-                        {payablePrice(o).toLocaleString("en-US")} ريال
-                      </dd>
-                    </div>
-                  )}
-                  {hasPrice(o) && (
-                    <div className="flex gap-1.5">
-                      <dt>عمولة مقاولون (١٪)</dt>
-                      <dd className="tabular-nums">
-                        {Math.round(commission(o)).toLocaleString("en-US")} ريال
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-              )}
-
-              <NegotiationThread offer={o} viewerIsCustomer />
-
-              {/* المعاينة. The fields have always been in the model and the
-                  rules, and the app has always driven them — the site wrote
-                  them back untouched and showed nothing, so a visit the
-                  contractor proposed from their phone was invisible to the
-                  customer in the browser, and no answer could be given. */}
-              {actionable && !visitsOver(o, projectStatus) && (
-                <SiteVisitCard
-                  offer={o}
-                  myPhone={customerPhone}
-                  customerPhone={customerPhone}
-                  serviceDate={serviceDate}
-                />
-              )}
-
-              {canCounterAs(o, "customer") && actionable && (
-                <CounterOfferForm
-                  customerPhone={customerPhone}
-                  serviceDate={serviceDate}
-                  offer={o}
-                  onDone={() => router.refresh()}
-                />
-              )}
-
-              {isStaged(o) && (
-                // The schedule the payment plan opens on if this offer wins, so
-                // the customer is comparing the thing they will actually pay
-                // against rather than a summary of it.
-                <div className="mt-3 rounded-xl bg-tint px-4 py-3">
-                  <p className="text-sm font-bold text-accent">
-                    عرض على {o.proposedStages.length} مراحل
-                  </p>
-                  <ol className="mt-2 space-y-2">
-                    {o.proposedStages.map((st, i) => (
-                      <li key={`${st.id}-${i}`}>
-                        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                          <span className="font-semibold text-ink">{st.title}</span>
-                          <span className="flex items-baseline gap-3">
-                            {st.durationDays > 0 && (
-                              <span className="text-ink-faint">{st.durationDays} يوم</span>
-                            )}
-                            {st.amount > 0 && (
-                              <span className="font-bold tabular-nums text-accent">
-                                {st.amount.toLocaleString("en-US")} ريال
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                        {st.note && (
-                          <p className="text-sm text-ink-muted">{st.note}</p>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                  {!stagedMatchesPrice(o) && (
-                    <p className="mt-2 text-sm text-red-700">
-                      مجموع المراحل {stagedTotal(o).toLocaleString("en-US")} ريال
-                      ويختلف عن المبلغ المعلن
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {hasBreakdown(o) && (
-                // The whole point of asking: two totals that differ by 30% stop
-                // being a mystery once one says «مواد ٨٠٬٠٠٠» and the other
-                // «مواد ٥٥٬٠٠٠». A zero line is omitted — it means "not broken
-                // out", not "free".
-                <dl className="mt-3 rounded-xl bg-surface px-4 py-3 text-sm">
-                  {(
-                    [
-                      ["المصنعية", o.costLabour],
-                      ["المواد", o.costMaterials],
-                      ["المعدات", o.costEquipment],
-                      ["أخرى", o.costOther],
-                    ] as [string, number][]
-                  )
-                    .filter(([, v]) => v > 0)
-                    .map(([lbl, v]) => (
-                      <div key={lbl} className="flex justify-between py-0.5">
-                        <dt className="text-ink-faint">{lbl}</dt>
-                        <dd className="font-medium tabular-nums">
-                          {v.toLocaleString("en-US")} ريال
-                        </dd>
-                      </div>
-                    ))}
-                  {!breakdownMatchesPrice(o) && (
-                    <p className="mt-2 text-sm text-red-700">
-                      مجموع البنود {breakdownTotal(o).toLocaleString("en-US")} ريال
-                      ويختلف عن المبلغ المعلن
-                    </p>
-                  )}
-                </dl>
-              )}
-
-              {until && (
-                <p
-                  className={`mt-2 text-xs ${
-                    expired ? "font-semibold text-red-700" : "text-ink-faint"
-                  }`}
-                >
-                  {expired
-                    ? "انتهت صلاحية السعر المعروض"
-                    : `السعر محفوظ حتى ${until.toISOString().slice(0, 10)}`}
-                </p>
-              )}
-
-              {chatWith(o) && (
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <StartChatApi
-                    to={chatWith(o)!}
-                    projectSummary={projectSummary}
-                    back={`/me/requests/${encodeURIComponent(serviceDate)}`}
-                    className={o.status === "approved" ? "btn btn-primary px-5 py-2 text-sm" : "btn btn-quiet px-4 py-2 text-sm"}
-                  >
-                    {o.status === "approved" ? "فتح المحادثة" : "مراسلة"}
-                  </StartChatApi>
-                </div>
-              )}
-
-              {/* Accept and reject show only while there is something to decide:
-                  the project is open, nothing is approved yet, and this offer has
-                  not lapsed. An expired offer is still shown — the customer
-                  should see that a bid was made — but is not acted on. */}
-              {requestIsOpen && !anyApproved && o.status === "pending" && (
-                <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line/60 pt-4">
-                  <button
-                    type="button"
-                    disabled={working || expired}
-                    onClick={() => accept(o)}
-                    className="btn btn-primary px-5 py-2 text-sm disabled:opacity-50"
-                  >
-                    {working ? "..." : "قبول هذا العرض"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={working}
-                    onClick={() => reject(o)}
-                    className="rounded-full border border-line px-4 py-2 text-sm text-ink-muted transition-colors duration-fast hover:border-red-300 hover:text-red-700 disabled:opacity-50"
-                  >
-                    {OFFER_REJECT_COPY.action}
-                  </button>
-                  {expired && (
-                    <span className="text-xs text-ink-faint">
-                      اطلب من المقاول تحديث سعره قبل القبول
-                    </span>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                  <span className="w-4 text-accent" aria-hidden>{option === sort ? "✓" : ""}</span>
+                  {QUOTE_SORT_LABEL[option]}
+                </button>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
     </div>
+  );
+}
+
+const MARK_TONE: Record<OfferMark, string> = {
+  cheapest: "bg-accent/10 text-accent",
+  fastest: "bg-[#2E6FA8]/10 text-[#2E6FA8]",
+  bestRated: "bg-[#FFF3E0] text-[#8A4B00]",
+};
+const VERDICT_TONE = { within: "bg-accent-soft text-accent", over: "bg-red-50 text-red-700", under: "bg-amber-50 text-amber-800" };
+
+/** One offer as design C draws it (the app's `_applicationTile`). */
+function OfferCard({
+  offer: o, index, summary, word, verdict, acceptable, rejectable, visits, working, focused, chat, back, projectSummary,
+  customerPhone, serviceDate, onAccept, onReject, onWritten,
+}: {
+  offer: ProjectOffer;
+  index: number;
+  summary: QuoteSummary;
+  word: string | null;
+  verdict: ReturnType<typeof budgetVerdict>;
+  acceptable: boolean;
+  rejectable: boolean;
+  visits: boolean;
+  working: boolean;
+  focused: boolean;
+  chat: ReturnType<typeof offerChatWith>;
+  back: string;
+  projectSummary: string;
+  customerPhone: string;
+  serviceDate: string;
+  onAccept: () => void;
+  onReject: () => void;
+  onWritten: () => void;
+}) {
+  // One drawer at a time under the card: the customer's price, or the first visit.
+  const [drawer, setDrawer] = useState<"counter" | "visit" | null>(null);
+  const stars = offerStars(o);
+  const marks = offerMarks(o, summary);
+  // A visit in play — proposed, confirmed, or declined and waiting for another time — is said on the card with its own
+  // answers; with none yet, «معاينة» proposes the first.
+  const visitInPlay = visits && o.visitStatus !== "none";
+  const counter = counterDoor(hasNegotiation(o), canCounterAs(o, "customer"));
+  const profile = contractorHref(o);
+  const reportAs = o.contractorId ?? "";
+  const toggle = (d: "counter" | "visit") => setDrawer((now) => (now === d ? null : d));
+
+  return (
+    <article
+      className={`rise-in overflow-hidden rounded-3xl border bg-card shadow-soft transition-[box-shadow,border-color] duration-medium hover:shadow-lift ${
+        focused ? "border-accent ring-2 ring-accent/40" : o.status === "approved" ? "border-accent/60" : "border-card-edge"
+      }`}
+      style={{ "--i": index } as React.CSSProperties}
+    >
+      <div className="p-5 sm:p-6">
+        <header className="flex items-center gap-3">
+          <Image
+            src={safeImageUrl(o.contractorImageUrl)}
+            alt=""
+            width={48}
+            height={48}
+            className="size-12 shrink-0 rounded-full bg-tint object-cover ring-2 ring-tint"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-bold text-ink">{o.contractorName}</p>
+            <span
+              aria-label={stars.spoken}
+              className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
+                stars.rated ? "bg-[#FFF3E0] text-[#B26A00]" : "bg-black/5 text-ink-muted"
+              }`}
+            >
+              <span aria-hidden>{stars.rated ? "★" : "✦"}</span>
+              <span aria-hidden>{stars.label}</span>
+            </span>
+          </div>
+          {word && (
+            <span className="max-w-[50%] shrink rounded-xl bg-tint px-2.5 py-1 text-center text-xs font-semibold text-accent">
+              {word}
+            </span>
+          )}
+          {/* Not for a quote with nobody to file against: the report goes against the contractor's account (O1, M2). */}
+          {reportAs !== "" && (
+            <ReportOrBlock subject={{ account: reportAs }} kind="offer" contentId={o.apiId || o.contractorPhone} contentSummary={o.message} />
+          )}
+        </header>
+
+        {/* The price in a tinted strip, «قبول» at its end while it can be accepted: the one decision the card is for. */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#F3F8F4] px-4 py-3">
+          {hasPrice(o) ? (
+            <p className="text-2xl font-extrabold tabular-nums text-accent">{formatRiyals(o.price)}</p>
+          ) : (
+            <p className="flex items-center gap-1.5 text-sm text-ink-muted"><Icon name="pin" />{OFFER_CARD.noPrice}</p>
+          )}
+          {acceptable && (
+            <button
+              type="button"
+              disabled={working}
+              onClick={onAccept}
+              className="btn btn-primary min-h-11 gap-1.5 rounded-full px-5 text-sm font-extrabold transition-transform duration-fast active:scale-95 disabled:opacity-60"
+            >
+              {working ? <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden /> : <Icon name="check" />}
+              {OFFER_DOOR.accept}
+            </button>
+          )}
+        </div>
+
+        {(marks.length > 0 || o.durationDays > 0 || o.materials !== "unspecified") && (
+          <ul className="mt-2.5 flex flex-wrap gap-1.5 text-xs">
+            {marks.map((m) => (
+              <li key={m} className={`rounded-full px-2.5 py-1 font-bold ${MARK_TONE[m]}`}>{OFFER_MARK_LABEL[m]}</li>
+            ))}
+            {o.durationDays > 0 && <li className="rounded-full bg-tint px-2.5 py-1 text-accent">{OFFER_CARD.duration(o.durationDays)}</li>}
+            {o.materials !== "unspecified" && <li className="rounded-full bg-tint px-2.5 py-1 text-accent">{MATERIALS_LABEL[o.materials]}</li>}
+          </ul>
+        )}
+
+        {hasBreakdown(o) && (
+          // Two totals that differ by 30% stop being a mystery once one says «مواد ٨٠٬٠٠٠» and the other «مواد ٥٥٬٠٠٠». A
+          // zero line means "not broken out", not "free".
+          <dl className="mt-3 rounded-2xl bg-surface px-4 py-3 text-sm">
+            {COST_LINES.filter(([, k]) => o[k] > 0).map(([label, k]) => (
+              <div key={k} className="flex justify-between py-0.5">
+                <dt className="text-ink-faint">{label}</dt>
+                <dd className="font-semibold tabular-nums">{formatRiyals(o[k])}</dd>
+              </div>
+            ))}
+            {!breakdownMatchesPrice(o) && <p className="mt-1.5 text-red-700">{OFFER_CARD.linesDiffer(breakdownTotal(o))}</p>}
+          </dl>
+        )}
+
+        {isStaged(o) && (
+          // The schedule the milestones open on if this offer wins: the thing the customer will actually pay against.
+          <div className="mt-3 rounded-2xl bg-tint px-4 py-3">
+            <p className="text-sm font-bold text-accent">{OFFER_CARD.staged(o.proposedStages.length)}</p>
+            <ol className="mt-2 space-y-2">
+              {o.proposedStages.map((st, i) => (
+                <li key={`${st.id}-${i}`} className="text-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-semibold text-ink">{st.title}</span>
+                    <span className="flex items-baseline gap-3">
+                      {st.durationDays > 0 && <span className="text-ink-faint">{st.durationDays} يوم</span>}
+                      {st.amount > 0 && <span className="font-bold tabular-nums text-accent">{formatRiyals(st.amount)}</span>}
+                    </span>
+                  </div>
+                  {st.note && <p className="text-ink-muted">{st.note}</p>}
+                </li>
+              ))}
+            </ol>
+            {!stagedMatchesPrice(o) && <p className="mt-2 text-sm text-red-700">{OFFER_CARD.stagesDiffer(stagedTotal(o))}</p>}
+          </div>
+        )}
+
+        {/* The customer's alone: a contractor seeing this on a rival's offer would be reading their negotiating position. */}
+        {verdict && (
+          <p className={`mt-3 inline-block rounded-full px-3 py-1 text-xs font-semibold ${VERDICT_TONE[verdict.tone]}`}>{verdict.label}</p>
+        )}
+
+        {o.message && <p className="mt-3 whitespace-pre-line leading-relaxed text-ink">{o.message}</p>}
+
+        {visitInPlay && (
+          <SiteVisitCard offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate} />
+        )}
+
+        <NegotiationThread offer={o} viewerIsCustomer />
+
+        {o.status === "approved" && hasPrice(o) && (
+          <p className="mt-3 rounded-xl bg-tint px-3 py-2 text-xs text-ink">{OFFER_CARD.commission(o.price * 0.01)}</p>
+        )}
+
+        <AnimatePresence initial={false}>
+          {drawer && (
+            <motion.div
+              key={drawer}
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
+            >
+              {drawer === "counter" ? (
+                <CounterOfferForm customerPhone={customerPhone} serviceDate={serviceDate} offer={o} onDone={() => { setDrawer(null); onWritten(); }} />
+              ) : (
+                <SiteVisitCard offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate} />
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* The row of icons that ends the offer, each only where it can be done. */}
+      <footer className="flex border-t border-line/70" data-offer-doors>
+        {profile && <Door href={profile} icon="person" label={OFFER_DOOR.profile} />}
+        {chat && (
+          <StartChatApi to={chat} projectSummary={projectSummary} back={back} className={DOOR}>
+            <Icon name="chat" />
+            <span>{OFFER_DOOR.message}</span>
+          </StartChatApi>
+        )}
+        {counter && <Door icon="swap" label={counter} pressed={drawer === "counter"} onClick={() => toggle("counter")} />}
+        {visits && !visitInPlay && <Door icon="calendar" label={OFFER_DOOR.visit} pressed={drawer === "visit"} onClick={() => toggle("visit")} />}
+        {rejectable && <Door icon="reject" label={OFFER_DOOR.reject} danger busy={working} onClick={onReject} />}
+      </footer>
+    </article>
+  );
+}
+
+const DOOR =
+  "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-bold text-accent transition-[background-color,transform] duration-fast hover:bg-tint/70 active:scale-95";
+
+function Door({ icon, label, href, onClick, danger = false, busy = false, pressed }: {
+  icon: IconName; label: string; href?: string; onClick?: () => void; danger?: boolean; busy?: boolean; pressed?: boolean;
+}) {
+  const ink = danger ? "text-[#B3261E] hover:bg-red-50" : "";
+  const face = (
+    <>
+      {busy ? <span className="size-5 animate-spin rounded-full border-2 border-current/30 border-t-current" aria-hidden /> : <Icon name={icon} />}
+      <span className="whitespace-nowrap">{label}</span>
+    </>
+  );
+  if (href) return <a href={href} className={`${DOOR} ${ink}`}>{face}</a>;
+  return (
+    <button type="button" onClick={onClick} disabled={busy} aria-pressed={pressed} className={`${DOOR} ${ink} disabled:opacity-60 ${pressed ? "bg-tint/80" : ""}`}>
+      {face}
+    </button>
+  );
+}
+
+/** The band on top of «العرض المقبول» (the app's AcceptedOfferBand): how the hired offer stands, what to do now, and
+ *  «مراسلة المقاول». Green while the hire stands, grey once the project was cancelled. */
+function AcceptedBand({ state, hint, cancelled, message }: { state: string; hint: string; cancelled: boolean; message: React.ReactNode }) {
+  return (
+    <section
+      className={`rise-in rounded-3xl border p-5 ${cancelled ? "border-black/15 bg-black/[0.03]" : "border-[#2E7D32]/35 bg-[#EAF5EC]"}`}
+    >
+      <p className={`flex items-center gap-2 text-lg font-extrabold ${cancelled ? "text-ink-muted" : "text-[#2E7D32]"}`}>
+        <Icon name={cancelled ? "reject" : "check"} />
+        {state}
+      </p>
+      <p className="mt-1.5 text-sm leading-relaxed text-ink">{hint}</p>
+      {message}
+    </section>
+  );
+}
+
+type IconName = "person" | "chat" | "swap" | "calendar" | "reject" | "check" | "sort" | "pin";
+const PATHS: Record<IconName, string> = {
+  person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0",
+  chat: "M4 5h16v11H8l-4 4V5Z",
+  swap: "M7 7h13m0 0-3-3m3 3-3 3M17 17H4m0 0 3-3m-3 3 3 3",
+  calendar: "M5 6h14v14H5V6Zm0 4h14M9 3v4m6-4v4",
+  reject: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-3-12 6 6m0-6-6 6",
+  check: "m5 12 4.5 4.5L19 7",
+  sort: "M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3",
+  pin: "M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12Zm0-9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+};
+function Icon({ name }: { name: IconName }) {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={PATHS[name]} />
+    </svg>
   );
 }

@@ -43,6 +43,7 @@ export function applicationFromQuote(q: ListedQuote): ProjectOffer {
     visitProposedByMe: q.visit.proposedByMe,
     ...starsOf(q.contractor.overall, q.contractor.fair),
     lostToHire: q.lostToHire === true,
+    contractorSlug: q.contractor.slug ?? "",
   };
 }
 
