@@ -16,6 +16,8 @@
 // date alone. Both directions are asserted below — a test that only forbade
 // phones would invite someone to strip `worker`'s and break every legacy link.
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { apiNotificationHref, notificationHref, viewFromCore, viewFromFirestoreRow } from "@/lib/models/notification";
 import { requestSlugFor, parseRequestSlug } from "@/lib/models/askedService";
 
@@ -162,11 +164,13 @@ describe("a notification from the new backend (W-2y): every target a row id, eac
 describe("a target not shown to everyone opens the page that will answer (NOTIFICATION TAPS, 6 Nov)", () => {
   const ID = "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
   it.each([
-    // The caller's own, not shown (pending, rejected, withdrawn, paused): their own page for it.
+    // The caller's own, not shown (pending, rejected, withdrawn, paused): their own page for it — a property's and a listing's
+    // own page at its id, which answers its owner alone off the board (PILL-SIBLINGS), as the app opens PropertyPage and
+    // ListingPage on `mineDetail`; an advert's «إعلاناتي», the site's advert page reading the public alone.
     ["request", "own", false, `/me/requests/${ID}`],
-    ["property", "own", false, "/me/properties"],
-    ["listing", "own", false, "/me/goods"],
-    ["good", "own", false, "/me/goods"],
+    ["property", "own", false, `/properties/${ID}`],
+    ["listing", "own", false, `/marketplace/${ID}`],
+    ["good", "own", false, `/marketplace/${ID}`],
     ["sponsoredAd", "own", false, "/me/ads"],
     // Not the caller's and not shown: a listed moderator's queue for it, or nothing for anyone else.
     ["request", "unseen", true, "/admin/projects"],
@@ -181,6 +185,21 @@ describe("a target not shown to everyone opens the page that will answer (NOTIFI
     ["sponsoredAd", "public", true, `/ads/${ID}`],
   ] as const)("%s, %s, moderator %s -> %s", (type, standing, moderator, href) => {
     expect(apiNotificationHref(row(type, ID), { standing, moderator })).toBe(href);
+  });
+
+  it("the caller's own property, listing and advert open what the app's tap opens for them: the item's page, read as its owner first", () => {
+    const page = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/pages/notifications_page.dart"), "utf8");
+    expect(page).toContain("? await propertiesCubit.mineDetail(id) ?? await propertiesCubit.loadById(id)");
+    expect(page).toMatch(/return MultiBlocProvider\([^;]*child: PropertyPage\(property: property\),/);
+    expect(page).toContain("? await listingsCubit.mineDetail(id) ?? await listingsCubit.loadById(id)");
+    expect(page).toContain("child: ListingPage(listing: listing),");
+    const sponsored = readFileSync(join(__dirname, "../../../../mobile-app/lib/logic/sponsored_cubit/sponsored_cubit.dart"), "utf8");
+    expect(sponsored).toContain("Future<SponsoredAd?> loadNotified(String id) async => await mineDetail(id) ?? await loadById(id);");
+    // The site's pages at those ids answer their owner off the board; its advert page reads the public alone.
+    const site = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
+    expect(site("app/me/properties/page.tsx")).toMatch(/any\s+\* other by its id, which the page answers to its owner alone/);
+    expect(site("app/me/goods/page.tsx")).toContain("any other by its id, which the page answers to its seller alone");
+    expect(site("lib/data/adSurfaces.ts")).toMatch(/adPageFromPostgres\(await publicReader\(\)/);
   });
 
   it("a type the standing does not concern keeps its page whatever it is told", () => {
