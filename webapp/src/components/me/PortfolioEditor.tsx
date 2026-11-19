@@ -44,6 +44,9 @@ export const PORTFOLIO_COPY = {
   required: "يجب وضع أسم و وصف للمشروع مع إرفاق صوره له",
   imageFailure: "تعذر رفع الصور، تحقق من الاتصال وحاول مرة أخرى",
   added: "تم إضافة المشروع",
+  /** The sheet's title, as the Dart writes it, its leading space and all (`title: ' أضافة مشروع سابق'`; a heading
+   *  drops the space as it lays the line out). */
+  heading: " أضافة مشروع سابق",
   /** The sheet's send, as the Dart spells it (`text: uploading > 0 ? 'جارٍ رفع الصور…' : 'تاكيد'`). */
   send: "تاكيد",
   removed: "تم حذف المشروع",
@@ -263,7 +266,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
       )}
 
       <section className="card p-6">
-        <h2 className="font-bold">إضافة مشروع سابق</h2>
+        <h2 className="font-bold">{PORTFOLIO_COPY.heading}</h2>
         <p className="mt-1 text-sm text-ink-muted">أعمالك السابقة هي أفضل دعاية لك</p>
 
         <label className="mt-5 block text-sm font-medium">

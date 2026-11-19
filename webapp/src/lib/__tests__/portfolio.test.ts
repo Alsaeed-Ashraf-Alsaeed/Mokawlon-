@@ -102,6 +102,9 @@ describe("the page's words and caps are the app's (profile_sheets.dart, profile_
     // The send's label, as the Dart spells it — «تاكيد», not «تأكيد» — on the sheet's button.
     expect(PORTFOLIO_COPY.send).toBe("تاكيد");
     expect(sheets).toContain(`text: uploading > 0 ? 'جارٍ رفع الصور…' : '${PORTFOLIO_COPY.send}',`);
+    // The sheet's title, as written (no «إضافة»), over the add form.
+    expect(sheets).toContain(`title: '${PORTFOLIO_COPY.heading}',`);
+    expect(repo("webapp/src/components/me/PortfolioEditor.tsx")).toContain('<h2 className="font-bold">{PORTFOLIO_COPY.heading}</h2>');
   });
 
   it("the name and the details are capped where the app caps them", async () => {
