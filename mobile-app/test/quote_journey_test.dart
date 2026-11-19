@@ -67,7 +67,8 @@ void main() {
       'alone says no «بين»', () {
     final List<QuoteStep> steps =
         quoteJourneySteps(_q(rounds: <Map<String, dynamic>>[_ask(32000)]), _project(), now: _now, myPhone: _me);
-    expect(steps.map((QuoteStep s) => s.title).toList(), <String>['أرسلت عرضك', 'العميل يقترح 32,000 ريال', 'قرار العميل']);
+    // price talks (owner 18 Nov): the moves read as sentences, the card's words («اقترح العميل …», «اقترحتَ …», «بانتظار رد المقاول»).
+    expect(steps.map((QuoteStep s) => s.title).toList(), <String>['أرسلت عرضك', 'اقترح العميل 32,000 ريال', 'قرار العميل']);
     expect(steps.first.sub, startsWith('36,000 ريال · 21 يومًا · '));
     expect(steps.first.sub, endsWith('بين 5 عروض'));
     // No «صالح حتى»: an offer never expires (the owner, 16 Nov 2026: «the offer should never expire»).
@@ -89,7 +90,8 @@ void main() {
           <String, dynamic>{'by': 'contractor', 'kind': 'counter', 'price': 34000, 'at': _at(const Duration(hours: 2))},
         ]),
         2);
-    expect(mine.title, 'اقترحت 34,000 ريال');
+    // price talks (owner 18 Nov): the moves read as sentences, the card's words («اقترح العميل …», «اقترحتَ …», «بانتظار رد المقاول»).
+    expect(mine.title, 'اقترحتَ 34,000 ريال');
     expect(mine.now, isFalse);
     expect(mine.child, isNull);
     expect(at(_q(status: 'rejected', rounds: <Map<String, dynamic>>[_ask(32000)]), 1).child, isNull,

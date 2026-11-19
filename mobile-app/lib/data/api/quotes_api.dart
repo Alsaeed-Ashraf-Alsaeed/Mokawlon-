@@ -287,6 +287,10 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       'costEquipment': q['costEquipment'] ?? 0,
       'costOther': q['costOther'] ?? 0,
       'negotiation': q['negotiation'] ?? 'none',
+      // What the offer was filed at before the talk moved it, where a server says so (no server does yet, 0489): the card
+      // strikes it beside the price that stands. Absent, the key is not written.
+      if (q['filedPrice'] != null) 'filedPrice': q['filedPrice'],
+      if (q['filedDurationDays'] != null) 'filedDurationDays': q['filedDurationDays'],
       'visitAt': q['visitAt'] ?? '',
       'visitStatus': q['visitStatus'] ?? 'none',
       // D12's, relative to the caller (H5-1d); D11 and D19 carry it inside `visit`.

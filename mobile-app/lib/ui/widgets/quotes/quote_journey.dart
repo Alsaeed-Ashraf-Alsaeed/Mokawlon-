@@ -11,6 +11,7 @@ import '../notifications/arabic_relative_time.dart' show arabicCounted, arabicRe
 import '../applications_section.dart' show kNotPickedClosedLine, myQuoteStatus;
 import '../project_card.dart' show offersCountLabel;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'negotiation_thread.dart' show talkRoundSentence;
 
 const Color _amber = Color(0xFFB26A00);
 const Color _blue = Color(0xFF1565C0);
@@ -28,9 +29,9 @@ String quoteDateWord(DateTime d) {
   return '${d.day} ${months[d.month - 1]}';
 }
 
-String _ago(String iso) {
+String _ago(String iso, {DateTime? now}) {
   final DateTime? d = DateTime.tryParse(iso);
-  return d == null ? '' : arabicRelativeTime(d);
+  return d == null ? '' : arabicRelativeTime(d, now: now);
 }
 
 /// One step of [QuoteJourney]'s path.
@@ -50,12 +51,15 @@ List<QuoteStep> quoteJourneySteps(
 }) {
   final List<QuoteStep> steps = <QuoteStep>[];
   final int others = project.applicationsCount;
+  // The offer as it was sent: a talk that moved the price has moved it from this (0489), and where nobody can say what it
+  // was any more, no price is said rather than the one that stands now ([ServiceApplication.offeredTerms]).
+  final ({num price, int days})? sent = q.offeredTerms;
   steps.add((
     title: 'أرسلت عرضك',
     sub: <String>[
-      if (q.hasPrice) formatRiyals(q.price),
-      if (q.hasDuration) quoteDaysLabel(q.durationDays),
-      _ago(q.date),
+      if (sent != null && sent.price > 0) formatRiyals(sent.price),
+      if (sent != null && sent.days > 0) quoteDaysLabel(sent.days),
+      _ago(q.date, now: now),
       if (others > 1) 'بين ${offersCountLabel(others)}',
     ].where((String s) => s.isNotEmpty).join(' · '),
     icon: Icons.send,
@@ -69,34 +73,34 @@ List<QuoteStep> quoteJourneySteps(
     final QuoteRound r = q.rounds[i];
     final bool customer = r.by == RoundBy.customer;
     final bool last = i == q.rounds.length - 1;
-    final String price = r.hasPrice ? formatRiyals(r.price) : '';
-    final String title;
+    // The same sentence the customer's card says, in the contractor's words (the owner, 18 Nov 2026: «fill it with all the
+    // details with proper understandable details»): who did what, at what price.
+    final String title = talkRoundSentence(q.rounds, i, viewerIsCustomer: false);
     final IconData icon;
     Color colour;
     switch (r.kind) {
       case RoundKind.counter:
-        title = customer ? 'العميل يقترح $price' : 'اقترحت $price';
         icon = Icons.forum;
         colour = customer ? _amber : AppTheme.accent;
       case RoundKind.accepted:
-        title = customer ? 'العميل وافق على السعر' : 'وافقت على $price';
         icon = Icons.handshake_outlined;
         colour = _green;
       case RoundKind.declined:
-        title = customer ? 'العميل اعتذر عن السعر' : 'اعتذرت عن السعر';
         icon = Icons.do_not_disturb_on_outlined;
         colour = Colors.blueGrey.shade600;
     }
     // The answers sit in the step that waits on the contractor: the customer's price, or — after a refusal, by either side —
     // the last step, where the contractor may name a new price (0489).
-    final bool now = last && ((answerWaits && customer) || (r.kind == RoundKind.declined && answers != null && q.canCounter));
+    final bool waits = last && ((answerWaits && customer) || (r.kind == RoundKind.declined && answers != null && q.canCounter));
     steps.add((
       title: title,
-      sub: <String>[if (r.note.trim().isNotEmpty) '«${r.note.trim()}»', _ago(r.at)].where((String s) => s.isNotEmpty).join(' · '),
+      sub: <String>[if (r.note.trim().isNotEmpty) '«${r.note.trim()}»', _ago(r.at, now: now)]
+          .where((String s) => s.isNotEmpty)
+          .join(' · '),
       icon: icon,
       colour: colour,
-      now: now,
-      child: now ? answers : null,
+      now: waits,
+      child: waits ? answers : null,
     ));
   }
 

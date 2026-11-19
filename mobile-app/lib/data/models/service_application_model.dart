@@ -435,6 +435,8 @@ class ServiceApplication {
     this.contractorRatingCount = 0,
     this.contractorFair,
     this.lostToHire = false,
+    this.filedPrice = 0,
+    this.filedDurationDays = 0,
   })  : proposedStages = <ProposedStage>[
           ...(proposedStages ?? const <ProposedStage>[])
               .take(kMaxProposedStages),
@@ -477,6 +479,23 @@ class ServiceApplication {
 
   /// Whether this quote was not picked: rejected by a hire of another one, not refused on its own.
   bool get notPicked => isRejected && lostToHire;
+
+  /// The price and days the offer was FILED at, before any round moved them, where the server says so (`filedPrice`,
+  /// `filedDurationDays`); 0 where it does not. Today's server (0489) keeps only the price that stands, so a talk that
+  /// moved it has lost the first one: the card then strikes nothing rather than a wrong number ([offeredTerms]). Read by
+  /// `fromJson`, never written by [toJson].
+  final num filedPrice;
+  final int filedDurationDays;
+
+  /// The offer's own terms as filed, or null where nobody can say any more: the server's [filedPrice] when it sent one,
+  /// else the price that stands while no round has moved it — the contractor's own new price, or any price agreed, moves
+  /// it (0489's `application_round`); the customer's price does not.
+  ({num price, int days})? get offeredTerms {
+    if (filedPrice > 0) return (price: filedPrice, days: filedDurationDays);
+    final bool moved = rounds.any((QuoteRound r) =>
+        r.kind == RoundKind.accepted || (r.kind == RoundKind.counter && r.by == RoundBy.contractor));
+    return moved ? null : (price: price, days: durationDays);
+  }
 
   /// Whether the contractor has a rating to draw and to rank by.
   bool get contractorRated => contractorRating != null && contractorRatingCount > 0;
@@ -895,6 +914,14 @@ class ServiceApplication {
           : _finite(json['contractorFair']),
       // A boolean or nothing: anything else, from a server before 0479 too, is a quote nobody's hire turned out.
       lostToHire: json['lostToHire'] == true,
+      filedPrice: asNum(json['filedPrice']) <= 0
+          ? 0
+          : (asNum(json['filedPrice']) > kMaxQuotePrice ? kMaxQuotePrice : asNum(json['filedPrice'])),
+      filedDurationDays: asNum(json['filedDurationDays']) <= 0
+          ? 0
+          : (asNum(json['filedDurationDays']) > kMaxQuoteDurationDays
+              ? kMaxQuoteDurationDays
+              : asNum(json['filedDurationDays']).toInt()),
     );
   }
 }

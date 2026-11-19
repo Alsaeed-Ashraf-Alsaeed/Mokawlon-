@@ -282,7 +282,8 @@ void main() {
     expect(find.text('سعر آخر'), findsOneWidget, reason: 'qb\'s alone');
     expect(find.text('قبول السعر 39,000 ريال'), findsOneWidget, reason: 'qb\'s alone');
     expect(find.text('ردّ على السعر'), findsNothing);
-    expect(find.text('بانتظار رد الطرف الآخر'), findsOneWidget, reason: 'qa waits on the contractor');
+    // price talks (owner 18 Nov): the moves read as sentences, the card's words («اقترح العميل …», «اقترحتَ …», «بانتظار رد المقاول»).
+    expect(find.text('بانتظار رد المقاول'), findsOneWidget, reason: 'qa waits on the contractor');
     expect(find.text('بانتظار ردك'), findsOneWidget, reason: 'qb waits on the customer');
   });
 
@@ -324,7 +325,8 @@ void main() {
     ], <int>[1, 1, 1, 1], reason: 'CONTROL: pending, the customer\'s counter is the contractor\'s to answer');
     final _Store rejected = _Store(mine: mine('rejected'));
     await _pump(tester, _publicApiRow(), _Cubit(rejected, _contractor));
-    expect(find.textContaining('العميل يقترح'), findsOneWidget, reason: 'CONTROL: the rejected quote and its exchange are drawn (design C\'s path)');
+    // price talks (owner 18 Nov): the moves read as sentences, the card's words («اقترح العميل …», «اقترحتَ …», «بانتظار رد المقاول»).
+    expect(find.textContaining('اقترح العميل'), findsOneWidget, reason: 'CONTROL: the rejected quote and its exchange are drawn (design C\'s path)');
     expect(<int>[
       find.textContaining('قبول السعر').evaluate().length,
       find.text('رفض السعر').evaluate().length,
@@ -431,7 +433,9 @@ void main() {
       final List<RenderParagraph> drawn = tester.renderObjectList<RenderParagraph>(find.byType(RichText)).toList();
       expect(drawn.where((RenderParagraph p) => p.text.toPlainText().contains('aaaa')), hasLength(2), reason: 'at $scale: both notes are drawn');
       for (final RenderParagraph p in drawn) {
-        final Rect r = p.localToGlobal(Offset.zero) & p.size;
+        // Through the paint transform: a mirrored icon (swap_horiz, send_outlined match the text direction under RTL) has its
+      // origin on its far side, so origin & size points the wrong way (price talks, owner 18 Nov: the moves carry icons).
+      final Rect r = MatrixUtils.transformRect(p.getTransformTo(null), Offset.zero & p.size);
         final String what = p.text.toPlainText();
         expect(r.left, greaterThanOrEqualTo(box.left - 0.5), reason: 'at $scale: «${what.length > 12 ? what.substring(0, 12) : what}» starts inside the thread');
         expect(r.right, lessThanOrEqualTo(box.right + 0.5), reason: 'at $scale: «${what.length > 12 ? what.substring(0, 12) : what}» ends inside the thread');

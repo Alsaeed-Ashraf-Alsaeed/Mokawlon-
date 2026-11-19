@@ -141,7 +141,8 @@ void main() {
     await _pump(tester, _apiRow(), _Contractor(_Quotes(mine: _pending())));
     expect(find.byType(SiteVisitCard), findsOneWidget);
     // The exchange is design C's path now («مسار عرضك», 16 Nov 2026): the customer's round is a step of it.
-    expect(find.textContaining('العميل يقترح'), findsOneWidget);
+    // price talks (owner 18 Nov): the moves read as sentences, the card's words («اقترح العميل …», «اقترحتَ …», «بانتظار رد المقاول»).
+    expect(find.textContaining('اقترح العميل'), findsOneWidget);
     // price talks (owner 18 Nov): «سعر آخر» is one of the three answers, where «اقترح سعراً آخر» stood under two.
     expect(find.text('سعر آخر'), findsOneWidget);
   });
