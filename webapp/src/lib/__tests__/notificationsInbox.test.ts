@@ -645,6 +645,116 @@ describe("older notices, as the app's list loads them (onScroll → Notification
   });
 });
 
+describe("a muted channel, as the app's cubit drops its rows before the page draws them (`_visible`)", () => {
+  const CUBIT = readFileSync(join(SRC, "..", "..", "mobile-app/lib/logic/notifications_cubit/notifications_cubit.dart"), "utf8");
+  const engine = { markRead: vi.fn(), markAllRead: vi.fn(), remove: vi.fn() };
+  /** This browser's switches on /me/settings, as the list reads them once it is in the browser (the store past version 0). */
+  const muting = (channels: string[]) =>
+    vi.doMock("@/lib/prefs", async (original) => ({ ...(await original<object>()), prefsServerSnapshot: () => 1, readMuted: () => new Set(channels) }));
+  beforeEach(() => {
+    vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => engine }));
+    for (const f of Object.values(engine)) f.mockReset().mockImplementation(async () => ({ ok: true }));
+  });
+  afterEach(() => { vi.doUnmock("@/lib/prefs"); vi.doUnmock("@/components/me/notifications/notificationChoice"); });
+  const view = (n: number, type: string, read = false) => ({ id: ID(n), title: `إشعار ${n}`, body: "", type, read, createdAtMs: null,
+    href: null, gone: false, opens: false, reply: false });
+  type Answer = { rows: unknown[]; next: string | null };
+  /** The list over `first`; with a cursor, `more` held, each ask waiting until the test answers it. */
+  async function drawer(first: unknown[], next: string | null = null) {
+    const asked: Array<{ cursor: string; answer: (a: Answer) => void }> = [];
+    const more = (cursor: string) => new Promise<Answer>((answer) => asked.push({ cursor, answer }));
+    const { NotificationList } = await import("@/components/me/NotificationList");
+    const { InboxMessage } = await import("@/components/me/notifications/InboxMessage");
+    const { NoticesEnd } = await import("@/components/me/notifications/NoticesEnd");
+    hooks.states = [];
+    const draw = () => {
+      hooks.i = 0;
+      return NotificationList({ initial: first as never, next, ...(next === null ? {} : { more: more as never }) }) as ReactElement;
+    };
+    return {
+      asked, draw,
+      message: (tree: unknown) => all(tree, (e) => e.type === InboxMessage).map((e) => e.props),
+      end: (tree: unknown) => all(tree, (e) => e.type === NoticesEnd)[0]?.props as { armed: boolean; busy: boolean; onNear: () => void } | undefined,
+    };
+  }
+  const titles = (tree: unknown) => all(tree, (e) => e.type === "p" && /line-clamp-2/.test(String(e.props.className ?? ""))).map((e) => wordsOf(e.props.children));
+  // notifications_page.dart's empty state, as the page draws it for nothing received (above).
+  const EMPTY = [{ glyph: "notifications_off_outlined", message: "لا توجد إشعارات" }];
+
+  it("every row of a muted channel: the app's empty inbox, its bell silenced, «لا توجد إشعارات», and no list; the site's own sentence for it is gone", async () => {
+    muting(["myWork"]);
+    const { draw, message } = await drawer([view(1, "applicationUpdate"), view(2, "system")]);
+    const tree = draw();
+    expect(message(tree)).toEqual(EMPTY);
+    expect(all(tree, (e) => e.type === "ul" || e.type === "li")).toEqual([]);
+    // The app's: each page read, the first and every older one, is filtered before it is held, and an empty list is the page's one
+    // empty state, with no word of the channels.
+    expect(CUBIT).toMatch(/static List<NotificationModel> _visible\(List<NotificationModel> items\) \{\s*return items\s*\.where\(\(NotificationModel n\) =>\s*NotificationPrefs\.instance\.allows\(n\.type\)\)/);
+    expect(CUBIT).toContain("notifications = _withMarks(_visible(page.notifications));");
+    expect(CUBIT).toContain("_mergeAll(_visible(page.notifications));");
+    expect(PAGE).toMatch(/if \(notifications\.isEmpty\) \{\s*return RefreshIndicator\([^;]*?child: _NotificationsMessage\(\s*icon: Icons\.notifications_off_outlined,/);
+    expect(filesWhere(SRC, (path) => !path.includes("__tests__") && readFileSync(path, "utf8").includes("القنوات الحالية"))).toEqual([]);
+    expect(PAGE + CUBIT).not.toContain("القنوات الحالية");
+  });
+
+  it("a muted channel hides its own rows alone: a message, which nobody may mute, stays drawn, and the list with it", async () => {
+    muting(["myWork"]);
+    const { draw, message } = await drawer([view(1, "applicationUpdate"), view(2, "newMessage")]);
+    expect(message(draw())).toEqual([]);
+    expect(titles(draw())).toEqual(["إشعار 2"]);
+    // CONTROL: nothing muted, both rows.
+    vi.resetModules(); muting([]);
+    const open = await drawer([view(1, "applicationUpdate"), view(2, "newMessage")]);
+    expect(titles(open.draw())).toEqual(["إشعار 1", "إشعار 2"]);
+  });
+
+  it("the last row deleted is the same empty inbox, until «تراجع» puts it back", async () => {
+    vi.useFakeTimers();
+    try {
+      muting([]);
+      const { draw, message } = await drawer([view(1, "newMessage")]);
+      const [remove] = all(draw(), (e) => e.type === "button" && e.props["aria-label"] === "حذف الإشعار");
+      (remove.props.onClick as () => void)();
+      expect(message(draw())).toEqual(EMPTY);
+      const { toasts } = await import("@/components/ui/toastStore");
+      await toasts.act(toasts.snapshot().find((t) => t.action)!.id);
+      expect(message(draw())).toEqual([]);
+      expect(titles(draw())).toEqual(["إشعار 1"]);
+      expect(engine.remove).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("while an older page may still bring a row the end is watched, its rows' shapes drawn while one is out; the message once the last brings none", async () => {
+    muting(["myWork"]);
+    const { asked, draw, message, end } = await drawer([view(1, "system")], ID(1));
+    expect(message(draw())).toEqual([]);
+    expect(end(draw())).toMatchObject({ armed: true, busy: false });
+    end(draw())!.onNear();
+    expect(message(draw()), "a page out: not yet «لا توجد إشعارات»").toEqual([]);
+    expect(end(draw())).toMatchObject({ busy: true });
+    asked[0].answer({ rows: [view(2, "system")], next: ID(2) });
+    await settle();
+    expect(message(draw())).toEqual([]);
+    end(draw())!.onNear();
+    asked[1].answer({ rows: [view(3, "requestUpdate")], next: null });
+    await settle();
+    expect(message(draw())).toEqual(EMPTY);
+    expect(end(draw()), "past the last page: no footer, no watch").toBeUndefined();
+  });
+
+  it("an older page that brings a row of a channel not muted draws it in the empty inbox's place", async () => {
+    muting(["myWork"]);
+    const { asked, draw, message, end } = await drawer([view(1, "system")], ID(1));
+    end(draw())!.onNear();
+    asked[0].answer({ rows: [view(2, "system"), view(3, "newRating")], next: null });
+    await settle();
+    expect(message(draw())).toEqual([]);
+    expect(titles(draw())).toEqual(["إشعار 3"]);
+  });
+});
+
 describe("the engine the build's, and what a build for the new backend downloads with the inbox", () => {
   it("the API's in a build for the new backend, Firebase's otherwise", async () => {
     for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"]] as const) {

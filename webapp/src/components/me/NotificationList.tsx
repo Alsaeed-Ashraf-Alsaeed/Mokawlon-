@@ -10,6 +10,7 @@ import { loadNotificationEngine } from "./notifications/notificationChoice";
 import { Reveal } from "@/components/motion/Reveal";
 import { NoticeIcon, NoticeMotion } from "./notifications/NoticeIcon";
 import { NoticesEnd } from "./notifications/NoticesEnd";
+import { InboxMessage } from "./notifications/InboxMessage";
 import { askOlder, type MoreNotices } from "./notifications/olderNotices";
 import { toast } from "@/components/ui/toastStore";
 import { arabicRelativeTime } from "@/lib/models/time";
@@ -132,6 +133,13 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   );
   const muted = version > 0 ? readMuted() : new Set<never>();
   const visible = rows.filter((n) => allowsType(n.type, muted));
+  // Older pages still to come: the list's end is watched while there is a next page, or one is out (the app's footer).
+  const ending = more !== undefined && (older.cursor !== null || older.busy);
+  // The app's empty inbox (notifications_page.dart: `notifications.isEmpty` draws `_NotificationsMessage(icon:
+  // Icons.notifications_off_outlined, message: 'لا توجد إشعارات')`): no row left to draw, each one of a channel muted here or
+  // deleted, and no older page to come. The app's cubit drops a muted row before its page draws (`_visible`), so a page of them
+  // is that empty inbox, never a sentence of its own; while an older page may still bring a row, the watch asks for it first.
+  const empty = visible.length === 0 && !ending;
 
   // An engine that would not load: the app's default sentence.
   const engineFailed = (): NoticeStep => ({ ok: false, message: noticeErrorText("") });
@@ -239,12 +247,10 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
         {NOTICE_COPY.markAll}
       </button>
     </div>
+    {empty ? (
+      <InboxMessage glyph="notifications_off_outlined" message={NOTICE_COPY.empty} />
+    ) : (
     <ul className="flex flex-col gap-3" aria-busy={older.busy || undefined}>
-      {visible.length === 0 && rows.length > 0 && (
-        <li className="rounded-2xl border border-dashed border-line py-12 text-center text-ink-faint">
-          كل الإشعارات مخفية بإعدادات القنوات الحالية.
-        </li>
-      )}
       {withDayHeaders(visible, (n) => n.createdAtMs ?? null).map((row, i, drawnRows) => {
         // Where the row rises in the stagger: its place on the page drawn, or in the page that brought it; a day's header
         // with the row under it.
@@ -381,7 +387,8 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
         );
       })}
     </ul>
-    {more && (older.cursor !== null || older.busy) && (
+    )}
+    {ending && (
       <NoticesEnd
         armed={older.cursor !== null && !older.busy && older.failed === null}
         busy={older.busy}
