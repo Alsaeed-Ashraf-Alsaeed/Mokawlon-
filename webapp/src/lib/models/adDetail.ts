@@ -74,6 +74,8 @@ export interface AdDetailView {
    * nobody else sees it. Absent on every public page.
    */
   ownerLine?: string;
+  /** Only there too: how many have opened it (MyAd.views), the app's `_facts` chip for its owner (`ad.views > 0`). */
+  ownerViews?: number;
 }
 
 const given = (s: string | null | undefined): string | null =>
@@ -198,5 +200,17 @@ export function ownAdDetail(m: MyAd, names: { trades: string[]; place: string | 
     reportKey: null,
     advertKey: null,
     ownerLine: ownerAdLine(m, now),
+    ownerViews: m.views,
   };
+}
+
+/**
+ * How many have opened a LIVE advert, for its owner, from what their browser heard (`askIfMine`, the read
+ * `ownerLineOfRead` reads): MyAd.views on the owner's 200. Anything else is 0, which draws no chip, as the app's `_facts`
+ * draws «N مشاهدة» for the advert's owner alone and only once somebody has opened it (`_isMine && ad.views > 0`).
+ */
+export function viewsOfRead(r: ApiResult<unknown>): number {
+  if (!r.ok || r.status !== 200 || !r.data || typeof r.data !== "object") return 0;
+  const views = (r.data as Record<string, unknown>).views;
+  return typeof views === "number" && Number.isFinite(views) && views > 0 ? Math.trunc(views) : 0;
 }

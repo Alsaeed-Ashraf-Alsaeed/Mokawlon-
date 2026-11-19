@@ -17,13 +17,16 @@
  *
  * «إعلانك» comes the same two ways (the app's `if (_isMine || _mineOnServer) const OwnContentBanner.advert()`, first on
  * the page): on a live advert's page B's OwnAdvertBanner asks for it with the same read; on the owner's own page the
- * server draws it (`OwnAdBanner`) from the read that drew the page, so that page asks nothing in the browser.
+ * server draws it (`OwnAdBanner`) from the read that drew the page, so that page asks nothing in the browser. And so does
+ * «N مشاهدة» (`_facts`: `_isMine && ad.views > 0`): from that read on the owner's own page, from the shared one on a live
+ * page (`LiveAdViews`). Every piece on a live page asks through `askIfMine`, so they all wait on one read.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { askAndReadOnReturn } from "@/components/HiddenFromOwner";
 import { OWN_ADVERT_BANNER } from "@/components/marketplace/OwnAdvertBanner";
+import { ViewsChip } from "@/components/me/ViewsChip";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
-import { ownerLineOfRead } from "@/lib/models/adDetail";
+import { ownerLineOfRead, viewsOfRead } from "@/lib/models/adDetail";
 
 /** «إعلانك» on the owner's own page of an advert off the board: OwnAdvertBanner's box and words, drawn without asking. */
 export function OwnAdBanner({ className = "" }: { className?: string }) {
@@ -70,4 +73,26 @@ function AskedForTheOwner({ adId }: { adId: string }) {
   useEffect(() => askAndReadOnReturn({ adId }, (r) => ownerLineOfRead(r), setLine), [adId]);
   // It arrives after first paint: it rises in where «مراسلة» was, transform and opacity only.
   return line ? <AdOwnerLineBox line={line} className="rise-in mt-8" /> : null;
+}
+
+/** The owner's count, first among the advert's facts as the app's `_facts` puts it: ViewsChip on the facts' line. */
+export function AdViewsFact({ views, className = "" }: { views: number; className?: string }) {
+  if (!(views > 0)) return null;
+  return (
+    <span data-owner-views="" className={`inline-flex self-center ${className}`}>
+      <ViewsChip views={views} />
+    </span>
+  );
+}
+
+/** A live advert's page: the count, to its owner alone, from the owner-only read the line and «إعلانك» ask. */
+export function LiveAdViews({ adId }: { adId: string }) {
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  return marked ? <ViewsAsked key={adId} adId={adId} /> : null;
+}
+
+function ViewsAsked({ adId }: { adId: string }) {
+  const [views, setViews] = useState(0);
+  useEffect(() => askAndReadOnReturn({ adId }, (r) => viewsOfRead(r), setViews), [adId]);
+  return <AdViewsFact views={views} className="rise-in" />;
 }

@@ -17,7 +17,7 @@ import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
-import { AdOwnerLineBox, LiveAdOwnerLine, OwnAdBanner } from "@/components/AdOwnerLine";
+import { AdOwnerLineBox, AdViewsFact, LiveAdOwnerLine, LiveAdViews, OwnAdBanner } from "@/components/AdOwnerLine";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
@@ -131,6 +131,9 @@ export default async function AdPage({ params }: Params) {
             <h1 className="mt-4 text-balance text-h2 font-extrabold">{ad.title}</h1>
 
             <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line/60 pb-5">
+              {/* «N مشاهدة», to its owner alone, first among the facts (sponsored_ad_page.dart's `_facts`). */}
+              {ad.ownerViews !== undefined && <AdViewsFact views={ad.ownerViews} />}
+              {signInFrom(process.env) === "api" && ad.advertKey && <LiveAdViews adId={ad.advertKey} />}
               {ad.price && (
                 <span className="text-gradient text-3xl font-extrabold">{ad.price}</span>
               )}
