@@ -56,7 +56,9 @@ describe("the summary, in the app's words", () => {
     expect(repo("mobile-app/lib/data/models/project_plan_model.dart")).toContain("bool get isApproved => status == StageStatus.approved || isPaid;");
     const summary = WIDGETS.slice(WIDGETS.indexOf("class PlanSummaryCard"), WIDGETS.indexOf("class _Metric"));
     expect(summary).toContain(`'${board.PLAN_TOTAL_CAPTION}',`);
-    expect(summary).toContain("'تم اعتماد ${plan.approvedCount} من ${plan.stages.length} مراحل',");
+    // The line's words are the site's function's, held to the Dart's interpolation (the two counts as the Dart names them).
+    const asDart = board.approvedLine("${plan.approvedCount}" as unknown as number, "${plan.stages.length}" as unknown as number);
+    expect(summary).toContain(`'${asDart}',`);
     expect(summary).toContain(`label: '${board.PAID_METRIC}',\n                  value: formatRiyals(plan.paidAmount),`);
     expect(summary).toContain(`label: '${board.DUE_METRIC}',\n                  value: formatRiyals(plan.dueAmount),\n                  color: const Color(0xFFB07A05),`);
     expect(summary).toContain("value: plan.progress,");
