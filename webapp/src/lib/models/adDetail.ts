@@ -47,6 +47,7 @@ import { parseStamp } from "./askedService";
 import type { UserModel } from "./user";
 import { adPriceOf, kindLabelOf, stampOf } from "./adCard";
 import type { AdDetail as CoreDetail } from "../../../../backend/core/src/ads.ts";
+import type { MyAd } from "../../../../backend/core/src/ad-write.ts";
 
 export interface AdDetailView {
   /** The page's own path, which is also its canonical URL. */
@@ -67,6 +68,11 @@ export interface AdDetailView {
   reportKey: { publisherPhone: string; adId: string } | null;
   /** Postgres only: the advert's id, what its owner-only read is asked by (PRE-2). */
   advertKey: string | null;
+  /**
+   * Only on its owner's own page of an advert off the board (`ownAdDetail`): the app's `_ownerStatusLine`, saying why
+   * nobody else sees it. Absent on every public page.
+   */
+  ownerLine?: string;
 }
 
 const given = (s: string | null | undefined): string | null =>
@@ -121,5 +127,55 @@ export function adDetailFromCore(d: CoreDetail, names: { trades: string[]; place
     publisher: null,
     reportKey: null,
     advertKey: d.id,
+  };
+}
+
+/**
+ * The owner's line on their own advert's page, sponsored_ad_page.dart's `_ownerStatusLine`, in its words and its order:
+ * the review first (pending, refused with or without the moderator's note), then for an approved advert the run's end,
+ * the pause, and the days left (rounded up, anything under an hour one day, as «إعلاناتي»'s myAdStanding; none when the
+ * run never ends). Anything but approved or refused reads as pending, as the app's status does.
+ */
+export function ownerAdLine(
+  a: { status: string; reviewNote: string; isActive: boolean; expiresAt: string | null }, now = Date.now(),
+): string {
+  if (a.status === "rejected") {
+    return a.reviewNote.trim() === ""
+      ? "لم يتم اعتماد هذا الإعلان. يمكنك تعديله وإعادة إرساله."
+      : `لم يتم اعتماد هذا الإعلان: ${a.reviewNote}`;
+  }
+  if (a.status !== "approved") return "هذا إعلانك، وهو قيد المراجعة. سيظهر للمستخدمين بعد اعتماده.";
+  const expires = a.expiresAt ? stampOf(a.expiresAt) : null;
+  if (expires && expires.getTime() <= now) return "انتهت مدة عرض هذا الإعلان.";
+  if (!a.isActive) return "هذا إعلانك، وهو متوقف مؤقتًا ولا يظهر للمستخدمين.";
+  if (!expires) return "هذا إعلانك، وهو معروض الآن في الصفحة الرئيسية.";
+  const hours = Math.trunc((expires.getTime() - now) / 3_600_000);
+  const days = hours <= 0 ? 1 : Math.ceil(hours / 24);
+  return `هذا إعلانك، وهو معروض الآن. متبقٍ ${days} يومًا.`;
+}
+
+/**
+ * The signed-in owner's own advert, off the board (core's myAd_, I9 — the API's GET /me/ads/:id), as its page: what the
+ * app's SponsoredAdPage shows its owner through `mineDetail` (sponsored_ad_page.dart `_isMine || _mineOnServer`). Its
+ * address is its id, which the owner followed; the line says why nobody else sees it. NO DOORS: no `advertKey`, so the
+ * page counts no view and draws no «مراسلة», report, block or takedown on it — the page is its owner's alone. Each
+ * photo once, in its order.
+ */
+export function ownAdDetail(m: MyAd, names: { trades: string[]; place: string | null }, now = Date.now()): AdDetailView {
+  return {
+    canonicalPath: `/ads/${encodeURIComponent(m.id)}`,
+    title: m.title,
+    details: m.details,
+    kindLabel: kindLabelOf(m.kind),
+    postedAt: stampOf(m.postedAt),
+    price: adPriceOf(m.price, m.priceText),
+    place: names.place,
+    trades: names.trades,
+    images: [...new Set(m.photos.map((p) => p.url))],
+    contactPhone: "",
+    publisher: null,
+    reportKey: null,
+    advertKey: null,
+    ownerLine: ownerAdLine(m, now),
   };
 }

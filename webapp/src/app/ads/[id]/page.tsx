@@ -57,6 +57,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   // whole point of the collection.
   if (page.kind !== "page") return { title: "إعلان غير متاح", robots: { index: false } };
   const ad = page.view;
+  // Its owner's own page of an advert off the board: theirs alone, never indexed.
+  if (ad.ownerLine) return { title: ad.title, robots: { index: false } };
   return {
     title: ad.title,
     description: ad.details.slice(0, 155) || ad.title,
@@ -104,6 +106,17 @@ export default async function AdPage({ params }: Params) {
           {/* The side card first: below lg the title, the price and «مراسلة» come before every photo, and DOM order is
               reading order; at lg it takes the second column of the first row, beside the gallery, and stays in view. */}
           <div className="rise-in min-w-0 rounded-[var(--radius-hero)] border border-card-edge bg-card p-6 shadow-[var(--shadow-inset-light),var(--shadow-raised)] [--i:1] sm:p-7 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+            {/* Its owner's own page of an advert off the board says why nobody else sees it (sponsored_ad_page.dart's
+                _ownerStatusLine): read by its id, as its owner, with no door on it (`ownAdDetail`). */}
+            {ad.ownerLine && (
+              <p data-owner-line="" className="mb-5 flex items-start gap-2 rounded-xl border border-line bg-ground px-4 py-3 text-sm leading-relaxed text-ink-muted">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0 text-ink-faint">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 11v5M12 8h.01" />
+                </svg>
+                <span className="min-w-0">{ad.ownerLine}</span>
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-deep px-3 py-1 text-xs font-bold text-white shadow-soft">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-tint" />
