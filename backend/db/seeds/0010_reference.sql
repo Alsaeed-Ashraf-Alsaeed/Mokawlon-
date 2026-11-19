@@ -3759,7 +3759,7 @@ INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('otherCivil', 'supervision', 6)
 ON CONFLICT (type_key, scope_key) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- spec_fields: 1270 rows
+-- spec_fields: 1267 rows
 INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, min_value, max_value, required, ordinal) VALUES
   ('property', 'COMMON', 'ageYears', 'عمر العقار', 'integer', NULL, 'سنة', 0, 200, false, 1),
   ('property', 'COMMON', 'utilities', 'الخدمات الواصلة', 'multiChoice', ARRAY['كهرباء', 'ماء', 'صرف صحي', 'ألياف بصرية', 'غاز مركزي']::text[], NULL, NULL, NULL, false, 2),
@@ -4290,8 +4290,6 @@ INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, 
   ('listing', 'SUPPLY', 'deliveryIncluded', 'السعر شامل التوصيل', 'boolean', NULL, NULL, NULL, NULL, false, 4),
   ('listing', 'SUPPLY', 'offloading', 'التنزيل والتفريغ', 'choice', ARRAY['على المشتري', 'مشمول في السعر', 'مقابل رسوم إضافية', 'أخرى']::text[], NULL, NULL, NULL, false, 5),
   ('listing', 'SUPPLY', 'warrantyMonths', 'مدة الضمان', 'integer', NULL, 'شهر', 0, 240, false, 6),
-  ('listing', 'SUPPLY', 'vatIncluded', 'السعر شامل ضريبة القيمة المضافة', 'boolean', NULL, NULL, NULL, NULL, false, 7),
-  ('listing', 'SUPPLY', 'hasInvoice', 'تُصدر فاتورة ضريبية', 'boolean', NULL, NULL, NULL, NULL, false, 8),
   ('listing', 'RENT', 'withOperator', 'التأجير مع مشغّل', 'choice', ARRAY['بدون مشغل', 'مع مشغل', 'الخياران متاحان', 'أخرى']::text[], NULL, NULL, NULL, true, 1),
   ('listing', 'RENT', 'minRentalPeriod', 'أقل مدة إيجار', 'choice', ARRAY['ساعة', 'نصف يوم', 'يوم', 'أسبوع', 'شهر', '3 أشهر', 'مدة المشروع', 'أخرى']::text[], NULL, NULL, NULL, true, 2),
   ('listing', 'RENT', 'shiftHours', 'ساعات الوردية', 'integer', NULL, 'ساعة', 1, 24, false, 3),
@@ -4920,8 +4918,7 @@ INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, 
   ('project', 'EXECUTION', 'debrisRemoval', 'إزالة المخلفات على المقاول', 'boolean', NULL, NULL, NULL, NULL, false, 4),
   ('project', 'EXECUTION', 'warrantyExpected', 'الضمان المطلوب', 'choice', ARRAY['بدون', '٦ أشهر', 'سنة', 'سنتان', '٥ سنوات']::text[], NULL, NULL, NULL, false, 5),
   ('project', 'EXECUTION', 'paymentPreference', 'طريقة الدفع المفضلة', 'choice', ARRAY['دفعات حسب المراحل', '٥٠٪ مقدم', 'عند الإنجاز', 'حسب الاتفاق']::text[], NULL, NULL, NULL, false, 6),
-  ('project', 'EXECUTION', 'invoiceRequired', 'مطلوب فاتورة ضريبية', 'boolean', NULL, NULL, NULL, NULL, false, 7),
-  ('project', 'EXECUTION', 'contractorRequirements', 'متطلبات المقاول', 'multiChoice', ARRAY['سجل تجاري', 'شهادة زكاة', 'تأمينات اجتماعية', 'شهادة سعودة', 'تأمين ضد الأخطار', 'لا يوجد']::text[], NULL, NULL, NULL, false, 8),
+  ('project', 'EXECUTION', 'contractorRequirements', 'متطلبات المقاول', 'multiChoice', ARRAY['سجل تجاري', 'تأمينات اجتماعية', 'شهادة سعودة', 'تأمين ضد الأخطار', 'لا يوجد']::text[], NULL, NULL, NULL, false, 7),
   ('project', 'SUPPLY_SCOPE', 'deliveryToSite', 'مطلوب التوصيل للموقع', 'boolean', NULL, NULL, NULL, NULL, true, 1),
   ('project', 'SUPPLY_SCOPE', 'offloadingBy', 'التنزيل والتفريغ على', 'choice', ARRAY['المورّد', 'المالك']::text[], NULL, NULL, NULL, false, 2),
   ('project', 'SUPPLY_SCOPE', 'quantitiesKnown', 'الكميات', 'choice', ARRAY['محددة بجدول كميات', 'تقديرية', 'يحددها المورّد بعد المعاينة']::text[], NULL, NULL, NULL, true, 3),
