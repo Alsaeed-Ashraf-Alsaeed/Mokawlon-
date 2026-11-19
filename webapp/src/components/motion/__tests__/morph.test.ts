@@ -60,6 +60,14 @@ describe("alone, and with React's ViewTransition", () => {
     expect(renderToStaticMarkup(h(Morph, { of: "/ads/a1", children: photo }))).toBe(renderToStaticMarkup(photo));
   });
 
+  it("under a test's mock of react that lacks it (the ad form's tests stand in its hooks so): it loads, and the photo is drawn", async () => {
+    vi.resetModules();
+    vi.doMock("react", async (original) => ({ ...(await original<object>()) }));
+    const { Morph } = await import("@/components/motion/Morph");
+    const photo = h("img", { src: "/p.webp", alt: "" });
+    expect(renderToStaticMarkup(h(Morph, { of: "/ads/a1", children: photo }))).toBe(renderToStaticMarkup(photo));
+  });
+
   it("with it: the photo named by its address, morphing on a pair and still otherwise", async () => {
     const { Stub } = await withViewTransition();
     const { Morph, morphName } = await import("@/components/motion/Morph");

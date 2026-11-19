@@ -21,7 +21,18 @@ import * as React from "react";
  */
 type Transition = React.ComponentType<{ name: string; share?: string; default?: string; children: React.ReactNode }>;
 
-const ViewTransition = (React as unknown as { ViewTransition?: Transition }).ViewTransition;
+/**
+ * React's ViewTransition, where this React has one. Read guarded: a module mock of "react" (vitest's, in the tests that
+ * stand in its hooks) answers an export it lacks by throwing rather than with undefined, and the card's photo must still
+ * draw there; it took the ad form's three test files down when it was read bare (V12's full suite, 19 Nov).
+ */
+const ViewTransition: Transition | undefined = (() => {
+  try {
+    return (React as unknown as { ViewTransition?: Transition }).ViewTransition;
+  } catch {
+    return undefined;
+  }
+})();
 
 /**
  * The view-transition name for the thing at `address`: a CSS identifier (a name with `/`, `%` or a space would be
