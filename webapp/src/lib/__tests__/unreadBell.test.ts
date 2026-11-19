@@ -288,3 +288,15 @@ describe("the inbox's own marks ask the bell again, once the server took them", 
     vi.doUnmock("@/lib/api/notifications");
   });
 });
+
+describe("where the bell is drawn", () => {
+  const src = (path: string) => readFileSync(join(__dirname, "..", "..", path), "utf8");
+
+  it("the header: in the wide row before «حسابي», and in the narrow row before its menu (the site's navigation, the app's tab bar)", () => {
+    const header = src("components/SiteHeader.tsx");
+    expect(header).toContain('import { NotificationsBell } from "@/components/me/notifications/NotificationsBell";');
+    expect(header).toMatch(/lg:flex">\n\s*<NotificationsBell \/>\n\s*<AccountSlot \/>/);
+    expect(header).toMatch(/lg:hidden">\n\s*<NotificationsBell \/>\n\s*<CtaLink/);
+    expect(header.match(/<NotificationsBell\b/g)).toHaveLength(2);
+  });
+});

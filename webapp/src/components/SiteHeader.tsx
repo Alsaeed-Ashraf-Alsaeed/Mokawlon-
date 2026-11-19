@@ -11,6 +11,7 @@ import { EASE, FAST, MEDIUM, SPRING, STAGGER, seconds } from "@/lib/motion";
 import { Sheet } from "@/components/ui/Sheet";
 import { Magnetic } from "@/components/ui/Magnetic";
 import { AccountMenu, SignInLink, useSignedIn } from "@/components/auth/AccountMenu";
+import { NotificationsBell } from "@/components/me/notifications/NotificationsBell";
 import { SIGN_IN, headerCta, type HeaderCta } from "@/lib/headerCta";
 import { AppLink, AppLink as Link } from "@/components/nav/AppLink";
 import { useHydrated } from "@/lib/useHydrated";
@@ -361,6 +362,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="ms-auto hidden shrink-0 items-center gap-2 lg:flex">
+          <NotificationsBell />
           <AccountSlot />
           <AppLink
             href={CTA_SECOND.href}
@@ -375,6 +377,7 @@ export function SiteHeader() {
         </div>
 
         <div className="ms-auto flex items-center gap-1.5 lg:hidden">
+          <NotificationsBell />
           <CtaLink cta={CTA} ready={mounted} className="btn btn-primary hidden px-4 py-2 text-[13px] sm:inline-flex" />
           <button
             type="button"
