@@ -71,7 +71,8 @@ export const revalidate = 3600;
  *
  * ## Read cost
  *
- * Unchanged: the same six calls with the same limits, behind the hour-long
+ * Seven calls: the six it had, with the same limits, and the projects strip's
+ * one page of the board (`HomeProjects`, the app's 15), all behind the hour-long
  * `revalidate` and the listing caches. Everything else is drawn from `PLACES`,
  * `TRADES` and `PROPERTY_GROUPS`, which are generated constants and cost
  * nothing. Every sentence, link and figure the page had, it still has; the
