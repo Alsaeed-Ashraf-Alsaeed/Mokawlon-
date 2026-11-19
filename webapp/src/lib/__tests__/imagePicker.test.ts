@@ -62,9 +62,10 @@ describe("the picker brings no Firebase with it", () => {
     };
     visit(file);
     expect(uses).toEqual(["upload = uploadToFirebase"]);
-    // And the default is called by `add` alone, on the files picked.
+    // And the default is called by `add` alone, on the files picked, one after another (the app's 931ad3dd).
     expect(picker.match(/\bupload\(/g)).toHaveLength(1);
-    expect(picker).toContain("const urls = await Promise.all(picked.map((f) => upload(f)));");
+    expect(picker).toContain("        return (await upload(item.file)).url;\n");
+    expect(picker).toContain("    await uploadInTurn(picked, send, settle, sending);\n");
   });
 });
 

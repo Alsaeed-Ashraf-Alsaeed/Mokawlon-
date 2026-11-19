@@ -7,6 +7,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
 import { ImagePicker } from "@/components/ImagePicker";
+import { UploadWaitLine } from "@/components/UploadWaitLine";
+import { SendButton, sendPhase } from "./SendButton";
+import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isPlace } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
@@ -149,6 +152,10 @@ export function RequestForm({
   const restored = useRef(false);
 
   const [busy, setBusy] = useState(false);
+  /** Saved: the send stays a ✓ while the page moves on, and sends nothing again. */
+  const [isSent, setIsSent] = useState(false);
+  /** Photos still uploading (the app's 931ad3dd): the send reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
+  const wait = useUploadWait();
   /** A refusal that names no field: the network, a duplicate project. Every problem a field can own is drawn on it. */
   const [error, setError] = useState("");
   /** Every step's problems are drawn once «أنشر طلبك» was pressed (the app draws a step's at «التالي»; the site's six
@@ -344,7 +351,10 @@ export function RequestForm({
     e.preventDefault();
     // Here and not only on `disabled`: a fast double-tap's second event fires
     // before React has re-rendered the button.
-    if (busy) return;
+    if (busy || isSent) return;
+    // A photo joins the gallery only once its upload is done, so a save sent now would go without it: nothing is sent,
+    // and the line beside the send says to wait («انتظر حتى يكتمل رفع الصور ثم انشر طلبك»), until the last photo lands.
+    if (wait.holds()) return;
     // Every step's problems from now on, drawn on their fields and listed above the form; the server's of the last save
     // are asked again. A new list each time, so the form draws again even when nothing else changed.
     setTried(true);
@@ -401,6 +411,7 @@ export function RequestForm({
       }
       clearRequestDraft(phone);
       router.push(engine.landing);
+      setIsSent(true);
       router.refresh();
     } catch {
       // The engine itself did not arrive (its chunk failed to load): nothing was written.
@@ -777,20 +788,20 @@ export function RequestForm({
               disabled={busy}
               hint={`اختياري وحتى ${MAX_REQUEST_IMAGES} — صورة واحدة توفّر زيارة معاينة.`}
               upload={pickPhoto}
+              onUploadingChanged={wait.reporter("sitePhotos")}
             />
           </div>
           </Framed>
         </section>
       )}
 
-      <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          className="btn btn-primary px-6 py-3"
-          disabled={busy}
-        >
-          {busy ? "جارٍ الحفظ…" : existing ? "حفظ التعديلات" : "أنشر طلبك"}
-        </button>
+      <div className="space-y-3">
+        <SendButton
+          phase={sendPhase({ sent: isSent, busy, uploading: wait.uploading > 0 })}
+          label={existing ? "حفظ التعديلات" : "أنشر طلبك"}
+          busyLabel="جارٍ الحفظ…"
+        />
+        <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.request}</UploadWaitLine>
       </div>
     </form>
   );
