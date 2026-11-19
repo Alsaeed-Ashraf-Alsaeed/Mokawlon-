@@ -11,6 +11,7 @@ import { IdeaTile } from "@/components/IdeaTile";
 import { bookFromCore, bookFromFirestore, type BookView } from "@/lib/models/ideabookView";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyIdeabookActions } from "@/components/me/MyIdeabookActions";
+import { RequestFromBook } from "@/components/requests/RequestLikeThis";
 import { decodeSegment } from "@/lib/safe";
 import { ideabook } from "../../../../../../backend/core/src/ideabooks.ts";
 import { UUID_PATTERN } from "../../../../../../backend/core/src/ids.ts";
@@ -86,6 +87,7 @@ export default async function IdeabookPage({ params }: Params) {
           ))}
         </ul>
       )}
+      <RequestFromBook bookId={book.id} images={book.photos.map((p) => p.tile.imageUrl)} />
     </MeShell>
   );
 }
