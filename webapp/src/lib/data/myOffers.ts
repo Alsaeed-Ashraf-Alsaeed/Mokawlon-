@@ -1,41 +1,137 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { awaitingReview, type AskedServiceStatus } from "@/lib/models/askedService";
+import { applicationFromJson, type Application } from "@/lib/models/application";
+import {
+  cardEdge, chipFromStatus, messagesCustomer, offerTitle, offerUpdatesFor, pillTone, standingOf,
+  type CardEdge, type OfferChip, type OfferUpdate, type PillTone,
+} from "@/lib/models/myOffers";
 import type { OfferRow } from "@/lib/data/me";
 import type { MyOffer } from "../../../../backend/core/src/application-read.ts";
 
 /**
- * One of the contractor's own quotes as «عروضي» lists it on the new backend (core's myOffers, D19 — what the API's GET
- * /me/offers answers), as the app's API build reads it for its offers page (quotes_api.dart's offerJsonFromApi): the
- * quote's address, its message, its standing, its price, its duration and its materials, and when it was filed (W-2q).
- * The project is linked by its canonical address, the slug D19's row carries — by its id the public page answers a
- * redirect, and a prefetched redirect looped (the W-2n review's F1) — and only where the public page shows it: not a
- * project awaiting review or turned down, and not one taken down, which D19 lists with no project at all.
- *
- * And on an approved quote, the project's payment schedule by the project's id (`planHref`): the hired contractor's page
- * for it, as the app draws «مراحل المشروع والدفعات» on the project once the quote is approved — on no other quote, and on
- * none whose project D19 no longer lists.
- *
- * And the project's id itself (`requestId`), where «سحب العرض» takes the quote back by it (D14): the same id `planHref`
- * already carries, on any quote whose project D19 lists.
- *
- * WHAT IT LEAVES BEHIND: the account ids core's row carries — the contractor's own, the visit's proposer's — none of
- * which the list draws.
+ * One card of «عروضي», everything the page draws for it and nothing more (my_offers_page.dart's _OfferCard): what it
+ * opens, its title and place, the chip it stands under (its pill and its edge), the offer's terms for the offer line,
+ * what the customer did and whose move it is, and whether «مراسلة العميل» is on it. Server-side: of it, only the
+ * project's id, the project's line and the quote's status reach a client component (MessageCustomer, WithdrawMyOffer).
  */
-export function offerRowFromMine(o: MyOffer): OfferRow {
+export interface MyOfferCard {
+  /** The card's identity in the list: the quote's id on the new backend, the document's path on Firebase. */
+  key: string;
+  /** The project's id on the new backend — the quote's own `requestId`, there whether or not D19 still lists the project:
+   *  what «عرضي على هذا المشروع» opens by, «سحب العرض» withdraws by (D14) and «مراسلة العميل» opens the hire's
+   *  conversation by (J2 by hire). Null on Firebase. */
+  requestId: string | null;
+  /** What the whole card opens: «عرضي على هذا المشروع» (`/me/offers/<project>`, the app's MyQuotePage) on the new backend,
+   *  as the app opens it for every row, its project gone or not (D2 says which); the project's public page on Firebase. */
+  href: string | null;
+  title: string;
+  /** The project's line (D19's `request.details`, cut to 200 by core), '' where D19 lists no project: J2's summary. */
+  projectSummary: string;
+  /** The project's city, '' where none is known. */
+  location: string;
+  /** The customer's name: '' on the new backend, which sends no customer (D19); drawn only where there is one. */
+  customerName: string;
+  standing: OfferChip;
+  pill: PillTone;
+  edge: CardEdge;
+  /** The offer's terms and standing, read as the app reads them, for the offer line and the updates. */
+  quote: Application;
+  updates: OfferUpdate[];
+  messagesCustomer: boolean;
+}
+
+/**
+ * D19's offer (core's myOffers) as the app's API build reads it (quotes_api.dart's offerJsonFromApi, then
+ * ServiceApplication.fromJson): the terms and the standing, the visit by its moment and status and whether the reader
+ * proposed it, the talk in order with each round's side by its role, the milestones by their `stageKey`, the project's
+ * line and city. NOT the account ids core's row carries — the contractor's, the visit's proposer's, each round's author's
+ * — none of which the card draws: the visit's proposer as `visitProposedByMe` only, a round's author as its role only.
+ */
+export function applicationFromOffer(o: MyOffer, city: string): Application {
   return {
-    path: o.id,
-    customerPhone: "",
-    serviceDate: "",
-    message: o.message,
-    price: o.price,
-    durationDays: o.durationDays,
-    materials: o.materials,
-    status: o.status,
-    date: o.filedAt,
-    href: o.request && !awaitingReview(o.request.status as AskedServiceStatus) ? `/requests/${encodeURIComponent(o.request.slug)}` : null,
-    planHref: o.request && o.status === "approved" ? `/me/offers/${encodeURIComponent(o.request.id)}/plan` : null,
-    requestId: o.request?.id ?? null,
+    ...applicationFromJson({
+      contractorPhone: "",
+      message: o.message,
+      date: o.filedAt,
+      status: o.status,
+      price: o.price,
+      durationDays: o.durationDays,
+      validDays: o.validDays,
+      materials: o.materials,
+      vat: o.vat,
+      vatRate: o.vatRate,
+      costLabour: o.costLabour,
+      costMaterials: o.costMaterials,
+      costEquipment: o.costEquipment,
+      costOther: o.costOther,
+      negotiation: o.negotiation,
+      visitAt: o.visit.at ?? "",
+      visitStatus: o.visit.status,
+      visitProposedBy: "",
+      rounds: o.thread.map((r) => ({ by: r.byRole, kind: r.kind, price: r.price, durationDays: r.durationDays, note: r.note, at: r.at })),
+      proposedStages: o.proposedStages.map((s) => ({ id: s.stageKey, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note })),
+      projectSummary: o.request?.details ?? "",
+      projectLocation: city,
+      customerName: "",
+    }),
+    apiId: o.id,
+    visitProposedByMe: o.visit.proposedByMe,
+  };
+}
+
+/** One of the visitor's own quotes as «عروضي» draws it on the new backend, `city` the name of its project's city. */
+export function offerCardFromMine(o: MyOffer, city: string | null): MyOfferCard {
+  const quote = applicationFromOffer(o, city ?? "");
+  const standing = standingOf({ chip: o.chip, status: quote.status, lostToHire: o.lostToHire });
+  const updates = offerUpdatesFor(quote);
+  return {
+    key: o.id,
+    requestId: o.requestId,
+    href: `/me/offers/${encodeURIComponent(o.requestId)}`,
+    title: offerTitle(quote.projectSummary, o.filedAt),
+    projectSummary: quote.projectSummary,
+    location: quote.projectLocation,
+    customerName: "",
+    standing,
+    pill: pillTone(standing),
+    edge: cardEdge(standing, updates),
+    quote,
+    updates,
+    messagesCustomer: messagesCustomer(standing, o.requestId),
+  };
+}
+
+/**
+ * A Firebase build's row (the fifty newest documents filed under the visitor's number) as the same card: its standing by
+ * its own status (no project state, no chip), titled by its project's date (the row carries no excerpt), opening the
+ * project's public page by the address its date makes. No talk, no visit, no conversation by hire and no withdrawal:
+ * the row carries none of them, and new work is the new backend's.
+ */
+export function offerCardFromFirebase(row: OfferRow): MyOfferCard {
+  const quote = applicationFromJson({
+    contractorPhone: "",
+    message: row.message,
+    date: row.date,
+    status: row.status,
+    price: row.price ?? 0,
+    durationDays: row.durationDays ?? 0,
+    materials: row.materials,
+  });
+  const standing = chipFromStatus({ status: quote.status, lostToHire: false });
+  return {
+    key: row.path,
+    requestId: null,
+    href: row.href,
+    title: offerTitle("", row.serviceDate),
+    projectSummary: "",
+    location: "",
+    customerName: "",
+    standing,
+    pill: pillTone(standing),
+    edge: cardEdge(standing, []),
+    quote,
+    updates: [],
+    messagesCustomer: false,
   };
 }

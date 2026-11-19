@@ -1,7 +1,11 @@
-// منصة مقاولون — the contractor's «عروضي» (/me/offers) on the new backend (W-2q): their own quotes read as the app's API
-// build reads them, each project linked by its canonical address and only where its public page shows it, and nothing
-// of core's account ids handed to the page.
+// منصة مقاولون — the contractor's «عروضي» (/me/offers) as the app's current my_offers_page.dart reads it: on the new backend
+// ONE transaction as the visitor — core's myOffers (D19) under the chip and the order the address asks (`?chip=`
+// `?sort=`), from its cursor (`?cursor=`), fifty at most, with every chip's count on the first page and each offer's talk
+// inline — every offer a card opening «عرضي على هذا المشروع» by its project's id, keyset pages with «عرض المزيد», and
+// nothing of core's account ids handed to the page; on Firebase, its fifty newest documents, unpaged. Run with its server
+// reads stood in; the offers' SQL is core's own, against a stood-in database.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { isValidElement, cloneElement, type ReactElement } from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -10,6 +14,7 @@ const server = vi.hoisted(() => ({
   mode: "api" as "api" | "firebase", asked: [] as string[],
   visitor: true, statements: [] as Array<{ text: string; values?: unknown[] }>,
   answer: (() => []) as (text: string, values?: unknown[]) => unknown[],
+  core: [] as unknown[],
 }));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
 vi.mock("@/lib/auth/account", () => ({
@@ -29,222 +34,303 @@ vi.mock("@/lib/data/me", () => ({
     href: "/requests/2026-10-23-09-00-00-000000", planHref: null, requestId: null,
   }]),
 }));
-vi.mock("@/components/me/MeShell", () => ({
-  MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; },
-  Empty: function Empty() { return null; },
+vi.mock("@/lib/data/placeCatalogue", () => ({
+  places: () => ({
+    cardPlaceNames: async ({ cityId }: { cityId: number | null }) =>
+      (server.asked.push(`city ${cityId}`), { city: cityId === 10 ? "الرياض" : null, district: null }),
+  }),
 }));
-vi.mock("@/components/motion/Reveal", () => ({ Reveal: function Reveal(p: { children?: unknown }) { return p.children ?? null; } }));
+// What the page asks core, recorded, and core's own answer to it.
+vi.mock("../../../../backend/core/src/application-read.ts", async (original) => {
+  const real = await original<typeof import("../../../../backend/core/src/application-read.ts")>();
+  return { ...real, myOffers: async (tx: never, opts: never) => (server.core.push(opts), real.myOffers(tx, opts)) };
+});
+vi.mock("@/components/me/MeShell", () => ({ MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; } }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<object>()),
   redirect: (to: string) => { server.asked.push(`redirect ${to}`); throw new Error(`NEXT_REDIRECT ${to}`); },
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 
 const SRC = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const dart = (p: string) => readFileSync(join(SRC, "..", "..", "mobile-app/lib", p), "utf8");
 
 const P = (n: number) => `01a1680${n}-2c3d-7e4f-8a9b-0c1d2e3f4a5b`;
 const Q = (n: number) => `01a1681${n}-aaaa-7e4f-8a9b-0c1d2e3f4a5b`;
-/** Account ids core's rows carry and the list never draws: the contractor's own, a visit's proposer. */
+/** Account ids core's rows carry and the page never draws: the contractor's own, a visit's proposer, a round's author. */
 const ME = "01a1aaaa-c0c0-7000-8000-000000000001";
 const PROPOSER = "01a1bbbb-c0c0-7000-8000-000000000002";
+const AUTHOR = "01a1cccc-c0c0-7000-8000-000000000003";
 
-/** core's row for one of the contractor's quotes, on a project in `status` (or none: taken down). */
+/** core's row for one of the contractor's quotes, on a project in `status` (or none: one D19 no longer lists). */
 const ROW = (n: number, status: string | null, extra: Record<string, unknown> = {}) => ({
   id: Q(n), request_id: P(n), contractor_id: ME, contractor_name: "مؤسسة السباكة", contractor_slug: "sabaka",
   contractor_image: "", rating_score: "4.5", rating_count: 8, message: `عرض رقم ${n}`, price: "15000", duration_days: 10,
   valid_days: 14, materials: "included", vat: "excluded", vat_rate: "15", status: "pending", negotiation: "none", rounds: 0,
   visit_at: "2026-10-30T07:00:00Z", visit_status: "proposed", visit_proposed_by: PROPOSER, visit_mine: false,
-  filed_at: `2026-10-2${n}T08:00:00Z`, decided_at: null, proposed_stages: [],
-  cost_labour: "0", cost_materials: "0", cost_equipment: "0", cost_other: "0", sort_key: `2026-10-2${n} 08:00:00+00`,
+  filed_at: `2026-10-2${n % 10}T08:00:00Z`, decided_at: null, lost_to_hire: false, proposed_stages: [],
+  cost_labour: "0", cost_materials: "0", cost_equipment: "0", cost_other: "0", sort_key: `2026-10-2${n % 10} 08:00:00+00`,
   request_id_seen: status === null ? null : P(n), request_slug: status === null ? null : `مشروع-${n}`,
-  request_details: status === null ? null : "ترميم حمامين", request_status: status, request_city: status === null ? null : 10,
+  request_details: status === null ? null : `ترميم رقم ${n}`, request_status: status, request_city: status === null ? null : 10,
+  chip: status === null ? "closed" : "open",
   ...extra,
 });
-function database(rows: unknown[]) {
-  server.answer = (text) => {
-    if (text.includes("FROM accounts a")) return [{ id: ME, phone: "+966590008011", name: "مؤسسة السباكة", nafath: false, has_profile: true, verification_status: "none" }];
-    if (text.includes("WHERE a.contractor_id = app_account_id()")) return rows;
+/** The rounds core reads for the page, by quote. */
+let ROUNDS: Record<string, unknown[]> = {};
+const isList = (t: string) => t.includes("WHERE a.contractor_id = app_account_id()") && t.includes("ORDER BY");
+const isCounts = (t: string) => t.includes("count(*) FILTER (WHERE");
+function database(rows: unknown[], counts: Record<string, number> = { all: rows.length }) {
+  server.answer = (text, values) => {
+    if (isList(text)) return rows;
+    if (isCounts(text)) return [counts];
+    if (text.includes("WHERE application_id = ANY($1::uuid[])")) {
+      const ids = (values?.[0] ?? []) as string[];
+      return ids.flatMap((id) => (ROUNDS[id] ?? []).map((r) => ({ application_id: id, ...(r as object) })));
+    }
     return [];
   };
 }
+const listing = () => server.statements.filter((s) => isList(s.text));
 
 beforeEach(() => {
-  server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => [];
+  server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => []; server.core.length = 0;
+  server.mode = "api"; ROUNDS = {};
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
-async function offers(rows: unknown[]) {
-  const { myOffers } = await import("../../../../backend/core/src/application-read.ts");
-  database(rows);
-  return (await myOffers({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, { limit: 50 })).items;
+type El = ReactElement<Record<string, unknown>>;
+/** The page with its server parts run: each async component awaited where it stands (the Suspense's offers). */
+async function resolve(node: unknown): Promise<unknown> {
+  if (Array.isArray(node)) return Promise.all(node.map(resolve));
+  if (!isValidElement(node)) return node;
+  const el = node as El;
+  if (typeof el.type === "function" && el.type.constructor.name === "AsyncFunction") {
+    return resolve(await (el.type as (p: unknown) => Promise<unknown>)(el.props));
+  }
+  if (el.props.children === undefined) return el;
+  return cloneElement(el, undefined, ...([await resolve(el.props.children)].flat() as React.ReactNode[]));
+}
+function all(node: unknown, type: unknown, out: El[] = []): El[] {
+  if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
+  if (!isValidElement(node)) return out;
+  const el = node as El;
+  if (el.type === type) out.push(el);
+  all(el.props.children, type, out);
+  return out;
 }
 
-describe("a quote as «عروضي» lists it (offerRowFromMine)", () => {
-  it("its address, message, standing, price, duration, materials and filing, as the app reads them", async () => {
-    const { offerRowFromMine } = await import("@/lib/data/myOffers");
-    const [row] = (await offers([ROW(1, "open", { status: "approved", materials: "excluded", price: "0", duration_days: 0 })])).map(offerRowFromMine);
-    expect(row).toEqual({
-      path: Q(1), customerPhone: "", serviceDate: "", message: "عرض رقم 1", price: 0, durationDays: 0, materials: "excluded",
-      status: "approved", date: "2026-10-21T08:00:00.000Z", href: `/requests/${encodeURIComponent("مشروع-1")}`,
-      planHref: `/me/offers/${P(1)}/plan`, requestId: P(1),
-    });
-  });
+async function run(mode: "api" | "firebase", params: Record<string, string> = {}) {
+  server.mode = mode;
+  const { default: MyOffersPage } = await import("@/app/me/offers/page");
+  const page = await resolve(await MyOffersPage({ searchParams: Promise.resolve(params) }));
+  const { OffersBoard } = await import("@/components/me/myOffers/OffersBoard");
+  const { OfferCardsList } = await import("@/components/me/myOffers/OfferCardsList");
+  const { OfferCard } = await import("@/components/me/myOffers/OfferCard");
+  const [board] = all(page, OffersBoard);
+  const items = ((board?.props.items ?? all(page, OfferCardsList)[0]?.props.items ?? []) as { key: string; card: El }[]);
+  const cards = items.map((i) => all(i.card, OfferCard)[0]?.props.card as import("@/lib/data/myOffers").MyOfferCard);
+  return { page, board, items, cards };
+}
 
-  it("SITE-CONTRACTOR-PLAN: an approved quote, and only one, opens the project's payment schedule as its contractor's", async () => {
-    const { offerRowFromMine } = await import("@/lib/data/myOffers");
-    const rows = (await offers([
-      ROW(1, "inProgress", { status: "approved" }), ROW(2, "completed", { status: "approved" }),
-      ROW(3, "open", { status: "pending" }), ROW(4, "inProgress", { status: "rejected" }), ROW(5, "open", { status: "withdrawn" }),
-      // Approved on a project D19 no longer lists (taken down, or its customer gone): E1 would answer nothing for it.
-      ROW(6, null, { status: "approved" }),
-    ])).map(offerRowFromMine);
-    expect(rows.map((r) => r.planHref)).toEqual([`/me/offers/${P(1)}/plan`, `/me/offers/${P(2)}/plan`, null, null, null, null]);
-    // The page that address opens is the contractor's own (its own test: planFlow.test.ts).
-    expect(read("app/me/offers/[id]/plan/page.tsx")).toContain("if (!quote || quote.status !== \"approved\") return { me, hired: false, view: null };");
-  });
-
-  it("links a project by its slug wherever the public page shows it, and nowhere else", async () => {
-    const { offerRowFromMine } = await import("@/lib/data/myOffers");
-    const rows = (await offers([
-      ROW(1, "open"), ROW(2, "inProgress"), ROW(3, "closed"), ROW(4, "completed"), ROW(5, "pending"), ROW(6, "rejected"), ROW(7, null),
-    ])).map(offerRowFromMine);
-    expect(rows.map((r) => r.href)).toEqual([
-      ...[1, 2, 3, 4].map((n) => `/requests/${encodeURIComponent(`مشروع-${n}`)}`), null, null, null,
-    ]);
-  });
-
-  it("hands on no account id core's row carries, and the project's id only as the address «سحب العرض» and the schedule use", async () => {
-    const { offerRowFromMine } = await import("@/lib/data/myOffers");
-    const rows = await offers([ROW(1, "open")]);
-    // CONTROL: core's row does carry all three.
-    for (const id of [ME, PROPOSER, P(1)]) expect(JSON.stringify(rows)).toContain(id);
-    const [open] = rows.map(offerRowFromMine);
-    for (const id of [ME, PROPOSER]) expect(JSON.stringify(open)).not.toContain(id);
-    // The project's id is D14's address for a withdrawal, and nowhere else on the row.
-    expect(open.requestId).toBe(P(1));
-    expect(JSON.stringify({ ...open, requestId: null })).not.toContain(P(1));
-    // Hired: the schedule's address too, and nowhere else.
-    const [hired] = (await offers([ROW(1, "inProgress", { status: "approved" })])).map(offerRowFromMine);
-    for (const id of [ME, PROPOSER]) expect(JSON.stringify(hired)).not.toContain(id);
-    expect(JSON.stringify({ ...hired, planHref: null, requestId: null })).not.toContain(P(1));
-    // A quote whose project D19 no longer lists (taken down, or its customer gone) has no address to withdraw by.
-    const [gone] = (await offers([ROW(2, null)])).map(offerRowFromMine);
-    expect(gone.requestId).toBeNull();
-  });
-});
-
-describe("«عروضي», run with its server reads stood in", () => {
-  type El = { type: unknown; props: Record<string, unknown> };
-  function all(node: unknown, type: unknown, out: El[] = []): El[] {
-    if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
-    if (!node || typeof node !== "object" || !("props" in node)) return out;
-    const el = node as El;
-    if (el.type === type) out.push(el);
-    all(el.props.children, type, out);
-    return out;
-  }
-  async function run(mode: "api" | "firebase", cursor?: string) {
-    server.mode = mode;
-    const { default: MyOffersPage } = await import("@/app/me/offers/page");
-    const { AppLink } = await import("@/components/nav/AppLink");
-    const page = await MyOffersPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
-    const links = all(page, AppLink);
-    return {
-      page, hrefs: links.filter((e) => e.props.children !== "عروض أقدم").map((e) => String(e.props.href)),
-      older: links.filter((e) => e.props.children === "عروض أقدم").map((e) => String(e.props.href)),
-    };
-  }
-
-  it("on the new backend: the visitor's own quotes, in one transaction, the fifty newest, each project by its slug", async () => {
-    database([ROW(1, "open"), ROW(2, "pending"), ROW(3, null)]);
-    const { page, hrefs } = await run("api");
-    expect(server.asked).toEqual(["asVisitor"]);
-    const listing = server.statements.find((s) => s.text.includes("WHERE a.contractor_id = app_account_id()"));
-    expect(listing?.values).toEqual([null, 51]);
+describe("«عروضي» on the new backend", () => {
+  it("ONE transaction as the visitor: core's myOffers, fifty at most, «الكل» and «الأحدث» from the top; the counts asked on the first page", async () => {
+    database([ROW(1, "open"), ROW(2, "pending"), ROW(3, null)], { all: 3, open: 1, closed: 2, active: 1 });
+    const { board, cards } = await run("api");
+    expect(server.asked.filter((a) => a === "asVisitor")).toEqual(["asVisitor"]);
+    expect(server.core).toEqual([{ filter: "all", sort: "latest", cursor: null, limit: 50 }]);
+    expect(listing().map((s) => s.values)).toEqual([[null, 51]]);
+    expect(server.statements.filter((s) => isCounts(s.text))).toHaveLength(1);
     // Fifty asked, as Firebase's list reads fifty: core clamps any ask to fifty, so the statement alone cannot tell.
-    expect(read("app/me/offers/page.tsx")).toContain("await myOwnOffers(tx, { cursor, limit: SHOWN });");
+    expect(read("app/me/offers/page.tsx")).toContain("await myOwnOffers(tx, { filter, sort, cursor, limit: SHOWN });");
     expect(read("app/me/offers/page.tsx")).toContain("const SHOWN = 50;");
-    // One link, the open project's, by its slug; none by an id, none for a project the public page does not show.
-    expect(hrefs).toEqual([`/requests/${encodeURIComponent("مشروع-1")}`]);
-    expect(JSON.stringify(page)).not.toMatch(/\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/);
-    for (const id of [ME, PROPOSER]) expect(JSON.stringify(page)).not.toContain(id);
+    // The counts drawn, each chip by its name (an older build's `active` read nowhere), the chip and order asked.
+    expect(board.props).toMatchObject({ filter: "all", sort: "latest", more: null, counts: { all: 3, open: 1, closed: 2 } });
+    expect(board.props.counts).not.toHaveProperty("active");
+    expect(cards.map((c) => c.key)).toEqual([Q(1), Q(2), Q(3)]);
   });
 
-  it("SITE-CONTRACTOR-PLAN: a hired contractor's quote links the project and its payment schedule; no other quote links a schedule", async () => {
-    database([ROW(1, "inProgress", { status: "approved" }), ROW(2, "open"), ROW(3, null, { status: "approved" })]);
-    const { page, hrefs } = await run("api");
-    expect(hrefs).toEqual([`/requests/${encodeURIComponent("مشروع-1")}`, `/me/offers/${P(1)}/plan`, `/requests/${encodeURIComponent("مشروع-2")}`]);
-    const { AppLink } = await import("@/components/nav/AppLink");
-    const plan = all(page, AppLink).filter((e) => String(e.props.href).endsWith("/plan"));
-    // In the app's words for its card (plan_entry_card.dart).
-    expect(plan.map((e) => e.props.children)).toEqual(["مراحل المشروع والدفعات"]);
-    expect(readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/widgets/project_plan/plan_entry_card.dart"), "utf8"))
-      .toContain("'مراحل المشروع والدفعات',");
+  it("THE CHIP AND THE ORDER THE ADDRESS ASKS reach core, and core asks them: «مقبول - جارٍ» by «الأعلى سعرًا»", async () => {
+    database([ROW(1, "inProgress", { status: "approved", chip: "accepted", price: "90000" })]);
+    const { board } = await run("api", { chip: "accepted", sort: "priceHigh" });
+    expect(server.core).toEqual([{ filter: "accepted", sort: "priceHigh", cursor: null, limit: 50 }]);
+    const [list] = listing();
+    expect(list.text).toContain("AND (a.status = 'approved' AND r.id IS NOT NULL AND r.status NOT IN ('completed', 'closed'))");
+    expect(list.text).toContain("ORDER BY nullif(a.price, 0) DESC NULLS LAST, a.id DESC");
+    expect(board.props).toMatchObject({ filter: "accepted", sort: "priceHigh" });
+    // A word this build does not know asks for «الكل» and «الأحدث», never a guess.
+    server.core.length = 0;
+    database([]);
+    await run("api", { chip: "active", sort: "cheapest" });
+    expect(server.core).toEqual([{ filter: "all", sort: "latest", cursor: null, limit: 50 }]);
   });
 
-  it("MINE-SET: a page past the fiftieth by D19's own cursor (`?cursor=`), «عروض أقدم» to the next while core hands one back and none on the last; a cursor that is not D19's, or one past rows since removed, back to the first page", async () => {
+  it("A CARD PER OFFER, each under the chip the server put it under: its word, its title, its city, and the app's fallback with no chip", async () => {
+    database([
+      ROW(1, "open"), ROW(2, "inProgress", { status: "approved", chip: "accepted" }), ROW(3, "completed", { status: "approved", chip: "done" }),
+      ROW(4, "open", { status: "rejected", chip: "notPicked", lost_to_hire: true }), ROW(5, "open", { status: "rejected", chip: "notAccepted" }),
+      ROW(6, "open", { status: "withdrawn", chip: "withdrawn" }), ROW(7, "closed", { status: "approved", chip: "cancelled" }),
+      ROW(8, "closed", { chip: "closed" }),
+      // A server that sends no chip: the offer's own status, and its mark, say the nearest.
+      ROW(9, "open", { status: "rejected", chip: null, lost_to_hire: true }),
+    ]);
+    const { cards } = await run("api");
+    expect(cards.map((c) => c.standing)).toEqual(["open", "accepted", "done", "notPicked", "notAccepted", "withdrawn", "cancelled", "closed", "notPicked"]);
+    expect(cards.map((c) => c.pill)).toEqual(["amber", "accent", "accent", "muted", "muted", "muted", "muted", "muted", "muted"]);
+    expect(cards.map((c) => c.messagesCustomer)).toEqual([false, true, true, false, false, false, false, false, false]);
+    expect(cards[0]).toMatchObject({ title: "ترميم رقم 1", location: "الرياض", customerName: "", projectSummary: "ترميم رقم 1" });
+    // The city named from the process's catalogue, once per offer that has one.
+    expect(server.asked.filter((a) => a.startsWith("city"))).toEqual(Array(9).fill("city 10"));
+  });
+
+  it("THE WHOLE CARD opens «عرضي على هذا المشروع» by the project's id — its project gone or not — and no card links the public page or the schedule", async () => {
+    database([ROW(1, "open"), ROW(2, "inProgress", { status: "approved", chip: "accepted" }), ROW(3, null), ROW(4, "pending")]);
+    const { cards } = await run("api");
+    expect(cards.map((c) => c.href)).toEqual([1, 2, 3, 4].map((n) => `/me/offers/${P(n)}`));
+    expect(cards.map((c) => c.requestId)).toEqual([1, 2, 3, 4].map(P));
+    // A project D19 no longer lists: titled by the offer's day, in no city.
+    expect(cards[2]).toMatchObject({ title: "مشروع بتاريخ 2026-10-23", location: "", projectSummary: "" });
+    // The app's card opens MyQuotePage, nothing else: no project page, no «مراحل المشروع والدفعات» (PlanEntryCard is drawn
+    // nowhere in the app now).
+    const page = dart("ui/pages/my_offers_page.dart");
+    expect(page).toContain("child: MyQuotePage(askedService: project!),");
+    for (const gone of ["PlanEntryCard", "FullAskedServicePage"]) expect(page).not.toContain(gone);
+    expect(JSON.stringify(cards.map((c) => c.href))).not.toMatch(/\/requests\/|\/plan/);
+  });
+
+  it("WHAT THE CUSTOMER DID comes with each offer, read for the whole page in one query: the new price, owed, the card amber", async () => {
+    ROUNDS = { [Q(1)]: [{ ordinal: 1, by_id: AUTHOR, by_role: "customer", kind: "counter", price: "12000", duration_days: 0, note: "", at: "2026-11-18T08:00:00Z" }] };
+    database([ROW(1, "open", { negotiation: "countered", visit_status: "none", visit_at: null }), ROW(2, "open", { visit_status: "none", visit_at: null })]);
+    const { cards } = await run("api");
+    const threads = server.statements.filter((s) => s.text.includes("WHERE application_id = ANY($1::uuid[])"));
+    expect(threads.map((s) => s.values)).toEqual([[[Q(1), Q(2)]]]);
+    expect(cards[0].updates.map((u) => [u.title, u.detail, u.tag, u.tone])).toEqual([
+      ["العميل اقترح سعرًا جديدًا", "12,000 ريال بدل 15,000 ريال", "بانتظار ردك", "owed"],
+    ]);
+    expect([cards[0].edge, cards[1].edge, cards[1].updates]).toEqual(["owed", "plain", []]);
+  });
+
+  it("hands on no account id core's rows carry: the contractor's, the visit's proposer's, a round's author's", async () => {
+    ROUNDS = { [Q(1)]: [{ ordinal: 1, by_id: AUTHOR, by_role: "customer", kind: "counter", price: "12000", duration_days: 0, note: "", at: "2026-11-18T08:00:00Z" }] };
+    database([ROW(1, "open"), ROW(2, "inProgress", { status: "approved", chip: "accepted" })]);
+    const { page, cards } = await run("api");
+    // CONTROL: core's rows carry all three.
+    const rows = JSON.stringify([ROW(1, "open"), ROUNDS]);
+    for (const id of [ME, PROPOSER, AUTHOR]) expect(rows).toContain(id);
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(page as El);
+    for (const id of [ME, PROPOSER, AUTHOR]) {
+      expect(JSON.stringify(cards), id).not.toContain(id);
+      expect(html, id).not.toContain(id);
+    }
+    // The project's id only where the card opens, withdraws and opens the hire's conversation by it.
+    expect(html).toContain(`href="/me/offers/${P(1)}"`);
+  });
+
+  it("«سحب العرض» on every card, by the quote's project and its standing; «مراسلة العميل» on work won, by the project", async () => {
+    const { WithdrawMyOffer } = await import("@/components/me/WithdrawMyOffer");
+    const { MessageCustomer } = await import("@/components/me/myOffers/MessageCustomer");
+    database([ROW(1, "open"), ROW(2, "inProgress", { status: "approved", chip: "accepted" }), ROW(3, null), ROW(4, "pending", { status: "withdrawn", chip: "withdrawn" })]);
+    const { items } = await run("api");
+    const rendered = items.map((i) => {
+      const card = i.card;
+      return (card.type as (p: unknown) => unknown)(card.props);
+    });
+    expect(rendered.flatMap((r) => all(r, WithdrawMyOffer)).map((e) => e.props)).toEqual([
+      { requestId: P(1), status: "pending" }, { requestId: P(2), status: "approved" }, { requestId: P(3), status: "pending" },
+      { requestId: P(4), status: "withdrawn" },
+    ]);
+    expect(rendered.flatMap((r) => all(r, MessageCustomer)).map((e) => e.props)).toEqual([{ requestId: P(2), projectSummary: "ترميم رقم 2" }]);
+  });
+
+  it("PAGES BY D19'S OWN CURSOR: «عرض المزيد» to the next under the same chip and order while core hands one back, none on the last; the counts on the first page only", async () => {
     const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
     const at = "2026-10-21 08:00:00.123456+00";
     const id = (n: number) => `01a16${String(n).padStart(3, "0")}-aaaa-7e4f-8a9b-0c1d2e3f4a5b`;
-    const listing = () => server.statements.filter((q) => q.text.includes("WHERE a.contractor_id = app_account_id()"));
     // Fifty-one rows as the database answers, all at one instant: fifty drawn, and the one that says there is another page.
     database(Array.from({ length: 51 }, (_, n) => ROW(1, "open", { id: id(n), sort_key: at })));
-    const first = await run("api");
+    const first = await run("api", { chip: "open" });
     expect(listing().map((q) => q.values)).toEqual([[null, 51]]);
-    expect(all(first.page, "li")).toHaveLength(50);
-    expect(first.older).toEqual([`/me/offers?cursor=${encodeURIComponent(encodeCursor("filed", at, id(49)))}`]);
-    // The next page: the cursor reaches core as its key and id, and the last page has no link.
-    server.statements.length = 0;
+    expect(first.items).toHaveLength(50);
+    expect(first.board.props.more).toBe(`/me/offers?chip=open&cursor=${encodeURIComponent(encodeCursor("filed", at, id(49)))}`);
+    expect(server.statements.filter((s) => isCounts(s.text))).toHaveLength(1);
+    // The next page: the cursor reaches core as its key and id, no counts are asked, and the last page has no «عرض المزيد».
+    server.statements.length = 0; server.core.length = 0;
     database([ROW(1, "open", { id: id(60), sort_key: at })]);
-    const last = await run("api", encodeCursor("filed", at, id(49)));
+    const last = await run("api", { chip: "open", cursor: encodeCursor("filed", at, id(49)) });
+    expect(server.core).toEqual([{ filter: "open", sort: "latest", cursor: encodeCursor("filed", at, id(49)), limit: 50 }]);
     expect(listing().map((q) => q.values)).toEqual([[null, 51, at, id(49)]]);
     expect(listing()[0].text).toContain("AND (a.filed_at, a.id) < ($3::timestamptz, $4::uuid)");
-    expect([all(last.page, "li").length, last.older]).toEqual([1, []]);
-    // Not D19's (another list's cursor names another sort), and past rows since removed: the first page, by a redirect.
-    server.statements.length = 0; server.asked.length = 0;
-    await expect(run("api", encodeCursor(null, at, id(49)))).rejects.toThrow("NEXT_REDIRECT /me/offers");
+    expect(server.statements.filter((s) => isCounts(s.text))).toEqual([]);
+    expect([last.items.length, last.board.props.more, last.board.props.counts]).toEqual([1, null, null]);
+    // «الأقدم» pages forwards, by its own cursor.
+    server.statements.length = 0;
+    database([ROW(1, "open", { id: id(61), sort_key: at })]);
+    await run("api", { sort: "oldest", cursor: encodeCursor("filedAsc", at, id(49)) });
+    expect(listing()[0].text).toContain("AND (a.filed_at, a.id) > ($3::timestamptz, $4::uuid)");
+  });
+
+  it("a cursor that is not this list's — another order's, another list's — or one past rows since removed: the same chip and order from the first page", async () => {
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const at = "2026-10-21 08:00:00.123456+00";
+    const id = "01a16049-aaaa-7e4f-8a9b-0c1d2e3f4a5b";
+    database([ROW(1, "open")]);
+    await expect(run("api", { chip: "done", sort: "oldest", cursor: encodeCursor("filed", at, id) })).rejects.toThrow("NEXT_REDIRECT /me/offers?chip=done&sort=oldest");
+    await expect(run("api", { cursor: encodeCursor(null, at, id) })).rejects.toThrow("NEXT_REDIRECT /me/offers");
     expect(listing()).toEqual([]);
     database([]);
-    await expect(run("api", encodeCursor("filed", at, id(49)))).rejects.toThrow("NEXT_REDIRECT /me/offers");
-    expect(server.asked.filter((a) => a.startsWith("redirect"))).toEqual(["redirect /me/offers", "redirect /me/offers"]);
-    // A first page with nothing on it is the empty state, not a redirect: `?cursor=` with nothing after it too.
+    await expect(run("api", { chip: "closed", cursor: encodeCursor("filed", at, id) })).rejects.toThrow("NEXT_REDIRECT /me/offers?chip=closed");
+    expect(server.asked.filter((a) => a.startsWith("redirect"))).toEqual([
+      "redirect /me/offers?chip=done&sort=oldest", "redirect /me/offers", "redirect /me/offers?chip=closed",
+    ]);
+    // A first page with nothing on it is the chip's empty state, not a redirect: `?cursor=` with nothing after it too.
     server.asked.length = 0;
-    await run("api");
-    await run("api", "");
+    const empty = await run("api", { chip: "done" });
+    await run("api", { cursor: "" });
     expect(server.asked).toEqual(["asVisitor", "asVisitor"]);
+    expect([empty.items, empty.board.props.filter]).toEqual([[], "done"]);
   });
 
-  it("a Firebase build pages none: a cursor is not read, and no «عروض أقدم»", async () => {
-    const { older } = await run("firebase", "anything");
-    expect(server.asked).toEqual(["currentPhone", "myOffers (Firebase)"]);
-    expect(older).toEqual([]);
-  });
-
-  it("on the new backend nobody signed in goes to sign in", async () => {
+  it("nobody signed in goes to sign in", async () => {
     server.visitor = false;
     await expect(run("api")).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Foffers");
   });
 
-  it("a Firebase build reads Firebase's offers and links each by its row's address, never the new backend", async () => {
-    const { hrefs } = await run("firebase");
+  it("the page reads again when the tab comes back, and names each server answer so a copy shown again is read again", async () => {
+    database([]);
+    const { ReadsAgainOnReturn } = await import("@/components/me/myOffers/ReadsAgainOnReturn");
+    const a = all((await run("api")).page, ReadsAgainOnReturn).map((e) => e.props.readAt);
+    const b = all((await run("api")).page, ReadsAgainOnReturn).map((e) => e.props.readAt);
+    expect([a.length, b.length]).toEqual([1, 1]);
+    expect(a[0]).not.toBe(b[0]);
+    expect(dart("ui/pages/my_offers_page.dart")).toContain("Future<void> readAgain() => _loadMore(reset: true);");
+  });
+});
+
+describe("«عروضي» on a Firebase build", () => {
+  it("reads Firebase's offers, never the new backend, each the same card by its own status, opening its project's public page", async () => {
+    const { page, cards } = await run("firebase");
     expect(server.asked).toEqual(["currentPhone", "myOffers (Firebase)"]);
-    expect(hrefs).toEqual(["/requests/2026-10-23-09-00-00-000000"]);
-  });
-
-  it("Firebase's row keeps the address its date makes, as the page linked it before", () => {
-    expect(read("lib/data/me.ts")).toContain('      href: `/requests/${requestSlugFor(parts[3] ?? "")}`,');
-  });
-
-  it("«سحب العرض»: on the new backend every row whose project D19 lists carries it, by the project's id and the quote's standing; Firebase's rows none", async () => {
-    const { WithdrawMyOffer } = await import("@/components/me/WithdrawMyOffer");
-    database([ROW(1, "open"), ROW(2, "inProgress", { status: "approved" }), ROW(3, null), ROW(4, "pending", { status: "withdrawn" })]);
-    const { page } = await run("api");
-    expect(all(page, WithdrawMyOffer).map((e) => e.props)).toEqual([
-      { requestId: P(1), status: "pending" }, { requestId: P(2), status: "approved" }, { requestId: P(4), status: "withdrawn" },
+    expect(server.core).toEqual([]);
+    expect(cards.map((c) => [c.href, c.standing, c.title, c.requestId, c.messagesCustomer])).toEqual([
+      ["/requests/2026-10-23-09-00-00-000000", "open", "مشروع بتاريخ 2026-10-23", null, false],
     ]);
-    const firebase = await run("firebase");
-    expect(all(firebase.page, WithdrawMyOffer)).toEqual([]);
-    // Firebase's list withdraws nothing: its rows carry no project id.
+    // No chips, no order, no pages: Firebase's list carries no project state and pages none.
+    const { OffersBoard } = await import("@/components/me/myOffers/OffersBoard");
+    expect(all(page, OffersBoard)).toEqual([]);
+  });
+
+  it("a cursor, a chip or an order is not read", async () => {
+    await run("firebase", { cursor: "anything", chip: "closed", sort: "oldest" });
+    expect(server.asked).toEqual(["currentPhone", "myOffers (Firebase)"]);
+  });
+
+  it("Firebase's row keeps the address its date makes, and carries no project id to withdraw by", async () => {
+    expect(read("lib/data/me.ts")).toContain('      href: `/requests/${requestSlugFor(parts[3] ?? "")}`,');
     expect(read("lib/data/me.ts")).toContain("      planHref: null,\n      requestId: null,\n");
+    const { WithdrawMyOffer } = await import("@/components/me/WithdrawMyOffer");
+    const { items } = await run("firebase");
+    const rendered = items.map((i) => (i.card.type as (p: unknown) => unknown)(i.card.props));
+    expect(rendered.flatMap((r) => all(r, WithdrawMyOffer))).toEqual([]);
   });
 });
