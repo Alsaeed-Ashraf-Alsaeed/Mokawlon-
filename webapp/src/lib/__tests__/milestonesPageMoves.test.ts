@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 // «مراحل المشروع», pressed, with React's hooks stood in: «إعادة المحاولة» under a first read that found no page reads the page
 // again (MilestonesFailed), Enter in the add and edit sheet sends nothing and does what the app's field does (MilestoneSheetForm),
+// the sheet's two days open a month on the app's day, offer the app's days and refuse an end before the start only when sent,
 // and the page takes the clock each time it is drawn anew (MilestonesPageView). Each against the app's Dart.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -88,6 +89,7 @@ describe("Enter in the add and edit sheet (the app's fields' actions)", () => {
   };
   const form = async () => {
     const { MilestoneSheetForm } = await import("@/components/milestones/MilestoneSheet");
+    const { CalendarPopover } = await import("@/components/ui/CalendarPopover");
     const sent: unknown[] = [];
     const tree = MilestoneSheetForm({
       mode: "add", otherName: "مؤسسة فوز", initial: null, today: "2026-12-01", headingId: "h",
@@ -99,12 +101,12 @@ describe("Enter in the add and edit sheet (the app's fields' actions)", () => {
       sent,
       title: inputs.find((e) => e.props.enterKeyHint === "next")!,
       amount: inputs.find((e) => e.props.inputMode === "decimal")!,
-      days: inputs.filter((e) => e.props.type === "date"),
+      days: all.filter((e) => e.type === CalendarPopover),
       details: all.find((e) => e.type === "textarea")!,
     };
   };
 
-  it("the title's moves on to the details; the amount's lets the field go; a day's opens its picker — none sends", async () => {
+  it("the title's moves on to the details; the amount's lets the field go; a day's is its button's press — none sends", async () => {
     const f = await form();
     const focused: string[] = [];
     (f.details.props.ref as { current: unknown }).current = { focus: () => focused.push("details") };
@@ -114,7 +116,9 @@ describe("Enter in the add and edit sheet (the app's fields' actions)", () => {
     expect(press(f.amount)).toEqual(["held", "let go"]);
     expect(f.amount.props.enterKeyHint).toBe("done");
     expect(f.days).toHaveLength(2);
-    for (const day of f.days) expect(press(day)).toEqual(["held", "picker"]);
+    // A day is the calendar's trigger, a button: Enter is its own press, which opens the month (the trigger is drawn in
+    // projectMilestonesSheets.test.ts), so the sheet hands it no key of its own.
+    for (const day of f.days) expect(day.props.onKeyDown).toBeUndefined();
     expect(f.sent).toEqual([]);
     // The details' Enter is a new line: no hand on it.
     expect(f.details.props.onKeyDown).toBeUndefined();
@@ -122,7 +126,7 @@ describe("Enter in the add and edit sheet (the app's fields' actions)", () => {
 
   it("another key, and an Enter still composing a word, are left alone", async () => {
     const f = await form();
-    for (const field of [f.title, f.amount, f.days[0]]) {
+    for (const field of [f.title, f.amount]) {
       for (const k of [keyed("a"), keyed("Enter", true)]) {
         (field.props.onKeyDown as (e: unknown) => void)(k.e);
         expect(k.did).toEqual([]);
@@ -138,6 +142,134 @@ describe("Enter in the add and edit sheet (the app's fields' actions)", () => {
     expect(sheet).not.toContain("onEditingComplete");
     const amount = sheet.slice(sheet.indexOf("key: const ValueKey<String>('milestoneAmount'),"), sheet.indexOf("if (_failure != null)"));
     expect(amount).not.toContain("textInputAction");
+    expect(sheet).toContain("onPressed: _sending ? null : () => _pick(start: start),");
+  });
+});
+
+describe("the sheet's days: each a button that opens a month (V11's CalendarPopover; the app's `_dayButton` and `_pick`)", () => {
+  const TODAY = "2026-12-01";
+  // Today ∓ 3650 days (kMilestoneDaysAway 3660, less ten), counted on the calendar: two leap days fall between.
+  const FIRST = "2016-12-03", LAST = "2036-11-28";
+  const WAS = { title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 4500 };
+  const sheet = dart("ui/widgets/milestones/milestone_sheets.dart");
+  const pickDart = sheet.slice(sheet.indexOf("Future<void> _pick({required bool start}) async {"), sheet.indexOf("Widget build(BuildContext context)"));
+
+  /** The sheet's form, drawn again after each change with its state kept (the hooks stood in above). */
+  const opened = async (initial: typeof WAS | null = null, onSubmit: (v: unknown) => Promise<unknown> = async () => null) => {
+    const { MilestoneSheetForm } = await import("@/components/milestones/MilestoneSheet");
+    const { CalendarPopover } = await import("@/components/ui/CalendarPopover");
+    return () => {
+      hooks.at = 0;
+      const all = elements(MilestoneSheetForm({
+        mode: initial ? "change" : "add", otherName: "مؤسسة فوز", initial, today: TODAY, headingId: "h",
+        onSubmit: onSubmit as never, onClose: () => {},
+      }) as unknown as El);
+      const days = all.filter((e) => e.type === CalendarPopover);
+      return { all, days, from: days[0], to: days[1], form: all.find((e) => e.type === "form")! };
+    };
+  };
+  const pick = (day: El, on: string) => (day.props.onChange as (d: string) => void)(on);
+  const type = (field: El | undefined, value: string) => (field!.props.onChange as (e: unknown) => void)({ target: { value } });
+  const submit = (s: { form: El }) => (s.form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
+  const alerts = (all: El[]) => all.filter((e) => e.type === "p" && e.props.role === "alert").map((p) => [p.props.id, p.props.children]);
+
+  it("each says its word, its month's heading and «اختر اليوم», as the app's day button and picker", async () => {
+    const s = (await opened())();
+    expect(s.days).toHaveLength(2);
+    expect(s.days.map((d) => [d.props.label, d.props.heading, d.props.placeholder, d.props.value])).toEqual([
+      ["من", "تاريخ البداية", "اختر اليوم", ""], ["إلى", "تاريخ النهاية", "اختر اليوم", ""],
+    ]);
+    expect(sheet).toContain("Text(start ? 'من' : 'إلى', style:");
+    expect(sheet).toContain("final String words = day == null ? 'اختر اليوم' :");
+    expect(pickDart).toContain("helpText: start ? 'تاريخ البداية' : 'تاريخ النهاية',");
+  });
+
+  it("both offer the same days, today ∓ (kMilestoneDaysAway − 10): «إلى» is not held after «من», as the app's pickers are not", async () => {
+    const draw = await opened();
+    let s = draw();
+    for (const d of s.days) expect([d.props.today, d.props.min, d.props.max]).toEqual([TODAY, FIRST, LAST]);
+    pick(s.from, "2026-12-20");
+    s = draw();
+    // A start picked moves where «إلى» opens, never its first day.
+    expect([s.to.props.min, s.to.props.max]).toEqual([FIRST, LAST]);
+    expect(pickDart).toContain("final DateTime first = today.subtract(const Duration(days: kMilestoneDaysAway - 10));");
+    expect(pickDart).toContain("final DateTime last = today.add(const Duration(days: kMilestoneDaysAway - 10));");
+    expect(pickDart).toContain("firstDate: first,\n      lastDate: last,");
+  });
+
+  it("each month opens on the day picked, else (for «إلى») the start, else today — the app's `initial`", async () => {
+    const { opensOn } = await import("@/components/ui/calendar");
+    const opens = (d: El) => opensOn({
+      value: d.props.value as string, fallback: d.props.opensOn as string | undefined, today: TODAY, min: d.props.min as string, max: d.props.max as string,
+    });
+    let draw = await opened();
+    let s = draw();
+    expect([opens(s.from), opens(s.to)]).toEqual([TODAY, TODAY]);
+    // The start picked: «إلى», with no day of its own, opens on it.
+    pick(s.from, "2027-03-10");
+    s = draw();
+    expect(s.to.props.opensOn).toBe("2027-03-10");
+    expect([opens(s.from), opens(s.to)]).toEqual(["2027-03-10", "2027-03-10"]);
+    // The end picked first: «من» still opens on today (the app's `start ? null`), «إلى» on its own day.
+    fresh();
+    draw = await opened();
+    s = draw();
+    pick(s.to, "2026-12-24");
+    s = draw();
+    expect(s.from.props.opensOn).toBeUndefined();
+    expect([opens(s.from), opens(s.to)]).toEqual([TODAY, "2026-12-24"]);
+    // An edit: each on its own day.
+    fresh();
+    s = (await opened(WAS))();
+    expect([opens(s.from), opens(s.to)]).toEqual(["2026-12-10", "2026-12-20"]);
+    expect(pickDart).toContain("DateTime initial = (start ? _starts : _ends) ?? (start ? null : _starts) ?? today;");
+  });
+
+  it("«إلى» before «من» is picked as the app's picker lets it be, and refused when sent, under the days; a day picked again lets it go", async () => {
+    const sent: unknown[] = [];
+    // Each send is answered «no network», so the sheet stays open with what was typed (the app's refusal path).
+    const draw = await opened(null, async (v) => { sent.push(v); return { code: "network" }; });
+    let s = draw();
+    type(s.all.find((e) => e.type === "input" && e.props.enterKeyHint === "next"), "التبليط");
+    s = draw();
+    type(s.all.find((e) => e.type === "input" && e.props.inputMode === "decimal"), "4500");
+    s = draw();
+    pick(s.from, "2026-12-20");
+    s = draw();
+    pick(s.to, "2026-12-10");
+    s = draw();
+    expect([s.from.props.value, s.to.props.value]).toEqual(["2026-12-20", "2026-12-10"]);
+    expect(s.days.map((d) => d.props.invalid)).toEqual([false, false]);
+    await submit(s);
+    s = draw();
+    expect(sent).toEqual([]);
+    expect(s.days.map((d) => [d.props.invalid, d.props.describedBy])).toEqual([[true, "h-dates"], [true, "h-dates"]]);
+    expect(alerts(s.all)).toEqual([["h-dates", "تاريخ النهاية قبل تاريخ البداية"]]);
+    // The app's: `_check` refuses it on send; `_pick` lets the dates' refusal go.
+    expect(sheet).toContain("} else if (ends.isBefore(starts)) {\n      errors['dates'] = kMilestoneFieldMessages['dates_reversed']!;");
+    expect(pickDart).toContain("_errors = Map<String, String>.of(_errors)..remove('dates');");
+    pick(s.to, "2026-12-25");
+    s = draw();
+    expect(s.days.map((d) => [d.props.invalid, d.props.describedBy])).toEqual([[false, undefined], [false, undefined]]);
+    expect(alerts(s.all)).toEqual([]);
+    await submit(s);
+    expect(sent).toEqual([{ title: "التبليط", details: "", startsOn: "2026-12-20", endsOn: "2026-12-25", amount: 4500 }]);
+  });
+
+  it("while the sheet sends, both days are held, and let go when it answers (the app's `onPressed: _sending ? null`)", async () => {
+    let answer: (v: unknown) => void = () => {};
+    const draw = await opened(WAS, () => new Promise((r) => { answer = r; }));
+    let s = draw();
+    expect(s.days.map((d) => d.props.disabled)).toEqual([false, false]);
+    type(s.all.find((e) => e.type === "input" && e.props.enterKeyHint === "next"), "التبليط والجدران");
+    s = draw();
+    const out = submit(s);
+    s = draw();
+    expect(s.days.map((d) => d.props.disabled)).toEqual([true, true]);
+    answer({ code: "network" });
+    await out;
+    s = draw();
+    expect(s.days.map((d) => d.props.disabled)).toEqual([false, false]);
     expect(sheet).toContain("onPressed: _sending ? null : () => _pick(start: start),");
   });
 });

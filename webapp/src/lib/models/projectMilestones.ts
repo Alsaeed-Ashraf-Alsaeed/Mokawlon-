@@ -759,7 +759,7 @@ export const SHEET_LABELS = {
   amount: "المبلغ (ريال)",
   from: "من",
   to: "إلى",
-  /** The date inputs' names (the app's picker headings). */
+  /** The pickers' headings (the app's `helpText`), which also name each month for a reader. */
   fromName: "تاريخ البداية",
   toName: "تاريخ النهاية",
   noDay: "اختر اليوم",

@@ -35,10 +35,15 @@ describe("THE ADD AND EDIT SHEET, as drawn", () => {
     );
     expect(attr(html, "input", "placeholder")).toEqual(["مثال: التبليط", "0"]);
     expect(attr(html, "textarea", "placeholder")).toEqual(["ما يشمله العمل في هذه المرحلة"]);
-    // The days: native pickers named as the app's picker headings, bounded ten years (less ten days) either side of today.
-    expect(attr(html, "input", "aria-label")).toEqual(["تاريخ البداية", "تاريخ النهاية"]);
-    expect(attr(html, "input", "min")).toEqual(["2016-12-17", "2016-12-17"]);
-    expect(attr(html, "input", "max")).toEqual(["2036-12-12", "2036-12-12"]);
+    // The days: two buttons (V11's CalendarPopover), each opening a month named by the app's picker heading. A button's
+    // Enter is its own press, and `type="button"` sends no form: only «إرسال الطلب» submits. The days a month offers, and
+    // where it opens, are the props the sheet hands it (milestonesPageMoves.test.ts); closed, no month is drawn.
+    expect(html).not.toContain('type="date"');
+    expect([...html.matchAll(/<button type="button"[^>]*aria-haspopup="dialog" aria-expanded="false"/g)]).toHaveLength(2);
+    expect(attr(html, "div", "aria-label")).toEqual(["تاريخ البداية", "تاريخ النهاية"]);
+    expect([...html.matchAll(/<div[^>]*popover="manual" role="dialog"/g)]).toHaveLength(2);
+    expect(attr(html, "button", "type").filter((t) => t === "submit")).toHaveLength(1);
+    expect(attr(html, "input", "aria-label")).toEqual([]);
     // The amount is typed left to right, with the decimal keyboard.
     expect(html).toMatch(/<input[^>]*inputMode="decimal"[^>]*dir="ltr"|<input[^>]*dir="ltr"[^>]*inputMode="decimal"/);
     // The way out is «تراجع», never «إلغاء».
@@ -51,7 +56,8 @@ describe("THE ADD AND EDIT SHEET, as drawn", () => {
     expect(text(change)).toContain(`تعديل المرحلة يبقى الحالي ساريًا حتى موافقة ${NAME} على التعديل.`);
     expect(text(change)).toContain("من 10 ديسمبر 2026 إلى 20 ديسمبر 2026");
     expect(text(change)).toMatch(/إرسال طلب التعديل$/);
-    expect(attr(change, "input", "value")).toEqual(["التبليط", "2026-12-10", "2026-12-20", "4500.5"]);
+    // The days are said on their buttons; the inputs are the title and the amount.
+    expect(attr(change, "input", "value")).toEqual(["التبليط", "4500.5"]);
     expect(change).toContain(">بلاط الدور الأرضي</textarea>");
     const revise = sheet("revise", WAS);
     expect(text(revise)).toContain(`تعديل المرحلة المقترحة تبقى المرحلة بانتظار موافقة ${NAME}.`);

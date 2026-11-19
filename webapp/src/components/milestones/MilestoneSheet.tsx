@@ -25,6 +25,7 @@ import {
   cutToCodePoints, dayButtonWords, milestoneDraft, sheetRefusal, sheetVerdict, sheetWords,
   type Day, type MilestoneDraft, type MilestoneInput, type MilestoneSheetMode, type MilestoneValues,
 } from "@/lib/models/projectMilestones";
+import { CalendarPopover } from "@/components/ui/CalendarPopover";
 import { MilestoneButton, type StepPhase } from "./MilestoneButton";
 import { MilestoneDialog, useDialogId } from "./MilestoneDialog";
 
@@ -32,24 +33,23 @@ import { MilestoneDialog, useDialogId } from "./MilestoneDialog";
 export const LANDED_MS = 520;
 
 /** What Enter does in a field of the sheet, as the app's fields do: the title's moves on to the details (`next`: its
- *  TextInputAction.next), the amount's lets the field go (`done`: a one-line field's own action), a day's opens its picker (`pick`:
- *  the day button's press). The details' is a new line. None sends — only the send button does, as in the app, where no field's
- *  action submits the sheet. */
-export type SheetEnter = "next" | "done" | "pick";
+ *  TextInputAction.next), the amount's lets the field go (`done`: a one-line field's own action). A day is a button (the
+ *  calendar's trigger), so Enter there is the button's own press: it opens that day's month, as the app's day button opens its
+ *  picker, and a `type="button"` sends no form. The details' is a new line. None sends — only the send button does, as in the
+ *  app, where no field's action submits the sheet. */
+export type SheetEnter = "next" | "done";
 
 /** Enter in one of the sheet's one-line fields: the browser's own sending of the form held back, and the field's own action
  *  taken. A key that is not Enter, or one still composing a word, is left alone. */
 export function sheetEnterKey(
   what: SheetEnter,
-  e: { key: string; nativeEvent: { isComposing?: boolean }; preventDefault(): void; currentTarget: { blur(): void; showPicker?: () => void } },
+  e: { key: string; nativeEvent: { isComposing?: boolean }; preventDefault(): void; currentTarget: { blur(): void } },
   details: { focus(): void } | null,
 ): void {
   if (e.key !== "Enter" || e.nativeEvent.isComposing === true) return;
   e.preventDefault();
   if (what === "next") details?.focus();
-  else if (what === "pick") {
-    try { e.currentTarget.showPicker?.(); } catch { /* the browser opens its own */ }
-  } else e.currentTarget.blur();
+  else e.currentTarget.blur();
 }
 
 export interface MilestoneSheetProps {
@@ -181,38 +181,33 @@ export function MilestoneSheetForm({ mode, otherName, initial, today, onSubmit, 
         </label>
 
         <div>
+          {/* «من» and «إلى»: each a button that opens a month (the app's `_dayButton` and `_pick`). Both offer the same days,
+              today ∓ (kMilestoneDaysAway − 10), as the app's two pickers do: «إلى» is not held after «من», and an end before the
+              start is refused when the sheet is sent (`_check`'s dates_reversed). «إلى» opens on the start while it has no day. */}
           <div className="grid grid-cols-2 gap-3">
             {(["from", "to"] as const).map((end) => {
-              const day = end === "from" ? draft.startsOn : draft.endsOn;
+              const start = end === "from";
               const bad = !!errors.dates;
               return (
-                <label
+                <CalendarPopover
                   key={end}
-                  className={[
-                    "relative block cursor-pointer rounded-xl border px-3.5 py-2.5 transition-[border-color,box-shadow,transform] duration-[var(--duration-fast)]",
-                    "focus-within:border-accent focus-within:shadow-[0_0_0_3px_rgba(48,101,67,0.14)] active:scale-[0.99]",
-                    bad ? "border-[#c62828]" : "border-line hover:border-accent/45",
-                  ].join(" ")}
-                >
-                  <span className="block text-[0.72rem] text-ink-muted">{end === "from" ? SHEET_LABELS.from : SHEET_LABELS.to}</span>
-                  <span className={`mt-0.5 block truncate text-[0.9rem] font-bold ${day ? "text-ink" : "text-ink-faint"}`}>{dayButtonWords(day)}</span>
-                  <input
-                    type="date"
-                    value={day}
-                    min={first}
-                    max={last}
-                    aria-label={end === "from" ? SHEET_LABELS.fromName : SHEET_LABELS.toName}
-                    aria-invalid={bad || undefined}
-                    aria-describedby={bad ? `${headingId}-dates` : undefined}
-                    onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch { /* the browser opens its own */ } }}
-                    onKeyDown={enter("pick")}
-                    onChange={(e) => {
-                      set(end === "from" ? { startsOn: e.target.value } : { endsOn: e.target.value });
-                      setErrors((was) => (was.dates === undefined ? was : { title: was.title, details: was.details, amount: was.amount }));
-                    }}
-                    className="absolute inset-0 size-full cursor-pointer opacity-0"
-                  />
-                </label>
+                  value={start ? draft.startsOn : draft.endsOn}
+                  opensOn={start ? undefined : draft.startsOn}
+                  today={today}
+                  min={first}
+                  max={last}
+                  heading={start ? SHEET_LABELS.fromName : SHEET_LABELS.toName}
+                  label={start ? SHEET_LABELS.from : SHEET_LABELS.to}
+                  placeholder={SHEET_LABELS.noDay}
+                  format={dayButtonWords}
+                  invalid={bad}
+                  describedBy={bad ? `${headingId}-dates` : undefined}
+                  disabled={sending}
+                  onChange={(day) => {
+                    set(start ? { startsOn: day } : { endsOn: day });
+                    setErrors((was) => (was.dates === undefined ? was : { title: was.title, details: was.details, amount: was.amount }));
+                  }}
+                />
               );
             })}
           </div>
