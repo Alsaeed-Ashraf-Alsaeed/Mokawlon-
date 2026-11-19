@@ -17,7 +17,8 @@ import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
-import { AdOwnerLineBox, AdViewsFact, LiveAdOwnerLine, LiveAdViews, OwnAdBanner } from "@/components/AdOwnerLine";
+import { AdOwnerDelete } from "@/components/AdOwnerDelete";
+import { AdOwnerLineBox, AdViewsFact, LiveAdDelete, LiveAdOwnerLine, LiveAdViews, OwnAdBanner } from "@/components/AdOwnerLine";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
@@ -234,6 +235,10 @@ export default async function AdPage({ params }: Params) {
                 <ReportOrBlock subject={{ content: { kind: "sponsoredAd", id: ad.advertKey } }} />
               </HiddenFromOwner>
             )}
+            {/* «حذف», to its owner alone (sponsored_ad_page.dart's `_canDelete`), where the report is for everyone else: by the
+                shared read on a live page, from the page's own read on the owner's page off the board. */}
+            {signInFrom(process.env) === "api" && ad.advertKey && <LiveAdDelete adId={ad.advertKey} />}
+            {ad.ownerAdId && <AdOwnerDelete adId={ad.ownerAdId} />}
             {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). */}
             {signInFrom(process.env) === "api" && ad.advertKey && <ModeratorTakedown kind="ad" id={ad.advertKey} />}
           </div>

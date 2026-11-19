@@ -37,6 +37,27 @@ vi.mock("@/lib/api/client", async (original) => ({
     return new Promise((done) => setTimeout(() => done(api.answer), 0));
   },
 }));
+// «حذف»: «إعلاناتي»'s engine, the toasts and the router stood in; V's Dialog drawn by its props alone (it portals).
+const engine = vi.hoisted(() => ({ asked: [] as string[], answer: { ok: true } as unknown, throws: false }));
+vi.mock("@/components/me/myAdChoice", () => ({
+  loadMyAdEngine: async () => ({
+    remove: async (id: string) => {
+      engine.asked.push(id);
+      if (engine.throws) throw new Error("chunk");
+      return engine.answer;
+    },
+  }),
+}));
+const said = vi.hoisted(() => ({ toasts: [] as string[][], replaced: [] as string[] }));
+vi.mock("@/components/properties/sayToast", () => ({
+  sayDone: (m: string) => said.toasts.push(["done", m]),
+  sayAlert: (m: string) => said.toasts.push(["alert", m]),
+}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ refresh: () => {}, push: () => {}, replace: (href: string) => { said.replaced.push(href); } }),
+}));
+vi.mock("@/components/ui/Dialog", () => ({ Dialog: () => null }));
 // The tab: visible, its «back into view» listeners kept so a return can be played.
 const tab = vi.hoisted(() => ({ listeners: [] as (() => void)[] }));
 (globalThis as { document?: unknown }).document = {
@@ -46,11 +67,15 @@ const tab = vi.hoisted(() => ({ listeners: [] as (() => void)[] }));
   removeEventListener: (type: string, l: () => void) => { tab.listeners = tab.listeners.filter((x) => x !== l); },
 };
 
-import { AdViewsFact, LiveAdOwnerLine, LiveAdViews, OwnAdBanner } from "@/components/AdOwnerLine";
+import { AFTER_DELETE, AdOwnerDelete } from "@/components/AdOwnerDelete";
+import { AdViewsFact, LiveAdDelete, LiveAdOwnerLine, LiveAdViews, OwnAdBanner } from "@/components/AdOwnerLine";
+import { DELETE_FAILED } from "@/components/me/myAdEngine";
+import { Dialog } from "@/components/ui/Dialog";
+import { MorphButton } from "@/components/ui/MorphButton";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
 import { viewsLabel } from "@/components/me/ViewsChip";
-import { ownAdDetail, viewsOfRead } from "@/lib/models/adDetail";
+import { OWN_AD_DELETE, ownAdDetail, viewsOfRead } from "@/lib/models/adDetail";
 import type { MyAd } from "../../../../backend/core/src/ad-write.ts";
 
 const AD_ID = "01890a5d-ac96-774b-bcce-b302099e0002";
@@ -189,6 +214,7 @@ describe("one read serves every owner piece of a live page", () => {
       ["views", () => createElement(LiveAdViews, { adId: AD_ID })],
       ["line", () => createElement(LiveAdOwnerLine, { adId: AD_ID })],
       ["report", () => createElement(HiddenFromOwner, { owned: { adId: AD_ID }, children: "إبلاغ" })],
+      ["delete", () => createElement(LiveAdDelete, { adId: AD_ID })],
     ];
     for (const [ns, el] of pieces) draw(ns, el);
     hooks.collect = false;
@@ -201,11 +227,129 @@ describe("one read serves every owner piece of a live page", () => {
     expect(html.views).toContain("4 مشاهدة");
     expect(html.line).toContain("data-owner-line");
     expect(html.report).toBe("");
+    expect(html.delete).toContain("data-owner-delete");
     // The tab comes back into view: each piece asks again, and they wait on one read again.
     api.asked = [];
     expect(tab.listeners).toHaveLength(pieces.length);
     for (const back of [...tab.listeners]) back();
     expect(api.asked).toEqual([`GET /me/ads/${AD_ID}`]);
     await settle();
+  });
+});
+
+type El = { type: unknown; props: Record<string, unknown> };
+function all(node: unknown, type: unknown, out: El[] = []): El[] {
+  if (Array.isArray(node)) {
+    for (const n of node) all(n, type, out);
+    return out;
+  }
+  if (!node || typeof node !== "object" || !("props" in node)) return out;
+  const el = node as El;
+  if (el.type === type) out.push(el);
+  all(el.props.children, type, out);
+  // The Dialog's answers are a prop of its own, not its children.
+  if (el.props.actions) all(el.props.actions, type, out);
+  return out;
+}
+const text = (node: unknown): string => {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(text).join("");
+  return node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
+};
+
+describe("«حذف» for the advert's owner", () => {
+  /** The owner's «حذف» run as a function, its state in the stand-ins: a tap is the handler the browser calls. */
+  const own = () => {
+    hooks.ns = "own";
+    hooks.i = 0;
+    return AdOwnerDelete({ adId: AD_ID }) as unknown;
+  };
+  const button = () => all(own(), MorphButton)[0];
+  const question = () => all(own(), Dialog)[0];
+  async function answer(label: string) {
+    (button().props.onClick as () => void)();
+    const pick = all(question().props.actions, "button").find((b) => text(b) === label);
+    expect(pick, label).toBeDefined();
+    (pick!.props.onClick as () => void)();
+    await settle();
+  }
+  const start = (answer: unknown = { ok: true }, throws = false) => {
+    fresh(true, mine());
+    Object.assign(engine, { asked: [], answer, throws });
+    Object.assign(said, { toasts: [], replaced: [] });
+  };
+
+  it("is the app's: its publisher's, asked first in its words, a toast when done, and the page left", () => {
+    expect(APP_PAGE).toContain("bool get _canDelete => _isMine;");
+    expect(APP_PAGE).toMatch(new RegExp(`if \\(_canDelete\\)\\s*IconButton\\(\\s*tooltip: '${OWN_AD_DELETE.label}'`));
+    const del = APP_PAGE.slice(APP_PAGE.indexOf("Future<void> _delete() async {"), APP_PAGE.indexOf("// --------------------------------------------------------------------"));
+    expect(del).toContain(`title: '${OWN_AD_DELETE.title}',`);
+    expect(del).toContain(`message: '${OWN_AD_DELETE.body}',`);
+    expect(del).toContain(`confirmText: '${OWN_AD_DELETE.confirm}',`);
+    expect(del).toContain(`otherwise: '${DELETE_FAILED}'`);
+    expect(del).toMatch(new RegExp(`showDoneToast\\('${OWN_AD_DELETE.done}', context\\);\\s*navigator\\.pop\\(\\);`));
+    const dialogs = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/home/home_dialogs.dart"), "utf8");
+    expect(dialogs).toContain(`String cancelText = '${OWN_AD_DELETE.cancel}',`);
+  });
+
+  it("asks first, in V's Dialog and the app's words, and «إلغاء» sends nothing", async () => {
+    start();
+    expect(question().props.open).toBe(false);
+    expect(text(button().props.children)).toContain(OWN_AD_DELETE.label);
+    (button().props.onClick as () => void)();
+    const q = question().props;
+    expect([q.open, q.tone, q.title, q.description]).toEqual([true, "danger", OWN_AD_DELETE.title, OWN_AD_DELETE.body]);
+    expect(all(q.actions, "button").map(text)).toEqual([OWN_AD_DELETE.confirm, OWN_AD_DELETE.cancel]);
+    await answer(OWN_AD_DELETE.cancel);
+    expect(question().props.open).toBe(false);
+    expect([engine.asked, said.toasts, said.replaced]).toEqual([[], [], []]);
+  });
+
+  it("«حذف» withdraws it through «إعلاناتي»'s engine: «تم حذف الإعلان», and the owner is on «إعلاناتي»", async () => {
+    start();
+    await answer(OWN_AD_DELETE.confirm);
+    expect(engine.asked).toEqual([AD_ID]);
+    expect(said.toasts).toEqual([["done", OWN_AD_DELETE.done]]);
+    expect(said.replaced).toEqual([AFTER_DELETE]);
+    expect(AFTER_DELETE).toBe("/me/ads");
+    expect([question().props.open, button().props.state]).toEqual([false, "done"]);
+  });
+
+  it("a refusal says the engine's sentence and stays; a failure says the app's «تعذر حذف الإعلان»", async () => {
+    start({ ok: false, message: "لم يعد هذا الإعلان موجودًا" });
+    await answer(OWN_AD_DELETE.confirm);
+    expect(said.toasts).toEqual([["alert", "لم يعد هذا الإعلان موجودًا"]]);
+    expect([said.replaced, button().props.state]).toEqual([[], "idle"]);
+    start(undefined, true);
+    await answer(OWN_AD_DELETE.confirm);
+    expect(said.toasts).toEqual([["alert", DELETE_FAILED]]);
+    expect([said.replaced, button().props.state]).toEqual([[], "idle"]);
+  });
+
+  it("the owner's own page draws it from the read that drew the page, by the advert's id", () => {
+    expect(ownAdDetail(myAd(), NAMES).ownerAdId).toBe(AD_ID);
+    expect(PAGE).toContain("{ad.ownerAdId && <AdOwnerDelete adId={ad.ownerAdId} />}");
+  });
+
+  it("a live page: on the shared answer, where the report is for everyone else, before the takedown", async () => {
+    const report = PAGE.indexOf("<ReportOrBlock subject={{ content: { kind: \"sponsoredAd\", id: ad.advertKey } }} />");
+    const live = PAGE.indexOf(`{signInFrom(process.env) === "api" && ad.advertKey && <LiveAdDelete adId={ad.advertKey} />}`);
+    const ownDelete = PAGE.indexOf("{ad.ownerAdId && <AdOwnerDelete");
+    const takedown = PAGE.indexOf("<ModeratorTakedown");
+    expect(report).toBeGreaterThan(-1);
+    expect(live).toBeGreaterThan(report);
+    expect(ownDelete).toBeGreaterThan(live);
+    expect(takedown).toBeGreaterThan(ownDelete);
+    const del = () => createElement(LiveAdDelete, { adId: AD_ID });
+    fresh(false, mine());
+    expect(await drawn("delete", del)).toBe("");
+    expect(api.asked).toEqual([]);
+    fresh(true, mine());
+    const html = await drawn("delete", del);
+    expect(api.asked).toEqual([`GET /me/ads/${AD_ID}`]);
+    expect(html).toMatch(/^<div data-owner-delete="" class="mt-6 rise-in"><button type="button"/);
+    expect(html).toContain(OWN_AD_DELETE.label);
+    fresh(true, THEIRS);
+    expect(await drawn("delete", del)).toBe("");
   });
 });

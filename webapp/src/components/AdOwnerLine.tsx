@@ -19,10 +19,12 @@
  * the page): on a live advert's page B's OwnAdvertBanner asks for it with the same read; on the owner's own page the
  * server draws it (`OwnAdBanner`) from the read that drew the page, so that page asks nothing in the browser. And so does
  * «N مشاهدة» (`_facts`: `_isMine && ad.views > 0`): from that read on the owner's own page, from the shared one on a live
- * page (`LiveAdViews`). Every piece on a live page asks through `askIfMine`, so they all wait on one read.
+ * page (`LiveAdViews`). And «حذف» (`_canDelete`): AdOwnerDelete on the own page, `LiveAdDelete` on a live one. Every
+ * piece on a live page asks through `askIfMine`, so they all wait on one read.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { askAndReadOnReturn } from "@/components/HiddenFromOwner";
+import { AdOwnerDelete } from "@/components/AdOwnerDelete";
+import { askAndReadOnReturn, askNowAndOnReturn } from "@/components/HiddenFromOwner";
 import { OWN_ADVERT_BANNER } from "@/components/marketplace/OwnAdvertBanner";
 import { ViewsChip } from "@/components/me/ViewsChip";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
@@ -95,4 +97,16 @@ function ViewsAsked({ adId }: { adId: string }) {
   const [views, setViews] = useState(0);
   useEffect(() => askAndReadOnReturn({ adId }, (r) => viewsOfRead(r), setViews), [adId]);
   return <AdViewsFact views={views} className="rise-in" />;
+}
+
+/** A live advert's page: «حذف», to its owner alone, on the answer that draws «إعلانك» (`isOwnersAnswer`). */
+export function LiveAdDelete({ adId }: { adId: string }) {
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  return marked ? <DeleteAsked key={adId} adId={adId} /> : null;
+}
+
+function DeleteAsked({ adId }: { adId: string }) {
+  const [mine, setMine] = useState(false);
+  useEffect(() => askNowAndOnReturn({ adId }, setMine), [adId]);
+  return mine ? <AdOwnerDelete adId={adId} className="rise-in" /> : null;
 }

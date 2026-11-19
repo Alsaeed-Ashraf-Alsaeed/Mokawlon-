@@ -74,6 +74,8 @@ export interface AdDetailView {
    * nobody else sees it. Absent on every public page.
    */
   ownerLine?: string;
+  /** Only there too: the advert's id, what its owner's «حذف» withdraws (the app's `_canDelete`). */
+  ownerAdId?: string;
   /** Only there too: how many have opened it (MyAd.views), the app's `_facts` chip for its owner (`ad.views > 0`). */
   ownerViews?: number;
 }
@@ -200,6 +202,7 @@ export function ownAdDetail(m: MyAd, names: { trades: string[]; place: string | 
     reportKey: null,
     advertKey: null,
     ownerLine: ownerAdLine(m, now),
+    ownerAdId: m.id,
     ownerViews: m.views,
   };
 }
@@ -214,3 +217,17 @@ export function viewsOfRead(r: ApiResult<unknown>): number {
   const views = (r.data as Record<string, unknown>).views;
   return typeof views === "number" && Number.isFinite(views) && views > 0 ? Math.trunc(views) : 0;
 }
+
+/**
+ * The owner's «حذف» on their advert's page, sponsored_ad_page.dart's `_delete`, in its words: the button (its tooltip),
+ * the question (`showConfirmDialog`'s title, message and confirmText, and the dialog's own «إلغاء»), and the done toast.
+ * A failure nothing names is the page's `otherwise`, «إعلاناتي»'s DELETE_FAILED (myAdEngine.ts), the same words.
+ */
+export const OWN_AD_DELETE = {
+  label: "حذف",
+  title: "حذف الإعلان",
+  body: "سيتم حذف هذا الإعلان نهائيًا. لا يمكن التراجع عن هذا الإجراء.",
+  confirm: "حذف",
+  cancel: "إلغاء",
+  done: "تم حذف الإعلان",
+} as const;
