@@ -2,7 +2,7 @@
 // (`components/chat/chatRoomEngine.ts`, `LiveRoom`), and the conversation's requests (`lib/api/chat.ts`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  LiveRoom, merged, messageTime, partyName, retryDelayMs, roomMessage, roomMessages, sleepFor,
+  LiveRoom, OLDER_FAILED, OLDER_RETRY, merged, messageTime, olderEnd, partyName, retryDelayMs, roomMessage, roomMessages, sleepFor,
   type RoomDoors, type RoomMessage, type RoomView,
 } from "@/components/chat/chatRoomEngine";
 import { readFileSync } from "node:fs";
@@ -668,5 +668,34 @@ describe("the conversation's requests (lib/api/chat.ts)", () => {
     expect(sent[0].init?.headers).toEqual({ Accept: "text/event-stream", "Last-Event-ID": id(9) });
     expect(sent[1].init?.headers).toEqual({ Accept: "text/event-stream" });
     stop.abort();
+  });
+});
+
+describe("the oldest end (J4's older pages; chat_room_page.dart's ListEndFooter)", () => {
+  const ROOT = join(__dirname, "../../../..");
+  const roomDart = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/chat_room_page.dart"), "utf8");
+  const footDart = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/list_footer.dart"), "utf8");
+  const site = readFileSync(join(__dirname, "..", "..", "components/chat/ChatRoomApi.tsx"), "utf8");
+
+  it("an older page that failed is said at the oldest end, in the app's words, with its retry", () => {
+    expect(roomDart).toContain(`error: '${OLDER_FAILED}',\n            onRetry: _cubit.loadOlder,`);
+    expect(footDart).toMatch(new RegExp(`if \\(onRetry != null\\)\\s+TextButton\\(\\s+onPressed: onRetry,\\s+child: Text\\(\\s+'${OLDER_RETRY}'`));
+  });
+
+  it("olderEnd: nothing at the start or in an empty room; «رسائل أقدم»; a wait while a page is out; the failure until one comes", () => {
+    const at = (o: Partial<Parameters<typeof olderEnd>[0]>) => olderEnd({ more: true, empty: false, busy: false, failed: false, ...o });
+    expect(at({})).toBe("more");
+    expect(at({ more: false })).toBe("none");
+    expect(at({ more: false, failed: true })).toBe("none");
+    expect(at({ empty: true, failed: true })).toBe("none");
+    expect(at({ busy: true })).toBe("busy");
+    expect(at({ busy: true, failed: true })).toBe("busy");
+    expect(at({ failed: true })).toBe("failed");
+  });
+
+  it("the room keeps the failure until a page comes, and draws it with «إعادة المحاولة» asking the same page again", () => {
+    expect(site).toMatch(/if \(!r\.ok\) \{\s+setOlderFailed\(true\);\s+setError\(apiMessage\(r\.error\)\);\s+return;\s+\}\s+setOlderFailed\(false\);/);
+    expect(site).toContain("olderEnd({ more: older, empty: view.messages.length === 0, busy: olderBusy, failed: olderFailed })");
+    expect(site).toMatch(/<p className="text-\[13px\] text-red-700">\{OLDER_FAILED\}<\/p>\s+<button type="button" onClick=\{loadOlder\}[^>]*>\s+\{OLDER_RETRY\}/);
   });
 });

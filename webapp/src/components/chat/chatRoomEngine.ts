@@ -419,6 +419,24 @@ export function overTheRoom(steps: StepsView, rate: { box: unknown } | null, rep
     || report;
 }
 
+/** The oldest end after an older page failed (chat_room_page.dart's `ListEndFooter` error, and its retry, list_footer.dart). */
+export const OLDER_FAILED = "تعذر تحميل الرسائل الأقدم";
+export const OLDER_RETRY = "إعادة المحاولة";
+
+/** What the conversation's oldest end draws: what draws «رسائل أقدم» (the site's button for the app's scroll to the top). */
+export type OlderEnd = "none" | "more" | "busy" | "failed";
+
+/**
+ * The oldest end, as the app's list draws it (chat_room_page.dart: a foot while `loadingOlder || olderFailed`): nothing once the
+ * start is reached or the room is empty; «رسائل أقدم» while an older page may be asked for; a wait while one is out; and after one
+ * failed, «تعذر تحميل الرسائل الأقدم» with «إعادة المحاولة» (`olderFailed`, which the next page that comes clears).
+ */
+export function olderEnd(o: { more: boolean; empty: boolean; busy: boolean; failed: boolean }): OlderEnd {
+  if (!o.more || o.empty) return "none";
+  if (o.busy) return "busy";
+  return o.failed ? "failed" : "more";
+}
+
 /** The room's report form is open: «إبلاغ عن هذا المحتوى» draws its `<form>` under `at` only while it is (ReportOrBlockApi). */
 export const reportFormOpen = (at: { querySelector(selectors: string): unknown } | null): boolean => (at?.querySelector("form") ?? null) !== null;
 

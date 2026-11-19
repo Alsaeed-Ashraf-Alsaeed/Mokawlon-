@@ -58,8 +58,8 @@ import { refreshDealTasks, sayDealToast } from "@/components/deals/DealTasksBann
 import { chatDealDoors } from "@/lib/api/chatDeal";
 import { NO_DEAL, RoomDeal, dealBandsOf, dealName, type DealView } from "@/lib/models/chatDeal";
 import {
-  LiveRoom, NO_STEPS, RoomSteps, messageTime, overTheRoom, reportFormOpen, roomMessages, sleepFor, type RoomMessage, type RoomView,
-  type StepsView,
+  LiveRoom, NO_STEPS, OLDER_FAILED, OLDER_RETRY, RoomSteps, messageTime, olderEnd, overTheRoom, reportFormOpen, roomMessages, sleepFor,
+  type RoomMessage, type RoomView, type StepsView,
 } from "./chatRoomEngine";
 import { RateBox, RateInChat, sendCustomerRating } from "./RateInChat";
 import {
@@ -139,6 +139,8 @@ export function ChatRoomApi({
   const [error, setError] = useState<string | null>(null);
   const [older, setOlder] = useState(hasOlder);
   const [olderBusy, setOlderBusy] = useState(false);
+  // The last older page failed (the app's `olderFailed`): the oldest end says so, with «إعادة المحاولة», until one comes.
+  const [olderFailed, setOlderFailed] = useState(false);
   // The photograph picked, waiting in the box until «إرسال» (the app's _pendingPhoto); picking again replaces it.
   const [pending, setPending] = useState<File | null>(null);
   // «إرسال» shows the photograph going up, as the app's send button does.
@@ -391,9 +393,11 @@ export function ChatRoomApi({
     try {
       const r = await olderChatMessages(chatId, oldest.id);
       if (!r.ok) {
+        setOlderFailed(true);
         setError(apiMessage(r.error));
         return;
       }
+      setOlderFailed(false);
       const page = roomMessages(r.data.items);
       room.current?.take(page);
       setOlder(page.length > 0 && r.data.nextCursor !== null);
@@ -409,6 +413,7 @@ export function ChatRoomApi({
   }
 
   const said = view.notice ?? error;
+  const oldestEnd = olderEnd({ more: older, empty: view.messages.length === 0, busy: olderBusy, failed: olderFailed });
   // R3's card is drawn while it is offered and the other account is here (the app's `_rateOn != null && !_otherGone`); an empty room
   // draws it in its list, in place of the invitation.
   const rateCard = rate.on !== null && !closing.closure.gone;
@@ -478,16 +483,26 @@ export function ChatRoomApi({
         {/* `polite` so an arriving message is announced without interrupting; `additions` so the whole
             conversation is not re-read when the list re-renders. */}
         <ol className="flex-1 overflow-y-auto px-5 py-5" aria-live="polite" aria-relevant="additions">
-          {older && view.messages.length > 0 && (
+          {oldestEnd !== "none" && (
             <li className="mb-2 text-center">
-              <button
-                type="button"
-                onClick={loadOlder}
-                disabled={olderBusy}
-                className="btn btn-quiet px-4 py-1.5 text-sm disabled:opacity-50"
-              >
-                {olderBusy ? "…" : "رسائل أقدم"}
-              </button>
+              {oldestEnd === "failed" ? (
+                // The app's ListEndFooter with its error: the line in red, and «إعادة المحاولة» asking the same page again.
+                <div data-older="failed" className="flex flex-col items-center gap-1 py-2">
+                  <p className="text-[13px] text-red-700">{OLDER_FAILED}</p>
+                  <button type="button" onClick={loadOlder} className="text-[13px] font-bold text-accent hover:underline">
+                    {OLDER_RETRY}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={loadOlder}
+                  disabled={oldestEnd === "busy"}
+                  className="btn btn-quiet px-4 py-1.5 text-sm disabled:opacity-50"
+                >
+                  {oldestEnd === "busy" ? "…" : "رسائل أقدم"}
+                </button>
+              )}
             </li>
           )}
           {plan.middle === "invite" && (
