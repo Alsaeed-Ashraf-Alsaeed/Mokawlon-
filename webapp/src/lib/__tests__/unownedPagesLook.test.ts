@@ -160,6 +160,24 @@ describe("the advert and the quote request", () => {
     expect(photos.map((li) => li.cls.includes("col-span-2"))).toEqual([true, false, false]);
   });
 
+  it("on a phone the advert's title, price and «مراسلة» come before every photo; at lg the card sits beside the gallery", async () => {
+    const html = (await pages()).ad;
+    const all = elements(html);
+    const side = all.find((n) => n.cls.includes("lg:sticky"))!;
+    const gallery = all.find((n) => n.tag === "ul" && n.cls.includes("grid-cols-2"))!;
+    // DOM order is reading order: grid-cols-1 below lg draws the children as they come.
+    expect(side.parent?.cls).toContain("grid-cols-1");
+    const at = (n: Node) => all.indexOf(n);
+    for (const words of ["<h1", "١٥٠ ر.س", "مراسلة"]) {
+      expect(html.indexOf(words), words).toBeGreaterThan(-1);
+      expect(html.indexOf(words), words).toBeLessThan(html.indexOf("<ul class=\"grid grid-cols-2"));
+    }
+    expect(at(side)).toBeLessThan(at(gallery));
+    // At lg the card takes the second column of the first row, the gallery's column the first.
+    expect(side.cls).toEqual(expect.arrayContaining(["lg:col-start-2", "lg:row-start-1"]));
+    expect(gallery.parent?.cls).toEqual(expect.arrayContaining(["lg:col-start-1", "lg:row-start-1"]));
+  });
+
   it("the quote form never sits under a blur, and the three steps beside it arrive as a wave", async () => {
     const all = elements((await pages()).quote);
     // The form's own frame arrives fourth; neither it nor anything above it is glass: a blur under a form costs every
