@@ -86,19 +86,19 @@ export default async function RequestQuotePage({
 
         <Container className="relative grid gap-12 pb-[var(--section-y)] pt-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:pt-16">
           <div className="min-w-0">
-            <p className="eyebrow mb-4">مجاناً ودون وسيط</p>
-            <h1 className="text-balance text-h1 font-extrabold">اطلب عروض أسعار</h1>
-            <p className="mt-4 max-w-xl text-lede text-pretty text-ink-muted">
+            <p className="eyebrow rise-in mb-4">مجاناً ودون وسيط</p>
+            <h1 className="rise-in text-balance text-h1 font-extrabold [--i:1]">اطلب عروض أسعار</h1>
+            <p className="rise-in mt-4 max-w-xl text-lede text-pretty text-ink-muted [--i:2]">
               اشرح مشروعك مرة واحدة، ونوصله إلى مقاولين في مدينتك يعملون في نفس
               التخصص. {sessionPhone ? "ثلاث خطوات" : "أربع خطوات"}، ودون أي
               رسوم.
             </p>
 
-            <div className="mt-9">
+            <div className="rise-in mt-9 [--i:3]">
               {contractor ? (
-                <div className="card p-6 text-center">
+                <div className="rounded-[var(--radius-panel)] border border-card-edge bg-card p-6 text-center shadow-[var(--shadow-inset-light),var(--shadow-soft)]">
                   <p className="font-bold">{NOT_A_CUSTOMER}</p>
-                  <Link href={CONTRACTOR_INSTEAD.href} className="mt-3 inline-block font-semibold text-accent">{CONTRACTOR_INSTEAD.label}</Link>
+                  <Link href={CONTRACTOR_INSTEAD.href} className="link-rule mt-3 font-semibold text-accent">{CONTRACTOR_INSTEAD.label}</Link>
                 </div>
               ) : (
                 <QuoteRequestForm
@@ -113,9 +113,9 @@ export default async function RequestQuotePage({
           </div>
 
           <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
-            <div className="panel p-7">
+            <div className="edge-light rise-in rounded-[var(--radius-hero)] border border-card-edge bg-card p-7 shadow-[var(--shadow-inset-light),var(--shadow-raised)] [--i:2]">
               <h2 className="text-h3 font-bold">كيف تصل عروضك؟</h2>
-              <ol className="mt-5 space-y-5">
+              <ol className="reveal-stagger relative mt-5 space-y-5 before:absolute before:inset-y-4 before:start-4 before:w-px before:bg-line">
                 {[
                   {
                     t: "تشرح مشروعك",
@@ -134,10 +134,10 @@ export default async function RequestQuotePage({
                     d: "عادةً خلال يوم إلى يومين، وتقارن بينها وتختار.",
                   },
                 ].map((s, i) => (
-                  <li key={s.t} className="flex gap-4">
+                  <li key={s.t} className="relative flex gap-4">
                     <span
                       aria-hidden="true"
-                      className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-bold text-accent"
+                      className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-sm font-bold text-white shadow-glow ring-4 ring-card"
                     >
                       {i + 1}
                     </span>
@@ -155,7 +155,7 @@ export default async function RequestQuotePage({
                 {["مجاني تماماً", "بدون عمولة على الاتفاق", "رقمك لا يُنشر على الموقع"].map(
                   (t) => (
                     <li key={t} className="flex items-center gap-2.5 text-ink-muted">
-                      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-accent">
+                      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="check-draw shrink-0 text-accent">
                         <path d="m5 12.5 4.5 4.5L19 7" />
                       </svg>
                       {t}
@@ -167,7 +167,7 @@ export default async function RequestQuotePage({
 
             <p className="mt-5 px-2 text-sm leading-relaxed text-ink-faint">
               تفضّل تدور بنفسك؟{" "}
-              <Link href="/contractors" spinner={false} className="font-semibold text-accent">
+              <Link href="/contractors" spinner={false} className="link-rule font-semibold text-accent">
                 تصفح دليل المقاولين
               </Link>
               .
