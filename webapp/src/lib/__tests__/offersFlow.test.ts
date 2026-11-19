@@ -205,10 +205,24 @@ describe("the project's page, run with its server reads stood in", () => {
     all(el.props.children, type, out);
     return out;
   }
-  async function run(mode: "api" | "firebase", date: string, cursor?: string) {
+  /** The project page (design F): no offers of its own, the door to them, the hire's own cards. */
+  async function run(mode: "api" | "firebase", date: string) {
     server.mode = mode;
     const { default: MyRequestPage } = await import("@/app/me/requests/[date]/page");
-    return MyRequestPage({ params: Promise.resolve({ date }), searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
+    return MyRequestPage({ params: Promise.resolve({ date }) });
+  }
+  /** «العروض على هذا المشروع» (01541695): the offers, D11's pages, «عروض أقدم». */
+  async function offersPage(mode: "api" | "firebase", date: string, cursor?: string, contractor?: string) {
+    server.mode = mode;
+    const { default: ProjectOffersPage } = await import("@/app/me/requests/[date]/offers/page");
+    const query = { ...(cursor === undefined ? {} : { cursor }), ...(contractor === undefined ? {} : { contractor }) };
+    return ProjectOffersPage({ params: Promise.resolve({ date }), searchParams: Promise.resolve(query) });
+  }
+  /** «العرض المقبول» (22b6aef7): the hired offer alone. */
+  async function acceptedPage(mode: "api" | "firebase", date: string) {
+    server.mode = mode;
+    const { default: AcceptedOfferPage } = await import("@/app/me/requests/[date]/accepted/page");
+    return AcceptedOfferPage({ params: Promise.resolve({ date }) });
   }
 
   it("on the new backend: the project as its owner with its quotes, in one transaction, and the offers handed on", async () => {
@@ -216,43 +230,112 @@ describe("the project's page, run with its server reads stood in", () => {
     const { CompleteProject } = await import("@/components/me/CompleteProject");
     const { MeShell } = await import("@/components/me/MeShell");
     database(true);
-    const page = await run("api", P);
+    // The offers moved to a page of their own (01541695): read there, in one transaction, as the project's owner.
+    const offers = await offersPage("api", P);
     expect(server.asked).toEqual(["asVisitor"]);
     const project = server.statements.find((s) => s.text.includes("FROM requests r"));
     expect(project?.text).toContain("r.customer_id = app_account_id()");
     expect(project?.values).toEqual([P]);
     const own = server.statements.find((s) => s.text.includes("SELECT 1 FROM requests"));
     expect(own?.text).toContain("customer_id = app_account_id()");
-    const [list] = all(page, OffersList).map((e) => e.props as { offers: Array<{ apiId: string }>; serviceDate: string; customerPhone: string; requestIsOpen: boolean });
+    // The project page reads no quote list at all, in its one transaction.
+    server.asked.length = 0;
+    server.statements.length = 0;
+    const page = await run("api", P);
+    expect(server.asked).toEqual(["asVisitor"]);
+    expect(server.statements.filter((q) => q.text.includes("ORDER BY a.filed_at DESC, a.id DESC"))).toEqual([]);
+    expect(all(page, OffersList)).toEqual([]);
+    const [list] = all(offers, OffersList).map((e) => e.props as { offers: Array<{ apiId: string }>; serviceDate: string; customerPhone: string; requestIsOpen: boolean });
     expect(list.serviceDate).toBe(P);
     expect(list.requestIsOpen).toBe(false);
     expect(list.offers.map((o) => o.apiId)).toEqual([Q1, Q2]);
     // What crosses into the client components is written into the page: no account id of core's but the contractor's,
     // as each offer's `contractorId` (W-14c: the API's QUOTE_ROW answers it to this customer, and «مراسلة» opens by
     // it), and the conversation's line about the project.
-    const crossing = JSON.stringify([all(page, OffersList).map((e) => e.props), all(page, CompleteProject).map((e) => e.props)]);
+    const crossing = JSON.stringify([all(offers, OffersList).map((e) => e.props), all(page, CompleteProject).map((e) => e.props)]);
     for (const id of [PROPOSER, MOVER]) expect(crossing).not.toContain(id);
-    const offered = all(page, OffersList).map((e) => e.props as { offers: Array<Record<string, unknown>>; projectSummary: string });
+    const offered = all(offers, OffersList).map((e) => e.props as { offers: Array<Record<string, unknown>>; projectSummary: string });
     expect(offered[0].offers.map((o) => o.contractorId)).toEqual([CONTRACTOR, CONTRACTOR]);
     expect(JSON.stringify(offered[0].offers.map(({ contractorId: _id, ...o }) => o))).not.toContain(CONTRACTOR);
     expect(JSON.stringify(all(page, CompleteProject).map((e) => e.props))).not.toContain(CONTRACTOR);
     expect(offered[0].projectSummary).toBe("ترميم حمامين في شقة مسكونة مع تغيير السباكة");
-    // In progress: the completion is offered, and — somebody hired — the plan (W-2p), by the project's id.
+    // A conversation's «عرض المقاول» opens the page on that contractor's offer (`?contractor=`); with none, on nobody's.
+    const focus = (p: unknown) => all(p, OffersList).map((e) => (e.props as { focusContractorId: string }).focusContractorId);
+    expect(focus(offers)).toEqual([""]);
+    expect(focus(await offersPage("api", P, undefined, CONTRACTOR))).toEqual([CONTRACTOR]);
+    // The customer's budget reaches the list, for each offer's verdict (theirs alone to see).
+    const stood = server.answer;
+    server.answer = (t, v) => t.includes("FROM requests r")
+      ? (stood(t, v) as Array<Record<string, unknown>>).map((r) => ({ ...r, budget_min: "10000", budget_max: "20000" })) : stood(t, v);
+    const budgets = all(await offersPage("api", P), OffersList).map((e) => (e.props as { budget: unknown }).budget);
+    expect(budgets).toEqual([{ budgetMin: 10000, budgetMax: 20000 }]);
+    server.answer = stood;
+    // In progress: the completion is offered, by the project's id; no «خطة الدفعات» (55877fb5: the project's milestones
+    // replace the plan, agreed in its chat); the door is «العرض المقبول», somebody being hired.
     expect(all(page, CompleteProject).map((e) => (e.props as { serviceDate: string }).serviceDate)).toEqual([P]);
-    expect(all(page, MeShell).map((e) => (e.props.action as { props: { href: string } }).props.href)).toEqual([`/me/requests/${P}/plan`]);
+    expect(all(page, MeShell).map((e) => e.props.action)).toEqual([undefined]);
     // «الصفحة العامة» by its canonical address, the slug, never the id the public page answers with a redirect (the
     // W-2n review's F1, which this page's link shared).
     const { AppLink } = await import("@/components/nav/AppLink");
     const hrefs = all(page, AppLink).map((e) => String(e.props.href));
     expect(hrefs).toContain(`/requests/${encodeURIComponent("ترميم")}`);
     expect(hrefs.filter((h) => /^\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/.test(h))).toEqual([]);
+    expect(hrefs).toContain(`/me/requests/${P}/accepted`);
+    expect(hrefs).not.toContain(`/me/requests/${P}/offers`);
   });
 
-  it("on the new backend the plan is offered only once somebody is hired, as the app draws its plan card", async () => {
+  it("the project page offers no payment plan, hired or not: the app's milestones replace it, agreed in the chat (55877fb5)", async () => {
     const { MeShell } = await import("@/components/me/MeShell");
-    database(true, [QUOTE(Q1, "pending"), QUOTE(Q2, "rejected")]);
-    expect(all(await run("api", P), MeShell).map((e) => e.props.action)).toEqual([undefined]);
-    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("if (_approvedApplication != null) ...[");
+    for (const [quotes, status] of [[[QUOTE(Q1, "pending"), QUOTE(Q2, "rejected")], "open"], [undefined, "inProgress"]] as const) {
+      database(true, quotes as unknown[] | undefined, status);
+      const page = await run("api", P);
+      expect(all(page, MeShell).map((e) => e.props.action), status).toEqual([undefined]);
+      expect(JSON.stringify(page), status).not.toContain("/plan");
+    }
+    const app = repo("mobile-app/lib/ui/widgets/applications_section.dart");
+    expect(app).toContain("// No payment plan's door under it: the project's milestones replace the plan, agreed in its chat (the owner,");
+    expect(app).not.toContain("if (_approvedApplication != null) ...[");
+  });
+
+  it("the door to the offers: «عرض كل العروض على هذا المشروع» before a hire, «العرض المقبول» after, none before review", async () => {
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const door = async (status: string, cancelledAt: string | null = null) => {
+      database(true, [], status);
+      const stood = server.answer;
+      server.answer = (text, values) => text.includes("FROM requests r")
+        ? (stood(text, values) as Array<Record<string, unknown>>).map((r) => ({ ...r, cancelled_at: cancelledAt })) : stood(text, values);
+      return all(await run("api", P), AppLink).filter((e) => e.props["data-offers-door"]).map((e) => [e.props.href, e.props.children]);
+    };
+    const offers = [`/me/requests/${P}/offers`, "عرض كل العروض على هذا المشروع"];
+    const accepted = [`/me/requests/${P}/accepted`, "العرض المقبول"];
+    expect(await door("open")).toEqual([offers]);
+    expect(await door("closed")).toEqual([offers]);
+    expect(await door("inProgress")).toEqual([accepted]);
+    expect(await door("completed")).toEqual([accepted]);
+    expect(await door("closed", "2026-11-09T10:00:00Z")).toEqual([accepted]);
+    expect(await door("pending")).toEqual([]);
+    expect(await door("rejected")).toEqual([]);
+    const app = repo("mobile-app/lib/ui/pages/full_asked_service_page.dart");
+    expect(app).toContain("if (_isOwner && !s.status.awaitingReview)");
+    expect(app).toContain("hired ? kAcceptedOfferButton : kAllOffersButton,");
+    expect(repo("mobile-app/lib/ui/pages/accepted_offer_page.dart")).toContain(
+      "bool projectHasHire(AskedService project) => project.isInProgress || project.isCompleted || project.isCancelled;");
+  });
+
+  it("«العرض المقبول» draws the accepted quote alone, read for itself; a project not the visitor's is not found", async () => {
+    const { OffersList } = await import("@/components/me/OffersList");
+    const { AppLink } = await import("@/components/nav/AppLink");
+    database(true);
+    const page = await acceptedPage("api", P);
+    expect(server.asked).toEqual(["asVisitor"]);
+    // approvedQuote alone: no page of D11's, no catalogue.
+    expect(server.statements.filter((q) => q.text.includes("ORDER BY a.filed_at DESC, a.id DESC"))).toEqual([]);
+    expect(server.statements.some((q) => q.text.includes("FROM cities") || q.text.includes("FROM trades"))).toBe(false);
+    const [list] = all(page, OffersList).map((e) => e.props as { offers: Array<{ apiId: string }>; hiredOnly: boolean });
+    expect([list.offers.map((o) => o.apiId), list.hiredOnly]).toEqual([[Q1], true]);
+    expect(all(page, AppLink).map((e) => String(e.props.href))).toContain(`/me/requests/${P}/offers`);
+    database(false);
+    await expect(acceptedPage("api", P)).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it("on the new backend a project not the visitor's, and a segment that is no project's id, are not found", async () => {
@@ -283,9 +366,8 @@ describe("the project's page, run with its server reads stood in", () => {
   });
 
   // D11-PAGE (rev11's FR14-a): the customer's project read fifty quotes and no more.
-  it("on the new backend a page past the fiftieth by D11's own cursor: «عروض أقدم» while core hands one back, the count the project's own, the plan by the accepted quote wherever it sits; a cursor not D11's, or past quotes since removed, back to page one", async () => {
+  it("on the new backend a page past the fiftieth by D11's own cursor: «عروض أقدم» while core hands one back, the count the project's own, «العرض المقبول» by the accepted quote wherever it sits; a cursor not D11's, or past quotes since removed, back to page one", async () => {
     const { OffersList } = await import("@/components/me/OffersList");
-    const { MeShell } = await import("@/components/me/MeShell");
     const { AppLink } = await import("@/components/nav/AppLink");
     const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
     const at = "2026-10-23 08:00:00.123456+00";
@@ -295,22 +377,23 @@ describe("the project's page, run with its server reads stood in", () => {
     const won = QUOTE(Q1, "approved", { sort_key: at });
     server.answer = (() => { database(true, [...pending, won]); const inner = server.answer;
       return (t: string, v?: unknown[]) => (t.includes("FROM applications a") && !t.includes("a.status = 'approved'") ? pending : inner(t, v)); })();
-    const page = await run("api", P);
+    const page = await offersPage("api", P);
     const d11 = () => server.statements.filter((q) => q.text.includes("FROM applications a") && q.text.includes("ORDER BY a.filed_at DESC, a.id DESC"));
     expect(d11().map((q) => q.values)).toEqual([[P, 51]]);
-    const [list] = all(page, OffersList).map((e) => e.props as { offers: unknown[]; wholeList: boolean });
+    const [list] = all(page, OffersList).map((e) => e.props as { offers: unknown[]; wholeList: boolean; total: number });
     expect(list.offers).toHaveLength(50);
-    // Page one of more: not the whole list, so the list draws no «الأقل سعراً» and no VAT note (rev11's D11P-a).
+    // Page one of more: not the whole list, so the list draws no «الأقل سعرًا» and no «ترتيب» (rev11's D11P-a).
     expect(list.wholeList).toBe(false);
     const older = all(page, AppLink).filter((e) => e.props.children === "عروض أقدم").map((e) => String(e.props.href));
-    expect(older).toEqual([`/me/requests/${P}?cursor=${encodeURIComponent(encodeCursor("D11", at, id(49)))}`]);
-    // The count is the project's own (applications_count), not the page's fifty; the plan is offered by the accepted quote.
-    const said = JSON.stringify(page);
-    expect(said).toContain(`"children":["(",${REQUEST.applications_count},")"]`);
-    expect(all(page, MeShell).map((e) => (e.props.action as { props: { href: string } }).props.href)).toEqual([`/me/requests/${P}/plan`]);
+    expect(older).toEqual([`/me/requests/${P}/offers?cursor=${encodeURIComponent(encodeCursor("D11", at, id(49)))}`]);
+    // The count is the project's own (applications_count), not the page's fifty.
+    expect(list.total).toBe(REQUEST.applications_count);
+    // «العرض المقبول» draws the accepted quote, read for itself: D11's first page holds none of it.
+    const hired = all(await acceptedPage("api", P), OffersList).map((e) => (e.props as { offers: Array<{ apiId: string }> }).offers);
+    expect(hired.map((o) => o.map((q) => q.apiId))).toEqual([[Q1]]);
     // The next page: the cursor reaches core as its key and id, and each page's list its own.
     server.statements.length = 0;
-    const two = await run("api", P, encodeCursor("D11", at, id(49)));
+    const two = await offersPage("api", P, encodeCursor("D11", at, id(49)));
     expect(d11().map((q) => q.values)).toEqual([[P, 51, at, id(49)]]);
     expect(all(two, OffersList).map((e) => (e as unknown as { key: string }).key)).toEqual([encodeCursor("D11", at, id(49))]);
     // A middle page, by a cursor and with one after it: not the whole list.
@@ -318,19 +401,19 @@ describe("the project's page, run with its server reads stood in", () => {
     expect(whole(two)).toEqual([false]);
     // The last page, by a cursor and with none after it (three rows answered): not the whole list either.
     server.answer = (() => { database(true, pending.slice(0, 3)); return server.answer; })();
-    const last = await run("api", P, encodeCursor("D11", at, id(49)));
+    const last = await offersPage("api", P, encodeCursor("D11", at, id(49)));
     expect(all(last, AppLink).filter((e) => e.props.children === "عروض أقدم")).toEqual([]);
     expect(whole(last)).toEqual([false]);
     // CONTROL: the same three as a project's only page are the whole list, and draw both as before.
-    expect(whole(await run("api", P))).toEqual([true]);
+    expect(whole(await offersPage("api", P))).toEqual([true]);
     server.answer = (() => { database(true, [...pending, won]); const inner = server.answer;
       return (t: string, v?: unknown[]) => (t.includes("FROM applications a") && !t.includes("a.status = 'approved'") ? pending : inner(t, v)); })();
     // Not D11's: D19's (`filed`), the bare shape; and an empty page past the first: page one, by one redirect each.
     for (const c of [encodeCursor("filed", at, id(1)), encodeCursor(null, at, id(1)), "garbage"]) {
-      await expect(run("api", P, c)).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}`);
+      await expect(offersPage("api", P, c)).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}/offers`);
     }
     server.answer = (() => { database(true, []); return server.answer; })();
-    await expect(run("api", P, encodeCursor("D11", at, id(49)))).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}`);
+    await expect(offersPage("api", P, encodeCursor("D11", at, id(49)))).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}/offers`);
   });
 
   it("the plan's first draft is seeded from the accepted quote read for itself, not from D11's first page", () => {
@@ -339,16 +422,22 @@ describe("the project's page, run with its server reads stood in", () => {
     expect(plan).not.toContain("listQuotes(");
   });
 
-  it("on the new backend nobody signed in goes to sign in, back to this project", async () => {
+  it("on the new backend nobody signed in goes to sign in, back to this project, or to its offers", async () => {
     server.visitor = false;
     await expect(run("api", P)).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent(`/me/requests/${P}`)}`);
+    await expect(offersPage("api", P)).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent(`/me/requests/${P}/offers`)}`);
+    await expect(acceptedPage("api", P)).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent(`/me/requests/${P}/accepted`)}`);
   });
 
-  it("a Firebase build reads Firebase's project and offers, offers its plan and shows its views, never the new backend", async () => {
+  it("a Firebase build reads Firebase's project and offers, no plan door on either build (55877fb5), never the new backend", async () => {
     const { MeShell } = await import("@/components/me/MeShell");
     const page = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
     expect(server.asked).toEqual(["currentPhone", "myRequest (Firebase)", "requestOffers (Firebase)"]);
-    expect(all(page, MeShell).map((e) => e.props.action !== undefined)).toEqual([true]);
+    expect(all(page, MeShell).map((e) => e.props.action)).toEqual([undefined]);
+    // Its offers page reads the same, Firebase's whole list.
+    server.asked.length = 0;
+    await offersPage("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
+    expect(server.asked).toEqual(["currentPhone", "myRequest (Firebase)", "requestOffers (Firebase)"]);
   });
 
   // «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16).

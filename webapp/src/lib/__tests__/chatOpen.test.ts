@@ -301,7 +301,10 @@ describe("where the pages open one, as the app's API build does", () => {
     expect(list).not.toContain("فتح المحادثة\"");
     expect(list).toContain("const out = openedTo(await openChat(chat, projectSummary), chat);");
     expect(list).toContain('setError("تم قبول العرض، وتعذر فتح المحادثة — جرب من تبويب المحادثات");');
-    expect(read("app/me/requests/[date]/page.tsx")).toContain("projectSummary={projectLabelOf(request.serviceDetails)}");
+    // Both pages that draw an offer (01541695, 22b6aef7) hand the list the project's line.
+    for (const page of ["app/me/requests/[date]/offers/page.tsx", "app/me/requests/[date]/accepted/page.tsx"]) {
+      expect(read(page), page).toContain("projectSummary={projectLabelOf(request.serviceDetails)}");
+    }
     const app = dart("ui/widgets/applications_section.dart");
     for (const s of ["if (_opensChat(application) && !messageInBand)\n        OfferFooterCell(\n          key: ValueKey<String>('offerMessage-$key'),",
       "          label: 'مراسلة',", "onMessage: _opensChat(hired) ? () => _message(hired) : null,",

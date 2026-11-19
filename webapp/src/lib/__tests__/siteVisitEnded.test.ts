@@ -81,7 +81,10 @@ describe("the customer's offers", () => {
   });
 
   it("the page hands the list its project's status", () => {
-    expect(read("app/me/requests/[date]/page.tsx")).toContain("          requestIsOpen={request.isOpen}\n          projectStatus={request.status}\n");
+    // The offers' own page (01541695), and «العرض المقبول» with the hired offer alone (22b6aef7).
+    for (const page of ["app/me/requests/[date]/offers/page.tsx", "app/me/requests/[date]/accepted/page.tsx"]) {
+      expect(read(page), page).toContain("          requestIsOpen={request.isOpen}\n          projectStatus={request.status}\n");
+    }
     expect(read("components/me/OffersList.tsx")).toContain("      visits={visitsOpen(o, projectStatus)}\n");
     expect(read("components/me/OffersList.tsx")).toContain("  const visitInPlay = visits && o.visitStatus !== \"none\";\n");
     expect(read("lib/models/projectOffers.ts")).toContain("offerLive(a) && !visitsOver(a, project);");

@@ -263,11 +263,17 @@ export function OffersList({
 
   if (hiredOnly) {
     if (!hired) {
-      return <p className="rise-in py-10 text-center text-ink-muted">{OFFERS_PAGE.noAccepted}</p>;
+      return (
+        <>
+          <ReadsAgain />
+          <p className="rise-in py-10 text-center text-ink-muted">{OFFERS_PAGE.noAccepted}</p>
+        </>
+      );
     }
     const chat = chatWith(hired);
     return (
       <MotionConfig reducedMotion="user">
+        <ReadsAgain />
         <div className="flex flex-col gap-4">
           {said}
           <AcceptedBand
@@ -293,6 +299,7 @@ export function OffersList({
   if (offers.length === 0) {
     return (
       <div className="rise-in rounded-3xl border border-dashed border-line px-6 py-12 text-center">
+        <ReadsAgain />
         <p className="font-semibold text-ink-muted">{OFFERS_PAGE.none}</p>
         {/* The app's hint, in every state its page is reachable in: past review (the door is hidden before), so never on
             a project an admin still holds or turned down (the W-2o review's N1). */}
@@ -305,6 +312,7 @@ export function OffersList({
 
   return (
     <MotionConfig reducedMotion="user">
+      <ReadsAgain />
       <div className="flex flex-col gap-4">
         {/* Design C's top: the count and the one «ترتيب» menu, held under the header as the reader scrolls. */}
         <div className="sticky top-[calc(var(--header-h,4rem)+0.5rem)] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line/70 bg-card/80 px-4 py-2.5 shadow-soft backdrop-blur-md supports-[backdrop-filter]:bg-card/65">
@@ -330,6 +338,29 @@ export function OffersList({
       </div>
     </MotionConfig>
   );
+}
+
+/**
+ * Reads the page again, quietly, when the visitor comes back to it (the app's ReadsAgainWhenShown on both offer pages): the
+ * tab back into view, or the browser's back-forward cache — a new offer, a counter, a withdrawal or a hire made meanwhile is
+ * drawn without a reload. At most one read per 1.5 s, so a return heard twice costs one. (Area D's
+ * nav/ReadsAgainWhenShown does the same for every page; this list takes it at integration.)
+ */
+function ReadsAgain() {
+  const router = useRouter();
+  useEffect(() => {
+    let last = Number.NEGATIVE_INFINITY;
+    const again = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 1500) return;
+      last = Date.now();
+      router.refresh();
+    };
+    const restored = (e: PageTransitionEvent) => { if (e.persisted) again(); };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("pageshow", restored);
+    return () => { document.removeEventListener("visibilitychange", again); window.removeEventListener("pageshow", restored); };
+  }, [router]);
+  return null;
 }
 
 /** Opened from a conversation's «عرض المقاول»: that offer comes into view once, when the offers first draw it. */
