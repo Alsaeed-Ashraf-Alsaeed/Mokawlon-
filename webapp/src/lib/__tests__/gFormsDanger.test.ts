@@ -12,7 +12,7 @@ const site = (p: string) => readFileSync(join(SRC, p), "utf8");
 /** G's files that draw a state colour: the project, goods, ad and portfolio forms, the catalogue question, the picker,
  *  and G's pages. */
 const G_FILES = [
-  "components/me/RequestForm.tsx", "components/me/ListingForm.tsx", "components/me/AdForm.tsx",
+  "components/me/RequestForm.tsx", "components/me/ListingForm.tsx", "components/me/AdForm.tsx", "components/me/AdFormParts.tsx",
   "components/me/PortfolioEditor.tsx", "components/catalogue/SpecInput.tsx", "components/ImagePicker.tsx",
   "components/me/SendButton.tsx", "components/me/MeShell.tsx", "components/UploadWaitLine.tsx",
   "components/RequestCard.tsx", "components/requests/CardSaveButton.tsx", "components/requests/RequestLikeThis.tsx",
