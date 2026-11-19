@@ -251,12 +251,12 @@ export function ProfileEditor({
               <div className="h-16 w-16 rounded-full bg-black/5" />
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <label className="cursor-pointer rounded-xl border border-line px-3.5 py-2 text-sm">
+              <label className={`${PHOTO_BUTTON} cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent`}>
                 {photoBusy ? "جارٍ الرفع…" : "اختر صورة"}
                 <input
                   type="file"
                   accept={ACCEPTED}
-                  className="hidden"
+                  className="sr-only"
                   // Not while a save is in flight either: its «تم الحفظ» would show over a photo it did not send
                   // (the W-2d review's second Low), as the save waits for an upload.
                   disabled={photoBusy || busy}
@@ -276,7 +276,7 @@ export function ProfileEditor({
                     setPhoto({ kind: "removed" });
                     setSaved(false);
                   }}
-                  className="rounded-xl border border-line px-3.5 py-2 text-sm"
+                  className={PHOTO_BUTTON}
                 >
                   إزالة
                 </button>
@@ -339,13 +339,22 @@ export function ProfileEditor({
         )}
 
         {!user.wasCustomer && (
-          <label className="mt-4 flex items-center gap-2">
+          <label className="group mt-4 inline-flex cursor-pointer items-center gap-2.5">
             <input
               type="checkbox"
               checked={isAvailable}
               onChange={(e) => setIsAvailable(e.target.checked)}
-              className="size-4"
+              className="peer sr-only"
             />
+            {/* The box drawn as the directory's «الحسابات الموثّقة فقط» is (ContractorFilters): a ✓ on the brand green. */}
+            <span
+              aria-hidden="true"
+              className="grid size-5 place-items-center rounded-md border border-line bg-surface text-white transition-[background-color,border-color,transform] duration-fast group-hover:border-accent/50 group-active:scale-90 peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m5 12.5 4.5 4.5L19 7" />
+              </svg>
+            </span>
             <span>متاح لاستقبال أعمال جديدة</span>
           </label>
         )}
@@ -357,6 +366,9 @@ export function ProfileEditor({
           <p className="mt-1 text-sm text-ink-faint">
             بدون تخصصات لن تظهر في نتائج العملاء.
           </p>
+          {/* As V's Chip looks: the trades not picked lie quiet, a picked one fills with the brand green, each answers a
+              press. Not the Chip itself: its ✓ slot widens each of the hundred, and at 390 the list ran 1,228px longer. The
+              outline is a ring, which takes no room, so the list wraps as it did. */}
           <div className="mt-3 flex flex-wrap gap-2">
             {TRADES.map((t) => {
               const on = services.includes(t.label);
@@ -366,8 +378,10 @@ export function ProfileEditor({
                   type="button"
                   onClick={() => toggleService(t.label)}
                   aria-pressed={on}
-                  className={`rounded-pill px-3 py-1.5 text-sm transition-colors duration-fast ${
-                    on ? "bg-accent text-white" : "bg-tint text-accent"
+                  className={`rounded-pill px-3 py-1.5 text-sm transition-[background-color,color,box-shadow,transform] duration-fast active:scale-[0.97] ${
+                    on
+                      ? "bg-accent text-white shadow-glow"
+                      : "bg-surface text-ink-muted ring-1 ring-inset ring-line hover:text-accent hover:ring-accent/45"
                   }`}
                 >
                   {t.label}
@@ -395,6 +409,10 @@ export function ProfileEditor({
     </form>
   );
 }
+
+/** «اختر صورة» and «إزالة»: a hover to the brand green and a press. */
+const PHOTO_BUTTON =
+  "rounded-xl border border-line px-3.5 py-2 text-sm transition-[border-color,color,transform] duration-fast hover:border-accent/50 hover:text-accent active:scale-[0.97] disabled:opacity-60";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

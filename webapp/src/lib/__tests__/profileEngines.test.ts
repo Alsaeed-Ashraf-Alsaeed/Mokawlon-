@@ -334,6 +334,14 @@ describe("the editor", () => {
     expect(save).toContain("        photo: sent,\n");
   });
 
+  it("the look pass keeps every control a real one: the photo's file field reachable by keyboard, availability a checkbox, each trade a pressed-or-not button", () => {
+    const file = editor.slice(editor.indexOf('type="file"'), editor.indexOf("/>", editor.indexOf('type="file"')));
+    expect(file).toContain('className="sr-only"');
+    expect(file).not.toContain('className="hidden"');
+    expect(editor).toMatch(/type="checkbox"\s+checked=\{isAvailable\}\s+onChange=\{\(e\) => setIsAvailable\(e\.target\.checked\)\}\s+className="peer sr-only"/);
+    expect(editor).toMatch(/onClick=\{\(\) => toggleService\(t\.label\)\}\s+aria-pressed=\{on\}/);
+  });
+
   it("a save does not race an upload: none while a photo uploads, no pick or «إزالة» while a save is in flight, «تم الحفظ» cleared by a pick that lands or «إزالة», and only what it sent reset (the W-2d review's F1 and its second Low)", () => {
     expect(editor).toContain("disabled={busy || photoBusy}");
     expect(editor.match(/disabled=\{photoBusy \|\| busy\}/g)).toHaveLength(2);
