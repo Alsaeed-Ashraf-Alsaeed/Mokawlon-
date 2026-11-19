@@ -18,11 +18,27 @@ vi.mock("next/image", () => ({
   default: ({ src, alt, className }: { src: string; alt: string; className?: string }) => h("img", { src, alt, className }),
 }));
 
+// The complaints forms, the shelf's read and the session, as the pages reach them on the server.
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/firebase/client", () => ({ auth: {}, db: {}, storage: {}, firebaseApp: {} }));
+vi.mock("firebase/auth", () => ({ onAuthStateChanged: () => () => {}, getAuth: () => ({}) }));
+vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => "api" }));
+vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => null }));
+const shelf = vi.hoisted(() => ({ rows: [] as Array<{ id: string; title: string; coverUrl: string | null; photos: number }> }));
+vi.mock("@/lib/auth/account", () => ({ asVisitor: async () => ({ value: shelf.rows }) }));
+
 import { Toolbar } from "@/components/layout/Toolbar";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { IdeaTile } from "@/components/IdeaTile";
 import SupportPage from "@/app/support/page";
 import TradesPage from "@/app/trades/page";
+import ComplaintsPage from "@/app/complaints/page";
+import TrackComplaintPage from "@/app/complaints/track/page";
+import ComplaintsPolicyPage from "@/app/complaints/policy/page";
+import TermsPage from "@/app/terms/page";
+import PrivacyPage from "@/app/privacy/page";
+import { COMPLAINT_PROCEDURE, COMPLAINT_SLA } from "@/lib/models/complaint";
+import { MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
 
 type Node = { tag: string; cls: string[]; parent: Node | null };
 const VOID = new Set(["img", "input", "br", "hr", "meta", "link", "source"]);
@@ -116,5 +132,79 @@ describe("a photograph's page", () => {
     const card = /<div className="([^"]*lg:sticky[^"]*)">/.exec(src)?.[1] ?? "";
     expect(card).toContain("bg-card");
     expect(card).not.toMatch(/\bglass|backdrop-/);
+  });
+});
+
+// V3's pages (19 Nov 2026): the complaints pages, the idea-book shelf, the terms and the privacy policy.
+const BOOK = (n: number) => `01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a${String(n).padStart(2, "0")}`;
+async function shelfHtml(rows: typeof shelf.rows) {
+  shelf.rows = rows;
+  const { default: IdeabooksPage } = await import("@/app/me/ideabooks/page");
+  return renderToStaticMarkup((await IdeabooksPage()) as never);
+}
+const v3Pages = () => ({
+  complaints: renderToStaticMarkup(h(ComplaintsPage)),
+  track: renderToStaticMarkup(h(TrackComplaintPage)),
+  policy: renderToStaticMarkup(h(ComplaintsPolicyPage)),
+  terms: renderToStaticMarkup(h(TermsPage)),
+  privacy: renderToStaticMarkup(h(PrivacyPage)),
+});
+const BLUR = (c: string) => c === "glass" || c === "glass-deep" || c.startsWith("backdrop-blur");
+const blurAbove = (n: Node) => { const out: string[] = []; for (let p = n.parent; p; p = p.parent) out.push(...p.cls.filter(BLUR)); return out; };
+
+describe("the complaints pages, the legal pages and the idea-book shelf", () => {
+  it("a reveal and a hover never move one element on any of them", async () => {
+    const pages = { ...v3Pages(), shelf: await shelfHtml([{ id: BOOK(1), title: "المطبخ", coverUrl: "https://files.mokawlon.com/c.webp", photos: 3 }]) };
+    for (const [name, html] of Object.entries(pages)) {
+      const clash = elements(html).filter((n) => revealed(n) && moved(n)).map((n) => `${n.tag}.${n.cls.join(".")}`);
+      expect(clash, name).toEqual([]);
+    }
+  });
+
+  it("the commitments and the stages arrive as waves, and each stage's card rises inside the item that arrives", () => {
+    const { complaints, policy } = v3Pages();
+    const waves = (html: string) => { const all = elements(html); return all.filter((n) => n.cls.includes("reveal-stagger")).map((w) => [w.tag, all.filter((c) => c.parent === w).length]); };
+    expect(waves(complaints)).toEqual([["dl", COMPLAINT_SLA.length], ["ol", COMPLAINT_PROCEDURE.length]]);
+    expect(waves(policy)).toEqual([["dl", COMPLAINT_SLA.length]]);
+    const all = elements(complaints);
+    const items = all.filter((n) => n.tag === "li" && n.parent?.tag === "ol" && n.parent.cls.includes("reveal-stagger"));
+    expect(items).toHaveLength(COMPLAINT_PROCEDURE.length);
+    for (const li of items) expect(all.find((c) => c.parent === li)?.cls).toContain("lift");
+  });
+
+  it("no form sits under a blur: the complaint form and the lookup stand on the mesh, never glass", () => {
+    const { complaints, track } = v3Pages();
+    for (const [name, html] of [["complaints", complaints], ["track", track]] as const) {
+      const forms = elements(html).filter((n) => n.tag === "form");
+      expect(forms.length, name).toBeGreaterThan(0);
+      for (const f of forms) expect(blurAbove(f), name).toEqual([]);
+    }
+    // CONTROL: the walk sees a blur above a form.
+    expect(blurAbove(elements('<div class="glass"><section><form></form></section></div>').find((n) => n.tag === "form")!)).toEqual(["glass"]);
+  });
+
+  it("the reading-progress hairline is on the three documents only, hidden unless it can move with the scroll", () => {
+    const pages = v3Pages();
+    for (const [name, html] of Object.entries(pages)) {
+      const bars = [...html.matchAll(/<div([^>]*\bclass="[^"]*\bscroll-progress\b[^"]*"[^>]*)>/g)].map((m) => m[1]);
+      if (name === "complaints" || name === "track") { expect(bars, name).toEqual([]); continue; }
+      expect(bars, name).toHaveLength(1);
+      expect(bars[0], name).toContain('aria-hidden="true"');
+      const cls = /class="([^"]*)"/.exec(bars[0])![1].split(" ");
+      expect(cls, name).toEqual(expect.arrayContaining(["fixed", "hidden", "motion-safe:supports-[animation-timeline:scroll()]:block"]));
+      expect(cls.filter((c) => /^(block|flex|grid|inline-block)$/.test(c)), name).toEqual([]);
+    }
+  });
+
+  it("a book's bar is how full it is: its count over the most a book holds, never past full", async () => {
+    const html = await shelfHtml([
+      { id: BOOK(1), title: "المطبخ", coverUrl: null, photos: 3 },
+      { id: BOOK(2), title: "", coverUrl: null, photos: 0 },
+      { id: BOOK(3), title: "كل شيء", coverUrl: null, photos: MAX_IDEABOOK_ITEMS + 15 },
+    ]);
+    const scales = [...html.matchAll(/transform:scaleX\(([\d.]+)\)/g)].map((m) => Number(m[1]));
+    expect(scales).toEqual([3 / MAX_IDEABOOK_ITEMS, 0, 1]);
+    // ...beside the count it draws, which stays the app's words.
+    expect(html).toContain(`>3 / ${MAX_IDEABOOK_ITEMS}<`);
   });
 });
