@@ -396,8 +396,9 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
               SizedBox(height: 18.h),
               _label(
                 'صور الإعلان',
-                'اختياري — حتى $kMaxAdImages صور، ويمكن إضافة صور GIF متحركة '
-                    '(حتى 8 ميجا). الصور العريضة (بالعرض) تظهر أفضل في الغلاف',
+                // No GIF (the owner, 19 Nov 2026: «no gifs for ads»): the uploads sign WebP, JPEG and PNG only (0295), so the
+                // form promises no animated image.
+                'اختياري — حتى $kMaxAdImages صور. الصور العريضة (بالعرض) تظهر أفضل في الغلاف',
               ),
               SizedBox(height: 8.h),
               SitePhotoPicker(

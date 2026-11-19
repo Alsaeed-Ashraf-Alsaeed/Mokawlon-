@@ -177,8 +177,8 @@ class ApiPhotoUploads implements PhotoUploads {
     final String tag = '${DateTime.now().microsecondsSinceEpoch}_${_random.nextInt(1 << 32).toRadixString(16)}';
     final LadderedPhoto photo = await _compressor.ladder(file, workTag: tag);
     // AN ANIMATED GIF IS NOT SIGNED — 0295 signs WebP, JPEG and PNG — so it is
-    // refused by U1's own code before anything is sent. Whether the API should
-    // take one (the announcement form offers them) is the owner's to decide.
+    // refused by U1's own code before anything is sent. The owner, 19 Nov 2026:
+    // «no gifs for ads», and the announcement form no longer offers them.
     //
     // THE ORIGINAL NEVER GOES. When the platform could not re-encode the pick,
     // the ladder hands back the file untouched — with everything the camera

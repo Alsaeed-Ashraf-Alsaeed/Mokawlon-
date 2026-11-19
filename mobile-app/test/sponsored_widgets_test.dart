@@ -347,6 +347,14 @@ void main() {
       expect(find.text('+966500000001', skipOffstage: false), findsNothing);
     });
 
+    testWidgets('the photos promise no GIF (the owner, 19 Nov 2026: «no gifs for ads»): the hint names the count and the wide '
+        'cover only', (WidgetTester tester) async {
+      await pumpForm(tester, writes: _NewBackend());
+      expect(await scrollTo(tester, find.text('صور الإعلان')), findsOneWidget, reason: 'the form is built down to its photos');
+      expect(find.text('اختياري — حتى 4 صور. الصور العريضة (بالعرض) تظهر أفضل في الغلاف', skipOffstage: false), findsOneWidget);
+      expect(find.textContaining('GIF', skipOffstage: false), findsNothing);
+    });
+
     testWidgets('says the ad is reviewed before it appears',
         (WidgetTester tester) async {
       // Load-bearing: without "reviewed", an author whose ad does not appear
