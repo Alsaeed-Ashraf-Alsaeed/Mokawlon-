@@ -2,7 +2,7 @@
 // on the project, the quote filed or re-filed, taken back, and the contractor's answer to the customer's counter.
 // Firebase's engine makes the form's own writes; the new backend's asks the API. Chosen by quoteChoice.ts.
 import type { QuoteDraft } from "@/lib/api/quotes";
-import type { Application, RoundKind } from "@/lib/models/application";
+import type { Application, ProposedStage, RoundKind } from "@/lib/models/application";
 
 /** The project quoted on: Firebase addresses it by the customer's number and its date, the new backend by its id. */
 export interface QuoteProject {
@@ -26,6 +26,10 @@ export interface QuoteRound {
   /** The counter's duration in days, 0 for unchanged. */
   durationDays: number;
   note: string;
+  /** The contractor's milestones re-split to the round's price (0489; the owner, 18 Nov 2026: «modify the milestones
+   *  prices so they edit then accept»), filed WITH a counter or an acceptance in one write; never with a refusal. Absent,
+   *  none are sent. The new backend's alone: Firebase's offer has no such rule. */
+  proposedStages?: ProposedStage[];
 }
 
 export interface QuoteEngine {

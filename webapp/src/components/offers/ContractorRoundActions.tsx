@@ -3,34 +3,21 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState } from "react";
-import {
-  MAX_QUOTE_DURATION_DAYS,
-  MAX_QUOTE_PRICE,
-  standingPrice,
-  type Application,
-  type RoundKind,
-} from "@/lib/models/application";
-import { loadQuoteEngine } from "./quoteChoice";
+import type { Application } from "@/lib/models/application";
+import { PriceTalk } from "./PriceTalkActions";
 
 /**
- * The contractor's half of a negotiation, on the site.
+ * The contractor's half of a price talk, for the form that drew these answers before the talk had moves
+ * (`OfferFormLive`): what the app offers the contractor now (0489; the app's 7ae3a4f6) — while the customer's price waits
+ * on them, «قبول السعر X ريال», «رفض السعر» and «سعر آخر»; after a refusal by either side, «سعر جديد». On a staged offer
+ * whose milestones carry amounts, a new price re-splits them in the same sheet, and an acceptance they do not add up to
+ * opens «عدّل مبالغ المراحل» first: one write, as the door asks. `PriceTalkActions` is the same, by the project's id.
  *
- * The customer could counter from `/me/requests/[date]` and the contractor
- * could only answer in the app — so a negotiation started on the site had no
- * second half there. This is the mirror of the accept / decline / counter row
- * on `applications_section.dart`.
+ * **Accepting is not approving.** It records the customer's price as agreed; `status` is untouched, so the customer still
+ * has to hire — the owner's pick (18 Nov 2026: agreeing a price does not hire).
  *
- * **Accepting is not approving.** It re-files the contractor's own offer at the
- * standing price and attaches an `accepted` round; `status` is untouched, so
- * the customer still has to approve. That is what keeps the never-self-approve
- * clause in `firestore.rules` exactly as written — and it is why this writes
- * `price` while `CounterOfferForm` (the customer's) deliberately does not: the
- * stored offer is the contractor's, and only they may move its number.
- *
- * The write is the build's engine's (quoteChoice.ts, W-2s): Firebase's round on
- * the offer document, or the new backend's D15 by the quote's own address, where
- * an acceptance carries no number — it accepts the counter it answers.
+ * The write is the build's engine's (quoteChoice.ts, W-2s): the new backend's D15 by the quote's own address, which tells
+ * the customer, or Firebase's round on the offer document. The form reads itself again through `onDone`.
  */
 export function ContractorRoundActions({
   customerPhone,
@@ -43,144 +30,9 @@ export function ContractorRoundActions({
   offer: Application;
   onDone: () => void;
 }) {
-  const [countering, setCountering] = useState(false);
-  const [price, setPrice] = useState(
-    standingPrice(offer) > 0 ? String(standingPrice(offer)) : "",
-  );
-  // A counter that can only move the price is half a counter: «أقبل بالسعر
-  // لكن أحتاج أسبوعين إضافيين» is the commonest shape a real negotiation
-  // takes, and without this the only way to say it was to reject and re-quote.
-  const [days, setDays] = useState(
-    offer.durationDays > 0 ? String(offer.durationDays) : "",
-  );
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function file(kind: RoundKind, amount: number, withDays = false) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const done = await (await loadQuoteEngine()).respond(
-        { customerPhone, id: serviceDate, customerName: "", projectSummary: "", projectLocation: "" },
-        offer,
-        { kind, price: amount, durationDays: withDays ? Number(days || 0) : 0, note },
-      );
-      if (!done.ok) {
-        setError(done.message);
-        return;
-      }
-      setCountering(false);
-      setNote("");
-      onDone();
-    } catch {
-      setError("تعذر إرسال ردك، حاول مرة أخرى.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const input =
-    "w-full rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm text-white outline-none focus:border-white/60";
-
-  if (countering) {
-    return (
-      <div className="mt-3 rounded-xl border border-white/20 p-4">
-        <p className="text-sm font-bold text-white">اقترح سعراً آخر</p>
-        {error && <p className="mt-2 text-sm text-red-200">{error}</p>}
-        <div className="mt-3 grid gap-3 sm:grid-cols-[9rem_9rem_1fr]">
-          <input
-            className={input}
-            dir="ltr"
-            inputMode="numeric"
-            value={price}
-            disabled={busy}
-            onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ""))}
-            aria-label="السعر الذي تقترحه"
-          />
-          <input
-            className={input}
-            dir="ltr"
-            inputMode="numeric"
-            value={days}
-            disabled={busy}
-            onChange={(e) => setDays(e.target.value.replace(/[^\d]/g, ""))}
-            placeholder="المدة بالأيام (اختياري)"
-            aria-label="مدة التنفيذ بالأيام"
-          />
-          <input
-            className={input}
-            value={note}
-            disabled={busy}
-            maxLength={280}
-            placeholder="سبب مختصر (اختياري)"
-            onChange={(e) => setNote(e.target.value)}
-          />
-        </div>
-        <div className="mt-3 flex gap-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              const n = Number(price || 0);
-              if (!Number.isFinite(n) || n <= 0 || n > MAX_QUOTE_PRICE) {
-                setError("اكتب سعرًا صحيحًا بالأرقام");
-                return;
-              }
-              // The days held to D15's bound in the sheet's words, as the
-              // customer's counter holds them (CounterOfferForm, W-2o's N3).
-              const d = Number(days || 0);
-              if (!Number.isFinite(d) || d < 0 || d > MAX_QUOTE_DURATION_DAYS) {
-                setError("اكتب مدة صحيحة بالأيام");
-                return;
-              }
-              void file("counter", n, true);
-            }}
-            className="rounded-xl bg-white px-5 py-2 text-sm font-bold text-accent"
-          >
-            {busy ? "جارٍ الإرسال…" : "إرسال"}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setCountering(false)}
-            className="text-sm text-white/80 underline"
-          >
-            إلغاء
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-3">
-      {error && <p className="w-full text-sm text-red-200">{error}</p>}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void file("accepted", standingPrice(offer))}
-        className="rounded-xl bg-white px-5 py-2 text-sm font-bold text-accent disabled:opacity-60"
-      >
-        أوافق على {standingPrice(offer).toLocaleString("en-US")} ريال
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => setCountering(true)}
-        className="text-sm text-white underline"
-      >
-        اقترح سعراً آخر
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void file("declined", 0)}
-        className="text-sm text-white/80 underline"
-      >
-        لا أستطيع
-      </button>
+    <div className="mt-3 empty:hidden">
+      <PriceTalk side="contractor" requestId={serviceDate} offer={offer} onDone={onDone} customerPhone={customerPhone} refresh={false} />
     </div>
   );
 }

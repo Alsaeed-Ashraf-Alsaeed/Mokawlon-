@@ -12,6 +12,7 @@ import { arabicCount } from "@/lib/arabicCount";
 import { riyals } from "@/lib/models/offerBreakdown";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { MAX_QUOTE_ROUNDS, awaitingRoundFrom, isAgreed, latestRound, type Application, type QuoteRound } from "./application";
+import { canCounter, canCounterAs, stagedTotal, stagesPriced, standingPrice, type RoundBy } from "./application";
 
 /** «200,000 ريال»: the app's formatRiyals (plan_widgets.dart). */
 export const formatRiyals = (amount: number): string => `${riyals(amount)} ريال`;
@@ -95,4 +96,50 @@ export function talkStateLine(a: Application, viewerIsCustomer: boolean): string
 export function talkAgo(at: string, now: Date = new Date()): string {
   const d = new Date(at);
   return at === "" || Number.isNaN(d.getTime()) ? "" : arabicRelativeTime(d, now);
+}
+
+// ---- The moves each side is offered (the app's 7ae3a4f6, applications_section.dart), and the hire's question. ----------
+
+/**
+ * What the app offers `side` on this offer's price talk now (the owner, 18 Nov 2026: «1-accept 2-reject 3-or send another
+ * price … and so on till one agrees»):
+ *  - "answer": a price waits on them — «قبول السعر X ريال», «رفض السعر», «سعر آخر»: the customer's on their offer's card,
+ *    the contractor's on their own page (`awaitingRoundFrom == side && canCounter`);
+ *  - "newPrice": a price of their own — the customer's «سعر مقابل» while nobody's price waits, before any or after a refusal
+ *    (`canCounterAs(customer) && awaitingRoundFrom == null`), the contractor's «سعر جديد» after a refusal by either side
+ *    (`canCounterAs(contractor) && latestRound?.kind == declined`);
+ *  - null: nothing — the other side's answer awaited, the price agreed, twenty rounds, or the offer decided.
+ */
+export type PriceTalkMove = "answer" | "newPrice";
+
+export function priceTalkMove(offer: Application, side: RoundBy): PriceTalkMove | null {
+  const owed = awaitingRoundFrom(offer);
+  if (owed === side && canCounter(offer)) return "answer";
+  if (owed !== null || !canCounterAs(offer, side)) return null;
+  return side === "customer" || latestRound(offer)?.kind === "declined" ? "newPrice" : null;
+}
+
+/** Whether «قبول السعر» opens «عدّل مبالغ المراحل» first: the contractor's, on a staged offer whose milestones carry amounts
+ *  that do not add up to the price on the table (0489's stages_mismatch otherwise; the owner, 18 Nov 2026: «modify the
+ *  milestones prices so they edit then accept»). The customer's acceptance never does: a contractor's price always comes
+ *  with milestones that meet it. */
+export const acceptOpensStages = (offer: Application, side: RoundBy): boolean =>
+  side === "contractor" && stagesPriced(offer) && stagedTotal(offer) !== standingPrice(offer);
+
+/** Asked before a hire while the customer's own price waits on the contractor: the hire is at the contractor's price
+ *  (applications_section.dart's hireOverOwnPriceLine, word for word). */
+export const hireOverOwnPriceLine = (mine: number, theirs: number): string =>
+  `سعرك المقترح ${formatRiyals(mine)} لم يُرد عليه بعد، سيتم القبول بسعر المقاول ${formatRiyals(theirs)}. متابعة؟`;
+
+/**
+ * The app's question before «قبول» (the hire) while the customer's own price still waits on the contractor (0489; the
+ * plan's C7): «سعرك المقترح X ريال لم يُرد عليه بعد، سيتم القبول بسعر المقاول Y ريال. متابعة؟», with «إلغاء» and «متابعة»
+ * as its answers — or null when no price of the customer's waits, and the hire goes on without asking. X is the customer's
+ * latest price, Y the offer's own (the contractor's), as applications_section.dart's _approve reads them.
+ */
+export function hireWhilePriceWaits(offer: Application): string | null {
+  const last = latestRound(offer);
+  return awaitingRoundFrom(offer) === "contractor" && last !== null && last.price > 0
+    ? hireOverOwnPriceLine(last.price, offer.price)
+    : null;
 }

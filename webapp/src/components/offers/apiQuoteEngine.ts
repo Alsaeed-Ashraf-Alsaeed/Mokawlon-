@@ -62,11 +62,14 @@ export const apiQuoteEngine: QuoteEngine = {
   },
 
   // D15 by the quote's own address: an acceptance carries no number (it accepts the counter it answers, 0263), a counter
-  // its price and its duration when it states one, the note with any of them (the app's roundToApi).
+  // its price and its duration when it states one, the note with any of them (the app's roundToApi) — and the milestones
+  // re-split to the round's price, on a counter or an acceptance, never on a refusal (0489: the door saves them with the
+  // round, in its savepoint, and refuses a staged offer's price they do not add up to).
   async respond(project, offer, round) {
     if (!offer.apiId) return NO_ADDRESS;
     const sent = await fileRound(project.id, offer.apiId, roundBody({
       kind: round.kind, price: round.price, durationDays: round.durationDays, note: clampRoundNote(round.note),
+      ...(round.proposedStages ? { proposedStages: round.proposedStages } : {}),
     }));
     return sent.ok ? { ok: true } : { ok: false, message: apiMessage(sent.error) };
   },

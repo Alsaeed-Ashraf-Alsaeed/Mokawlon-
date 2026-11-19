@@ -3,6 +3,7 @@
 // (D15) and a visit (D17), by either party; and the project confirmed done (D6, requests_writes.dart). Each answers by
 // the API's error model; its words are the engine's.
 import { apiPost, apiRequest, type ApiResult } from "./client";
+import type { ProposedStage } from "@/lib/models/application";
 
 const quote = (project: string, offer: string) =>
   `/requests/${encodeURIComponent(project)}/applications/${encodeURIComponent(offer)}`;
@@ -14,14 +15,25 @@ export function decideOffer(project: string, offer: string, decision: "approved"
 }
 
 /** A round as D15 takes it (the app's roundToApi): a counter with the numbers it states; an acceptance and a refusal
- *  with none — an acceptance accepts the counter it answers (0263); the note with any of them. */
-export function roundBody(r: { kind: "counter" | "accepted" | "declined"; price: number; durationDays: number; note: string }): Record<string, unknown> {
+ *  with none — an acceptance accepts the counter it answers (0263); the note with any of them. And the contractor's
+ *  milestones re-split to the round's price (0489), on a counter or an acceptance only, never on a refusal: the door
+ *  saves them with the round, in its savepoint. */
+export function roundBody(r: {
+  kind: "counter" | "accepted" | "declined"; price: number; durationDays: number; note: string;
+  proposedStages?: readonly ProposedStage[];
+}): Record<string, unknown> {
   return {
     kind: r.kind,
     ...(r.kind === "counter" && r.price > 0 ? { price: r.price } : {}),
     ...(r.kind === "counter" && r.durationDays > 0 ? { durationDays: r.durationDays } : {}),
     ...(r.note ? { note: r.note } : {}),
+    ...(r.proposedStages && r.kind !== "declined" ? { proposedStages: stagesToApi(r.proposedStages) } : {}),
   };
+}
+
+/** Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey` — the app's stagesToApi. */
+export function stagesToApi(stages: readonly ProposedStage[]): Array<Record<string, unknown>> {
+  return stages.map((s) => ({ stageKey: s.id, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note }));
 }
 
 /** POST …/rounds (D15): a round on the negotiation; the door tells the other party (0262). */

@@ -67,7 +67,12 @@ const SRC = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
 const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
 const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
-const ON_DEMAND: Record<string, string[]> = { "components/offers/offersChoice.ts": ["loadOffersEngine"] };
+// The price talk's answers (PriceTalkActions, 7ae3a4f6) file the customer's rounds through the offers' engine and the
+// contractor's through their quote's, each loaded only when a round is sent.
+const ON_DEMAND: Record<string, string[]> = {
+  "components/offers/offersChoice.ts": ["loadOffersEngine"],
+  "components/offers/quoteChoice.ts": ["loadQuoteEngine"],
+};
 
 const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
 const Q1 = "01a16810-aaaa-7e4f-8a9b-0c1d2e3f4a5b";
@@ -602,7 +607,8 @@ describe("the offers' components, after the W-2o review", () => {
     try {
       const api = await draw("api");
       expect(api).not.toContain("بانتظار");
-      expect(api).not.toContain("ردّ على السعر");
+      // price talks (owner 18 Nov): no answer and no price of the customer's on a quote the door no longer haggles over.
+      for (const offered of ["قبول السعر", "رفض السعر", "سعر آخر", "سعر مقابل"]) expect(api, offered).not.toContain(offered);
       // CONTROL: the same quote on a Firebase build, whose rules reopen a rejected offer, still says whose turn it is.
       expect(await draw("")).toContain("بانتظار ردك");
     } finally {
@@ -623,15 +629,16 @@ describe("the offers' components, after the W-2o review", () => {
     const draw = (status: string, by: string) => renderToStaticMarkup(createElement(OffersList,
       { offers: [quote(status, by)], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, projectStatus: "open" }));
     const mine = draw("pending", "customer");
-    expect(mine).toContain("بانتظار رد الطرف الآخر");
-    expect(mine).not.toContain("ردّ على السعر");
-    // CONTROL: in the customer's turn the form is drawn, so its absence above is the turn's doing.
+    // price talks (owner 18 Nov): the talk names whose answer it waits on (negotiation_thread.dart's talkStateLine).
+    expect(mine).toContain("بانتظار رد المقاول");
+    for (const offered of ["قبول السعر", "رفض السعر", "سعر آخر", "سعر مقابل"]) expect(mine, offered).not.toContain(offered);
+    // CONTROL: in the customer's turn the three answers are drawn (CounterAnswers), so their absence above is the turn's doing.
     const theirs = draw("pending", "contractor");
     expect(theirs).toContain("بانتظار ردك");
-    expect(theirs).toContain("ردّ على السعر");
+    for (const offered of ["قبول السعر 14,000 ريال", "رفض السعر", "سعر آخر"]) expect(theirs, offered).toContain(offered);
     const hired = draw("approved", "contractor");
     expect(hired).not.toContain("بانتظار");
-    expect(hired).not.toContain("ردّ على السعر");
+    for (const offered of ["قبول السعر", "رفض السعر", "سعر آخر", "سعر مقابل"]) expect(hired, offered).not.toContain(offered);
   });
 
   it("a refusal reads the page again, as the app reads its list again after a refused hire or visit (N2)", () => {
@@ -647,13 +654,15 @@ describe("the offers' components, after the W-2o review", () => {
     expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("// closed — said as it is, and the list read again, since what it refused has changed.");
   });
 
-  it("a counter past D15's days is refused before sending, in the app's words (N3)", () => {
-    const form = read("components/offers/CounterOfferForm.tsx");
-    expect(form).toContain('    if (!Number.isFinite(d) || d < 0 || d > MAX_QUOTE_DURATION_DAYS) {\n      setError("اكتب مدة صحيحة بالأيام");\n      return;\n    }\n    setBusy(true);');
-    expect(form).toContain("{ price: n, durationDays: d, note },");
-    const app = repo("mobile-app/lib/ui/widgets/applications_section.dart");
-    expect(app).toContain("if (days < 0 || days > kMaxQuoteDurationDays) {");
-    expect(app).toContain("() => sheetError = 'اكتب مدة صحيحة بالأيام');");
+  it("a counter past D15's days is refused before sending, in the app's words (N3)", async () => {
+    // price talks (owner 18 Nov): the counter is «سعر جديد»'s now, whose rules are asked before a byte (priceTalkRules.ts,
+    // the app's price_talk_sheets.dart: priceTalkWords.test.ts holds its words to the Dart, priceTalkActions.test.ts its
+    // press). Past the bound refused in the app's line; the bound itself goes.
+    const { newPriceProblem } = await import("@/components/offers/priceTalkRules");
+    const draft = (days: string) => ({ price: "14000", days, note: "أقل قليلاً", amounts: null });
+    expect(newPriceProblem(draft("3651"), 15000)).toBe("اكتب مدة صحيحة بالأيام");
+    expect(newPriceProblem(draft("3650"), 15000)).toBeNull();
+    expect(read("components/offers/priceTalkRules.ts")).toContain("if (days < 0 || days > MAX_QUOTE_DURATION_DAYS) return DAYS_INVALID_LINE;");
     // D15's own body: the days it takes, the bound the form now refuses past.
     const routes = repo("backend/api/src/request-routes.ts");
     const d15 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/applications/:appId/rounds'"));
