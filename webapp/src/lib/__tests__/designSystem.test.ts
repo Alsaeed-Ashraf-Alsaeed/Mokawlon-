@@ -111,6 +111,67 @@ describe("a utility written beside a shared class applies (the classes sit in @l
   });
 });
 
+// WCAG's relative luminance and contrast, and a colour laid over white at an alpha (the fallback's srgb mix).
+const lum = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const over = (fg: string, alpha: number, bg = "#ffffff") =>
+  "#" + [1, 3, 5].map((i) => Math.round(parseInt(fg.slice(i, i + 2), 16) * alpha + parseInt(bg.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+
+// text-danger, text-warning, text-ink-soft and their /opacity grounds were written across the site (the nafath mock,
+// the identity panel and notice, the admin's elevate forms, the account menu's dot, a complaint's page) with no token
+// behind them: each compiled to no rule, so an error printed in the body colour and the dot on «حسابي» never drew.
+describe("the state colours are real, readable, and re-pointed on the deep ground", () => {
+  const STATES = ["text-danger", "text-warning", "text-ink-soft", "bg-danger", "bg-danger/10", "bg-danger/5", "border-danger/30", "border-warning/60", "bg-warning/5", "border-warning/40"];
+
+  // A rule's whole block, nested at-rules included: an /opacity class carries its token inside a nested @supports.
+  const block = (css: string, sel: string) => {
+    const at = css.indexOf(`${sel} {`);
+    if (at < 0) return "";
+    let depth = 0;
+    for (let i = css.indexOf("{", at); i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      else if (css[i] === "}" && --depth === 0) return css.slice(at, i + 1);
+    }
+    return "";
+  };
+
+  it("every class the site writes is a rule that reads its token, so a surface that re-points the token is obeyed", async () => {
+    const css = await built(STATES);
+    for (const c of STATES) {
+      const rule = block(css, `.${c.replace("/", "\\/")}`);
+      expect(rule, c).not.toBe("");
+      expect(rule, c).toContain(`var(--color-${c.replace(/^(text|bg|border)-/, "").replace(/\/\d+$/, "")})`);
+    }
+    // CONTROL: a state the theme does not carry still compiles to no rule, so the walk tells the two apart.
+    expect(walk(await built(["text-peril"])).filter((r) => r.sel === ".text-peril")).toEqual([]);
+  });
+
+  it("on the light page: the app's red and orange at a shade that reads, and ink-soft is ink-muted by reference", async () => {
+    const root = walk(await built(STATES)).filter((r) => r.sel.startsWith(":root")).map((r) => r.body.replace(/\s+/g, " ")).join(" ");
+    expect(root).toContain("--color-danger: #c62828;");
+    expect(root).toContain("--color-warning: #b45309;");
+    expect(root).toContain("--color-ink-soft: var(--color-ink-muted);");
+    // 4.5:1 for body text on white and on the grounds the site lays under it (danger/10 and /5, warning/5).
+    for (const [fg, alphas] of [["#c62828", [1, 0.1, 0.05]], ["#b45309", [1, 0.05]]] as const) {
+      for (const a of alphas) expect(contrast(fg, a === 1 ? "#ffffff" : over(fg, a)), `${fg} on ${a === 1 ? "white" : `its ${a * 100}% ground`}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("on the deep ground (the site's only dark: one scheme, color-scheme light): one rule over the three deep surfaces, light shades that read on the deep green", async () => {
+    const css = await built(STATES);
+    expect(css).not.toMatch(/prefers-color-scheme/);
+    const deep = walk(css).filter((r) => /(^|;)\s*--color-danger:/.test(r.body) && !r.sel.startsWith(":root"));
+    expect(deep.map((r) => r.sel)).toEqual([".mesh-deep, .band-deep, .glass-deep"]);
+    const body = deep[0].body.replace(/\s+/g, " ");
+    expect(body).toMatch(/--color-danger: #ef9a9a; --color-warning: #ffcc80; --color-ink-soft: rgb\(255 255 255 \/ 0\.7\);/);
+    const ground = /--color-deep: (#[0-9a-f]{6});/.exec(globals())![1];
+    for (const fg of ["#ef9a9a", "#ffcc80"]) expect(contrast(fg, ground), fg).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe("motion only where it is supported and wanted", () => {
   it("every scroll-driven animation is inside @supports (animation-timeline: view()) and prefers-reduced-motion: no-preference", async () => {
     const rules = walk(await built([])).filter((r) => /animation-timeline/.test(r.body));

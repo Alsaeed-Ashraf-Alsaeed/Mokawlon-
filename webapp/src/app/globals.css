@@ -45,6 +45,24 @@
   --color-ink-muted: rgba(0, 0, 0, 0.54);
   --color-ink-faint: rgba(0, 0, 0, 0.38);
 
+  /* A secondary line the app draws in AppTheme.textSecondary — which is
+     ink-muted, so it is ink-muted by reference and the two never drift. Pages
+     wrote text-ink-soft with no token behind it, which compiled to no rule. */
+  --color-ink-soft: var(--color-ink-muted);
+
+  /* State. text-danger, text-warning and their /opacity grounds were written
+     across the site with no token behind them, so each compiled to no rule: an
+     error printed in the body colour, a warning card with no ground or edge,
+     the identity dot on «حسابي» never drawn.
+     danger is the app's red, Colors.red.shade800 — one step deeper than the
+     shade700 it writes most, which falls under 4.5:1 on its own 10% ground
+     (where the identity panel prints an error); this holds 4.8:1 there and
+     5.6:1 on white. warning is the app's orange (Colors.orange.shade900,
+     3.8:1 on white) taken deeper in the same hue until it reads: 5:1 on
+     white. Their shades on the deep ground are on the deep surfaces below. */
+  --color-danger: #c62828;
+  --color-warning: #b45309;
+
   --radius-card: 16px;
 
   /* Was 20px, from the Flutter app — which on a 32px-tall chip is a rounded
@@ -1019,6 +1037,20 @@ button:disabled,
   .mesh-deep {
     background: var(--mesh-deep);
     color: #fff;
+  }
+  /* The state colours on the brand's deep ground. The site has one colour
+     scheme — html sets color-scheme: light and nothing reads
+     prefers-color-scheme — so its dark is these surfaces, and inside them
+     text-danger, text-warning, text-ink-soft and their /opacity grounds take
+     the app's light shades (Colors.red.shade200, Colors.orange.shade200, and
+     the white/70 every deep band sets its secondary lines in), which read on
+     the deep green. A token, not a twin class: the class written stays one. */
+  .mesh-deep,
+  .band-deep,
+  .glass-deep {
+    --color-danger: #ef9a9a;
+    --color-warning: #ffcc80;
+    --color-ink-soft: rgb(255 255 255 / 0.7);
   }
 
   /* The grain, as a layer over whatever the element paints. */
