@@ -15,6 +15,7 @@ import {
   type StageStatus,
 } from "@/lib/models/projectPlan";
 import { planFromView } from "@/lib/data/myPlan";
+import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
 import { applicationFromQuote } from "@/lib/data/myQuotes";
 import { PlanBoard } from "@/components/me/PlanBoard";
 import { MeShell } from "@/components/me/MeShell";
@@ -154,8 +155,9 @@ export default async function PlanPage({ params }: Params) {
   return (
     <MeShell title="خطة الدفعات">
       <p className="mt-1 text-sm text-ink-faint">
+        {/* Back to the list by the title the list wears (the app's cab3fd12a), as the project page's link says it. */}
         <Link href="/me/requests" className="text-accent">
-          طلباتي
+          {MY_PROJECTS_TITLE}
         </Link>
       </p>
       <PlanBoard

@@ -291,6 +291,19 @@ describe("the plan page, run with its server reads stood in", () => {
     }
   });
 
+  it("back to the list by the title the list wears, «مشاريعي» (the app's cab3fd12a), never «طلباتي»", async () => {
+    database();
+    server.mode = "api";
+    const { default: PlanPage } = await import("@/app/me/requests/[date]/plan/page");
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const { MY_PROJECTS_TITLE } = await import("@/lib/models/myProject");
+    const page = await PlanPage({ params: Promise.resolve({ date: P }) });
+    expect(all(page, AppLink).map((e) => [e.props.href, e.props.children])).toEqual([["/me/requests", MY_PROJECTS_TITLE]]);
+    expect(MY_PROJECTS_TITLE).toBe("مشاريعي");
+    expect(repo("mobile-app/lib/ui/pages/my_requests_page.dart")).toContain(`title: widget.onlyMine ? '${MY_PROJECTS_TITLE}' : 'المشاريع المعروضة',`);
+    expect(read("app/me/requests/[date]/plan/page.tsx")).not.toContain("طلباتي");
+  });
+
   it("on the new backend a project not the visitor's, and a segment that is no project's id, are not found", async () => {
     database({ mine: false });
     await expect(run("api", P)).rejects.toThrow("NEXT_NOT_FOUND");
