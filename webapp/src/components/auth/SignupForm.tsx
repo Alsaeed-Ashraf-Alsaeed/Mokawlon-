@@ -335,7 +335,7 @@ export function SignupForm() {
               aria-label="رمز الدولة"
               value={country.iso}
               onChange={(e) => setCountry(COUNTRIES.find((c) => c.iso === e.target.value) ?? SAUDI)}
-              className="w-[7.5rem] min-w-0 shrink-0 rounded-xl border border-line bg-surface px-2 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent sm:w-[8rem]"
+              className="w-[9.75rem] min-w-0 shrink-0 rounded-xl border border-line bg-surface px-2 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             >
               <optgroup label="الأكثر استخداماً">
                 {preferred.map((c) => (
