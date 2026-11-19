@@ -7,9 +7,10 @@ import { OFFER_CARD } from "@/lib/models/projectOffers";
 import { OFFER_REJECT_COPY } from "@/lib/models/offerReject";
 import { morphPhase } from "@/components/me/OffersList";
 import {
-  PROJECT_PAGE, QUOTE_BAR, heroPhotos, myQuoteHref, myQuoteStatus, offersCountLabel, offersMeta, photoCount, placeLine,
-  priceSentence, quoteBarState, referenceTitle, scopeLabelOf, startLine, startOf,
+  PROJECT_PAGE, QUOTE_BAR, barWords, heroPhotos, offersCountLabel, offersMeta, photoCount, placeLine,
+  priceSentence, referenceTitle, scopeLabelOf, startLine, startOf,
 } from "@/lib/models/projectPage";
+import { BAR } from "@/components/quote/myQuoteStanding";
 
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
 const PAGE = repo("mobile-app/lib/ui/pages/full_asked_service_page.dart");
@@ -32,16 +33,13 @@ describe("the words are the app's", () => {
     expect(CARD).toContain("arabicCounted(n, const <String>['عرض واحد', 'عرضان', 'عروض', 'عرضًا'])");
   });
 
-  it("the bar's quote words, by the quote's state, as myQuoteStatus says them", () => {
-    for (const [status, lostToHire, label] of [
-      ["approved", false, "تم قبول عرضك"], ["withdrawn", false, "سحبت هذا العرض"], ["rejected", true, "لم يتم اختيار عرضك"],
-      ["rejected", false, "لم يتم قبول عرضك"], ["pending", false, "عرضك قيد المراجعة"], ["approved", true, "تم قبول عرضك"],
-    ] as const) {
-      expect(myQuoteStatus({ status, lostToHire }).label, `${status} ${lostToHire}`).toBe(label);
-      expect(SECTION).toContain(`label: '${label}'`);
-    }
-    expect(myQuoteStatus({ status: "rejected", lostToHire: true }).tone).toBe("notPicked");
-    expect(SECTION).toContain("if (mine.notPicked) {");
+  it("the bar's own words and its doors' words, in the bar's Dart lines", () => {
+    const bar = PAGE.slice(PAGE.indexOf("Widget _quoteBarView(QuoteBarDoor door) {"), PAGE.indexOf("Widget _barButton("));
+    for (const [k, w] of Object.entries(QUOTE_BAR)) expect(bar, k).toContain(`'${w}'`);
+    // The doors are the offer form's, which draws them: one set of words for the bar and «عرضي».
+    expect(bar).toContain(`_barButton(Icons.visibility_outlined, '${BAR.details}', _openMyQuote)`);
+    expect(bar).toContain(`_barButton(Icons.send, '${BAR.apply}', apply)`);
+    expect(bar).toContain(`Text(price ?? '${PROJECT_PAGE.noBudget}',`);
   });
 });
 
@@ -88,19 +86,20 @@ describe("the rules are the app's", () => {
     expect(PAGE).toContain("return start.isEmpty || start == 'غير محدد' ? null : start;");
   });
 
-  it("the bar: a quote filed says how it stands; else an open project's budget and «تقديم عرض سعر»; else the lock", () => {
-    const open = { open: true, completed: false };
-    expect(quoteBarState({ status: "pending", lostToHire: false, price: 9000 }, open))
-      .toEqual({ kind: "mine", tone: "pending", label: "عرضك قيد المراجعة", price: 9000 });
-    // A quote filed is said whatever the project's state: its page is where it is edited or offered again.
-    expect(quoteBarState({ status: "rejected", lostToHire: true, price: 0 }, { open: false, completed: true }).kind).toBe("mine");
-    expect(quoteBarState(null, open)).toEqual({ kind: "apply" });
-    expect(quoteBarState(null, { open: false, completed: false })).toEqual({ kind: "locked", line: "لم يعد هذا الطلب يستقبل عروضًا" });
-    expect(quoteBarState(null, { open: false, completed: true })).toEqual({ kind: "locked", line: "اكتمل هذا المشروع ولم يعد يستقبل عروضًا" });
+  it("the bar's words: none while the form says a quote is filed or its read failed; else the budget while it takes offers; else the lock", () => {
+    const open = { open: true, completed: false, price: "من 20,000 إلى 40,000 ريال" };
+    expect(barWords("none", open)).toEqual({ kind: "budget", price: "من 20,000 إلى 40,000 ريال" });
+    expect(barWords("none", { ...open, price: null })).toEqual({ kind: "budget", price: null });
+    // A quote filed is said whatever the project's state, by the form: the bar writes nothing beside it.
+    expect(barWords("mine", open)).toBeNull();
+    expect(barWords("mine", { open: false, completed: true, price: null })).toBeNull();
+    expect(barWords("failed", open)).toBeNull();
+    expect(barWords("none", { open: false, completed: false, price: null })).toEqual({ kind: "locked", line: "لم يعد هذا الطلب يستقبل عروضًا" });
+    expect(barWords("none", { open: false, completed: true, price: "9,000 ريال" })).toEqual({ kind: "locked", line: "اكتمل هذا المشروع ولم يعد يستقبل عروضًا" });
     expect(PAGE).toContain("if (mine != null) {");
     expect(PAGE).toContain("} else if (apply != null) {");
+    expect(PAGE).toContain("widget.askedService.isCompleted ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا' : 'لم يعد هذا الطلب يستقبل عروضًا'");
     expect(SECTION).toContain("apply: open && !(mine?.isApproved ?? false) && !(mine?.notPicked ?? false) ? _openApplySheet : null,");
-    expect(myQuoteHref("01a1-x")).toBe("/me/offers/01a1-x");
   });
 });
 

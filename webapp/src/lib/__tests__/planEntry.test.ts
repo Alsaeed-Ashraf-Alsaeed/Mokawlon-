@@ -99,12 +99,10 @@ describe("the door", () => {
     expect(entry).toContain("return marked ? <Asked key={requestId} requestId={requestId} /> : null;");
   });
 
-  it("drawn on the project's page on the new backend, for a project being worked on or finished, by the project's id", () => {
+  it("not on the project's page any more: design F has no plan card, the app moved it off (55877fb5)", () => {
     const page = read("app/requests/[slug]/page.tsx");
-    expect(page).toContain(`{signIn === "api" && request.quoteKey && (request.status === "inProgress" || request.status === "completed") && (
-            <PlanEntry requestId={request.quoteKey} />
-          )}`);
-    expect(page.match(/<PlanEntry /g)).toHaveLength(1);
+    expect(page).not.toContain("PlanEntry");
+    expect(repo("mobile-app/lib/ui/pages/full_asked_service_page.dart")).not.toMatch(/PlanEntry/);
     // Still one cached page for everybody: nothing on the server reads who is looking.
     expect(page).toContain("export const revalidate = 900;");
     expect(page).not.toMatch(/from "next\/headers"|currentPhone|asVisitor/);

@@ -26,6 +26,14 @@
  * D12/D13 — by import() alone, so a build for the new backend downloads no Firestore with the bar. On the new backend
  * the project is addressed by its id (`serviceDate` carries it) and the API knows the contractor from the session.
  *
+ * ## Inside the project page's bar
+ *
+ * It sits in the page's glass bar (components/project/ContractorBar.tsx), which writes the budget, or the lock line, beside
+ * it. What its read found it tells the bar (`tellStanding`), so the bar knows whether a quote is filed without reading it
+ * again, and never draws the quote's standing itself. On a project that no longer takes offers (`takesOffers` false) it
+ * still reads: a quote filed is said whatever the project's state, its page is where it is edited or offered again; with
+ * none it draws nothing, and the bar says the project is closed.
+ *
  * Read cost: one D12 when the page opens, and one more each time the tab comes back into view; the write is D13 and its
  * read-back, on the press.
  */
@@ -44,14 +52,16 @@ import { SentNote } from "@/components/quote/SentNote";
 import type { QuoteDraft } from "@/lib/api/quotes";
 import { formatRiyals } from "@/lib/models/priceTalk";
 import { readBidDefaults } from "@/lib/prefs";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { standingKey, tellStanding } from "@/components/project/barStanding";
 
-/** Each standing's colour on the dark band the bar sits on: the app's five, lifted to read on deep green. */
+/** Each standing's colour (the app's `myQuoteStatus`): green, grey, a quieter grey, red, amber. */
 const TONE: Record<QuoteTone, string> = {
-  accepted: "text-emerald-300",
-  withdrawn: "text-slate-300",
-  notPicked: "text-zinc-300",
-  refused: "text-red-300",
-  waiting: "text-amber-300",
+  accepted: "text-emerald-700",
+  withdrawn: "text-slate-500",
+  notPicked: "text-zinc-500",
+  refused: "text-red-700",
+  waiting: "text-amber-700",
 };
 
 export function OfferFormLive({
@@ -60,6 +70,7 @@ export function OfferFormLive({
   customerName,
   projectSummary,
   projectLocation,
+  takesOffers = true,
 }: {
   /** The customer's number on Firebase; "" on the new backend. */
   customerPhone: string;
@@ -68,6 +79,8 @@ export function OfferFormLive({
   customerName: string;
   projectSummary: string;
   projectLocation: string;
+  /** The project still takes offers: «تقديم عرض سعر» may open the sheet. */
+  takesOffers?: boolean;
 }) {
   const router = useRouter();
   // Who is signed in, as the build's engine says once it has looked: undefined until then, null for nobody; the number
@@ -80,6 +93,7 @@ export function OfferFormLive({
   const [initial, setInitial] = useState<QuoteFields | null>(null);
   const [told, setTold] = useState(false);
   const project: QuoteProject = { customerPhone, id: serviceDate, customerName, projectSummary, projectLocation };
+  const key = standingKey({ customerPhone, serviceDate });
 
   /** The contractor's quote on this project, quietly: the bar's state is replaced, nothing else. */
   async function read(first: boolean) {
@@ -89,17 +103,23 @@ export function OfferFormLive({
       });
       if (first) setMe(opened ? opened.me : null);
       if (opened) setExisting(opened.existing);
+      tellStanding(key, opened?.existing ? "mine" : "none");
     } catch {
       // A refused or failed read leaves the bar as it was; the first one offers the form, which still works.
-      if (first) setMe((m) => (m === undefined ? null : m));
+      if (first) {
+        setMe((m) => (m === undefined ? null : m));
+        tellStanding(key, "none");
+      }
     } finally {
       if (first) setReady(true);
     }
   }
 
-  // One read, and only for a signed-in visitor (the gate in front, OfferForm, draws the sign-in for anybody else).
+  // One read, and only for a signed-in visitor (the gate in front, OfferForm, draws the sign-in for anybody else). Gone —
+  // signed out in place — it leaves the bar holding no quote of anybody's.
   useEffect(() => {
     void read(true);
+    return () => tellStanding(key, "none");
   }, [customerPhone, serviceDate]);
 
   // Nobody signed in, once the engine has looked: the gate in front drew the sign-in link for them.
@@ -110,17 +130,16 @@ export function OfferFormLive({
   if (me && me === customerPhone) return null;
 
   if (!ready) {
-    // Shaped like the bar that replaces it, so the panel does not change height when the quote lands.
+    // Shaped like the door that replaces it, where it will be: the bar keeps the project's words beside it meanwhile.
     return (
-      <div aria-busy="true" className="flex items-center gap-3 rounded-2xl bg-white/[0.07] p-3 ring-1 ring-white/10">
-        <span className="flex-1 space-y-2">
-          <span className="block h-3 w-28 animate-pulse rounded-full bg-white/15" />
-          <span className="block h-4 w-20 animate-pulse rounded-full bg-white/10" />
-        </span>
-        <span className="h-12 w-36 animate-pulse rounded-full bg-white/15" />
+      <div aria-busy="true" className="flex justify-end">
+        <Skeleton shape="pill" className="h-12 w-40" />
       </div>
     );
   }
+
+  // None filed, on a project that takes none: nothing to draw; the bar writes the lock line.
+  if (!existing && !takesOffers) return null;
 
   function apply() {
     // A new offer opens on the contractor's standing answers (the device's «عرضي الافتراضي»).
@@ -136,6 +155,7 @@ export function OfferFormLive({
       const filed = await (await loadQuoteEngine()).file(project, me, draft, existing);
       if (!filed.ok) return { ok: false, message: filed.message };
       setExisting(filed.quote);
+      tellStanding(key, "mine");
       return { ok: true };
     } catch {
       return { ok: false, message: SHEET_PROBLEM.failed };
@@ -145,12 +165,9 @@ export function OfferFormLive({
   const standing = existing ? quoteStanding(existing) : null;
 
   return (
-    <div>
+    <div className="w-full">
       <ReadsAgainOnReturn onReturn={() => void read(false)} />
-      <motion.div
-        layout
-        className="flex flex-wrap items-center gap-3 rounded-2xl bg-white/[0.07] p-3 ring-1 ring-white/10 backdrop-blur-md"
-      >
+      <motion.div layout="position" className="flex flex-wrap items-center justify-end gap-3">
         {existing && standing ? (
           <>
             {/* A quote filed: how it stands, its price, and the door to its own page. */}
@@ -160,13 +177,10 @@ export function OfferFormLive({
                 <span className="truncate">{standing.label}</span>
               </p>
               {existing.price > 0 && (
-                <p className="mt-0.5 text-lg font-extrabold tabular-nums text-white">{formatRiyals(existing.price)}</p>
+                <p className="mt-0.5 text-lg font-extrabold tabular-nums text-ink">{formatRiyals(existing.price)}</p>
               )}
             </div>
-            <Link
-              href={myOfferHref(serviceDate)}
-              className="btn bg-white px-5 text-[15px] font-bold text-accent-strong shadow-[0_8px_22px_rgba(0,0,0,0.18)] hover:-translate-y-px hover:bg-tint"
-            >
+            <Link href={myOfferHref(serviceDate)} className="btn btn-primary shrink-0 px-5 text-[15px] font-bold">
               <QuoteIcon name="eye" className="h-[17px] w-[17px]" />
               {BAR.details}
             </Link>
@@ -177,7 +191,7 @@ export function OfferFormLive({
             onClick={apply}
             whileHover={{ y: -1.5 }}
             whileTap={{ scale: 0.97 }}
-            className="btn w-full bg-white px-6 text-[15px] font-bold text-accent-strong shadow-[0_8px_22px_rgba(0,0,0,0.18)] hover:bg-tint"
+            className="btn btn-primary shrink-0 px-6 text-[15px] font-bold"
           >
             <QuoteIcon name="send" className="h-[17px] w-[17px] -scale-x-100" strokeWidth={2} />
             {BAR.apply}
@@ -185,19 +199,21 @@ export function OfferFormLive({
         )}
       </motion.div>
       {told && !open && <SentNote onDone={() => setTold(false)} className="mt-3" />}
-      <QuoteSheet
-        open={open}
-        opening={opening}
-        editing={false}
-        mine={null}
-        initial={initial}
-        send={send}
-        onSent={() => {
-          setTold(true);
-          router.refresh();
-        }}
-        onClose={() => setOpen(false)}
-      />
+      {takesOffers && (
+        <QuoteSheet
+          open={open}
+          opening={opening}
+          editing={false}
+          mine={null}
+          initial={initial}
+          send={send}
+          onSent={() => {
+            setTold(true);
+            router.refresh();
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </div>
   );
 }

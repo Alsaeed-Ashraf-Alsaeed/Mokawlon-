@@ -3,17 +3,15 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { cache } from "react";
-import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { notFound, permanentRedirect } from "next/navigation";
 import { loadRequestPage } from "@/lib/data/requestPage";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { STATUS_LABEL } from "@/lib/models/askedService";
-import { agoLabel } from "@/lib/models/time";
-import { metaDescription, pageActions, posterRatingLabel, type RequestDetailView } from "@/lib/models/requestDetail";
+import { arabicRelativeTime } from "@/lib/models/time";
+import { metaDescription, pageActions, posterRatingLabel } from "@/lib/models/requestDetail";
 import { decodeSegment, safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
-import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { READINESS_LABEL } from "@/lib/models/completeness";
 import { CtaBand } from "@/components/layout/CtaBand";
@@ -25,10 +23,12 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
-import { PlanEntry } from "@/components/PlanEntry";
-import { RateCustomerCard } from "@/components/RateCustomerCard";
-import { DetailSection, RequestDescription } from "@/components/RequestDescription";
 import { PosterReviews } from "@/components/PosterReviews";
+import { ProjectGallery } from "@/components/project/ProjectGallery";
+import { DescriptionCard, HeroWords, PublisherBlock, ReferenceStrip, SpecsCard } from "@/components/project/ProjectSections";
+import { ContractorBar } from "@/components/project/ContractorBar";
+import { heroPhotos, offersMeta, placeLine } from "@/lib/models/projectPage";
+import { projectOwnerHref } from "@/lib/models/publicProfile";
 
 // A page rendered while its project was open keeps that render — the access notes included — for up to
 // these fifteen minutes after the project closes, when only its parties read them (the owner, 4 October
@@ -94,10 +94,9 @@ export default async function RequestPage({ params }: Params) {
   if (found.kind === "missing") notFound();
   const request = found.view;
 
-  const budget = request.budget;
   const brief = request.brief;
   const readiness = request.readiness;
-  const posted = agoLabel(request.postedAt);
+  const posted = request.postedAt ? arabicRelativeTime(request.postedAt) : null;
   const open = request.status === "open";
   // Which of the page's Firestore-writing widgets this view can support (7b).
   const signIn = signInFrom(process.env);
@@ -107,6 +106,9 @@ export default async function RequestPage({ params }: Params) {
     signIn === "api"
       ? { customerPhone: "", serviceDate: request.quoteKey ?? "" }
       : { customerPhone: request.writeKey?.customerPhone ?? "", serviceDate: request.writeKey?.date ?? "" };
+  // Whether the bar holds the form at all: on the new backend whenever the project has an id — a quote filed is said
+  // whatever the project's state, as the app's bar says it (`mine` before `apply`); on Firebase only while it takes them.
+  const quoteRead = signIn === "api" ? request.quoteKey !== null : actions.offer;
   // What the save toggle saves and the view counter counts: the project's id on the new backend (W-2u, W-2x),
   // Firebase's `customerPhone|date` otherwise.
   const itemId =
@@ -120,6 +122,12 @@ export default async function RequestPage({ params }: Params) {
   // site into Google's job listings with fabricated employment terms, which is
   // both a rich-results violation and a lie about what the page is.
 
+  // Design F (the owner, 16 Nov 2026, first-hand: «F», of six rendered designs; the app's FullAskedServicePage to anyone
+  // but its customer): the photos at the top with the words written on them, the contractor's bar, the publisher, «وصف
+  // المشروع», «مواصفات المشروع», the reference photos. No plan card and no «قيّم العميل» here: the app moved them off the
+  // project page (55877fb5; «عرضي على هذا المشروع» holds the contractor's own), and its visit card with them (243870b0).
+  const top = heroPhotos(request.sitePhotos, request.inspirationPhotos);
+
   return (
     <main>
       {/* In a Firebase build every widget below writes Firestore by {customerPhone}/{date},
@@ -128,260 +136,149 @@ export default async function RequestPage({ params }: Params) {
           by the project's id. `pageActions` is where that decision lives. */}
       {actions.countView && itemId && <BumpRequestViews requestKey={itemId} />}
 
-      <PageHero
-        crumbs={[
-          { label: "الرئيسية", href: "/" },
-          { label: "طلبات المشاريع", href: "/requests" },
-          { label: request.place },
-        ]}
-        eyebrow={
-          <>
-            طلب مشروع
-            {/* Urgency only while open, as on the card and in the app. */}
-            {request.isUrgent && open && (
-              <span className="ms-2 rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold tracking-normal text-white">
-                عاجل
+      <Container className="pt-5 sm:pt-8">
+        <nav aria-label="مسار الصفحة" className="mb-4 flex flex-wrap items-center gap-1.5 text-sm text-ink-muted">
+          <Link href="/" className="hover:text-accent">الرئيسية</Link>
+          <span aria-hidden>/</span>
+          <Link href="/requests" className="hover:text-accent">طلبات المشاريع</Link>
+          <span aria-hidden>/</span>
+          <span className="text-ink">{request.place}</span>
+        </nav>
+        <ProjectGallery photos={top.photos.map((u) => safeImageUrl(u))} alt={request.face.title}>
+          <HeroWords
+            // Urgency only while open, as on the card and in the app.
+            urgent={request.isUrgent && open}
+            status={
+              <span className={`rounded-full px-2.5 py-1 ${open ? "bg-white/90 text-accent-strong" : "bg-black/45 text-white"}`}>
+                {STATUS_LABEL[request.status]}
               </span>
-            )}
-          </>
-        }
-        title={request.title}
-        meta={
-          <>
-            <span>{request.place}</span>
-            {posted && <span>{posted}</span>}
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                open ? "bg-accent text-white" : "bg-black/5 text-ink-muted"
-              }`}
-            >
-              {STATUS_LABEL[request.status]}
-            </span>
-          </>
-        }
-        action={
-          open ? (
-            <Link href="/contractors" className="btn btn-primary">
-              تصفح المقاولين
-            </Link>
-          ) : (
-            <Link href="/requests" className="btn btn-outline">
-              الطلبات المفتوحة
-            </Link>
-          )
-        }
-      />
-
-      <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-9">
-          {/* «مراحل المشروع والدفعات», the app's PlanEntryCard, for the project's two parties alone: once a contractor
-              is hired there is a schedule to agree on, and a plan notice opens this page for both. Who is looking is
-              asked in the browser (the page is one cached page for everybody); a guest is asked nothing. */}
-          {signIn === "api" && request.quoteKey && (request.status === "inProgress" || request.status === "completed") && (
-            <PlanEntry requestId={request.quoteKey} />
-          )}
-          {/* «قيّم العميل», the app's C2 card: the hired contractor rates the customer once the project is done or
-              cancelled (a cancelled hire's status is `closed`; D2 also gives the hired contractor the cancel time, 0390, which
-              the site, paused until the app ships, does not draw). Asked in the browser, of the approved contractor alone. */}
-          {signIn === "api" && request.quoteKey && (request.status === "completed" || request.status === "closed") && (
-            <RateCustomerCard requestId={request.quoteKey} status={request.status} />
-          )}
-          {/* The description, to every visitor (0316): the same text on the shared page that
-              `revalidate` serves to all of them. */}
-          <RequestDescription details={request.details} />
-
-          {brief && (
-            <DetailSection title="مواصفات المشروع">
-              <p className="mb-4 text-sm text-ink-faint">
-                {brief.typeLabel} · {brief.scopeLabel}
-              </p>
-              <div className="space-y-6">
-                {brief.sections.map((section) => (
-                  <div key={section.title}>
-                    <h3 className="mb-2 text-sm font-bold text-ink-muted">
-                      {section.title}
-                    </h3>
-                    <dl className="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
-                      {section.rows.map((row) => (
-                        <div key={row.label} className="flex justify-between gap-4 border-b border-line/60 py-1.5">
-                          <dt className="text-sm text-ink-faint">{row.label}</dt>
-                          <dd className="text-sm font-medium text-ink">{row.value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </div>
-                ))}
-              </div>
-            </DetailSection>
-          )}
-
-          {request.trades.length > 0 && (
-            <DetailSection title="التخصصات المطلوبة">
-              <ul className="flex flex-wrap gap-2">
-                {request.trades.map((s) => (
-                  <li key={s}>
-                    <Link
-                      href={`/contractors?service=${encodeURIComponent(s)}`}
-                      spinner={false}
-                      className="lift inline-block rounded-full border border-card-edge bg-card px-3.5 py-1.5 text-sm font-medium text-accent shadow-soft"
-                    >
-                      {s}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </DetailSection>
-          )}
-
-          <Gallery title="صور الموقع" images={request.sitePhotos} alt="صورة من موقع المشروع" />
-          <Gallery
-            title="صور للتصميم المطلوب"
-            images={request.inspirationPhotos}
-            alt="صورة مرجعية للتصميم المطلوب"
+            }
+            reference={top.reference}
+            title={request.face.title}
+            place={placeLine(request.face.scope, request.place, request.face.district)}
+            price={request.face.price}
+            onPhoto={top.photos.length > 0}
           />
+        </ProjectGallery>
+      </Container>
 
-          {/* G2's list (0391): the customer's ratings as a customer, each a rate and a comment, to everyone — on a
-              Postgres page, where the panel's average comes from; never who wrote them. */}
-          {request.posterReviews && request.quoteKey && (
-            <PosterReviews projectId={request.quoteKey} list={request.posterReviews} />
-          )}
-
-          {/*
-            THE MAPS PIN IS NOT PUBLISHED, and its absence is the decision.
-
-            This rendered `request.locationUrl` as «موقع المشروع على الخريطة» on a
-            page that is INDEXABLE while the request is open (see `robots` in
-            `generateMetadata` above, with `revalidate = 900`). So an open request
-            got a crawlable page carrying a maps link to the home of the person
-            who posted it.
-
-            A REQUEST'S LOCATION IS A PERSON'S, NOT A PRODUCT'S.
-            `backend/core/src/request-detail.ts:7-17` argues it at length and gives
-            the opposite answer to the property board on purpose: a villa's pin IS
-            the advert and a buyer cannot evaluate it without one, while «أحتاج
-            سباك» is somebody asking a stranger to come to where they live. Core's
-            `RequestDetail` has no `locationUrl`, `request_board` excludes it, and
-            the comment says in terms that this is "not an oversight to be
-            corrected".
-
-            The city and the district stay — enough for a contractor to judge
-            whether the job is near them, which is what the field is for. What is
-            gone is the precise point. (`mokawlon-e6`, sweeping the webapp's
-            columns against core's.)
-
-            THE FIELD IS STILL LOADED AND STILL SCORED: `askedService.ts:213`
-            populates it and `completeness.ts:198` counts it toward a request
-            looking complete. Neither is touched here — a customer entering a pin
-            so a hired contractor can find them is reasonable, and the party who
-            has been hired is not the party this page shows it to. Whether the
-            pin should reach an approved contractor is a Phase D question about
-            `RequestParty`, not a reason to keep publishing it to everybody.
-          */}
-        </div>
-
-        <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
-          <div className="panel p-6 shadow-lift">
-            <h2 className="text-sm font-bold text-ink-faint">تفاصيل الطلب</h2>
-            <dl className="mt-4 divide-y divide-line/60">
-              <Fact label="المدينة" value={request.place} />
-              {/* The poster's first name, on a Postgres page (0318). */}
-              {request.poster && <Fact label="صاحب الطلب" value={request.poster} />}
-              {/* G2 (0382): the customer's stars as a customer, to everyone — never who they are. */}
-              {request.posterRating && <Fact label="تقييم صاحب الطلب" value={posterRatingLabel(request.posterRating)} />}
-              {posted && <Fact label="نُشر" value={posted} />}
-              {budget && <Fact label="الميزانية" value={budget} accent />}
-              <Fact label="الحالة" value={STATUS_LABEL[request.status]} />
-              <Fact
-                label="اكتمال الطلب"
-                value={readiness === null ? "—" : READINESS_LABEL[readiness]}
-                accent={readiness === "quotable"}
+      {/* One block for the bar and everything it stays over: the bar is sticky inside it, under the header, until the
+          page's closing band. */}
+      <Container className="pb-[var(--section-y)] pt-2">
+        {/* The contractor's bar (design F's `_quoteBarView`), in every state: a quote filed says how it stands, with
+            «تفاصيل عرضك»; else an open project's budget and «تقديم عرض سعر»; else the lock line. Away from a signed-in
+            customer and from the project's own customer once their browser has asked (`ContractorsOnly`), as the app
+            draws it for a contractor alone. The form inside reads the quote once and tells the bar what it found. */}
+        <ContractorsOnly active requestId={request.quoteKey ?? null}>
+          <ContractorBar at={offerAt} open={open} completed={request.status === "completed"} price={request.face.price}>
+            {quoteRead && (
+              <OfferForm
+                customerPhone={offerAt.customerPhone}
+                serviceDate={offerAt.serviceDate}
+                customerName={request.customerName ?? ""}
+                projectSummary={request.details.slice(0, 140)}
+                projectLocation={request.city ?? ""}
+                slug={request.canonicalPath.split("/").pop() ?? ""}
+                takesOffers={actions.offer}
               />
-              {request.views > 0 && <Fact label="المشاهدات" value={`${request.views}`} />}
-              {request.applicationsCount > 0 && (
-                <Fact label="العروض المقدمة" value={`${request.applicationsCount}`} />
-              )}
-            </dl>
-            {actions.save && itemId && (
-              <div className="mt-5 flex gap-2.5">
-                <SaveToggle kind="savedRequests" itemId={itemId} />
+            )}
+          </ContractorBar>
+        </ContractorsOnly>
+
+        <div className="mt-4 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0 space-y-4">
+            {/* The poster's first name on a Postgres page (0318) and their picture (S-C3), the one thing of the customer
+                it shows besides; the job itself where there is no name. It opens their public profile through the
+                project (A's /people/by-request), as the app's block does on a row the API answered. */}
+            <PublisherBlock
+              heading={request.poster ?? request.face.title}
+              picture={request.face.picture}
+              offers={offersMeta(request.applicationsCount, open)}
+              views={request.views}
+              start={request.face.start}
+              posted={posted}
+              href={signIn === "api" && request.quoteKey ? projectOwnerHref(request.quoteKey) : null}
+            />
+            {/* The description, to every visitor (0316): the same text on the shared page that
+                `revalidate` serves to all of them. Each trade links to the directory. */}
+            <DescriptionCard
+              details={request.details}
+              trades={request.trades}
+              tradeHref={(s) => `/contractors?service=${encodeURIComponent(s)}`}
+            />
+            <SpecsCard brief={brief} />
+            <ReferenceStrip photos={request.inspirationPhotos} />
+
+            {/* G2's list (0391): the customer's ratings as a customer, each a rate and a comment, to everyone — on a
+                Postgres page, where the panel's average comes from; never who wrote them. */}
+            {request.posterReviews && request.quoteKey && (
+              <PosterReviews projectId={request.quoteKey} list={request.posterReviews} />
+            )}
+
+            {/*
+              THE MAPS PIN IS NOT PUBLISHED, and its absence is the decision.
+
+              A REQUEST'S LOCATION IS A PERSON'S, NOT A PRODUCT'S. The page is
+              INDEXABLE while the request is open (`robots` in `generateMetadata`
+              above, with `revalidate = 900`), and a maps link on it would be a
+              crawlable pointer to the home of the person who posted it.
+              `backend/core/src/request-detail.ts:7-17` argues it at length and
+              gives the opposite answer to the property board on purpose: core's
+              `RequestDetail` has no `locationUrl`, `request_board` excludes it,
+              and the app's «موقع المشروع» card goes to the hired contractor alone
+              (bf93571e), which this page — one cached page for everybody, read as
+              nobody — never is. The city and the district stay: enough for a
+              contractor to judge whether the job is near them. (`mokawlon-e6`,
+              sweeping the webapp's columns against core's.)
+            */}
+          </div>
+
+          <aside className="space-y-4 lg:sticky lg:top-[calc(var(--header-h)+7rem)] lg:self-start">
+            {(readiness !== null || request.posterRating || (actions.save && itemId)) && (
+              <div className="panel rise-in p-5 shadow-lift">
+                <dl className="divide-y divide-line/60">
+                  {/* G2 (0382): the customer's stars as a customer, to everyone — never who they are. */}
+                  {request.posterRating && <Fact label="تقييم صاحب الطلب" value={posterRatingLabel(request.posterRating)} />}
+                  {/* The app keeps the readiness for a contractor («2-yes»). */}
+                  {readiness !== null && (
+                    <Fact label="اكتمال الطلب" value={READINESS_LABEL[readiness]} accent={readiness === "quotable"} />
+                  )}
+                </dl>
+                {actions.save && itemId && (
+                  <div className="mt-3 flex gap-2.5">
+                    <SaveToggle kind="savedRequests" itemId={itemId} />
+                  </div>
+                )}
               </div>
             )}
-          </div>
+            {/*
+              The customer's phone number is deliberately not on this page.
 
-          {/*
-            The customer's phone number is deliberately not on this page.
-
-            It is on the document, and the app shows it to contractors who have
-            signed in — but this page is public and indexed, and publishing a
-            private individual's mobile number on it hands every scraper in the
-            world a list of people who just announced they are about to spend
-            money. Offers go through the app, where the contractor is an
-            identified account and the customer can turn the request off.
-          */}
-          {/* A contractor's panel while it takes offers: away from a signed-in customer and from the project's own
-              customer once their browser has asked (`ContractorsOnly`), as the app shows the bid section to
-              contractors only. */}
-          <ContractorsOnly active={actions.offer} requestId={request.quoteKey ?? null}>
-          <div className="panel mt-5 overflow-hidden">
-            <div className="band-deep p-6">
-              {actions.offer ? (
-                <>
-                  <h2 className="text-h3 font-bold text-white">
-                    تنفّذ هذا النوع من الأعمال؟
-                  </h2>
-                  {/* The offer form itself, not a pointer to the app. This
-                      panel used to say "قدّم عرض سعرك من داخل تطبيق مقاولون"
-                      and stop there, which made /me/offers a list of things
-                      the site could not create and left the bid-defaults panel
-                      in /me/settings wired to nothing. */}
-                  <OfferForm
-                    customerPhone={offerAt.customerPhone}
-                    serviceDate={offerAt.serviceDate}
-                    customerName={request.customerName ?? ""}
-                    projectSummary={request.details.slice(0, 140)}
-                    projectLocation={request.city ?? ""}
-                    slug={request.canonicalPath.split("/").pop() ?? ""}
-                  />
-                </>
-              ) : (
-                <>
-                  <h2 className="text-h3 font-bold text-white">
-                    {open ? "قدّم عرضك من التطبيق" : "هذا الطلب لم يعد يستقبل عروضاً"}
-                  </h2>
-                  <p className="mt-3 text-sm leading-relaxed text-white/70">
-                    {open
-                      ? "العروض تُقدَّم من تطبيق مقاولون في الوقت الحالي."
-                      : "تصفح الطلبات المفتوحة، أو انشر طلبك أنت."}
-                  </p>
-                  <Link
-                    href="/requests"
-                    className="btn mt-6 w-full bg-white text-accent-strong hover:bg-tint"
-                  >
-                    الطلبات المفتوحة
-                  </Link>
-                </>
-              )}
-            </div>
-          </div>
-          </ContractorsOnly>
-          {actions.report && request.writeKey && (
-            <ModerationMenu
-              reportedPhone={request.writeKey.customerPhone}
-              kind="askedService"
-              contentId={request.writeKey.date}
-              contentSummary={request.details.slice(0, 200)}
-            />
-          )}
-          {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
-          {signIn === "api" && request.quoteKey && (
-            <HiddenFromOwner owned={{ requestId: request.quoteKey }}>
-              <ReportOrBlock subject={{ content: { kind: "request", id: request.quoteKey } }} />
-            </HiddenFromOwner>
-          )}
-          {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept while the project is open; a hired one is refused by request_review (owner, 6 Nov). */}
-          {signIn === "api" && request.quoteKey && request.status === "open" && <ModeratorTakedown kind="request" id={request.quoteKey} />}
-
-        </aside>
+              It is on the document, and the app shows it to contractors who have
+              signed in — but this page is public and indexed, and publishing a
+              private individual's mobile number on it hands every scraper in the
+              world a list of people who just announced they are about to spend
+              money. Offers go through the app, where the contractor is an
+              identified account and the customer can turn the request off.
+            */}
+            {actions.report && request.writeKey && (
+              <ModerationMenu
+                reportedPhone={request.writeKey.customerPhone}
+                kind="askedService"
+                contentId={request.writeKey.date}
+                contentSummary={request.details.slice(0, 200)}
+              />
+            )}
+            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
+            {signIn === "api" && request.quoteKey && (
+              <HiddenFromOwner owned={{ requestId: request.quoteKey }}>
+                <ReportOrBlock subject={{ content: { kind: "request", id: request.quoteKey } }} />
+              </HiddenFromOwner>
+            )}
+            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept while the project is open; a hired one is refused by request_review (owner, 6 Nov). */}
+            {signIn === "api" && request.quoteKey && request.status === "open" && <ModeratorTakedown kind="request" id={request.quoteKey} />}
+          </aside>
+        </div>
       </Container>
 
       <CtaBand
@@ -410,46 +307,4 @@ function Fact({
       <dd className={`font-bold ${accent ? "text-accent" : "text-ink"}`}>{value}</dd>
     </div>
   );
-}
-
-function Gallery({
-  title,
-  images,
-  alt,
-}: {
-  title: string;
-  images: string[];
-  alt: string;
-}) {
-  if (images.length === 0) return null;
-  return (
-    <DetailSection title={title}>
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {images.map((src, i) => (
-          <li key={`${src}:${i}`} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
-            <Image
-              src={safeImageUrl(src)}
-              alt={alt}
-              width={600}
-              height={450}
-              className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover"
-            />
-          </li>
-        ))}
-      </ul>
-    </DetailSection>
-  );
-}
-
-/** One stored answer as a reader sees it, or "" when it was never given. */
-function answerText(value: unknown, unit?: string): string {
-  if (value === undefined || value === null) return "";
-  if (typeof value === "boolean") return value ? "نعم" : "لا";
-  if (Array.isArray(value)) {
-    const parts = value.filter((v): v is string => typeof v === "string");
-    return parts.length > 0 ? parts.join("، ") : "";
-  }
-  const text = String(value).trim();
-  if (text === "") return "";
-  return unit ? `${text} ${unit}` : text;
 }

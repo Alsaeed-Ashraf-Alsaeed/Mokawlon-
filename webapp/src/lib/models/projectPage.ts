@@ -10,7 +10,7 @@
  * The order the two pages draw, as the app draws it: the photos at the top, the words written on them (the urgency, the
  * status, which photo of how many, the title, the contract and the place, the price); the publisher right under them;
  * the customer's door to the offers; «وصف المشروع», then «مواصفات المشروع»; the reference photos; «أضف صور الموقع» to
- * a customer whose project has no site photo; and to a contractor the bar at the screen's foot (`quoteBarState`).
+ * a customer whose project has no site photo; and to a contractor the bar at the screen's foot (`barWords`).
  */
 import { arabicCounted } from "./time";
 import { PROJECT_SCOPE_LABEL, type ProjectScope } from "@/lib/generated/projectSchema";
@@ -22,6 +22,8 @@ export const PROJECT_PAGE = {
   reference: "صور مرجعية",
   noBudget: "بدون ميزانية",
   publisher: "صاحب المشروع",
+  /** Under the publisher's name where the block opens their profile (an API row: `opens`). */
+  publisherOpens: "صاحب المشروع · عرض الملف",
   description: "وصف المشروع",
   specs: "مواصفات المشروع",
   referenceOne: "صورة مرجعية — الشكل المطلوب",
@@ -41,11 +43,10 @@ export const PROJECT_PAGE = {
   deleteFailed: "تعذر حذف الطلب، حاول مرة أخرى",
 } as const;
 
-/** The contractor's bar at the screen's foot (`_quoteBarView`). */
+/** The contractor's bar at the screen's foot (`_quoteBarView`): the words the bar draws itself. Its doors' words, and how
+ *  a filed quote stands, are the offer form's (`BAR` and `quoteStanding`, components/quote/myQuoteStanding.ts). */
 export const QUOTE_BAR = {
   budget: "الميزانية",
-  apply: "تقديم عرض سعر",
-  mine: "تفاصيل عرضك",
   lockedDone: "اكتمل هذا المشروع ولم يعد يستقبل عروضًا",
   locked: "لم يعد هذا الطلب يستقبل عروضًا",
 } as const;
@@ -112,35 +113,23 @@ export const referenceTitle = (n: number): string =>
 /** Which photo of how many, «2 / 5». */
 export const photoCount = (at: number, n: number): string => `${at + 1} / ${n}`;
 
-/** How a contractor's own quote stands (the app's `myQuoteStatus`): a tone as well as a sentence. */
-export type QuoteTone = "approved" | "withdrawn" | "notPicked" | "rejected" | "pending";
+/**
+ * What the offer form's one D12 read found, as it tells the bar (components/project/barStanding.ts): a quote filed, a
+ * read that failed, or neither — which is also what the bar holds before the form has said anything, and for a visitor
+ * nobody has signed in as.
+ */
+export type BarStanding = "none" | "mine" | "failed";
 
-export function myQuoteStatus(q: { status: string; lostToHire: boolean }): { tone: QuoteTone; label: string } {
-  if (q.status === "approved") return { tone: "approved", label: "تم قبول عرضك" };
-  if (q.status === "withdrawn") return { tone: "withdrawn", label: "سحبت هذا العرض" };
-  // A quote a hire of another turned out (0479's lostToHire): grey, not the red of one refused on its own.
-  if (q.status === "rejected" && q.lostToHire) return { tone: "notPicked", label: "لم يتم اختيار عرضك" };
-  if (q.status === "rejected") return { tone: "rejected", label: "لم يتم قبول عرضك" };
-  return { tone: "pending", label: "عرضك قيد المراجعة" };
-}
-
-/** The contractor's own quote as the bar reads it from D12. */
-export interface BarQuote { status: string; lostToHire: boolean; price: number }
-
-export type BarState =
-  | { kind: "mine"; tone: QuoteTone; label: string; price: number }
-  | { kind: "apply" }
-  | { kind: "locked"; line: string };
+export type BarWords = { kind: "budget"; price: string | null } | { kind: "locked"; line: string } | null;
 
 /**
- * What the bar says (the app's `_quoteBarView` over the section's `_barDoor`): a quote filed — how it stands, its price
- * and «تفاصيل عرضك»; else, on a project that takes offers, the budget and «تقديم عرض سعر»; else the lock line.
+ * The words the bar writes beside the offer form (the app's `_quoteBarView`): none while the form draws the quote's
+ * standing or its read's failure; else, on a project that takes offers, «الميزانية» and the price in words («بدون
+ * ميزانية» where none was stated), beside «تقديم عرض سعر»; else the lock line, and no door. While the read is under way
+ * the project's own words stand, and the form draws its wait where its door will be.
  */
-export function quoteBarState(mine: BarQuote | null, project: { open: boolean; completed: boolean }): BarState {
-  if (mine) return { kind: "mine", ...myQuoteStatus(mine), price: mine.price };
-  if (project.open) return { kind: "apply" };
+export function barWords(standing: BarStanding, project: { open: boolean; completed: boolean; price: string | null }): BarWords {
+  if (standing !== "none") return null;
+  if (project.open) return { kind: "budget", price: project.price };
   return { kind: "locked", line: project.completed ? QUOTE_BAR.lockedDone : QUOTE_BAR.locked };
 }
-
-/** «تفاصيل عرضك»: «عرضي على هذا المشروع», the contractor's quote on its own page, by the project's id. */
-export const myQuoteHref = (projectId: string): string => `/me/offers/${encodeURIComponent(projectId)}`;

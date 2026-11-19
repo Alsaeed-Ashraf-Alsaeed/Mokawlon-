@@ -82,17 +82,23 @@ async function form(props: Record<string, unknown> = {}) {
   return draw;
 }
 const field = (tree: unknown, id: string) => all(tree, (e) => e.props.id === id)[0];
+const sheetOf = (tree: unknown) => all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "QuoteSheet")[0];
 const button = (tree: unknown, words: string) => all(tree, (e) => e.type === "button" && text(e.props.children).includes(words))[0];
 
 describe("the gate in front of the form (OfferForm)", () => {
-  async function gate(built: string | undefined) {
+  async function gate(built: string | undefined, takesOffers?: boolean) {
     vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
     vi.resetModules();
     const { OfferForm } = await import("@/components/OfferForm");
     hooks.i = 0;
-    const tree = OfferForm({ ...PROPS, slug: "sabaka-riyadh" });
-    return { html: JSON.stringify(tree) };
+    const tree = OfferForm({ ...PROPS, slug: "sabaka-riyadh", takesOffers });
+    return { tree, html: JSON.stringify(tree) };
   }
+  it("nobody signed in, on a project closed to offers: nothing, not the sign-in — the bar says it takes none", async () => {
+    expect((await gate("api", false)).tree).toBeNull();
+    expect((await gate("api", true)).html).toContain("سجّل الدخول وقدّم عرضك");
+    expect((await gate("api", true)).html).toContain("/login?next=%2Frequests%2Fsabaka-riyadh");
+  });
   it("in a build for the new backend, the API's sign-in mark opens it; Firebase's cookie does not", async () => {
     cookie.uid = "+966590008011";
     expect((await gate("api")).html).toContain("سجّل الدخول وقدّم عرضك");
@@ -201,6 +207,34 @@ describe("the project page's quote bar asks only its engine (243870b0: the quote
 // «قبول السعر X ريال», «رفض السعر», «سعر آخر» and «سعر جديد», pinned with the round actions themselves in
 // priceTalkActions.test.ts («the two older doors» and the «سعر جديد» describe).
 
+describe("it tells the project page's bar what its one read found (barStanding)", () => {
+  it("a quote filed: «mine», said with its door even on a project closed to offers; none: «none», and nothing drawn on a closed one", async () => {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    engine.opened = { me: "", existing: QUOTE() };
+    const closedWithMine = await form({ takesOffers: false });
+    const bar = await import("@/components/project/barStanding");
+    const key = bar.standingKey(PROPS);
+    expect(bar.standingOf(key)).toBe("mine");
+    const tree = closedWithMine();
+    expect(all(tree, (e) => e.props["data-standing"] !== undefined)).toHaveLength(1);
+    expect(all(tree, (e) => e.props.href === `/me/offers/${P}`)).toHaveLength(1);
+    expect(sheetOf(tree)).toBeUndefined();
+
+    hooks.states = []; hooks.effects.clear();
+    engine.opened = { me: "", existing: null };
+    const closed = await form({ takesOffers: false });
+    expect(bar.standingOf(key)).toBe("none");
+    expect(closed()).toBeNull();
+
+    hooks.states = []; hooks.effects.clear();
+    const open = await form();
+    expect(bar.standingOf(key)).toBe("none");
+    expect(all(open(), (e) => e.type !== "a" && e.props.onClick !== undefined && text(e.props.children).includes("تقديم عرض سعر"))).toHaveLength(1);
+    // One read per mount: the bar reads nothing of its own.
+    expect(engine.open).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("the public page hands the form its key", () => {
   async function run(mode: "api" | "firebase", view: unknown) {
     // A server page: no document (next/image reads the real one's dataset when it sees one).
@@ -220,9 +254,10 @@ describe("the public page hands the form its key", () => {
     posterReviews: { items: [], nextCursor: null },
   } as never, { trades: ["سباك"], city: "الرياض" });
 
-  it("in a build for the new backend, an open project's id and no number; a closed one, no form", async () => {
-    expect(await run("api", await core("open"))).toEqual([expect.objectContaining({ customerPhone: "", serviceDate: P, slug: "sabaka-riyadh" })]);
-    expect(await run("api", await core("closed"))).toEqual([]);
+  it("in a build for the new backend, an open project's id and no number; a closed one, the form that only says a quote filed", async () => {
+    expect(await run("api", await core("open"))).toEqual([expect.objectContaining({ customerPhone: "", serviceDate: P, slug: "sabaka-riyadh", takesOffers: true })]);
+    // The app's bar says a filed quote whatever the project's state (`mine` before `apply`); it offers none on a closed one.
+    expect(await run("api", await core("closed"))).toEqual([expect.objectContaining({ serviceDate: P, takesOffers: false })]);
   });
   it("in a Firebase build, Firebase's number and date as before, and no form on a Postgres page", async () => {
     const { detailFromRequest } = await import("@/lib/models/requestDetail");

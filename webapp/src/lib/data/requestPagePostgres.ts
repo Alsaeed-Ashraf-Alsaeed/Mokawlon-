@@ -40,5 +40,5 @@ export async function requestPageFromPostgres(
     tr.tradeNames(detail.trades),
     pl.cardPlaceNames({ cityId: detail.cityId, districtId: detail.districtId, districtRaw: null }),
   ]);
-  return { kind: "page", view: requestDetailFromCore(detail, { trades, city: place.city }) };
+  return { kind: "page", view: requestDetailFromCore(detail, { trades, city: place.city, district: place.district }) };
 }

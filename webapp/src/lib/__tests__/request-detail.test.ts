@@ -20,7 +20,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
  * support, and the Postgres resolution. Core's SQL is held by backend/api's D2 tests.
  */
 const DETAIL_KEYS = [
-  "applicationsCount", "brief", "budget", "canonicalPath", "city", "customerName", "details",
+  "applicationsCount", "brief", "budget", "canonicalPath", "city", "customerName", "details", "face",
   "inspirationPhotos", "isUrgent", "place", "postedAt", "poster", "posterRating", "posterReviews", "quoteKey", "readiness", "sitePhotos", "status",
   "title", "trades", "views", "writeKey",
 ];

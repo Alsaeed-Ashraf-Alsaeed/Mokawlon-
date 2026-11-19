@@ -82,17 +82,18 @@ export function HeroWords({
 }
 
 /** Who posted it, right under the photo (the owner, 16 Nov 2026: «put the publisher avatar to the top below the
- *  image»), and the counts under them: offers, views, the start, and its age at the end. Not a link yet: the site has
- *  no public profile page («عرض الملف»), which is queued for area A. */
+ *  image»), and the counts under them: offers, views, the start, and its age at the end. On a row the API answered it
+ *  opens the publisher's public profile through the project (`href`: projectOwnerHref, the door `by-request`), and says
+ *  so: «صاحب المشروع · عرض الملف» and a chevron, as the app's `opens`. */
 export function PublisherBlock({
-  heading, picture, offers, views, start, posted,
+  heading, picture, offers, views, start, posted, href,
 }: {
   heading: string; picture: string | null; offers: string; views: number; start: string | null; posted: string | null;
+  href?: string | null;
 }) {
   const shown = picture ? safeImageUrl(picture, "") : "";
-  return (
-    <section data-publisher className={`${CARD} p-0 sm:p-0`} style={at(0)}>
-      <div className="flex items-center gap-3.5 px-5 py-4 sm:px-6">
+  const who = (
+    <>
         <span className="relative size-12 shrink-0 overflow-hidden rounded-full bg-tint ring-[3px] ring-tint/70">
           {shown ? (
             <Image src={shown} alt="" fill sizes="48px" className="object-cover" />
@@ -100,11 +101,30 @@ export function PublisherBlock({
             <span className="grid size-full place-items-center text-lg font-extrabold text-accent">{heading.trim().charAt(0)}</span>
           )}
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="truncate text-base font-extrabold text-ink">{heading}</p>
-          <p className="text-sm text-ink-muted">{PROJECT_PAGE.publisher}</p>
+          <p className="text-sm text-ink-muted">{href ? PROJECT_PAGE.publisherOpens : PROJECT_PAGE.publisher}</p>
         </div>
-      </div>
+        {href && (
+          <svg aria-hidden viewBox="0 0 24 24" className="size-5 shrink-0 text-ink-faint transition-transform duration-fast group-hover/who:-translate-x-1" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 6l-6 6 6 6" />
+          </svg>
+        )}
+    </>
+  );
+  return (
+    <section data-publisher className={`${CARD} p-0 sm:p-0`} style={at(0)}>
+      {href ? (
+        <Link
+          href={href}
+          data-publisher-opens
+          className="group/who flex items-center gap-3.5 rounded-t-[inherit] px-5 py-4 transition-colors duration-fast hover:bg-tint/50 sm:px-6"
+        >
+          {who}
+        </Link>
+      ) : (
+        <div className="flex items-center gap-3.5 px-5 py-4 sm:px-6">{who}</div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line/60 px-5 py-3 text-sm sm:px-6">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <span className="flex items-center gap-1.5 font-bold text-accent"><Glyph name="users" />{offers}</span>

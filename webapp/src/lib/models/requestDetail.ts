@@ -46,6 +46,8 @@ import {
   PROJECT_SCOPE_LABEL, projectScopeFrom, projectTypeSpec, sectionsFor,
 } from "@/lib/generated/projectSchema";
 import type { RequestDetail as CoreDetail } from "../../../../backend/core/src/request-detail.ts";
+import { priceSentence, scopeLabelOf, startOf } from "./projectPage";
+import { projectCardTitle } from "./requestCard";
 
 export interface RequestDetailView {
   /** The page's own path, which is also its canonical URL. */
@@ -95,6 +97,16 @@ export interface RequestDetailView {
    * `null` on a Firestore row.
    */
   posterReviews: { items: PosterReviewView[]; nextCursor: string | null } | null;
+  /**
+   * What design F writes that the fields above do not say (projectPage.ts, requestCard.ts): the title on the photo (the
+   * app's `projectCardTitle`: the project type's name, else the trades, else «طلب مشروع»), the price in words («من … إلى
+   * … ريال»), the contract's name where it is one this build knows, the district, the poster's picture (D2's
+   * `posterImageUrl`, the one their public profile shows through this project: S-C3, public), and the start the customer
+   * chose. Each null where the row has none — the district and the picture always on a Firestore row.
+   */
+  face: {
+    title: string; price: string | null; scope: string | null; district: string | null; picture: string | null; start: string | null;
+  };
 }
 
 /** One of the customer's ratings as a customer, as the page draws it: the stars, the comment, the customer's reply. */
@@ -243,6 +255,10 @@ export function detailFromRequest(r: AskedServiceModel): RequestDetailView {
     poster: null,
     posterRating: null,
     posterReviews: null,
+    face: {
+      title: projectCardTitle(r.projectType, r.services), price: priceSentence(r.budgetMin, r.budgetMax),
+      scope: scopeLabelOf(r.contractScope), district: null, picture: null, start: startOf(r.specs),
+    },
   };
 }
 
@@ -255,7 +271,7 @@ export function detailFromRequest(r: AskedServiceModel): RequestDetailView {
  * The link is the SLUG, the id when a row has none.
  */
 export function requestDetailFromCore(
-  d: CoreDetail, names: { trades: string[]; city: string | null },
+  d: CoreDetail, names: { trades: string[]; city: string | null; district?: string | null },
 ): RequestDetailView {
   return {
     canonicalPath: `/requests/${encodeURIComponent(d.slug ?? d.id)}`,
@@ -286,6 +302,11 @@ export function requestDetailFromCore(
     poster: d.posterFirstName || null,
     posterRating: { average: d.posterRating.average, count: d.posterRating.count },
     posterReviews: { items: posterReviewViews(d.posterReviews.items), nextCursor: d.posterReviews.nextCursor },
+    face: {
+      title: projectCardTitle(d.projectTypeKey, names.trades), price: priceSentence(d.budgetMin, d.budgetMax),
+      scope: scopeLabelOf(d.contractScope), district: names.district ?? null, picture: d.posterImageUrl || null,
+      start: startOf(d.specs),
+    },
   };
 }
 

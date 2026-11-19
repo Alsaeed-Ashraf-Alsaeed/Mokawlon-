@@ -20,6 +20,7 @@ import {
 } from "@/lib/models/projectPage";
 import { briefOf } from "@/lib/models/requestDetail";
 import { arabicRelativeTime } from "@/lib/models/time";
+import { projectOwnerHref } from "@/lib/models/publicProfile";
 import { decodeSegment, safeImageUrl } from "@/lib/safe";
 
 export const dynamic = "force-dynamic";
@@ -135,6 +136,8 @@ export default async function MyRequestPage({ params }: Params) {
           views={request.views ?? 0}
           start={startOf(mine?.specs)}
           posted={posted}
+          // Their public profile through the project, as the app's block opens it on a row the API answered.
+          href={onNewBackend ? projectOwnerHref(serviceDate) : null}
         />
 
         {/* The door to the offers, where «تم العثور على مقاول» was; «العرض المقبول» once somebody is hired. */}

@@ -241,15 +241,11 @@ describe("what it draws", () => {
     expect(src).toContain("return marked ? <Asked key={requestId} requestId={requestId} status={status} /> : null;");
   });
 
-  it("on the project's page, on the new backend, done or closed, under the schedule's door, once", () => {
+  it("not on the project's page any more: design F draws the contractor's own quote, and its «قيّم العميل», on «عرضي على هذا المشروع»", () => {
     const page = read("app/requests/[slug]/page.tsx");
-    const door = page.indexOf("<PlanEntry requestId={request.quoteKey} />");
-    const guard = page.indexOf(`{signIn === "api" && request.quoteKey && (request.status === "completed" || request.status === "closed") && (
-            <RateCustomerCard requestId={request.quoteKey} status={request.status} />
-          )}`);
-    expect(door).toBeGreaterThan(0);
-    expect(guard).toBeGreaterThan(door);
-    expect(page.match(/<RateCustomerCard /g)).toHaveLength(1);
+    expect(page).not.toContain("RateCustomerCard");
+    // The app's project page hands the section `drawsMyQuote: false`: the card under the contractor's quote is not drawn there.
+    expect(repo("mobile-app/lib/ui/pages/full_asked_service_page.dart")).toContain("                    drawsMyQuote: false,");
     // The app asks on the same rule: an approved quote, on a project done, or closed under it (_visitsOver).
     const section = repo("mobile-app/lib/ui/widgets/applications_section.dart");
     expect(section).toContain("bool get _partyReviewDue => _mine != null && _mine!.isApproved && _visitsOver(_mine!);");

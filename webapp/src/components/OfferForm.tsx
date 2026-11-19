@@ -18,7 +18,6 @@
 import { useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { AppStoreBadges } from "@/components/AppStoreBadges";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { useUidCookie } from "@/lib/auth/uidCookie";
@@ -38,30 +37,26 @@ export function OfferForm(props: {
   projectLocation: string;
   /** The public slug, so sign-in comes back to this project. */
   slug: string;
+  /** The project still takes offers; when not, a filed quote is still said, and nothing else is offered. */
+  takesOffers?: boolean;
 }) {
+  const takesOffers = props.takesOffers ?? true;
   const uid = useUidCookie();
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
 
   if (builtSignIn === "api" ? !marked : !uid) {
+    // Nobody signed in: the door to sign in, beside the budget the bar writes; on a project closed to offers, nothing
+    // (the bar says so), since there is no quote of theirs to say.
+    if (!takesOffers) return null;
     return (
-      <>
-        <p className="mt-3 text-sm leading-relaxed text-white/70">
-          سجّل دخولك بحساب مقاول لتقديم عرضك، ويصل صاحب المشروع مباشرة دون وسيط.
-        </p>
-        <Link
-          href={`/login?next=${encodeURIComponent(`/requests/${props.slug}`)}`}
-          className="btn mt-6 w-full bg-white text-accent-strong hover:bg-tint"
-        >
-          سجّل الدخول وقدّم عرضك
-        </Link>
-        <AppStoreBadges tone="light" className="mt-6" />
-      </>
+      <Link
+        href={`/login?next=${encodeURIComponent(`/requests/${props.slug}`)}`}
+        className="btn btn-primary shrink-0 px-5 text-[15px] font-bold"
+      >
+        سجّل الدخول وقدّم عرضك
+      </Link>
     );
   }
 
-  return (
-    <div className="mt-5">
-      <Live {...props} />
-    </div>
-  );
+  return <Live {...props} takesOffers={takesOffers} />;
 }
