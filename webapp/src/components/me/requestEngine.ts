@@ -3,6 +3,7 @@
 // engine writes the document as the form did; the new backend's asks the API. Chosen by requestChoice.ts.
 import type { SpecValue } from "@/components/catalogue/SpecInput";
 import type { AskedServiceModel } from "@/lib/models/askedService";
+import type { RequestRefusal } from "@/lib/models/requestDraftRules";
 
 /** The composer's answers as the form holds them, the specs already stripped of empty answers. */
 export interface RequestFields {
@@ -40,7 +41,9 @@ export interface RequestKept {
   inspiration: { url: string; uploadId: string | null }[];
 }
 
-export type RequestSaveResult = { ok: true } | { ok: false; message: string };
+/** A refused save: the line the form says when the refusal names no field, and — from the new backend — the refusal
+ *  itself, which names the fields it is about (problemsFromApi, the app's 0e727bc7). */
+export type RequestSaveResult = { ok: true } | { ok: false; message: string; refusal?: RequestRefusal };
 
 export interface RequestEngine {
   /** Where the form opens once a project is saved: the customer's list, where this build has one. */

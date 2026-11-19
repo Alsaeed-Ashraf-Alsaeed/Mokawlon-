@@ -278,7 +278,10 @@ describe("the new backend's edit, as the app's API build sends one (D4)", () => 
       [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
     ] as const) {
       api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: answer as Answer });
-      expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: false, message: words });
+      // The refusal travels with its line, so the form can put a problem the server names on its field (0e727bc7).
+      expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({
+        ok: false, message: words, refusal: { status: answer[0], error: answer[1].error },
+      });
     }
     const calls = api(CATALOGUES);
     expect(await apiRequestEngine.save(existing, FIELDS, null)).toEqual({ ok: false, message: "العنصر غير موجود" });

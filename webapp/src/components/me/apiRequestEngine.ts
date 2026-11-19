@@ -119,7 +119,7 @@ export const apiRequestEngine: RequestEngine = {
     const drafted = await requestBody(fields);
     if (!drafted.ok) return drafted;
     const sent = await postRequest(drafted.body);
-    return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error) };
+    return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error), refusal: { status: sent.status, error: sent.error } };
   },
 
   // D4, as the app's API build sends an edit (RequestsWritesApi.updateContent): the project as it now stands, with what
@@ -131,7 +131,7 @@ export const apiRequestEngine: RequestEngine = {
     const drafted = await requestBody(fields, kept);
     if (!drafted.ok) return drafted;
     const sent = await patchRequest(existing.date, drafted.body);
-    return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error) };
+    return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error), refusal: { status: sent.status, error: sent.error } };
   },
 
   // D5 and D7, as the app's API build sends them (RequestsWritesApi.setOpen and .withdraw); the database tells the

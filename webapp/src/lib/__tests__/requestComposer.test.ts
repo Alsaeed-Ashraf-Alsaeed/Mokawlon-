@@ -168,7 +168,9 @@ describe("a refusal, as the app's project form reads it", () => {
     expect(repo("mobile-app/lib/data/api/api_messages.dart")).toMatch(
       /String writeFailureText\(String\? error, \{required String otherwise\}\) =>\s+kApiMessages\[error\] \?\? otherwise;/,
     );
-    expect(page).toContain("_failureText(e is ApiException ? (e.reason ?? e.code) : null)");
+    // A refusal that names a field is drawn on it (problemsFromApi, the app's 0e727bc7); the line only when it names none.
+    expect(page).toContain("_refused(e is ApiException ? e : null, e is ApiException ? (e.reason ?? e.code) : null);");
+    expect(page).toContain("_error = named.isEmpty ? _failureText(token) : null;");
   });
 });
 
@@ -179,7 +181,11 @@ describe("the new backend's engine", () => {
     expect(await apiRequestEngine.publish(FIELDS, null)).toEqual({ ok: true });
     expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([{ call: "POST /api/v1/requests", body: BODY }]);
     api({ ...CATALOGUES, "POST /api/v1/requests": [409, { error: { code: "duplicate_request" } }] });
-    expect(await apiRequestEngine.publish(FIELDS, null)).toEqual({ ok: false, message: "لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية" });
+    // The refusal travels with its line, so the form can put a problem the server names on its field (0e727bc7).
+    expect(await apiRequestEngine.publish(FIELDS, null)).toEqual({
+      ok: false, message: "لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية",
+      refusal: { status: 409, error: { code: "duplicate_request" } },
+    });
   });
 
   it("the warning: an open project of the customer's ten newest with the same words; a pending one, or no answer, is none", async () => {
@@ -321,7 +327,9 @@ describe("the form", () => {
     expect(form).toContain("if (!existing && (await engine.similarOpen(details, owner)) && !window.confirm(");
     expect(form).toContain("details, photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),");
     expect(form).toContain("const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);");
-    expect(form).toMatch(/if \(!done\.ok\) \{\s+setError\(done\.message\);\s+window\.scrollTo\(\{ top: 0, behavior: "smooth" \}\);\s+return;\s+\}\s+clearRequestDraft\(phone\);\s+router\.push\(engine\.landing\);/);
+    // A refusal: each problem the server named on its field, kept until that field changes; else the engine's line.
+    expect(form).toMatch(/if \(!done\.ok\) \{[^}]*const named = done\.refusal \? problemsFromApi\(done\.refusal\) : \[\];\s+setServerProblems\(named\.map\(\(p\) => \(\{ problem: p, snapshot: snapshotOf\(p\) \}\)\)\);\s+setError\(named\.length > 0 \? "" : done\.message\);/);
+    expect(form).toMatch(/return;\s+\}\s+clearRequestDraft\(phone\);\s+router\.push\(engine\.landing\);/);
     expect(form).toContain("upload={pickPhoto}");
   });
 
