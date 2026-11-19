@@ -323,6 +323,8 @@ describe("the list asks only its engine (NotificationList)", () => {
 
   const dotsOf = (tree: unknown) => all(tree, (e) => e.type === "span" && e.props["data-unread"] === true).length;
   const saidOf = (tree: unknown) => all(tree, (e) => e.props.role === "status").map((e) => wordsOf(e.props.children));
+  // What an action came to goes out as the site's toast (ui/toastStore, drawn by the layout's <Toaster />), as the app's.
+  const toastsOf = async () => (await import("@/components/ui/toastStore")).toasts.snapshot().map((t) => [t.message, t.tone]);
   const markAllOf = (tree: unknown) => all(tree, (e) => e.type === "button" && wordsOf(e.props.children) === "تحديد الكل كمقروء")[0];
   const deletesOf = (tree: unknown) => all(tree, (e) => e.type === "button" && e.props["aria-label"] === "حذف الإشعار");
 
@@ -333,13 +335,14 @@ describe("the list asks only its engine (NotificationList)", () => {
     await settle();
     expect(engine.markAllRead.mock.calls).toEqual([[[ID(1), ID(2)]]]);
     expect(dotsOf(draw())).toBe(0);
-    expect(saidOf(draw())).toEqual(["تم تحديد الكل كمقروء"]);
+    expect(await toastsOf()).toEqual([["تم تحديد الكل كمقروء", "success"]]);
+    expect(saidOf(draw()), "said as a toast, not on the page").toEqual([]);
     expect(markAllOf(draw()).props.disabled, "nothing unread is left to mark").toBe(true);
     hooks.states = []; engine.landed = false;
     await (markAllOf(draw()).props.onClick as () => Promise<void>)();
     await settle();
     expect(dotsOf(draw())).toBe(2);
-    expect(saidOf(draw())).toEqual([NO.message]);
+    expect((await toastsOf()).at(-1)).toEqual([NO.message, "error"]);
   });
 
   it("a delete takes the row away with «تراجع» for four seconds; undone, nothing is sent; let stand, K6 goes out once", async () => {
@@ -376,7 +379,7 @@ describe("the list asks only its engine (NotificationList)", () => {
       await vi.advanceTimersByTimeAsync(10);
       expect(engine.remove.mock.calls).toEqual([[ID(1)]]);
       expect(rowsDrawn(draw()).map((r) => r.props.href ?? "(button)")).toEqual([`/properties/${ID(90)}`]);
-      expect(saidOf(draw())[0]).toBe(NO.message);
+      expect(await toastsOf()).toEqual([[NO.message, "error"]]);
       await vi.advanceTimersByTimeAsync(4100);
       expect(engine.remove.mock.calls).toEqual([[ID(1)], [ID(2)]]);
       expect(rowsDrawn(draw())).toHaveLength(2);

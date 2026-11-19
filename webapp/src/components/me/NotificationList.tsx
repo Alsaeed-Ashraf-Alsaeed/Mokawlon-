@@ -9,6 +9,7 @@ import { NOTICE_GONE, NOTICE_OPENS, NOTICE_REPLY, noticeTone, type NotificationV
 import { loadNotificationEngine } from "./notifications/notificationChoice";
 import { Reveal } from "@/components/motion/Reveal";
 import { NoticeIcon, NoticeMotion } from "./notifications/NoticeIcon";
+import { toast } from "@/components/ui/toastStore";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { withDayHeaders } from "@/lib/models/noticeDays";
 import { NOTICE_COPY, UNDO_MS, noticeErrorText, type NoticeStep } from "@/lib/models/noticeActions";
@@ -84,9 +85,11 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
     if (!landed) setRows(before);
   }
 
-  // «تحديد الكل كمقروء» and a delete with «تراجع» (notifications_page.dart). The status line says what the last
-  // action came to; the undo bar holds the one deleted row for the app's four seconds, then the delete goes out — and
-  // a second delete inside them sends the first at once, as the app's next SnackBar closes the one before it.
+  // «تحديد الكل كمقروء» and a delete with «تراجع» (notifications_page.dart). What an action came to goes out as the site's
+  // toast (the layout's <Toaster />), as the app's `showDoneToast` and its refusals; the status line keeps only a project
+  // door's «لم يعد هذا العنصر متاحا» for a row not on this page. The undo bar holds the one deleted row for the app's four
+  // seconds, then the delete goes out — and a second delete inside them sends the first at once, as the app's next SnackBar
+  // closes the one before it. (It stays the list's own: the site's toast carries no action, and this one carries «تراجع».)
   const [said, setSaid] = useState<string | null>(() => (gone !== null && !initial.some((n) => n.id === gone) ? NOTICE_GONE : null));
   const [undoing, setUndoing] = useState<{ row: NotificationView; index: number } | null>(null);
   const hasUnread = rows.some((n) => !n.read);
@@ -99,10 +102,10 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
     setSaid(null);
     setRows((r) => r.map((n) => (n.read ? n : { ...n, read: true })));
     const done = await loadNotificationEngine().then((engine) => engine.markAllRead(unread), engineFailed);
-    if (done.ok) setSaid(NOTICE_COPY.markedAll);
+    if (done.ok) toast(NOTICE_COPY.markedAll);
     else {
       setRows(before);
-      setSaid(done.message);
+      toast(done.message, { tone: "error" });
     }
   }
 
@@ -133,7 +136,7 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
       void loadNotificationEngine().then((engine) => engine.remove(row.id), engineFailed).then((done) => {
         if (!done.ok) {
           putBack(row, index);
-          setSaid(done.message);
+          toast(done.message, { tone: "error" });
         }
       });
     };
