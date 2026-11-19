@@ -54,6 +54,16 @@ describe("the row of doors", () => {
     expect(draw([one])).toContain('href="/contractor/sabaka"');
   });
 
+  it("«سعر مقابل» leaves the row while somebody's price waits: the contractor's is answered in the talk (0489)", () => {
+    const round = (by: string) => ({ rounds: [{ by, kind: "counter" as const, price: 14000, durationDays: 0, note: "", at }] });
+    const theirs = draw([offer(0, "pending", round("contractor") as Partial<Application>)]);
+    expect(doors(theirs)).toEqual([["message", "visit", "reject"]]);
+    expect(theirs).toContain("قبول السعر 14,000 ريال");
+    expect(doors(draw([offer(0, "pending", round("customer") as Partial<Application>)]))).toEqual([["message", "visit", "reject"]]);
+    // CONTROL: nobody's price waiting, the door is there.
+    expect(doors(draw([offer(0, "pending")])).flat()).toContain("counter");
+  });
+
   it("the hired offer keeps «مراسلة» on the offers page; «رفض» goes from every card once somebody is hired", () => {
     const html = draw([offer(0, "approved"), offer(1, "pending")], { requestIsOpen: false, projectStatus: "inProgress" });
     const [hired, rival] = doors(html);
