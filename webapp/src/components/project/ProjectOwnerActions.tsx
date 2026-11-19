@@ -20,7 +20,7 @@ import { EASE, FAST, seconds } from "@/lib/motion";
 import { Dialog } from "@/components/ui/Dialog";
 
 const PILL =
-  "inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white/85 px-4 text-sm font-bold shadow-soft backdrop-blur-md transition-transform duration-fast hover:-translate-y-0.5 active:scale-95 disabled:opacity-60";
+  "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-white/85 px-4 text-sm font-bold shadow-soft backdrop-blur-md transition-transform duration-fast hover:-translate-y-0.5 active:scale-95 disabled:opacity-60";
 
 export function ProjectOwnerActions({ phone, projectId, editHref }: { phone: string; projectId: string; editHref: string | null }) {
   const router = useRouter();

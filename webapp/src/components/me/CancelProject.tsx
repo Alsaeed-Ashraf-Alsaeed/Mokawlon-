@@ -145,7 +145,7 @@ export function CancelProject({ projectId, contractorName = "" }: {
         type="button"
         disabled={phase !== "idle"}
         onClick={() => { setError(null); setStep(1); }}
-        className="rounded-xl border border-red-700/30 px-4 py-2.5 text-sm font-semibold text-red-700 transition-[background-color,scale] duration-fast hover:bg-red-700/[0.06] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className="min-h-11 rounded-xl border border-red-700/30 px-4 py-2.5 text-sm font-semibold text-red-700 transition-[background-color,scale] duration-fast hover:bg-red-700/[0.06] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
         {CANCEL_PROJECT_BUTTON}
       </button>

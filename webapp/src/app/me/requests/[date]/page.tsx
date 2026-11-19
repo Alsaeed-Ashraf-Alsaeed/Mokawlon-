@@ -61,6 +61,9 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "ملغي",
 };
 
+/** A text link's reach for a finger: 12px above and below its words, drawn by nothing (`link-rule` keeps its ::after). */
+const FINGER = "relative transition-opacity duration-fast hover:opacity-80 before:absolute before:inset-x-0 before:-inset-y-3 before:content-['']";
+
 export default async function MyRequestPage({ params }: Params) {
   const serviceDate = decodeSegment((await params).date);
   const base = `/me/requests/${encodeURIComponent(serviceDate)}`;
@@ -96,7 +99,8 @@ export default async function MyRequestPage({ params }: Params) {
           under the publisher, so this row does not say them a second time. */}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm">
         {/* Back to the list, by the title the list wears; «→» is back in a right-to-left page. */}
-        <Link href="/me/requests" className="text-accent">
+        {/* Both answer a 44px finger (a clear ::before above and below), the row as tall as its words. */}
+        <Link href="/me/requests" className={`text-accent ${FINGER}`}>
           → {MY_PROJECTS_TITLE}
         </Link>
         {/* By its canonical address, and only where the public page shows the project (the row's publicPath): by an id
@@ -105,7 +109,7 @@ export default async function MyRequestPage({ params }: Params) {
           <Link
             href={request.publicPath}
             spinner={false}
-            className="link-rule text-accent"
+            className={`link-rule text-accent ${FINGER}`}
           >
             الصفحة العامة
           </Link>
