@@ -76,6 +76,20 @@
   --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+/* The named duration utilities. Tailwind builds `duration-*` from the
+   --transition-duration-* namespace, not from --duration-*, so without these
+   `duration-fast`, `duration-medium` and `duration-slow` compiled to no rule at
+   all: every transition that named one ran at Tailwind's 150ms default. Inline,
+   so each utility points straight at the token above and the two can never
+   disagree. (The curves need no twin: --ease-* is Tailwind's own namespace.) */
+@theme inline {
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-medium: var(--duration-medium);
+  --transition-duration-slow: var(--duration-slow);
+  --transition-duration-deliberate: var(--duration-deliberate);
+  --transition-duration-shimmer: var(--duration-shimmer);
+}
+
 :root {
   /* Stagger delay between neighbouring list items, and the index past which
      items stop trailing further behind. AppMotion.stagger / maxStaggerIndex —

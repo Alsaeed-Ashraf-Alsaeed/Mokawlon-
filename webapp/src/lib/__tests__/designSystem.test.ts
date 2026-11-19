@@ -92,6 +92,23 @@ describe("a utility written beside a shared class applies (the classes sit in @l
     const planted = await built([], `${globals()}\n.btn {\n  padding-inline: 1.6rem;\n}\n`);
     expect(walk(planted).filter((r) => r.sel === ".btn" && layerOf(r) === "none")).toHaveLength(1);
   });
+
+  // Tailwind builds `duration-*` from --transition-duration-*, not from the site's --duration-*: until these were
+  // mapped, duration-fast/medium/slow (written across the site) compiled to nothing and ran at the 150ms default.
+  it("the named durations are real utilities, each pointing at its motion token", async () => {
+    const names = ["fast", "medium", "slow", "deliberate", "shimmer"];
+    const css = await built(names.map((n) => `duration-${n}`));
+    const rules = walk(css);
+    for (const n of names) {
+      const bodies = rules.filter((r) => r.sel === `.duration-${n}`).map((r) => r.body.replace(/\s+/g, " "));
+      expect(bodies, n).toHaveLength(1);
+      expect(bodies[0], n).toMatch(new RegExp(`(^|;)\\s*transition-duration: var\\(--duration-${n}\\);`));
+    }
+    // ...and the tokens they point at are still emitted, at motion.ts's values.
+    expect(css).toMatch(new RegExp(`--duration-fast: ${FAST}ms;[\\s\\S]*--duration-medium: ${MEDIUM}ms;[\\s\\S]*--duration-slow: ${SLOW}ms;`));
+    // CONTROL: a name the theme does not carry still compiles to no rule, so the walk tells the two apart.
+    expect(walk(await built(["duration-nope"])).filter((r) => r.sel === ".duration-nope")).toEqual([]);
+  });
 });
 
 describe("motion only where it is supported and wanted", () => {
