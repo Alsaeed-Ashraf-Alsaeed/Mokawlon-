@@ -492,13 +492,17 @@ html {
   }
 }
 
-/* RTL: the strip must travel toward the trailing edge, which is the left. */
+/* The strip travels half its own width toward the side its copy waits on.
+   The copy follows the list in reading order, so in this right-to-left
+   document it waits on the left and the strip moves right (`+50%`); a strip
+   moving left here would carry both copies off the page and leave it empty,
+   which is what the reversed row of the first version did. */
 @keyframes marquee {
   from {
     transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translate3d(-50%, 0, 0);
+    transform: translate3d(var(--marquee-shift, -50%), 0, 0);
   }
 }
 
@@ -769,9 +773,14 @@ html {
   /* The scrolling trade strip. Duplicated content inside, so the translate of
      -50% lands exactly on the seam. */
   .marquee-track {
+    --marquee-shift: -50%;
     display: flex;
     inline-size: max-content;
     animation: var(--animate-marquee);
+  }
+
+  :where([dir="rtl"]) .marquee-track {
+    --marquee-shift: 50%;
   }
 
   .marquee-mask {
@@ -1396,5 +1405,78 @@ button:disabled,
   ::view-transition-new(*) {
     animation-duration: 0s !important;
     animation-delay: 0s !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Page set pieces (the home page's hero and bento, any page's hero band)
+--------------------------------------------------------------------------- */
+@layer components {
+  /* A field of fine dots, fading out from where the copy sits. Painted once. */
+  .dot-grid {
+    background-image: radial-gradient(
+      circle at 1px 1px,
+      color-mix(in srgb, var(--color-accent) 22%, transparent) 1px,
+      transparent 0
+    );
+    background-size: 22px 22px;
+    mask-image: radial-gradient(75% 65% at 50% 32%, #000 20%, transparent 100%);
+  }
+
+  /* The grain as its own layer, for a band whose children are layers too. */
+  .grain-layer {
+    background-image: var(--grain);
+    background-size: 160px 160px;
+    opacity: 0.05;
+    pointer-events: none;
+  }
+
+  /* A tile of the bento: the web layer's panel with a lit edge, and a deeper
+     shadow on hover. */
+  .tile {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: var(--radius-hero);
+    border: 1px solid var(--color-card-edge);
+    box-shadow: var(--shadow-inset-light), var(--shadow-soft);
+    transition:
+      box-shadow var(--duration-medium) var(--ease-emphasized),
+      border-color var(--duration-medium) var(--ease-emphasized);
+  }
+
+  .tile:hover,
+  .tile:focus-within {
+    box-shadow: var(--shadow-inset-light), var(--shadow-float);
+    border-color: color-mix(in srgb, var(--color-accent) 24%, transparent);
+  }
+}
+
+@keyframes film-flatten {
+  from {
+    transform: perspective(1400px) rotateX(14deg) scale(0.93) translate3d(0, 28px, 0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* The hero's film leans back and stands up as it scrolls into view. */
+    .film-tilt {
+      transform-origin: 50% 100%;
+      animation: film-flatten linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 42%;
+    }
+
+    /* A rule that draws itself across as its row comes into view. */
+    .draw-x {
+      transform-origin: right;
+      animation: grow-x linear both;
+      animation-timeline: view();
+      animation-range: entry 20% cover 45%;
+    }
   }
 }

@@ -64,19 +64,20 @@ export function PageHero({
         deep
           ? "band-deep"
           : tone === "tint"
-            ? "border-b border-line/60 bg-ground"
+            ? "border-b border-line/60 bg-[linear-gradient(180deg,var(--color-surface)_0%,var(--color-ground)_65%)]"
             : "border-b border-line/60 bg-surface"
       }`}
     >
       {tone === "tint" && (
-        <>
-          {/* The colour field, behind everything and inert to the pointer. Two
-              drifting blobs at low opacity: enough to make the band feel like a
-              surface rather than a grey rectangle, cheap enough that it is two
-              composited transforms and no repaint. */}
-          <div aria-hidden="true" className="aurora opacity-60" />
-          <div aria-hidden="true" className="grid-lines absolute inset-0 -z-10 opacity-70" />
-        </>
+        /* The colour field, behind everything and inert to the pointer: the
+           brand's mesh, two drifting blobs (composited transforms, no repaint),
+           the hairline grid and a grain. It fades in below the header's line,
+           so the top of the page is one white with the header at rest. */
+        <div aria-hidden="true" className="absolute inset-0 -z-10 [mask-image:linear-gradient(to_bottom,transparent,#000_7rem)]">
+          <div className="aurora opacity-70" />
+          <div className="grid-lines absolute inset-0 opacity-70" />
+          <div className="grain-layer absolute inset-0" />
+        </div>
       )}
 
       <Container
