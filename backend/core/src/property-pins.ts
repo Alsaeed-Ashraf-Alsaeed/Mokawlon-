@@ -215,26 +215,31 @@ export async function propertyPins(
   const limit = Number.isInteger(q.limit) && (q.limit as number) > 0
     ? Math.min(q.limit as number, PIN_LIMIT) : PIN_LIMIT;
 
-  // THROUGH `property_map_pins` (0480), a SECURITY DEFINER function, and the reason is the plan: read here as
+  // THROUGH `property_map_pins` (0480, replaced by 0490), a SECURITY DEFINER function, and the reason is the plan: read here as
   // `mokawlon_app`, under row security, the planner had no statistics for the enum conjuncts and walked the
   // moderators' history index over the whole offer group (73,010 buffers at 40,000 adverts, against 3,030). The
   // function holds the gate (`properties_live` AND the policy's public arm AND a coordinate) and G1's clauses as text;
   // this side passes VALUES only, every one bound. A field left out is NULL there, which is "no such filter".
   const b = q.bbox;
   const t = q.types === undefined ? null : [...q.types];
+  // The type's own questions (0490) travel as the list `parseSpecFilter` built — key, op, values/options, lo/hi —
+  // which the function reads from its 20th argument inside the statement; none is ever text in it.
+  const spec = q.specFilters === undefined || q.specFilters.length === 0 ? null : JSON.stringify(q.specFilters);
   const { rows } = await db.query(
     `SELECT id, slug, lng, lat, title, price, price_negotiable, property_type, offer_type, offer_group,
             city_id, district_id, district_raw, cover_image
        FROM property_map_pins($1::text, $2::text, $3::text[], $4::integer, $5::integer, $6::integer,
                               $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11::timestamptz,
                               $12::integer, $13::integer,
-                              $14::float8, $15::float8, $16::float8, $17::float8, $18::integer)`,
+                              $14::float8, $15::float8, $16::float8, $17::float8, $18::integer,
+                              $19::integer, $20::jsonb)`,
     [q.offerGroup ?? null, q.type ?? null, t, q.city ?? null, q.region ?? null, q.district ?? null,
      q.priceMin ?? null, q.priceMax ?? null, q.areaMin ?? null, q.areaMax ?? null, q.postedAfter ?? null,
      q.rooms ?? null, q.baths ?? null,
      b?.west ?? null, b?.south ?? null, b?.east ?? null, b?.north ?? null,
      // Newest first, matching the board and matching what the site truncates to today (the function's ORDER BY).
-     limit + 1]);
+     limit + 1,
+     q.floors ?? null, spec]);
 
   // The +1 is read and discarded: it is how `truncated` is known without a
   // second COUNT over the same predicate.

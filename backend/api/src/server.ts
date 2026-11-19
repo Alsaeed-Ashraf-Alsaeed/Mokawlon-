@@ -25,7 +25,7 @@ import {
 import {
   listProperties, PROPERTY_PAGE_SCHEMA, SORTS as PROP_SORTS,
   MAX_LIMIT as PROP_MAX_LIMIT, DEFAULT_LIMIT as PROP_DEFAULT_LIMIT,
-  type Sort as PropSort,
+  type Sort as PropSort, type SpecFilter,
 } from '../../core/src/properties.ts';
 // ONE CLASS, IMPORTED FROM THE MODULE THAT OWNS THE CURSOR. It used to come from
 // `requests.ts`; a second paged route defining its own would have been a second
@@ -38,8 +38,9 @@ import {
   type Sort as ListSort,
 } from '../../core/src/listings.ts';
 import {
-  resolveProperty, propertyById, PROPERTY_DETAIL_SCHEMA,
+  resolveProperty, propertyById, PROPERTY_DETAIL_SCHEMA, loadSpecCatalogue,
 } from '../../core/src/property-detail.ts';
+import { parseSpecFilter, BadSpecFilterError } from '../../core/src/property-spec-filter.ts';
 import {
   propertyStrip, similarProperties, PROPERTY_LIST_SCHEMA, STRIP_MAX,
 } from '../../core/src/property-related.ts';
@@ -1098,6 +1099,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           // pass listings that state none — the website's picker offers 1 to 6.
           rooms: { type: 'integer', minimum: 1, maximum: 50 },
           baths: { type: 'integer', minimum: 1, maximum: 50 },
+          floors: { type: 'integer', minimum: 1, maximum: 50 },
+          // The ONE type's own questions (pfields batch 4): a JSON object, read against the catalogue in code
+          // (`parseSpecFilter`); anything it cannot read exactly is 400 `bad_spec_filter`, never ignored.
+          spec: { type: 'string', maxLength: 2000 },
           sort: { type: 'string', enum: [...PROP_SORTS] },
           limit: { type: 'integer', minimum: 1, maximum: PROP_MAX_LIMIT,
                    default: PROP_DEFAULT_LIMIT },
@@ -1121,17 +1126,23 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // the caller's and is kept out of every shared cache.
     perCaller(reply);
     const who = await viewer(req, reply); if (!who) return reply;
-    const q = req.query as {
+    const { spec, ...q } = req.query as {
       offerGroup?: string; type?: string; types?: string[]; city?: number; region?: number;
       district?: number; priceMin?: number; priceMax?: number; areaMin?: number;
-      areaMax?: number; postedAfter?: string; rooms?: number; baths?: number; sort?: PropSort;
-      limit?: number; cursor?: string;
+      areaMax?: number; postedAfter?: string; rooms?: number; baths?: number; floors?: number;
+      spec?: string; sort?: PropSort; limit?: number; cursor?: string;
     };
     try {
-      return await asCaller(who, deps.db, (db) => listProperties(db, q));
+      return await asCaller(who, deps.db, async (db) => listProperties(db, {
+        ...q,
+        specFilters: spec === undefined ? undefined : parseSpecFilter(await loadSpecCatalogue(db), { ...q, spec }),
+      }));
     } catch (err) {
       if (err instanceof BadCursorError) {
         return reply.code(400).send({ error: { code: err.code } });
+      }
+      if (err instanceof BadSpecFilterError) {
+        return reply.code(400).send({ error: { code: err.code, issues: [err.reason] } });
       }
       throw err;
     }
@@ -1430,6 +1441,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           postedAfter: { type: 'string', format: 'date-time' },
           rooms: { type: 'integer', minimum: 1, maximum: 50 },
           baths: { type: 'integer', minimum: 1, maximum: 50 },
+          floors: { type: 'integer', minimum: 1, maximum: 50 },
+          // G1's `spec`, read by the same `parseSpecFilter` against the same catalogue (pfields batch 4).
+          spec: { type: 'string', maxLength: 2000 },
         },
         additionalProperties: false,
       },
@@ -1441,8 +1455,22 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
-    // Every key but `bbox` is a board filter the schema above has already bounded, handed on as it came.
-    const { bbox: rawBbox, ...rest } = req.query as { bbox?: string } & Omit<PinQuery, 'bbox'>;
+    // Every key but `bbox` and `spec` is a board filter the schema above has already bounded, handed on as it came.
+    const { bbox: rawBbox, spec, ...rest } = req.query as { bbox?: string; spec?: string }
+      & Omit<PinQuery, 'bbox' | 'specFilters'>;
+
+    // The type's own questions, refused by name like a bad bbox: a filter dropped would widen the map.
+    let specFilters: SpecFilter[] | undefined;
+    if (spec !== undefined) {
+      try {
+        specFilters = parseSpecFilter(await loadSpecCatalogue(deps.db), { ...rest, spec });
+      } catch (err) {
+        if (err instanceof BadSpecFilterError) {
+          return reply.code(400).send({ error: { code: err.code, issues: [err.reason] } });
+        }
+        throw err;
+      }
+    }
 
     // A BAD BBOX IS 400, NOT AN IGNORED FILTER. Dropping it would answer a
     // question about one rectangle with pins from the whole Kingdom, and a map
@@ -1455,7 +1483,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
       bbox = parsed;
     }
-    return propertyPins(deps.db, { ...rest, bbox });
+    return propertyPins(deps.db, { ...rest, bbox, specFilters });
   });
 
   // G4. Static, so it sits with the other two above the parameter route.

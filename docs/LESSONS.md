@@ -3276,3 +3276,13 @@ The reference seed, `backend/db/seeds/0010_reference.sql`, is all `INSERT … ON
 The fix: after its rows, the generator writes `DELETE FROM spec_fields WHERE catalogue = 'property' AND (owner_key, key) NOT IN (…the rows above…)`, in the seed's own transaction, for the property catalogue only (the listing and project catalogues belong to other lanes). `backend/db/test/0010_reference.test.mjs` plants rows as an older seed left them, then applies the seed: the property rows go, a listing row stays. A second test reads the seed's text and finds no other statement that deletes or updates rows, so no advert's answer is touched.
 
 So when a catalogue change REMOVES something, a test on a fresh database proves nothing about the shared server. Plant the old rows first, then apply the seed the way the deploy does. `property_types` and `property_type_offers` are not pruned yet; this time no type or offer was removed.
+
+## 2026-11-19 — An escape written into a file through an agent's file tool can arrive as the character it names: scan a new file for invisible code points before it is committed (pfields, batch 4)
+
+Migration 0490's readers spell JavaScript's white-space set inside SQL E-strings, and the two case tables beside it spell their inputs in JSON strings, all written as `\u00a0`, `\u2028`, `\ufeff`, `\u202e` and so on. Read back code point by code point, 107 of them had arrived as the characters themselves, while `\t`, `\n`, `\u000b` and `\u0001` in the same strings stayed escapes. Nothing failed: inside an E-string or a JSON string a character and its escape are the same value, so every case passed, as parameter and as literal. What the files then held was no-break spaces, line separators, a byte-order mark, the noncharacter U+FFFF and bidi overrides, none of them visible in an editor or a diff, and an override reorders the text around it on screen.
+
+So after writing a file whose strings name characters by escape, list what cannot be seen before committing it:
+
+    perl -CSD -ne 'while (/([\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Co}\p{Cn}])/g) { next if $1 eq "\t" || $1 eq " " || $1 eq "\n"; printf "%s:%d U+%04X\n", $ARGV, $., ord $1 }' FILES
+
+and write each one back as its escape. A test can only tell you the value is right; whether a reader can see it is a separate question.

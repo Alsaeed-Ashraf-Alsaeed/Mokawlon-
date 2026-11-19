@@ -239,9 +239,52 @@ export interface PropertyQuery {
   postedAfter?: string;
   rooms?: number;
   baths?: number;
+  /** Floors at least this many, as the card publishes them (0490; the fourth count, beside `rooms` and `baths`). */
+  floors?: number;
+  /**
+   * The ONE type's own questions (pfields batch 4, 0490), already checked against the catalogue by
+   * `parseSpecFilter` (property-spec-filter.ts): never built from a request here.
+   */
+  specFilters?: readonly SpecFilter[];
   sort?: Sort;
   limit?: number;
   cursor?: string;
+}
+
+/**
+ * A filter on one question of one type, as `parseSpecFilter` builds it after checking it against the catalogue:
+ *
+ *   choice   a `choice` answer that is one of `values` (each a declared option)
+ *   choices  a `multiChoice` answer holding any of `values`, and published as a whole (`options` are the declared
+ *            ones: an answer G5 drops for one bad element must not be found through its good ones)
+ *   yes      a `boolean` answered yes
+ *   between  an `integer`/`decimal` answer from `lo` to `hi`, where the range is the user's bounds INSIDE the
+ *            declared one — so a value the page drops for being out of range is never matched
+ */
+export type SpecFilter =
+  | { key: string; op: 'choice'; values: readonly string[] }
+  | { key: string; op: 'choices'; values: readonly string[]; options: readonly string[] }
+  | { key: string; op: 'yes' }
+  | { key: string; op: 'between'; lo: number; hi: number };
+
+/**
+ * One spec filter as SQL over `properties_live p`. Every value goes through [push]; the key too, so a key is data
+ * and never text in the statement. 0490's `property_map_pins` holds each of these as a template, and
+ * `api/test/property-pins.db.test.ts` renders this function and finds each one there.
+ */
+export function specFilterClause(f: SpecFilter, push: (v: unknown) => string): string {
+  const k = `${push(f.key)}::text`;
+  switch (f.op) {
+    case 'choice':
+      return `(jsonb_typeof(p.specs -> ${k}) = 'string' AND (p.specs ->> ${k}) = ANY(${push([...f.values])}::text[]))`;
+    case 'choices':
+      return `((p.specs -> ${k}) ?| ${push([...f.values])}::text[]`
+        + ` AND spec_choices_published(p.specs -> ${k}, ${push([...f.options])}::text[]))`;
+    case 'yes':
+      return `(jsonb_typeof(p.specs -> ${k}) IN ('boolean', 'string') AND (p.specs ->> ${k}) = 'true')`;
+    case 'between':
+      return `(spec_number(p.specs -> ${k}) BETWEEN ${push(f.lo)}::numeric AND ${push(f.hi)}::numeric)`;
+  }
 }
 
 export interface PropertyPage { items: PropertyCard[]; nextCursor: string | null }
@@ -449,7 +492,7 @@ export function card(r: Record<string, unknown>): PropertyCard {
  */
 export type BoardFilterQuery = Pick<PropertyQuery,
   'offerGroup' | 'type' | 'types' | 'city' | 'region' | 'district' | 'priceMin' | 'priceMax'
-  | 'areaMin' | 'areaMax' | 'postedAfter' | 'rooms' | 'baths'>;
+  | 'areaMin' | 'areaMax' | 'postedAfter' | 'rooms' | 'baths' | 'floors' | 'specFilters'>;
 
 export function boardFilterWhere(q: BoardFilterQuery, push: (v: unknown) => string): string[] {
   const out: string[] = [];
@@ -490,6 +533,12 @@ export function boardFilterWhere(q: BoardFilterQuery, push: (v: unknown) => stri
     const n = push(q.baths);
     out.push(`p.bathrooms >= ${n} AND ${publishedCount('bathrooms')} >= ${n}`);
   }
+  // The fourth count (0490), the shape `baths` has: the raw column first, then the count as the card publishes it.
+  if (q.floors !== undefined) {
+    const n = push(q.floors);
+    out.push(`p.floors >= ${n} AND ${publishedCount('floors')} >= ${n}`);
+  }
+  for (const f of q.specFilters ?? []) out.push(specFilterClause(f, push));
   return out;
 }
 

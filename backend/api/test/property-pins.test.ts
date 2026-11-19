@@ -24,7 +24,9 @@ function spy(rows: Record<string, unknown>[] = []) {
 
 // `property_map_pins`' arguments, in its order (0480). A test names the slot, so a value landing in the wrong one reds.
 const SLOTS = ['offerGroup', 'type', 'types', 'city', 'region', 'district', 'priceMin', 'priceMax', 'areaMin',
-  'areaMax', 'postedAfter', 'rooms', 'baths', 'west', 'south', 'east', 'north', 'limit'] as const;
+  'areaMax', 'postedAfter', 'rooms', 'baths', 'west', 'south', 'east', 'north', 'limit',
+  // 0490: two arguments at the end, so every one above keeps its number.
+  'floors', 'spec'] as const;
 const arg = (call: { params: readonly unknown[] }, name: (typeof SLOTS)[number]) => call.params[SLOTS.indexOf(name)];
 
 const pinRow = (over: Record<string, unknown> = {}) => ({
@@ -186,7 +188,7 @@ describe("the map's pins take the board's filters (owner, 17 Nov 2026: «does th
   test('no filter passes nothing: the map with nothing set is the map as it was', async () => {
     const { db, seen } = spy([]);
     await propertyPins(db, {});
-    assert.deepEqual(seen[0].params, [...Array(SLOTS.length - 1).fill(null), PIN_LIMIT + 1]);
+    assert.deepEqual(seen[0].params, SLOTS.map((s) => (s === 'limit' ? PIN_LIMIT + 1 : null)));
   });
 
   const serve = async (deps: Record<string, unknown> = {}) =>
@@ -197,12 +199,12 @@ describe("the map's pins take the board's filters (owner, 17 Nov 2026: «does th
     const app = await serve({ db });
     const res = await app.inject({ method: 'GET', url: '/api/v1/properties/pins?offerGroup=rent&types=apartment&types=villa'
       + '&city=7&district=42&priceMin=1000&priceMax=900000&areaMin=120&areaMax=900'
-      + `&postedAfter=${encodeURIComponent('2026-10-01T00:00:00+03:00')}&rooms=3&baths=2&bbox=46.4,24.5,47.0,25.0` });
+      + `&postedAfter=${encodeURIComponent('2026-10-01T00:00:00+03:00')}&rooms=3&baths=2&floors=4&bbox=46.4,24.5,47.0,25.0` });
     await app.close();
     assert.equal(res.statusCode, 200, res.body);
     assert.deepEqual(arg(seen[0], 'types'), ['apartment', 'villa'], 'a repeated types is not a list');
     for (const [k, v] of [['offerGroup', 'rent'], ['city', 7], ['district', 42], ['priceMin', 1000], ['priceMax', 900000],
-      ['areaMin', 120], ['areaMax', 900], ['postedAfter', '2026-10-01T00:00:00+03:00'], ['rooms', 3], ['baths', 2],
+      ['areaMin', 120], ['areaMax', 900], ['postedAfter', '2026-10-01T00:00:00+03:00'], ['rooms', 3], ['baths', 2], ['floors', 4],
       ['west', 46.4], ['north', 25]] as const) {
       assert.equal(arg(seen[0], k), v, `${k} did not reach its argument`);
     }

@@ -257,8 +257,9 @@ const APP_DEFINERS = [
     open: 'answers only about the caller\'s own goods deal as the person named; a caller with no session is nobody, and gets false' },
   { sig: 'property_firestore_id(uuid)', call: 'property_firestore_id($1)',
     open: 'a live advert\'s Firestore auto-id, already in its public URL; NULL for anything not live' },
-  // 0480: G3, the public map's pins, read as the owner so the planner has the statistics RLS withholds.
-  { sig: 'property_map_pins(text,text,text[],integer,integer,integer,numeric,numeric,numeric,numeric,timestampwithtimezone,integer,integer,doubleprecision,doubleprecision,doubleprecision,doubleprecision,integer)',
+  // 0480: G3, the public map's pins, read as the owner so the planner has the statistics RLS withholds; 0490 adds
+  // floors and the type's own questions (two arguments at the end).
+  { sig: 'property_map_pins(text,text,text[],integer,integer,integer,numeric,numeric,numeric,numeric,timestampwithtimezone,integer,integer,doubleprecision,doubleprecision,doubleprecision,doubleprecision,integer,integer,jsonb)',
     call: 'property_map_pins()',
     open: 'the public map: exactly the adverts an anonymous reader sees through properties_live, with a pin\'s fields only; '
           + 'the caller passes values, never SQL (property-pins.db.test.ts holds the set and the clauses)' },
@@ -3029,6 +3030,10 @@ describe('nothing is declared and then forgotten', () => {
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
       'app_trim',                                         // btrim by the set both clients trim (0339)
       'spec_count',                                       // the four room-count columns on properties (0204)
+      // 0490: the board's and the map's filters on one type's own questions read specs as G5 publishes them
+      // (core/properties.ts writes them into G1; property_map_pins into G3); spec_other_answer is the «أخرى» half
+      // spec_choices_published asks.
+      'spec_number', 'spec_choices_published', 'spec_other_answer',
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
       // The four batch functions put their argument straight into a LIMIT, and
@@ -3897,6 +3902,9 @@ describe('a grant cannot be talked into anything', () => {
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id',
+        // 0490: a filter on the board and the map: core and property_map_pins ask them in a WHERE whose rows go to a
+        // caller, and nothing keeps what they answered.
+        'spec_number', 'spec_choices_published',
         // 0480: G3's pins — core reads them into the map's GeoJSON, and nothing stores them.
         'property_map_pins',
         // W-12 F0: which of two refusals the site's /admin gate draws — core's moderatorStanding returns it (0346).

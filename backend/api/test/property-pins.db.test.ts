@@ -442,7 +442,8 @@ describe('0480: the definer read is the public read, no wider', () => {
     if (needDb(t)) return;
     // `boardFilterWhere` rendered with every field set, each value standing in for the argument 0480 binds it to.
     const slot = new Map<unknown, string>([['og', '$1'], ['ty', '$2'], ['ts', '$3'], [9001, '$4'], [9002, '$5'],
-      [9003, '$6'], [9004, '$7'], [9005, '$8'], [9006, '$9'], [9007, '$10'], ['pa', '$11'], [9008, '$12'], [9009, '$13']]);
+      [9003, '$6'], [9004, '$7'], [9005, '$8'], [9006, '$9'], [9007, '$10'], ['pa', '$11'], [9008, '$12'], [9009, '$13'],
+      [9010, '$19']]);
     const push = (v: unknown) => {
       const s = slot.get(Array.isArray(v) ? v[0] : v);
       if (!s) throw new Error(`boardFilterWhere bound a value this test does not know: ${String(v)}`);
@@ -450,14 +451,41 @@ describe('0480: the definer read is the public read, no wider', () => {
     };
     const clauses = boardFilterWhere({ offerGroup: 'og', type: 'ty', types: ['ts'], city: 9001, region: 9002,
       district: 9003, priceMin: 9004, priceMax: 9005, areaMin: 9006, areaMax: 9007, postedAfter: 'pa', rooms: 9008,
-      baths: 9009 }, push);
-    assert.equal(clauses.length, 13, 'boardFilterWhere wrote another number of clauses: 0480 must follow it');
+      baths: 9009, floors: 9010 }, push);
+    assert.equal(clauses.length, 14, 'boardFilterWhere wrote another number of clauses: 0490 must follow it');
     const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
     const { rows: [fn] } = await pool!.query(
       `SELECT prosrc FROM pg_proc WHERE proname = 'property_map_pins' AND pronamespace = 'public'::regnamespace`);
     const body = flat(String(fn.prosrc));
     const missing = clauses.map(flat).filter((c) => !body.includes(c));
     assert.deepEqual(missing, [], 'a board filter means something else on the map: replace property_map_pins');
+  });
+
+  test("AND THE TYPE'S OWN QUESTIONS (0490): each spec clause G1 writes is a template in the function's body", async (t) => {
+    if (needDb(t)) return;
+    // The function reads filter i of its 20th argument where G1 binds a value; `%1$s` is the position it splices.
+    const at = (field: string, text = true) => text
+      ? `($20 -> %1$s ->> '${field}')` : `ARRAY(SELECT jsonb_array_elements_text($20 -> %1$s -> '${field}'))`;
+    const slot = new Map<unknown, string>([['SPEC_KEY', at('key')], ['SPEC_VALUES', at('values', false)],
+      ['SPEC_OPTIONS', at('options', false)], [90001, at('lo')], [90002, at('hi')]]);
+    const push = (v: unknown) => {
+      const s = slot.get(Array.isArray(v) ? v[0] : v);
+      if (!s) throw new Error(`a spec clause bound a value this test does not know: ${String(v)}`);
+      return s;
+    };
+    const clauses = boardFilterWhere({ specFilters: [
+      { key: 'SPEC_KEY', op: 'choice', values: ['SPEC_VALUES'] },
+      { key: 'SPEC_KEY', op: 'choices', values: ['SPEC_VALUES'], options: ['SPEC_OPTIONS'] },
+      { key: 'SPEC_KEY', op: 'yes' },
+      { key: 'SPEC_KEY', op: 'between', lo: 90001, hi: 90002 },
+    ] }, push);
+    assert.equal(clauses.length, 4, 'one clause per spec filter');
+    const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+    const { rows: [fn] } = await pool!.query(
+      `SELECT prosrc FROM pg_proc WHERE proname = 'property_map_pins' AND pronamespace = 'public'::regnamespace`);
+    const body = flat(String(fn.prosrc));
+    const missing = clauses.map(flat).filter((c) => !body.includes(c));
+    assert.deepEqual(missing, [], 'a spec filter means something else on the map: replace property_map_pins');
   });
 
   test('only the app role may call it; it runs as its owner with a fixed path; nobody may write through it', async (t) => {
