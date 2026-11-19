@@ -29,13 +29,19 @@ import { safeImageUrl } from "@/lib/safe";
  * No poster name or picture: the owner removed that row («projects card to high»).
  *
  * It takes a `RequestCardView` (7a): both databases map into that shape, and it is the card's whole public surface.
+ *
+ * `compact` is the app's carousel form (`ProjectCard(compact: true)`, the home's «المشاريع المعروضة»): the place on one
+ * line, the description in two lines at most with a smaller photo beside it, two trades on one line, no views and no
+ * save button («not on the carousel's narrow card»), a narrower price box.
  */
 export function RequestCard({
   request,
   index = 0,
+  compact = false,
 }: {
   request: RequestCardView;
   index?: number;
+  compact?: boolean;
 }) {
   const open = request.status === "open";
   const posted = request.postedAt ? arabicRelativeTime(request.postedAt) : null;
@@ -62,17 +68,17 @@ export function RequestCard({
               <h3 className="line-clamp-2 text-[17px] font-extrabold leading-snug text-ink">
                 {request.title}
               </h3>
-              <p data-card-place="" className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+              <p data-card-place="" className={`mt-1 ${compact ? "line-clamp-1" : "line-clamp-2"} text-xs leading-relaxed text-ink-muted`}>
                 {request.placeLine}
               </p>
             </div>
-            <PriceBox price={request.price} />
+            <PriceBox price={request.price} compact={compact} />
           </div>
 
           {(request.details || request.cover) && (
             <div className="flex items-start gap-3">
               {request.cover && (
-                <span className="relative size-16 shrink-0 overflow-hidden rounded-xl bg-tint ring-1 ring-black/5">
+                <span className={`relative ${compact ? "size-13" : "size-16"} shrink-0 overflow-hidden rounded-xl bg-tint ring-1 ring-black/5`}>
                   <Image
                     src={safeImageUrl(request.cover)}
                     alt=""
@@ -86,7 +92,7 @@ export function RequestCard({
               {request.details && (
                 <p
                   data-card-brief=""
-                  className={`min-w-0 flex-1 text-[13.5px] leading-relaxed text-ink-muted ${request.cover ? "line-clamp-3" : "line-clamp-2"}`}
+                  className={`min-w-0 flex-1 text-[13.5px] leading-relaxed text-ink-muted ${request.cover && !compact ? "line-clamp-3" : "line-clamp-2"}`}
                 >
                   {request.details}
                 </p>
@@ -94,7 +100,7 @@ export function RequestCard({
             </div>
           )}
 
-          {request.trades.length > 0 && <TradeChips trades={request.trades} />}
+          {request.trades.length > 0 && <TradeChips trades={request.trades} compact={compact} />}
 
           <div
             data-card-strip=""
@@ -106,7 +112,7 @@ export function RequestCard({
               ) : (
                 invites && <Meta icon="people" label={FIRST_OFFER_INVITE} news />
               )}
-              {request.views > 0 && <Meta icon="eye" label={String(request.views)} />}
+              {request.views > 0 && !compact && <Meta icon="eye" label={String(request.views)} />}
               {request.photoCount > 0 && <Meta icon="camera" label={photoCountLabel(request.photoCount)} />}
               {request.start && <Meta icon="event" label={request.start} />}
               {stale && <Meta icon="history" label="طلب قديم" warn />}
@@ -119,7 +125,7 @@ export function RequestCard({
             )}
           </div>
         </CardLink>
-        {request.saveId && <CardSaveButton projectId={request.saveId} />}
+        {request.saveId && !compact && <CardSaveButton projectId={request.saveId} />}
       </div>
     </li>
   );
@@ -164,7 +170,7 @@ function Badge({ status, urgent }: { status: AskedServiceStatus; urgent: boolean
  * owner, 15 Nov 2026: «the size of the price reduce it the size of the cards is the same»), each line one line that
  * never wraps or cuts — a cut budget reads as another budget. Grey «بدون / ميزانية» where none was stated.
  */
-function PriceBox({ price }: { price: PriceLine[] | null }) {
+function PriceBox({ price, compact }: { price: PriceLine[] | null; compact: boolean }) {
   if (!price) {
     return (
       <p data-card-price="" className="flex min-w-16 shrink-0 flex-col rounded-2xl bg-ground px-3 py-2 leading-tight">
@@ -176,14 +182,14 @@ function PriceBox({ price }: { price: PriceLine[] | null }) {
   return (
     <p
       data-card-price=""
-      className="relative flex min-w-16 max-w-[9.5rem] shrink-0 flex-col gap-0.5 overflow-hidden rounded-2xl bg-linear-to-br from-brand-splash via-accent to-accent-strong px-3 py-2 text-white shadow-[0_8px_20px_-10px_rgba(48,101,67,0.65)] transition-transform duration-medium ease-out group-hover/req:-translate-y-0.5"
+      className={`relative flex min-w-16 ${compact ? "max-w-[7.75rem]" : "max-w-[9.5rem]"} shrink-0 flex-col gap-0.5 overflow-hidden rounded-2xl bg-linear-to-br from-brand-splash via-accent to-accent-strong px-3 py-2 text-white shadow-[0_8px_20px_-10px_rgba(48,101,67,0.65)] transition-transform duration-medium ease-out group-hover/req:-translate-y-0.5`}
     >
       {/* A soft light across the top of the box, the brand's gradient read as glass rather than paint. */}
       <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-linear-to-b from-white/15 to-transparent" />
       {price.map((line, i) => (
         <span key={i} className="relative flex items-baseline gap-1 whitespace-nowrap">
           {line.word && <span className="text-[10.5px] font-bold text-white/75">{line.word}</span>}
-          <span dir="ltr" className="text-[15px] font-extrabold leading-tight tabular-nums">
+          <span dir="ltr" className={`${compact ? "text-[14px]" : "text-[15px]"} font-extrabold leading-tight tabular-nums`}>
             {line.figure}
           </span>
           {i === price.length - 1 && <span className="text-[10.5px] font-bold text-white/75">ريال</span>}
@@ -193,19 +199,20 @@ function PriceBox({ price }: { price: PriceLine[] | null }) {
   );
 }
 
-/** The trades in grey (`TradeChips(max: 3, neutral: true)`): the first three in the customer's order, the rest «+N». */
-function TradeChips({ trades }: { trades: string[] }) {
-  const shown = trades.slice(0, 3);
+/** The trades in grey (`TradeChips(max: 3, neutral: true)`): the first three in the customer's order, the rest «+N».
+ *  The carousel's card (`compact: true, max: 2, oneLine: true`): two, on one line, a long one cut rather than wrapped. */
+function TradeChips({ trades, compact }: { trades: string[]; compact: boolean }) {
+  const shown = trades.slice(0, compact ? 2 : 3);
   const hidden = trades.length - shown.length;
   return (
-    <ul className="flex flex-wrap gap-1.5">
+    <ul className={`flex ${compact ? "flex-nowrap overflow-hidden" : "flex-wrap"} gap-1.5`}>
       {shown.map((t) => (
-        <li key={t} className="rounded-full bg-[#F1F3F2] px-2.5 py-1 text-[11.5px] font-medium text-ink-muted">
+        <li key={t} className={`rounded-full bg-[#F1F3F2] px-2.5 py-1 text-[11.5px] font-medium text-ink-muted${compact ? " min-w-0 truncate" : ""}`}>
           {t}
         </li>
       ))}
       {hidden > 0 && (
-        <li className="rounded-full bg-[#F1F3F2] px-2.5 py-1 text-[11.5px] font-medium text-ink-muted" dir="ltr">
+        <li className={`rounded-full bg-[#F1F3F2] px-2.5 py-1 text-[11.5px] font-medium text-ink-muted${compact ? " shrink-0" : ""}`} dir="ltr">
           {`+${hidden}`}
         </li>
       )}
