@@ -388,7 +388,9 @@ registration certificate is `docs/company/commercial-registration.pdf`
   so even a comment edit breaks that database's drift check. Their headers keep
   the previous name, and the guard exempts them by number. Never edit a pushed
   migration to change its header. A new migration carries the new name like
-  every other file.
+  every other file. **The owner decided this on 19 November 2026 («1-a»): the
+  old headers stay. Do not propose rewriting them or re-recording their
+  checksums.**
 * **This file names only the new establishment, on purpose.** The guard reads
   it too.
 
