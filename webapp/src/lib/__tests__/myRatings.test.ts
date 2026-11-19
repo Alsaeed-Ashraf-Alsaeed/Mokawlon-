@@ -62,6 +62,7 @@ import { AnswerableRatingTile } from "@/components/ratings/AnswerableRatingTile"
 import { RatingTile } from "@/components/ratings/RatingTile";
 import { ReplySheet } from "@/components/ratings/ReplySheet";
 import { MeShell } from "@/components/me/MeShell";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 const ROOT = join(__dirname, "../../../..");
 const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
@@ -102,6 +103,11 @@ describe("the page", () => {
   };
   const boardOf = async (q: Record<string, string> = {}) =>
     all(await render(q), (e) => e.type === RatingsBoard)[0].props as Parameters<typeof RatingsBoard>[0];
+
+  it("reads again, quietly, when it is shown again, as the app's ratings page does", async () => {
+    expect(dart("ui/pages/ratings_page.dart")).toContain("class _RatingsViewState extends State<_RatingsView> with ReadsAgainWhenShown<_RatingsView> {");
+    expect(all(await render(), (e) => e.type === ReadsAgainWhenShown)).toHaveLength(1);
+  });
 
   it("«تقييماتي», the board on «الكل», answerable, the answers under «ردّك» beside the account's own photo", async () => {
     const tree = await render();

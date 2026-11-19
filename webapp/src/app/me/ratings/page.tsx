@@ -8,6 +8,7 @@ import { kindFrom, RATINGS_WORDS } from "@/lib/models/ratings";
 import { ratingRows, RatingsBoard, moreHref, tabHref, type TileOptions } from "@/components/ratings/RatingsBoard";
 import type { MorePage } from "@/components/layout/AppendList";
 import { MeShell } from "@/components/me/MeShell";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 /**
  * «تقييماتي»: every rating the account was given, of all three kinds (S-R; the owner, 12 Nov 2026), as the app's RatingsPage draws it
@@ -74,6 +75,9 @@ export default async function MyRatingsPage({ searchParams }: { searchParams: Pr
 
   return (
     <MeShell title={RATINGS_WORDS.title}>
+      {/* Read again, quietly, when the page is shown again (the app's ratings_page.dart is ReadsAgainWhenShown): a rating or an
+          answer that came in while it was away is there when the visitor comes back. */}
+      <ReadsAgainWhenShown />
       <div className="max-w-3xl">
         <RatingsBoard
           summary={read.summary}

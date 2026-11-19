@@ -73,6 +73,7 @@ import { RequestCard } from "@/components/RequestCard";
 import { ListLine, ProfileListPage, ProfileLists } from "@/components/ratings/ProfileLists";
 import { RatingsTabs } from "@/components/ratings/RatingsTabs";
 import { ReadAgainButton } from "@/components/ratings/ReadAgainButton";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { RATINGS_OPEN, type RatingSummary, type RatingView } from "@/lib/models/ratings";
 import type { RatingsRead } from "@/lib/data/ratingsPages";
@@ -265,6 +266,13 @@ describe("the profile page", () => {
     expect(pages.asked.filter((a) => (a as string[])[0] === "items")).toEqual([]);
   });
 
+  it("reads again, quietly, when it is shown again: the person, the card and the tab shown, as the app's page and lists do", async () => {
+    const page = dart("ui/pages/public_profile_page.dart");
+    expect(page).toContain("class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWhenShown<PublicProfilePage> {");
+    expect(page).toContain("class _PublicListsSectionState extends State<PublicListsSection> with ReadsAgainWhenShown<PublicListsSection> {");
+    expect(all(await render(), (e) => e.type === ReadsAgainWhenShown)).toHaveLength(1);
+  });
+
   it("its metadata: the name and «الملف الشخصي», never indexed", async () => {
     const { generateMetadata } = await import("@/app/people/[door]/[key]/page");
     const meta = await generateMetadata({ params: Promise.resolve({ door: "by-review", key: RATING }) } as never);
@@ -305,6 +313,10 @@ describe("the person's ratings page", () => {
     pages.who = { kind: "signin", door: "rated" };
     expect(await thrown(render("by-rated", { rating: RATING })))
       .toBe(`NEXT_REDIRECT 307 /login?next=${encodeURIComponent(ratingGivenHref(RATING))}`);
+  });
+
+  it("reads again, quietly, when it is shown again, as the app's ratings page does", async () => {
+    expect(all(await render("by-review"), (e) => e.type === ReadsAgainWhenShown)).toHaveLength(1);
   });
 
   it("a cursor not minted starts the tab again; a miss is not found", async () => {

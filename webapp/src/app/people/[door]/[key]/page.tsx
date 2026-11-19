@@ -16,6 +16,7 @@ import { safeImageUrl } from "@/lib/safe";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { ProfileLists } from "@/components/ratings/ProfileLists";
 import { RatingsMotion } from "@/components/ratings/RatingsMotion";
@@ -101,6 +102,9 @@ export default async function PublicProfilePage({ params, searchParams }: Params
   const marks = profileMarks(p);
   return (
     <main>
+      {/* Read again, quietly, when the page is shown again (the app's PublicProfilePage and its lists are ReadsAgainWhenShown):
+          the person, their card and the tab shown; what is on screen stays until the answer lands. */}
+      <ReadsAgainWhenShown />
       <RatingsMotion />
       <section className="relative isolate overflow-hidden border-b border-line/60 bg-ground">
         <div aria-hidden="true" className="aurora" />

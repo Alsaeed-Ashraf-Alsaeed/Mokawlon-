@@ -11,6 +11,7 @@ import { ratingRows, RatingsBoard, moreHref, tabHref } from "@/components/rating
 import type { MorePage } from "@/components/layout/AppendList";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 /**
  * A contractor's ratings, every one of the three kinds, read only, with the contractor's own answers under them: where the ratings
@@ -90,6 +91,8 @@ export default async function ContractorRatingsPage({ params, searchParams }: Pa
 
   return (
     <main>
+      {/* Read again, quietly, when the page is shown again (the app's ratings_page.dart is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
       <Container className="pb-[var(--section-y)] pt-8">
         <Breadcrumbs
           items={[

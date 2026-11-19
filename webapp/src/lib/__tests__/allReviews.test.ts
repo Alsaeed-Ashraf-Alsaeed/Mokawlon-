@@ -71,6 +71,7 @@ import { SEEK_PAGES, seekRating, type RatingsRead } from "@/lib/data/ratingsPage
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
 import { AppendList } from "@/components/layout/AppendList";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { AppLink } from "@/components/nav/AppLink";
 import { SeeAll } from "@/components/SeeAll";
 import { Reviews } from "@/components/Reviews";
@@ -229,6 +230,12 @@ describe("the ratings page", () => {
     const [board] = all(tree, (e) => e.type === RatingsBoard);
     return { tree, board: board.props as Parameters<typeof RatingsBoard>[0] };
   };
+
+  it("reads again, quietly, when it is shown again, as the app's ratings page does", async () => {
+    reads.ratings = () => answered(read([rating("a")], null));
+    const { tree } = await boardOf();
+    expect(all(tree, (e) => e.type === ReadsAgainWhenShown)).toHaveLength(1);
+  });
 
   it("«تقييمات {name}», the board on «الكل» with the answers under «رد {name}» beside the contractor's photo", async () => {
     reads.ratings = () => answered(read([rating("a"), rating("b")], "c/1+"));
