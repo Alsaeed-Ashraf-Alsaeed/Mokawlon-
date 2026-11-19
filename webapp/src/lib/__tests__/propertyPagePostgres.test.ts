@@ -44,14 +44,25 @@ const similarRow = {
 };
 
 /** Answers each of core's statements by what it asks; `live` is which addresses the view shows. */
-function fakeDb(opts: { live?: boolean; legacy?: string | null; bodyGone?: boolean } = {}) {
+function fakeDb(opts: {
+  live?: boolean; legacy?: string | null; bodyGone?: boolean;
+  /** The publisher's profile through the ad: its marks, none (the door names nobody), or a read that fails. */
+  profile?: { nafath_verified: boolean; verified: boolean } | null | "fails";
+} = {}) {
   const live = opts.live ?? true;
   const asked: string[] = [];
+  const doors: unknown[][] = [];
   return {
     asked,
+    doors,
     db: {
       query: async (sql: string, params: readonly unknown[] = []) => {
         asked.push(sql);
+        if (/FROM public_profile\(\$1, \$2\) p/.test(sql)) {
+          doors.push([...params]);
+          if (opts.profile === "fails") throw new Error("the profile's read failed");
+          return { rows: opts.profile ? [{ name: "مؤسسة العقار", kind: "customer", joined_on: "2026-01-01", ...opts.profile }] : [] };
+        }
         // Most specific first: the card and detail statements embed a spec_fields subquery.
         if (/IS NOT DISTINCT FROM/.test(sql)) return { rows: [similarRow] };
         if (/property_advertiser_name\(p\.id\)/.test(sql)) return { rows: live && !opts.bodyGone ? [detailRow] : [] };
@@ -83,6 +94,24 @@ describe("which address serves the page", () => {
     expect(r.similar.map((c) => [c.href, c.city, c.district])).toEqual([["/properties/villa-riyadh-2b", "الخرج", "السلام"]]);
     expect(JSON.stringify(r)).not.toContain(DESCRIPTION_OF_SIMILAR);
     expect(JSON.stringify(r)).not.toContain("RRRD2929");
+  });
+
+  it("the publisher's «نفاذ» and «حساب موثق» come from their profile read through THIS ad, once (a6d676a3)", async () => {
+    const { db, doors } = fakeDb({ profile: { nafath_verified: true, verified: true } });
+    const r = await propertyPageFromPostgres(db, places, "villa-riyadh-7h3k9q");
+    expect(r.kind === "page" && [r.view.publisherNafath, r.view.publisherVerified]).toEqual([true, true]);
+    expect(doors).toEqual([["property", ID]]);
+    const plain = await propertyPageFromPostgres(fakeDb({ profile: { nafath_verified: false, verified: false } }).db, places, "villa-riyadh-7h3k9q");
+    expect(plain.kind === "page" && [plain.view.publisherNafath, plain.view.publisherVerified]).toEqual([false, false]);
+  });
+
+  it("a door that names nobody, or a profile read that fails, costs the marks and never the page", async () => {
+    for (const profile of [null, "fails"] as const) {
+      const r = await propertyPageFromPostgres(fakeDb({ profile }).db, places, "villa-riyadh-7h3k9q");
+      expect(r.kind, String(profile)).toBe("page");
+      expect(r.kind === "page" && [r.view.publisherNafath, r.view.publisherVerified, r.view.title], String(profile))
+        .toEqual([false, false, "فيلا للبيع"]);
+    }
   });
 
   it("the uuid redirects to the slug, and loads nothing else", async () => {

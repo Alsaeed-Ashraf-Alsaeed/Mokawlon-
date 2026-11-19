@@ -25,6 +25,7 @@ import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/sa
 import { staticMapUrl } from "@/lib/maps";
 import { ogImages } from "@/lib/og";
 import { PropertyCard } from "@/components/PropertyCard";
+import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
@@ -382,14 +383,26 @@ export default async function PropertyPage({ params }: Params) {
             <DetailSection title="بيانات المعلن والترخيص">
               <dl className="grid gap-3 sm:grid-cols-2">
                 <Fact label="المعلن">
-                  {p.advertiserName || "أحد المستخدمين"}
-                  {p.advertiserRole && <> — {ADVERTISER_ROLE_LABEL[p.advertiserRole]}</>}
+                  {/* Beside the name, the official marks (the owner, 19 Nov 2026; a6d676a3): «نفاذ» from the publisher's
+                      profile, «فال» for a broker's advert whose account FAL is current. Never a number. */}
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>
+                      {p.advertiserName || "أحد المستخدمين"}
+                      {p.advertiserRole && <> — {ADVERTISER_ROLE_LABEL[p.advertiserRole]}</>}
+                    </span>
+                    {p.publisherNafath && <OfficialBadge mark="nafath" size={16} />}
+                    {p.falVerified && <OfficialBadge mark="fal" size={16} />}
+                  </span>
                   {/* Their stars, under their name (the owner, 14 Nov 2026; property_page.dart). */}
                   {p.advertiserRatings && <PublisherRatingLine summary={p.advertiserRatings} />}
                 </Fact>
                 {adLicenceShown && (
                   <Fact label="رقم ترخيص الإعلان">
-                    <span dir="ltr">{p.adLicenseNumber.trim()}</span>
+                    {/* REGA's mark beside the number (the owner, 19 Nov 2026), the seal alone. */}
+                    <span className="flex items-center gap-2">
+                      <OfficialBadge mark="rega" size={18} labelled={false} />
+                      <span dir="ltr">{p.adLicenseNumber.trim()}</span>
+                    </span>
                   </Fact>
                 )}
               </dl>

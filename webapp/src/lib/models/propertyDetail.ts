@@ -65,10 +65,11 @@ import {
 } from "@/lib/models/property";
 import { fieldsFor, typeSpec } from "@/lib/generated/propertySchema";
 import {
-  extraLicenceBadge, FAL_LICENSED, LICENCE_SPEC_BADGES, licenceNumberGiven, VERIFIED_AD,
+  extraLicenceBadge, LICENCE_SPEC_BADGES, licenceNumberGiven, PUBLISHER_VERIFIED, VERIFIED_AD,
 } from "@/lib/models/licenceBadges";
 import { summaryOf, type RatingSummary } from "@/lib/models/ratings";
 import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
+import type { PublicProfile } from "../../../../backend/core/src/profiles.ts";
 
 export interface PropertyDetailView {
   /** The page's own path, which is also its canonical URL. */
@@ -105,9 +106,15 @@ export interface PropertyDetailView {
   adLicenseNumber: string;
   /** `YYYY-MM-DD`, or `""` when none. Whether the licence is live, which a viewer reads as its badge; not drawn. */
   adLicenseExpiry: string;
-  /** A broker's FAL is current («مرخّص من فال»): the server's MARK (0484), never the number — a FAL number is no
-   *  viewer's (the owner, 13 and 18 Nov 2026), so the view does not carry one. */
+  /** A broker's FAL is current: the server's MARK (0484), never the number — a FAL number is no viewer's (the owner, 13
+   *  and 18 Nov 2026), so the view does not carry one. Drawn as the official «فال» beside «المعلن» (a6d676a3). */
   falVerified: boolean;
+  /** The publisher's account is verified through النفاذ الوطني, from their public profile read through this ad (the app's
+   *  `_publisherProfile.nafathVerified`): the official «نفاذ» beside «المعلن» (a6d676a3). False when the profile is not
+   *  read: a Firestore page, the owner's own ad off the board (the door answers live ads only), a read that failed. */
+  publisherNafath: boolean;
+  /** The publisher's account is verified (kPublicVerified, «حساب موثق»), from the same profile: the last chip. */
+  publisherVerified: boolean;
   /** An extra licence is given (its issuer's badge): a mark; its number is no viewer's either. */
   extraLicensed: boolean;
   /** The licence questions whose answers hold a number (LICENCE_SPEC_BADGES), in the catalogue's order: each reads as its
@@ -185,20 +192,22 @@ export function adLicenceLive(v: Pick<PropertyDetailView, "offerGroup" | "adLice
 }
 
 /**
- * The badges a viewer reads in the licences' place, in the app's order: «إعلان موثّق» while the ad licence is live, «مرخّص
- * من فال», the extra licence's issuer, then each licence the specs hold — none repeating the extra licence's (the
- * tourism one reads as the daily rent's own, so an advert holding both shows it once).
+ * The chips a viewer reads in the licences' place, in the app's order (property_page.dart's `badges`): «إعلان موثّق» while
+ * the ad licence is live, the extra licence's issuer, then each licence the specs hold — none repeating the extra
+ * licence's (the tourism one reads as the daily rent's own, so an advert holding both shows it once) — and last the
+ * publisher's «حساب موثق» from their profile. The FAL and the publisher's Nafath are no chips since a6d676a3: each is the
+ * official badge beside «المعلن» (`falVerified`, `publisherNafath`).
  */
 export function licenceBadgesOf(v: PropertyDetailView, now = Date.now()): { key: string; label: string }[] {
   const badges: { key: string; label: string }[] = [];
   if (v.adLicenseNumber.trim() !== "" && adLicenceLive(v, now)) badges.push({ key: "verifiedAd", label: VERIFIED_AD });
-  if (v.falVerified) badges.push({ key: "fal", label: FAL_LICENSED });
   const extra = v.extraLicensed ? extraLicenceBadge(v.offerType) : null;
   if (extra !== null) badges.push({ key: "extra", label: extra });
   for (const key of v.specLicences) {
     const label = LICENCE_SPEC_BADGES[key];
     if (label !== extra) badges.push({ key: `spec-${key}`, label });
   }
+  if (v.publisherVerified) badges.push({ key: "publisherVerified", label: PUBLISHER_VERIFIED });
   return badges;
 }
 
@@ -237,6 +246,9 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     // Firestore carries no mark: a FAL or an extra licence given is what the badge said there.
     falVerified: p.falLicenseNumber.trim() !== "",
     extraLicensed: p.extraLicenseNumber.trim() !== "",
+    // Firestore reads no profile for its page.
+    publisherNafath: false,
+    publisherVerified: false,
     specLicences: licences.specLicences,
     hasDisputes: p.hasDisputes,
     rightsNotes: p.rightsNotes,
@@ -247,11 +259,13 @@ export function detailFromProperty(p: Property): PropertyDetailView {
   };
 }
 
-/** A Postgres listing (core's G5), as its page: with its place names and its Firestore id. */
+/** A Postgres listing (core's G5), as its page: with its place names, its Firestore id, and its publisher as their public
+ *  profile shows them through this ad (core's publicProfile, door `property`; null when it was not read or answered). */
 export function detailFromCore(
   d: CoreDetail,
   place: { city: string | null; district: string | null },
   firestoreId: string | null,
+  publisher: Pick<PublicProfile, "nafathVerified" | "verified"> | null = null,
 ): PropertyDetailView {
   const posted = d.postedAt ? new Date(d.postedAt) : null;
   const licences = licenceSpecsOf(given(d.propertyType), given(d.offerType), d.specs);
@@ -284,6 +298,8 @@ export function detailFromCore(
     // The server's marks (0484): the public detail serves the two numbers as ''.
     falVerified: d.falVerified === true,
     extraLicensed: d.extraLicensed === true,
+    publisherNafath: publisher?.nafathVerified === true,
+    publisherVerified: publisher?.verified === true,
     specLicences: licences.specLicences,
     hasDisputes: d.hasDisputes,
     rightsNotes: d.rightsNotes,

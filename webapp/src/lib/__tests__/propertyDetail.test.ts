@@ -25,7 +25,7 @@ const DETAIL_KEYS = [
   "adLicenseExpiry", "adLicenseNumber", "advertiserName", "advertiserRatings", "advertiserRole", "area", "canonicalPath",
   "city", "contactPhone", "dealStatus", "description", "district", "extraLicensed",
   "falVerified", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
-  "postedAt", "price", "priceNegotiable", "propertyType", "reportedPhone", "rightsNotes", "saveKey", "specLicences",
+  "postedAt", "price", "priceNegotiable", "propertyType", "publisherNafath", "publisherVerified", "reportedPhone", "rightsNotes", "saveKey", "specLicences",
   "specs", "title", "views", "writeId",
 ];
 
@@ -123,6 +123,9 @@ describe("a Postgres page's values", () => {
       // The server's marks (0484), never a number.
       falVerified: true,
       extraLicensed: false,
+      // No profile read with it: no publisher's marks.
+      publisherNafath: false,
+      publisherVerified: false,
       specLicences: [],
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",
@@ -133,6 +136,14 @@ describe("a Postgres page's values", () => {
       reportedPhone: "",
       hidden: null,
     });
+  });
+
+  it("the publisher's «نفاذ» and «حساب موثق» are their public profile's, read through this ad, and nothing without it", () => {
+    expect(detailFromCore(core(), PLACE, null, { nafathVerified: true, verified: false }))
+      .toMatchObject({ publisherNafath: true, publisherVerified: false });
+    expect(detailFromCore(core(), PLACE, null, { nafathVerified: false, verified: true }))
+      .toMatchObject({ publisherNafath: false, publisherVerified: true });
+    expect(detailFromCore(core(), PLACE, null, null)).toMatchObject({ publisherNafath: false, publisherVerified: false });
   });
 
   it("a stated zero price is none, and an unvalidated role or deal is null", () => {
@@ -234,6 +245,9 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       // The server's mark, as the public page reads it; the owner's own FAL number is carried by their row, not drawn.
       falVerified: true,
       extraLicensed: false,
+      // No profile read with it: no publisher's marks.
+      publisherNafath: false,
+      publisherVerified: false,
       specLicences: [],
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",

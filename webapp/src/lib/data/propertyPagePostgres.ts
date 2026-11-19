@@ -20,6 +20,7 @@ import {
   propertyById, propertyFirestoreId, resolveProperty,
 } from "../../../../backend/core/src/property-detail.ts";
 import { similarProperties } from "../../../../backend/core/src/property-related.ts";
+import { publicProfile } from "../../../../backend/core/src/profiles.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import { cardFromCore, type PropertyCardView } from "@/lib/models/propertyCard";
 import { detailFromCore, type PropertyDetailView } from "@/lib/models/propertyDetail";
@@ -40,11 +41,15 @@ export async function propertyPageFromPostgres(db: Queryer, pl: Places, segment:
   }
   const detail = await propertyById(db, hit.id);
   if (!detail) return { kind: "missing" };
-  const [names, firestoreId, related] = await Promise.all([
+  const [names, firestoreId, related, publisher] = await Promise.all([
     pl.cardPlaceNames(detail),
     propertyFirestoreId(db, detail.id),
     similarProperties(db, detail.id),
+    // The publisher as their public profile shows them, through this ad (the app's `_profiles.load(ProfileDoor.property,
+    // id)`, GET /profiles/property/:id): their «نفاذ» and «حساب موثق». One query; a read that fails costs those marks,
+    // never the page (the app's catchError → null).
+    publicProfile(db, "property", detail.id).catch(() => null),
   ]);
   const similar = await Promise.all(related.map(async (c) => cardFromCore(c, await pl.cardPlaceNames(c))));
-  return { kind: "page", view: detailFromCore(detail, names, firestoreId), similar };
+  return { kind: "page", view: detailFromCore(detail, names, firestoreId, publisher), similar };
 }

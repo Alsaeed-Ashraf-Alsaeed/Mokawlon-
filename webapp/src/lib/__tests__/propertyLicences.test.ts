@@ -13,8 +13,10 @@ vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => null }));
 vi.mock("@/lib/auth/signInMode", async (orig) => ({ ...(await orig<object>()), signInFrom: () => "api" }));
 
 import {
-  EXTRA_LICENCE_BADGE, extraLicenceBadge, FAL_LICENSED, LICENCE_SPEC_BADGES, LICENSED, licenceNumberGiven, VERIFIED_AD,
+  EXTRA_LICENCE_BADGE, extraLicenceBadge, FAL_LICENSED, LICENCE_SPEC_BADGES, LICENSED, licenceNumberGiven, PUBLISHER_VERIFIED,
+  VERIFIED_AD,
 } from "@/lib/models/licenceBadges";
+import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { adLicenceLive, detailFromCore, licenceBadgesOf, licenceSpecsOf } from "@/lib/models/propertyDetail";
 import type { PropertyDetail } from "../../../../backend/core/src/property-detail.ts";
 
@@ -29,6 +31,9 @@ describe("the words are the app's", () => {
     expect(card).toContain(`const String kVerifiedAd = '${VERIFIED_AD}';`);
     expect(card).toContain(`const String kFalLicensed = '${FAL_LICENSED}';`);
     expect(card).toContain(`const String kLicensed = '${LICENSED}';`);
+  });
+  it("«حساب موثق», the publisher's chip, is kPublicVerified", () => {
+    expect(dart("ui/pages/public_profile_page.dart")).toContain(`const String kPublicVerified = '${PUBLISHER_VERIFIED}';`);
   });
 
   it("each extra licence's issuer, as extraLicenceBadge names it", () => {
@@ -95,15 +100,24 @@ const core = (over: Partial<PropertyDetail> = {}): PropertyDetail => ({
 const PLACE = { city: "الرياض", district: null };
 
 describe("the badges, in the app's order", () => {
-  it("«إعلان موثّق», «مرخّص من فال», the extra licence's issuer — and the tourism licence once, not twice", () => {
+  it("«إعلان موثّق», the extra licence's issuer — and the tourism licence once, not twice; the FAL is no chip since a6d676a3", () => {
     const view = detailFromCore(core(), PLACE, null);
-    expect(licenceBadgesOf(view).map((b) => b.label)).toEqual([VERIFIED_AD, FAL_LICENSED, "مرخّص من وزارة السياحة"]);
+    expect(view.falVerified).toBe(true);
+    expect(licenceBadgesOf(view).map((b) => b.label)).toEqual([VERIFIED_AD, "مرخّص من وزارة السياحة"]);
+  });
+
+  it("the publisher's «حساب موثق» last, from their profile; their Nafath is no chip", () => {
+    const view = detailFromCore(core(), PLACE, null, { nafathVerified: true, verified: true });
+    expect(licenceBadgesOf(view).map((b) => b.key)).toEqual(["verifiedAd", "extra", "publisherVerified"]);
+    expect(licenceBadgesOf(view).at(-1)?.label).toBe(PUBLISHER_VERIFIED);
+    expect(licenceBadgesOf(detailFromCore(core(), PLACE, null, { nafathVerified: true, verified: false })).map((b) => b.key))
+      .toEqual(["verifiedAd", "extra"]);
   });
 
   it("a spec licence after the extra one, when the two differ", () => {
     const view = detailFromCore(core({ propertyType: "villa", offerType: "sale", offerGroup: "sale", extraLicensed: false,
       specs: { buildingPermit: "55" } }), PLACE, null);
-    expect(licenceBadgesOf(view).map((b) => b.key)).toEqual(["verifiedAd", "fal", "spec-buildingPermit"]);
+    expect(licenceBadgesOf(view).map((b) => b.key)).toEqual(["verifiedAd", "spec-buildingPermit"]);
   });
 
   it("no mark, no badge; a lapsed licence is no «إعلان موثّق»", () => {
@@ -122,13 +136,31 @@ function strings(node: unknown, out: string[] = []): string[] {
 }
 const page = async () => (await import("@/app/properties/[id]/page")).default({ params: Promise.resolve({ id: "x" }) } as never);
 
+type El = { type: unknown; props: Record<string, unknown> };
+const isEl = (n: unknown): n is El => !!n && typeof n === "object" && "props" in n && "type" in n;
+/** Every element of the tree `pick` takes, without calling a component. */
+function elements(node: unknown, pick: (e: El) => boolean, out: El[] = []): El[] {
+  if (Array.isArray(node)) { for (const n of node) elements(n, pick, out); return out; }
+  if (!isEl(node)) return out;
+  if (pick(node)) out.push(node);
+  for (const v of Object.values(node.props)) elements(v, pick, out);
+  return out;
+}
+/** The official badges inside the page's fact labelled `label` («المعلن», «رقم ترخيص الإعلان»), as [mark, size, labelled]. */
+const marksIn = (tree: unknown, label: string) =>
+  elements(tree, (e) => (e.type as { name?: string }).name === "Fact" && e.props.label === label)
+    .flatMap((fact) => elements(fact.props.children, (e) => e.type === OfficialBadge))
+    .map((b) => [b.props.mark, b.props.size, b.props.labelled ?? true]);
+const allMarks = (tree: unknown) => elements(tree, (e) => e.type === OfficialBadge).map((b) => b.props.mark);
+
 describe("the advert's page", () => {
   it("the ad licence's number while it is live, the badges, and no other licence's number or the expiry", async () => {
     state.found = { kind: "page", view: detailFromCore(core(), PLACE, null), similar: [] };
     const text = strings(await page());
     expect(text).toContain("رقم ترخيص الإعلان");
     expect(text).toContain("7200012345");
-    for (const badge of [VERIFIED_AD, FAL_LICENSED, "مرخّص من وزارة السياحة"]) expect(text).toContain(badge);
+    for (const badge of [VERIFIED_AD, "مرخّص من وزارة السياحة"]) expect(text).toContain(badge);
+    expect(text).not.toContain(FAL_LICENSED);
     expect(text.filter((s) => s === "مرخّص من وزارة السياحة")).toHaveLength(1);
     const all = text.join("\n");
     for (const gone of ["TOURISM-NUMBER-SENTINEL-77", "رخصة فال", "ترخيص النشاط", "ينتهي في", "2099-01-01"]) {
@@ -142,7 +174,38 @@ describe("the advert's page", () => {
     const text = strings(await page());
     expect(text).not.toContain("7200012345");
     expect(text).not.toContain(VERIFIED_AD);
-    expect(text).toContain(FAL_LICENSED);
+  });
+
+  it("the official marks (a6d676a3): «نفاذ» and «فال» beside «المعلن» at 16, REGA's seal alone beside the number at 18", async () => {
+    state.found = { kind: "page", view: detailFromCore(core(), PLACE, null, { nafathVerified: true, verified: false }), similar: [] };
+    const tree = await page();
+    expect(marksIn(tree, "المعلن")).toEqual([["nafath", 16, true], ["fal", 16, true]]);
+    expect(marksIn(tree, "رقم ترخيص الإعلان")).toEqual([["rega", 18, false]]);
+    expect(allMarks(tree)).toEqual(["nafath", "fal", "rega"]);
+  });
+
+  it("each mark from its own state: no Nafath without the profile's, no «فال» without the server's mark", async () => {
+    state.found = { kind: "page", view: detailFromCore(core({ falVerified: false }), PLACE, null, { nafathVerified: true, verified: true }), similar: [] };
+    expect(marksIn(await page(), "المعلن")).toEqual([["nafath", 16, true]]);
+    state.found = { kind: "page", view: detailFromCore(core(), PLACE, null, { nafathVerified: false, verified: true }), similar: [] };
+    expect(marksIn(await page(), "المعلن")).toEqual([["fal", 16, true]]);
+    state.found = { kind: "page", view: detailFromCore(core(), PLACE, null, null), similar: [] };
+    const tree = await page();
+    expect(marksIn(tree, "المعلن")).toEqual([["fal", 16, true]]);
+    expect(strings(tree), "CONTROL: the row is drawn").toContain("المعلن");
+  });
+
+  it("no REGA seal on a lapsed licence, on a wanted ad, or with no number: the number's row is not drawn", async () => {
+    for (const [why, over] of [
+      ["lapsed", { adLicenseExpiry: "2020-01-01" }],
+      ["wanted", { offerGroup: "wanted", offerType: "wanted" }],
+      ["no number", { adLicenseNumber: "" }],
+    ] as const) {
+      state.found = { kind: "page", view: detailFromCore(core(over), PLACE, null, { nafathVerified: true, verified: false }), similar: [] };
+      const tree = await page();
+      expect(allMarks(tree), why).toEqual(["nafath", "fal"]);
+      expect(marksIn(tree, "رقم ترخيص الإعلان"), why).toEqual([]);
+    }
   });
 
   it("an ad still waiting is not said to have been reviewed", async () => {

@@ -18,6 +18,10 @@ export const FAL_LICENSED = "مرخّص من فال";
 /** kLicensed: an extra licence whose offer names no issuer. */
 export const LICENSED = "مرخّص";
 
+/** kPublicVerified (public_profile_page.dart): the publisher's account verified, from their public profile — the last of the
+ *  property page's chips, the same chip their profile page draws. */
+export const PUBLISHER_VERIFIED = "حساب موثق";
+
 /** PropertyOfferType.extraLicenceBadge: who licensed the extra licence an offer asks for. */
 export const EXTRA_LICENCE_BADGE: Readonly<Record<string, string>> = {
   dailyRent: "مرخّص من وزارة السياحة",
