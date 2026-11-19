@@ -51,6 +51,9 @@ describe("«مراحل المشروع»: every entrance plays the property it st
     const rail = (kind: string) => html.match(new RegExp(`data-rail="${kind}" class="([^"]*)"`))![1];
     expect(rail("done")).toContain("from-[#2e7d32]/60 to-[#2e7d32]/30");
     expect(rail("on")).toContain("from-accent/35 to-line");
+    // Done, then one still under way: that line is not finished.
+    const mixed = board(page([M(5, { state: "done" }), M(4), M(3, { state: "done" })]));
+    expect([...mixed.matchAll(/data-rail="([a-z]+)"/g)].map((m) => m[1])).toEqual(["on", "on"]);
   });
 
   it("the empty page's flag settles in after its block, and starts at once under reduced motion", () => {
