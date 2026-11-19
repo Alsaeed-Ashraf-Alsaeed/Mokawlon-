@@ -20,7 +20,9 @@ import {
 } from "@/lib/models/sponsoredAd";
 import { ACCEPTED } from "@/lib/imageAccept";
 import { UploadRefused } from "@/lib/uploadRefused";
-import { BusyLabel } from "@/components/Busy";
+import { SendButton, sendPhase } from "./SendButton";
+import { SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { toast } from "@/components/ui/toastStore";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
@@ -94,6 +96,8 @@ export function AdForm({
   );
 
   const [busy, setBusy] = useState(false);
+  /** In: the ✓ stays while «إعلاناتي الممولة» opens, and the form takes no second send. */
+  const [sent, setSent] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Photos still uploading (the app's 10875792): the send reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
@@ -160,8 +164,12 @@ export function AdForm({
       const done = existing
         ? await engine.resubmit(existing, fields, owner)
         : await engine.publish(fields, owner);
-      if (done.ok) router.replace("/me/ads");
-      else setError(done.message);
+      if (done.ok) {
+        // A new ad says what became of it, in the site's toast as the app's showDoneToast (sponsored_ad_form_page.dart).
+        if (!existing) toast(SENT_TOAST.advert);
+        setSent(true);
+        router.replace("/me/ads");
+      } else setError(done.message);
     } catch {
       setError(PUBLISH_FAILED);
     } finally {
@@ -177,7 +185,7 @@ export function AdForm({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy) return;
+        if (busy || sent) return;
         // A photo joins the ad only once its upload is done, so a send now would go without it
         // (sponsored_ad_form_page.dart's _submit): nothing is sent, and the line under the send says to wait.
         if (wait.holds()) return;
@@ -364,13 +372,13 @@ export function AdForm({
         يُراجَع الإعلان قبل نشره. ستجده في «إعلاناتي الممولة» بحالة «قيد المراجعة».
       </p>
 
-      <button
-        type="submit"
-        disabled={busy}
-        className="btn btn-primary disabled:opacity-60"
-      >
-        <BusyLabel busy={busy} busyText="جارٍ النشر…">{wait.label("نشر الإعلان")}</BusyLabel>
-      </button>
+      {/* Never held for a photo on its way: the press is what says to wait. */}
+      <SendButton
+        phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}
+        label={existing ? "إعادة الإرسال للمراجعة" : "إرسال للمراجعة"}
+        busyLabel="جارٍ الإرسال…"
+        doneLabel={SENT_FACE.sent}
+      />
       <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.advert}</UploadWaitLine>
     </form>
   );

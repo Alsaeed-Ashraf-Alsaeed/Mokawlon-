@@ -22,6 +22,19 @@ describe("the toasts are the app's, word for word", () => {
   });
 });
 
+describe("the sponsored-ad form (sponsored_ad_form_page.dart)", () => {
+  const form = site("components/me/AdForm.tsx");
+
+  it("the toast is the form's own for a new ad, and is said only then, before «إعلاناتي الممولة» opens", () => {
+    expect(dart("ui/pages/sponsored_ad_form_page.dart")).toContain(
+      `(_isEditing && done is SponsoredActionSuccessState ? done.message : null) ?? '${SENT_TOAST.advert}',`,
+    );
+    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.advert\);\n\s*setSent\(true\);\n\s*router\.replace\("\/me\/ads"\);/);
+    expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
+    expect(form).toContain("doneLabel={SENT_FACE.sent}");
+  });
+});
+
 describe("the goods form (listing_form_page.dart)", () => {
   const form = site("components/me/ListingForm.tsx");
 

@@ -261,10 +261,14 @@ describe("the sponsored-ad form waits for its photos (sponsored_ad_form_page.dar
   it("tells the wait how many are on their way and when none is, holds the send, and says its own line", () => {
     expect(form).toMatch(/setUploading\(true\);\n\s*uploadingNow\(picked\.length\);/);
     expect(form).toMatch(/setUploading\(false\);\n\s*uploadingNow\(0\);/);
-    expect(form).toMatch(/if \(busy\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*void publish\(\);/);
-    // Never disabled for a photo: the tap is what says to wait.
-    expect(form).toMatch(/type="submit"\n\s*disabled=\{busy\}\n/);
-    expect(form).toContain('{wait.label("نشر الإعلان")}');
+    expect(form).toMatch(/if \(busy \|\| sent\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*void publish\(\);/);
+    // Never held for a photo: the tap is what says to wait (the shared send, «جارٍ رفع الصور…» meanwhile).
+    expect(form).toContain("phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}");
+    expect(form).toContain('busyLabel="جارٍ الإرسال…"');
+    // Its label is the Dart's, word for word, for a new ad and an edit (the site said «نشر الإعلان»).
+    const label = form.match(/label=\{existing \? "([^"]+)" : "([^"]+)"\}/);
+    expect(label).not.toBeNull();
+    expect(dart("ui/pages/sponsored_ad_form_page.dart")).toContain(`: (_isEditing ? '${label![1]}' : '${label![2]}'),`);
     expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.advert}</UploadWaitLine>");
   });
 });
