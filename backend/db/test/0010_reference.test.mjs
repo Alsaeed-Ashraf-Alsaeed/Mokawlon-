@@ -17,15 +17,24 @@
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { loadPropertyCatalogue } from '../seeds/property-catalogue.mjs';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SEED = join(PKG, 'seeds', '0010_reference.sql');
+// The site's mirror of the property catalogue. Only the site lane writes under webapp/ (owner, 14 and 19 Nov 2026), so
+// building the seed must leave it as it is: the seed's catalogue is generated into a temporary file instead. Read as
+// its time and its bytes, so a write of the same bytes (a mirror already in step with the Dart) is seen too.
+const SITE_MIRROR = join(PKG, '..', '..', 'webapp', 'src', 'lib', 'generated', 'propertySchema.ts');
+const siteMirror = () => (existsSync(SITE_MIRROR)
+  ? `${statSync(SITE_MIRROR).mtimeMs} ${createHash('sha256').update(readFileSync(SITE_MIRROR)).digest('hex')}`
+  : null);
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -42,7 +51,9 @@ before(async () => {
   const [geo, places, alias, services, cities, prop, list, proj] = await Promise.all([
     import(g + 'generated/geo.ts'), import(g + 'generated/places.ts'),
     import(g + 'generated/cityAliases.ts'), import(g + 'generated/services.ts'),
-    import(g + 'cities.ts'), import(g + 'generated/propertySchema.ts'),
+    import(g + 'cities.ts'),
+    // The property catalogue from the app's Dart, as gen-seeds reads it (seeds/property-catalogue.mjs), not the site's mirror.
+    loadPropertyCatalogue(),
     import(g + 'generated/listingSchema.ts'), import(g + 'generated/projectSchema.ts'),
   ]);
   src = { geo, places, alias, services, cities, prop, list, proj };
@@ -56,16 +67,21 @@ const count = (t, where = '') => one(`SELECT count(*)::int AS v FROM ${t} ${wher
 
 describe('the committed seed is what the generator emits', () => {
   test('regenerating changes nothing', () => {
-    // The chain is Dart -> backend/tools/generate_* -> generated/*.ts -> this -> SQL.
+    // The chain is Dart -> backend/tools/generate_* -> generated/*.ts -> this -> SQL,
+    // and for the property catalogue Dart -> generator -> this -> SQL (seeds/property-catalogue.mjs): an app change
+    // to property_schema.dart that is not followed by `npm run seed:gen` fails here.
     // Regenerating one link and not the next is the failure this catches, and
     // it is the same failure `backend/rules-tests/city-aliases-drift.test.js` exists
     // for: two artefacts that must agree, kept honest by comparing them.
     const before = readFileSync(SEED, 'utf8');
+    const mirrorBefore = siteMirror();
     execFileSync('node', ['--import', './seeds/ts-alias-hook.mjs', 'seeds/gen-seeds.mjs'],
                  { cwd: PKG, stdio: 'pipe' });
     const after = readFileSync(SEED, 'utf8');
     assert.equal(after, before,
       'seeds/0010_reference.sql is stale — run `npm run seed:gen` and commit the result');
+    assert.equal(siteMirror(), mirrorBefore,
+      'building the seed wrote the site\'s mirror (webapp/src/lib/generated/propertySchema.ts): only the site lane writes under webapp/');
   });
 
   test('it is marked generated, so nobody edits it by hand', () => {

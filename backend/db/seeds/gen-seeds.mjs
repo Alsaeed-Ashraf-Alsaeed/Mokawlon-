@@ -21,6 +21,14 @@
 // `test/0010_reference.test.mjs` catches the case where somebody regenerated
 // one and not the other.
 //
+// EXCEPT THE PROPERTY CATALOGUE, since 19 Nov 2026: it is generated from the
+// Dart at seed time, by that same generator into a temporary file
+// (`property-catalogue.mjs`), so the chain is Dart -> generator -> this -> SQL
+// with no site file in it. The site's mirror is the site lane's to regenerate,
+// and the server's catalogue must not wait for it. A change to the app's
+// property catalogue therefore needs `npm run seed:gen` in the same push; the
+// drift test says so when it is missing.
+//
 // ## Why the output is committed
 //
 // So a deploy runs `psql -f` and not a build step, so the diff of a catalogue
@@ -35,9 +43,12 @@ import { CENTRES, DISTRICTS } from '@/lib/generated/places';
 import { CITY_ALIASES, CITY_ALIASES_UNLISTED } from '@/lib/generated/cityAliases';
 import { TRADES, TOP_TRADES } from '@/lib/generated/services';
 import { REGIONS, ALL_CITIES_SENTINEL } from '@/lib/cities';
-import * as prop from '@/lib/generated/propertySchema';
+// The property catalogue from the app's Dart itself, not from the site's mirror: see property-catalogue.mjs.
+import { loadPropertyCatalogue } from './property-catalogue.mjs';
 import * as list from '@/lib/generated/listingSchema';
 import * as proj from '@/lib/generated/projectSchema';
+
+const prop = await loadPropertyCatalogue();
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '0010_reference.sql');
 

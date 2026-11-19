@@ -49,7 +49,13 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DART = join(ROOT, 'mobile-app/lib/data/properties/property_schema.dart');
-const OUT = join(ROOT, 'webapp/src/lib/generated/propertySchema.ts');
+// `--out <path>` writes the same file somewhere else. `backend/db/seeds/property-catalogue.mjs` does that to build the
+// reference seed's property catalogue straight from the Dart, so the server's catalogue never waits on the site's
+// mirror (19 Nov 2026: the seed used to read the mirror, and only the site lane may write under webapp/).
+const outAt = process.argv.indexOf('--out');
+const OUT = outAt > 1 && process.argv[outAt + 1]
+  ? process.argv[outAt + 1]
+  : join(ROOT, 'webapp/src/lib/generated/propertySchema.ts');
 
 const src = readFileSync(DART, 'utf8');
 
