@@ -25,6 +25,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { visitIsMine, type Application } from "@/lib/models/application";
 import { loadOffersEngine } from "./offersChoice";
+import { fromRiyadhInput, riyadhInputValue, visitWindow } from "@/lib/models/visitClock";
 
 /** «الأحد 25 مايو، 4:30 م» — the same shape `formatVisitMoment` produces in
  *  Dart, pinned to Riyadh so a browser in another zone does not name a
@@ -38,14 +39,6 @@ const MOMENT = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", {
   timeZone: "Asia/Riyadh",
 });
 
-/** `datetime-local` wants `YYYY-MM-DDTHH:mm` in LOCAL time. */
-function toInputValue(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    `T${pad(d.getHours())}:${pad(d.getMinutes())}`
-  );
-}
 
 export function SiteVisitCard({
   offer,
@@ -78,12 +71,13 @@ export function SiteVisitCard({
   const owesAnswer = proposed && !iProposed;
 
   // Never a past day, and no further out than four months — an appointment
-  // proposed for last Tuesday is a slip the other side has to untangle.
+  // proposed for last Tuesday is a slip the other side has to untangle. The
+  // input is Riyadh's wall clock, as the card's words are (visitClock.ts): the
+  // browser's own zone never moves the hour picked from the hour said.
   const now = new Date();
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10);
-  const maxDay = new Date(now.getFullYear(), now.getMonth() + 4, now.getDate());
+  const { tomorrow, maxDay } = visitWindow(now);
   const [when, setWhen] = useState(
-    toInputValue(valid && at > now ? at : tomorrow),
+    riyadhInputValue(valid && at > now ? at : tomorrow),
   );
 
   async function write(status: "proposed" | "confirmed" | "declined", visitAt: string | null = null) {
@@ -113,7 +107,7 @@ export function SiteVisitCard({
   }
 
   async function propose() {
-    const picked = new Date(when);
+    const picked = fromRiyadhInput(when);
     if (Number.isNaN(picked.getTime()) || picked <= now) {
       setError("اختر موعدًا في المستقبل");
       return;
@@ -159,8 +153,8 @@ export function SiteVisitCard({
           <input
             type="datetime-local"
             value={when}
-            min={toInputValue(now)}
-            max={toInputValue(maxDay)}
+            min={riyadhInputValue(now)}
+            max={riyadhInputValue(maxDay)}
             onChange={(e) => setWhen(e.target.value)}
             disabled={busy}
             className="rounded-xl border border-line bg-surface px-3 py-2 text-sm"
