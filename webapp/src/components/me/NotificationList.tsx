@@ -8,6 +8,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { NOTICE_GONE, NOTICE_OPENS, NOTICE_REPLY, noticeTone, type NotificationView } from "@/lib/models/notification";
 import { loadNotificationEngine } from "./notifications/notificationChoice";
 import { Reveal } from "@/components/motion/Reveal";
+import { NoticeIcon, NoticeMotion } from "./notifications/NoticeIcon";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { withDayHeaders } from "@/lib/models/noticeDays";
 import { NOTICE_COPY, UNDO_MS, noticeErrorText, type NoticeStep } from "@/lib/models/noticeActions";
@@ -151,6 +152,7 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
 
   return (
     <>
+    <NoticeMotion />
     <div className="mb-3 flex flex-wrap items-center justify-end gap-3">
       {said && (
         <p role="status" className="me-auto text-sm text-ink-muted">
@@ -205,6 +207,9 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
               }`}
             />
             <div className="relative flex items-start gap-3">
+              {/* The type's glyph at the row's start, as the app's tile draws it (`notificationTypeIcon`), popping in just after
+                  its row rises. */}
+              <NoticeIcon type={n.type} read={n.read} />
               <div className="min-w-0 flex-1 pe-8">
                 <p className={`line-clamp-2 transition-colors duration-medium ${n.read ? "font-medium text-ink-muted" : "font-bold"}`}>{n.title}</p>
                 {n.body && <p className="mt-1 line-clamp-3 text-sm leading-relaxed text-ink-muted">{n.body}</p>}

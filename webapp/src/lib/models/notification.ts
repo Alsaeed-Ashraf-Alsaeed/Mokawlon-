@@ -369,3 +369,27 @@ export const NOTICE_TONE: Readonly<Record<string, string>> = {
   dealConfirmed: "#2F8F5B", dealDeclined: "#B3402B", propertyRated: "#E0A612", moderation: "#8E3B5A", projectMilestone: "#2E7D5B",
 };
 export const noticeTone = (type: string): string => (Object.hasOwn(NOTICE_TONE, type) ? NOTICE_TONE[type] : NOTICE_TONE.system);
+
+/** The glyphs the inbox draws, named by the Material icon the app's tile draws for a type (`Icons.<name>`). */
+export type NoticeGlyph =
+  | "star_rounded" | "mode_comment_outlined" | "assignment_outlined" | "work_outline" | "shopping_bag_outlined"
+  | "how_to_reg_outlined" | "update_outlined" | "phone_in_talk_outlined" | "forum_outlined" | "campaign_outlined"
+  | "home_work_outlined" | "inventory_2_outlined" | "info_outline" | "handshake_outlined" | "task_alt_outlined"
+  | "highlight_off_outlined" | "star_outline_rounded" | "admin_panel_settings_outlined" | "flag_outlined";
+
+/**
+ * Each notice type's glyph (notification_tile.dart `notificationTypeIcon`), keyed by the wire type and named by the app's
+ * Material icon, so the pin reads the Dart's `case NotificationType.x: return Icons.y` pairs as they stand. A project on offer
+ * wears the briefcase beside the clipboard of one under way, the administration its own shield, a milestone its flag. An
+ * unknown type wears the generic notice's (`system`), as the app's `notificationTypeFromWire` reads it.
+ */
+export const NOTICE_ICON: Readonly<Record<string, NoticeGlyph>> = {
+  newRating: "star_rounded", newComment: "mode_comment_outlined", serviceRequested: "assignment_outlined",
+  matchingProject: "work_outline", goodInterest: "shopping_bag_outlined", applicationUpdate: "how_to_reg_outlined",
+  requestUpdate: "update_outlined", contactRequest: "phone_in_talk_outlined", newMessage: "forum_outlined",
+  sponsoredAdUpdate: "campaign_outlined", propertyUpdate: "home_work_outlined", listingUpdate: "inventory_2_outlined",
+  system: "info_outline", dealProposed: "handshake_outlined", dealConfirmed: "task_alt_outlined",
+  dealDeclined: "highlight_off_outlined", propertyRated: "star_outline_rounded", moderation: "admin_panel_settings_outlined",
+  projectMilestone: "flag_outlined",
+};
+export const noticeIcon = (type: string): NoticeGlyph => (Object.hasOwn(NOTICE_ICON, type) ? NOTICE_ICON[type] : NOTICE_ICON.system);

@@ -505,6 +505,17 @@ describe("what a row offers, and the rows the page reads again (the app's f423c1
     draw(again);
     expect(titles(draw(again))).toEqual(["إشعار 3", "إشعار 1"]);
   });
+
+  it("each row wears its type's glyph inside its Reveal, so the glyph pops in its row's place in the stagger; the sheet once", async () => {
+    const draw = await drawer([view(1), view(2, { type: "dealProposed", read: true }), view(3, { type: "somethingNew" })]);
+    const { NoticeIcon, NoticeMotion } = await import("@/components/me/notifications/NoticeIcon");
+    const { Reveal } = await import("@/components/motion/Reveal");
+    const tree = draw();
+    const rows = all(tree, (e) => e.type === "li" && !("data-day-header" in e.props));
+    expect(rows.map((r) => all(r, (e) => e.type === Reveal).flatMap((rv) => all(rv, (e) => e.type === NoticeIcon)).map((e) => [e.props.type, e.props.read])))
+      .toEqual([[["newRating", false]], [["dealProposed", true]], [["somethingNew", false]]]);
+    expect(all(tree, (e) => e.type === NoticeMotion)).toHaveLength(1);
+  });
 });
 
 describe("«تحديد الكل كمقروء» and a delete with «تراجع», as the app's inbox has them (the parity sweep of 9 Nov)", () => {
