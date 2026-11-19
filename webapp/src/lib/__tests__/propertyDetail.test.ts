@@ -20,7 +20,9 @@ import type { PropertyDetail } from "../../../../backend/core/src/property-detai
  * the type or a mapper becomes.
  */
 const DETAIL_KEYS = [
-  "adLicenseExpiry", "adLicenseNumber", "advertiserName", "advertiserRole", "area", "canonicalPath",
+  // advertiserRatings: the advertiser's stars under their name (the owner, 14 Nov 2026: «Show the publisher's stars on the
+  // property page and the goods page»; property_page.dart's PublisherRatingLine).
+  "adLicenseExpiry", "adLicenseNumber", "advertiserName", "advertiserRatings", "advertiserRole", "area", "canonicalPath",
   "city", "contactPhone", "dealStatus", "description", "district", "extraLicensed",
   "falVerified", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
   "postedAt", "price", "priceNegotiable", "propertyType", "reportedPhone", "rightsNotes", "saveKey", "specLicences",
@@ -87,7 +89,10 @@ describe("a Postgres page's values", () => {
     // Pinned whole: `toMatchObject` on eight fields let hasDisputes forced false (the
     // disclosure REGA requires) and description <- title pass (`mokawlon-47`). The contact
     // number is blank on purpose since 10 Nov (contact through the app only), and pinned so.
-    const view = detailFromCore(core({ hasDisputes: true, rightsNotes: "رهن لدى البنك" }), PLACE, "FsAutoId");
+    const view = detailFromCore(core({
+      hasDisputes: true, rightsNotes: "رهن لدى البنك",
+      advertiserRatings: { overall: { count: 3, avg: 4.5 }, project: { count: 0, avg: null }, property: { count: 3, avg: 4.5 }, good: { count: 0, avg: 9 } },
+    }), PLACE, "FsAutoId");
     expect({ ...view, postedAt: view.postedAt?.toISOString() }).toEqual({
       canonicalPath: "/properties/villa-sale-riyadh-7h3k9q",
       writeId: "FsAutoId",
@@ -100,6 +105,8 @@ describe("a Postgres page's values", () => {
       offerGroup: "sale",
       advertiserRole: "broker",
       advertiserName: "مؤسسة العقار",
+      // As served, each block read by tally: an average outside one to five is no number, a zero count none.
+      advertiserRatings: { overall: { count: 3, avg: 4.5 }, project: { count: 0, avg: null }, property: { count: 3, avg: 4.5 }, good: { count: 0, avg: null } },
       priceNegotiable: true,
       dealStatus: "reserved",
       postedAt: "2026-03-04T09:00:00.000Z",
@@ -209,6 +216,8 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       offerGroup: "sale",
       advertiserRole: "broker",
       advertiserName: "",
+      // The owner's own reads carry no stars (the app's: nothing until one is in hand).
+      advertiserRatings: null,
       priceNegotiable: true,
       dealStatus: "available",
       postedAt: "2026-03-04T09:00:00.000Z",

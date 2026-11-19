@@ -30,6 +30,7 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { ShareButton } from "@/components/ShareButton";
+import { PublisherRatingLine } from "@/components/ratings/PublisherRatingLine";
 import { SaveToggle } from "@/components/SaveToggle";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
@@ -383,6 +384,8 @@ export default async function PropertyPage({ params }: Params) {
                 <Fact label="المعلن">
                   {p.advertiserName || "أحد المستخدمين"}
                   {p.advertiserRole && <> — {ADVERTISER_ROLE_LABEL[p.advertiserRole]}</>}
+                  {/* Their stars, under their name (the owner, 14 Nov 2026; property_page.dart). */}
+                  {p.advertiserRatings && <PublisherRatingLine summary={p.advertiserRatings} />}
                 </Fact>
                 {adLicenceShown && (
                   <Fact label="رقم ترخيص الإعلان">

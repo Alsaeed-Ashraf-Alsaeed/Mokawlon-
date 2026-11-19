@@ -67,6 +67,7 @@ import { fieldsFor, typeSpec } from "@/lib/generated/propertySchema";
 import {
   extraLicenceBadge, FAL_LICENSED, LICENCE_SPEC_BADGES, licenceNumberGiven, VERIFIED_AD,
 } from "@/lib/models/licenceBadges";
+import { summaryOf, type RatingSummary } from "@/lib/models/ratings";
 import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
 
 export interface PropertyDetailView {
@@ -86,6 +87,9 @@ export interface PropertyDetailView {
   offerGroup: OfferGroup | null;
   advertiserRole: AdvertiserRole | null;
   advertiserName: string;
+  /** The advertiser's ratings, their profile's card as the ad's own read carries it (core's advertiserRatings, the owner's
+   *  14 Nov 2026); null where none came with the read (Firestore). */
+  advertiserRatings: RatingSummary | null;
   priceNegotiable: boolean;
   dealStatus: PropertyDealStatus | null;
   postedAt: Date | null;
@@ -214,6 +218,7 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     offerGroup: oneOf(GROUPS, p.offerGroup),
     advertiserRole: oneOf(ROLES, p.advertiserRole),
     advertiserName: p.ownerName,
+    advertiserRatings: null,
     priceNegotiable: p.priceNegotiable,
     dealStatus: oneOf(DEALS, p.dealStatus),
     postedAt: parseStamp(p.date),
@@ -262,6 +267,7 @@ export function detailFromCore(
     offerGroup: oneOf(GROUPS, d.offerGroup),
     advertiserRole: oneOf(ROLES, d.advertiserRole),
     advertiserName: d.advertiserName,
+    advertiserRatings: d.advertiserRatings ? summaryOf(d.advertiserRatings) : null,
     priceNegotiable: d.priceNegotiable,
     dealStatus: oneOf(DEALS, d.dealStatus),
     postedAt: posted && !Number.isNaN(posted.getTime()) ? posted : null,
