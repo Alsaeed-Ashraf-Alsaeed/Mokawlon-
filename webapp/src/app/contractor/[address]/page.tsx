@@ -22,6 +22,7 @@ import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
 import { OwnRatingsLink } from "@/components/ratings/OwnRatingsLink";
 import { RATINGS_OPEN, REVIEW_RULE } from "@/lib/models/ratings";
 import { VerifiedBadge } from "@/components/ContractorCard";
+import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
 import { StartChatApi } from "@/components/chat/StartChatApi";
@@ -229,6 +230,12 @@ export default async function ContractorPage({ params }: Params) {
                   </span>
                 )}
               </div>
+              {/* Under the name, «نفاذ» for a contractor verified through النفاذ الوطني (the owner, 19 Nov 2026; a6d676a3). */}
+              {worker.nafathVerified && (
+                <div className="mt-2">
+                  <OfficialBadge mark="nafath" />
+                </div>
+              )}
 
               <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-muted">
                 {worker.city && (

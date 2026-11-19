@@ -22,7 +22,8 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE CONTRACTOR PAGE'S PUBLIC SURFACE (8c), written out: editing it changes what the page publishes. */
 const DETAIL_KEYS = [
-  "aboutMe", "allReviews", "allWorks", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "name",
+  "aboutMe", "allReviews", "allWorks", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt",
+  "nafathVerified", "name",
   "overall", "phone", "portfolio", "portfolioTotal", "rating", "ratingsPath", "respondsFast", "response", "reviews",
   "saveKey", "trades", "verificationLine", "verified", "whatsapp", "writeKey",
 ];

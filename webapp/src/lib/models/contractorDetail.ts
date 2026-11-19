@@ -72,6 +72,9 @@ export interface ContractorDetailView {
   name: string;
   imageUrl: string;
   verified: boolean;
+  /** Verified through النفاذ الوطني: the official «نفاذ» under the name (the owner, 19 Nov 2026; each_worker_page.dart,
+   *  a6d676a3). A mark, never a number. */
+  nafathVerified: boolean;
   /** The line under the contact rail: «حساب موثّق …» or the state it is in. */
   verificationLine: string;
   /** The city as a person reads it, or `null` when none is known. */
@@ -177,6 +180,7 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
     name: u.name || u.phone,
     imageUrl: u.imageUrl,
     verified: isVerified(u.verificationStatus),
+    nafathVerified: u.nafathVerified,
     verificationLine: isVerified(u.verificationStatus)
       ? "حساب موثّق — تم التحقق من هويته."
       : `حالة التوثيق: ${VERIFICATION_LABEL[u.verificationStatus]}`,
@@ -213,9 +217,9 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
  * labels, primary first, and the city's name. The page draws the first six reviews of the C3 page it holds, and links
  * to the rest when it holds more or C3 has another page (`reviewsNext`, its cursor), as the app's profile does.
  *
- * Reads only what the page shows. C2 also carries the ids, the region, the Nafath flag
- * (the page shows the one badge), the service areas, the rate in halalas, and each work's
- * trades and city; none is copied. The link is the SLUG, the id when a row has none.
+ * Reads only what the page shows. C2 also carries the ids, the region, the service areas,
+ * the rate in halalas, and each work's trades and city; none is copied. Its Nafath flag is,
+ * since the page draws the official «نفاذ» under the name (a6d676a3). The link is the SLUG, the id when a row has none.
  */
 export function contractorDetailFromCore(
   d: CoreDetail, reviews: readonly CoreReview[], names: { trades: string[]; city: string | null },
@@ -228,6 +232,7 @@ export function contractorDetailFromCore(
     name: d.name.trim() || "مقاول",
     imageUrl: d.imageUrl,
     verified: d.verified,
+    nafathVerified: d.nafathVerified === true,
     verificationLine: d.verified
       ? "حساب موثّق — تم التحقق من هويته."
       : `حالة التوثيق: ${VERIFICATION_LABEL.unverified}`,
