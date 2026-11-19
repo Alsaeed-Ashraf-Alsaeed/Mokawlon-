@@ -21,9 +21,9 @@ vi.mock("next/image", () => ({ default: function Image() { return null; } }));
 vi.mock("@/components/properties/propertyChoice", () => ({ loadPropertyEngine: async () => { sets.engine++; return {}; } }));
 
 import { licenceState, type AdCheck } from "@/components/properties/PropertyForm";
-import { MAX_PENDING_PROPERTIES, TOO_MANY_PENDING_PROPERTIES } from "@/components/properties/propertyCap";
+import { MAX_PENDING_PROPERTIES, TOO_MANY_PENDING_PROPERTIES, waitingCount } from "@/components/properties/propertyCap";
 import { adCheckKey } from "@/lib/rega";
-import { MAX_PENDING_PROPERTIES as CORE_CAP } from "../../../../backend/core/src/property-write.ts";
+import { MAX_PENDING_PROPERTIES as CORE_CAP, PROPERTY_PENDING_CAP_SQL } from "../../../../backend/core/src/property-write.ts";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const FORM = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_form_page.dart"), "utf8");
@@ -150,13 +150,32 @@ describe("the form, on the new backend", () => {
   });
 });
 
-describe("the composer page hands the form the count the server caps", () => {
-  // Read from the page's source, as contactHint.test.ts reads it: the composer runs a database read this file has no
-  // stand-in for. The count is core's own statement, in the visitor's one transaction (currentMe's `also`).
-  it("a new ad's count, by core's PROPERTY_PENDING_CAP_SQL, reaches the form", () => {
+describe("the composer page hands the form the count the app's form says the cap by", () => {
+  // The app's form counts the visitor's waiting ads «by whatever [mine] holds» (PropertiesCubit.myPendingCount), and the
+  // site's composer counts them the same way: over «عقاراتي»'s first page, read through core's myProperties in the
+  // visitor's one transaction (currentMe's `also`). The website runs no statement of its own (core-partition.test.ts);
+  // the server counts again at the send. propertyComposer.test.ts runs the page's read against a stand-in database.
+  const CUBIT = readFileSync(join(ROOT, "mobile-app/lib/logic/properties_cubit/properties_cubit.dart"), "utf8");
+
+  it("the app's count: the ads awaiting review among those its list holds, asked before a new ad goes", () => {
+    expect(CUBIT).toContain("  int get myPendingCount =>\n      mine.where((Property p) => p.isAwaitingReview).length;");
+    expect(readFileSync(join(ROOT, "mobile-app/lib/data/models/property_model.dart"), "utf8"))
+      .toContain("bool get isAwaitingReview => status == PropertyStatus.pending;");
+    expect(FORM).toContain("if (!_isEditing && context.read<PropertiesCubit>().myPendingCount >= PropertiesCubit.maxPendingPerUser) {");
+  });
+
+  it("waitingCount: the pending ones, and none a takedown hid, which the server's cap does not count either", () => {
+    const ad = (status: string, takenDown = false) => ({ status, takenDown });
+    expect(waitingCount([])).toBe(0);
+    expect(waitingCount([ad("pending"), ad("approved"), ad("rejected"), ad("pending"), ad("pending", true)])).toBe(2);
+    expect(PROPERTY_PENDING_CAP_SQL).toContain("status = 'pending' AND deleted_at IS NULL");
+  });
+
+  it("a new ad's count, over «عقاراتي»'s first page through core's myProperties, reaches the form", () => {
     const page = readFileSync(join(__dirname, "..", "..", "app/me/properties/new/page.tsx"), "utf8");
     const api = page.slice(page.indexOf("async function apiComposer("), page.indexOf("export default async function"));
-    expect(api).toMatch(/currentMe\(async \(tx\) => \{\s*const \{ rows: \[waiting\] \} = await tx\.query\(PROPERTY_PENDING_CAP_SQL, \[MAX_PENDING_PROPERTIES\]\);/);
+    expect(api).toMatch(/currentMe\(async \(tx\) => waitingCount\(\(await myProperties\(tx, \{ limit: MINE_PAGE \}\)\)\.items\)\);/);
+    expect(page).toContain("const MINE_PAGE = 50;");
     expect(api).toContain("pendingCount: found.also,");
     expect(page).toContain("pendingCount={pendingCount}");
   });

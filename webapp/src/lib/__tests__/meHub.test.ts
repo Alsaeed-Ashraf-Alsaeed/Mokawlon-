@@ -64,11 +64,12 @@ describe("the hub's read on the new backend (currentMe)", () => {
   });
 
   // The property composer adds ONE thing since phase 2: the count of the visitor's ads waiting for review, which the
-  // app's form says first (83ddc56a, the cap of five), bounded by the cap, in the same transaction.
+  // app's form says first (83ddc56a, the cap of five), over «عقاراتي»'s first page (core's myProperties), in the same
+  // transaction.
   it("and the property composer the cap's count alone", () => {
     const src = webapp("src/app/me/properties/new/page.tsx");
     expect(src.match(/currentMe\(/g)).toHaveLength(1);
-    expect(src).toMatch(/currentMe\(async \(tx\) => \{\s*const \{ rows: \[waiting\] \} = await tx\.query\(PROPERTY_PENDING_CAP_SQL, \[MAX_PENDING_PROPERTIES\]\);\s*return Number\(waiting\?\.n \?\? 0\);\s*\}\);/);
+    expect(src).toMatch(/currentMe\(async \(tx\) => waitingCount\(\(await myProperties\(tx, \{ limit: MINE_PAGE \}\)\)\.items\)\);/);
   });
 });
 

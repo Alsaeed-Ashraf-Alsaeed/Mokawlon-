@@ -46,10 +46,17 @@ const server = vi.hoisted(() => ({
   // core's statements as the database would; null is nobody signed in.
   visitor: true, statements: [] as Array<{ text: string; values?: unknown[] }>,
   answer: (_text: string, _values?: unknown[]): unknown[] => [],
+  // currentMe's `also` — a page's read in the same transaction — is run against `answer` only where a case asks for it.
+  runAlso: false,
 }));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
 vi.mock("@/lib/auth/account", () => ({
-  currentMe: async () => (server.asked.push("currentMe"), server.me),
+  currentMe: async (also?: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("currentMe");
+    if (!server.me || !server.runAlso || !also) return server.me;
+    const tx = { query: async (text: string, values?: unknown[]) => (server.statements.push({ text, values }), { rows: server.answer(text, values) }) };
+    return { ...(server.me as object), also: await also(tx) };
+  },
   asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
     server.asked.push("asVisitor");
     if (!server.visitor) return null;
@@ -134,6 +141,7 @@ const BODY = {
 beforeEach(async () => {
   store.writes.length = 0; store.notified.length = 0; store.uploaded.length = 0; store.fail = null;
   pipe.sent.length = 0; server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => [];
+  server.runAlso = false;
   (await import("@/lib/api/placeIds")).forgetPlaceIds();
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -506,6 +514,28 @@ describe("the page, run with its server reads stood in", () => {
     expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: undefined, nafathVerified: false, nafathGate: { requiredForPublishers: false } }]);
     expect(all(page, NafathBanner)).toEqual([]);
     expect(server.asked).toEqual(["currentMe"]);
+  });
+
+  // The cap said first (83ddc56a) counts as the app's form counts it, «by whatever [mine] holds»: the waiting ads among
+  // «عقاراتي»'s first page, core's own read of it, in the visitor's one transaction. No statement of the website's own.
+  it("on the new backend, a new ad's count of waiting ads: «عقاراتي»'s first page as the visitor (core's myProperties), the pending ones that stand", async () => {
+    const { PropertyForm } = await import("@/components/properties/PropertyForm");
+    server.runAlso = true;
+    const ad = (id: string, status: string, takenDown = false) => ({
+      id, slug: id, title: "إعلان للاختبار", property_type: "villa", offer_type: "sale", offer_group: "sale", price: null,
+      status, review_note: "", deal_status: "available", is_active: true, owner_visible: true, ad_license_number: "",
+      ad_license_expiry: null, licence_lapsed: false, posted_at: "2026-11-01T09:00:00Z", expires_at: null, photos: 0,
+      views: 0, taken_down: takenDown, sort_key: "2026-11-01 09:00:00+00",
+    });
+    server.answer = (text) => (text.includes("FROM properties p")
+      ? [ad("a", "pending"), ad("b", "approved"), ad("c", "pending"), ad("d", "rejected"), ad("e", "pending", true)] : []);
+    const page = await run("api", ME);
+    expect(all(page, PropertyForm).map((e) => e.props.pendingCount)).toEqual([2]);
+    expect(server.asked).toEqual(["currentMe"]);
+    // One statement, core's owner list: the visitor's own rows, fifty and one to see past them, no cursor, every deal.
+    expect(server.statements).toHaveLength(1);
+    expect(server.statements[0].text).toContain("WHERE p.owner_id = app_account_id()");
+    expect(server.statements[0].values).toEqual([51, null, null, null]);
   });
 
   it("on the new backend with نفاذ required and the visitor not verified: the form, which asks for Nafath at its last step — no block (ff096127)", async () => {

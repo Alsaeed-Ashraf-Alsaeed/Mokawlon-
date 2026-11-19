@@ -14,11 +14,10 @@ import { UUID_PATTERN } from "../../../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../../../backend/core/src/me.ts";
 import { nafathGate } from "../../../../../../backend/core/src/nafath.ts";
 import { placeCatalogue, placeNamesOf } from "../../../../../../backend/core/src/places.ts";
-import {
-  MAX_PENDING_PROPERTIES, myProperty, PROPERTY_PENDING_CAP_SQL,
-} from "../../../../../../backend/core/src/property-write.ts";
+import { myProperties, myProperty } from "../../../../../../backend/core/src/property-write.ts";
 import { MeShell } from "@/components/me/MeShell";
 import { PropertyForm } from "@/components/properties/PropertyForm";
+import { waitingCount } from "@/components/properties/propertyCap";
 import type { PropertyOwner } from "@/components/properties/propertyEngine";
 import { NafathBanner, NafathPublishBlock } from "@/components/me/NafathNotice";
 import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
@@ -29,6 +28,9 @@ type Search = Promise<{ edit?: string | string[] }>;
 
 /** An ad's id as the API takes one (core's UUID_PATTERN, which G8 and GET /me/properties/:id check before their query). */
 const AN_ID = new RegExp(UUID_PATTERN);
+
+/** «عقاراتي»'s first page, the owner's newest fifty (G12's largest page): the ads the cap's count is taken over. */
+const MINE_PAGE = 50;
 
 /** What the composer is drawn with, from whichever sign-in this build runs. */
 interface Composer {
@@ -106,12 +108,11 @@ async function apiComposer(edit: string | undefined): Promise<Composer | null> {
   // the visitor's, and reads as none, as an ad that is another's does: the composer opens as a new one. Bound unchecked,
   // Postgres would refuse it inside the transaction and the page would fail (the W-2j review's F2).
   if (!edit || !AN_ID.test(edit)) {
-    // The cap's count as the server counts it at the send (core's PROPERTY_PENDING_CAP_SQL, bounded by the cap): one
-    // more read, beside the account's.
-    const found = await currentMe(async (tx) => {
-      const { rows: [waiting] } = await tx.query(PROPERTY_PENDING_CAP_SQL, [MAX_PENDING_PROPERTIES]);
-      return Number(waiting?.n ?? 0);
-    });
+    // The cap's count as the app's form counts it (PropertiesCubit.myPendingCount, «by whatever [mine] holds»): the ads
+    // waiting for review among the visitor's own, «عقاراتي»'s first page (core's myProperties, the API's
+    // GET /me/properties), read beside the account's in the visitor's one transaction. The server counts again at the
+    // send (core's createProperty) and refuses past the cap.
+    const found = await currentMe(async (tx) => waitingCount((await myProperties(tx, { limit: MINE_PAGE })).items));
     if (!found) return null;
     return {
       // No number of the visitor's: the new backend's form shows none, and a prop of a client component is in the page.
