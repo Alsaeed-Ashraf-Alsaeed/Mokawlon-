@@ -230,6 +230,9 @@ describe("which questions the form asks", () => {
     expect(open.indexOf("heatedPool")).toBe(open.indexOf("pool") + 1);
     expect(askedAnswers(villa, "sale", { pool: false, heatedPool: true, rooms: 4, weekendPrice: 900 })).toEqual({ pool: false, rooms: 4 });
     expect(askedAnswers(villa, "sale", { pool: true, heatedPool: true })).toEqual({ pool: true, heatedPool: true });
+    // The parent must itself be asked: a «نعم» kept from a list that asked it opens nothing where it is not.
+    const noPool = { ...villa, fields: villa.fields.filter((f) => f.key !== "pool") };
+    expect(keys(askedFields(noPool, "sale", { pool: true }))).not.toContain("heatedPool");
   });
 
   it("validateSpecs checks only what was asked, and a «مطلوب» ad requires nothing but is still checked", () => {
