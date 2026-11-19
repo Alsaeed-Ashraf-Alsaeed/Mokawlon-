@@ -116,6 +116,15 @@ describe("the standing on the bar", () => {
     // The mark alone is not «not picked»: a pending quote with it is waiting (the app's notPicked holds it to a refusal).
     expect(notPicked({ ...quote(), lostToHire: true })).toBe(false);
   });
+  it("D12's lostToHire is read, only when true, and the bar says «لم يتم اختيار عرضك» from it", async () => {
+    const { applicationFromMine } = await import("@/lib/api/quotes");
+    const row = (extra: Record<string, unknown>) => ({ id: "q1", message: "نستطيع البدء خلال أسبوع", status: "rejected", price: 15000, filedAt: "2026-10-22T08:00:00.000Z", ...extra });
+    const lost = applicationFromMine(row({ lostToHire: true }));
+    expect(lost.lostToHire).toBe(true);
+    expect(quoteStanding(lost).label).toBe("لم يتم اختيار عرضك");
+    for (const v of [false, undefined, "true"]) expect("lostToHire" in applicationFromMine(row({ lostToHire: v }))).toBe(false);
+    expect(quoteStanding(applicationFromMine(row({ lostToHire: false }))).label).toBe("لم يتم قبول عرضك");
+  });
   it("«تفاصيل عرضك» opens «عرضي على هذا المشروع» by the project's id; a Firebase build, «عروضي»", () => {
     expect(myOfferHref("01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b", "api")).toBe("/me/offers/01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b");
     expect(myOfferHref("a b", "api")).toBe("/me/offers/a%20b");
