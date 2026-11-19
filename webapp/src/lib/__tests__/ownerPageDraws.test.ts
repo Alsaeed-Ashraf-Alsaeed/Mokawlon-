@@ -57,12 +57,17 @@ describe("the owner's own page", () => {
     expect(LISTING.hidden?.status).toBe("paused");
     state.found = { kind: "page", view: LISTING };
     expect(links(await listingPage())).toEqual([]);
-    // The number put back, as a Firestore page carries it, on the owner's view and on everybody else's: still no link.
-    for (const view of [{ ...LISTING, contactDigits: NUMBER.replace(/\D/g, "") }, { ...LISTING, hidden: null, contactDigits: NUMBER.replace(/\D/g, "") }]) {
+    // The number put back, as a Firestore page carries it, on the owner's view and on everybody else's — a live listing
+    // with its id, so every door of the side card is drawn («مراسلة» among them): still no link.
+    const digits = NUMBER.replace(/\D/g, "");
+    const views = [{ ...LISTING, contactDigits: digits }, { ...LISTING, hidden: null, advertKey: "0b9d2c3e-5f61-4a7b-8c9d-0e1f2a3b4c5d", contactDigits: digits }];
+    state.found = { kind: "page", view: views[1] };
+    expect(strings(await listingPage())).toContain("مراسلة");
+    for (const view of views) {
       state.found = { kind: "page", view };
       const tree = await listingPage();
       expect(links(tree)).toEqual([]);
-      expect(strings(tree).some((t) => t.includes(NUMBER.replace(/\D/g, "").slice(3)))).toBe(false);
+      expect(strings(tree).some((t) => t.includes(digits.slice(3)))).toBe(false);
     }
   });
 
