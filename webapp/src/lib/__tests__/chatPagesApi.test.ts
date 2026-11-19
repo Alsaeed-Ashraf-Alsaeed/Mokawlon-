@@ -223,6 +223,31 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     }
   });
 
+  it("every chats list is sorted by its latest message, newest first: an unread chat keeps its highlight and its place (c73d7294)", async () => {
+    // J1's own order, asked of the database for every tab and kind: the latest message (or the opening) first, the id as the
+    // tiebreak; no unread-first group since 18 Nov (the owner: «I want to sort every chat list with the latest message sent»).
+    server.threads = [
+      threadRow(1, { id: uuid(4, 1), name: "الأحدث" }),
+      threadRow(2, { id: uuid(4, 2), name: "غير مقروءة" }, { unread: [4, 0] }),
+      threadRow(3, { id: uuid(4, 3), name: "الأقدم" }),
+    ];
+    const html = await inbox();
+    const j1 = server.tx.find((q) => q.text.includes("FROM chat_threads_open t") && q.text.includes("ORDER BY"))!.text;
+    expect(j1).toContain("ORDER BY coalesce(t.last_message_at, t.created_at) DESC, t.id DESC");
+    expect(j1).not.toMatch(/unread_(low|high)\s*>\s*0\s*(DESC|THEN)/);
+    // The page keeps that order: no sort of its own, the unread one between the two read ones, highlighted where it stands.
+    const cards = links(html).filter((l) => l.href.startsWith("/me/chats/") && l.href.length > "/me/chats/".length);
+    expect(cards.map((c) => c.href)).toEqual([T(1), T(2), T(3)].map((t) => `/me/chats/${t}`));
+    const classOf = (href: string) => html.match(new RegExp(`<a href="${href}"[^>]*data-class="([^"]*)"`))?.[1] ?? "";
+    expect(classOf(`/me/chats/${T(2)}`)).toContain("border-accent/60 bg-tint/[0.42]");
+    expect(classOf(`/me/chats/${T(1)}`)).toContain("border-black/[0.08] bg-white");
+    expect(classOf(`/me/chats/${T(1)}`)).not.toContain("bg-tint/[0.42]");
+    // The app's list: the same order where it moves a row itself (chat_cubit.dart's _threadOrder, no unread group).
+    const cubit = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/logic/chat_cubit/chat_cubit.dart"), "utf8");
+    expect(cubit).toContain("_threadOrder");
+    expect(cubit).not.toContain("unreadFirst");
+  });
+
   it("the three top tabs and the chips are links to their tabs, in the app's order, the one shown current", async () => {
     const top = (on: string): [string, string, boolean][] => [
       ["نشطة", "/me/chats", on === "open"], ["مكتملة", "/me/chats?state=agreed", on === "agreed"],
@@ -419,21 +444,26 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     // The price whole: nothing on it cuts, hides or holds it to one line (it wraps to its own line instead).
     for (const cut of ["truncate", "overflow-hidden", "text-ellipsis", "whitespace-nowrap", "line-clamp-1"]) expect(price, cut).not.toContain(cut);
     expect(classOf(row, "data-row")!.split(" ")).toContain("flex-wrap");
-    // In the row's order: the title, the price between two spacers, then the status, outside the wrapping row.
+    // In the row's order (the app's 46cfa3cf, «its price right after its title and its status at the end»): the title, the
+    // price RIGHT AFTER it with nothing growing between them, then the status, outside the wrapping row, which takes the rest of
+    // the line, so what the row leaves sits between the price and the status.
     expect(row.indexOf("شقة في الملقا")).toBeLessThan(row.indexOf("85,000"));
-    expect(row.match(/<span aria-hidden="true" class="grow"><\/span>/g)).toHaveLength(2);
-    expect(row.lastIndexOf('<span aria-hidden="true" class="grow"></span>')).toBeLessThan(row.indexOf("متاح"));
+    expect(row).not.toContain('class="grow"');
+    expect(classOf(row, "data-row")!.split(" ")).toContain("flex-1");
     expect(row.indexOf("</div>", row.indexOf("85,000"))).toBeLessThan(row.indexOf("متاح"));
-    // With no status (a word this build does not know yet: core sends none such today), one spacer: the price ends the row.
+    expect(readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/chat/chat_card.dart"), "utf8"))
+      .toContain("// The title and its price together at the start, the status at the end: what the row leaves sits between them.");
+    // With no status (a word this build does not know yet: core sends none such today): the price follows the title and ends it.
     const { ChatCard } = await import("@/components/chat/ChatCard");
     const view: ChatCardView = {
-      id: T(9), href: `/me/chats/${T(9)}`, name: "أبو فهد", gone: false, avatar: { kind: "letter", letter: "أ" }, role: "المعلن",
-      verified: false, nafath: false, personLine: null, time: "منذ يوم", last: "آخر رسالة", unread: 0, unreadLabel: null,
+      id: T(9), href: `/me/chats/${T(9)}`, name: "أبو فهد", gone: false, avatar: { kind: "letter", letter: "أ" },
+      mark: { glyph: "listing", ink: "#C1612B", label: "سلعة" }, role: "المعلن",
+      verified: false, nafath: false, fal: false, personLine: null, time: "منذ يوم", last: "آخر رسالة", unread: 0, unreadLabel: null,
       panel: { kind: "listing", advert: "listing", title: "أسمنت", status: null, price: "1500 ريال" },
     };
     const [[, , bare]] = panelsOf(renderToStaticMarkup(createElement(ChatCard, { view })));
-    expect(bare.match(/<span aria-hidden="true" class="grow"><\/span>/g)).toHaveLength(1);
-    expect(bare.indexOf('<span aria-hidden="true" class="grow"></span>')).toBeLessThan(bare.indexOf("1500 ريال"));
+    expect(bare).not.toContain('class="grow"');
+    expect(bare.indexOf("أسمنت")).toBeLessThan(bare.indexOf("1500 ريال"));
   });
 
   it("no photograph of a listing: the one picture on a card is the person's own", async () => {

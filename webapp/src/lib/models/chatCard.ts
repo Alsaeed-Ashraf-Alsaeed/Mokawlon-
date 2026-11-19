@@ -108,6 +108,8 @@ export interface CardPerson {
   city: string;
   verified: boolean;
   nafathVerified: boolean;
+  /** Their FAL is verified at REGA and current (0488; the owner, 18 Nov 2026: «yes»): a badge, never the number. */
+  falVerified: boolean;
   /** The combined rating their profile shows; null with none. */
   rating: { avg: number; count: number } | null;
   /** A contractor's trade ids, in the server's order; none for a customer. */
@@ -130,6 +132,8 @@ export function cardPersonOf(person: unknown): CardPerson | null {
     city: typeof p.city === "string" ? p.city.trim() : "",
     verified: p.verified === true,
     nafathVerified: p.nafathVerified === true,
+    // An older server sends none: no badge (the app's ChatPerson.fromWire, 2a3a2eeb).
+    falVerified: p.falVerified === true,
     rating: rated ? { avg: avg!, count: Math.trunc(count!) } : null,
     tradeIds,
   };
@@ -158,6 +162,34 @@ export const PUBLIC_CONTRACTOR = "مقاول";
 export const PUBLIC_CUSTOMER = "صاحب مشروع أو عقار";
 export const PUBLIC_VERIFIED = "حساب موثق";
 export const PUBLIC_NAFATH = "موثق عبر النفاذ الوطني";
+/** The FAL badge's words (property_card.dart's kFalLicensed), which the chat card's badge is read by (chat_card.dart, 2a3a2eeb). */
+export const FAL_LICENSED = "مرخّص من فال";
+
+/**
+ * What kind of conversation a card is (the owner, 14 Nov 2026, first-hand: «every chat card should have an icon representing if
+ * this is a a good a project or aproperty so if the user opened the chats page all they can differentiate between them»; the app's
+ * 51b7d49d, chat_card.dart's chatKindMark): the badge on the avatar, the kind's own icon in white on the kind's own ink, named for a
+ * screen reader by `label`. A property (the house, blue), a project (the clipboard, purple), a good (the shop, terracotta), a
+ * sponsored ad (the megaphone, the sponsored amber every ad wears: SponsoredPalette.ink) and the pair's own chat about no listing
+ * (a person, teal); a kind this build does not know claims neither (a bubble, slate).
+ */
+export type KindGlyph = AdvertKind | "person" | "bubble";
+export interface ChatKindMark { glyph: KindGlyph; ink: string; label: string }
+const KIND_MARKS: Readonly<Record<AdvertKind, ChatKindMark>> = {
+  property: { glyph: "property", ink: "#2E6FA8", label: "عقار" },
+  request: { glyph: "request", ink: "#7A5AA8", label: "مشروع" },
+  listing: { glyph: "listing", ink: "#C1612B", label: "سلعة" },
+  sponsoredAd: { glyph: "sponsoredAd", ink: "#B8860B", label: "إعلان" },
+};
+const DIRECT_MARK: ChatKindMark = { glyph: "person", ink: "#1F7A8C", label: "محادثة مباشرة" };
+const UNKNOWN_MARK: ChatKindMark = { glyph: "bubble", ink: "#5B6B60", label: "محادثة" };
+
+/** The mark of a chat about `advertKind` as the reader keeps it (advertKindOf: '' for the pair's own chat, as ChatApi blanks an
+ *  unknown kind or a missing id): each known kind its own; '' the person's; any other word the bubble. */
+export function chatKindMark(advertKind: string): ChatKindMark {
+  if ((ADVERT_KINDS as readonly string[]).includes(advertKind)) return KIND_MARKS[advertKind as AdvertKind];
+  return advertKind === "" ? DIRECT_MARK : UNKNOWN_MARK;
+}
 
 /** The other party when the API names nobody, and when they deleted their account (ChatApi.someone, ChatApi.gone). */
 export const SOMEONE = "أحد المستخدمين";
@@ -339,9 +371,13 @@ export interface ChatCardView {
   name: string;
   gone: boolean;
   avatar: CardAvatar;
+  /** The conversation's kind, worn on the avatar on every card, a deleted account's too (chatKindMark). */
+  mark: ChatKindMark;
   role: string;
   verified: boolean;
   nafath: boolean;
+  /** «مرخّص من فال»: the person's FAL is current (a people chat only; none on a gone person). */
+  fal: boolean;
   /** The person's quiet line: city · ★ rating (count) · trades, each part present only when known; null with nothing. */
   personLine: { city: string; rating: { avg: string; count: number } | null; trades: string } | null;
   time: string;
@@ -400,9 +436,11 @@ export function chatCardView(t: Thread, names: CardNames, now: Date): ChatCardVi
     gone,
     avatar: gone ? { kind: "gone" } : picture !== "" ? { kind: "photo", src: picture }
       : letter !== null ? { kind: "letter", letter } : { kind: "person" },
+    mark: chatKindMark(advert),
     role: gone ? "" : roleWord(chip, about, person),
     verified: person?.verified ?? false,
     nafath: person?.nafathVerified ?? false,
+    fal: person?.falVerified ?? false,
     personLine,
     time: arabicRelativeTime(new Date(t.lastMessageAt ?? t.createdAt), now),
     last: t.lastMessageText === "" ? NO_MESSAGES : t.lastMessageText,

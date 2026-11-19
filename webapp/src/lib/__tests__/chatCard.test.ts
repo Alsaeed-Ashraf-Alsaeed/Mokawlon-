@@ -9,8 +9,8 @@ import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
-  ABOUT_STATUS_WORDS, MAX_TRADES, NO_NAMES, cardTrades, chatCardView, chipKindOf, nameOf, type CardChip, type CardNames,
-  type CardPanel,
+  ABOUT_STATUS_WORDS, FAL_LICENSED, MAX_TRADES, NO_NAMES, cardTrades, chatCardView, chatKindMark, chipKindOf, nameOf,
+  type CardChip, type CardNames, type CardPanel,
 } from "@/lib/models/chatCard";
 import { RELATIVE_TIME_FORMS, arabicRelativeTime } from "@/lib/models/time";
 import { ABOUT_STATUSES, type Thread } from "../../../../backend/core/src/chat.ts";
@@ -284,8 +284,11 @@ describe("«الأشخاص»: a chat about no listing is a normal chat with a pe
 
 describe("the conversation row", () => {
   it("a deleted account: «حساب غير موجود», the person-off mark, no role or person even on a people chat", () => {
-    const v = view(thread({ otherGone: true, otherName: "", person: { kind: "contractor", city: "الرياض", verified: true, nafathVerified: true, rating: null, trades: [] } }));
-    expect(v).toMatchObject({ name: "حساب غير موجود", gone: true, avatar: { kind: "gone" }, role: "", verified: false, nafath: false, personLine: null });
+    const v = view(thread({ otherGone: true, otherName: "", person: { kind: "contractor", city: "الرياض", verified: true, nafathVerified: true, falVerified: true, rating: null, trades: [] } }));
+    expect(v).toMatchObject({ name: "حساب غير موجود", gone: true, avatar: { kind: "gone" }, role: "", verified: false, nafath: false, fal: false, personLine: null });
+    // The kind stays on a deleted account's card: the chat is still about what it was about (51b7d49d).
+    expect(v.mark).toEqual({ glyph: "person", ink: "#1F7A8C", label: "محادثة مباشرة" });
+    expect(view(property({}, { otherGone: true })).mark.label).toBe("عقار");
     expect(view(property({}, { otherGone: true })).role).toBe("");
   });
 
@@ -381,6 +384,96 @@ describe("the time on the card, the app's ladder", () => {
     expect(list("arabicDayForms")).toEqual([...RELATIVE_TIME_FORMS.day]);
     expect(list("_monthForms")).toEqual([...RELATIVE_TIME_FORMS.month]);
     expect(list("_yearForms")).toEqual([...RELATIVE_TIME_FORMS.year]);
+  });
+});
+
+describe("every card wears its kind on its avatar (51b7d49d), and a person's FAL badge (2a3a2eeb)", () => {
+  const person = (p: Record<string, unknown>) => p as unknown as Thread["person"];
+
+  it("each kind its own icon, ink and name: a property, a project, a good, a sponsored ad, the pair's own chat", () => {
+    expect(view(property()).mark).toEqual({ glyph: "property", ink: "#2E6FA8", label: "عقار" });
+    expect(view(request()).mark).toEqual({ glyph: "request", ink: "#7A5AA8", label: "مشروع" });
+    expect(view(listing()).mark).toEqual({ glyph: "listing", ink: "#C1612B", label: "سلعة" });
+    expect(view(sponsored()).mark).toEqual({ glyph: "sponsoredAd", ink: "#B8860B", label: "إعلان" });
+    expect(view(thread()).mark).toEqual({ glyph: "person", ink: "#1F7A8C", label: "محادثة مباشرة" });
+    // The reader blanks a kind it does not know, or a kind with no advert, as ChatApi does: the pair's own chat's mark.
+    expect(view(thread({ advertKind: "boat" as never, advertId: ADVERT })).mark.label).toBe("محادثة مباشرة");
+    expect(view(thread({ advertKind: "property", advertId: null })).mark.label).toBe("محادثة مباشرة");
+    // A word the build does not know, handed to the mark itself, claims neither a listing nor a person.
+    expect(chatKindMark("boat")).toEqual({ glyph: "bubble", ink: "#5B6B60", label: "محادثة" });
+    // No two kinds look alike.
+    const inks = ["property", "request", "listing", "sponsoredAd", "", "boat"].map((k) => chatKindMark(k).ink);
+    expect(new Set(inks).size).toBe(6);
+  });
+
+  it("the inks are the app's own: the inbox's palette and the sponsored amber", () => {
+    const app = readFileSync(join(APP, "ui/widgets/chat/chat_card.dart"), "utf8");
+    const ink = (hex: string) => `Color(0xFF${hex.slice(1).toUpperCase()})`;
+    for (const [kind, icon] of [["property", "home_work"], ["request", "assignment"], ["listing", "storefront"]] as const) {
+      const m = chatKindMark(kind);
+      expect(app).toContain(`ChatKindMark(Icons.${icon}, ${ink(m.ink)}, '${m.label}')`);
+    }
+    expect(app).toContain(`ChatKindMark(Icons.campaign, SponsoredPalette.ink, '${chatKindMark("sponsoredAd").label}')`);
+    expect(readFileSync(join(APP, "ui/widgets/sponsored/sponsored_card.dart"), "utf8")).toContain(`static const Color ink = ${ink(chatKindMark("sponsoredAd").ink)};`);
+    expect(app).toContain(`? const ChatKindMark(Icons.person, ${ink(chatKindMark("").ink)}, '${chatKindMark("").label}')`);
+    expect(app).toContain(`: const ChatKindMark(Icons.chat_bubble, ${ink(chatKindMark("x").ink)}, '${chatKindMark("x").label}');`);
+  });
+
+  it("«مرخّص من فال» beside the tick and the shield, only for a person whose FAL is current; never a number", () => {
+    const fal = view(thread({ person: person({ kind: "contractor", verified: true, nafathVerified: true, falVerified: true, trades: [] }) }));
+    expect(fal).toMatchObject({ verified: true, nafath: true, fal: true });
+    expect(view(thread({ person: person({ kind: "contractor", falVerified: false, trades: [] }) })).fal).toBe(false);
+    // An older server sends none: no badge; anything but true is none.
+    expect(view(thread({ person: person({ kind: "customer" }) })).fal).toBe(false);
+    expect(view(thread({ person: person({ kind: "customer", falVerified: "yes" }) })).fal).toBe(false);
+    // A listing's chat carries no person, so no badge.
+    expect(view(property({}, { person: person({ kind: "contractor", falVerified: true }) })).fal).toBe(false);
+    expect(FAL_LICENSED).toBe("مرخّص من فال");
+    const dart = readFileSync(join(APP, "ui/widgets/properties/property_card.dart"), "utf8");
+    expect(dart).toContain(`const String kFalLicensed = '${FAL_LICENSED}';`);
+    const card = readFileSync(join(APP, "ui/widgets/chat/chat_card.dart"), "utf8");
+    expect(card).toContain("if (person?.falVerified ?? false) ...<Widget>[");
+    expect(card).toContain("semanticLabel: kFalLicensed");
+  });
+
+  it("the card draws the badge and the FAL mark, each named for a screen reader", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { ChatCard } = await import("@/components/chat/ChatCard");
+    const html = (t: Thread) => renderToStaticMarkup(createElement(ChatCard, { view: view(t) }));
+    const withFal = html(thread({ person: person({ kind: "contractor", falVerified: true, trades: [] }) }));
+    expect(withFal).toContain(`aria-label="${FAL_LICENSED}"`);
+    expect(withFal).toContain('data-kind-mark="person"');
+    expect(withFal).toContain('aria-label="محادثة مباشرة"');
+    expect(html(thread({ person: person({ kind: "contractor", falVerified: false, trades: [] }) }))).not.toContain(FAL_LICENSED);
+    const prop = html(property());
+    expect(prop).toContain('data-kind-mark="property"');
+    expect(prop).toContain("background-color:#2E6FA8");
+  });
+
+  it("the calmer card: white with a hairline, an unread one washed and edged in green; one light disc read or not", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { ChatCard } = await import("@/components/chat/ChatCard");
+    const read = renderToStaticMarkup(createElement(ChatCard, { view: view(property()) }));
+    const unread = renderToStaticMarkup(createElement(ChatCard, { view: view(property({}, { unread: 3 })) }));
+    expect(read).toContain("border-black/[0.08] bg-white");
+    expect(read).not.toContain("bg-tint/[0.42]");
+    expect(unread).toContain("border-accent/60 bg-tint/[0.42]");
+    // The avatar's disc does not turn solid green when unread.
+    expect(unread).not.toContain("bg-accent text-white");
+    // The role a quiet grey word; the panel light grey, not tinted.
+    expect(read).toContain("bg-black/5 px-2 py-0.5 text-[11px] font-semibold text-ink-muted");
+    expect(read).toContain('data-panel="listing" class="@container mt-3 rounded-xl bg-black/[0.035]');
+    // The price right after the title: nothing grows between them.
+    const row = read.slice(read.indexOf('data-head=""'), read.indexOf('data-price=""'));
+    expect(row).not.toContain('class="grow"');
+    // The app's: a white card, a hairline, the wash and the edge.
+    const app = readFileSync(join(APP, "ui/widgets/chat/chat_card.dart"), "utf8");
+    expect(app).toContain("color: isUnread ? unreadFill : Colors.white,");
+    expect(app).toContain("static Color get unreadFill => AppTheme.tint.withValues(alpha: 0.42);");
+    expect(app).toContain("static Color get unreadEdge => AppTheme.accent.withValues(alpha: 0.6);");
+    expect(app).toContain("static Color get panelFill => Colors.black.withValues(alpha: 0.035);");
   });
 });
 
