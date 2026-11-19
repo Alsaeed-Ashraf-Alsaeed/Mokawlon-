@@ -115,3 +115,24 @@ describe("the card as drawn", () => {
     expect(delays[1]).toBeLessThan(delays[2]);
   });
 });
+
+describe("the hub mounts it under the account's header, as the app's profile does", () => {
+  const hub = readFileSync(join(ROOT, "webapp/src/app/me/page.tsx"), "utf8");
+
+  it("the app: the header card, then the ratings card, then the نفاذ banner", () => {
+    const page = dart("ui/pages/profile_page.dart");
+    const at = (s: string) => page.indexOf(s);
+    expect(at("ProfileHeaderCard(")).toBeGreaterThan(0);
+    expect(at("ProfileHeaderCard(")).toBeLessThan(at("ProfileRatingCard(summary: user.ratings"));
+    expect(at("ProfileRatingCard(summary: user.ratings")).toBeLessThan(at("NafathBannerLoader(verified: user.nafathVerified)"));
+  });
+
+  it("the site: after the phone and the account's pill, before the نفاذ banner, from the hub's own read of the account", () => {
+    const at = (s: string) => hub.indexOf(s);
+    expect(at("{roleLabel(hub.wasCustomer)}")).toBeGreaterThan(0);
+    expect(at("{roleLabel(hub.wasCustomer)}")).toBeLessThan(at("<ProfileRatingCard summary={hub.ratings} />"));
+    expect(at("<ProfileRatingCard summary={hub.ratings} />")).toBeLessThan(at("<NafathBanner "));
+    expect(hub).toMatch(/async function apiHub\(\)[\s\S]*?ratings: me\.ratings,[\s\S]*?\n}/);
+    expect(hub.match(/currentMe\(/g)).toHaveLength(1);
+  });
+});

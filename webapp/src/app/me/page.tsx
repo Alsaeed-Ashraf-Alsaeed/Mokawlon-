@@ -20,6 +20,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
 import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
 import { roleLabel } from "@/lib/signupRoles";
+import { ProfileRatingCard, type ProfileRatings } from "@/components/ratings/ProfileRatingCard";
 
 /**
  * The signed-in hub.
@@ -41,6 +42,8 @@ interface Hub {
   moderator: boolean;
   /** Which account this is, as the app's profile header names it (`roleLabel`); null where the build cannot say. */
   wasCustomer: boolean | null;
+  /** The account's ratings, from the same read (MeView.ratings); absent where the build has no ratings to show. */
+  ratings?: ProfileRatings;
 }
 
 async function firebaseHub(): Promise<Hub | null> {
@@ -94,6 +97,7 @@ async function apiHub(): Promise<Hub | null> {
     moderator: standing === "listed" || standing === "elevated",
     // The account's type, as the app reads it (me_api.dart: `wasCustomer` is `role == 'customer'`).
     wasCustomer: me.role === "customer",
+    ratings: me.ratings,
   };
 }
 
@@ -130,6 +134,13 @@ export default async function MePage() {
           </span>
         )}
       </p>
+
+      {/* «التقييمات» under the account's header, as the app's profile draws it (profile_page.dart). */}
+      {hub.ratings !== undefined && (
+        <div className="mt-6">
+          <ProfileRatingCard summary={hub.ratings} />
+        </div>
+      )}
 
       <div className="mt-6">
         <NafathBanner verified={nafathVerified} gate={nafathGate} />
