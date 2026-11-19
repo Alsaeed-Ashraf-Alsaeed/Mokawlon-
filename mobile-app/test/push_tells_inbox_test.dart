@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // A push that lands while the app is open, or one that is tapped, tells the inbox (P-32), so an API

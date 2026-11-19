@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // The users cubit's projects board through the public read seam (H5-0b): the board is asked of the

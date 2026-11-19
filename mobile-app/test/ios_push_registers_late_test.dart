@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // PUSH ON iOS NEEDS A firebase_messaging THAT SETS ITSELF UP WHEN IT REGISTERS LATE (the owner, 15 Nov 2026, first-hand:

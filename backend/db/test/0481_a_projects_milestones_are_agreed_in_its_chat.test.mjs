@@ -1,6 +1,6 @@
 // منصة مقاولون — 0481: a project's milestones are agreed in its chat, each step a card there and a notice to the other side; the
 // accepted offer's milestones are the project's first ones; the project closes when both agree.
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // Every write here is made the way production makes it: the hire through application_decide as the customer, every step through

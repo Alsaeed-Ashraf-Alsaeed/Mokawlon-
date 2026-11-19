@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // Tests for the loaders' own logic: the slug, the date shapes, and the two
@@ -55,7 +55,7 @@ describe('the slug is a public URL, so it must not carry a phone number', () => 
     // Not hypothetical: verifier J caught this against a real load, on slugs
     // this function generated an hour after it was written. People put their
     // number in their name, and the old sitemap published 2,513 of them.
-    for (const name of ['أحمد للمقاولات 0551234567', 'مؤسسة ضحى 966551234567 القمة',
+    for (const name of ['أحمد للمقاولات 0551234567', 'مؤسسة فوز 966551234567 المدنية',
                         '0551234567', '٠٥٥١٢٣٤٥٦٧']) {
       const s = slugify(name, UUID);
       assert.doesNotMatch(s, /[0-9٠-٩]{7,}/, `${name} → ${s}`);

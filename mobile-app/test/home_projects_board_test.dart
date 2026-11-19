@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE PROJECTS BOARD IS NOT A CUSTOMER'S (the owner, 12 Nov 2026, first-hand: «projects listing should not appear

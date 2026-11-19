@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // The map's pins are held for the cache window UNDER THE BOARD'S FILTERS (owner, 17 Nov 2026: the map's «الفلاتر» «does the

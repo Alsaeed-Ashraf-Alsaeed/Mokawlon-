@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE EVENTS THAT READ WHAT WAITS ON THE CALLER (S-H; owner, 12 Nov 2026): a deal push while the app is open, and the strip's own

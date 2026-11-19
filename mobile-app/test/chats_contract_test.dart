@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE CONTRACT LINE, SAID ONCE, IN A DIALOG, WHEN THE CHATS ARE OPENED (the owner, 16 Nov 2026, first-hand: «in the chats the your

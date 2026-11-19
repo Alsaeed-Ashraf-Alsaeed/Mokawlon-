@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE CLOSED-CHATS WIRE, AS THE APP READS IT (PLAN §6, §19.4; B3 serves it). J1 is asked a tab at a time (`state`, `kind`), and a

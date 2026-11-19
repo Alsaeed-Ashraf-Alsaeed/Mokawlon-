@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /// A project's trades follow its type (full walk, 9 Nov, HIGH): the form seeded the trades only
 /// while the list was empty, so a type changed in the same form, or a restored draft, kept the

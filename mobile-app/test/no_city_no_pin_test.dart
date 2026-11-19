@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // NO CITY, NO PIN (phone's look on the demo phone, 15 Nov 2026, after the overall stars shipped: «مقاول 1» has set no city,

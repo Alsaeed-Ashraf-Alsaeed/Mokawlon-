@@ -335,7 +335,7 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
 
   it("each card as the app draws it: a property's, a closed project's, a person's, a sponsored ad's, a deleted account's, a sold good's, a project in hand's", async () => {
     server.threads = [
-      threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, {
+      threadRow(1, { id: uuid(4, 1), name: "مؤسسة فوز" }, {
         kind: "property", unread: [2, 0], about: {
           title: "شقة في الملقا", mine: false, status: "live", property_type: "apartment", offer_type: "yearlyRent",
           offer_group: "rent", price: 85000, price_negotiable: false, area: 120, bedrooms: 3, bathrooms: 2, city_id: 1,
@@ -379,7 +379,7 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     // A listing's ONE row, in its order: the title, the price, the status (the owner, 14 Nov 2026). NOTHING ELSE about it: no
     // facts or place, no deal, quote or hire, no closed footer, open or closed.
     expect(said).toEqual([
-      "م مؤسسة ضحى المعلن منذ 15 يومًا آخر رسالة 1 2 شقة في الملقا 85,000 ريال / سنويًا متاح",
+      "م مؤسسة فوز المعلن منذ 15 يومًا آخر رسالة 1 2 شقة في الملقا 85,000 ريال / سنويًا متاح",
       "أ أبو فهد العميل منذ 16 يومًا آخر رسالة 2 ترميم فيلا من 50,000 إلى 80,000 ريال مكتمل",
       "مؤسسة البناء مقاول منذ 17 يومًا جدة · 4.5 (12) · سباك · كهربائي آخر رسالة 3",
       "أ أحد المستخدمين صاحب مشروع أو عقار منذ 18 يومًا آخر رسالة 4 بخصوص إعلانك: خصم على العزل متاح",
@@ -396,7 +396,7 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
 
   it("a listing's row: the title cut first, the price never cut, the status at the end of the first line", async () => {
     server.threads = [
-      threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, {
+      threadRow(1, { id: uuid(4, 1), name: "مؤسسة فوز" }, {
         kind: "property", about: {
           title: "شقة في الملقا", mine: false, status: "live", property_type: "apartment", offer_type: "yearlyRent",
           offer_group: "rent", price: 85000, price_negotiable: false, area: 120, bedrooms: 3, bathrooms: 2, city_id: 1, district_id: 10,
@@ -439,7 +439,7 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
   it("no photograph of a listing: the one picture on a card is the person's own", async () => {
     const photo = "https://files.mokawlon.com/public/avatars/b.webp";
     server.threads = [
-      threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, {
+      threadRow(1, { id: uuid(4, 1), name: "مؤسسة فوز" }, {
         kind: "property", image: photo, about: {
           title: "شقة", mine: false, status: "live", property_type: "apartment", offer_type: "sale", offer_group: "sale",
           price: 1, area: 1, bedrooms: 1, bathrooms: 1, city_id: 1, district_id: 10, deal: null,
@@ -541,12 +541,12 @@ describe("one conversation on the new backend: J3, as the visitor", () => {
   };
 
   it("hands the room J3's thread and messages, oldest first, and no more than the room draws", async () => {
-    server.threads = [threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, { low: false, unread: [3, 9] })];
+    server.threads = [threadRow(1, { id: uuid(4, 1), name: "مؤسسة فوز" }, { low: false, unread: [3, 9] })];
     server.messages = [messageRow(3, false), messageRow(2, true), messageRow(1, false)];
     const tree = await chat(T(1));
     expect(server.asked).toEqual(["asVisitor"]);
     expect(room(tree)).toEqual({
-      chatId: T(1), otherId: uuid(4, 1), otherName: "مؤسسة ضحى", initialUnread: 3, hasOlder: false,
+      chatId: T(1), otherId: uuid(4, 1), otherName: "مؤسسة فوز", initialUnread: 3, hasOlder: false,
       initial: [1, 2, 3].map((n) => ({
         id: M(n), mine: n === 2, text: `رسالة ${n}`, imageUrl: null, sentAt: new Date(messageRow(n, false).sent_at).toISOString(),
       })),
@@ -554,7 +554,7 @@ describe("one conversation on the new backend: J3, as the visitor", () => {
       closure: { closedAs: "", project: false, gone: false },
     });
     const [shell] = named(tree, "MeShell");
-    expect(props<{ title: string; lede?: string }>(shell)).toMatchObject({ title: "مؤسسة ضحى", lede: "ترميم حمام" });
+    expect(props<{ title: string; lede?: string }>(shell)).toMatchObject({ title: "مؤسسة فوز", lede: "ترميم حمام" });
     // J3's page: 25, asked as 26.
     expect(server.tx.find((q) => q.text.includes("FROM messages m"))?.values).toEqual([T(1), null, 26]);
   });

@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE BOARD TAB'S NAME IN A CONTRACTOR'S BAR (the owner, 10 Nov 2026: "contractor app in the bottom bar

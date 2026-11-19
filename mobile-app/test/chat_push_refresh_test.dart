@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // A PUSH ABOUT A CONVERSATION, HEARD WHILE THE APP IS OPEN, READS THE LIST AGAIN (owner, 12 Nov 2026: «you have to use FCM to

@@ -1,5 +1,5 @@
 // منصة مقاولون — 0482: the open asks of one hire are found without walking its history.
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // The question is core's, word for word in shape: the project chat's top card (milestones.ts's hireCardSql, `waits_for_me`) and the

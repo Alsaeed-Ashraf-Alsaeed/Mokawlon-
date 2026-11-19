@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // WHAT AN ACCOUNT'S RATINGS ARE MADE OF (S-R; owner, 12 Nov 2026): three kinds, projects, properties and goods, each with a count and an

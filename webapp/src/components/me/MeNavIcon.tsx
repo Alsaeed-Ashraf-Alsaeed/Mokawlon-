@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /** The account rail's glyphs. Inline for the reason `PropertyGroupIcon` is:
  *  thirteen paths weigh less than any package that could supply them. */

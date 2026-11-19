@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // ONE ROOM'S PROPERTY DEAL (S-A; owner, 10 Nov 2026): what is read for the thread, the four things a person does with it,

@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // ONE LIST PER TAB (PLAN §10.1; the owner, 13 Nov 2026: «top two tabs closed and opened», the people tab ~18:38; 14 Nov: three top

@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // «الأفضل تقييماً» HAS THE DIRECTORY'S FILTERS (the owner, 14 Nov 2026, first-hand: «in the all contractors best rated ones the

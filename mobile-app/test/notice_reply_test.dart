@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // «رد» ON A NOTICE OF ONE RATING (0458; the owner, 15 Nov 2026, first-hand: «when a user get a rating show them a notifcation and a

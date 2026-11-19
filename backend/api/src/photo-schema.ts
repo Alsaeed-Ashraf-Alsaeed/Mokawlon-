@@ -1,5 +1,5 @@
 // منصة مقاولون — the ordered gallery a draft may send instead of its uploads (H4i, 0302).
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // ONE DEFINITION FOR THE FOUR BOARDS, so the entry shapes cannot drift apart between a listing and

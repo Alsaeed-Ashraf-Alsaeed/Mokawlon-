@@ -1,5 +1,5 @@
 // منصة مقاولون — the cards of what somebody saved, read by id: one statement for each list (W-2w).
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // L1 (`savedIds`, social.ts) answers a saved list as ids, newest save first, and a client that shows the list as

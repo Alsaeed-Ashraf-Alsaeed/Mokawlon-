@@ -57,7 +57,7 @@ Yes, but it is an approval, not a signup, and that shapes questions 5 and 6.
   **Technology Control Company (TCC)**, both DGA-licensed for it. A private
   platform integrates through that channel, not by registering a developer
   account.
-- It requires a **registered Saudi entity** — مؤسسة ضحى القمة للمقاولات — and a
+- It requires a **registered Saudi entity** — مؤسسة فوز المدنية — and a
   stated lawful purpose for holding national identities. "REGA requires it for
   our licence" is the strongest purpose there is, which is exactly why question
   5 asks for it in writing.

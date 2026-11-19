@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE PROPERTY DEAL'S STRIP IN THE CHAT (S-A/A-1; owner, 10 Nov 2026), DRAWN: which band each state of a thread makes and what

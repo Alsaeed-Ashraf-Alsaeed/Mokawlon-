@@ -2,7 +2,7 @@
 // `thread`, D18's `rounds`; H5-1d). Its own module because both quote modules read it, and
 // `application-read.ts` already imports from `application-write.ts` at load — the reverse import
 // would be a cycle whose first victim is `QUOTE_COLUMNS`, built from `PROPOSED_STAGES_SQL` at load.
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import type { Queryer } from './properties.ts';
 

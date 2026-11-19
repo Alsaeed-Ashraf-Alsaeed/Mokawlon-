@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE APP COMING BACK FROM THE BACKGROUND READS THE PAGE ON SCREEN AGAIN (E8, 13 Nov 2026; the owner, 12 Nov: «every push

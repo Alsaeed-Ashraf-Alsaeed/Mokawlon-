@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE BANNER OF A PUSH HEARD WHILE THE APP IS ON SCREEN, ON THE APP'S OWN WIRING (owner, 12 Nov 2026: notifications «should always

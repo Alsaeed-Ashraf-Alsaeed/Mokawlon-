@@ -1,7 +1,7 @@
 // منصة مقاولون — a quote's milestones on the wire (H5-1a, 0303): what D13 takes and what every quote
 // reader answers. ONE DEFINITION for both route files, so the shape the contractor sends and the
 // shape the customer reads cannot drift apart.
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 
 /**

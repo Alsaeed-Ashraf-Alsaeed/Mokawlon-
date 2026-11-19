@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE PROPERTY MAP, THE WHOLE SCREEN, WITH THE BOARD'S OWN FILTERS (owner, 17 Nov 2026, first-hand: «pressing on the filter in

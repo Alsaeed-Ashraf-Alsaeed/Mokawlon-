@@ -1,5 +1,5 @@
 // منصة مقاولون — the content a report or a block names when its page names nobody (REPORT-BY-CONTENT: O1b, M2b).
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // ONE DEFINITION FOR THE TWO DOORS, so a report and a block cannot come to name content differently. The body names

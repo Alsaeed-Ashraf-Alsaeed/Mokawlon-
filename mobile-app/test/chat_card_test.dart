@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE CHAT CARD (the owner, 13 Nov 2026, first-hand: «all these details should appear in the chats page in the cards» ~17:42; «3-no

@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // «عقاراتي» DRAWS EACH AD AS ONE CARD (the owner, first-hand, 16 Nov 2026: the edit button, the status and the views go

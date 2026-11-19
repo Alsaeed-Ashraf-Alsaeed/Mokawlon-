@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // A CHAT CLOSES WITH ITS ADVERT (B4 of the owner's approved chats plan, 13 Nov 2026, first-hand: «5-yes the plan is good»; and

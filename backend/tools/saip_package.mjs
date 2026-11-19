@@ -40,7 +40,7 @@ const OUT = join(ROOT, "docs/saip");
  * in task 17 of TODO.md and changes which documents SAIP then asks for.
  */
 const AUTHOR = process.env.SAIP_AUTHOR || "السيد بدير";
-const OWNER = process.env.SAIP_OWNER || "مؤسسة ضحى القمة للمقاولات";
+const OWNER = process.env.SAIP_OWNER || "مؤسسة فوز المدنية";
 
 /** Paths that are never the author's own code. */
 const EXCLUDE_DIRS = new Set([

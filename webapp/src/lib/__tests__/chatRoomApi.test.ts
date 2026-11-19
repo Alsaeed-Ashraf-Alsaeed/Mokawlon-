@@ -25,7 +25,7 @@ describe("the window: one message per id, in the server's order", () => {
   it("names an account the server names with '' «أحد المستخدمين» (ChatApi.someone), and keeps any other name", () => {
     expect(partyName("")).toBe("أحد المستخدمين");
     expect(partyName("   ")).toBe("أحد المستخدمين");
-    expect(partyName("مؤسسة ضحى")).toBe("مؤسسة ضحى");
+    expect(partyName("مؤسسة فوز")).toBe("مؤسسة فوز");
   });
 
   it("reads a message from the API's JSON, and nothing else as one", () => {

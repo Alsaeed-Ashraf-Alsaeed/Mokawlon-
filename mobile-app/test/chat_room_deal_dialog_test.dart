@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // E6, THE QUESTION ASKED IN A DIALOG (the owner, 13 Nov 2026, first-hand: «when the user send that a properrty is confirmed by one

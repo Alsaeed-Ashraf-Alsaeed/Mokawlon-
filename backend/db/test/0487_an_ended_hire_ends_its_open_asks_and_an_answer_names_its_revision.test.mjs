@@ -1,6 +1,6 @@
 // منصة مقاولون — 0487: a hire that ends ends the requests still open on it, by every door that ends it; and an answer names the
 // version of the request it saw, so a proposal revised since is not agreed by a «قبول» tapped on the card before.
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // The 18 Nov audit of the project journey (lanes 2, 3 and 4). Every write is made the way production makes it: the hire through

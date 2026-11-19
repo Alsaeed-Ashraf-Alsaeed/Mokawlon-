@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE CARD'S STARS ARE THE OVERALL, WITH HOW MANY RATINGS IT IS MADE OF (owner, 15 Nov 2026, first-hand, asked which number
@@ -36,7 +36,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _overallWords = 'التقييم العام';
 const String _projectWords = 'تقييم المشاريع';
 // A long name, as a company's often is: the row it shares with the stars is where a wider pill would cost it.
-const String _longName = 'مؤسسة ضحى القمة للمقاولات العامة والتشطيبات';
+const String _longName = 'مؤسسة فوز المدنية للمقاولات العامة والتشطيبات';
 
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],

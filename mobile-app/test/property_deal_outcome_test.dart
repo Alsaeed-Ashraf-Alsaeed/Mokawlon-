@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // WHAT BECAME OF A CLOSED PROPERTY, to its owner (0424; owner, 12 Nov 2026: «add the name of the one who took it … then to check

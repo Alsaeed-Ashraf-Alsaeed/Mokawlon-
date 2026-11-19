@@ -25,7 +25,7 @@ const ADVERT = id(5, 1);
 
 function thread(over: Partial<Thread> = {}): Thread {
   return {
-    id: id(2, 1), otherId: id(4, 1), otherName: "مؤسسة ضحى", otherImageUrl: "", otherGone: false, projectSummary: "",
+    id: id(2, 1), otherId: id(4, 1), otherName: "مؤسسة فوز", otherImageUrl: "", otherGone: false, projectSummary: "",
     requestId: null, advertKind: null, advertId: null, lastMessageText: "السلام عليكم", lastMessageAt: "2026-11-13T11:55:00.000Z",
     lastMessageMine: false, unread: 0, createdAt: "2026-11-01T09:00:00.000Z", closedAt: null, closedAs: null, about: null,
     person: null, ...over,

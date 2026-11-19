@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // WHEN THE CUSTOMER ACCEPTS AN OFFER, the app's half. The owner, 17 Nov 2026, first-hand: «so once the contractor accept an

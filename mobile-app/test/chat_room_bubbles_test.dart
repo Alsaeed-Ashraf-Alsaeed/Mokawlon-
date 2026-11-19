@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE CHAT ROOM'S MESSAGES (owner, 12 Nov 2026, first-hand: «the chat messages should be reversed as of Arabic ? and put the avatar image

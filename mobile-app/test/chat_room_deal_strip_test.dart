@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE PROPERTY DEAL IN THE CHAT ROOM ITSELF (S-A/A-1; owner, 10 Nov 2026): the strip is in the room, between the header and the

@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE PERSON BEHIND A MODERATOR'S QUEUE ROW (S-C3b, 0432; the owner, 12 Nov 2026, through taker: «the same avatar on the admin

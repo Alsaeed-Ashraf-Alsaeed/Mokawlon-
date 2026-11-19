@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /**
  * ONE CONVERSATION'S CARD ON THE CHATS PAGE, as the app draws it (mobile-app/lib/ui/widgets/chat/chat_card.dart and

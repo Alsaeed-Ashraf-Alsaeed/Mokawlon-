@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE CONTRACTOR'S PROJECT RATING SAYS WHAT IT IS (owner, 12 Nov 2026: the profile's rating card is the combination of the three kinds,
@@ -26,7 +26,7 @@ String _src(String path) => File(path).readAsStringSync();
 
 const String _phrase = 'تقييم المشاريع';
 // A long name, as a company's often is: the row it shares with the rating is where words on the card would cost it.
-const String _longName = 'مؤسسة ضحى القمة للمقاولات العامة والتشطيبات';
+const String _longName = 'مؤسسة فوز المدنية للمقاولات العامة والتشطيبات';
 
 UserModel _worker({num? rating, bool available = true}) => UserModel.fromJson(<String, dynamic>{
       // An API id, so the heart is drawn and takes its place in the row, as on the directory.

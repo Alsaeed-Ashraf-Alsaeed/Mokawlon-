@@ -1,5 +1,5 @@
 // منصة مقاولون — a gallery as one ordered list of uploads and kept addresses (H4i, 0302).
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // A draft names its photographs one of two ways: `uploadIds` — uploads only, as every create and

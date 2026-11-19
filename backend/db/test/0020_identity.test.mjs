@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // Tests for `migrations/0020_identity.sql`.
@@ -202,9 +202,9 @@ describe('an account is what it claims to be', () => {
   });
 
   test('the name folds for search, and finds a differently-spelled one', async () => {
-    const id = await mk({ name: 'مؤسسة ضحى القمة' });
+    const id = await mk({ name: 'مؤسسة فوز المدنية الأولى' });
     assert.equal(await one(
-      `SELECT count(*)::int AS v FROM accounts WHERE id = $1 AND name_folded = ar_fold('مؤسسه ضحي القمه')`,
+      `SELECT count(*)::int AS v FROM accounts WHERE id = $1 AND name_folded = ar_fold('مؤسسه فوز المدنيه الاولي')`,
       [id]), 1);
   });
 

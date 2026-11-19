@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE NAFATH INTRODUCTION OPENS OVER THE SHELL ONLY (general, 15 Nov 2026: on a cold start from a notification, the

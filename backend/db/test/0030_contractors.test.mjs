@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // Tests for `migrations/0030_contractors.sql`.
@@ -305,7 +305,7 @@ describe('trades, and the query that used to be five queries', () => {
   test('freetext services that match no trade are kept, not lost', async () => {
     // One account stores its entire company bio and phone number as a service.
     await db.query(`UPDATE contractor_profiles
-      SET services_freetext = ARRAY['مؤسسة ضحى القمة للمقاولات - 0555555555']
+      SET services_freetext = ARRAY['مؤسسة فوز المدنية - 0555555555']
       WHERE account_id = $1`, [a]);
     assert.equal((await one(
       'SELECT services_freetext AS v FROM contractor_profiles WHERE account_id = $1', [a])).length, 1);

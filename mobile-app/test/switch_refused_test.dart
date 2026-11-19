@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // RUN-ENDED, the app's pages (rev22's N1 on PILL-SIBLINGS; rev11's S-a on SWITCH-RUN). The new backend refuses a switch

@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // «إعلاناتي» and an advertisement hidden by its broker's FAL ending (0484; the owner, 18 Nov 2026, first-hand: «hide them

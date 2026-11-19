@@ -24,7 +24,7 @@ const ROOT = new URL("../..", import.meta.url).pathname;
 const CHECK = process.argv.includes("--check");
 
 const AUTHOR = process.env.SAIP_AUTHOR || "السيد بدير";
-const OWNER = process.env.SAIP_OWNER || "مؤسسة ضحى القمة للمقاولات";
+const OWNER = process.env.SAIP_OWNER || "مؤسسة فوز المدنية";
 const YEAR = new Date().getFullYear();
 
 // Mirrors saip_package.mjs. Kept as its own copy rather than imported because

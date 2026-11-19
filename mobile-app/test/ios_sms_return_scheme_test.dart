@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // SMS SIGN-IN ON iOS NEEDS FIREBASE'S RETURN SCHEME (the owner, 15 Nov 2026, first-hand: «sms is not working on ios»).

@@ -1,5 +1,5 @@
 // منصة مقاولون
-// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // THE DEALS THAT WAIT ON THE CALLER (S-H; owner, 12 Nov 2026, to the server's lane: when one party presses «did you sell / take
