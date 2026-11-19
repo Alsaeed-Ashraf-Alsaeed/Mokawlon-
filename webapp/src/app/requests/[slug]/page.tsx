@@ -143,9 +143,10 @@ export default async function RequestPage({ params }: Params) {
 
       <Container className="pt-5 sm:pt-8">
         <nav aria-label="مسار الصفحة" className="mb-4 flex flex-wrap items-center gap-1.5 text-sm text-ink-muted">
-          <Link href="/" className="hover:text-accent">الرئيسية</Link>
+          {/* Each crumb answers a finger as tall as the site's controls (44px), its row as tall as its words. */}
+          <Link href="/" className="-my-3 py-3 transition-colors duration-fast hover:text-accent">الرئيسية</Link>
           <span aria-hidden>/</span>
-          <Link href="/requests" className="hover:text-accent">طلبات المشاريع</Link>
+          <Link href="/requests" className="-my-3 py-3 transition-colors duration-fast hover:text-accent">طلبات المشاريع</Link>
           <span aria-hidden>/</span>
           <span className="text-ink">{request.place}</span>
         </nav>
@@ -237,8 +238,10 @@ export default async function RequestPage({ params }: Params) {
           </div>
 
           <aside className="space-y-4 lg:sticky lg:top-[calc(var(--header-h)+7rem)] lg:self-start">
+            {/* Gone with nothing in it: the readiness hidden from the publisher and the save drawn for nobody signed in leave
+                no empty card behind. */}
             {(readiness !== null || (actions.save && itemId)) && (
-              <div className="panel rise-in p-5 shadow-lift">
+              <div className="panel rise-in p-5 shadow-lift [&:not(:has(>:not(:empty)))]:hidden">
                 {/* The app's readiness card, to everyone but the project's own publisher (the owner, 16 Nov 2026: «remove
                     the ready for deciding»; full_asked_service_page.dart `if (!(_isOwner || _mineOnServer))`): gone on the
                     server's word that it is theirs — the one read the report menu below already asks. */}
@@ -248,7 +251,7 @@ export default async function RequestPage({ params }: Params) {
                   </HiddenFromOwner>
                 )}
                 {actions.save && itemId && (
-                  <div className="mt-3 flex gap-2.5">
+                  <div className="mt-3 flex gap-2.5 first:mt-0 empty:hidden">
                     <SaveToggle kind="savedRequests" itemId={itemId} />
                   </div>
                 )}

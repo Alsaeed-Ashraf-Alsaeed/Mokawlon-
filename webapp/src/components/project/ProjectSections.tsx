@@ -153,7 +153,7 @@ export function DescriptionCard({ details, trades, tradeHref }: { details: strin
           {trades.slice(0, 8).map((t) => (
             <li key={t}>
               {tradeHref ? (
-                <Link href={tradeHref(t)} spinner={false} className="lift inline-block rounded-full bg-tint px-3 py-1 text-sm font-medium text-accent">
+                <Link href={tradeHref(t)} spinner={false} className="lift relative inline-block rounded-full bg-tint px-3 py-1 text-sm font-medium text-accent before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']">
                   {t}
                 </Link>
               ) : (
