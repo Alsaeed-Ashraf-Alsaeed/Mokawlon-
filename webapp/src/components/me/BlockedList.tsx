@@ -57,7 +57,7 @@ export function BlockedList({
           {error}
         </p>
       )}
-      <ul className="flex flex-col gap-3">
+      <ul className="stagger-in flex flex-col gap-3">
         {rows.map((b) => (
           <li key={b.id} className="card flex items-center justify-between gap-4 p-5">
             {/* The label may be a poster's own text — an advert's title, a request's words, a link among them — up to

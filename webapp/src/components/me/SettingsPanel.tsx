@@ -95,7 +95,7 @@ export function SettingsPanel() {
     <div className="flex flex-col gap-5" aria-busy={!ready}>
       <section className="card p-6">
         <h2 className="text-h3 font-bold">الإشعارات</h2>
-        <ul className="mt-3 flex flex-col gap-1">
+        <ul className="stagger-in mt-3 flex flex-col gap-1">
           {CHANNELS.map((c) => {
             const on = !muted.has(c);
             const locked = !canMute(c);

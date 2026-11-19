@@ -224,7 +224,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
           <p className="mt-1 text-sm text-ink-muted">{PORTFOLIO_COPY.emptyWhy}</p>
         </div>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className="stagger-in flex flex-col gap-3">
           {rows.map((r) => (
             <li key={r.id} className="card p-4">
               <div className="flex items-start gap-4">
