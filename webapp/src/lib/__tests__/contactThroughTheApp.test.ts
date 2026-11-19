@@ -169,8 +169,8 @@ describe("nor a lead counter: the profile tells the contractor of no contact ope
     for (const gone of ["components/ContactLead.tsx", "components/ContactLeadLive.tsx", "components/ContactLeadApi.tsx", "lib/api/contacts.ts"]) {
       expect(existsSync(join(SRC, gone)), gone).toBe(false);
     }
-    // CONTROL: the paths are read where the site's files are.
-    expect(existsSync(join(SRC, "components/SignInToContact.tsx"))).toBe(true);
+    // CONTROL: the paths are read where the site's files are: the «مراسلة» door's own file is found.
+    expect(existsSync(join(SRC, "components/chat/StartChatApi.tsx"))).toBe(true);
   });
 
   it("nor does the app's profile tell one: it calls no tellContacted, and «مراسلة» is its door", () => {

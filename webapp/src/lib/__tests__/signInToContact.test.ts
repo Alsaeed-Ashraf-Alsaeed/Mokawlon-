@@ -1,112 +1,26 @@
-// منصة مقاولون — a signed-out visitor's «اتصال» and «واتساب» on a contractor's profile ask them to sign in, as the
-// app's do (each_worker_page.dart, `_externalContactButton`; the owner, 9 November 2026: "yes it should ask for sign
-// in"), and WhatsApp opens with the app's words typed (`profileWhatsAppUri`; main2's parity sweep C, H2). The site's
-// buttons dialled for anybody, and its WhatsApp opened empty. SignInToContact runs as a function, its state held by a
-// stand-in for React's useState, so a tap is the handler the browser calls.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// منصة مقاولون — a contractor's profile offers no call and no WhatsApp, as the app's offers none (the owner, 10 November
+// 2026: contact is through the app only; each_worker_page.dart dropped its tel: and WhatsApp in bfe078b90, and the
+// site's page its links with W-P). The sign-in ask that stopped a guest's tap on them (SignInToContact, the app's
+// «الرجاء تسجيل الدخول للتواصل مع المقاول»; the owner, 9 November 2026) wrapped nothing after that and no page drew it,
+// so it went in round 11 (the lead's call); its line is in no app file. readSignedIn, which it read at the tap, stays:
+// «اطلب مثله» (requests/RequestLikeThis.tsx) reads it the same way.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, sep } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0 }));
-const who = vi.hoisted(() => ({ signedIn: false }));
-vi.mock("react", async (original) => ({
-  ...(await original<object>()),
-  useState: (initial: unknown) => {
-    const k = hooks.i++;
-    if (!(k in hooks.states)) hooks.states[k] = typeof initial === "function" ? (initial as () => unknown)() : initial;
-    return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
-  },
-}));
-vi.mock("@/components/auth/AccountMenu", () => ({ readSignedIn: () => who.signedIn }));
-vi.mock("@/components/nav/AppLink", () => ({ AppLink: function AppLink() { return null; } }));
-
-import { SIGN_IN_TO_CONTACT, SignInToContact } from "@/components/SignInToContact";
-import { AppLink } from "@/components/nav/AppLink";
-
-type El = { type: unknown; props: Record<string, unknown> };
-function all(node: unknown, type: unknown, out: El[] = []): El[] {
-  if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
-  if (!node || typeof node !== "object" || !("props" in node)) return out;
-  const el = node as El;
-  if (el.type === type) out.push(el);
-  all(el.props.children, type, out);
-  return out;
-}
-const words = (el: El) => [el.props.children].flat(3).filter((c) => typeof c === "string").join("").trim();
-
-const BACK = "/contractor/مؤسسة-البناء";
-// What the page hands it: the two links, as CallLinks draws them.
-const links = [
-  { type: "a", props: { href: "tel:+966552160012", children: "اتصال" } },
-  { type: "a", props: { href: "https://wa.me/966552160012?text=x", children: "واتساب" } },
-];
-const draw = () => { hooks.i = 0; return SignInToContact({ back: BACK, className: "space-y-2.5", children: links as unknown as React.ReactNode }) as unknown as El; };
-/** The element that listens: the one carrying onClickCapture. */
-const catcher = () => all(draw(), "div").find((d) => typeof d.props.onClickCapture === "function")!;
-/** A tap on something inside it, through the capture handler the browser calls. */
-function tap(kind: "onClickCapture" | "onAuxClickCapture", onLink = true) {
-  let prevented = false;
-  const target = { closest: (sel: string) => (onLink && sel === "a[href]" ? {} : null) };
-  (catcher().props[kind] as (e: unknown) => void)({ target, preventDefault: () => { prevented = true; } });
-  return prevented;
-}
-const notice = () => all(draw(), "p").find((p) => p.props.role === "status");
-
-beforeEach(() => { hooks.states = []; who.signedIn = false; });
 afterEach(() => vi.unstubAllGlobals());
-
-describe("SignInToContact: a guest's tap asks sign-in, as the app's", () => {
-  it("draws the links and nothing else before a tap", () => {
-    expect(all(draw(), "a").map((a) => a.props.href)).toEqual(["tel:+966552160012", "https://wa.me/966552160012?text=x"]);
-    expect(notice()).toBeUndefined();
-  });
-
-  it("signed out: the tap is stopped and the app's line comes up, with the way to sign in and come back", () => {
-    expect(tap("onClickCapture")).toBe(true);
-    const p = notice()!;
-    expect(words(p)).toBe("الرجاء تسجيل الدخول للتواصل مع المقاول");
-    const signIn = all(p, AppLink);
-    expect(signIn).toHaveLength(1);
-    expect(signIn[0].props.href).toBe(`/login?next=${encodeURIComponent(BACK)}`);
-    expect(words(signIn[0])).toBe("تسجيل الدخول");
-  });
-
-  it("signed out: a middle click is stopped too", () => {
-    expect(tap("onAuxClickCapture")).toBe(true);
-    expect(notice()).toBeDefined();
-  });
-
-  it("signed in: the tap goes through, nothing is said", () => {
-    who.signedIn = true;
-    expect(tap("onClickCapture")).toBe(false);
-    expect(tap("onAuxClickCapture")).toBe(false);
-    expect(notice()).toBeUndefined();
-  });
-
-  it("a tap beside the links is not one: nothing stopped, nothing said", () => {
-    expect(tap("onClickCapture", false)).toBe(false);
-    expect(notice()).toBeUndefined();
-  });
-
-  it("the line sits outside the listening element, so its own sign-in link is never stopped", () => {
-    tap("onClickCapture");
-    expect(all(catcher(), "p")).toHaveLength(0);
-    expect(all(catcher(), AppLink)).toHaveLength(0);
-    expect(notice()).toBeDefined();
-  });
-
-  it("the words are the app's, word for word", () => {
-    expect(SIGN_IN_TO_CONTACT).toBe("الرجاء تسجيل الدخول للتواصل مع المقاول");
-    // The app's profile has no call or WhatsApp button any more (owner, 10 Nov 2026: contact is through the app only), so
-    // there is no `_externalContactButton` to read the words from; and since W-P neither has the site's (below). The
-    // component stays, drawn by no page; pinned as it stands, so the app's buttons coming back is seen.
-    const dart = readFileSync(join(REPO, "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
-    expect(dart).not.toContain("_externalContactButton(");
-  });
-});
 
 const REPO = join(new URL(".", import.meta.url).pathname, "../../../..");
 const PAGE = join(REPO, "webapp/src/app/contractor/[address]/page.tsx");
+
+/** Every Dart file under the app's lib whose text says `line`, relative to lib with forward slashes, sorted. */
+function dartSaying(line: string): string[] {
+  const lib = join(REPO, "mobile-app/lib");
+  return readdirSync(lib, { recursive: true, encoding: "utf8" })
+    .filter((p) => p.endsWith(".dart") && readFileSync(join(lib, p), "utf8").includes(line))
+    .map((p) => p.split(sep).join("/"))
+    .sort();
+}
 
 describe("the contractor page draws no call or WhatsApp link since W-P, as the app's profile draws none", () => {
   const src = readFileSync(PAGE, "utf8");
@@ -119,15 +33,26 @@ describe("the contractor page draws no call or WhatsApp link since W-P, as the a
   });
 
   it("nor does the app's: «مراسلة» is its one door, and no tel: or WhatsApp is launched from it", () => {
-    // The app's `profileWhatsAppUri` went with its buttons (owner, 10 Nov 2026).
+    // The app's `profileWhatsAppUri` went with its buttons (owner, 10 Nov 2026), and so did `_externalContactButton`,
+    // whose guest tap said the line below: its coming back is what this pin is for.
     const dart = readFileSync(join(REPO, "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
     expect(dart).not.toContain("profileWhatsAppUri");
+    expect(dart).not.toContain("_externalContactButton(");
     // In its code: a comment that names the buttons it once had is not one (lines that are comments are left out).
     const code = dart.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
     expect(code).not.toMatch(/'tel:|whatsapp:\/\/|wa\.me/);
     // CONTROL: the comment is there, so the filter is what keeps it out.
     expect(dart).toContain("`tel:` and `whatsapp://`");
     expect(dart).toContain("«مراسلة» is the one door (owner, 10 Nov 2026: contact is through the app only — no call and");
+  });
+
+  it("nor the sign-in ask that stopped a guest's tap on them: its file is gone, and its line is in no app file", () => {
+    expect(existsSync(join(REPO, "webapp/src/components/SignInToContact.tsx"))).toBe(false);
+    // The app's toast went with its buttons (bfe078b90): no file under lib says it, so the site has nothing to mirror.
+    expect(dartSaying("الرجاء تسجيل الدخول للتواصل مع المقاول")).toEqual([]);
+    // CONTROLS: the path is read where the site's files are, and the walk reads the app's files: it finds the door.
+    expect(existsSync(join(REPO, "webapp/src/components/chat/StartChatApi.tsx"))).toBe(true);
+    expect(dartSaying("'مراسلة',")).toContain("ui/pages/each_worker_page.dart");
   });
 
   it("the encoded link is the one a browser opens", () => {
