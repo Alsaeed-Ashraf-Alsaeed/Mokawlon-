@@ -34,7 +34,7 @@ export default function JoinPage() {
         footer={
           <p className="text-sm text-ink-muted">
             لديك حساب بالفعل؟{" "}
-            <Link href="/login" spinner={false} className="font-semibold text-accent">
+            <Link href="/login" spinner={false} className="link-rule font-semibold text-accent">
               تسجيل الدخول
             </Link>
           </p>

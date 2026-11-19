@@ -8,6 +8,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
 import { AuthShell } from "@/components/auth/AuthShell";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { safeNext } from "@/lib/safe";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { refresh } from "@/lib/api/auth";
@@ -80,14 +81,19 @@ function LoginInner() {
         footer={
           <p className="text-sm text-ink-muted">
             ليس لديك حساب؟{" "}
-            <Link href="/join" spinner={false} className="font-semibold text-accent">
+            <Link href="/join" spinner={false} className="link-rule font-semibold text-accent">
               إنشاء حساب
             </Link>
           </p>
         }
       >
         {resuming ? (
-          <p className="text-ink-faint">جارٍ التحميل…</p>
+          <div role="status" className="flex flex-col gap-4">
+            <Skeleton shape="line" className="w-24" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton shape="pill" className="h-12 w-full" />
+            <p className="text-center text-sm text-ink-faint">جارٍ التحميل…</p>
+          </div>
         ) : (
           <PhoneOtpFlow onSignedIn={() => router.replace(next)} />
         )}
@@ -102,7 +108,12 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <main className="grid min-h-[calc(100dvh-var(--header-h))] place-items-center px-5">
-          <p className="text-ink-faint">جارٍ التحميل…</p>
+          <div role="status" className="flex w-full max-w-sm flex-col gap-4 rounded-[var(--radius-hero)] border border-card-edge bg-card p-7 shadow-[var(--shadow-inset-light),var(--shadow-raised)]">
+            <Skeleton shape="line" className="w-2/5" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton shape="pill" className="h-12 w-full" />
+            <p className="text-center text-sm text-ink-faint">جارٍ التحميل…</p>
+          </div>
         </main>
       }
     >
