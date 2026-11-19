@@ -51,7 +51,8 @@ const NOTIFICATION_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", 
  */
 export function NotificationList({ initial, gone = null }: { initial: NotificationView[]; gone?: string | null }) {
   const [rows, setRows] = useState(initial);
-  const pending = useRef<{ id: string; timer: ReturnType<typeof setTimeout>; send: () => void } | null>(null);
+  // The row whose delete is still waiting out its «تراجع» (its toast still showing), which a page read again must not bring back.
+  const pending = useRef<{ id: string } | null>(null);
   // G9: the row whose tap found its item gone, said on the row as the app's toast says it.
   // A project's notice whose door found nothing comes back here with its id: said on its row, or above the list when the row
   // is not on this page.
@@ -86,12 +87,9 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
   }
 
   // «تحديد الكل كمقروء» and a delete with «تراجع» (notifications_page.dart). What an action came to goes out as the site's
-  // toast (the layout's <Toaster />), as the app's `showDoneToast` and its refusals; the status line keeps only a project
-  // door's «لم يعد هذا العنصر متاحا» for a row not on this page. The undo bar holds the one deleted row for the app's four
-  // seconds, then the delete goes out — and a second delete inside them sends the first at once, as the app's next SnackBar
-  // closes the one before it. (It stays the list's own: the site's toast carries no action, and this one carries «تراجع».)
+  // toast (the layout's <Toaster />), as the app's `showDoneToast`, its SnackBar and its refusals; the status line keeps only a
+  // project door's «لم يعد هذا العنصر متاحا» for a row not on this page.
   const [said, setSaid] = useState<string | null>(() => (gone !== null && !initial.some((n) => n.id === gone) ? NOTICE_GONE : null));
-  const [undoing, setUndoing] = useState<{ row: NotificationView; index: number } | null>(null);
   const hasUnread = rows.some((n) => !n.read);
   const engineFailed = (): NoticeStep => ({ ok: false, message: noticeErrorText("") });
 
@@ -118,21 +116,25 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
     });
   }
 
+  /**
+   * A delete is the app's SnackBar (`onDismissed`): the row leaves at once, and the site's toast says «تم حذف الإشعار» with
+   * «تراجع» for the app's four seconds — held still while the pointer is on it or focus is in it. «تراجع» puts the row back and
+   * sends nothing; the toast leaving any other way sends the delete: its time ran out, it was closed, or a second delete's toast
+   * took its place, which sends the first at once, as the app's next SnackBar clears the one before it. A delete that does not
+   * land puts its row back where it was and says why.
+   */
   function dismiss(row: NotificationView) {
-    if (pending.current) {
-      clearTimeout(pending.current.timer);
-      pending.current.send();
-    }
     const index = rows.findIndex((x) => x.id === row.id);
     if (index === -1) return;
     setSaid(null);
     setRows((r) => r.filter((x) => x.id !== row.id));
-    setUndoing({ row, index });
-    // Not cleared when the page goes: a delete the reader let stand still lands after they have moved on, as the
-    // app's cubit outlives its page. Only «تراجع» stops it.
-    const send = () => {
+    const settled = () => {
       if (pending.current?.id === row.id) pending.current = null;
-      setUndoing((u) => (u?.row.id === row.id ? null : u));
+    };
+    // Not stopped when the page goes: a delete the reader let stand still lands after they have moved on, as the app's cubit
+    // outlives its page (the toast is the layout's). Only «تراجع» stops it.
+    const send = () => {
+      settled();
       void loadNotificationEngine().then((engine) => engine.remove(row.id), engineFailed).then((done) => {
         if (!done.ok) {
           putBack(row, index);
@@ -140,17 +142,21 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
         }
       });
     };
-    pending.current = { id: row.id, timer: setTimeout(send, UNDO_MS), send };
-  }
-
-  function undo() {
-    if (!undoing) return;
-    if (pending.current?.id === undoing.row.id) {
-      clearTimeout(pending.current.timer);
-      pending.current = null;
-    }
-    putBack(undoing.row, undoing.index);
-    setUndoing(null);
+    pending.current = { id: row.id };
+    toast(NOTICE_COPY.deleted, {
+      tone: "info",
+      duration: UNDO_MS,
+      action: {
+        label: NOTICE_COPY.undo,
+        onAction: () => {
+          settled();
+          putBack(row, index);
+        },
+      },
+      onClose: (why) => {
+        if (why !== "action") send();
+      },
+    });
   }
 
   return (
@@ -303,19 +309,6 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
         );
       })}
     </ul>
-    {/* Over the centre's seal (SbcSeal: z-40, bottom-left, on every page), as every dialog is: under it, «تراجع» could
-        not be pressed on a phone's width — the walk's own finding. */}
-    {undoing && (
-      <div
-        role="status"
-        className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-4 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-xl"
-      >
-        <span>{NOTICE_COPY.deleted}</span>
-        <button type="button" onClick={undo} className="font-bold text-amber-200 hover:text-white">
-          {NOTICE_COPY.undo}
-        </button>
-      </div>
-    )}
     </>
   );
 }

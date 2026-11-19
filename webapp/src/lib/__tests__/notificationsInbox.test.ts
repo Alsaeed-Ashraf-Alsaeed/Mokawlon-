@@ -353,16 +353,24 @@ describe("the list asks only its engine (NotificationList)", () => {
     expect((await toastsOf()).at(-1)).toEqual([NO.message, "error"]);
   });
 
-  it("a delete takes the row away with «تراجع» for four seconds; undone, nothing is sent; let stand, K6 goes out once", async () => {
+  // The delete's «تراجع» is the site's toast with an action (ui/toastStore), as the app's SnackBar is: its words, tone, time and label.
+  const undoToasts = async () => (await import("@/components/ui/toastStore")).toasts.snapshot().filter((t) => t.action)
+    .map((t) => ({ id: t.id, message: t.message, tone: t.tone, duration: t.duration, label: t.action?.label }));
+  const pressUndo = async (id: number) => (await import("@/components/ui/toastStore")).toasts.act(id);
+  const hrefs = (tree: unknown) => rowsDrawn(tree).map((r) => r.props.href ?? "(button)");
+
+  it("a delete takes the row away and says «تم حذف الإشعار» with «تراجع» in the site's toast for four seconds; undone, nothing is sent; let stand, K6 goes out once", async () => {
     vi.useFakeTimers();
     try {
       const draw = await list();
       (deletesOf(draw())[0].props.onClick as () => void)();
       expect(rowsDrawn(draw())).toHaveLength(1);
-      expect(saidOf(draw())).toEqual(["تم حذف الإشعار" + "تراجع"]);
-      const undo = all(draw(), (e) => e.type === "button" && wordsOf(e.props.children) === "تراجع")[0];
-      (undo.props.onClick as () => void)();
-      expect(rowsDrawn(draw()).map((r) => r.props.href ?? "(button)")).toEqual([`/properties/${ID(90)}`, "(button)"]);
+      const [shown] = await undoToasts();
+      expect({ ...shown, id: undefined }).toEqual({ id: undefined, message: "تم حذف الإشعار", tone: "info", duration: 4000, label: "تراجع" });
+      expect(saidOf(draw()), "said as the toast, not on the page").toEqual([]);
+      await pressUndo(shown.id);
+      expect(hrefs(draw())).toEqual([`/properties/${ID(90)}`, "(button)"]);
+      expect(await undoToasts(), "«تراجع» closes its toast").toEqual([]);
       await vi.advanceTimersByTimeAsync(5000);
       expect(engine.remove).not.toHaveBeenCalled();
       (deletesOf(draw())[1].props.onClick as () => void)();
@@ -371,7 +379,7 @@ describe("the list asks only its engine (NotificationList)", () => {
       await vi.advanceTimersByTimeAsync(200);
       expect(engine.remove.mock.calls).toEqual([[ID(2)]]);
       expect(rowsDrawn(draw())).toHaveLength(1);
-      expect(saidOf(draw())).toEqual([]);
+      expect(await undoToasts(), "gone with its four seconds, «تراجع» with it").toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -386,11 +394,40 @@ describe("the list asks only its engine (NotificationList)", () => {
       (deletesOf(draw())[0].props.onClick as () => void)();
       await vi.advanceTimersByTimeAsync(10);
       expect(engine.remove.mock.calls).toEqual([[ID(1)]]);
-      expect(rowsDrawn(draw()).map((r) => r.props.href ?? "(button)")).toEqual([`/properties/${ID(90)}`]);
-      expect(await toastsOf()).toEqual([[NO.message, "error"]]);
+      expect(hrefs(draw())).toEqual([`/properties/${ID(90)}`]);
+      // The second's toast took the first's place: one «تراجع» showing, the second's, and the first's refusal beside it.
+      expect(await toastsOf()).toEqual([["تم حذف الإشعار", "info"], [NO.message, "error"]]);
       await vi.advanceTimersByTimeAsync(4100);
       expect(engine.remove.mock.calls).toEqual([[ID(1)], [ID(2)]]);
       expect(rowsDrawn(draw())).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the toast closed by hand sends the delete at once; a page read again while a delete waits leaves its row out until «تراجع»", async () => {
+    vi.useFakeTimers();
+    try {
+      const { toasts } = await import("@/components/ui/toastStore");
+      const draw = await list();
+      (deletesOf(draw())[0].props.onClick as () => void)();
+      toasts.dismiss((await undoToasts())[0].id);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(engine.remove.mock.calls, "closed, not undone: the delete goes out").toEqual([[ID(1)]]);
+      engine.remove.mockClear();
+      const { NotificationList } = await import("@/components/me/NotificationList");
+      hooks.states = [];
+      const again = (initial: typeof views) => { hooks.i = 0; return NotificationList({ initial }) as ReactElement; };
+      again(views);
+      (deletesOf(again(views))[1].props.onClick as () => void)();
+      // The page's read hands the list new rows (a new array, as a refresh does); React draws again at once, as the second draw.
+      const fresh = [...views];
+      again(fresh);
+      expect(hrefs(again(fresh)), "read again: the waiting row stays out").toEqual([`/properties/${ID(90)}`]);
+      await pressUndo((await undoToasts())[0].id);
+      expect(hrefs(again(fresh))).toEqual([`/properties/${ID(90)}`, "(button)"]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(engine.remove).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
