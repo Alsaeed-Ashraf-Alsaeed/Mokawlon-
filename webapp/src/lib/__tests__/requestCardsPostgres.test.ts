@@ -136,13 +136,19 @@ describe("the board's filters reach core translated", () => {
     }
   });
 
-  it("each card is the card: trade labels for the heading, the city's name, no ids", async () => {
-    const { db } = fakeDb([row()]);
+  it("each card is the card: the type's name for the heading, else the trade labels; the scope, the city and the district; the id only as the save key", async () => {
+    const { db } = fakeDb([row(), row({ id: "01890a5d-ac96-774b-bcce-b302099c0002", project_type_key: null, district_id: 7, city_id: 1 })]);
     const { cards } = await requestCardsFromPostgres(db, places, trades, {});
-    expect(cards[0].title).toBe("كهربائي · سباك");   // the customer's order, not the catalogue's
-    expect(cards[0].place).toBe("الخرج");
+    // Design B (ae8844b0): the project type's own name heads the card.
+    expect(cards[0].title).toBe("ترميم وتجديد");
+    expect(cards[1].title).toBe("كهربائي · سباك");   // the customer's order, not the catalogue's
+    expect(cards[0].placeLine).toBe("توريد وتنفيذ · الخرج");
+    // The district by its catalogue name (b53a11fa's «الرياض، الملقا»), from the cached catalogue: no read of its own.
+    expect(cards[1].placeLine).toBe("توريد وتنفيذ · الرياض، العليا");
+    expect(cards[1].trades).toEqual(["كهربائي", "سباك"]);
     expect(cards[0].photoCount).toBe(3);
     expect(cards[0].href).toBe("/requests/sabaka-alkharj-7h3k9q");
-    expect(JSON.stringify(cards)).not.toContain("01890a5d");
+    expect(cards.map((c) => c.saveId)).toEqual(["01890a5d-ac96-774b-bcce-b302099c0001", "01890a5d-ac96-774b-bcce-b302099c0002"]);
+    expect(JSON.stringify(cards.map((c) => ({ ...c, saveId: null })))).not.toContain("01890a5d");
   });
 });

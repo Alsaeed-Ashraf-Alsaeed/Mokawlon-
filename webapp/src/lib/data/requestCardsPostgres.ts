@@ -69,9 +69,10 @@ export async function requestCardsFromPostgres(
     const { cursor: _dropped, ...first } = q;
     page = await listRequests(db, first);
   }
+  // The district too, for the place line («الرياض، الملقا», b53a11fa): both names from the cached catalogue, no read.
   const cards = await Promise.all(page.items.map(async (item) => requestCardFromCore(item, {
     trades: await tr.tradeNames(item.trades),
-    city: (await pl.cardPlaceNames({ cityId: item.cityId, districtId: null })).city,
+    ...(await pl.cardPlaceNames({ cityId: item.cityId, districtId: item.districtId })),
   })));
   return { cards, nextCursor: page.nextCursor };
 }

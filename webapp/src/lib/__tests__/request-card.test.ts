@@ -16,18 +16,27 @@ vi.mock("@/components/nav/CardLink", async () => {
 });
 
 import { RequestCard } from "@/components/RequestCard";
-import { cardFromRequest, requestCardFromCore, type RequestCardView } from "@/lib/models/requestCard";
 import {
-  askedServiceFromJson, budgetLabel, locationLabel, requestTitle, requestSlug, type AskedServiceModel,
-} from "@/lib/models/askedService";
-import { requestCompleteness } from "@/lib/models/completeness";
+  FIRST_OFFER_INVITE, NO_BUDGET, cardFromRequest, isStaleProject, offersCountLabel, photoCountLabel, projectCardPlace,
+  projectCardPrice, projectCardStart, projectCardTitle, projectPriceSentence, requestCardFromCore, type RequestCardView,
+} from "@/lib/models/requestCard";
+import { askedServiceFromJson, requestSlug, type AskedServiceModel } from "@/lib/models/askedService";
 import type { RequestCard as CoreCard } from "../../../../backend/core/src/requests.ts";
 
 /** THE REQUESTS CARD'S PUBLIC SURFACE (7a), written out: editing it changes what the board publishes. */
 const CARD_KEYS = [
-  "applicationsCount", "budget", "details", "href", "isUrgent", "photoCount", "place",
-  "postedAt", "poster", "readiness", "status", "title", "views",
+  "applicationsCount", "cover", "details", "href", "isUrgent", "photoCount", "placeLine", "postedAt", "price", "saveId",
+  "start", "status", "title", "trades", "views",
 ];
+
+const REPO = join(__dirname, "..", "..", "..", "..");
+const dart = readFileSync(join(REPO, "mobile-app/lib/ui/widgets/project_card.dart"), "utf8");
+/** The body of one Dart function of the app's card, from its signature to the next blank line. */
+const fn = (signature: string) => {
+  const at = dart.indexOf(signature);
+  expect(at, signature).toBeGreaterThan(-1);
+  return dart.slice(at, dart.indexOf("\n\n", at));
+};
 
 const PHONE = "+9665XXXXXXXX";
 const request = (over: Record<string, unknown> = {}): AskedServiceModel => askedServiceFromJson({
@@ -45,44 +54,69 @@ const core = (over: Partial<CoreCard> = {}): CoreCard => ({
   details: "ترميم دورة مياه\nالسطر الثاني", cityId: 3, regionId: 1, districtId: 42,
   projectTypeKey: "renovation", contractScope: "supplyAndInstall", budgetMin: 5000, budgetMax: 9000,
   isUrgent: false, applicationsCount: 2, publishedAt: "2026-03-04T09:00:00.000Z", views: 11,
-  trades: [7, 9], photoCount: 2, status: "open", posterFirstName: "سارة", ...over,
+  trades: [7, 9], photoCount: 2, status: "open", posterFirstName: "POSTER-NAME-SENTINEL",
+  posterImageUrl: "https://x/POSTER-SENTINEL.webp", coverPhoto: "https://files.mokawlon.com/public/site-1.webp",
+  startWindow: "خلال أسبوع", ...over,
 });
-const names = { trades: ["سباك", "كهربائي"], city: "الرياض" };
+const names = { trades: ["سباك", "كهربائي"], city: "الرياض", district: "الملقا" };
 
-describe("a Firestore request as a card says what the board said before", () => {
-  const CASES: Record<string, Record<string, unknown>> = {
-    full: {},
-    noServices: { services: [] },
-    noServicesNoDetails: { services: [], serviceDetails: "" },
-    longFirstLine: { services: [], serviceDetails: `${"ط".repeat(90)}\nثانٍ` },
-    noBudget: { budgetMin: 0, budgetMax: 0 },
-    ceilingOnly: { budgetMin: 0, budgetMax: 9000 },
-    floorOnly: { budgetMin: 5000, budgetMax: 0 },
-    sameBounds: { budgetMin: 7000, budgetMax: 7000 },
-    noLocation: { location: "" },
-    urgentClosed: { isUrgent: true, status: "closed" },
-    noImages: { images: [] },
-  };
-  for (const [name, over] of Object.entries(CASES)) {
-    it(name, () => {
-      const r = request(over);
-      const c = cardFromRequest(r);
-      expect(c.title).toBe(requestTitle(r));
-      expect(c.budget).toBe(budgetLabel(r));
-      expect(c.place).toBe(locationLabel(r));
-      expect(c.href).toBe(`/requests/${requestSlug(r)}`);
-      expect(c.readiness).toBe(requestCompleteness(r).readiness);
-      expect(c.photoCount).toBe(r.images.length);
-    });
-  }
+describe("design B's words are the app's", () => {
+  it("the price box: «من … / إلى …», «حتى …», «من …», the one amount; «ريال» closes the last line", () => {
+    const body = fn("List<ProjectPriceLine>? projectCardPrice(AskedService s) {");
+    for (const word of ["من", "إلى", "حتى"]) expect(body).toContain(`word: '${word}'`);
+    expect(fn("String? projectPriceSentence(AskedService s) {")).toContain("} ريال';");
+    expect(projectCardPrice(20000, 40000)).toEqual([{ word: "من", figure: "20,000" }, { word: "إلى", figure: "40,000" }]);
+    expect(projectCardPrice(0, 15000)).toEqual([{ word: "حتى", figure: "15,000" }]);
+    expect(projectCardPrice(80000, null)).toEqual([{ word: "من", figure: "80,000" }]);
+    expect(projectCardPrice(100000, 100000)).toEqual([{ word: "", figure: "100,000" }]);
+    expect(projectCardPrice(0, 0)).toBeNull();
+    expect(projectCardPrice(null, null)).toBeNull();
+    expect(projectPriceSentence(20000, 40000)).toBe("من 20,000 إلى 40,000 ريال");
+    expect(projectPriceSentence(100000, 100000)).toBe("100,000 ريال");
+    expect(dart).toContain(`const String kNoBudgetTop = '${NO_BUDGET.top}';`);
+    expect(dart).toContain(`const String kNoBudgetBottom = '${NO_BUDGET.bottom}';`);
+  });
 
-  it("and the labels are these words — the comparison above is not two copies agreeing on nothing", () => {
-    const c = cardFromRequest(request());
-    expect(c.title).toBe("سباك · كهربائي");
-    expect(c.budget).toBe("5,000 – 9,000 ريال");
-    expect(c.place).toBe("الرياض");
-    expect(cardFromRequest(request({ location: "" })).place).toBe("مدينة غير محددة");
-    expect(cardFromRequest(request({ budgetMin: 0, budgetMax: 9000 })).budget).toBe("حتى 9,000 ريال");
+  it("the title is the project type's name, else the trades, else «طلب مشروع» — never the brief's first line", () => {
+    expect(dart).toContain("String projectCardTitle(AskedService s) => s.spec?.label ?? s.publicHeading;");
+    const model = readFileSync(join(REPO, "mobile-app/lib/data/models/asked_service_model.dart"), "utf8");
+    expect(model).toContain("String get publicHeading => services.isNotEmpty ? services.join(' · ') : 'طلب مشروع';");
+    expect(projectCardTitle("renovation", ["سباك"])).not.toBe("سباك");
+    expect(projectCardTitle("no-such-type", ["سباك", "كهربائي"])).toBe("سباك · كهربائي");
+    expect(projectCardTitle(null, [])).toBe("طلب مشروع");
+    expect(requestCardFromCore(core({ projectTypeKey: null, trades: [], details: "سطر أول\nثانٍ" }), { trades: [], city: null }).title)
+      .toBe("طلب مشروع");
+  });
+
+  it("the place line: the scope this build knows, the city, the district — «توريد وتنفيذ · الرياض، الملقا»", () => {
+    const body = fn("String projectCardPlace(AskedService s) {");
+    expect(body).toContain("'${s.locationLabel}، $district'");
+    expect(body).toContain("'$scope · $place'");
+    expect(projectCardPlace("supplyAndInstall", "الرياض", "الملقا")).toBe("توريد وتنفيذ · الرياض، الملقا");
+    expect(projectCardPlace("labourOnly", "جدة", null)).toBe("مصنعية فقط · جدة");
+    // An unknown scope is no fact to print: the app's loop finds no name for it.
+    expect(projectCardPlace("everything", "جدة", " ")).toBe("جدة");
+    expect(requestCardFromCore(core(), names).placeLine).toBe("توريد وتنفيذ · الرياض، الملقا");
+    expect(requestCardFromCore(core({ contractScope: null }), { trades: [], city: null }).placeLine).toBe("مدينة غير محددة");
+  });
+
+  it("the counts: offers in Arabic forms, the invitation, photos, the start and «طلب قديم» after ninety days", () => {
+    expect(dart).toContain("arabicCounted(n, const <String>['عرض واحد', 'عرضان', 'عروض', 'عرضًا'])");
+    expect([1, 2, 3, 11].map(offersCountLabel)).toEqual(["عرض واحد", "عرضان", "3 عروض", "11 عرضًا"]);
+    expect(dart).toContain(`const String kFirstOfferInvite = '${FIRST_OFFER_INVITE}';`);
+    const photos = fn("String photoCountLabel(int n) {");
+    for (const w of ["'صورة واحدة'", "'صورتان'", "'$n صور'", "'$n صورة'"]) expect(photos).toContain(w);
+    expect([1, 2, 3, 10, 11].map(photoCountLabel)).toEqual(["صورة واحدة", "صورتان", "3 صور", "10 صور", "11 صورة"]);
+    expect(fn("String? projectCardStart(AskedService s) {")).toContain("start == 'غير محدد'");
+    expect(projectCardStart("خلال أسبوع")).toBe("البدء: خلال أسبوع");
+    expect(projectCardStart("غير محدد")).toBeNull();
+    expect(projectCardStart("")).toBeNull();
+    expect(dart).toContain("return DateTime.now().difference(posted).inDays >= 90;");
+    const now = new Date("2026-11-19T12:00:00Z");
+    expect(isStaleProject(true, new Date("2026-08-21T12:00:00Z"), now)).toBe(true);
+    expect(isStaleProject(true, new Date("2026-08-22T12:00:01Z"), now)).toBe(false);
+    expect(isStaleProject(false, new Date("2025-01-01T00:00:00Z"), now)).toBe(false);
+    expect(dart).toContain("label: 'طلب قديم'");
   });
 });
 
@@ -92,113 +126,127 @@ describe("the card carries its pinned keys and nothing about the customer", () =
     expect(Object.keys(requestCardFromCore(core(), names)).sort()).toEqual(CARD_KEYS);
   });
 
-  it("NO PHONE, NO NAME, NO REVIEW NOTE, NO MAPS LINK, NO PHOTO, from either database", () => {
+  it("NO PHONE, NO NAME, NO POSTER, NO REVIEW NOTE, NO MAPS LINK, from either database", () => {
     for (const c of [cardFromRequest(request()), requestCardFromCore(core(), names)]) {
       const json = JSON.stringify(c);
-      for (const s of ["SENTINEL", "+9665", "customerId", "01890a5d"]) expect(json, s).not.toContain(s);
+      for (const s of ["SENTINEL", "+9665", "customerId"]) expect(json, s).not.toContain(s);
     }
   });
 
-  it("the Postgres card reads the same request the same way", () => {
+  it("the project's id is the save button's key on a Postgres card alone, and nowhere else on it", () => {
     const pg = requestCardFromCore(core(), names);
+    expect(pg.saveId).toBe(core().id);
+    expect(JSON.stringify({ ...pg, saveId: null })).not.toContain("01890a5d");
+    expect(cardFromRequest(request()).saveId).toBeNull();
+  });
+
+  it("the cover is the first site photo; none is null", () => {
+    expect(requestCardFromCore(core(), names).cover).toBe("https://files.mokawlon.com/public/site-1.webp");
+    expect(requestCardFromCore(core({ coverPhoto: null }), names).cover).toBeNull();
+    expect(cardFromRequest(request()).cover).toBe("https://x/a.webp");
+    expect(cardFromRequest(request({ images: [] })).cover).toBeNull();
+  });
+
+  it("the Postgres card reads the same request the same way", () => {
+    const pg = requestCardFromCore(core({ projectTypeKey: null, contractScope: null }), { ...names, district: null });
     const fs = cardFromRequest(request());
-    for (const k of ["title", "details", "place", "budget", "isUrgent", "applicationsCount", "views", "photoCount"] as const) {
+    for (const k of ["title", "details", "placeLine", "price", "isUrgent", "applicationsCount", "views", "photoCount", "trades"] as const) {
       expect(pg[k], k).toEqual(fs[k]);
     }
     expect(pg.href).toBe("/requests/sabaka-riyadh-7h3k9q");
     expect(pg.postedAt?.toISOString()).toBe("2026-03-04T09:00:00.000Z");
-  });
-
-  it("the heading falls back the way requestTitle does: no trades, then the first line, then the generic", () => {
-    const noTrades = requestCardFromCore(core({ trades: [] }), { trades: [], city: null });
-    expect(noTrades.title).toBe("ترميم دورة مياه");
-    expect(noTrades.place).toBe("مدينة غير محددة");
-    const long = requestCardFromCore(core({ trades: [], details: `${"ط".repeat(90)}\nثانٍ` }), { trades: [], city: null });
-    expect(long.title).toHaveLength(71);
-    expect(long.title.endsWith("…")).toBe(true);
-    expect(requestCardFromCore(core({ trades: [], details: "" }), { trades: [], city: null }).title).toBe("طلب مشروع");
+    expect(cardFromRequest(request()).href).toBe(`/requests/${requestSlug(request())}`);
+    expect(cardFromRequest(request({ specs: { startWindow: "خلال شهر" } })).start).toBe("البدء: خلال شهر");
   });
 
   it("THE BRIEF IS PUBLIC (0316): the card carries it as the database gave it, to a card read as nobody", () => {
-    // Until 0316 a Postgres card read as nobody carried `null` here (0305's gate).
     const pg = requestCardFromCore(core({ details: "ترميم دورة مياه\nمع تغيير البلاط" }), names);
     expect(pg.details).toBe("ترميم دورة مياه\nمع تغيير البلاط");
     expect(requestCardFromCore(core({ details: "" }), names).details).toBe("");
   });
 
-  it("a Postgres card has NO readiness chip, says the state its row holds (0317), and never a state the view must not", () => {
-    const pg = requestCardFromCore(core(), names);
-    expect(pg.readiness).toBeNull();
-    expect(pg.status).toBe("open");
-    // THE CLOSED TAB: each card carries its own state, and its chip says it.
+  it("a Postgres card says the state its row holds (0317), and never a state the view must not", () => {
+    expect(requestCardFromCore(core(), names).status).toBe("open");
     for (const status of ["closed", "inProgress", "completed"]) {
       expect(requestCardFromCore(core({ status }), names).status, status).toBe(status);
     }
-    // A state `request_shown` must never hold, or one this site does not know, reads as closed —
-    // never as itself, never as open. A card echoing the column raw would report whatever a
-    // widened view let through (`mokawlon-47` pinned the constant this replaces for that
-    // reason); 7b's page keeps the same rule.
+    // A state `request_shown` must never hold, or one this site does not know, reads as closed — never as itself,
+    // never as open (`mokawlon-47`); 7b's page keeps the same rule.
     for (const status of ["pending", "rejected", "archived", ""]) {
       expect(requestCardFromCore(core({ status }), names).status, status).toBe("closed");
     }
   });
 
-  it("THE POSTER'S FIRST NAME (0318) is the one thing of the customer a Postgres card carries; none is null, and a Firestore card carries none", () => {
-    expect(requestCardFromCore(core(), names).poster).toBe("سارة");
-    expect(requestCardFromCore(core({ posterFirstName: "" }), names).poster).toBeNull();
-    expect(cardFromRequest(request()).poster).toBeNull();
-  });
-
   it("absence is null or zero, never a stand-in", () => {
-    const pg = requestCardFromCore(core({ budgetMin: null, budgetMax: null, publishedAt: "", slug: null }), { trades: [], city: null });
-    expect(pg.budget).toBeNull();
+    const pg = requestCardFromCore(core({ budgetMin: null, budgetMax: null, publishedAt: "", slug: null, startWindow: null }), { trades: [], city: null });
+    expect(pg.price).toBeNull();
     expect(pg.postedAt).toBeNull();
+    expect(pg.start).toBeNull();
     expect(pg.href).toBe(`/requests/${core().id}`);
-    // A zero bound is "not stated", as it is on Firestore.
-    expect(requestCardFromCore(core({ budgetMin: 0, budgetMax: 0 }), names).budget).toBeNull();
+    expect(requestCardFromCore(core({ budgetMin: 0, budgetMax: 0 }), names).price).toBeNull();
   });
 });
 
 describe("the card as it renders", () => {
   const render = (card: RequestCardView) =>
     renderToStaticMarkup(createElement("ul", null, createElement(RequestCard, { request: card, index: 0 })));
+  const empty: RequestCardView = {
+    href: "/requests/x", title: "طلب مشروع", placeLine: "مدينة غير محددة", details: "", price: null, cover: null,
+    trades: [], postedAt: null, status: "open", isUrgent: false, applicationsCount: 0, views: 0, photoCount: 0,
+    start: null, saveId: null,
+  };
 
-  it("an all-empty card prints no 'null' and no NaN", () => {
-    const empty: RequestCardView = {
-      href: "/requests/x", title: "طلب مشروع", details: "", place: "مدينة غير محددة", budget: null,
-      postedAt: null, status: "open", isUrgent: false, applicationsCount: 0, views: 0, photoCount: 0,
-      readiness: null, poster: null,
-    };
+  it("an all-empty card prints no 'null' and no NaN, and its price box says «بدون / ميزانية»", () => {
     const html = render(empty);
     expect(html).not.toMatch(/null|NaN|undefined/);
     expect(html).toContain("طلب مشروع");
-    // No brief, no paragraph — not an empty one.
-    expect(html).not.toContain("line-clamp-2");
-    expect(render({ ...empty, details: "نص" })).toContain("line-clamp-2");
+    expect(html).toContain(">بدون<");
+    expect(html).toContain(">ميزانية<");
+    // No brief, no paragraph — not an empty one; no photo, no image.
+    expect(html).not.toContain("data-card-brief");
+    expect(html).not.toContain("<img");
+    expect(render({ ...empty, details: "نص" })).toContain("data-card-brief");
   });
 
-  it("a full card renders its link, heading, brief, place, budget and counts; the chip only when quotable", () => {
-    const c = cardFromRequest(request());
-    const html = render({ ...c, readiness: "quotable" });
-    expect(html).toContain('href="/requests/');
-    expect(html).toContain("سباك · كهربائي");
-    expect(html).toContain("5,000 – 9,000 ريال");
-    expect(html).toContain("2 عرض");
-    expect(html).toContain("11 مشاهدة");
-    expect(html).toContain("2 صورة");
-    expect(html).toContain("جاهز للتسعير");
-    expect(render({ ...c, readiness: "thin" })).not.toContain("جاهز للتسعير");
-    expect(render({ ...c, readiness: null })).not.toContain("جاهز للتسعير");
-    expect(render({ ...c, isUrgent: true })).toContain("عاجل");
-    expect(render({ ...c, status: "closed" })).toContain("مغلق");
-    expect(render({ ...c, poster: "سارة" })).toContain("بواسطة سارة");
-    expect(render({ ...c, poster: null })).not.toContain("بواسطة");
-    // «عاجل» only on an open card, as the app shows it: never beside «مغلق», «قيد التنفيذ» or «مكتمل».
+  it("a full card: the title, the place line, the price box's lines, the photo, the trades and the strip", () => {
+    const c = requestCardFromCore(core({ trades: [1, 2, 3, 4] }), { ...names, trades: ["سباك", "كهربائي", "نجار", "دهان"] });
+    const html = render(c);
+    expect(html).toContain('href="/requests/sabaka-riyadh-7h3k9q"');
+    expect(html).toContain("توريد وتنفيذ · الرياض، الملقا");
+    expect(html).toMatch(/>من<\/span><span dir="ltr"[^>]*>5,000<\/span>/);
+    expect(html).toMatch(/>إلى<\/span><span dir="ltr"[^>]*>9,000<\/span><span[^>]*>ريال</);
+    expect(html).toContain("<img");
+    expect(html).toContain("line-clamp-3");
+    for (const t of ["سباك", "كهربائي", "نجار"]) expect(html).toContain(`>${t}</li>`);
+    expect(html).not.toContain(">دهان</li>");
+    expect(html).toContain(">+1</li>");
+    expect(html).toContain("عرضان");
+    expect(html).toContain("صورتان");
+    expect(html).toContain("البدء: خلال أسبوع");
+    expect(html).toMatch(/منذ \d+ (أشهر|شهرًا)|منذ شهر|منذ شهرين|منذ سنة/);
+    // The poster is gone from the card (2a7b8054).
+    expect(html).not.toContain("SENTINEL");
+    expect(html).not.toContain("بواسطة");
+  });
+
+  it("«كن أول من يقدّم» on an open project with no offer; nothing on a closed one; «عاجل» only while open", () => {
+    expect(render({ ...empty, applicationsCount: 0 })).toContain(FIRST_OFFER_INVITE);
+    expect(render({ ...empty, status: "closed" })).not.toContain(FIRST_OFFER_INVITE);
+    expect(render({ ...empty, isUrgent: true })).toContain("عاجل");
     for (const status of ["closed", "inProgress", "completed"] as const) {
-      const html = render({ ...c, isUrgent: true, status });
+      const html = render({ ...empty, isUrgent: true, status });
       expect(html, status).not.toContain("عاجل");
       expect(html, status).toContain(({ closed: "مغلق", inProgress: "قيد التنفيذ", completed: "مكتمل" })[status]);
     }
+    // No «مفتوح» pill on a board card: every project there is open.
+    expect(render(empty)).not.toContain("مفتوح");
+  });
+
+  it("«طلب قديم» on a project open ninety days and more, never on a closed one", () => {
+    const old = new Date(Date.now() - 120 * 86_400_000);
+    expect(render({ ...empty, postedAt: old })).toContain("طلب قديم");
+    expect(render({ ...empty, postedAt: old, status: "closed" })).not.toContain("طلب قديم");
+    expect(render({ ...empty, postedAt: new Date() })).not.toContain("طلب قديم");
   });
 });
 

@@ -77,7 +77,7 @@ export async function savedCardsFromPostgres(db: Queryer, pl: Places, tr: Trades
       listingCardFromCore(item, { city: (await pl.cardPlaceNames(item)).city }))),
     requests: await Promise.all(requests.map(async (item) => requestCardFromCore(item, {
       trades: await tr.tradeNames(item.trades),
-      city: (await pl.cardPlaceNames({ cityId: item.cityId, districtId: null })).city,
+      ...(await pl.cardPlaceNames({ cityId: item.cityId, districtId: item.districtId })),
     }))),
   };
 }
