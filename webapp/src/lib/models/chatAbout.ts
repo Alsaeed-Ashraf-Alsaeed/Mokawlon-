@@ -17,7 +17,7 @@
  */
 import type { ApiResult } from "@/lib/api/client";
 import {
-  ASK_ENDED_LINE, askIsEnd, atHand, formatRiyals, milestoneDay, milestonesHref, severalUnfinished,
+  ASK_ENDED_LINE, askIsEnd, formatRiyals, milestoneDay, milestonesHref, unfinishedMilestoneLine,
   type AskKind, type AskState, type ConfirmWords, type Day, type MessageAsk, type MilestonesPage, type OpenAsk, type ProjectRole,
 } from "./projectMilestones";
 import { ABOUT_LEAD, ABOUT_UNTITLED, type AdvertKind } from "./chatCard";
@@ -321,15 +321,12 @@ export const planAddSub = (otherName: string): string => `عنوان وتفاص�
 export const PLAN_CLOSE = "إغلاق المشروع";
 export const planCloseSub = (otherName: string): string => `طلب يُرسل إلى ${otherName}، ولا يُغلق المشروع إلا بموافقة ${otherName}`;
 
-/** C1's warning: final once the other side agrees; and while one is not done, that one by name, never a count (closeAskWarning). */
+/** C1's warning: final once the other side agrees; and while one is not done, that one by name, never a count (closeAskWarning),
+ *  in the line the confirmer's warning says too (unfinishedMilestoneLine, C-a), so the two cannot drift. */
 export function closeAskWarning(page: MilestonesPage, otherName: string): string {
   const sure = `انتبه: بعد موافقة ${otherName} يُغلق المشروع نهائيًا، ولا يمكن التراجع.`;
-  const open = atHand(page);
-  if (open) {
-    return severalUnfinished(page)
-      ? `${sure} ما زالت مراحل لم تكتمل، منها «${open.values.title}».`
-      : `${sure} ما زالت مرحلة «${open.values.title}» لم تكتمل.`;
-  }
+  const open = unfinishedMilestoneLine(page);
+  if (open !== null) return `${sure} ${open}`;
   return page.milestones.length === 0 ? `${sure} لم تُسجّل مراحل لهذا المشروع.` : sure;
 }
 

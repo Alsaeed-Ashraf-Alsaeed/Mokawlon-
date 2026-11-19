@@ -17,7 +17,7 @@ import { NO_STEPS, RoomSteps, roomMessage, type StepsView } from "@/components/c
 import { RateBoxBody, RateInChat } from "@/components/chat/RateInChat";
 import { closingPlan } from "@/components/chat/roomClosure";
 import { MilestoneAskCard } from "@/components/milestones/MilestoneChatCard";
-import { CONFIRM_CLOSE_WORDS, milestonesPage, type MessageAsk, type MilestonesPage } from "@/lib/models/projectMilestones";
+import { confirmCloseWords, milestonesPage, type MessageAsk, type MilestonesPage } from "@/lib/models/projectMilestones";
 
 const APP = join(__dirname, "..", "..", "..", "..", "mobile-app/lib");
 const dart = (p: string) => readFileSync(join(APP, p), "utf8");
@@ -326,7 +326,7 @@ describe("the room's steps: one at a time, each read again after", () => {
     requestId: "r", role: "customer", hire: "hired",
     milestones: [{ id: "m1", title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 1, state: "active", mine: false }],
   })!;
-  function steps(page: MilestonesPage = PAGE, ok = true) {
+  function steps(page: MilestonesPage = PAGE, ok = true, read = true) {
     const calls: string[] = [];
     const views: StepsView[] = [];
     let release: () => void = () => {};
@@ -337,7 +337,8 @@ describe("the room's steps: one at a time, each read again after", () => {
       return ok ? { ok: true as const, status: 200, data: page } : { ok: false as const, status: 409, error: { code: "conflict", reason: "stale" } };
     };
     const s = new RoomSteps({
-      page: async () => (calls.push("page"), { ok: true, status: 200, data: page }),
+      page: async () => (calls.push("page"), read
+        ? { ok: true as const, status: 200, data: page } : { ok: false as const, status: 0, error: { code: "network" } }),
       answer: (id, accept, reason, revision) => answer(`answer ${id} ${accept} ${reason} r${revision}`),
       withdraw: (id) => answer(`withdraw ${id}`),
       propose: () => answer("propose"),
@@ -361,16 +362,44 @@ describe("the room's steps: one at a time, each read again after", () => {
     expect(t.calls).toEqual(["answer k1 true  r1", "J3"]);
   });
 
-  it("a close is answered only after the second question; a refusal is said, the conversation asked again", async () => {
+  it("a close is answered only after the second question, which names the milestone not done on the page read first (C-a); a refusal is said, the conversation asked again", async () => {
     const t = steps(PAGE, false);
-    t.s.accept(ask({ kind: "close", values: null, milestoneId: "" }));
-    expect(t.last().confirm).toEqual(CONFIRM_CLOSE_WORDS);
-    expect(t.calls).toEqual([]);
+    const close = ask({ kind: "close", values: null, milestoneId: "" });
+    const asked = t.s.accept(close);
+    // The hire's page is read first; while it is out, the pressed button waits and a second step is not sent.
+    expect(t.last().busy).toEqual({ key: "k1", kind: "accept" });
+    t.s.withdraw(ask({ id: "k2", mine: true }));
+    await asked;
+    expect(t.last().busy).toBeNull();
+    expect(t.last().confirm).toEqual(confirmCloseWords(PAGE));
+    expect(t.last().confirm?.body).toBe("إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مرحلة «التبليط» لم تكتمل.");
+    expect(t.calls).toEqual(["page"]);
     t.s.answered(true);
     t.release();
     await new Promise((r) => setTimeout(r, 0));
     expect(t.last().said?.text).toBe("تغيّر هذا الطلب بعد أن فتحته، راجعه ثم ردّ");
-    expect(t.calls).toEqual(["answer k1 true  r1", "nudge", "J3"]);
+    expect(t.calls).toEqual(["page", "answer k1 true  r1", "nudge", "J3"]);
+    // Every milestone done: the first sentence alone.
+    const done = milestonesPage({
+      requestId: "r", role: "customer", hire: "hired",
+      milestones: [{ id: "m1", title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 1, state: "done", mine: false }],
+    })!;
+    const d = steps(done);
+    await d.s.accept(close);
+    expect(d.last().confirm?.body).toBe("إغلاق المشروع نهائي ولا يمكن التراجع عنه.");
+  });
+
+  it("a close whose page read fails is answered nothing: the failure said in a line, no question, every button free again", async () => {
+    const t = steps(PAGE, true, false);
+    await t.s.accept(ask({ kind: "close", values: null, milestoneId: "" }));
+    expect(t.last().said?.text).toBe("تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت");
+    expect(t.last().confirm).toBeNull();
+    expect(t.last().busy).toBeNull();
+    expect(t.calls).toEqual(["page"]);
+    // A milestone's yes reads nothing first: it is sent at once.
+    const u = steps();
+    void u.s.accept(ask());
+    expect(u.calls).toEqual(["answer k1 true  r1"]);
   });
 
   it("the «+» reads the page first: while a close is asked it says whose and opens nothing; else C1 names one milestone", async () => {

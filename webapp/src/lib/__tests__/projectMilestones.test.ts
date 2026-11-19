@@ -9,12 +9,12 @@ import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
-  ASK_KIND_NAMES, ASK_STATE_NAMES, ASK_STEP_NAMES, ARABIC_MONTHS, CONFIRM_CLOSE_WORDS, MILESTONE_STATE_NAMES, MILESTONES_MAX,
+  ASK_KIND_NAMES, ASK_STATE_NAMES, ASK_STEP_NAMES, ARABIC_MONTHS, confirmCloseWords, MILESTONE_STATE_NAMES, MILESTONES_MAX,
   addDays, amountText, amountTyped, askIsEnd, askTitle, atHand, checkMilestoneDraft, checkReason, closingView, codePoints,
   confirmDoneWords, confirmRemoveWords, cutToCodePoints, dayButtonWords, emptyView, formatRiyals, hireEnded, messageAsk,
   milestoneActions, milestoneAmountOf, milestoneCardView, milestoneChangeLines, milestoneChip, milestoneDay, milestoneDraft,
   milestoneRange, milestoneSub, milestoneUnchanged, milestonesAbout, milestonesHref, milestonesPage, milestonesPageView,
-  moneyView, pageCanAsk, pageLive, readOnlyLine, riyadhDay, severalUnfinished, sheetInputOf, sheetWords,
+  moneyView, pageCanAsk, pageLive, readOnlyLine, riyadhDay, severalUnfinished, sheetInputOf, sheetWords, unfinishedMilestoneLine,
   type MilestoneValues, type MilestonesPage, type PageContext, type ProjectMilestone,
 } from "@/lib/models/projectMilestones";
 import {
@@ -455,7 +455,34 @@ describe("the close, the history, the empty page and the foot", () => {
       title: "حذف مرحلة «التبليط»؟", body: `نرسل إلى ${NAME} طلب الحذف، وتُحذف المرحلة بعد موافقة ${NAME}.`, yes: "إرسال الطلب",
       danger: true,
     });
-    expect(CONFIRM_CLOSE_WORDS).toEqual({ title: "تأكيد الإغلاق", body: "إغلاق المشروع نهائي ولا يمكن التراجع عنه.", yes: "إغلاق المشروع", danger: true });
+    const sure = "إغلاق المشروع نهائي ولا يمكن التراجع عنه.";
+    expect(confirmCloseWords(page({ milestones: [wireMilestone(M1, { state: "done" })] })))
+      .toEqual({ title: "تأكيد الإغلاق", body: sure, yes: "إغلاق المشروع", danger: true });
+  });
+
+  it("«تأكيد الإغلاق» names the one milestone not done, in the asker's words (C-a, the owner, 19 Nov 2026): one, several, none", () => {
+    const sure = "إغلاق المشروع نهائي ولا يمكن التراجع عنه.";
+    const body = (ms: CoreMilestone[]) => confirmCloseWords(page({ milestones: ms })).body;
+    // One not done: by name. Latest first as sent, so the earliest not done is the last.
+    expect(body([wireMilestone(M2, { title: "الدهان", state: "done" }), wireMilestone(M1, { title: "التبليط" })]))
+      .toBe(`${sure} ما زالت مرحلة «التبليط» لم تكتمل.`);
+    // Several not done: the one at hand (the earliest agreed one, before any still proposed), never how many.
+    expect(body([wireMilestone(M3, { title: "الدهان", state: "proposed" }), wireMilestone(M2, { title: "العزل" }),
+      wireMilestone(M1, { title: "التبليط", state: "done" })])).toBe(`${sure} ما زالت مراحل لم تكتمل، منها «العزل».`);
+    expect(body([wireMilestone(M2, { title: "العزل", state: "proposed" }), wireMilestone(M1, { title: "التبليط", state: "proposed" })]))
+      .toBe(`${sure} ما زالت مراحل لم تكتمل، منها «التبليط».`);
+    // Every one done, or none recorded: the first sentence alone (the «لم تُسجّل» line is the asker's only).
+    expect(body([wireMilestone(M2, { state: "done" }), wireMilestone(M1, { state: "done" })])).toBe(sure);
+    expect(body([])).toBe(sure);
+    // The same line the asker's warning says (one helper, so the two cannot drift), and the app's own helper.
+    expect(unfinishedMilestoneLine(page({ milestones: [wireMilestone(M1, { title: "التبليط" })] }))).toBe("ما زالت مرحلة «التبليط» لم تكتمل.");
+    expect(unfinishedMilestoneLine(page({ milestones: [] }))).toBeNull();
+    const dart = readFileSync(join(APP, "ui/widgets/milestones/milestone_sheets.dart"), "utf8");
+    expect(dart).toContain("String closeAnswerWarning(ProjectMilestones page) {\n  const String sure = 'إغلاق المشروع نهائي ولا يمكن التراجع عنه.';\n"
+      + "  final String? open = unfinishedMilestoneLine(page);\n  return open == null ? sure : '$sure $open';\n}");
+    expect(dart).toContain("  final ProjectMilestone? open = page.atHand;\n  if (open == null) return null;\n  return page.severalUnfinished ? "
+      + "'ما زالت مراحل لم تكتمل، منها «${open.title}».' : 'ما زالت مرحلة «${open.title}» لم تكتمل.';");
+    expect(dart).toContain("body: closeAnswerWarning(page),");
   });
 });
 

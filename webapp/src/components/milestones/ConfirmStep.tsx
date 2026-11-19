@@ -6,12 +6,12 @@
 /**
  * THE QUESTION BEFORE A STEP (the app's confirmMilestoneStep and confirmCloseAnswer, milestone_sheets.dart): «تم الإنجاز» and
  * «حذف المرحلة» are asked first (`confirmDoneWords`, `confirmRemoveWords`), and the close's acceptance a second time, final and in
- * red (`CONFIRM_CLOSE_WORDS`). «تراجع» sends nothing; the yes answers true and the caller takes the step.
+ * red (`confirmCloseWords(page)`, naming the milestone not done on the page read just now: C-a). «تراجع» sends nothing; the yes answers true and the caller takes the step.
  *
  * Two ways in. Declarative: `<ConfirmStep words={…} open={…} onAnswer={(yes) => …} />`. Or as the app awaits it, from a handler:
  *
  *   const [confirm, question] = useConfirmStep();
- *   …  if (!(await confirm(CONFIRM_CLOSE_WORDS))) return;  takeTheStep();
+ *   …  if (!(await confirm(confirmCloseWords(page)))) return;  takeTheStep();
  *   …  return <>{…}{question}</>;
  */
 import { useCallback, useRef, useState, type ReactNode } from "react";

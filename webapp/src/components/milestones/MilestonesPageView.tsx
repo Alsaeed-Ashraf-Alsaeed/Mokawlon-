@@ -78,7 +78,7 @@ export function MilestonesPageView({ chatId, initial, otherName, agreedPrice, no
   const close = () => setSheet((was) => (was ? { ...was, open: false } : was));
   const milestone = (id: string) => state.page.milestones.find((m) => m.id === id) ?? null;
 
-  const presses: Presses = { engine, busy: () => engine.current.busy !== null, confirm, open, otherName };
+  const presses: Presses = { engine, busy: () => engine.current.busy !== null, confirm, open, otherName, page: () => engine.current.page };
   function onAction(item: MilestoneCardView, a: MilestoneAction) {
     const m = milestone(item.id);
     if (m) void pressMilestone(m, a, presses);

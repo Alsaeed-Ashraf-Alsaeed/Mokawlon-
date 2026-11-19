@@ -46,7 +46,7 @@ import {
   RoomRating, STEP_DONE_MS, bandView, cardHolding, hireEndedOf, landedStep, milestoneRefuseHeading, plansLive, rateStart, roomAboutOf,
   roomCards, type RateOn, type RateView, type RoomAbout,
 } from "@/lib/models/chatAbout";
-import { CONFIRM_CLOSE_WORDS, askIsEnd, riyadhDay, type ConfirmWords, type Day } from "@/lib/models/projectMilestones";
+import { askIsEnd, riyadhDay, type ConfirmWords, type Day } from "@/lib/models/projectMilestones";
 import { ConfirmStep } from "@/components/milestones/ConfirmStep";
 import { MilestoneAskCard, MilestoneEndLine } from "@/components/milestones/MilestoneChatCard";
 import { MilestoneMenu } from "@/components/milestones/MilestoneMenu";
@@ -229,7 +229,8 @@ export function ChatRoomApi({
     const t = setTimeout(() => setLanded(null), STEP_DONE_MS);
     return () => clearTimeout(t);
   }, [landed]);
-  const lastWords = useRef<ConfirmWords>(CONFIRM_CLOSE_WORDS);
+  // The question's words, kept while it slides away; nothing is drawn before the first question opens.
+  const lastWords = useRef<ConfirmWords>({ title: "", body: "", yes: "", danger: false });
   if (steps.confirm) lastWords.current = steps.confirm;
 
   // A card from the other side (0481): what the top card's «المراحل» row says may have moved with it, so J3 once — for a card

@@ -703,13 +703,32 @@ export const confirmRemoveWords = (title: string, otherName: string): ConfirmWor
   danger: true,
 });
 
-/** The second question before a close is accepted, on the page and in the chat (the app's confirmCloseAnswer): final. */
-export const CONFIRM_CLOSE_WORDS: ConfirmWords = {
+/** The one milestone not done, by name and never a count (the owner, 18 Nov 2026), in the words both warnings use: the asker's
+ *  (chatAbout's closeAskWarning) and, since C-a (the owner, 19 Nov 2026: «warn the confirmer of an unfinished milestone too»),
+ *  the confirmer's (closeAnswerWarning). Null when every milestone is done, or there are none (the app's unfinishedMilestoneLine,
+ *  milestone_sheets.dart). */
+export function unfinishedMilestoneLine(page: MilestonesPage): string | null {
+  const open = atHand(page);
+  if (!open) return null;
+  return severalUnfinished(page) ? `ما زالت مراحل لم تكتمل، منها «${open.values.title}».` : `ما زالت مرحلة «${open.values.title}» لم تكتمل.`;
+}
+
+/** The confirmer's warning (C-a): final, then the milestone not done, as it stands on `page` (the app's closeAnswerWarning). */
+export function closeAnswerWarning(page: MilestonesPage): string {
+  const sure = "إغلاق المشروع نهائي ولا يمكن التراجع عنه.";
+  const open = unfinishedMilestoneLine(page);
+  return open === null ? sure : `${sure} ${open}`;
+}
+
+/** The second question before a close is accepted, on the page and in the chat (the app's confirmCloseAnswer): final, and the
+ *  milestone not done. `page` is the hire's page as read just now — the page drawn, or the chat's read before the question — so
+ *  the milestone it names is the one not done now. */
+export const confirmCloseWords = (page: MilestonesPage): ConfirmWords => ({
   title: "تأكيد الإغلاق",
-  body: "إغلاق المشروع نهائي ولا يمكن التراجع عنه.",
+  body: closeAnswerWarning(page),
   yes: "إغلاق المشروع",
   danger: true,
-};
+});
 
 /** The way back out of a question or a sheet («تراجع»: «إلغاء» under the red «إغلاق المشروع» read as «إلغاء المشروع»). */
 export const BACK_LABEL = "تراجع";

@@ -12,7 +12,7 @@ import { ReasonSheetForm } from "@/components/milestones/ReasonSheet";
 import { ConfirmStepBody } from "@/components/milestones/ConfirmStep";
 import { MilestoneButton } from "@/components/milestones/MilestoneButton";
 import {
-  CONFIRM_CLOSE_WORDS, confirmDoneWords, sheetRefusal, sheetVerdict, type MilestoneSheetMode, type MilestoneValues,
+  confirmCloseWords, confirmDoneWords, milestonesPage, sheetRefusal, sheetVerdict, type MilestoneSheetMode, type MilestoneValues,
 } from "@/lib/models/projectMilestones";
 
 const NAME = "مؤسسة ضحى";
@@ -108,8 +108,13 @@ describe("THE REASON SHEET and THE QUESTIONS, as drawn", () => {
     const done = renderToStaticMarkup(createElement(ConfirmStepBody, { words: confirmDoneWords("التبليط", NAME), onAnswer: () => {}, headingId: "h" }));
     expect(text(done)).toBe(`هل اكتملت مرحلة «التبليط»؟ نرسل إلى ${NAME} طلب التأكيد، وتُسجّل المرحلة مكتملة بعد موافقة ${NAME}. تراجع إرسال الطلب`);
     expect(done).not.toContain("#c62828");
-    const close = renderToStaticMarkup(createElement(ConfirmStepBody, { words: CONFIRM_CLOSE_WORDS, onAnswer: () => {}, headingId: "h" }));
-    expect(text(close)).toBe("تأكيد الإغلاق إغلاق المشروع نهائي ولا يمكن التراجع عنه. تراجع إغلاق المشروع");
+    // The page as read just now, «التبليط» not done (C-a): the question names it.
+    const shown = milestonesPage({
+      requestId: "r", role: "customer", hire: "hired",
+      milestones: [{ id: "m1", title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 1, state: "active", mine: false }],
+    })!;
+    const close = renderToStaticMarkup(createElement(ConfirmStepBody, { words: confirmCloseWords(shown), onAnswer: () => {}, headingId: "h" }));
+    expect(text(close)).toBe("تأكيد الإغلاق إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مرحلة «التبليط» لم تكتمل. تراجع إغلاق المشروع");
     expect(close).toMatch(/<button[^>]*bg-\[#c62828\][^>]*>[\s\S]*إغلاق المشروع/);
   });
 

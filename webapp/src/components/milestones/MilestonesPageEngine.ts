@@ -23,7 +23,7 @@ import {
 } from "@/lib/api/milestones";
 import { milestoneFailureText } from "@/lib/api/milestoneMessages";
 import {
-  CONFIRM_CLOSE_WORDS, confirmDoneWords, confirmRemoveWords,
+  confirmCloseWords, confirmDoneWords, confirmRemoveWords,
   type ConfirmWords, type MilestoneAction, type MilestoneActionKind, type MilestonesPage, type MilestoneValues, type OpenAsk,
   type ProjectMilestone,
 } from "@/lib/models/projectMilestones";
@@ -174,6 +174,8 @@ export interface Presses {
   confirm: (words: ConfirmWords) => Promise<boolean>;
   open: (sheet: MilestonesSheet) => void;
   otherName: string;
+  /** The page as drawn now: «تأكيد الإغلاق» names the milestone not done on it (C-a). */
+  page: () => MilestonesPage;
 }
 
 /** A milestone's button pressed (the app's `_actions`): a yes sent; a «no» from its reason sheet; «سحب الطلب»; «تعديل» in the
@@ -190,10 +192,11 @@ export async function pressMilestone(m: ProjectMilestone, a: MilestoneAction, p:
   }
 }
 
-/** The close box's button pressed: «تأكيد الإغلاق» asked a second time (final), «رفض» from the reason sheet, «سحب الطلب». */
+/** The close box's button pressed: «تأكيد الإغلاق» asked a second time (final), naming the milestone not done on the page it
+ *  shows (C-a: the app's page passes the page it shows); «رفض» from the reason sheet, «سحب الطلب». */
 export async function pressClosing(ask: OpenAsk, a: MilestoneAction, p: Presses): Promise<void> {
   switch (a.kind) {
-    case "accept": if (await p.confirm(CONFIRM_CLOSE_WORDS)) await p.engine.accept(CLOSING, ask); return;
+    case "accept": if (await p.confirm(confirmCloseWords(p.page()))) await p.engine.accept(CLOSING, ask); return;
     case "reject": if (!p.busy()) p.open({ kind: "reason", target: CLOSING, ask, heading: a.heading ?? a.label }); return;
     case "withdraw": await p.engine.withdraw(CLOSING, ask); return;
     default: return;

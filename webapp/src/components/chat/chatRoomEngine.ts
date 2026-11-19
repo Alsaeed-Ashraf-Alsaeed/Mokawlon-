@@ -12,7 +12,7 @@ import type { Opened, SseEvent } from "@/lib/api/sse";
 import { milestoneFailureText } from "@/lib/api/milestoneMessages";
 import { closeAskWords, closeWaitsLine } from "@/lib/models/chatAbout";
 import {
-  CONFIRM_CLOSE_WORDS, messageAsk,
+  confirmCloseWords, messageAsk,
   type AskState, type ConfirmWords, type MessageAsk, type MilestonesPage, type MilestoneValues,
 } from "@/lib/models/projectMilestones";
 
@@ -410,10 +410,11 @@ export const NO_STEPS: StepsView = { busy: null, endedHere: {}, confirm: null, r
 /**
  * ONE STEP AT A TIME: while one is out, every card's buttons and the «+» wait, and a second is not sent. Each step is one call that
  * answers the hire's page; then J3 once, so the top card says what it left. A refusal is said in a line and the conversation is
- * asked again (`nudge`). The close is answered only after a second question (CONFIRM_CLOSE_WORDS), and asked only after C1, which
- * names one milestone not done from the page the «+» read just now. While a close is asked the «+» opens nothing and says whose
+ * asked again (`nudge`). The close is answered only after a second question («تأكيد الإغلاق», confirmCloseWords), and asked only
+ * after C1; each names one milestone not done from the hire's page read just now — by the «+» before C1, by «قبول» before the
+ * second question (C-a). While a close is asked the «+» opens nothing and says whose
  * close waits. A «لا» is sent from the reason sheet, which says its own refusal; a refused one reads J3 and the stream again behind
- * it. Read cost: one call per step plus one J3; the «+» one GET of the hire's page before its menu.
+ * it. Read cost: one call per step plus one J3; the «+», and «قبول» on a close, one GET of the hire's page before their question.
  */
 export class RoomSteps {
   private v: StepsView = NO_STEPS;
@@ -431,12 +432,19 @@ export class RoomSteps {
     return this.v;
   }
 
-  /** «قبول» on the other side's request; a close asks once more, as on the page: it is final. */
-  accept(ask: MessageAsk): void {
+  /** «قبول» on the other side's request; a close asks once more, as on the page: it is final. The hire's page is read first (C-a,
+   *  the owner, 19 Nov 2026), as the «+» reads it before the asker's warning, so the milestone not done that the question names is
+   *  the one not done now; a read that failed is said in a line, and nothing is answered. While it is out, the pressed button
+   *  waits, and every other with it. */
+  async accept(ask: MessageAsk): Promise<void> {
     if (this.v.busy) return;
     const send = () => void this.step(ask.id, "accept", () => this.doors.answer(ask.id, true, "", ask.revision), "accepted");
-    if (ask.kind === "close") this.ask(CONFIRM_CLOSE_WORDS, send);
-    else send();
+    if (ask.kind !== "close") return send();
+    this.set({ busy: { key: ask.id, kind: "accept" } });
+    const r = await settled(this.doors.page());
+    this.set({ busy: null });
+    if (!r.ok) return this.say(milestoneFailureText(r.error));
+    this.ask(confirmCloseWords(r.data), send);
   }
 
   /** «سحب الطلب» on my own request. */

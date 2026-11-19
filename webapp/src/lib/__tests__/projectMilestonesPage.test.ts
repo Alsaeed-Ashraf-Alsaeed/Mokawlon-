@@ -4,6 +4,8 @@
 // and the board as a browser gets it (react-dom/server): the timeline latest first with plain dots and never a count or a
 // numbered step, each milestone's words and each reader's buttons, the close pinned above, history read only, the empty page,
 // the money foot. Every word expected is written out here.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -18,7 +20,7 @@ import {
   type Presses,
 } from "@/components/milestones/MilestonesPageEngine";
 import {
-  CONFIRM_CLOSE_WORDS, confirmDoneWords, confirmRemoveWords, milestoneActions, milestonesPage, milestonesPageView,
+  confirmCloseWords, confirmDoneWords, confirmRemoveWords, milestoneActions, milestonesPage, milestonesPageView,
   type ConfirmWords, type MilestoneAction, type MilestonesPage, type MilestoneValues, type PageContext,
 } from "@/lib/models/projectMilestones";
 import type {
@@ -206,8 +208,8 @@ describe("THE STEPS: every one answers the page, drawn as it comes", () => {
 });
 
 describe("THE PRESSES: what each button does — a step, a question first, or a sheet", () => {
-  /** Presses that record what they did; the question answers `yes`. */
-  function presses(yes: boolean, busy = false) {
+  /** Presses that record what they did; the question answers `yes`; `shown` is the page drawn. */
+  function presses(yes: boolean, busy = false, shown: MilestonesPage = page()) {
     const did: string[] = [];
     const asked: ConfirmWords[] = [];
     const opened: MilestonesSheet[] = [];
@@ -222,6 +224,7 @@ describe("THE PRESSES: what each button does — a step, a question first, or a 
       confirm: async (w) => { asked.push(w); return yes; },
       open: (s) => opened.push(s),
       otherName: NAME,
+      page: () => shown,
     };
     return { p, did, asked, opened };
   }
@@ -277,14 +280,22 @@ describe("THE PRESSES: what each button does — a step, a question first, or a 
     expect(closing.opened).toEqual([]);
   });
 
-  it("the close's «تأكيد الإغلاق» asks a second time, final; «رفض» opens the reason sheet; «سحب الطلب» is sent", async () => {
-    const theirs = page({ closing: wireAsk("close") }).closing!;
+  it("the close's «تأكيد الإغلاق» asks a second time, final, naming the milestone not done on the page shown (C-a); «رفض» opens the reason sheet; «سحب الطلب» is sent", async () => {
+    // The page shown: «التبليط» at hand among several not done.
+    const shown = page({ closing: wireAsk("close"), milestones: [
+      wireMilestone(M2, { title: "الدهان", state: "proposed" }), wireMilestone(M1, { title: "التبليط" }),
+    ] });
+    const theirs = shown.closing!;
     const [accept, reject] = [
       { kind: "accept", label: "تأكيد الإغلاق", tone: "danger" }, { kind: "reject", label: "رفض", tone: "outlined", heading: "رفض إغلاق المشروع" },
     ] as MilestoneAction[];
-    const yes = presses(true);
+    const yes = presses(true, false, shown);
     await pressClosing(theirs, accept, yes.p);
-    expect(yes.asked).toEqual([CONFIRM_CLOSE_WORDS]);
+    expect(yes.asked).toEqual([confirmCloseWords(shown)]);
+    expect(yes.asked[0].body).toBe("إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مراحل لم تكتمل، منها «التبليط».");
+    // The page's presses read the page as the engine draws it now (the app passes `_page`, the page it shows).
+    const view = readFileSync(join(__dirname, "..", "..", "components", "milestones", "MilestonesPageView.tsx"), "utf8");
+    expect(view).toContain("const presses: Presses = { engine, busy: () => engine.current.busy !== null, confirm, open, otherName, page: () => engine.current.page };");
     expect(yes.did).toEqual([`accept ${CLOSING} ${ASK}`]);
     const back = presses(false);
     await pressClosing(theirs, accept, back.p);
