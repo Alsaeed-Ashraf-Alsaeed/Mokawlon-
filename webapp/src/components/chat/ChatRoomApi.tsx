@@ -118,6 +118,7 @@ export function ChatRoomApi({
   today = riyadhDay(),
   otherPicture = "",
   me = NOBODY,
+  seesBoard = false,
 }: {
   chatId: string;
   /** The other party's account, for «إبلاغ» and «حظر» (J3's `otherId`). Kept for a deleted account too — J3 blanks
@@ -149,6 +150,9 @@ export function ChatRoomApi({
   /** The visitor's own name and picture, from their account (core's readMe, the page's same transaction): beside each of their
    *  own messages, as the app's room takes them from the profile. */
   me?: { name: string; picture: string };
+  /** The visitor is shown the projects board (a contractor: the app's seesProjectsBoard, from their account's role): the top card's
+   *  first row then reads a project that is not theirs from the board before it opens it. */
+  seesBoard?: boolean;
 }) {
   const [view, setView] = useState<RoomView>({ messages: initial, notice: null, ended: false });
   const room = useRef<LiveRoom | null>(null);
@@ -450,7 +454,7 @@ export function ChatRoomApi({
   const live = plansLive(about, { gone: closing.closure.gone, readOnly: closing.closure.closedAs === "readOnly" }) && !view.ended;
   const cards = roomCards(view.messages, { endedHere: steps.endedHere, live, hireEnded: hireEndedOf(about) });
   const thisYear = Number(today.slice(0, 4));
-  const band = about ? bandView(about, { chatId, otherId, today }) : null;
+  const band = about ? bandView(about, { chatId, otherId, today, seesBoard }) : null;
   // The deal's rows (deal_strip.dart: `hidden` for a gone account, `deals: false` for a read-only chat); the closed line is not
   // drawn over a confirmed deal's band when it says the two agreed (`saidByBand`).
   const dealBands = closing.closure.gone || closing.closure.closedAs === "readOnly" ? [] : dealBandsOf(deal.data);

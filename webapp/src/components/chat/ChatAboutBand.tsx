@@ -8,7 +8,13 @@
  * about — «بخصوص المشروع: …» and its kin — opening the advert's page; under it, on a project, the OFFER row («عرضي على هذا
  * المشروع», «العرض المقبول», «عرض المقاول», with the hire's «مقبول - جارٍ · السعر المتفق عليه …» in it), or once the pair has a
  * hire the MILESTONES row («المراحل», the one at hand, «طلب بانتظارك» while the hire is under way) opening «مراحل المشروع». Drawn
- * from the thread the room already reads (`bandView`): no read of its own.
+ * from the thread the room already reads (`bandView`): no read on opening.
+ *
+ * Every row opens something, with its chevron, as the app's three taps are always set. The first row and the offer row read what
+ * they are about first (the app's `_openAdvert` and `_openOffer`; `RowOpener`): one or two reads on the tap, a spinner in the
+ * chevron's place while they are out, then the page — or «لم يعد هذا العنصر متاحا» in the site's toast for a SnackBar's four
+ * seconds, and the room stays. A gone advert's row too: its owner's own read may find it. Each row is still a link, so a click the
+ * browser keeps (a new tab, a new window) opens its page as it is. The milestones row opens its page straight away.
  *
  * A calm glassy card pinned above the conversation (backdrop-blur), its rows cross-fading in place when their words change
  * (opacity only; none under reduced motion). The app's card (deal_strip.dart `_Card`) holds three things, a hairline between
@@ -17,11 +23,17 @@
  * out when it has nothing to say. The card draws nothing at all when it has none of the three.
  */
 import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Spinner } from "@/components/Busy";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { toast } from "@/components/ui/toastStore";
+import { firstThatOpens } from "@/lib/api/chatTargets";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
-import { ADVERT_GONE, CHAT_MILESTONES_WAITING, type BandView } from "@/lib/models/chatAbout";
+import { CHAT_MILESTONES_WAITING, type BandView } from "@/lib/models/chatAbout";
 import { MILESTONE_AMBER_GROUND, MILESTONE_AMBER_INK, MILESTONE_GREEN } from "@/components/milestones/MilestoneButton";
+import { STEP_SAID_MS } from "./chatRoomEngine";
+import { RowOpener, keptByBrowser, type OpenRow } from "./rowOpener";
 
 type Mark = "request" | "property" | "listing" | "sponsoredAd" | "quote" | "hired" | "flag";
 
@@ -44,8 +56,10 @@ function RowMark({ name }: { name: Mark }) {
   );
 }
 
-/** The chevron where a row opens something; in RTL it points left, the way the page opens. */
-function Chevron() {
+/** The chevron where a row opens something; in RTL it points left, the way the page opens. While the row's read is out, a spinner
+ *  stands in its place. */
+function Chevron({ reading = false }: { reading?: boolean }) {
+  if (reading) return <Spinner className="size-4 shrink-0 text-ink-faint" />;
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-ink-faint transition-transform duration-[var(--duration-fast)] group-hover:-translate-x-0.5">
       <path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -77,20 +91,44 @@ function Fading({ text, className, testid }: { text: string; className: string; 
 
 const ROW = "group flex w-full flex-col gap-1 px-4 py-2.5 text-start transition-colors duration-[var(--duration-fast)]";
 
-/** One row: a link where it opens a page, a quiet block where it opens nothing. */
-function Row({ href, label, children }: { href: string | null; label: string; children: ReactNode }) {
-  return href !== null ? (
-    <Link href={href} spinner={false} aria-label={label} className={`${ROW} hover:bg-accent-soft/60 focus-visible:bg-accent-soft/60 focus-visible:outline-none`}>
+/** One row, a link to its page. With `onOpen`, a plain click reads first (`RowOpener`); a click the browser keeps opens the link. */
+export function Row({ href, label, onOpen, reading = false, children }: {
+  href: string; label: string; onOpen?: () => void; reading?: boolean; children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      spinner={false}
+      aria-label={label}
+      aria-busy={reading || undefined}
+      onClick={onOpen && ((e) => {
+        if (keptByBrowser(e)) return;
+        e.preventDefault();
+        onOpen();
+      })}
+      className={`${ROW} hover:bg-accent-soft/60 focus-visible:bg-accent-soft/60 focus-visible:outline-none active:bg-accent-soft/80`}
+    >
       {children}
     </Link>
-  ) : (
-    <div className={ROW}>{children}</div>
   );
 }
 
+/** The top card's two reading rows, one opener for both: which is reading, and the tap, with this render's router. */
+function useRowOpener() {
+  const router = useRouter();
+  const [reading, setReading] = useState<ReadonlySet<OpenRow>>(() => new Set());
+  const [opener] = useState(() => new RowOpener(setReading));
+  const open = (row: OpenRow, reads: Parameters<RowOpener["open"]>[1]) => void opener.open(row, reads, {
+    read: (r) => firstThatOpens(r),
+    go: (href) => router.push(href),
+    say: (text) => toast(text, { tone: "error", duration: STEP_SAID_MS }),
+  });
+  return { reading, open };
+}
+
 export function ChatAboutBand({ band, deal = null, children = null }: { band: BandView | null; deal?: ReactNode; children?: ReactNode }) {
-  const [goneSaid, setGoneSaid] = useState(false);
   const reduced = useReducedMotion() ?? false;
+  const { reading, open } = useRowOpener();
   if (band === null && !children && !deal) return null;
   const about = band?.about ?? null;
   const second = band?.second ?? null;
@@ -100,21 +138,12 @@ export function ChatAboutBand({ band, deal = null, children = null }: { band: Ba
       data-chat-about=""
       className="sticky top-0 z-10 mx-3 mt-3 overflow-hidden rounded-2xl border border-white/60 bg-surface/75 shadow-[0_1px_2px_rgba(16,40,27,0.06),0_8px_24px_rgba(16,40,27,0.07)] backdrop-blur-md supports-[backdrop-filter]:bg-surface/60"
     >
-      {about === null ? null : about.gone ? (
-        // Gone: the tap says so, as the app's snack bar does, and opens nothing.
-        <button type="button" onClick={() => setGoneSaid(true)} className={`${ROW} hover:bg-accent-soft/40`}>
+      {about !== null && (
+        <Row href={about.href} label={about.line} onOpen={() => open("about", about.reads)} reading={reading.has("about")}>
           <span className="flex items-center gap-2.5">
             <RowMark name={about.kind} />
             <Fading text={about.line} className="text-[13px] font-semibold text-ink" testid="about" />
-          </span>
-          {goneSaid && <span role="status" className="ps-7 text-xs text-ink-muted">{ADVERT_GONE}</span>}
-        </button>
-      ) : (
-        <Row href={about.href} label={about.line}>
-          <span className="flex items-center gap-2.5">
-            <RowMark name={about.kind} />
-            <Fading text={about.line} className="text-[13px] font-semibold text-ink" testid="about" />
-            {about.href !== null && <Chevron />}
+            <Chevron reading={reading.has("about")} />
           </span>
         </Row>
       )}
@@ -148,11 +177,16 @@ export function ChatAboutBand({ band, deal = null, children = null }: { band: Ba
         </Row>
       )}
       {second?.row === "offer" && (
-        <Row href={second.href} label={second.hire ? `${second.label}: ${second.hire}` : second.label}>
+        <Row
+          href={second.href}
+          label={second.hire ? `${second.label}: ${second.hire}` : second.label}
+          onOpen={() => open("offer", second.reads)}
+          reading={reading.has("offer")}
+        >
           <span className="flex items-center gap-2.5">
             <RowMark name={second.hire ? "hired" : "quote"} />
             <Fading text={second.label} className="text-[13px] font-semibold text-ink" testid="offer" />
-            {second.href !== null && <Chevron />}
+            <Chevron reading={reading.has("offer")} />
           </span>
           {second.hire && (
             <span className="flex items-center gap-2 ps-7" style={{ color: MILESTONE_GREEN }}>

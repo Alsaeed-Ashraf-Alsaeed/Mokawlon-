@@ -610,11 +610,22 @@ describe("one conversation on the new backend: J3, as the visitor", () => {
       // Each sender's picture (1052c855): the other party's from J3, the visitor's own from their account, in the same transaction.
       otherPicture: theirs,
       me: { name: "سلمان", picture: mine },
+      // A customer is not shown the projects board (the app's seesProjectsBoard), for the top card's first row's reads.
+      seesBoard: false,
     });
     const [shell] = named(tree, "MeShell");
     expect(props<{ title: string; lede?: string }>(shell)).toMatchObject({ title: "مؤسسة فوز", lede: "ترميم حمام" });
     // J3's page: 25, asked as 26.
     expect(server.tx.find((q) => q.text.includes("FROM messages m"))?.values).toEqual([T(1), null, 26]);
+  });
+
+  it("a contractor's room is told they see the board, from the same account read: nothing more is read for it", async () => {
+    server.threads = [threadRow(1, { id: uuid(4, 1), name: "مؤسسة فوز" })];
+    server.messages = [messageRow(1, false)];
+    server.me = [{ id: ME, phone: null, name: "سلمان", image_url: null, role: "contractor", created_at: "2026-10-01T09:00:00Z", has_profile: true }];
+    const tree = await chat(T(1));
+    expect(server.asked).toEqual(["asVisitor"]);
+    expect(room(tree).seesBoard).toBe(true);
   });
 
   it("a whole page of 25 offers older messages", async () => {

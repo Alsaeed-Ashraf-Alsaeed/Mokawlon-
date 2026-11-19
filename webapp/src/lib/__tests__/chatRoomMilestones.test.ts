@@ -121,7 +121,9 @@ describe("the top card", () => {
     expect(chatHireLine(about({ hire: "cancelled", agreedPrice: 120000 }))).toBe("");
     expect(aboutHref(about({ mine: true }))).toBe("/me/requests/req-1");
     expect(aboutHref(about())).toBe("/requests/req-1");
-    expect(aboutHref(about({ status: "removed" }))).toBeNull();
+    // A removed project's row still opens its page: the tap reads first, as the app's does (chatTopCardTaps.test.ts holds the reads).
+    expect(aboutHref(about({ status: "removed" }))).toBe("/requests/req-1");
+    expect(aboutHref(about({ status: "removed", mine: true }))).toBe("/me/requests/req-1");
   });
 
   it("the milestones row stands in for the offer row once there is a hire: the one at hand by Riyadh's day, late, waiting", () => {

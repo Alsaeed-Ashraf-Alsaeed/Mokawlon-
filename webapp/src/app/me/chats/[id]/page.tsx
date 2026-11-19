@@ -63,6 +63,9 @@ export default async function ChatRoomPage({ params }: Params) {
  * account that is gone), the visitor's own their account's (core's readMe, the same transaction, as «تقييماتي» and an own ad's
  * page read it), read only for a conversation that is theirs. Core calls per page: two (threadWithMessages, readMe), three for a
  * chat whose hire has ended.
+ *
+ * The same readMe says whether the visitor is shown the projects board (a contractor; the app's seesProjectsBoard), for what the top
+ * card's first row reads on tap: nothing more is read for it.
  */
 async function apiRoom(chatId: string) {
   if (!UUID.test(chatId)) notFound();
@@ -72,11 +75,11 @@ async function apiRoom(chatId: string) {
     const ended = hireEndedOf(roomAboutOf(room.thread)) && !room.thread.otherGone;
     const hire = ended ? await threadMilestones(tx, chatId) : null;
     const me = await readMe(tx);
-    return { ...room, hire, me: { name: me?.name ?? "", picture: me?.imageUrl ?? "" } };
+    return { ...room, hire, me: { name: me?.name ?? "", picture: me?.imageUrl ?? "" }, seesBoard: me?.role === "contractor" };
   });
   if (!found) redirect(signIn(chatId));
   if (!found.value) notFound();
-  const { thread, messages, hire, me } = found.value;
+  const { thread, messages, hire, me, seesBoard } = found.value;
   const name = partyName(thread.otherName);
   const closure = roomClosure(thread);
   const about = roomAboutOf(thread);
@@ -95,6 +98,7 @@ async function apiRoom(chatId: string) {
         rating={rateOnOf(about, milestonesPage(hire), closure.gone) ?? undefined}
         otherPicture={closure.gone ? "" : thread.otherImageUrl}
         me={me}
+        seesBoard={seesBoard}
       />
     </MeShell>
   );

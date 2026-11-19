@@ -51,7 +51,7 @@ export interface RoomAbout {
   title: string;
   /** The caller published it: on a project, the customer. */
   mine: boolean;
-  /** Withdrawn or removed: there is no page to open. */
+  /** Withdrawn or removed: no facts, no offer, no hire. Its row still reads on tap (`aboutReads`): its owner's own read may find it. */
   gone: boolean;
   /** A project's quote and hire; null on any other kind, and when `about` is not the chat's own kind. */
   request: AboutRequest | null;
@@ -176,16 +176,36 @@ export const milestonesWaiting = (a: RoomAbout): boolean => a.request?.milestone
 /** What a row that cannot open now says (the app's snack bar). */
 export const ADVERT_GONE = "لم يعد هذا العنصر متاحا";
 
+/** One read a row's tap makes (an API path), and the page it opens when that read answers. */
+export interface RowOpen { read: string; href: string }
+
 /** The page the first row opens, as a notice opens the advert (resolveNotificationTarget): a project the caller published, their
- *  own page; another's, the board's; a property, a good, a sponsored ad, its page. Null for one withdrawn or removed. */
-export function aboutHref(a: RoomAbout): string | null {
-  if (a.gone) return null;
+ *  own page; another's, the board's; a property, a good, a sponsored ad, its page. In any state, a gone one's too: the tap reads
+ *  first (`aboutReads`), and its owner's own read may find it, as each of those pages opens its owner's own copy in any state. */
+export function aboutHref(a: RoomAbout): string {
   const id = encodeURIComponent(a.advertId);
   switch (a.kind) {
     case "request": return a.mine ? `/me/requests/${id}` : `/requests/${id}`;
     case "property": return `/properties/${id}`;
     case "listing": return `/marketplace/${id}`;
     case "sponsoredAd": return `/ads/${id}`;
+  }
+}
+
+/** What the first row's tap reads, in order, as the app's `_openAdvert` asks resolveNotificationTarget: a project, the reader's own
+ *  (D10, `mineDetailById`) and then the board (D2) only for whoever is shown it (seesProjectsBoard: not a customer; the owner, 12 Nov
+ *  2026); a property, a good or a sponsored ad, the reader's own (`mineDetail`) and then the public read (`loadById`; a sponsored
+ *  ad's `loadNotified`). J3 says whose it is (`mine`, sent for every advert the caller can read at all), so a read that could only
+ *  answer 404 is not made: the app's contractor «pays one 404 first», the site does not. One read, two where the own finds nothing. */
+export function aboutReads(a: RoomAbout, seesBoard: boolean): RowOpen[] {
+  const id = encodeURIComponent(a.advertId);
+  const own = (read: string, href: string): RowOpen[] => (a.mine ? [{ read, href }] : []);
+  switch (a.kind) {
+    case "request":
+      return [...own(`/me/requests/${id}`, `/me/requests/${id}`), ...(seesBoard ? [{ read: `/requests/${id}`, href: `/requests/${id}` }] : [])];
+    case "property": return [...own(`/me/properties/${id}`, `/properties/${id}`), { read: `/properties/${id}`, href: `/properties/${id}` }];
+    case "listing": return [...own(`/me/listings/${id}`, `/marketplace/${id}`), { read: `/listings/${id}`, href: `/marketplace/${id}` }];
+    case "sponsoredAd": return [...own(`/me/ads/${id}`, `/ads/${id}`), { read: `/ads/${id}`, href: `/ads/${id}` }];
   }
 }
 
@@ -201,22 +221,34 @@ export function offerHref(a: RoomAbout, otherId: string): string | null {
   return a.request!.hire === "" ? `/me/requests/${id}/offers?${FOCUS_CONTRACTOR}=${encodeURIComponent(otherId)}` : `/me/requests/${id}/accepted`;
 }
 
-/** The top card as drawn: the first row, and under it the milestones row or the offer row, or nothing. */
+/** What the offer row's tap reads (resolveChatOffer): the customer their own project (D10, `mineDetailById`), the contractor the
+ *  board's (D2, `loadBoardProject`); either answering opens `offerHref`. None with no row. */
+export function offerReads(a: RoomAbout, otherId: string): RowOpen[] {
+  const href = offerHref(a, otherId);
+  if (href === null) return [];
+  const id = encodeURIComponent(a.advertId);
+  return [{ read: a.mine ? `/me/requests/${id}` : `/requests/${id}`, href }];
+}
+
+/** The top card as drawn: the first row, and under it the milestones row or the offer row, or nothing. Every row opens something,
+ *  as the app's three taps are always set: the first and the offer row read first (`reads`), the milestones row opens its page. */
 export interface BandView {
-  about: { kind: AdvertKind; line: string; href: string | null; gone: boolean };
+  about: { kind: AdvertKind; line: string; href: string; reads: RowOpen[] };
   second:
     | { row: "milestones"; title: string; line: string; waiting: boolean; href: string }
-    | { row: "offer"; label: string; hire: string; href: string | null }
+    | { row: "offer"; label: string; hire: string; href: string; reads: RowOpen[] }
     | null;
 }
-export function bandView(a: RoomAbout, o: { chatId: string; otherId: string; today: Day }): BandView {
-  const about = { kind: a.kind, line: chatAboutLine(a), href: aboutHref(a), gone: a.gone };
+/** `seesBoard`: the visitor is shown the projects board (a contractor; the app's seesProjectsBoard), for the first row's reads. */
+export function bandView(a: RoomAbout, o: { chatId: string; otherId: string; today: Day; seesBoard?: boolean }): BandView {
+  const about = { kind: a.kind, line: chatAboutLine(a), href: aboutHref(a), reads: aboutReads(a, o.seesBoard === true) };
   const line = chatMilestonesLine(a, o.today);
   if (line !== "") {
     return { about, second: { row: "milestones", title: CHAT_MILESTONES_TITLE, line, waiting: milestonesWaiting(a), href: milestonesHref(o.chatId) } };
   }
   const label = chatOfferLabel(a);
-  return { about, second: label === "" ? null : { row: "offer", label, hire: chatHireLine(a), href: offerHref(a, o.otherId) } };
+  const href = offerHref(a, o.otherId);
+  return { about, second: label === "" || href === null ? null : { row: "offer", label, hire: chatHireLine(a), href, reads: offerReads(a, o.otherId) } };
 }
 
 /** Milestones are asked and answered in this chat: a project's whose hire is under way, both people here, the chat open (the app's
