@@ -52,6 +52,16 @@ export function reviewRefusal(rate: number, sworn: boolean, body: string, max: n
   return null;
 }
 
+/** What the box did, as far as its red line above the button cares. */
+export type BoxEvent = { kind: "send"; refused: string | null } | { kind: "stars" } | { kind: "pledge" };
+
+/** The line inside the box saying why a tap sent nothing (review_widgets.dart's `_hint`, 47b71445: it was a snack painted under
+ *  the sheet): a send sets it to its refusal (none when it may go), and it is gone once the star or the pledge is given. Nothing
+ *  else moves it: a review too long keeps saying so while its words are cut, until the next send. */
+export function hintAfter(event: BoxEvent): string | null {
+  return event.kind === "send" ? event.refused : null;
+}
+
 /** A criterion tapped: scored, or cleared when the star already chosen is tapped again. */
 export function pickCriterion(now: ReviewCriteria, key: ReviewCriterion, score: number): ReviewCriteria {
   const next = { ...now };

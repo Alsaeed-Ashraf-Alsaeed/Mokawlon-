@@ -49,6 +49,7 @@ import { MAX_BODY, type ReviewProject, type ReviewSubject } from "./reviewForm/r
 import {
   REVIEW_COPY,
   REVIEW_CRITERIA,
+  hintAfter,
   pickCriterion,
   reviewRefusal,
   scoreLabel,
@@ -93,6 +94,8 @@ export function ReviewFormLive({
   const [sworn, setSworn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Why a tap sent nothing, said inside the box above the button, and gone once the star or the pledge is given (47b71445).
+  const [hint, setHint] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
   // Which of the visitor's jobs with this contractor may be reviewed, by the build's engine. Nothing is drawn until it
@@ -123,8 +126,9 @@ export function ReviewFormLive({
     e.preventDefault();
     if (!projectDate || busy) return;
     const refused = reviewRefusal(rate, sworn, body, MAX_BODY);
+    setHint(hintAfter({ kind: "send", refused }));
     if (refused) {
-      setError(refused);
+      setError(null);
       return;
     }
     // Everything written stays as it is until the send is done (the ratings audit, 16 Nov 2026: c681900d): a failure is said
@@ -203,7 +207,10 @@ export function ReviewFormLive({
               type="button"
               aria-label={`${n} من ٥`}
               aria-pressed={rate === n}
-              onClick={() => setRate(n)}
+              onClick={() => {
+                setRate(n);
+                setHint(hintAfter({ kind: "stars" }));
+              }}
               className={`size-10 rounded-full text-lg transition-colors duration-fast ${
                 n <= rate ? "bg-accent text-white" : "bg-black/5 text-ink-faint"
               }`}
@@ -271,15 +278,18 @@ export function ReviewFormLive({
         <input
           type="checkbox"
           checked={sworn}
-          onChange={(e) => setSworn(e.target.checked)}
+          onChange={(e) => {
+            setSworn(e.target.checked);
+            setHint(hintAfter({ kind: "pledge" }));
+          }}
           className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
         />
         <span>{REVIEW_COPY.sworn}</span>
       </label>
 
-      {error && (
-        <p role="alert" className="mt-3 text-sm font-medium text-red-700">
-          {error}
+      {(hint ?? error) && (
+        <p role="alert" data-rating-box-hint={hint ? "" : undefined} className="rise-in mt-3 text-sm font-medium text-red-700">
+          {hint ?? error}
         </p>
       )}
 
