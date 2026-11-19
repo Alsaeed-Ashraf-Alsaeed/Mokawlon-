@@ -69,3 +69,45 @@ describe("the header and the progress bar, as the server draws them", () => {
     expect(html).not.toContain("animate-route-progress");
   });
 });
+
+describe("the footer's link groups fold on a phone (worker V12, 19 Nov 2026)", () => {
+  const classOf = (tag: string) => (/class="([^"]*)"/.exec(tag)?.[1] ?? "").split(/\s+/);
+  const text = (html: string) => html.replace(/<[^>]+>/g, "").trim();
+  /** A display utility at any breakpoint: on the summary or the heading it would outrank globals.css `.footer-fold`. */
+  const DISPLAY = /^(?:[a-z-]+:)*(?:flex|inline-flex|block|inline-block|inline|grid|inline-grid|hidden|contents|table)$/;
+
+  it("six <details>, none open, each a summary first that names its group as its heading does, and its links inside", async () => {
+    vi.resetModules();
+    const { SiteFooter } = await import("@/components/SiteFooter");
+    const { PLACES } = await import("@/lib/cities");
+    const { TOP_TRADES } = await import("@/lib/generated/services");
+    const html = renderToStaticMarkup(createElement(SiteFooter));
+    const folds = [...html.matchAll(/<details class="(footer-fold [^"]*)"[^>]*>([\s\S]*?)<\/details>/g)];
+    expect(folds.map((f) => f[0].slice(0, f[0].indexOf(">") + 1))).toHaveLength(6);
+    const names: string[] = [];
+    for (const [whole, , body] of folds) {
+      expect(whole.slice(0, whole.indexOf(">") + 1), "a fold is closed as the server draws it").not.toMatch(/\sopen[\s=>]/);
+      const summary = /^<summary [^>]*>([\s\S]*?)<\/summary>/.exec(body);
+      expect(summary, "the summary is the fold's first child").toBeTruthy();
+      const heading = /<h2 [^>]*>([\s\S]*?)<\/h2>/.exec(body);
+      expect(heading, "the heading the columns show from sm").toBeTruthy();
+      expect(text(summary![1])).toBe(text(heading![1]));
+      names.push(text(heading![1]));
+      expect(classOf(summary![0])).toContain("footer-fold-summary");
+      expect(classOf(heading![0])).toContain("footer-fold-title");
+      expect(classOf(summary![0]).filter((c) => DISPLAY.test(c)), "summary").toEqual([]);
+      expect(classOf(heading![0]).filter((c) => DISPLAY.test(c)), "heading").toEqual([]);
+      expect(body.match(/<a /g)?.length ?? 0, names.at(-1)).toBeGreaterThan(0);
+    }
+    expect(names).toEqual(["العقارات", "المقاولون", "أدوات وخدمات", "المنصة", "مقاولون حسب المدينة", "أشهر التخصصات"]);
+    // The strips keep every link they had, in their folds.
+    const hrefs = (body: string) => [...body.matchAll(/href="([^"]*)"/g)].map((m) => decodeURIComponent(m[1]));
+    expect(hrefs(folds[4][2])).toEqual(PLACES.slice(0, 12).map((c) => `/contractors/${c}`));
+    expect(hrefs(folds[5][2])).toEqual(TOP_TRADES.map((t) => `/trades/${t}`));
+    // Every page of the site the footer links, outside the legal row, is in a fold: none is left drawn on a phone.
+    const rest = html.replace(/<details[\s\S]*?<\/details>/g, "").replace(/<nav aria-label="روابط قانونية"[\s\S]*?<\/nav>/, "");
+    expect(rest.match(/href="\/[^"]*"/g)).toBeNull();
+    // CONTROL: the legal row still links its four, drawn at every width.
+    expect(html.match(/<nav aria-label="روابط قانونية"[\s\S]*?<\/nav>/)?.[0].match(/<a /g)).toHaveLength(4);
+  });
+});

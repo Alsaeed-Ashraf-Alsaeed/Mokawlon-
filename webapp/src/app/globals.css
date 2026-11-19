@@ -1660,3 +1660,63 @@ button:disabled,
     }
   }
 }
+
+/* ---------------------------------------------------------------------------
+   The footer's folds (`SiteFooter`; worker V12, 19 Nov 2026)
+
+   On a phone each of the footer's six link groups is a `<details>`: one row
+   that opens on a tap. Closed, its links are still the page's markup, so a
+   crawler follows them and find-in-page opens the row that holds a match.
+   From sm the group is the open column it always was: the summary goes, the
+   heading takes its place, and `::details-content` shows what a closed
+   `<details>` hides. A browser without `::details-content` keeps the phone's
+   rows at every width, which costs the columns and nothing else.
+
+   The display of the summary and of the heading lives here and nowhere else:
+   a display utility on either would outrank these rules from the utilities
+   layer. Opening moves opacity and transform only, and reduced motion
+   collapses it with every other animation (the global rule at the top).
+--------------------------------------------------------------------------- */
+@layer components {
+  .footer-fold-summary {
+    display: flex;
+    cursor: pointer;
+    list-style: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .footer-fold-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .footer-fold-title {
+    display: none;
+  }
+
+  .footer-fold[open] > :not(summary) {
+    animation: fold-open var(--duration-medium) var(--ease-enter) both;
+  }
+
+  @supports selector(::details-content) {
+    @media (width >= 40rem) {
+      .footer-fold-summary {
+        display: none;
+      }
+
+      .footer-fold-title {
+        display: flex;
+      }
+
+      .footer-fold::details-content {
+        content-visibility: visible;
+      }
+    }
+  }
+}
+
+@keyframes fold-open {
+  from {
+    opacity: 0;
+    transform: translateY(-0.375rem);
+  }
+}

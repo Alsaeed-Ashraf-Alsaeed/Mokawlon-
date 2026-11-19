@@ -9,6 +9,7 @@ import Image from "next/image";
 import { AppStoreBadges } from "@/components/AppStoreBadges";
 import { SBC_SEAL_CLEARANCE } from "@/lib/sbcSeal";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
+import type { ReactNode } from "react";
 
 /**
  * Whether a footer link is prefetched. Next prefetches every link that scrolls into view, and the complaints pages are
@@ -38,6 +39,13 @@ export function footerPrefetch(href: string): false | undefined {
  * Four columns, then the city and trade strips, then the brand's name set
  * large and fading into the ground, then the legal row — on the deep mesh with
  * a grain, so the page has a visible, lit end rather than a dark rectangle.
+ *
+ * On a phone the six link groups fold (worker V12, 19 Nov 2026): each is a
+ * `<details>` (globals.css `.footer-fold`), one row that opens on a tap, so the
+ * footer is the brand, six rows and the legal line instead of 1,700px of links.
+ * Closed, a group's links are still the page's markup: a crawler follows them
+ * and find-in-page opens the row that holds a match. From sm the summary goes
+ * and the group is the open column it always was, through `::details-content`.
  */
 
 const SUPPORT_PHONE = "+966559020008";
@@ -158,28 +166,29 @@ export function SiteFooter() {
           </div>
 
           {/* Sitemap */}
-          <nav aria-label="خريطة الموقع" className="grid grid-cols-2 gap-x-6 gap-y-9 sm:grid-cols-4">
+          <nav aria-label="خريطة الموقع" className="grid border-t border-white/10 sm:grid-cols-4 sm:gap-x-6 sm:gap-y-9 sm:border-t-0">
             {COLUMNS.map((col) => (
-              <div key={col.title}>
-                <h2 className="flex items-center gap-2 text-[13px] font-bold uppercase tracking-wider text-tint">
+              <details key={col.title} className="footer-fold group/fold border-b border-white/10 sm:border-b-0">
+                <FoldSummary>{col.title}</FoldSummary>
+                <h2 className="footer-fold-title items-center gap-2 text-[13px] font-bold uppercase tracking-wider text-tint">
                   <span aria-hidden="true" className="size-1.5 rounded-full bg-tint shadow-[0_0_10px_rgba(187,222,192,0.8)]" />
                   {col.title}
                 </h2>
-                <ul className="mt-4 space-y-2.5 text-sm">
+                <ul className="grid grid-cols-2 gap-x-4 pb-4 text-sm sm:mt-4 sm:block sm:space-y-2.5 sm:pb-0">
                   {col.links.map((l) => (
                     <li key={l.href + l.label}>
                       <Link
                         href={l.href}
                         prefetch={footerPrefetch(l.href)}
                         spinner={false}
-                        className="inline-block text-white/65 transition-[color,transform] duration-fast hover:-translate-x-0.5 hover:text-white"
+                        className="inline-block py-1.5 text-white/65 transition-[color,transform] duration-fast hover:-translate-x-0.5 hover:text-white sm:py-0"
                       >
                         {l.label}
                       </Link>
                     </li>
                   ))}
                 </ul>
-              </div>
+              </details>
             ))}
           </nav>
         </div>
@@ -188,7 +197,7 @@ export function SiteFooter() {
             city and trade landing page an inbound link from every page on the
             site — the cheapest ranking work there is, and it costs a reader
             nothing because it sits below everything they came for. */}
-        <div className="mt-14 space-y-6 border-t border-white/10 pt-9">
+        <div className="sm:mt-14 sm:space-y-6 sm:border-t sm:border-white/10 sm:pt-9">
           <LinkStrip
             title="مقاولون حسب المدينة"
             links={FOOTER_CITIES.map((c) => ({
@@ -244,6 +253,33 @@ export function SiteFooter() {
   );
 }
 
+/** A fold's row on a phone: the group's name with the columns' lit dot, and a chevron that turns over as it opens.
+ *  Gone from sm, where the group's heading stands in its place (globals.css `.footer-fold`). */
+function FoldSummary({ children }: { children: ReactNode }) {
+  return (
+    <summary className="footer-fold-summary items-center justify-between gap-3 py-4 text-[13px] font-bold tracking-wider text-tint">
+      <span className="inline-flex items-center gap-2">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-tint shadow-[0_0_10px_rgba(187,222,192,0.8)]" />
+        {children}
+      </span>
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="shrink-0 text-white/50 transition-transform duration-medium ease-emphasized group-open/fold:rotate-180"
+      >
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </summary>
+  );
+}
+
 function LinkStrip({
   title,
   links,
@@ -252,21 +288,24 @@ function LinkStrip({
   links: { href: string; label: string }[];
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-baseline sm:gap-6">
-      <h2 className="shrink-0 text-[13px] font-bold text-white/40">{title}</h2>
-      <ul className="flex flex-wrap gap-x-1 gap-y-1.5">
-        {links.map((l) => (
-          <li key={l.href}>
-            <Link
-              href={l.href}
-              spinner={false}
-              className="inline-block rounded-full border border-transparent px-2.5 py-1 text-[13px] text-white/55 transition-colors duration-fast hover:border-white/15 hover:bg-white/10 hover:text-white"
-            >
-              {l.label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <details className="footer-fold group/fold border-b border-white/10 sm:border-b-0">
+      <FoldSummary>{title}</FoldSummary>
+      <div className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-baseline sm:gap-6 sm:pb-0">
+        <h2 className="footer-fold-title shrink-0 text-[13px] font-bold text-white/40">{title}</h2>
+        <ul className="flex flex-wrap gap-x-1 gap-y-1.5">
+          {links.map((l) => (
+            <li key={l.href}>
+              <Link
+                href={l.href}
+                spinner={false}
+                className="inline-block rounded-full border border-transparent px-2.5 py-1 text-[13px] text-white/55 transition-colors duration-fast hover:border-white/15 hover:bg-white/10 hover:text-white"
+              >
+                {l.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
   );
 }

@@ -280,3 +280,33 @@ describe("motion only where it is supported and wanted", () => {
     expect(rules.filter((r) => /view-transition-name/.test(r.body)).map((r) => r.sel)).toEqual([":root:active-view-transition .site-header"]);
   });
 });
+
+describe("the footer's folds (SiteFooter; worker V12): a row on a phone, the open column from sm where ::details-content is", () => {
+  const flat = (body: string) => body.replace(/\s+/g, " ").trim();
+  it("at rest the summary is a row and the heading is not drawn; from sm, behind the guard, the reverse, and the content shown", async () => {
+    const rules = walk(await built(["sm:flex"]));
+    const fold = rules.filter((r) => /^\.footer-fold/.test(r.sel));
+    const atRest = fold.filter((r) => r.at.length === 1);
+    expect(atRest.map(layerOf)).toEqual(atRest.map(() => "@layer components"));
+    expect(atRest.find((r) => r.sel === ".footer-fold-summary")?.body).toMatch(/display: flex;[\s\S]*list-style: none;|list-style: none;[\s\S]*display: flex;/);
+    expect(atRest.find((r) => r.sel === ".footer-fold-summary::-webkit-details-marker")?.body).toMatch(/display: none/);
+    expect(flat(atRest.find((r) => r.sel === ".footer-fold-title")?.body ?? "")).toBe("display: none;");
+    // From sm: the media query is the one `sm:` compiles to, so the fold opens where the markup's sm: classes turn.
+    const sm = rules.find((r) => r.sel === ".sm\\:flex")!.at.find((a) => a.startsWith("@media"));
+    const wide = fold.filter((r) => r.at.length > 1);
+    expect(wide.map((r) => r.at)).toEqual(wide.map(() => ["@layer components", "@supports selector(::details-content)", sm]));
+    expect(wide.map((r) => `${r.sel} { ${flat(r.body)} }`)).toEqual([
+      ".footer-fold-summary { display: none; }",
+      ".footer-fold-title { display: flex; }",
+      ".footer-fold::details-content { content-visibility: visible; }",
+    ]);
+  });
+
+  it("opening moves opacity and transform only", async () => {
+    const css = await built([]);
+    const open = walk(css).find((r) => r.sel === ".footer-fold[open] > :not(summary)");
+    expect(flat(open?.body ?? "")).toBe("animation: fold-open var(--duration-medium) var(--ease-enter) both;");
+    const frames = css.slice(css.indexOf("@keyframes fold-open"), css.indexOf("}\n}", css.indexOf("@keyframes fold-open")));
+    expect([...frames.matchAll(/([a-z-]+):/g)].map((m) => m[1]).sort()).toEqual(["opacity", "transform"]);
+  });
+});
