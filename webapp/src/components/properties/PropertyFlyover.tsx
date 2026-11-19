@@ -151,9 +151,8 @@ export function PropertyFlyover() {
     const handle = idle
       ? window.requestIdleCallback(build, { timeout: 1800 })
       : window.setTimeout(build, 600);
-    // The panel is `aspect-[16/10] sm:aspect-[2/1]`, so its height moves with
-    // the viewport as well as with the page settling — one observer covers
-    // both, and the breakpoint change too.
+    // The panel is `aspect-[2/1]`, so its height moves with the viewport as
+    // well as with the page settling — one observer covers both.
     const ro = new ResizeObserver(() => map.current?.resize());
     if (canvas.current) ro.observe(canvas.current);
 
@@ -219,7 +218,7 @@ export function PropertyFlyover() {
   return (
     <div
       ref={frame}
-      className="pf relative isolate aspect-[16/10] w-full overflow-hidden rounded-panel border border-card-edge bg-[#0d1b14] shadow-float sm:aspect-[2/1]"
+      className="pf relative isolate aspect-[2/1] w-full overflow-hidden rounded-panel border border-card-edge bg-[#0d1b14] shadow-float"
       // Decorative. Everything it says is said in words by the hero above it,
       // and narrating a twenty-second camera move to a screen reader is worse
       // than silence.
@@ -300,7 +299,7 @@ export function PropertyFlyover() {
         </div>
 
         {/* The listing card the whole flight was looking for. */}
-        <div className="pf-card absolute bottom-4 end-4 max-w-[15rem] rounded-2xl border border-white/15 bg-white/95 p-3.5 text-start shadow-float backdrop-blur sm:bottom-6 sm:end-6">
+        <div className="pf-card absolute bottom-3 end-3 max-w-[15rem] rounded-2xl border border-white/15 bg-white/95 p-3 text-start shadow-float backdrop-blur sm:bottom-6 sm:end-6 sm:p-3.5">
           <p className="text-[13px] font-extrabold text-ink">فيلا · حي النرجس</p>
           <p className="mt-0.5 text-[11px] text-ink-muted">الرياض · 420 م² · 5 غرف</p>
           <p className="mt-2 text-base font-extrabold tabular-nums text-accent">
@@ -310,8 +309,10 @@ export function PropertyFlyover() {
       </div>
 
       {/* The caption, which is the one thing here that is not decoration: it
-          says what the film is showing while it shows it. */}
-      <p className="absolute bottom-4 start-4 rounded-full bg-black/45 px-3.5 py-1.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm sm:bottom-6 sm:start-6 sm:text-xs">
+          says what the film is showing while it shows it. On a phone it rides
+          the top edge: the bottom row is too narrow for it and the card both
+          (they overlapped at 390). */}
+      <p className="absolute start-3 top-3 rounded-full bg-black/45 px-3.5 py-1.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm sm:bottom-6 sm:start-6 sm:top-auto sm:text-xs">
         {stage === "map"
           ? "من خريطة المملكة…"
           : stage === "pin"
@@ -376,16 +377,16 @@ const CSS = `
   position:relative;
   width:340px; height:250px;
   transform-style: preserve-3d;
-  transform: rotateX(60deg) rotateZ(-30deg) scale(.62);
+  transform: rotateX(60deg) rotateZ(-30deg) scale(.5);
 }
 .pf-run{ animation: pf-settle 1.5s cubic-bezier(.22,.9,.24,1) both, pf-drift 11s ease-in-out 1.5s infinite alternate; }
 @keyframes pf-settle{
-  from{ transform: rotateX(78deg) rotateZ(-46deg) scale(.34); opacity:0 }
-  to  { transform: rotateX(60deg) rotateZ(-30deg) scale(.62); opacity:1 }
+  from{ transform: rotateX(78deg) rotateZ(-46deg) scale(.28); opacity:0 }
+  to  { transform: rotateX(60deg) rotateZ(-30deg) scale(.5); opacity:1 }
 }
 @keyframes pf-drift{
-  from{ transform: rotateX(60deg) rotateZ(-30deg) scale(.62) }
-  to  { transform: rotateX(54deg) rotateZ(-20deg) scale(.66) }
+  from{ transform: rotateX(60deg) rotateZ(-30deg) scale(.5) }
+  to  { transform: rotateX(54deg) rotateZ(-20deg) scale(.53) }
 }
 @media (min-width: 640px){
   .pf-world{ transform: rotateX(60deg) rotateZ(-30deg) scale(.95) }

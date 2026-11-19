@@ -217,7 +217,7 @@ export default async function Home() {
               then the district, then the room. Decorative, deferred, and
               skipped entirely on a phone that says it would rather not; see
               `PropertyFlyover`. */}
-          <div className="mx-auto mt-14 max-w-5xl">
+          <div className="mx-auto mt-10 max-w-5xl sm:mt-14">
             <div className="film-tilt glass rounded-[34px] p-2 shadow-overlay sm:p-2.5">
               <PropertyFlyover />
             </div>

@@ -193,3 +193,27 @@ describe("on a phone the home folds: the bento two columns, the types three to a
     }
   });
 });
+
+describe("the hero's film is shorter on a phone (worker V12, 19 Nov 2026)", () => {
+  const classes = (html: string, open: RegExp) => (open.exec(html)?.[1] ?? "").split(/\s+/).filter(Boolean);
+  it("one 2:1 frame at every width, the phone's room scaled to it, and the caption on the top edge, clear of the card", async () => {
+    const html = await draw();
+    const frame = classes(html, /<div class="(pf [^"]*)"/);
+    expect(frame.filter((c) => c.includes("aspect-"))).toEqual(["aspect-[2/1]"]);
+    // The room on a phone: at rest, where its settle ends and where its drift starts, one scale (a jump otherwise).
+    const css = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).find((s) => s.includes(".pf-world{")) ?? "";
+    const phone = css.slice(0, css.indexOf("@media (min-width: 640px)"));
+    expect(phone.length).toBeGreaterThan(0);
+    const rest = /\.pf-world\{[^}]*scale\(([\d.]+)\)/.exec(phone)?.[1];
+    const settled = /@keyframes pf-settle\{[\s\S]*?to\s*\{[^}]*scale\(([\d.]+)\)/.exec(phone)?.[1];
+    const drifting = /@keyframes pf-drift\{\s*from\{[^}]*scale\(([\d.]+)\)/.exec(phone)?.[1];
+    expect([rest, settled, drifting]).toEqual([".5", ".5", ".5"]);
+    // The caption rides the top edge on a phone and the bottom row from sm; the card keeps the bottom row.
+    const caption = classes(html, /<p class="(absolute [^"]*bg-black\/45[^"]*)"/);
+    expect(caption).toEqual(expect.arrayContaining(["top-3", "start-3", "sm:top-auto", "sm:bottom-6", "sm:start-6"]));
+    expect(caption.filter((c) => /^bottom-/.test(c))).toEqual([]);
+    expect(classes(html, /<div class="(pf-card [^"]*)"/)).toEqual(expect.arrayContaining(["bottom-3", "end-3", "sm:bottom-6", "sm:end-6"]));
+    // And the film sits closer under the promises on a phone.
+    expect(html).toContain('<div class="mx-auto mt-10 max-w-5xl sm:mt-14"><div class="film-tilt glass');
+  });
+});
