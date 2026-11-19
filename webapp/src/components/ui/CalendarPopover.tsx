@@ -336,14 +336,17 @@ export function CalendarPopover({
           open ? "border-accent shadow-[0_0_0_3px_rgba(48,101,67,0.14)]" : invalid ? "border-danger" : "border-line hover:border-accent/45",
         ].join(" ")}
       >
-        <span className="block text-[0.72rem] text-ink-muted">{label}</span>
-        <span className={`mt-0.5 block truncate pe-7 text-[0.9rem] font-bold ${picked ? "text-ink" : "text-ink-faint"}`}>
+        {/* The glyph rides on the label's line, so the day below has the whole width («23 نوفمبر 2026» whole at 390). */}
+        <span className="flex items-center justify-between gap-2 text-[0.72rem] text-ink-muted">
+          {label}
+          <svg aria-hidden="true" className={`shrink-0 transition-colors duration-fast ${open ? "text-accent" : "text-ink-faint"}`} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
+            <path d="M3.5 10h17M8 3v4M16 3v4" />
+          </svg>
+        </span>
+        <span className={`mt-0.5 block truncate text-[0.9rem] font-bold ${picked ? "text-ink" : "text-ink-faint"}`}>
           {picked ? format(picked) : placeholder}
         </span>
-        <svg aria-hidden="true" className={`absolute end-3 top-1/2 -translate-y-1/2 transition-colors duration-fast ${open ? "text-accent" : "text-ink-faint"}`} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
-          <path d="M3.5 10h17M8 3v4M16 3v4" />
-        </svg>
       </button>
       {name && <input type="hidden" name={name} value={picked ?? ""} />}
       <div
