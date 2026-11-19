@@ -135,11 +135,8 @@ function ViewNav({ active, count, partial = false }: { active: View; count: numb
         <a
           key={v.key}
           href={v.key === "open" ? "/admin/complaints" : `/admin/complaints?view=${v.key}`}
-          className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-fast ${
-            v.key === active
-              ? "bg-accent text-white"
-              : "border border-line text-ink-muted hover:border-accent/50 hover:text-accent"
-          }`}
+          aria-current={v.key === active ? "page" : undefined}
+          className="pill"
         >
           {v.label}
         </a>

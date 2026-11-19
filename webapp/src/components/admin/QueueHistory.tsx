@@ -15,9 +15,7 @@ export function QueueTabs({ kind, active }: { kind: QueueKind; active: QueueTab 
           key={t.key}
           href={queueHref(kind, t.key)}
           aria-current={t.key === active ? "page" : undefined}
-          className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-fast ${
-            t.key === active ? "bg-accent text-white" : "border border-line text-ink-muted hover:border-accent/50 hover:text-accent"
-          }`}
+          className="pill"
         >
           {t.label}
         </a>
