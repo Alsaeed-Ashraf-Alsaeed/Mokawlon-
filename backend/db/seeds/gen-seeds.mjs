@@ -302,6 +302,29 @@ chunks.push(
   `DELETE FROM spec_fields WHERE catalogue = 'property'\n` +
   `  AND (owner_key, key) NOT IN (VALUES\n    ${propertyDeclared.join(',\n    ')});\n`);
 
+// The listing and project questions an older seed declared and this one does not are kept, as above, but not where
+// they were. A kept row holds the ordinal it had, and when the questions after it move up one, its block's
+// UNIQUE (catalogue, owner_key, ordinal) breaks. That constraint is deferred, so the break surfaces at COMMIT and rolls
+// the whole seed back. It did, on the shared server, deploying 18c8665d1 (19 Nov 2026): the site's regeneration had
+// dropped listing SUPPLY «vatIncluded» and «hasInvoice» and project EXECUTION «invoiceRequired». So each kept row moves
+// past every ordinal the seed gives, to 10000 + its rank among its block's kept rows (in the order they had), where the
+// next run leaves it. Only these catalogues have dropped a row so far; a table whose catalogue drops one needs the same
+// (`docs/LESSONS.md`, 19 Nov 2026). `test/0010_reference.test.mjs` holds it.
+const keptCatalogues = [...new Set(specRows.map((r) => r[0]))].filter((c) => c !== lit('property'));
+const keptDeclared = specRows.filter((r) => keptCatalogues.includes(r[0])).map((r) => `(${r[0]}, ${r[1]}, ${r[2]})`);
+if (!keptDeclared.length) throw new Error('spec_fields: no listing or project questions, refusing to move them all');
+if (specRows.some((r) => Number(r[10]) >= 10000)) throw new Error('spec_fields: a block reaches ordinal 10000');
+chunks.push(
+  `-- spec_fields: the ${keptCatalogues.map((c) => c.slice(1, -1)).join(' and ')} questions not among the ${keptDeclared.length} above, kept past them\n` +
+  `UPDATE spec_fields s SET ordinal = 10000 + x.n\n` +
+  `  FROM (SELECT catalogue, owner_key, key,\n` +
+  `               row_number() OVER (PARTITION BY catalogue, owner_key ORDER BY ordinal, key) AS n\n` +
+  `          FROM spec_fields\n` +
+  `         WHERE catalogue IN (${keptCatalogues.join(', ')})\n` +
+  `           AND (catalogue, owner_key, key) NOT IN (VALUES\n    ${keptDeclared.join(',\n    ')})) x\n` +
+  ` WHERE (s.catalogue, s.owner_key, s.key) = (x.catalogue, x.owner_key, x.key)\n` +
+  `   AND s.ordinal <> 10000 + x.n;\n`);
+
 table('reject_reasons', ['catalogue', 'ordinal', 'text_ar'], [
   ...prop.PROPERTY_REJECT_REASONS.map((r, i) => [lit('property'), num(i + 1), lit(r)]),
   ...list.LISTING_REJECT_REASONS.map((r, i) => [lit('listing'), num(i + 1), lit(r)]),
@@ -318,9 +341,11 @@ const header = `-- منصة مقاولون
 -- Dart, regenerate the TypeScript, then regenerate this. The drift test in
 -- test/0010_reference.test.mjs fails if you regenerate one and not the other.
 --
--- Idempotent: every statement is an upsert, and the ordinal uniqueness
--- constraints are DEFERRABLE so a reordered catalogue re-seeds in one
--- transaction instead of colliding with the rows it has not reached yet.
+-- Idempotent: the rows are upserts, and the ordinal uniqueness constraints
+-- are DEFERRABLE so a reordered catalogue re-seeds in one transaction instead
+-- of colliding with the rows it has not reached yet. A question the catalogue
+-- no longer asks is deleted (property) or kept past the asked ones (listing,
+-- project), in the same transaction.
 
 BEGIN;
 SET CONSTRAINTS ALL DEFERRED;

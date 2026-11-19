@@ -319,12 +319,83 @@ describe('spec fields are scoped per owner, and have to be', () => {
     }
   });
 
+  test('re-seeding keeps the listing and project questions the catalogue dropped, past the ones it asks', async () => {
+    // The site's regeneration of 19 Nov dropped listing SUPPLY «vatIncluded» and «hasInvoice» and project EXECUTION
+    // «invoiceRequired». A database an older seed reached keeps them, each at the ordinal it had: SUPPLY's two were
+    // its last questions, and EXECUTION's sat just before «contractorRequirements», which the seed has since moved up
+    // onto that ordinal. The block's UNIQUE (catalogue, owner_key, ordinal) is deferred, so the clash surfaced at
+    // COMMIT and rolled the whole seed back: the deploy of 18c8665d1 to the shared server, 19 Nov. Rows as that older
+    // seed left them, then the seed as the deploy applies it.
+    const seed = readFileSync(SEED, 'utf8');
+    const planted = [['listing', 'SUPPLY', 'vatIncluded', 7], ['listing', 'SUPPLY', 'hasInvoice', 8],
+                     ['project', 'EXECUTION', 'invoiceRequired', 7]];
+    const keys = [planted.map((r) => r[0]), planted.map((r) => r[1]), planted.map((r) => r[2])];
+    const kept = async () => (await db.query(
+      `SELECT catalogue || '/' || owner_key || '/' || key || ' ' || ordinal AS k, xmin::text AS x FROM spec_fields
+        WHERE (catalogue, owner_key, key) IN (SELECT * FROM unnest($1::text[], $2::text[], $3::text[]))
+        ORDER BY 1`, keys)).rows;
+    const asked = async () => (await db.query(
+      `SELECT catalogue || '/' || owner_key || '/' || key || ' ' || ordinal AS k FROM spec_fields
+        WHERE catalogue IN ('listing', 'project')
+          AND (catalogue, owner_key, key) NOT IN (SELECT * FROM unnest($1::text[], $2::text[], $3::text[]))
+        ORDER BY 1`, keys)).rows.map((r) => r.k);
+    // The blocks whose asked questions are not numbered 1, 2, … n: the ordinals are unique within a block, so a block
+    // is numbered without a gap when its first is 1 and its last is its count.
+    const gapped = async () => (await db.query(
+      `SELECT catalogue || '/' || owner_key AS k FROM spec_fields
+        WHERE catalogue IN ('listing', 'project')
+          AND (catalogue, owner_key, key) NOT IN (SELECT * FROM unnest($1::text[], $2::text[], $3::text[]))
+        GROUP BY catalogue, owner_key HAVING min(ordinal) <> 1 OR max(ordinal) <> count(*)
+        ORDER BY 1`, keys)).rows.map((r) => r.k);
+    await db.query(seed);
+    assert.deepEqual(await gapped(), [], 'the seed numbers the questions of every block 1, 2, … with no gap');
+    const seeded = await asked();
+    try {
+      assert.deepEqual(await kept(), [], 'CONTROL: the seed declares none of the three');
+      await db.query('BEGIN');
+      try {
+        for (const [catalogue, owner, key, ordinal] of planted) {
+          await db.query(`UPDATE spec_fields SET ordinal = ordinal + 1
+                           WHERE catalogue = $1 AND owner_key = $2 AND ordinal >= $3`, [catalogue, owner, ordinal]);
+          await db.query(`INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, required, ordinal)
+                          VALUES ($1, $2, $3, 'سؤال من بذرة أقدم', 'boolean', false, $4)`, [catalogue, owner, key, ordinal]);
+        }
+        await db.query('COMMIT');
+      } catch (e) { await db.query('ROLLBACK'); throw e; }
+      assert.equal(await one(`SELECT (SELECT key FROM spec_fields
+                                       WHERE catalogue = 'project' AND owner_key = 'EXECUTION' AND ordinal = 8) AS v`),
+        'contractorRequirements', 'CONTROL: the questions after the dropped one sit one further down');
+      // CONTROL: without the statement that moves them, this is the deploy's failure, word for word.
+      const move = /^UPDATE spec_fields s SET ordinal = [^;]*;\n/m.exec(seed);
+      assert.ok(move, 'CONTROL: the seed has a statement that moves the kept questions');
+      await assert.rejects(db.query(seed.replace(move[0], '')),
+        (e) => e.code === '23505' && e.constraint === 'spec_fields_catalogue_owner_key_ordinal_key',
+        'CONTROL: the seed without the move fails at COMMIT on the block\'s ordinals');
+      await db.query(seed);
+      const first = await kept();
+      assert.deepEqual(first.map((r) => r.k), ['listing/SUPPLY/hasInvoice 10002', 'listing/SUPPLY/vatIncluded 10001',
+                                               'project/EXECUTION/invoiceRequired 10001']);
+      assert.deepEqual(await asked(), seeded, 'every question the seed asks is back at the ordinal the seed gives it');
+      assert.deepEqual(await gapped(), [], 'and every block is numbered 1, 2, … again');
+      await db.query(seed);
+      assert.deepEqual(await kept(), first, 'a second run leaves the kept questions where they are, unwritten');
+    } finally {
+      await db.query(`DELETE FROM spec_fields WHERE (catalogue, owner_key, key) IN
+                        (SELECT * FROM unnest($1::text[], $2::text[], $3::text[]))`, keys);
+      await db.query(seed);
+    }
+  });
+
   test('the seed deletes nothing but the property questions it no longer declares: no advert\'s answer is touched', () => {
     const sql = readFileSync(SEED, 'utf8');
     // Every statement that takes or changes rows, but the upserts' own «ON CONFLICT … DO UPDATE».
-    const writes = [...sql.matchAll(/\b(?:DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|(?<!DO\s+)UPDATE)\s+\w+[^;]*/gi)]
-      .map((m) => m[0].split('\n')[0]);
-    assert.deepEqual(writes, ["DELETE FROM spec_fields WHERE catalogue = 'property'"]);
+    const writes = [...sql.matchAll(/\b(?:DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|(?<!DO\s+)UPDATE)\s+\w+[^;]*/gi)];
+    assert.deepEqual(writes.map((m) => m[0].split('\n')[0]),
+      ["DELETE FROM spec_fields WHERE catalogue = 'property'", 'UPDATE spec_fields s SET ordinal = 10000 + x.n']);
+    // The one update moves the listing and project questions the seed no longer declares, and sets nothing but
+    // where they sort: its SET list ends where its FROM begins.
+    assert.match(writes[1][0], /^UPDATE spec_fields s SET ordinal = 10000 \+ x\.n\n {2}FROM \(SELECT /);
+    assert.match(writes[1][0], /\n {9}WHERE catalogue IN \('listing', 'project'\)\n/);
     assert.doesNotMatch(sql, /\bproperties\b\s*(SET|WHERE)/i);
   });
 
