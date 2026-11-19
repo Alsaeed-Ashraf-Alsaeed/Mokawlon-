@@ -93,6 +93,7 @@ const SRC = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
 /** The app's inbox page, which the site's states are held to. */
 const PAGE = readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/pages/notifications_page.dart"), "utf8");
+const TILE = readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/widgets/notifications/notification_tile.dart"), "utf8");
 const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
 const ON_DEMAND: Record<string, string[]> = { "components/me/notifications/notificationChoice.ts": ["loadNotificationEngine"] };
 
@@ -354,6 +355,29 @@ describe("the list asks only its engine (NotificationList)", () => {
     const draw = await list();
     const rows = rowsDrawn(draw());
     expect(rows.map((r) => [r.props.href ?? "(button)", r.props.prefetch])).toEqual([[`/properties/${ID(90)}`, false], ["(button)", undefined]]);
+  });
+
+  it("a row on its way to its page wears the app's spinner in its dot's place, inside the row; the link's own spinner, which landed under the card and pushed the rows below it down, is off (notification_tile.dart `busy`)", async () => {
+    const draw = await list();
+    const [link] = rowsDrawn(draw());
+    expect(link.props.spinner).toBe(false);
+    const opening = all(link, (e) => e.type === "span" && e.props["data-opening"] === "");
+    expect(opening).toHaveLength(1);
+    // Drawn only while the link is pending (AppLink's beacon), so no other row's spinner turns.
+    expect(String(opening[0].props.className).split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "group-has-[[data-pending]]:block", "animate-spin"]));
+    const [dot] = all(link, (e) => e.type === "span" && e.props["data-unread"] === true);
+    expect(String(dot.props.className).split(/\s+/)).toEqual(expect.arrayContaining(["group-has-[[data-pending]]:scale-0", "group-has-[[data-pending]]:opacity-0"]));
+    // The app's sixteen-pixel place: the spinner while busy, else the dot while unread, else nothing.
+    expect(TILE).toMatch(/width: 16\.r,\s*height: 16\.r,\s*child: busy\s*\? SizedBox\([\s\S]*?CircularProgressIndicator\([\s\S]*?: unread/);
+  });
+
+  it("«تحديد الكل كمقروء» wears the app's done_all before its words (notifications_page.dart `_MarkAllAction`)", async () => {
+    const draw = await list();
+    const [button] = all(draw(), (e) => e.type === "button" && wordsOf(e.props.children) === "تحديد الكل كمقروء");
+    const [first] = [button.props.children].flat() as El[];
+    expect(first.type).toBe("svg");
+    expect(first.props["data-glyph"]).toBe("done_all");
+    expect(PAGE).toMatch(/Icon\(Icons\.done_all, size: 16\.r, color: color\),\s*SizedBox\(width: 5\.w\),\s*Text\(\s*'تحديد الكل كمقروء'/);
   });
 
   it("a tap on an unread row marks it read through the engine, and it stays read once the write lands", async () => {

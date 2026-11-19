@@ -65,7 +65,7 @@ export function NoticesEnd({ armed, busy, failed, onNear, onRetry }: {
           <button
             type="button"
             onClick={onRetry}
-            className="group inline-flex items-center gap-1.5 rounded-pill px-4 py-1.5 text-sm font-bold text-accent transition-[transform,background-color] duration-fast hover:bg-tint active:scale-95"
+            className="group inline-flex items-center gap-1.5 rounded-pill px-4 py-1.5 text-sm font-bold text-accent transition-[scale,background-color] duration-fast hover:bg-tint active:scale-95"
           >
             {/* Material's refresh arrow, as the app's TextButton.icon draws it, turning once on hover. */}
             <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 transition-transform duration-medium ease-pop group-hover:-rotate-180" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">

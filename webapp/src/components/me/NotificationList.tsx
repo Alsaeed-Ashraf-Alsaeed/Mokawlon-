@@ -245,12 +245,17 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
           {said}
         </p>
       )}
+      {/* The app's action (notifications_page.dart `_MarkAllAction`): Material's done_all before the words, the whole at 45%
+          while there is nothing to mark. Pressed, it gives a little; hovered, it takes the brand's tint, only while it can act. */}
       <button
         type="button"
         onClick={() => void markAll()}
         disabled={!hasUnread}
-        className="rounded-pill px-3 py-1.5 text-sm font-bold text-accent transition-opacity duration-fast hover:bg-tint disabled:opacity-45"
+        className="inline-flex items-center gap-1.5 rounded-pill px-3 py-1.5 text-sm font-bold text-accent transition-[opacity,background-color,scale] duration-fast enabled:hover:bg-tint enabled:active:scale-95 disabled:opacity-45"
       >
+        <svg data-glyph="done_all" viewBox="0 0 24 24" aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 12.5 6.5 17M12 11.5l5-5M7 12.5l4.5 4.5L22 6.5" />
+        </svg>
         {NOTICE_COPY.markAll}
       </button>
     </div>
@@ -280,7 +285,7 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
         const tone = noticeTone(n.type);
         const body = (
           <div
-            className={`card relative overflow-hidden p-5 ps-6 transition-[transform,background-color] duration-medium ease-enter group-hover:-translate-y-0.5 ${
+            className={`card relative overflow-hidden p-5 ps-6 transition-[translate,background-color] duration-medium ease-enter group-hover:-translate-y-0.5 ${
               n.read ? "bg-card/60" : ""
             }`}
             style={{ "--tone": tone } as React.CSSProperties}
@@ -340,15 +345,26 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
                   ) : null}
                 </div>
               </div>
-              {/* A dot is colour, and colour alone is not a state: the text is what a screen reader reads. It shrinks away
-                  when the row is read rather than vanishing in one frame. It sits at the row's foot, on its time line: the ×
-                  that deletes the row holds the top of the same edge, and drawn under it the dot was hidden. */}
-              <span
-                data-unread={!n.read}
-                className={`mb-1.5 size-2.5 shrink-0 self-end rounded-full bg-[var(--tone)] shadow-[0_0_0_4px_color-mix(in_srgb,var(--tone)_18%,transparent)] transition-[transform,opacity] duration-medium ease-pop ${
-                  n.read ? "scale-0 opacity-0" : "scale-100 opacity-100"
-                }`}
-              >
+              {/* The tile's sixteen-pixel place at the row's end (notification_tile.dart): the unread dot, or, while the
+                  row's page is on its way (the tile's `busy`), a spinner where the dot was. It sits at the row's foot, on its
+                  time line: the × that deletes the row holds the top of the same edge, and drawn under it the dot was hidden. */}
+              <span className="relative mb-1 grid size-4 shrink-0 place-items-center self-end">
+                {/* A dot is colour, and colour alone is not a state: the text is what a screen reader reads. It shrinks
+                    away when the row is read rather than vanishing in one frame: Tailwind writes `scale`, not `transform`,
+                    so the transition names it. */}
+                <span
+                  data-unread={!n.read}
+                  className={`size-2.5 rounded-full bg-[var(--tone)] shadow-[0_0_0_4px_color-mix(in_srgb,var(--tone)_18%,transparent)] transition-[scale,opacity] duration-medium ease-pop group-has-[[data-pending]]:scale-0 group-has-[[data-pending]]:opacity-0 ${
+                    n.read ? "scale-0 opacity-0" : "scale-100 opacity-100"
+                  }`}
+                >
+                </span>
+                {/* The link's pending state (AppLink's beacon) shows it; none drawn, so none spinning, on any other row. */}
+                <span
+                  aria-hidden="true"
+                  data-opening=""
+                  className="absolute hidden size-3.5 animate-spin rounded-full border-2 border-[var(--tone)] border-t-transparent group-has-[[data-pending]]:block"
+                />
               </span>
             </div>
           </div>
@@ -361,7 +377,9 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
                 // Not prefetched: an inbox draws twenty links a page and a reader opens one. On the new backend each
                 // points at an id its page redirects to the slug, two to four requests a link while the inbox is
                 // open (W-2n's lesson: keep a link whose target may redirect out of the prefetch).
-                <Link href={to} prefetch={false} onClick={() => !n.read && markRead(n.id)} className="block group rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                // Its pending state is drawn inside the row, in the dot's place, as the app's tile draws its `busy`: the
+                // link's own spinner (`spinner`) would land under the card and push the rows below it down.
+                <Link href={to} prefetch={false} spinner={false} onClick={() => !n.read && markRead(n.id)} className="block group rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
                   {body}
                 </Link>
               ) : (
@@ -385,7 +403,7 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
               onClick={() => dismiss(n)}
               aria-label={NOTICE_COPY.remove}
               title={NOTICE_COPY.remove}
-              className="absolute end-3 top-3 grid size-8 place-items-center rounded-full text-ink-faint transition-[transform,background-color,color] duration-fast hover:rotate-90 hover:bg-black/5 hover:text-ink active:scale-90"
+              className="absolute end-3 top-3 grid size-8 place-items-center rounded-full text-ink-faint transition-[rotate,scale,background-color,color] duration-fast hover:rotate-90 hover:bg-black/5 hover:text-ink active:scale-90"
             >
               <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <path d="M5 5l10 10M15 5L5 15" />
