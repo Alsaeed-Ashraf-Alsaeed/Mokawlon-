@@ -13,7 +13,10 @@
  *    the project through F4 (RateCustomerCard's sendRating) — `sendCustomerRating`, which also says whether a refusal may be tried
  *    again, in the box, or is said by the room once the box closes;
  *  - the customer's of the contractor: the review form of the contractor's page (ReviewFormLive: the stars, the detailed scores, the
- *    words), filed by the contractor's account through F1. It says its own answers; once the box closes the room reads the page again.
+ *    words), filed by the contractor's account through F1 on THIS project — handed it, so nothing is asked and no job picker is drawn
+ *    (the app's `_rate` opens the composer on the chat's project). It tells the room what its send came to, as the app's
+ *    RatingBoxOutcome does: filed (`onReviewed`), the thanks; refused by name (`onReviewRefused`), said by the room once the box is
+ *    closed; a failure worth another try stays the form's own, with every word kept.
  *
  * Taken: the card cross-fades into «شكرًا على تقييمك», for good in this room. The card rises in with a soft spring; its star turns
  * and its stars light in a wave under a pointer; the button morphs to its spinner while a send the box no longer holds is out.
@@ -33,6 +36,7 @@ import { RatingForm } from "@/components/me/PlanCompletionCard";
 import { RATE_CUSTOMER_TITLE } from "@/components/RateCustomerCard";
 import { MilestoneButton } from "@/components/milestones/MilestoneButton";
 import { MilestoneDialog, useDialogId } from "@/components/milestones/MilestoneDialog";
+import type { ReviewRefused } from "@/components/ReviewFormLive";
 
 /** The customer's box: fetched when it is first opened, never on the room's first paint (ReviewForm.tsx loads it the same way). */
 const ReviewFormLive = dynamic(() => import("@/components/ReviewFormLive").then((m) => m.ReviewFormLive), { ssr: false });
@@ -228,6 +232,10 @@ export interface RateBoxProps {
   onClose: () => void;
   /** The contractor's «أرسل التقييم». */
   onRate: (stars: number, body: string) => void;
+  /** The customer's review filed (the app's `outcome.taken`): the room closes the box and thanks, for good. */
+  onReviewed: () => void;
+  /** The customer's review refused by name (`outcome.already`, `outcome.refused`): the room closes the box and says it. */
+  onReviewRefused: (refused: ReviewRefused) => void;
 }
 
 /** The box, in the milestones' dialog shell: a sheet that rises on a phone's width, a panel from `sm` up. */
@@ -258,7 +266,9 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 }
 
 /** What the box holds, for one side: the contractor's stars and words, or the customer's review of the contractor. */
-export function RateBoxBody({ view, box, headingId, otherId, otherName, projectTitle, onClose, onRate }: RateBoxProps & { box: RateOn; headingId: string }) {
+export function RateBoxBody({
+  view, box, headingId, otherId, otherName, projectTitle, onClose, onRate, onReviewed, onReviewRefused,
+}: RateBoxProps & { box: RateOn; headingId: string }) {
   const reduced = useReducedMotion() ?? false;
   let body: ReactNode;
   if (box.role === "contractor") {
@@ -298,9 +308,16 @@ export function RateBoxBody({ view, box, headingId, otherId, otherName, projectT
           ) : <span />}
           <CloseButton onClose={onClose} />
         </div>
-        {/* The form draws nothing until it has asked which job may be reviewed: a skeleton in its shape stands in until then. */}
+        {/* The form's code is fetched when the box first opens: a skeleton in its shape stands in until it is drawn. Handed this
+            project, it asks nothing first. */}
         <div className="peer/review mt-1 empty:hidden [&>form]:mb-0 [&>form]:shadow-none">
-          <ReviewFormLive subject={{ from: "api", account: otherId }} subjectName={otherName} />
+          <ReviewFormLive
+            subject={{ from: "api", account: otherId }}
+            subjectName={otherName}
+            projectId={box.requestId}
+            onSent={onReviewed}
+            onRefused={onReviewRefused}
+          />
         </div>
         <div data-rate-skeleton="" aria-hidden="true" className="mt-2 hidden flex-col gap-3 p-4 peer-empty/review:flex">
           <span className="shimmer h-5 w-40 rounded-full" />

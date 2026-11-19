@@ -705,8 +705,10 @@ export function ChatRoomApi({
         otherId={otherId}
         otherName={name}
         projectTitle={about?.title || about?.summary || ""}
-        onClose={() => void r.closed()}
+        onClose={() => r.closed()}
         onRate={(stars, body) => void r.rate(stars, body)}
+        onReviewed={() => r.reviewed()}
+        onReviewRefused={(refused) => void r.reviewRefused(refused)}
       />
       <ReadsAgainOnReturn read={() => (void closer.current?.readAgain(), void dealer.current?.load())} />
       <DealDialogs

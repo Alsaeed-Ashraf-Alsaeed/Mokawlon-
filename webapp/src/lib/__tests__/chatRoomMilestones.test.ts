@@ -288,7 +288,7 @@ describe("R3's card, the thanks and its box", () => {
     const box = { requestId: "r", role: "contractor" as const };
     const html = renderToStaticMarkup(createElement(RateBoxBody, {
       view: view({ box, boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" }), box, headingId: "h", otherId: "acc-b", otherName: "سلطان",
-      projectTitle: "ترميم فيلا", onClose: () => {}, onRate: () => {},
+      projectTitle: "ترميم فيلا", onClose: () => {}, onRate: () => {}, onReviewed: () => {}, onReviewRefused: () => {},
     }));
     expect(html).toContain('id="h"');
     expect(html).toContain(">قيّم العميل<");
@@ -297,11 +297,11 @@ describe("R3's card, the thanks and its box", () => {
     expect(html).toContain("تعذر إضافة التقييم، حاول مرة أخرى");
   });
 
-  it("the customer's box: named «قيّم سلطان», the project at its top, and a skeleton until the review form has asked", () => {
+  it("the customer's box: named «قيّم سلطان», the project at its top, and a skeleton until the review form is drawn", () => {
     const box = { requestId: "r", role: "customer" as const };
     const html = renderToStaticMarkup(createElement(RateBoxBody, {
       view: view({ box }), box, headingId: "h", otherId: "acc-b", otherName: "سلطان", projectTitle: "ترميم فيلا",
-      onClose: () => {}, onRate: () => {},
+      onClose: () => {}, onRate: () => {}, onReviewed: () => {}, onReviewRefused: () => {},
     }));
     expect(html).toContain('id="h" class="sr-only">قيّم سلطان<');
     expect(html).toContain(">ترميم فيلا<");

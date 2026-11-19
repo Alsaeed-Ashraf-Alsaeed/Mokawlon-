@@ -442,11 +442,13 @@ export const rateStart = (on: RateOn | null): RateView => ({ on, box: null, send
  * - `open` is «قيّم …»: the box the project's page opens. The contractor's (the stars and the words) sends through `rate`: taken, the
  *   card gives way to «شكرًا على تقييمك» for good; already on record, «سبق أن قيّمت هذا المشروع» and the page read again; refused
  *   by name, said once the box closes, the card left to ask again; a failure worth another try, said in the box. A box closed while
- *   its send is out still ends in its answer. The customer's box files its own review and says its own answers; once it closes the
- *   page is read again, and a page that no longer offers the rating means it was taken: the thanks, and the card gone.
+ *   its send is out still ends in its answer. The customer's box (the contractor page's review form, handed THIS project) files the
+ *   review itself and tells the room what it came to, as the app's RatingBoxOutcome does: filed (`reviewed`), the thanks for good;
+ *   refused by name (`reviewRefused`), said by the room, «سبق أن قيّمت هذا المقاول على هذا المشروع» with the page read again; a
+ *   failure worth another try stays the form's own. A box closed with nothing sent reads nothing (`closed`).
  *
- * Read cost: one GET of the hire's page per J3 the room takes once the hire has ended, and one after the customer's box closes or the
- * contractor's already; none otherwise.
+ * Read cost: one GET of the hire's page per J3 the room takes once the hire has ended, and one after either side's «already»; none
+ * otherwise.
  */
 export class RoomRating {
   private v: RateView;
@@ -522,20 +524,28 @@ export class RoomRating {
     this.say(sent.message);
   }
 
-  /** The box closed (its way out, Escape, the ground). The customer's box said its own answers: the page is read again, and a page
-   *  that no longer offers the rating means it was taken. */
-  async closed(): Promise<void> {
-    const box = this.v.box;
-    if (box === null) return;
+  /** The box closed (its way out, Escape, the ground). Nothing is read: what a send came to is said by its own answer, however the
+   *  box closed — the contractor's `rate`, the customer's `reviewed` / `reviewRefused` — as the app's `_rate` awaits
+   *  `outcome.settled` and reads nothing for a box closed with nothing sent. */
+  closed(): void {
+    if (this.v.box === null) return;
     this.set({ box: null, boxSaid: null });
-    if (box.role !== "customer") return;
-    const page = await this.readPage();
-    if (page === null) return;
-    if (!this.v.thanked && hireEndedOf(this.about) && !this.gone && !page.canReview && !page.otherGone) {
-      this.set({ on: null, thanked: true });
-      return;
-    }
-    this.offerFrom(page);
+  }
+
+  /** The customer's box filed its review (the form's `onSent`; the app's `outcome.taken`): the box closes, if it is still open, and
+   *  the card gives way to «شكرًا على تقييمك» for good in this room. Nothing is read. */
+  reviewed(): void {
+    this.set({ box: null, boxSaid: null, on: null, thanked: true, said: null });
+  }
+
+  /** The customer's box was refused by name (the form's `onRefused`; the app's `outcome.already` and `outcome.refused`): the box
+   *  closes and the room says it — «سبق أن قيّمت هذا المقاول على هذا المشروع» with the page read again, so the card says what the
+   *  store says, or the refusal, the card left to ask again. A refusal answered after a rating was taken here says nothing. */
+  async reviewRefused(refused: { already: boolean; message: string }): Promise<void> {
+    if (this.v.thanked) return;
+    this.set({ box: null, boxSaid: null });
+    this.say(refused.message);
+    if (refused.already) await this.readOffer();
   }
 
   /** The hire's page once, and the card as it says. */

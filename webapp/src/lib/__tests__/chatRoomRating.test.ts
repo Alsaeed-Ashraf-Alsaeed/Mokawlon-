@@ -7,7 +7,8 @@
 //    taken here does not bring the card back;
 //  - the flow: the contractor's box (F4 over the wire, stubbed fetch): taken → «شكرًا على تقييمك» for good; already → its words and
 //    the page read again; refused by name once the box closes, the card left; worth another try → in the box; the customer's box
-//    (ReviewFormLive) closed → the page read again, a page that no longer offers it → the thanks;
+//    (ReviewFormLive, handed THIS project) tells the room: filed → the thanks for good, nothing read; refused by name → said, «already»
+//    with the page read again; a box closed with nothing sent reads nothing (the app's `_rate` and RatingBoxOutcome);
 //  - the room (ChatRoomApi run as a function, its hooks held by stand-ins and its effects run after each draw, as React commits):
 //    the card at the foot, in place of the invitation in an empty room, never to a gone account; the server page's read only once
 //    the hire ended; a return inside the site reads J3 once and a fresh visit none (`ReadsAgainOnReturn`); a card's step shows its
@@ -171,6 +172,12 @@ describe("the app's words, word for word", () => {
     expect(ROOM).toContain("final int foot = _rateOn != null && !_otherGone ? 1 : 0;");
     expect(ROOM).toContain("if (state.messages.isEmpty && _rateOn == null) {");
     expect(ROOM).toContain("return project is ChatAboutRequest && (project.hire == 'done' || project.hire == 'cancelled');");
+    // What a box's send came to, said once it is closed: «already» reads the page again; a refusal is said; nothing taken, nothing.
+    expect(ROOM).toContain("await outcome.settled;");
+    expect(ROOM).toMatch(/if \(outcome\.already\) \{[^}]*await _readRating\(\);\s*return;\s*\}/);
+    expect(ROOM).toContain("if (!outcome.taken) return;");
+    // The customer's composer is opened on the chat's own project, so it asks nothing and offers no other job.
+    expect(ROOM).toContain("final AskedService project = AskedService.fromJson(<String, dynamic>{'apiId': page.requestId});");
     expect(dart("data/api/api_client.dart")).toContain(
       "error is! ApiException || error.isNetwork || error.status >= 500 || error.code == 'rate_limited';");
     for (const [r, again] of [
@@ -351,36 +358,80 @@ describe("the flow: «قيّم …», the box, and what is said once it closes",
     expect(t.calls).toEqual(["F4 req-1 5 «»"]);
   });
 
-  it("THE CUSTOMER'S: the box files its own review; once it closes the page is read again, and a page that no longer offers is the thanks", async () => {
+  it("THE CUSTOMER'S, FILED: the form files it and tells the room; the box closes, the card gives way to the thanks for good, nothing read", async () => {
     const t = rating({ on: CUSTOMER });
     t.r.open();
     expect(t.v().box).toEqual(CUSTOMER);
     // Only the contractor's box sends from here.
     await t.r.rate(5, "");
     expect(t.calls).toEqual([]);
-    void t.r.closed();
-    expect(t.calls).toEqual(["page"]);
-    await t.page1(ok(page({ canReview: false })));
-    expect(t.v()).toMatchObject({ on: null, box: null, thanked: true, said: null });
+    t.r.reviewed();
+    expect(t.v()).toEqual({ on: null, box: null, sending: false, boxSaid: null, thanked: true, said: null });
+    expect(t.calls).toEqual([]);
+    // Not offered again in this room, whatever is opened.
+    t.r.open();
+    expect(t.v().box).toBeNull();
   });
 
-  it("the customer's box closed with nothing filed: the card stays, nothing said; the other account gone meanwhile: no thanks, no card", async () => {
-    const kept = rating({ on: CUSTOMER });
-    kept.r.open();
-    void kept.r.closed();
-    await kept.page1(ok(page()));
-    expect(kept.v()).toMatchObject({ on: CUSTOMER, thanked: false, said: null });
-    const gone = rating({ on: CUSTOMER });
-    gone.r.open();
-    void gone.r.closed();
-    await gone.page1(ok(page({ canReview: false, otherGone: true })));
-    expect(gone.v()).toMatchObject({ on: null, thanked: false });
-    // A read that failed after the box: as it was.
-    const failed = rating({ on: CUSTOMER });
-    failed.r.open();
-    void failed.r.closed();
-    await failed.page1({ ok: false, status: 500, error: { code: "internal" } });
-    expect(failed.v()).toMatchObject({ on: CUSTOMER, thanked: false });
+  it("THE CUSTOMER'S, ALREADY: «سبق أن قيّمت هذا المقاول على هذا المشروع» said by the room, the box closed, the page read again", async () => {
+    const t = rating({ on: CUSTOMER });
+    t.r.open();
+    void t.r.reviewRefused({ already: true, message: ALREADY_REVIEWED });
+    expect(t.v()).toMatchObject({ box: null, said: { text: ALREADY_REVIEWED, n: 1 }, thanked: false });
+    expect(t.calls).toEqual(["page"]);
+    await t.page1(ok(page({ canReview: false })));
+    expect(t.v()).toMatchObject({ on: null, thanked: false, said: { text: ALREADY_REVIEWED } });
+  });
+
+  it("THE CUSTOMER'S, REFUSED by name: said by the room once the box is closed, the card left to ask again, nothing read", () => {
+    const t = rating({ on: CUSTOMER });
+    for (const n of [1, 2]) {
+      t.r.open();
+      void t.r.reviewRefused({ already: false, message: "لا يمكنك تقييم هذا المقاول" });
+      expect(t.v()).toMatchObject({ on: CUSTOMER, box: null, said: { text: "لا يمكنك تقييم هذا المقاول", n }, thanked: false });
+    }
+    expect(t.calls).toEqual([]);
+  });
+
+  it("the customer's box closed with nothing sent: the box goes, the card stays, nothing said and NOTHING READ", () => {
+    const t = rating({ on: CUSTOMER });
+    t.r.open();
+    t.r.closed();
+    expect(t.v()).toMatchObject({ on: CUSTOMER, box: null, thanked: false, said: null });
+    expect(t.calls).toEqual([]);
+    // A second close of a box already gone changes nothing.
+    const before = t.views.length;
+    t.r.closed();
+    expect(t.views.length).toBe(before);
+  });
+
+  it("a box closed while the form's send is out still ends in its answer: filed, the thanks; refused by name, said", async () => {
+    const filed = rating({ on: CUSTOMER });
+    filed.r.open();
+    filed.r.closed();
+    filed.r.reviewed();
+    expect(filed.v()).toMatchObject({ on: null, box: null, thanked: true });
+    const refused = rating({ on: CUSTOMER });
+    refused.r.open();
+    refused.r.closed();
+    await refused.r.reviewRefused({ already: false, message: "لا يمكنك تقييم هذا المقاول" });
+    expect(refused.v()).toMatchObject({ on: CUSTOMER, said: { text: "لا يمكنك تقييم هذا المقاول", n: 1 } });
+  });
+
+  it("a refusal answered after a rating was taken here says nothing and reads nothing; a read sent before the thanks brings no card", async () => {
+    const t = rating({ on: CUSTOMER });
+    t.r.open();
+    t.r.reviewed();
+    await t.r.reviewRefused({ already: true, message: ALREADY_REVIEWED });
+    expect(t.v()).toMatchObject({ on: null, thanked: true, said: null });
+    expect(t.calls).toEqual([]);
+    // A J3 still reading the hire's page when the review was filed, answered after it.
+    const late = rating({ on: CUSTOMER });
+    void late.r.thread(aboutOf("done"), false);
+    late.r.open();
+    late.r.reviewed();
+    await late.page1(ok(page()));
+    expect(late.v()).toMatchObject({ on: null, thanked: true });
   });
 
   it("nothing opens while nothing is offered", () => {
@@ -532,6 +583,29 @@ describe("the room: R3 at the foot of the conversation", () => {
     expect(box().props).toMatchObject({ otherId: "acc-b", otherName: "سلطان", projectTitle: "ترميم فيلا" });
     // Opening reads nothing: the page read the hire's page just now.
     expect(api.calls).toEqual([]);
+  });
+
+  it("THE CUSTOMER'S BOX tells the room what its send came to: refused by name, said; «already», said and the page read; filed, the thanks", async () => {
+    open({ rating: CUSTOMER });
+    const openBox = () => (foot().props.onOpen as () => void)();
+    const refuse = (r: { already: boolean; message: string }) => (box().props.onReviewRefused as (x: typeof r) => void)(r);
+    openBox();
+    refuse({ already: false, message: "لا يمكنك تقييم هذا المقاول" });
+    expect(foot().props.view).toMatchObject({ on: CUSTOMER, box: null, said: { text: "لا يمكنك تقييم هذا المقاول", n: 1 } });
+    expect(api.calls).toEqual([]);
+    openBox();
+    refuse({ already: true, message: ALREADY_REVIEWED });
+    expect(foot().props.view).toMatchObject({ box: null, said: { text: ALREADY_REVIEWED, n: 2 } });
+    expect(api.calls).toEqual(["page"]);
+    await pageIs(ok(page()));
+    openBox();
+    expect((box().props.view as RateView).box).toEqual(CUSTOMER);
+    (box().props.onReviewed as () => void)();
+    expect(foot().props.view).toMatchObject({ on: null, box: null, thanked: true, said: null });
+    expect((box().props.view as RateView).box).toBeNull();
+    // Filed reads nothing more; a box closed by hand reads nothing either.
+    (box().props.onClose as () => void)();
+    expect(api.calls).toEqual(["page"]);
   });
 
   it("AN EMPTY ROOM draws the card in place of the invitation; with nothing offered, the invitation", () => {
