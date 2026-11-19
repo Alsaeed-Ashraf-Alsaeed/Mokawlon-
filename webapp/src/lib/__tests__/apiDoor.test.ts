@@ -245,7 +245,7 @@ describe("the gates that draw by the mark", () => {
     const readers = filesWhere(SRC, (abs) => /\bholdsSignIn\b/.test(readFileSync(abs, "utf8"))).filter((p) => p !== "lib/auth/signedInMark.ts");
     // Written out, never derived: a reader added or lost changes this list, and whoever changes it reads the new one.
     expect(readers, "every reader of the mark").toEqual([
-      "components/BumpAdvertViews.tsx", "components/BumpPropertyViews.tsx", "components/BumpRequestViews.tsx", "components/ContactLead.tsx", "components/ContractorsOnly.tsx", "components/HiddenFromOwner.tsx",
+      "components/AdOwnerLine.tsx", "components/BumpAdvertViews.tsx", "components/BumpPropertyViews.tsx", "components/BumpRequestViews.tsx", "components/ContactLead.tsx", "components/ContractorsOnly.tsx", "components/HiddenFromOwner.tsx",
       "components/InviteToBid.tsx", "components/ModeratorTakedown.tsx", "components/MyOfferVisit.tsx", "components/OfferForm.tsx", "components/PlanEntry.tsx", "components/RateCustomerCard.tsx", "components/ReportOrBlock.tsx", "components/ReviewForm.tsx",
       "components/ReviewReply.tsx", "components/SaveToIdeabook.tsx", "components/SaveToggle.tsx", "components/auth/AccountMenu.tsx",
       "components/auth/SignInEnded.tsx", "components/chat/StartChatApi.tsx", "components/deals/DealTasksBanner.tsx",

@@ -245,7 +245,7 @@ describe("the goods form waits for its photos (listing_form_page.dart, 10875792)
     expect(form).toMatch(/if \(busy \|\| sent\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*const problem = validate\(\);/);
     expect(form).toContain('onUploadingChanged={wait.reporter("photos")}');
     // The shared send: «جارٍ رفع الصور…» while a photo is on its way, the spinner beside «جارٍ الإرسال…», then ✓.
-    expect(form).toContain("phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}");
+    expect(form).toContain("phase={sendPhase({ sent: sent !== null, busy, uploading: wait.uploading > 0 })}");
     expect(form).toContain('busyLabel="جارٍ الإرسال…"');
     // Its label is the Dart's, word for word, for a new advert and an edit.
     const label = form.match(/label=\{existing \? "([^"]+)" : "([^"]+)"\}/);
@@ -263,7 +263,7 @@ describe("the sponsored-ad form waits for its photos (sponsored_ad_form_page.dar
     expect(form).toMatch(/setUploading\(false\);\n\s*uploadingNow\(0\);/);
     expect(form).toMatch(/if \(busy \|\| sent\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*void publish\(\);/);
     // Never held for a photo: the tap is what says to wait (the shared send, «جارٍ رفع الصور…» meanwhile).
-    expect(form).toContain("phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}");
+    expect(form).toContain("phase={sendPhase({ sent: sent !== null, busy, uploading: wait.uploading > 0 })}");
     expect(form).toContain('busyLabel="جارٍ الإرسال…"');
     // Its label is the Dart's, word for word, for a new ad and an edit (the site said «نشر الإعلان»).
     const label = form.match(/label=\{existing \? "([^"]+)" : "([^"]+)"\}/);

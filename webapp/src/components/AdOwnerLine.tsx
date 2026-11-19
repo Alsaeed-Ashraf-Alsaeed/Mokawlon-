@@ -9,15 +9,15 @@
  *
  * Two ways onto the page. Its owner's own page of an advert off the board is drawn for them alone, so the server draws
  * the line there (`ownAdDetail`). A LIVE advert's page is one cached page for every visitor (ISR), so who is looking is
- * decided after hydration, the way HiddenFromOwner decides it and with its helpers: a guest is asked nothing and sees
+ * decided after hydration, the way HiddenFromOwner decides it and with its asking: a guest is asked nothing and sees
  * nothing; a signed-in visitor's browser asks the advert's owner-only read (`askIfMine`, one read shared with the
  * page's HiddenFromOwner while in flight), again each time the tab comes back into view, and only the owner's 200 draws
  * the line — in «مراسلة»'s place, which HiddenFromOwner takes away on the same answer, as the app's note sits where the
  * contact buttons would be. No read on the server, and nothing about the owner in the cached page.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { askAndReadOnReturn, subscribeHere } from "@/components/HiddenFromOwner";
-import { holdsSignIn } from "@/lib/auth/signedInMark";
+import { askAndReadOnReturn } from "@/components/HiddenFromOwner";
+import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { ownerLineOfRead } from "@/lib/models/adDetail";
 
 /** The line in its box: an info mark, then the words. */
@@ -38,8 +38,9 @@ export function AdOwnerLineBox({ line, className = "" }: { line: string; classNa
 
 /** A live advert's page: the line, to its owner alone, once their browser hears the advert is theirs. */
 export function LiveAdOwnerLine({ adId }: { adId: string }) {
-  const marked = useSyncExternalStore(subscribeHere, () => holdsSignIn(document.cookie), () => false);
-  // Mounted only while the mark is held, so a sign-out takes the answer with it and a sign-in asks afresh.
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  // Mounted only while the mark is held, so a sign-out in this tab takes the answer with it and a sign-in asks afresh;
+  // one in another tab is heard on the return to this one, when the read is asked again and a signed-out one is refused.
   return marked ? <AskedForTheOwner key={adId} adId={adId} /> : null;
 }
 
