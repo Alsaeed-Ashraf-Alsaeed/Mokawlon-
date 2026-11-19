@@ -199,8 +199,8 @@ export type PopoverSide = "below" | "above";
 
 /**
  * Where the popover stands: under its trigger, its reading-start edge on the trigger's (the right, in this document), held
- * `gutter` px inside the window; above the trigger when it does not fit below and does above; else on the roomier side,
- * held inside the window as far as it goes.
+ * `gutter` px inside the window; when it does not fit below, on the roomier side — which is above whenever it fits there
+ * (the room above is then the larger) — held inside the window as far as it goes.
  */
 export function placePopover(
   trigger: Box,
@@ -213,7 +213,6 @@ export function placePopover(
   const below = trigger.top + trigger.height + gap;
   const above = trigger.top - gap - panel.height;
   if (below + panel.height <= viewport.height - gutter) return { top: below, left, side: "below" };
-  if (above >= gutter) return { top: above, left, side: "above" };
   const roomBelow = viewport.height - gutter - below;
   const roomAbove = trigger.top - gap - gutter;
   if (roomBelow >= roomAbove) return { top: Math.max(gutter, Math.min(below, viewport.height - gutter - panel.height)), left, side: "below" };
