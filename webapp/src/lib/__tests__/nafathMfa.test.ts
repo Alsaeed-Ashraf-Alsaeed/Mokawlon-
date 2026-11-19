@@ -198,6 +198,17 @@ describe("the form's last step asks for Nafath (ff096127)", () => {
     }
   });
 
+  it("asked twice before the first answer: only the latest answer says whether Nafath is on", async () => {
+    const [again] = all(await form("api", { nafathVerified: false, nafathGate: { requiredForPublishers: true } }), (e) => name(e.type) === "ShownAgain");
+    sets.calls = [];
+    (again.props.read as () => void)();
+    (again.props.read as () => void)();
+    for (let n = 0; n < 10; n++) await new Promise((r) => setTimeout(r, 0));
+    // Two refreshes, and one answer of the two: the earlier one, landing after the later ask, is nobody's.
+    expect(sets.calls.filter((c) => c === "refresh")).toHaveLength(2);
+    expect(sets.calls.filter((c) => typeof c === "boolean")).toHaveLength(1);
+  });
+
   it("the send opens the sheet first, says why when it closes unverified, and asks the cap again after it", () => {
     expect(SITE_FORM).toMatch(/if \(nafathBlocks && !\(await verifyNafath\(\)\)\) \{\s+setError\(NAFATH_SHEET_WORDS\.sendRefused\);\s+return;\s+\}/);
     expect(SITE_FORM).toMatch(/if \(nafathBlocks && pendingNow\.current >= MAX_PENDING_PROPERTIES\) \{\s+setError\(TOO_MANY_PENDING_PROPERTIES\);/);
