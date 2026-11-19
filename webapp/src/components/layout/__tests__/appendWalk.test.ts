@@ -280,3 +280,43 @@ describe("AppendWalk: a read again answers for the press before it", () => {
     expect(walk.snapshot()).toMatchObject({ failed: null, next: "r3", pages: [] });
   });
 });
+
+describe("AppendWalk: a newer read again takes over an older one whole", () => {
+  it("as deep as the older was asked to go: a press it had counted is not lost when it is dropped", async () => {
+    const s = server(range(1, 20));
+    const walk = new AppendWalk(s.first());
+    await walk.more(s.load, "x");
+    const press = held();
+    const pressed = walk.more(press.load, "x");
+    await tick();
+    const older = held();
+    const first = walk.drawnAgain({ next: "r3", href: null }, older.load);
+    await walk.drawnAgain({ next: "r3", href: null }, s.load);
+    expect(walk.snapshot().pages).toEqual([range(4, 6), range(7, 9)]);
+    press.calls[0].answer({ rows: ["LATE"], next: "LATE", href: null });
+    older.calls[0].answer({ rows: ["OLD"], next: "OLD", href: null });
+    await Promise.all([pressed, first]);
+    expect(walk.snapshot().pages).toEqual([range(4, 6), range(7, 9)]);
+  });
+
+  it("an older read again that had read all it was asked, but not yet landed, does not land under a newer one", async () => {
+    const s = server(range(1, 20));
+    const walk = new AppendWalk(s.first());
+    await walk.more(s.load, "x");
+    const before = walk.snapshot();
+    const older = held();
+    const first = walk.drawnAgain({ next: "r3", href: null }, older.load);
+    const newer = held();
+    let second: Promise<void> | null = null;
+    await tick();
+    // The newer one begins in the turn between the older's last read and its landing.
+    older.calls[0].answer({ rows: ["OLD"], next: "OLD", href: null });
+    queueMicrotask(() => { second = walk.drawnAgain({ next: "r3", href: null }, newer.load); });
+    await first;
+    await tick();
+    expect(walk.snapshot()).toBe(before);
+    newer.calls[0].answer(await s.load("r3"));
+    await second;
+    expect(walk.snapshot().pages).toEqual([range(4, 6)]);
+  });
+});
