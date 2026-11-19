@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { askedServiceFromJson } from "@/lib/models/askedService";
 import { hasSiteLocation, requestCompleteness, READINESS_LABEL } from "@/lib/models/completeness";
 import { PROJECT_TYPES, fieldsFor } from "@/lib/generated/projectSchema";
-import { requestFromMine, requestRowFromMine } from "@/lib/data/myRequestDetail";
+import { requestFromMine } from "@/lib/data/myRequestDetail";
 import type { MyRequest } from "../../../../backend/core/src/request-write.ts";
 
 /**
@@ -188,7 +188,7 @@ describe("a pin is a place (00a0fd7f; the owner, 10 Nov 2026: «google map link 
     expect(request().lng).toBeNull();
   });
 
-  it("the customer's own project (D10/D9) carries its pin onto the model, and «مشاريعي»'s row scores it", () => {
+  it("the customer's own project (D10/D9) carries its pin onto the model, and its readiness scores the pin", () => {
     const m = (lat: number | null, lng: number | null): MyRequest => ({
       id: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b", slug: "s", details: "ترميم حمام", status: "open", reviewNote: "",
       cityId: 1, districtId: null, projectTypeKey: null, contractScope: null, budgetMin: 5000, budgetMax: 0, isUrgent: false,
@@ -199,9 +199,12 @@ describe("a pin is a place (00a0fd7f; the owner, 10 Nov 2026: «google map link 
     const labels = new Map([[3, "سباك"]]);
     const placed = requestFromMine(m(24.7136, 46.6753), "الرياض", labels, "");
     expect([placed.request.lat, placed.request.lng]).toEqual([24.7136, 46.6753]);
-    // 18 (a photo) + 12 (a budget) + 8 (a trade) = 38, «مختصر»; the pin's ten make it 48, «مفصّل».
-    expect(requestRowFromMine(m(24.7136, 46.6753), "الرياض", labels, "").readiness).toBe("detailed");
-    expect(requestRowFromMine(m(null, null), "الرياض", labels, "").readiness).toBe("thin");
-    expect(requestRowFromMine(m(24.7136, null), "الرياض", labels, "").readiness).toBe("thin");
+    // 18 (a photo) + 12 (a budget) + 8 (a trade) = 38, «مختصر»; the pin's ten make it 48, «مفصّل». Read from the scorer
+    // itself: «مشاريعي»'s row carries no readiness since G7's 31dfd996 (nothing on that list draws it).
+    const scored = (lat: number | null, lng: number | null) =>
+      requestCompleteness(requestFromMine(m(lat, lng), "الرياض", labels, "").request).readiness;
+    expect(scored(24.7136, 46.6753)).toBe("detailed");
+    expect(scored(null, null)).toBe("thin");
+    expect(scored(24.7136, null)).toBe("thin");
   });
 });
