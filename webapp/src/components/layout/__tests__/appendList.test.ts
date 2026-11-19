@@ -226,3 +226,46 @@ describe("AppendList with `auto`: the next page as the list's end comes near", (
     expect(Watch.made).toEqual([]);
   });
 });
+
+// After a page did not come, the app's list footer offers «إعادة المحاولة» (list_footer.dart): `retryLabel` (V11, for E1k).
+describe("AppendList's `retryLabel`: the control's words after a failure", () => {
+  const RETRY = "إعادة المحاولة";
+  const EVENT = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, button: 0, preventDefault: () => {} };
+  /** The control (the link, or the button for a list with no page of its own) and its words. */
+  const control = (tree: El, kind: "link" | "button") => all(tree, (e) => (kind === "link" ? e.type === AppLink : e.type === "button"))[0];
+  const said = (tree: El, kind: "link" | "button") => (control(tree, kind).props.children as unknown[])[0];
+
+  for (const kind of ["link", "button"] as const) {
+    // A list with no page of its own to link to: no href at first, and none with any page after.
+    const base = kind === "link" ? {} : { initialHref: null };
+    const pages = (s: ReturnType<typeof server>) =>
+      kind === "link" ? s : { ...s, load: async (c: string) => ({ ...(await s.load(c)), href: null }) };
+    it(`${kind}: «عرض المزيد» before; «${RETRY}» once a page failed; «عرض المزيد» again once the retry landed`, async () => {
+      let down = true;
+      const s = pages(server(() => down));
+      let tree = draw({ ...base, load: s.load, retryLabel: RETRY });
+      expect(said(tree, kind)).toBe("عرض المزيد");
+      (control(tree, kind).props.onClick as (e: unknown) => void)(EVENT);
+      await landed();
+      tree = draw({ ...base, load: s.load, retryLabel: RETRY });
+      expect(all(tree, (e) => e.props.role === "alert")).toHaveLength(1);
+      expect(said(tree, kind)).toBe(RETRY);
+      down = false;
+      (control(tree, kind).props.onClick as (e: unknown) => void)(EVENT);
+      await landed();
+      tree = draw({ ...base, load: s.load, retryLabel: RETRY });
+      expect(listed(tree)).toContain("ROWS1");
+      expect(said(tree, kind)).toBe("عرض المزيد");
+    });
+
+    it(`${kind}: with no retryLabel a failure keeps the label, as every list had it`, async () => {
+      const s = pages(server(() => true));
+      let tree = draw({ ...base, load: s.load, label: "المزيد" });
+      (control(tree, kind).props.onClick as (e: unknown) => void)(EVENT);
+      await landed();
+      tree = draw({ ...base, load: s.load, label: "المزيد" });
+      expect(all(tree, (e) => e.props.role === "alert")).toHaveLength(1);
+      expect(said(tree, kind)).toBe("المزيد");
+    });
+  }
+});

@@ -77,6 +77,7 @@ export function AppendList({
   label = "عرض المزيد",
   endLabel,
   failedLabel = "تعذر تحميل المزيد — حدّث الصفحة وحاول مرة أخرى.",
+  retryLabel,
   auto = false,
 }: {
   /** The first page, server-rendered. Stays exactly as it is. */
@@ -94,6 +95,9 @@ export function AppendList({
   endLabel?: string;
   /** Said when a page did not come. A list that mirrors one of the app's says it in the app's words. */
   failedLabel?: string;
+  /** The control's words once a page did not come: the app's list footer says «إعادة المحاولة» there (list_footer.dart).
+   *  Omitted, the control keeps `label`. */
+  retryLabel?: string;
   /** The next page is read by itself as the list's end comes near (above, «A list that grows by itself»). */
   auto?: boolean;
 }) {
@@ -163,14 +167,14 @@ export function AppendList({
               aria-busy={pending}
               className="btn btn-outline shrink-0"
             >
-              {pending ? <Spinner className="size-4" /> : label}
+              {pending ? <Spinner className="size-4" /> : failed && retryLabel ? retryLabel : label}
               {!pending && <MoreChevron />}
             </Link>
           ) : (
             // A list with no page of its own to link to — a project's ratings, on the project's page (0391) — is a
             // button: the append, with nothing underneath for a reader without JavaScript, who sees the first page.
             <button type="button" onClick={more} aria-busy={pending} className="btn btn-outline shrink-0">
-              {pending ? <Spinner className="size-4" /> : label}
+              {pending ? <Spinner className="size-4" /> : failed && retryLabel ? retryLabel : label}
               {!pending && <MoreChevron />}
             </button>
           )}
