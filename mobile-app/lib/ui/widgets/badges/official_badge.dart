@@ -22,8 +22,9 @@ enum OfficialMark {
   /// What a screen reader says of it.
   final String meaning;
 
-  /// The organisation's own logo. It is drawn once its file is in the app; until then [stand] holds its place. The
-  /// files are the owner's to supply, from the organisations themselves: none is drawn here by hand.
+  /// The organisation's own mark, as the owner supplied it (19 Nov 2026): Nafath's square, the F of «فال السعودية»'s
+  /// logo, and REGA's emblem cut from its vector logo, each 128 px (the badge draws it at most about 35 px). None is
+  /// drawn here by hand. [stand] holds its place only if the file cannot be read.
   final String asset;
   final IconData stand;
 }
