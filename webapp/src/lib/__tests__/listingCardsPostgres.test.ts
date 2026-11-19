@@ -111,7 +111,9 @@ describe("the marketplace filters reach core translated", () => {
       brand: "  كاتربيلر ", deliveryOnly: true, qtyMin: 10, priceMin: 100, priceMax: 900, postedAfter: "2026-09-10",
     });
     const where = whereOf(seen[0].sql);
-    for (const bit of ["l.brand_folded = ar_fold(", "l.delivery_available", "nullif(l.quantity, 0) >= $", "l.price >= $", "l.price <= $", "l.posted_at > $"]) {
+    // The brand from its first letters (0478; the owner, 17 Nov 2026: the goods drawer's brand field searches the server):
+    // `^@` on the stored fold, never an equality, and still behind `l.brand <> ''`, which the partial index needs.
+    for (const bit of ["l.brand <> '' AND l.brand_folded ^@ ar_fold(", "l.delivery_available", "nullif(l.quantity, 0) >= $", "l.price >= $", "l.price <= $", "l.posted_at > $"]) {
       expect(where).toContain(bit);
     }
     expect(seen[0].params).toEqual(expect.arrayContaining(["كاتربيلر", 10, 100, 900, "2026-09-10T00:00:00+03:00"]));

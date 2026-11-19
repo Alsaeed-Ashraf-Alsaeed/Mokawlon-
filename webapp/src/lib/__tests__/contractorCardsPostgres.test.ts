@@ -84,14 +84,20 @@ describe("the directory's filters reach core translated", () => {
   });
 
   it("the rating order, a rating floor that FORCES it, and «موثق فقط»", async () => {
+    // The order is the FAIR score of the overall (0456; the owner, 15 Nov 2026: «one with 5 ratings can be on top of one with
+    // 20 rating with 4.9 right»), never the project-only score it was.
     const byRating = fakeDb([]);
     await contractorCardsFromPostgres(byRating.db, places, trades, { byRating: true });
-    expect(byRating.seen[0].sql).toContain("ORDER BY d.rating_score DESC NULLS LAST");
+    expect(byRating.seen[0].sql).toContain("ORDER BY d.rating_fair DESC NULLS LAST");
+    expect(byRating.seen[0].sql).not.toContain("rating_score");
     const floor = fakeDb([]);
     await contractorCardsFromPostgres(floor.db, places, trades, { minRating: 4 });
-    expect(floor.seen[0].sql).toContain("ORDER BY d.rating_score DESC NULLS LAST");
-    // On the SCORE, as the live filter compares `ratingScore`, never the printed average (8b).
-    expect(whereOf(floor.seen[0].sql)).toContain("d.rating_score >= $");
+    expect(floor.seen[0].sql).toContain("ORDER BY d.rating_fair DESC NULLS LAST");
+    // On the stars the card shows, the overall (the owner, 15 Nov 2026, asked which number «٤٫٥ نجوم فأعلى» reads: «use the
+    // starts on hte cards and this should be the over all rating»); 8b's score floor is superseded.
+    expect(whereOf(floor.seen[0].sql)).toContain("d.rating_overall >= $");
+    expect(whereOf(floor.seen[0].sql)).not.toContain("rating_score");
+    expect(floor.seen[0].params).toContain(4);
     const verified = fakeDb([]);
     await contractorCardsFromPostgres(verified.db, places, trades, { verifiedOnly: true });
     expect(whereOf(verified.seen[0].sql)).toContain("d.verification_status = 'verified'");
