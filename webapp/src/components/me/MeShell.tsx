@@ -62,14 +62,45 @@ export async function MeShell({
         <MeNav wasCustomer={customer} />
 
         <div className="min-w-0">
-          <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line/70 pb-6">
-            <div className="min-w-0">
-              <h1 className="text-h2 font-extrabold">{title}</h1>
-              {lede && (
-                <p className="mt-2 max-w-xl leading-relaxed text-ink-muted">{lede}</p>
+          {/* The page's own header, lit as the site's heroes are but at the account's scale: a panel over the brand's
+              colour field (the mesh's two drifting blobs — composited transforms — the hairline grid and a grain,
+              fading out under the title so the words sit on white), a short accent stroke, and the title, the lede
+              and the action rising in one after another (V's rise-in; none under reduced motion, which also stills
+              the field). Its words and links are the page's, nothing added. */}
+          <header className="relative isolate overflow-hidden rounded-panel border border-line/60 bg-surface px-5 py-6 edge-light sm:px-7 sm:py-7">
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 -z-10 [mask-image:linear-gradient(to_left,transparent_15%,#000_80%)]"
+            >
+              <div className="aurora opacity-60" />
+              <div className="grid-lines absolute inset-0 opacity-50" />
+              <div className="grain-layer absolute inset-0" />
+            </div>
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="rise-in mb-3 block h-1 w-10 rounded-full bg-[linear-gradient(90deg,var(--color-brand-splash),var(--color-accent))]"
+                  style={{ "--i": 0 } as React.CSSProperties}
+                />
+                <h1 className="rise-in text-balance text-h2 font-extrabold" style={{ "--i": 1 } as React.CSSProperties}>
+                  {title}
+                </h1>
+                {lede && (
+                  <p
+                    className="rise-in mt-2 max-w-xl text-pretty leading-relaxed text-ink-muted"
+                    style={{ "--i": 2 } as React.CSSProperties}
+                  >
+                    {lede}
+                  </p>
+                )}
+              </div>
+              {action && (
+                <div className="rise-in" style={{ "--i": 3 } as React.CSSProperties}>
+                  {action}
+                </div>
               )}
             </div>
-            {action}
           </header>
 
           <div className="pt-7">{children}</div>
