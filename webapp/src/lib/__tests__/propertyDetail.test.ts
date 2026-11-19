@@ -149,19 +149,21 @@ describe("a Postgres page's values", () => {
     expect(detailFromCore(core(), PLACE, null, null)).toMatchObject({ publisherNafath: false, publisherVerified: false });
   });
 
-  it("a stated zero price is none, and an unvalidated role or deal is null", () => {
+  it("a stated zero price is none, and an unvalidated role is null — an unknown deal «متاح», as the app reads it", () => {
+    // property_model.dart's `_dealStatusFrom`: a word it does not know is `available` (propertyDealStatus.test.ts).
     expect(detailFromCore(core({ price: 0, advertiserRole: "landlord", dealStatus: "sold" }), PLACE, null))
-      .toMatchObject({ price: null, advertiserRole: null, dealStatus: null });
+      .toMatchObject({ price: null, advertiserRole: null, dealStatus: "available" });
   });
 
-  it("absence is null, never a stand-in", () => {
+  it("absence is null, never a stand-in — but an absent deal is «متاح», as the app's API build fills it", () => {
     const view = detailFromCore(core({
       slug: null, offerGroup: "bogus", advertiserRole: null, dealStatus: null, price: null,
       propertyType: "", adLicenseExpiry: null, postedAt: "",
     }), { city: null, district: null }, null);
     expect(view).toMatchObject({
       canonicalPath: "/properties/01890a5d-ac96-774b-bcce-b302099a9001", writeId: null,
-      offerGroup: null, advertiserRole: null, dealStatus: null, price: null, propertyType: null,
+      // properties_api.dart's `a['dealStatus'] ?? 'available'`.
+      offerGroup: null, advertiserRole: null, dealStatus: "available", price: null, propertyType: null,
       adLicenseExpiry: "", postedAt: null, city: null, district: null,
     });
   });

@@ -73,6 +73,7 @@ import {
   extraLicenceBadge, LICENCE_SPEC_BADGES, licenceNumberGiven, PUBLISHER_VERIFIED, VERIFIED_AD,
 } from "@/lib/models/licenceBadges";
 import { askedFields, hasAreaQuestion } from "@/lib/models/propertyAsked";
+import { dealStatusFromCore } from "@/lib/models/propertyCard";
 import { summaryOf, type RatingSummary } from "@/lib/models/ratings";
 import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
 import type { PublicProfile } from "../../../../backend/core/src/profiles.ts";
@@ -307,7 +308,8 @@ export function detailFromCore(
     advertiserRatings: d.advertiserRatings ? summaryOf(d.advertiserRatings) : null,
     advertiserImageUrl: d.advertiserImageUrl?.trim() ?? "",
     priceNegotiable: d.priceNegotiable,
-    dealStatus: oneOf(DEALS, d.dealStatus),
+    // As the app reads it (`_dealStatusFrom`): trimmed, and absent, blank or unknown «متاح», as core's card reads it.
+    dealStatus: dealStatusFromCore(d.dealStatus),
     postedAt: posted && !Number.isNaN(posted.getTime()) ? posted : null,
     city: place.city,
     district: place.district,

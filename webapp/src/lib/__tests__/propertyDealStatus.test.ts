@@ -6,7 +6,7 @@
 // `_dealStatusFrom` (property_model.dart) reads the word trimmed, a word it knows as itself, and absent, blank or ANY
 // other word as «متاح» — the property's rule, not the goods' (listing_model.dart), under which an unknown word is
 // «محجوز». Each site reader is held to that table: the Firestore document, the owner's own rows («عقاراتي» and their
-// advert's page), core's card and core's page.
+// advert's page), core's card, core's page and the page's island.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -45,9 +45,11 @@ vi.mock("next/image", async () => {
 import { PropertyCard } from "@/components/PropertyCard";
 import { propertyFromJson, type PropertyDealStatus } from "@/lib/models/property";
 import { cardFromCore, cardFromProperty } from "@/lib/models/propertyCard";
-import { detailFromProperty } from "@/lib/models/propertyDetail";
+import { detailFromCore, detailFromProperty } from "@/lib/models/propertyDetail";
+import { liveFromMine, liveFromPublic, liveOf, sameLive } from "@/lib/models/propertyLive";
 import { propertyFromMine } from "@/lib/data/myPropertyDetail";
 import type { PropertyCard as CoreCard } from "../../../../backend/core/src/properties.ts";
+import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
 import type { MyPropertyDetail } from "../../../../backend/core/src/property-write.ts";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -109,6 +111,41 @@ describe("core's card: the board, the home strip, the city pages, a saved list, 
       .toEqual([["available:متاح"], ["available:متاح"], ["reserved:محجوز"], []]);
     // CONTROL: on a board, which asks for no «متاح», an unknown word draws no chip at all.
     expect(chip(drawn("gone", false))).toEqual([]);
+  });
+});
+
+const NONE = { count: 0, avg: null };
+const CORE_DETAIL: CoreDetail = {
+  id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "villa-sale-riyadh-7h3k9q", title: "فيلا للبيع", description: "",
+  propertyType: "villa", offerType: "sale", offerGroup: "sale", advertiserRole: "owner", cityId: 1, regionId: 1,
+  districtId: null, districtRaw: null, nationalAddress: "", locationUrl: "", area: 400, price: 2_500_000,
+  priceNegotiable: false, dealStatus: "available", adLicenseNumber: "7200012345", adLicenseExpiry: "2099-01-01",
+  falLicenseNumber: "", extraLicenseNumber: "", adLicenceChecked: true, falVerified: false, extraLicensed: false,
+  hasDisputes: false, rightsNotes: "", specs: {}, images: ["https://files.invalid/a.jpg"],
+  postedAt: "2026-03-04T09:00:00.000Z", advertiserName: "", advertiserImageUrl: null, views: 0,
+  advertiserRatings: { overall: NONE, project: NONE, property: NONE, good: NONE },
+};
+const corePage = (dealStatus: unknown) => detailFromCore({ ...CORE_DETAIL, dealStatus: dealStatus as string | null }, PLACE, null);
+
+describe("core's page, and the island that reads it again while it is open", () => {
+  it("the page reads every word as the app does, trimmed — never null", () => {
+    for (const [wire, read] of [...CASES, ...PADDED]) expect(corePage(wire).dealStatus, String(wire)).toBe(read);
+  });
+
+  it("the island's two reads, the public one and the owner's own, read every word the same way", () => {
+    const pub = (dealStatus: unknown) => ({ ...CORE_DETAIL, dealStatus });
+    const own = (dealStatus: unknown) => ({ ...pub(dealStatus), photos: [{ uploadId: null, url: "https://files.invalid/a.jpg" }] });
+    for (const [wire, read] of [...CASES, ...PADDED]) {
+      expect([liveFromPublic(pub(wire))?.dealStatus, liveFromMine(own(wire))?.dealStatus], String(wire)).toEqual([read, read]);
+    }
+  });
+
+  it("so a word the app does not know, drawn on the page, is no change when the island reads it again", () => {
+    for (const wire of ["gone", null, " reserved "]) {
+      expect(sameLive(liveOf(corePage(wire)), liveFromPublic({ ...CORE_DETAIL, dealStatus: wire })!), String(wire)).toBe(true);
+    }
+    // CONTROL: a deal that did change since is one.
+    expect(sameLive(liveOf(corePage("gone")), liveFromPublic({ ...CORE_DETAIL, dealStatus: "reserved" })!)).toBe(false);
   });
 });
 

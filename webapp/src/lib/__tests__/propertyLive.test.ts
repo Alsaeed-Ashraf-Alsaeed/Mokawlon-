@@ -86,13 +86,14 @@ const mine = (over: Record<string, unknown> = {}) => ({
 const DRAWN: PropertyLive = liveFromPublic(pub())!;
 
 describe("the fields, as the page's model takes each read", () => {
-  it("the public read: a price of none as none, an unknown deal as none, the licence's number while it is live, trimmed", () => {
+  it("the public read: a price of none as none, an unknown deal «متاح» as the page reads it, the licence's number while it is live, trimmed", () => {
     expect(DRAWN).toEqual({
       price: 1_500_000, priceNegotiable: false, dealStatus: "available",
       images: ["https://files.invalid/a.jpg", "https://files.invalid/b.jpg"], adLicence: "7200012345",
     });
+    // An unknown deal as the app's `_dealStatusFrom` and the page (detailFromCore) read it: `available`.
     expect(liveFromPublic(pub({ price: 0, dealStatus: "sold", images: ["https://files.invalid/a.jpg", 7] })))
-      .toMatchObject({ price: null, dealStatus: null, images: ["https://files.invalid/a.jpg"] });
+      .toMatchObject({ price: null, dealStatus: "available", images: ["https://files.invalid/a.jpg"] });
     for (const body of [null, "x", [], { images: [] }, { adLicenseNumber: "1" }]) expect(liveFromPublic(body)).toBeNull();
   });
 

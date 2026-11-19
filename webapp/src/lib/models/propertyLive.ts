@@ -15,6 +15,7 @@
  */
 import { photosOnce } from "@/lib/data/myPropertyDetail";
 import type { OfferGroup, PropertyDealStatus } from "@/lib/models/property";
+import { dealStatusFromCore } from "@/lib/models/propertyCard";
 import { adLicenceLive, type PropertyDetailView } from "@/lib/models/propertyDetail";
 
 /** The advert's fields that change while its page is open. */
@@ -52,7 +53,6 @@ export function sameLive(a: PropertyLive, b: PropertyLive): boolean {
     && a.adLicence === b.adLicence && a.images.length === b.images.length && a.images.every((src, i) => src === b.images[i]);
 }
 
-const DEALS: readonly PropertyDealStatus[] = ["available", "reserved", "closed"];
 const GROUPS: readonly OfferGroup[] = ["sale", "rent", "wanted", "other"];
 const oneOf = <T extends string>(set: readonly T[], raw: unknown): T | null => (set.includes(raw as T) ? (raw as T) : null);
 const day = (raw: unknown): string => (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : "");
@@ -65,7 +65,8 @@ function liveFrom(d: Record<string, unknown>, images: string[], now: number): Pr
   return {
     price: price(d.price),
     priceNegotiable: d.priceNegotiable === true,
-    dealStatus: oneOf(DEALS, d.dealStatus),
+    // As the page reads it (detailFromCore, the app's `_dealStatusFrom`), so a word it does not know redraws nothing.
+    dealStatus: dealStatusFromCore(d.dealStatus),
     images,
     adLicence: drawnLicence(String(d.adLicenseNumber), oneOf(GROUPS, d.offerGroup), day(d.adLicenseExpiry), now),
   };
