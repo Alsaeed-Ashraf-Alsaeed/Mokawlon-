@@ -7,7 +7,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ContractorCard as CoreCard } from "../../../../backend/core/src/contractors.ts";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
@@ -30,8 +32,32 @@ vi.mock("@/lib/data/propertyCards", async () => {
 });
 
 import Home from "@/app/page";
+import { ContractorCard } from "@/components/ContractorCard";
+import { contractorCardFromCore } from "@/lib/models/contractorCard";
 
 const css = readFileSync(join(__dirname, "..", "..", "app", "globals.css"), "utf8");
+/** A contractor as core serves one: rated overall, in a city, with a long name. */
+const contractor = (over: Partial<CoreCard> = {}): CoreCard => ({
+  id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "doha-alqimma-7h3k", name: "مؤسسة ضحى القمة للمقاولات العامة",
+  imageUrl: "", aboutMe: "", cityId: 1, regionId: 1, verified: true, isAvailable: true, ratingCount: 4, ratingAvg: 4.5,
+  overall: { count: 4, avg: 4.5 }, trades: [7, 9], portfolioCount: 3, responseMinutes: 42.5, joinedAt: "2025-01-02", ...over,
+});
+const contractorCard = (over: Partial<CoreCard> = {}) =>
+  contractorCardFromCore(contractor(over), { trades: ["سباك", "كهربائي"], city: "الرياض" });
+/** The element `open` begins, whole: its tag counted down to the close that matches it. */
+function element(html: string, open: string): string {
+  const start = html.indexOf(open);
+  if (start === -1) return "";
+  const tag = /^<(\w+)/.exec(open)?.[1] ?? "";
+  const re = new RegExp(`<${tag}\\b|</${tag}>`, "g");
+  re.lastIndex = start;
+  let depth = 0;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    depth += m[0].startsWith("</") ? -1 : 1;
+    if (depth === 0) return html.slice(start, m.index + m[0].length);
+  }
+  return "";
+}
 /** Each list the page draws as a snap row: its opening tag and the list items inside it, in order. */
 function snapRows(html: string) {
   return [...html.matchAll(/<ul class="([^"]*\bsnap-row\b[^"]*)"([^>]*)>/g)].map((m) => {
@@ -112,5 +138,41 @@ describe("the snap row in globals.css", () => {
   it("moves only when the reader scrolls it: no smooth scroll, no animation, no transition", () => {
     // `overscroll-behavior-x` (the row keeps its scroll from the page's) is not `scroll-behavior`.
     expect(media).not.toMatch(/(?<![\w-])scroll-behavior|(?<![\w-])animation|(?<![\w-])transition/);
+  });
+});
+
+describe("a contractor card in a snap row: the stars under the name, so the name keeps the column", () => {
+  // At the card's end the stars left the name 69–92px in an 88% card at 390 and cut «مؤسسة ضحى…» (V8's measure, 19 Nov 2026).
+  const render = (over: Partial<CoreCard> = {}) =>
+    renderToStaticMarkup(createElement("ul", null, createElement(ContractorCard, { worker: contractorCard(over), index: 0 })));
+  const column = (html: string) => element(html, '<div class="min-w-0 flex-1">');
+
+  it("the overall's pill and its words sit in the name's column, under the name and the city, on one line", () => {
+    const html = render();
+    const col = column(html);
+    expect(col).toContain("data-card-name");
+    expect(col).toContain(">4.5 (4)<");
+    expect(col).toContain(">التقييم العام<");
+    expect(col.indexOf("مؤسسة ضحى القمة للمقاولات العامة")).toBeLessThan(col.indexOf(">4.5 (4)<"));
+    expect(col.indexOf("الرياض")).toBeLessThan(col.indexOf(">4.5 (4)<"));
+    // Nothing of the stars is left beside the column, in the avatar's row.
+    expect(html.split(">4.5 (4)<")).toHaveLength(2);
+    const [, wrap] = /<span class="([^"]*)" role="img" aria-label="التقييم العام 4.5 من 5، 4 تقييمات"/.exec(col) ?? [];
+    expect(wrap?.split(" ")).toEqual(expect.arrayContaining(["flex", "items-center", "w-fit"]));
+    expect(wrap?.split(" ")).not.toContain("flex-col");
+  });
+
+  it("the project rating's pill and words where no overall is served, and «جديد» before the first rating, in the same place", () => {
+    const { overall: _o, ...older } = contractor();
+    const project = renderToStaticMarkup(createElement("ul", null, createElement(ContractorCard, {
+      worker: contractorCardFromCore(older as CoreCard, { trades: [], city: "الرياض" }), index: 0,
+    })));
+    expect(column(project)).toContain(">تقييم المشاريع<");
+    const fresh = render({ overall: { count: 0, avg: null } });
+    const col = column(fresh);
+    const [, chip] = /<span class="([^"]*)">جديد<\/span>/.exec(col) ?? [];
+    // A span among the column's blocks: inline-block, or its margin above does nothing.
+    expect(chip?.split(" ")).toEqual(expect.arrayContaining(["inline-block", "mt-2", "w-fit"]));
+    expect(col.indexOf("الرياض")).toBeLessThan(col.indexOf(">جديد<"));
   });
 });

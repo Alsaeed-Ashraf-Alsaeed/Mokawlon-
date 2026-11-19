@@ -61,8 +61,8 @@ export function ContractorCard({
           />
 
           <div className="min-w-0 flex-1">
-            {/* The name whole on up to two lines, then cut: at three cards to a row the stars at the card's end leave the name
-                about 120px, and one cut line said «مؤسسة ضحـ…» (V6's look pass, 19 Nov 2026). The badge sits on its first line. */}
+            {/* The name whole on up to two lines, then cut: one cut line said «مؤسسة ضحـ…» at three cards to a row (V6's look
+                pass, 19 Nov 2026). The badge sits on its first line. */}
             <div className="flex items-start gap-1.5">
               <h3 data-card-name className="line-clamp-2 min-w-0 text-[17px] font-bold leading-snug text-ink">
                 {worker.name}
@@ -87,9 +87,11 @@ export function ContractorCard({
                 {!worker.available && <BusyPill />}
               </div>
             )}
-          </div>
 
-          <RatingPill stars={worker.rating} />
+            {/* The stars under the name, not at the card's end: there they left the name 69–92px in a phone's snap card (88%
+                of 390) and cut «مؤسسة ضحى…»; under it the name has the whole column, 147–170px (V8's measure, 19 Nov 2026). */}
+            <RatingPill stars={worker.rating} />
+          </div>
         </div>
 
         {worker.trades.length > 0 && (
@@ -140,14 +142,17 @@ export function ContractorCard({
 }
 
 /**
- * The card's stars, at its end: «★ 4.8 (12)» over «التقييم العام» (the overall and every rating in it, the owner's 15 Nov 2026
- * word), «★ 4.6» over «تقييم المشاريع» where no overall is served, and «جديد» before the first rating, never «0.0» (the app's
- * _ratingPill). The star turns a little as the card is hovered.
+ * The card's stars, under the name: «★ 4.8 (12)» and «التقييم العام» beside it (the overall and every rating in it, the owner's
+ * 15 Nov 2026 word), «★ 4.6» and «تقييم المشاريع» where no overall is served, and «جديد» before the first rating, never «0.0»
+ * (the app's _ratingPill). One line, the pill then its words, so the stars cost the name no width. The star turns a little as
+ * the card is hovered.
  */
 export function RatingPill({ stars }: { stars: CardStars | null }) {
   if (!stars) {
     return (
-      <span className="h-fit shrink-0 rounded-full bg-accent-soft px-3 py-1 text-xs font-bold text-accent">
+      // The class opens as it did (diffBoards.ts's CONTRACTOR_BOARD reads «جديد» by it); a span among the column's blocks, so
+      // inline-block, or its margin above does nothing.
+      <span className="h-fit shrink-0 rounded-full bg-accent-soft px-3 py-1 text-xs font-bold text-accent mt-2 inline-block w-fit">
         {NEW_CONTRACTOR}
       </span>
     );
@@ -155,7 +160,7 @@ export function RatingPill({ stars }: { stars: CardStars | null }) {
   const words = cardStarsWords(stars);
   return (
     <span
-      className="flex h-fit shrink-0 flex-col items-center gap-1"
+      className="mt-2 flex w-fit items-center gap-1.5"
       {...(words.spoken ? { role: "img", "aria-label": words.spoken } : {})}
     >
       <span
