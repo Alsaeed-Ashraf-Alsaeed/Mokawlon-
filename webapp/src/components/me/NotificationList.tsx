@@ -341,10 +341,11 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
                 </div>
               </div>
               {/* A dot is colour, and colour alone is not a state: the text is what a screen reader reads. It shrinks away
-                  when the row is read rather than vanishing in one frame. */}
+                  when the row is read rather than vanishing in one frame. It sits at the row's foot, on its time line: the ×
+                  that deletes the row holds the top of the same edge, and drawn under it the dot was hidden. */}
               <span
                 data-unread={!n.read}
-                className={`mt-1.5 size-2.5 shrink-0 rounded-full bg-[var(--tone)] shadow-[0_0_0_4px_color-mix(in_srgb,var(--tone)_18%,transparent)] transition-[transform,opacity] duration-medium ease-pop ${
+                className={`mb-1.5 size-2.5 shrink-0 self-end rounded-full bg-[var(--tone)] shadow-[0_0_0_4px_color-mix(in_srgb,var(--tone)_18%,transparent)] transition-[transform,opacity] duration-medium ease-pop ${
                   n.read ? "scale-0 opacity-0" : "scale-100 opacity-100"
                 }`}
               >
