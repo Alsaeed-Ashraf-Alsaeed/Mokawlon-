@@ -13,7 +13,6 @@ import { metaDescription, pageActions } from "@/lib/models/requestDetail";
 import { decodeSegment, safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
 import { Container } from "@/components/layout/Container";
-import { READINESS_LABEL } from "@/lib/models/completeness";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { OfferForm } from "@/components/OfferForm";
 import { ContractorsOnly } from "@/components/ContractorsOnly";
@@ -24,7 +23,9 @@ import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { ProjectGallery } from "@/components/project/ProjectGallery";
-import { DescriptionCard, HeroWords, PublisherBlock, ReferenceStrip, SpecsCard } from "@/components/project/ProjectSections";
+import {
+  DescriptionCard, HeroWords, PublisherBlock, ReadinessCard, ReferenceStrip, SpecsCard,
+} from "@/components/project/ProjectSections";
 import { ContractorBar } from "@/components/project/ContractorBar";
 import { heroPhotos, offersMeta, placeLine } from "@/lib/models/projectPage";
 import { projectOwnerHref } from "@/lib/models/publicProfile";
@@ -233,12 +234,14 @@ export default async function RequestPage({ params }: Params) {
           <aside className="space-y-4 lg:sticky lg:top-[calc(var(--header-h)+7rem)] lg:self-start">
             {(readiness !== null || (actions.save && itemId)) && (
               <div className="panel rise-in p-5 shadow-lift">
-                <dl className="divide-y divide-line/60">
-                  {/* The app keeps the readiness for a contractor («2-yes»). */}
-                  {readiness !== null && (
-                    <Fact label="اكتمال الطلب" value={READINESS_LABEL[readiness]} accent={readiness === "quotable"} />
-                  )}
-                </dl>
+                {/* The app's readiness card, to everyone but the project's own publisher (the owner, 16 Nov 2026: «remove
+                    the ready for deciding»; full_asked_service_page.dart `if (!(_isOwner || _mineOnServer))`): gone on the
+                    server's word that it is theirs — the one read the report menu below already asks. */}
+                {readiness !== null && (
+                  <HiddenFromOwner owned={signIn === "api" && request.quoteKey ? { requestId: request.quoteKey } : null}>
+                    <ReadinessCard readiness={readiness} />
+                  </HiddenFromOwner>
+                )}
                 {actions.save && itemId && (
                   <div className="mt-3 flex gap-2.5">
                     <SaveToggle kind="savedRequests" itemId={itemId} />
@@ -284,22 +287,5 @@ export default async function RequestPage({ params }: Params) {
         secondary={{ href: "/requests", label: "تصفح الطلبات" }}
       />
     </main>
-  );
-}
-
-function Fact({
-  label,
-  value,
-  accent = false,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 py-2.5">
-      <dt className="text-sm text-ink-muted">{label}</dt>
-      <dd className={`font-bold ${accent ? "text-accent" : "text-ink"}`}>{value}</dd>
-    </div>
   );
 }

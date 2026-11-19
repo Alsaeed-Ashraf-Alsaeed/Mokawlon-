@@ -12,8 +12,10 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { safeImageUrl } from "@/lib/safe";
 import { PROJECT_PAGE, referenceTitle, startLine } from "@/lib/models/projectPage";
 import type { RequestBrief } from "@/lib/models/requestDetail";
+import { READINESS_HINT, READINESS_LABEL, type RequestReadiness } from "@/lib/models/completeness";
 
-type GlyphName = "description" | "specs" | "bulb" | "users" | "eye" | "calendar" | "clock" | "camera" | "bolt";
+type GlyphName =
+  "description" | "specs" | "bulb" | "users" | "eye" | "calendar" | "clock" | "camera" | "bolt" | "verified" | "info";
 
 const PATHS: Record<GlyphName, string> = {
   description: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
@@ -25,6 +27,8 @@ const PATHS: Record<GlyphName, string> = {
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7v5l3 2",
   camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
   bolt: "M13 2 4 14h7l-1 8 9-12h-7z",
+  verified: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM9 12l2 2 4-4",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 11v5M12 8h.01",
 };
 
 export function Glyph({ name, className = "size-4" }: { name: GlyphName; className?: string }) {
@@ -245,5 +249,29 @@ export function PageBand({ tone, children }: { tone: "cancelled" | "own"; childr
     >
       {children}
     </p>
+  );
+}
+
+/**
+ * The app's readiness card (`_readinessCard`, «2-yes»: a contractor keeps it): how ready the project is to be priced, its
+ * label over its hint, a check when it is «جاهز للتسعير». The page draws it to everyone but the project's publisher
+ * (the owner, 16 Nov 2026: «remove the ready for deciding»).
+ */
+export function ReadinessCard({ readiness }: { readiness: RequestReadiness }) {
+  const quotable = readiness === "quotable";
+  return (
+    <div data-readiness={readiness} className="flex items-start gap-3">
+      <span
+        className={`grid size-9 shrink-0 place-items-center rounded-xl transition-colors duration-fast ${
+          quotable ? "bg-tint text-accent" : "bg-black/5 text-ink-faint"
+        }`}
+      >
+        <Glyph name={quotable ? "verified" : "info"} className="size-[1.125rem]" />
+      </span>
+      <div className="min-w-0">
+        <p className={`font-bold ${quotable ? "text-accent" : "text-ink"}`}>{READINESS_LABEL[readiness]}</p>
+        <p className="mt-0.5 text-sm leading-relaxed text-ink-faint">{READINESS_HINT[readiness]}</p>
+      </div>
+    </div>
   );
 }
