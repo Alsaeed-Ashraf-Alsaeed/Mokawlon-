@@ -52,8 +52,8 @@ export function propertyFromMine(
  * not draw, and nothing that writes: no pin (G5 withholds it, so that page shows the maps link and no map), no save,
  * no view counted, no report menu, no «مراسلة» (`writeId` and `saveKey` null) — the count is shown, the database's own,
  * as the public page now shows it (rev11's FEATURE REVIEW 27, F-2) — and no call or
- * WhatsApp button to the owner's own number (`contactPhone` ""), as the app's own page draws no contact bar for its
- * owner (property_page.dart `_isMine`; rev11, PILL-SIBLINGS F3).
+ * WhatsApp button to the owner's own number: the view has no field for a number (contact through the app only), and the
+ * app's own page draws no contact bar for its owner (property_page.dart `_isMine`; rev11, PILL-SIBLINGS F3).
  *
  * The «المعلن» row names the owner, with their photo, from their own account (`me`, core's readMe in the same read; the
  * app's `_me`, property_page.dart): the owner's read carries no name for its owner, and the profile's door answers live
@@ -75,7 +75,6 @@ export function ownPropertyDetail(
     lng: null,
     views: mine.views,
     reportedPhone: "",
-    contactPhone: "",
     // The day as core gives it (Riyadh's, to_char), as the public Postgres page prints it — not the instant
     // propertyFromMine makes of it for the licence rule, which a page that formats in the server's own zone would print
     // a day early anywhere west of Riyadh.

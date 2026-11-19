@@ -57,6 +57,11 @@
  *    sign-in, to its owner alone, read as its owner (`ownPropertyDetail`, `propertyPage.ts`);
  *    the app's property page draws its pill for its owner the same way. `null` on every public
  *    page, of either database: a Firestore page is a live ad or none.
+ *
+ * ## No contact number
+ *
+ * The advert's typed number reaches no page of either database: «مراسلة» is the one door (the owner, 10 Nov 2026:
+ * contact through the app only; property_page.dart's `_contactBar`), so the view has no field to carry it.
  */
 import { parseStamp } from "@/lib/models/askedService";
 import {
@@ -126,7 +131,6 @@ export interface PropertyDetailView {
   specLicences: string[];
   hasDisputes: boolean;
   rightsNotes: string;
-  contactPhone: string;
   views: number | null;
   reportedPhone: string;
   /** Why an ad the board does not show is shown — to its owner, on the new backend; null on a public page. */
@@ -272,7 +276,6 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     specLicences: licences.specLicences,
     hasDisputes: p.hasDisputes,
     rightsNotes: p.rightsNotes,
-    contactPhone: p.contactPhone,
     views: p.views,
     reportedPhone: p.ownerPhone,
     hidden: null,
@@ -324,9 +327,6 @@ export function detailFromCore(
     specLicences: licences.specLicences,
     hasDisputes: d.hasDisputes,
     rightsNotes: d.rightsNotes,
-    // No number from the new backend (owner, 10 Nov: contact through the app only): core's G5 no longer
-    // sends `contactPhone`, and the page draws no call or WhatsApp button for an empty string.
-    contactPhone: "",
     // The database's own count (content_view_counts), as the listing's page shows it (rev11's FEATURE REVIEW 27, F-2).
     views: d.views,
     reportedPhone: "",

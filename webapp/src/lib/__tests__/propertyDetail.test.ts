@@ -24,7 +24,7 @@ const DETAIL_KEYS = [
   // property page and the goods page»; property_page.dart's PublisherRatingLine). advertiserImageUrl: the photo at the start of
   // the «المعلن» row (property_page.dart's propertyPublisherAvatar: the detail's advertiserImageUrl, S-C3), "" for none.
   "adLicenseExpiry", "adLicenseNumber", "advertiserImageUrl", "advertiserName", "advertiserRatings", "advertiserRole", "area", "canonicalPath",
-  "city", "contactPhone", "dealStatus", "description", "district", "extraLicensed",
+  "city", "dealStatus", "description", "district", "extraLicensed",
   "falVerified", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
   "postedAt", "price", "priceNegotiable", "propertyType", "publisherNafath", "publisherVerified", "reportedPhone", "rightsNotes", "saveKey", "specLicences",
   "specs", "title", "views", "writeId",
@@ -61,8 +61,10 @@ describe("the page's public surface, from both databases", () => {
   it("from Firestore: nothing of the review state, the region, the owner's photo or the national address", () => {
     const text = JSON.stringify(detailFromProperty(propertyFromJson(raw(), "prop-4488")));
     // No FAL or extra licence NUMBER either (the owner, 13 and 18 Nov 2026): their badges are marks.
+    // No contact number (the owner, 10 Nov 2026: contact through the app only): «مراسلة» is the page's one door.
     for (const field of [
       "reviewNote", "reviewedBy", "region", "ownerImageUrl", "nationalAddress", "falLicenseNumber", "extraLicenseNumber",
+      "contactPhone",
     ] as const) {
       expect(text, `${field} reached the page`).not.toContain(String(WITHHELD[field]));
     }
@@ -86,10 +88,10 @@ describe("the page's public surface, from both databases", () => {
 });
 
 describe("a Postgres page's values", () => {
-  it("EVERY FIELD, written out — a blanked contact or a dropped dispute is a page that lies", () => {
+  it("EVERY FIELD, written out — a dropped dispute is a page that lies", () => {
     // Pinned whole: `toMatchObject` on eight fields let hasDisputes forced false (the
-    // disclosure REGA requires) and description <- title pass (`mokawlon-47`). The contact
-    // number is blank on purpose since 10 Nov (contact through the app only), and pinned so.
+    // disclosure REGA requires) and description <- title pass (`mokawlon-47`). No contact
+    // number since 10 Nov (contact through the app only): the view has no key for one.
     const view = detailFromCore(core({
       hasDisputes: true, rightsNotes: "رهن لدى البنك", advertiserImageUrl: " https://img.example/advertiser.webp ",
       advertiserRatings: { overall: { count: 3, avg: 4.5 }, project: { count: 0, avg: null }, property: { count: 3, avg: 4.5 }, good: { count: 0, avg: 9 } },
@@ -132,8 +134,6 @@ describe("a Postgres page's values", () => {
       specLicences: [],
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",
-      // No number from the new backend (owner, 10 Nov: contact through the app only).
-      contactPhone: "",
       // The database's own count, as the listing's page shows it (rev11's FEATURE REVIEW 27, F-2).
       views: 7,
       reportedPhone: "",
@@ -255,8 +255,6 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       specLicences: [],
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",
-      // No call or WhatsApp to the owner's own number (rev11, PILL-SIBLINGS F3): the app draws no contact bar for them.
-      contactPhone: "",
       views: 7,
       reportedPhone: "",
       hidden: { status: "ended", reviewNote: "" },
