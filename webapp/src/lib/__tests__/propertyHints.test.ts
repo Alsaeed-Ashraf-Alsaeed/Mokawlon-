@@ -12,6 +12,7 @@ import {
   TYPE_DESCRIPTIONS, typeDescription,
 } from "@/lib/models/propertyHints";
 import { REGA_WORDS } from "@/lib/rega";
+import { TYPE_AREA } from "@/lib/models/propertyAsked";
 import { ChosenLine, FieldHeading, SpecQuestion } from "@/components/properties/FieldHints";
 
 // The property form's hints (the app's aedc0800), held word for word to the Dart they port: every question's
@@ -251,7 +252,10 @@ describe("the form's own fields say the app's lines (`_label(text, hint)`)", () 
     expect(FORM_HINTS.group).toBe(formLabel("التصنيف"));
     expect(FORM_HINTS.type).toBe(formLabel("نوع العقار"));
     expect(FORM_HINTS.offer).toBe(formLabel("نوع العرض"));
-    expect(FORM_HINTS.area).toBe(formLabel("المساحة"));
+    // The area is no longer one «المساحة» on «السعر والصور»: «المواصفات» opens with the type's own AreaQuestion, its line
+    // with it (propertyAsked.ts, held to the Dart by propertyAsked.test.ts).
+    expect(FORM).not.toContain("_label('المساحة'");
+    expect(Object.keys(FORM_HINTS)).not.toContain("area");
     expect(FORM_HINTS.title).toBe(formLabel("عنوان الإعلان"));
     expect(FORM_HINTS.description).toBe(formLabel("وصف العقار"));
     expect(FORM_HINTS.role).toBe(formLabel("صفة المعلن"));
@@ -268,13 +272,13 @@ describe("the form's own fields say the app's lines (`_label(text, hint)`)", () 
 describe("drawn where the app draws them", () => {
   it("a heading: the label, then its line under it, the line naming the control's description", () => {
     const html = renderToStaticMarkup(
-      createElement(FieldHeading, { htmlFor: "prop-area", hintId: "prop-area-hint", hint: FORM_HINTS.area, children: "المساحة" }),
+      createElement(FieldHeading, { htmlFor: "prop-area", hintId: "prop-area-hint", hint: TYPE_AREA.apartment!.hint, children: "المساحة" }),
     );
     expect(html.indexOf('<label class="block text-sm font-bold text-ink-muted" for="prop-area">المساحة</label>')).toBe(
       html.indexOf("<label"),
     );
     expect(html.indexOf(`id="prop-area-hint"`)).toBeGreaterThan(html.indexOf("</label>"));
-    expect(html).toContain(`>${FORM_HINTS.area}</p>`);
+    expect(html).toContain(`>${TYPE_AREA.apartment!.hint}</p>`);
     // No line, no empty paragraph.
     expect(renderToStaticMarkup(createElement(FieldHeading, { hint: null, children: "التصنيف" }))).not.toContain("data-hint");
   });
