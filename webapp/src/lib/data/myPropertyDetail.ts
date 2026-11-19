@@ -70,6 +70,10 @@ export function ownPropertyDetail(
     // propertyFromMine makes of it for the licence rule, which a page that formats in the server's own zone would print
     // a day early anywhere west of Riyadh.
     adLicenseExpiry: mine.adLicenseExpiry && /^\d{4}-\d{2}-\d{2}$/.test(mine.adLicenseExpiry) ? mine.adLicenseExpiry : "",
+    // The server's mark (0484), as the public page reads it: the owner's own row carries the FAL number, which their page
+    // does not draw. The extra licence's badge stands with the number the row carries (property_page.dart: «The owner's
+    // own rows carry the number; the public detail only the mark»).
+    falVerified: mine.checks?.falVerified === true,
     hidden: { status: whyPropertyHidden(p, now), reviewNote: p.reviewNote },
   };
 }

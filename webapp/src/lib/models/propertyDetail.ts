@@ -63,6 +63,10 @@ import {
   isLicenceExpired, isRunEnded,
   type AdvertiserRole, type OfferGroup, type Property, type PropertyDealStatus,
 } from "@/lib/models/property";
+import { fieldsFor, typeSpec } from "@/lib/generated/propertySchema";
+import {
+  extraLicenceBadge, FAL_LICENSED, LICENCE_SPEC_BADGES, licenceNumberGiven, VERIFIED_AD,
+} from "@/lib/models/licenceBadges";
 import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
 
 export interface PropertyDetailView {
@@ -93,11 +97,18 @@ export interface PropertyDetailView {
   specs: Record<string, unknown>;
   price: number | null;
   area: number | null;
+  /** The ad licence's number: every viewer reads it while the licence is live (REGA; the owner, 18 Nov 2026). */
   adLicenseNumber: string;
-  /** `YYYY-MM-DD`, or `""` when none. */
+  /** `YYYY-MM-DD`, or `""` when none. Whether the licence is live, which a viewer reads as its badge; not drawn. */
   adLicenseExpiry: string;
-  falLicenseNumber: string;
-  extraLicenseNumber: string;
+  /** A broker's FAL is current («مرخّص من فال»): the server's MARK (0484), never the number — a FAL number is no
+   *  viewer's (the owner, 13 and 18 Nov 2026), so the view does not carry one. */
+  falVerified: boolean;
+  /** An extra licence is given (its issuer's badge): a mark; its number is no viewer's either. */
+  extraLicensed: boolean;
+  /** The licence questions whose answers hold a number (LICENCE_SPEC_BADGES), in the catalogue's order: each reads as its
+   *  badge, and its answer is taken out of `specs`, so the number reaches no page. */
+  specLicences: string[];
   hasDisputes: boolean;
   rightsNotes: string;
   contactPhone: string;
@@ -146,9 +157,51 @@ const oneOf = <T extends string>(allowed: readonly T[], v: string | null | undef
 const given = (s: string | null | undefined): string | null => (s === null || s === undefined || s.trim() === "" ? null : s);
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/**
+ * The licence questions of a type whose answers hold a number, in the catalogue's order (property_page.dart's
+ * `_specLicenceBadges`), and the specs without those answers: a viewer reads each as its badge and never its number
+ * (the owner, 13 Nov 2026). A question answered with no digit («لا يوجد») stays as written.
+ */
+export function licenceSpecsOf(
+  propertyType: string | null, offerType: string | null, specs: Record<string, unknown>,
+): { specs: Record<string, unknown>; specLicences: string[] } {
+  const isLicence = (key: string) => Object.hasOwn(LICENCE_SPEC_BADGES, key) && licenceNumberGiven(specs[key]);
+  const spec = propertyType ? typeSpec(propertyType) : undefined;
+  const specLicences = spec ? fieldsFor(spec, offerType ?? "").map((f) => f.key).filter(isLicence) : [];
+  const kept: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(specs)) if (!isLicence(key)) kept[key] = value;
+  return { specs: kept, specLicences };
+}
+
+/** Whether the ad licence is live: a `YYYY-MM-DD` lapses at the start of that day in Riyadh, as core's
+ *  `properties_live` and the app's `isLicenceExpiredAt` turn; none is lapsed. A wanted ad has none to be live. */
+export function adLicenceLive(v: Pick<PropertyDetailView, "offerGroup" | "adLicenseExpiry">, now = Date.now()): boolean {
+  if (v.offerGroup === "wanted" || !/^\d{4}-\d{2}-\d{2}$/.test(v.adLicenseExpiry)) return false;
+  return Date.parse(`${v.adLicenseExpiry}T00:00:00+03:00`) > now;
+}
+
+/**
+ * The badges a viewer reads in the licences' place, in the app's order: «إعلان موثّق» while the ad licence is live, «مرخّص
+ * من فال», the extra licence's issuer, then each licence the specs hold — none repeating the extra licence's (the
+ * tourism one reads as the daily rent's own, so an advert holding both shows it once).
+ */
+export function licenceBadgesOf(v: PropertyDetailView, now = Date.now()): { key: string; label: string }[] {
+  const badges: { key: string; label: string }[] = [];
+  if (v.adLicenseNumber.trim() !== "" && adLicenceLive(v, now)) badges.push({ key: "verifiedAd", label: VERIFIED_AD });
+  if (v.falVerified) badges.push({ key: "fal", label: FAL_LICENSED });
+  const extra = v.extraLicensed ? extraLicenceBadge(v.offerType) : null;
+  if (extra !== null) badges.push({ key: "extra", label: extra });
+  for (const key of v.specLicences) {
+    const label = LICENCE_SPEC_BADGES[key];
+    if (label !== extra) badges.push({ key: `spec-${key}`, label });
+  }
+  return badges;
+}
+
 /** A Firestore listing, as its page. */
 export function detailFromProperty(p: Property): PropertyDetailView {
   const expiry = parseStamp(p.adLicenseExpiry);
+  const licences = licenceSpecsOf(given(p.propertyType), given(p.offerType), p.specs);
   return {
     canonicalPath: `/properties/${encodeURIComponent(p.id)}`,
     writeId: p.id,
@@ -169,15 +222,17 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     locationUrl: p.locationUrl,
     lat: p.lat,
     lng: p.lng,
-    specs: p.specs,
+    specs: licences.specs,
     price: p.price > 0 ? p.price : null,
     area: p.area > 0 ? p.area : null,
     adLicenseNumber: p.adLicenseNumber,
     adLicenseExpiry: expiry
       ? `${expiry.getFullYear()}-${pad(expiry.getMonth() + 1)}-${pad(expiry.getDate())}`
       : "",
-    falLicenseNumber: p.falLicenseNumber,
-    extraLicenseNumber: p.extraLicenseNumber,
+    // Firestore carries no mark: a FAL or an extra licence given is what the badge said there.
+    falVerified: p.falLicenseNumber.trim() !== "",
+    extraLicensed: p.extraLicenseNumber.trim() !== "",
+    specLicences: licences.specLicences,
     hasDisputes: p.hasDisputes,
     rightsNotes: p.rightsNotes,
     contactPhone: p.contactPhone,
@@ -194,6 +249,7 @@ export function detailFromCore(
   firestoreId: string | null,
 ): PropertyDetailView {
   const posted = d.postedAt ? new Date(d.postedAt) : null;
+  const licences = licenceSpecsOf(given(d.propertyType), given(d.offerType), d.specs);
   return {
     canonicalPath: `/properties/${encodeURIComponent(d.slug ?? d.id)}`,
     writeId: firestoreId,
@@ -214,13 +270,15 @@ export function detailFromCore(
     locationUrl: d.locationUrl,
     lat: null,
     lng: null,
-    specs: d.specs,
+    specs: licences.specs,
     price: d.price !== null && d.price > 0 ? d.price : null,
     area: d.area,
     adLicenseNumber: d.adLicenseNumber,
     adLicenseExpiry: d.adLicenseExpiry && /^\d{4}-\d{2}-\d{2}$/.test(d.adLicenseExpiry) ? d.adLicenseExpiry : "",
-    falLicenseNumber: d.falLicenseNumber,
-    extraLicenseNumber: d.extraLicenseNumber,
+    // The server's marks (0484): the public detail serves the two numbers as ''.
+    falVerified: d.falVerified === true,
+    extraLicensed: d.extraLicensed === true,
+    specLicences: licences.specLicences,
     hasDisputes: d.hasDisputes,
     rightsNotes: d.rightsNotes,
     // No number from the new backend (owner, 10 Nov: contact through the app only): core's G5 no longer

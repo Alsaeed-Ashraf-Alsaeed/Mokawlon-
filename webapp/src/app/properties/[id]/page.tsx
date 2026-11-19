@@ -16,7 +16,9 @@ import {
   roomCountsOf,
   typeLabel,
 } from "@/lib/models/property";
-import { pageWidgets, PROPERTY_HIDDEN_NOTICE, type PropertyDetailView } from "@/lib/models/propertyDetail";
+import {
+  adLicenceLive, licenceBadgesOf, pageWidgets, PROPERTY_HIDDEN_NOTICE, type PropertyDetailView,
+} from "@/lib/models/propertyDetail";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { fieldsFor, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
@@ -124,7 +126,12 @@ export default async function PropertyPage({ params }: Params) {
   const specs = answeredSpecs(p);
   const maps = mapsHrefOf(p);
   const mapImage = staticMapUrl({ lat: p.lat, lng: p.lng });
-  const expiryLabel = p.adLicenseExpiry;
+  // Every licence as a badge, never its number — but the ad licence's own, which every viewer reads while it is live
+  // (REGA; the owner, 18 Nov 2026). The numbers and the expiry are the moderators', in their queue.
+  const adLicenceShown = p.adLicenseNumber.trim() !== "" && adLicenceLive(p);
+  const licenceBadges = licenceBadgesOf(p);
+  // advert_age.dart's advertResponsibilityNote: an ad still waiting or refused has not been reviewed into publication.
+  const reviewed = p.hidden === null || (p.hidden.status !== "pending" && p.hidden.status !== "rejected");
   const offer = cardOfferLabel(p);
   const meta = formatMetaLine(roomCountsOf({ propertyType: p.propertyType ?? "", specs: p.specs, area: p.area ?? 0 }));
   // The board filtered to this listing's offer and city, for the breadcrumb and the rail.
@@ -367,35 +374,43 @@ export default async function PropertyPage({ params }: Params) {
               </DetailSection>
             )}
 
-            {/* The REGA disclosure. Art. 5 requires the advertiser named and
-                the licence number shown prominently with its expiry, so it is
-                a bordered block in the body — not a footnote, and not tucked
-                into the rail where it would scroll away. */}
+            {/* The REGA disclosure: the advertiser named and the ad licence's
+                number shown prominently, so it is a bordered block in the body —
+                not a footnote, and not tucked into the rail where it would scroll
+                away. Every other licence is a badge (the owner, 13 Nov 2026). */}
             <DetailSection title="بيانات المعلن والترخيص">
               <dl className="grid gap-3 sm:grid-cols-2">
                 <Fact label="المعلن">
                   {p.advertiserName || "أحد المستخدمين"}
                   {p.advertiserRole && <> — {ADVERTISER_ROLE_LABEL[p.advertiserRole]}</>}
                 </Fact>
-                {p.offerGroup !== "wanted" && p.adLicenseNumber && (
+                {adLicenceShown && (
                   <Fact label="رقم ترخيص الإعلان">
-                    <span dir="ltr">{p.adLicenseNumber}</span>
-                    {expiryLabel && <> — ينتهي في {expiryLabel}</>}
-                  </Fact>
-                )}
-                {p.falLicenseNumber && (
-                  <Fact label="رخصة فال">
-                    <span dir="ltr">{p.falLicenseNumber}</span>
-                  </Fact>
-                )}
-                {p.extraLicenseNumber && (
-                  <Fact label="ترخيص النشاط">
-                    <span dir="ltr">{p.extraLicenseNumber}</span>
+                    <span dir="ltr">{p.adLicenseNumber.trim()}</span>
                   </Fact>
                 )}
               </dl>
+              {licenceBadges.length > 0 && (
+                <ul className="mt-4 flex flex-wrap gap-2" data-licence-badges>
+                  {licenceBadges.map((b, i) => (
+                    <li
+                      key={b.key}
+                      data-badge={b.key}
+                      className="rise-in inline-flex items-center gap-1.5 rounded-full border border-accent/15 bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent shadow-soft transition-transform duration-200 hover:-translate-y-0.5"
+                      style={{ "--i": i } as React.CSSProperties}
+                    >
+                      <svg aria-hidden viewBox="0 0 20 20" className="size-4 shrink-0" fill="currentColor">
+                        <path d="M10 1.5l2.2 1.6 2.7-.1.9 2.6 2.2 1.6-.8 2.6.8 2.6-2.2 1.6-.9 2.6-2.7-.1L10 18.5l-2.2-1.6-2.7.1-.9-2.6-2.2-1.6.8-2.6-.8-2.6 2.2-1.6.9-2.6 2.7.1L10 1.5zm3.3 6.2a.9.9 0 00-1.3-1.2L8.9 9.6 7.9 8.6a.9.9 0 10-1.3 1.3l1.6 1.6c.4.4.9.4 1.3 0l3.8-3.8z" />
+                      </svg>
+                      {b.label}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <p className="mt-4 text-xs text-ink-faint">
-                المحتوى من نشر المعلن وعلى مسؤوليته، وتمت مراجعته قبل النشر.
+                {reviewed
+                  ? "المحتوى من نشر المعلن وعلى مسؤوليته، وتمت مراجعته قبل النشر."
+                  : "المحتوى من نشر المعلن وعلى مسؤوليته."}
               </p>
             </DetailSection>
 

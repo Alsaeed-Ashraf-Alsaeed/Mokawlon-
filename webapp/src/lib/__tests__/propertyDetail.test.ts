@@ -21,10 +21,10 @@ import type { PropertyDetail } from "../../../../backend/core/src/property-detai
  */
 const DETAIL_KEYS = [
   "adLicenseExpiry", "adLicenseNumber", "advertiserName", "advertiserRole", "area", "canonicalPath",
-  "city", "contactPhone", "dealStatus", "description", "district", "extraLicenseNumber",
-  "falLicenseNumber", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
-  "postedAt", "price", "priceNegotiable", "propertyType", "reportedPhone", "rightsNotes", "saveKey", "specs",
-  "title", "views", "writeId",
+  "city", "contactPhone", "dealStatus", "description", "district", "extraLicensed",
+  "falVerified", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
+  "postedAt", "price", "priceNegotiable", "propertyType", "reportedPhone", "rightsNotes", "saveKey", "specLicences",
+  "specs", "title", "views", "writeId",
 ];
 
 // Sentinels on what G5 carries and the page must not publish.
@@ -57,7 +57,10 @@ describe("the page's public surface, from both databases", () => {
 
   it("from Firestore: nothing of the review state, the region, the owner's photo or the national address", () => {
     const text = JSON.stringify(detailFromProperty(propertyFromJson(raw(), "prop-4488")));
-    for (const field of ["reviewNote", "reviewedBy", "region", "ownerImageUrl", "nationalAddress"] as const) {
+    // No FAL or extra licence NUMBER either (the owner, 13 and 18 Nov 2026): their badges are marks.
+    for (const field of [
+      "reviewNote", "reviewedBy", "region", "ownerImageUrl", "nationalAddress", "falLicenseNumber", "extraLicenseNumber",
+    ] as const) {
       expect(text, `${field} reached the page`).not.toContain(String(WITHHELD[field]));
     }
     // DECLARED, not missed: the Firestore page has always sent the owner's login number
@@ -110,8 +113,10 @@ describe("a Postgres page's values", () => {
       area: 400,
       adLicenseNumber: "7200012345",
       adLicenseExpiry: "2027-01-01",
-      falLicenseNumber: "",
-      extraLicenseNumber: "",
+      // The server's marks (0484), never a number.
+      falVerified: true,
+      extraLicensed: false,
+      specLicences: [],
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",
       // No number from the new backend (owner, 10 Nov: contact through the app only).
@@ -180,8 +185,9 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
     propertyType: "villa", offerType: "sale", offerGroup: "sale", advertiserRole: "broker", contactPhone: "+966500000000",
     cityId: 1, districtId: 7, lat: 24.7136448, lng: 46.6752448, locationUrl: "https://maps.app.goo.gl/x",
     nationalAddress: "NATIONAL-ADDRESS-SENTINEL-4475", area: 400, price: 2500000, priceNegotiable: true,
-    adLicenseNumber: "7200012345", adLicenseExpiry: "2099-01-01", falLicenseNumber: "1100", extraLicenseNumber: "",
-    hasDisputes: true, rightsNotes: "رهن لدى البنك", specs: { bathrooms: 4 },
+    adLicenseNumber: "7200012345", adLicenseExpiry: "2099-01-01", falLicenseNumber: "FAL-NUMBER-SENTINEL-C2",
+    extraLicenseNumber: "", hasDisputes: true,
+    checks: { adLicenceChecked: true, falVerified: true, nafathVerified: true, falHidden: false }, rightsNotes: "رهن لدى البنك", specs: { bathrooms: 4 },
     photos: [{ uploadId: null, url: "https://firebasestorage.googleapis.com/v0/b/x/o/a.webp" }], views: 7,
   };
   const NOW = Date.UTC(2026, 10, 1, 9, 0, 0);
@@ -216,8 +222,10 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       area: 400,
       adLicenseNumber: "7200012345",
       adLicenseExpiry: "2099-01-01",
-      falLicenseNumber: "1100",
-      extraLicenseNumber: "",
+      // The server's mark, as the public page reads it; the owner's own FAL number is carried by their row, not drawn.
+      falVerified: true,
+      extraLicensed: false,
+      specLicences: [],
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",
       // No call or WhatsApp to the owner's own number (rev11, PILL-SIBLINGS F3): the app draws no contact bar for them.
@@ -227,6 +235,7 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       hidden: { status: "ended", reviewNote: "" },
     });
     expect(JSON.stringify(view)).not.toContain("NATIONAL-ADDRESS-SENTINEL-4475");
+    expect(JSON.stringify(view)).not.toContain("FAL-NUMBER-SENTINEL-C2");
     expect(pageWidgets(view, "api")).toEqual({ save: false, countView: false, report: false, chat: false });
   });
 
