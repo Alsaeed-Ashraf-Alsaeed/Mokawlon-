@@ -104,7 +104,9 @@ export function ContractorFilters({
   const state: ContractorFilterState = { service, city, sort, rating, joined, verified };
   const set = (patch: ContractorFilterState) => apply({ ...state, ...patch });
 
-  const ratingActive = Boolean(rating);
+  // The rating order, by a floor or by «الأعلى تقييماً» alone, reads no joined-since window (the directory's read drops it;
+  // the app's «الأفضل تقييماً» offers the trade, the place, the floor and «الحسابات الموثّقة فقط», and not the window: 30f1c215).
+  const ratingActive = Boolean(rating) || sort === "rating";
   const active = [service, city, rating, joined, verified].filter(Boolean).length;
 
   const box =
