@@ -207,7 +207,7 @@ export function OwnDoors({
 
   const problem = detailsProblem(text);
   const pill =
-    "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-[transform,background-color,border-color] duration-fast active:scale-[0.97] disabled:opacity-60";
+    "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-[transform,scale,background-color,border-color] duration-fast active:scale-[0.97] disabled:opacity-60";
   return (
     <motion.div
       data-own-doors=""
