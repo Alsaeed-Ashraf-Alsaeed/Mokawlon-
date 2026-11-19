@@ -9,7 +9,7 @@ import { loadRequestPage } from "@/lib/data/requestPage";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { STATUS_LABEL } from "@/lib/models/askedService";
 import { arabicRelativeTime } from "@/lib/models/time";
-import { metaDescription, pageActions, posterRatingLabel } from "@/lib/models/requestDetail";
+import { metaDescription, pageActions } from "@/lib/models/requestDetail";
 import { decodeSegment, safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
 import { Container } from "@/components/layout/Container";
@@ -23,7 +23,6 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
-import { PosterReviews } from "@/components/PosterReviews";
 import { ProjectGallery } from "@/components/project/ProjectGallery";
 import { DescriptionCard, HeroWords, PublisherBlock, ReferenceStrip, SpecsCard } from "@/components/project/ProjectSections";
 import { ContractorBar } from "@/components/project/ContractorBar";
@@ -209,11 +208,9 @@ export default async function RequestPage({ params }: Params) {
             <SpecsCard brief={brief} />
             <ReferenceStrip photos={request.inspirationPhotos} />
 
-            {/* G2's list (0391): the customer's ratings as a customer, each a rate and a comment, to everyone — on a
-                Postgres page, where the panel's average comes from; never who wrote them. */}
-            {request.posterReviews && request.quoteKey && (
-              <PosterReviews projectId={request.quoteKey} list={request.posterReviews} />
-            )}
+            {/* No rating of the customer here: the app's page draws neither the stars nor the list (a115085a, the owner, 10
+                Nov 2026: «remove the ratings from that page it should be in the user details page only») — they are on the
+                person's profile, which the block above opens. */}
 
             {/*
               THE MAPS PIN IS NOT PUBLISHED, and its absence is the decision.
@@ -234,11 +231,9 @@ export default async function RequestPage({ params }: Params) {
           </div>
 
           <aside className="space-y-4 lg:sticky lg:top-[calc(var(--header-h)+7rem)] lg:self-start">
-            {(readiness !== null || request.posterRating || (actions.save && itemId)) && (
+            {(readiness !== null || (actions.save && itemId)) && (
               <div className="panel rise-in p-5 shadow-lift">
                 <dl className="divide-y divide-line/60">
-                  {/* G2 (0382): the customer's stars as a customer, to everyone — never who they are. */}
-                  {request.posterRating && <Fact label="تقييم صاحب الطلب" value={posterRatingLabel(request.posterRating)} />}
                   {/* The app keeps the readiness for a contractor («2-yes»). */}
                   {readiness !== null && (
                     <Fact label="اكتمال الطلب" value={READINESS_LABEL[readiness]} accent={readiness === "quotable"} />

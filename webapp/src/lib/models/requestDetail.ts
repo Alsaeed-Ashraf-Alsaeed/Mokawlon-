@@ -109,7 +109,12 @@ export interface RequestDetailView {
   };
 }
 
-/** One of the customer's ratings as a customer, as the page draws it: the stars, the comment, the customer's reply. */
+/**
+ * One of the customer's ratings as a customer: the stars, the comment, the customer's reply. Carried, and drawn nowhere
+ * here: the app's project page draws no rating of its customer (a115085a; the owner, 10 Nov 2026: «remove the ratings
+ * from that page it should be in the user details page only»), and its model keeps the fields all the same
+ * (asked_service_model.dart `posterRating`, `posterReviews`), as this view does.
+ */
 export interface PosterReviewView {
   rate: number;
   body: string;
@@ -118,26 +123,9 @@ export interface PosterReviewView {
   when: string;
 }
 
-/** The list's words, the app's word for word (agreed with the app's lane, 9 Nov). */
-export const POSTER_REVIEWS_TITLE = "تقييمات المقاولين لصاحب الطلب";
-/** Each review's author line: the reviewer is never named. */
-export const POSTER_REVIEW_AUTHOR = "مقاول";
-/** The customer's answer under a review. */
-export const POSTER_REPLY_LABEL = "رد صاحب الطلب";
-
 /** Core's page of them (D2's three, or «عرض المزيد»'s next) as the page's shape. */
 export function posterReviewViews(items: readonly { rate: number; body: string; reply: string | null; writtenAt: string }[]): PosterReviewView[] {
   return items.map((r) => ({ rate: r.rate, body: r.body, reply: r.reply, when: r.writtenAt }));
-}
-
-/**
- * The customer's rating as the app's ReputationBadge words it: «4.2 · 3 تقييم», the number alone for a rating with no
- * count, and «لا يوجد تقييم بعد» — said plainly, since a new customer is not a bad one.
- */
-export function posterRatingLabel(r: { average: number | null; count: number }): string {
-  if (r.average === null || !(r.average > 0)) return "لا يوجد تقييم بعد";
-  const shown = Math.min(5, r.average).toFixed(1);
-  return r.count > 0 ? `${shown} · ${r.count} تقييم` : shown;
 }
 
 export interface RequestBrief {
