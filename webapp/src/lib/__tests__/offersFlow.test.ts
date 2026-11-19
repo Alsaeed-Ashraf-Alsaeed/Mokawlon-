@@ -284,6 +284,30 @@ describe("the project's page, run with its server reads stood in", () => {
     expect(hrefs).not.toContain(`/me/requests/${P}/offers`);
   });
 
+  it("D1 of D's notes: the id a conversation's «عرض المقاول» carries in ?contractor= is the very id OffersList compares", async () => {
+    const { OffersList } = await import("@/components/me/OffersList");
+    const { offerHref } = await import("@/lib/models/chatAbout");
+    database(true, [QUOTE(Q1, "pending"), QUOTE(Q2, "pending", { contractor_id: MOVER })], "open");
+    // The chat's link, before a hire: the other party's ACCOUNT id (J3's otherId) under `contractor`.
+    const href = offerHref({ kind: "request", advertId: P, summary: "", title: "", mine: true, gone: false,
+      request: { quote: "pending", hire: "", agreedPrice: null, milestones: null } }, CONTRACTOR)!;
+    const carried = new URL(href, "https://x").searchParams.get("contractor")!;
+    expect([new URL(href, "https://x").pathname, carried]).toEqual([`/me/requests/${P}/offers`, CONTRACTOR]);
+    const [list] = all(await offersPage("api", P, undefined, carried), OffersList)
+      .map((e) => e.props as { focusContractorId: string; offers: Array<{ contractorId?: string }> });
+    // It reaches the list as given, and exactly one offer has it: core's `contractor.id`, the quote's contractor_id.
+    expect(list.focusContractorId).toBe(CONTRACTOR);
+    expect(list.offers.filter((o) => o.contractorId === list.focusContractorId)).toHaveLength(1);
+    expect(list.offers.map((o) => o.contractorId)).toEqual([CONTRACTOR, MOVER]);
+    // The list's rule, and both ids out of the same table: a quote's contractor and a conversation's parties are accounts.
+    expect(read("components/me/OffersList.tsx")).toContain('focused={focusContractorId !== "" && o.contractorId === focusContractorId}');
+    expect(repo("backend/core/src/application-read.ts")).toContain("id: String(r.contractor_id), name: String(r.contractor_name ?? ''),");
+    expect(repo("backend/core/src/application-read.ts")).toContain("JOIN accounts c ON c.id = a.contractor_id");
+    expect(repo("backend/core/src/chat.ts")).toContain("String(String(r.party_low) === String(r.me) ? r.party_high : r.party_low);");
+    expect(repo("backend/db/migrations/0040_requests.sql")).toMatch(/CREATE TABLE applications \([\s\S]*?contractor_id\s+uuid NOT NULL REFERENCES accounts/);
+    expect(repo("backend/db/migrations/0140_messaging.sql")).toMatch(/party_low\s+uuid NOT NULL REFERENCES accounts[\s\S]*?party_high\s+uuid NOT NULL REFERENCES accounts/);
+  });
+
   it("the project page offers no payment plan, hired or not: the app's milestones replace it, agreed in the chat (55877fb5)", async () => {
     const { MeShell } = await import("@/components/me/MeShell");
     for (const [quotes, status] of [[[QUOTE(Q1, "pending"), QUOTE(Q2, "rejected")], "open"], [undefined, "inProgress"]] as const) {
@@ -452,7 +476,21 @@ describe("the project's page, run with its server reads stood in", () => {
     const { CompleteProject } = await import("@/components/me/CompleteProject");
     database(true);
     const page = await run("api", P);
-    expect(all(page, CancelProject).map((e) => e.props)).toEqual([{ projectId: P }]);
+    // The first warning names the hired contractor (D2 of D's notes): the accepted quote's name, as the app's
+    // `confirmCancelProject(context, contractorName: approved.contractorName)`.
+    expect(all(page, CancelProject).map((e) => e.props)).toEqual([{ projectId: P, contractorName: "مؤسسة السباكة" }]);
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart"))
+      .toContain("await confirmCancelProject(context, contractorName: approved.contractorName);");
+    const { cancelProjectWarning } = await import("@/components/me/CancelProject");
+    expect(cancelProjectWarning("مؤسسة السباكة")).toContain("انتبه: قبلت عرض مؤسسة السباكة.");
+    // A quote that names nobody: the model's «مقاول», as the app's fromJson reads it (`fallback: 'مقاول'`); «المقاول» is
+    // the warning's own word for no name at all.
+    database(true, [QUOTE(Q1, "approved", { contractor_name: "" })]);
+    const nameless = await run("api", P);
+    expect(all(nameless, CancelProject).map((e) => e.props.contractorName)).toEqual(["مقاول"]);
+    expect(repo("mobile-app/lib/data/models/service_application_model.dart"))
+      .toContain("contractorName: asString(json['contractorName'], fallback: 'مقاول'),");
+    expect(cancelProjectWarning("")).toContain("انتبه: قبلت عرض المقاول.");
     expect(all(page, CompleteProject)).toHaveLength(1);
     expect(texts(page)).toContain("قيد التنفيذ");
   });

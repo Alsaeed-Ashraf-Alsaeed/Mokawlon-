@@ -177,8 +177,12 @@ export default async function MyRequestPage({ params }: Params) {
         />
       )}
       {/* «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16): the customer's other exit from `inProgress`, and the way
-          to a delete — a hired project's is refused until it is cancelled. The new backend's door alone. */}
-      {onNewBackend && request.status === "inProgress" && <CancelProject projectId={serviceDate} />}
+          to a delete — a hired project's is refused until it is cancelled. The new backend's door alone. Its first warning
+          names the hired contractor, as the app's `confirmCancelProject(contractorName: approved.contractorName)` does —
+          from the accepted quote this page already reads («المقاول» for one that names nobody). */}
+      {onNewBackend && request.status === "inProgress" && (
+        <CancelProject projectId={serviceDate} contractorName={approved?.contractorName ?? ""} />
+      )}
     </MeShell>
   );
 }
