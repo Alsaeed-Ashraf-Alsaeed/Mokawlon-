@@ -90,7 +90,8 @@ export const ownProjects = (() => {
   };
 })();
 
-/** One board card, and under it the visitor's doors when it is theirs. */
+/** One board card, and under it the visitor's doors when it is theirs. The same elements for every visitor, so the cards
+ *  a signed-in visitor's browser hydrates are not drawn again (nor their entrance replayed) when the mark is read. */
 export function BoardCardItem({
   projectId,
   details,
@@ -104,26 +105,9 @@ export function BoardCardItem({
   children: React.ReactNode;
 }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
-  const style = { "--i": index } as React.CSSProperties;
-  if (builtSignIn !== "api" || !marked) {
-    return <li className="rise-in" style={style}>{children}</li>;
-  }
-  return <SignedInCard projectId={projectId} details={details} style={style}>{children}</SignedInCard>;
-}
-
-/** A signed-in visitor's card: the board's one read says whether it is theirs (exported for its test). */
-export function SignedInCard({
-  projectId,
-  details,
-  style,
-  children,
-}: {
-  projectId: string;
-  details: string;
-  style?: React.CSSProperties;
-  children: React.ReactNode;
-}) {
-  const own = useSyncExternalStore(ownProjects.subscribe, ownProjects.snapshot, () => null);
+  const signedIn = builtSignIn === "api" && marked;
+  // A guest's card subscribes to nothing: no read, no watch.
+  const own = useSyncExternalStore(signedIn ? ownProjects.subscribe : unheard, signedIn ? ownProjects.snapshot : nobody, nobody);
   const reduced = !!useReducedMotion();
   const [leaving, setLeaving] = useState(false);
   // Withdrawn here before: drawn no more, whatever an older page still says.
@@ -131,7 +115,7 @@ export function SignedInCard({
   const mine = own?.get(projectId);
   if (left) return null;
   return (
-    <li className="rise-in" style={style}>
+    <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <motion.div
         initial={false}
         animate={leaving ? { opacity: 0, scale: 0.97 } : { opacity: 1, scale: 1 }}
@@ -159,6 +143,9 @@ export function SignedInCard({
     </li>
   );
 }
+
+const unheard = () => () => {};
+const nobody = (): Own => null;
 
 /** The row under the card (`_cardAction` each): «حذف» in red, then «تعديل» in the brand's green while it may be edited
  *  (exported for its test). */

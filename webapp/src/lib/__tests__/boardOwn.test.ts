@@ -14,8 +14,15 @@ import { join } from "node:path";
 
 // React's useState stood in, so the doors run as a function and a tap is the handler the browser calls.
 const hooks = vi.hoisted(() => ({ slots: new Map<number, unknown>(), i: 0 }));
+// And useSyncExternalStore: the server's answer (or the test's mark), each subscription recorded.
+const stores = vi.hoisted(() => ({ subscribed: [] as unknown[], api: false, marked: false }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
+  useSyncExternalStore: (subscribe: { name?: string }, snapshot: () => unknown, server?: () => unknown) => {
+    stores.subscribed.push(subscribe);
+    if (subscribe.name === "subscribeToMark") return stores.marked;
+    return (server ?? snapshot)();
+  },
   useState: (initial: unknown) => {
     const k = hooks.i++;
     if (!hooks.slots.has(k)) hooks.slots.set(k, typeof initial === "function" ? (initial as () => unknown)() : initial);
@@ -51,6 +58,8 @@ vi.mock("next/navigation", async (original) => ({
   useRouter: () => ({ refresh: () => { said.refreshed++; }, push: () => {}, replace: () => {} }),
 }));
 vi.mock("@/components/ui/Dialog", () => ({ Dialog: () => null }));
+vi.mock("@/lib/auth/builtSignIn", () => ({ get builtSignIn() { return stores.api ? "api" : "firebase"; } }));
+vi.mock("motion/react", async (original) => ({ ...(await original<object>()), useReducedMotion: () => false }));
 const d9 = vi.hoisted(() => ({ answer: { ok: true, status: 200, data: { items: [] } } as unknown }));
 vi.mock("@/lib/api/requests", async (original) => ({
   ...(await original<object>()),
@@ -317,11 +326,29 @@ describe("ONE read for the whole board", () => {
   it("the board's card is drawn as every other card for whoever the server draws it for: no door, no read", () => {
     const plain = renderToStaticMarkup(createElement(RequestCard, { request: CARD }));
     const board = renderToStaticMarkup(createElement(RequestCard, { request: CARD, ownDoors: true }));
-    expect(board).toBe(plain);
+    // The card's own HTML, byte for byte, inside the same <li>: only the doors' row (none drawn) wraps it.
+    const inner = plain.replace(/^<li class="rise-in" style="--i:0">/, "").replace(/<\/li>$/, "");
+    expect(inner).not.toBe(plain);
+    expect(board.startsWith('<li class="rise-in" style="--i:0"><div')).toBe(true);
+    expect(board).toContain(inner);
     expect(board).not.toContain("data-own-door");
     expect(said.reads).toBe(0);
-    // A Firestore card has no id to own it by, and the home's strip draws none either.
-    expect(renderToStaticMarkup(createElement(BoardCardItem, { projectId: ID, details: "", index: 0, children: "x" }))).toBe('<li class="rise-in" style="--i:0">x</li>');
+  });
+
+  it("a guest's card subscribes to nothing; a signed-in visitor's to the board's one copy", () => {
+    const item = () => {
+      hooks.i = 0;
+      stores.subscribed = [];
+      BoardCardItem({ projectId: ID, details: "", index: 0, children: "x" });
+      return stores.subscribed;
+    };
+    expect(item()).not.toContain(ownProjects.subscribe);
+    stores.api = true;
+    expect(item()).not.toContain(ownProjects.subscribe);
+    stores.marked = true;
+    expect(item()).toContain(ownProjects.subscribe);
+    stores.api = false;
+    stores.marked = false;
   });
 
   it("the card goes through the doors' item only when the board asks, and only for a card with an id", () => {
