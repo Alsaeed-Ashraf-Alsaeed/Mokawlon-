@@ -293,25 +293,29 @@ function api(answer: () => { status: number; body?: unknown } | "no answer") {
 }
 
 describe("the engines", () => {
-  it("the new backend's: K4 by the notification's id, on the session's cookies; landed only on its 204", async () => {
+  it("the new backend's: K4 by the notification's id, on the session's cookies; landed only on its 204, a refusal said as the app's cubit words it", async () => {
     const { apiNotificationEngine } = await import("@/components/me/notifications/apiNotificationEngine");
     const sent = api(() => ({ status: 204 }));
-    expect(await apiNotificationEngine.markRead(ID(1))).toBe(true);
+    expect(await apiNotificationEngine.markRead(ID(1))).toEqual({ ok: true });
     expect(sent).toEqual([`POST /api/v1/notifications/${ID(1)}/read {}`]);
-    for (const a of [{ status: 401, body: { error: { code: "unauthenticated" } } }, { status: 500, body: { error: { code: "internal" } } }, "no answer" as const]) {
+    for (const [a, message] of [
+      [{ status: 401, body: { error: { code: "unauthenticated" } } }, "لا تملك صلاحية عرض الإشعارات"],
+      [{ status: 500, body: { error: { code: "internal" } } }, "حدث خطأ، حاول مرة أخرى"],
+      ["no answer", "تعذر الاتصال بالإنترنت، حاول مرة أخرى"],
+    ] as const) {
       api(() => a);
-      expect(await apiNotificationEngine.markRead(ID(1))).toBe(false);
+      expect(await apiNotificationEngine.markRead(ID(1))).toEqual({ ok: false, message });
     }
   });
 
   it("Firebase's: the inbox's write, at users/{the session's number}/notifications/{id}; nobody, and a failure, land nothing", async () => {
     const { firebaseNotificationEngine } = await import("@/components/me/notifications/firebaseNotificationEngine");
-    expect(await firebaseNotificationEngine.markRead("fs-1")).toBe(true);
+    expect(await firebaseNotificationEngine.markRead("fs-1")).toEqual({ ok: true });
     expect(fb.writes).toEqual([{ path: "users/+966590008011/notifications/fs-1", data: { read: true } }]);
     fb.fail = new Error("permission-denied");
-    expect(await firebaseNotificationEngine.markRead("fs-2")).toBe(false);
+    expect(await firebaseNotificationEngine.markRead("fs-2")).toEqual({ ok: false, message: "حدث خطأ، حاول مرة أخرى" });
     fb.fail = null; fb.user = null;
-    expect(await firebaseNotificationEngine.markRead("fs-3")).toBe(false);
+    expect(await firebaseNotificationEngine.markRead("fs-3")).toEqual({ ok: false, message: "لا تملك صلاحية عرض الإشعارات" });
     expect(fb.writes).toHaveLength(1);
   });
 });
@@ -323,7 +327,7 @@ describe("the list asks only its engine (NotificationList)", () => {
     vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => engine }));
     engine.landed = true;
     hooks.states = [];
-    engine.markRead.mockReset().mockImplementation(async () => engine.landed);
+    engine.markRead.mockReset().mockImplementation(async () => (engine.landed ? { ok: true } : NO));
     engine.markAllRead.mockReset().mockImplementation(async () => (engine.landed ? { ok: true } : NO));
     engine.remove.mockReset().mockImplementation(async () => (engine.landed ? { ok: true } : NO));
   });
@@ -366,6 +370,50 @@ describe("the list asks only its engine (NotificationList)", () => {
   });
 
   const dotsOf = (tree: unknown) => all(tree, (e) => e.type === "span" && e.props["data-unread"] === true).length;
+
+  it("a mark that fails puts back its row alone, by its id, whatever was drawn meanwhile, and says why as the app's toast (a8e0c971)", async () => {
+    engine.markRead.mockImplementation(async (id: string) => (id === ID(1) ? NO : { ok: true }));
+    const draw = await list();
+    const first = (rowsDrawn(draw())[0].props.onClick as () => Promise<void>)();
+    const second = (rowsDrawn(draw())[1].props.onClick as () => Promise<void>)();
+    await Promise.all([first, second]);
+    await settle();
+    expect(dotsOf(draw())).toBe(1);
+    expect(rowsDrawn(draw()).map((r) => all(r, (e) => e.type === "span" && e.props["data-unread"] === true).length)).toEqual([1, 0]);
+    expect((await toastsOf()).at(-1)).toEqual([NO.message, "error"]);
+  });
+
+  it("a row marked read stays read in the page read again and in an older page, until its mark fails (the cubit's `_markedRead`)", async () => {
+    let fail: (step: { ok: boolean; message?: string }) => void = () => {};
+    engine.markRead.mockImplementation(() => new Promise((answer) => { fail = answer; }));
+    const { NotificationList } = await import("@/components/me/NotificationList");
+    const { NoticesEnd } = await import("@/components/me/notifications/NoticesEnd");
+    const asked: Array<(a: unknown) => void> = [];
+    const more = () => new Promise((answer) => asked.push(answer));
+    hooks.states = [];
+    const draw = (initial: typeof views, next: string | null) => { hooks.i = 0; return NotificationList({ initial, next, more: more as never }) as ReactElement; };
+    const unreadOf = (tree: unknown) => rowsDrawn(tree).map((r) => all(r, (e) => e.type === "span" && e.props["data-unread"] === true).length);
+    void (rowsDrawn(draw(views, null))[0].props.onClick as () => Promise<void>)();
+    await settle();
+    // Read again while the mark is out, by a read the server served first: the row stays read.
+    const fresh = [{ ...views[1], id: ID(7) }, { ...views[0] }];
+    draw(fresh, ID(1));
+    expect(unreadOf(draw(fresh, ID(1)))).toEqual([1, 0]);
+    // And an older page that brings it unread (it moved down meanwhile): drawn read.
+    const again = [{ ...views[1], id: ID(8) }];
+    draw(again, ID(8));
+    (all(draw(again, ID(8)), (e) => e.type === NoticesEnd)[0].props.onNear as () => void)();
+    asked[0]({ rows: [{ ...views[0] }], next: null });
+    await settle();
+    expect(unreadOf(draw(again, ID(8)))).toEqual([1, 0]);
+    // The mark fails: the id let go, its row unread again, and the next read draws it as the server holds it.
+    fail(NO);
+    await settle();
+    expect(unreadOf(draw(again, ID(8)))).toEqual([1, 1]);
+    const last = [{ ...views[0] }];
+    draw(last, null);
+    expect(unreadOf(draw(last, null))).toEqual([1]);
+  });
   const saidOf = (tree: unknown) => all(tree, (e) => e.props.role === "status").map((e) => wordsOf(e.props.children));
   // What an action came to goes out as the site's toast (ui/toastStore, drawn by the layout's <Toaster />), as the app's.
   const toastsOf = async () => (await import("@/components/ui/toastStore")).toasts.snapshot().map((t) => [t.message, t.tone]);
@@ -642,7 +690,7 @@ describe("G9: an old notice whose item never loaded", () => {
   });
 
   it("a tap says «لم يعد هذا العنصر متاحا» on that row, and marks it read", async () => {
-    vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => ({ markRead: async () => true }) }));
+    vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => ({ markRead: async () => ({ ok: true }) }) }));
     const { NotificationList } = await import("@/components/me/NotificationList");
     const views = [
       { id: ID(4), title: "قديم", body: "", type: "propertyUpdate", read: false, createdAtMs: null, href: null, gone: true, opens: false, reply: false },
@@ -666,7 +714,7 @@ describe("what a row offers, and the rows the page reads again (the app's f423c1
   const view = (n: number, over: Partial<Record<string, unknown>> = {}) => ({ id: ID(n), title: `إشعار ${n}`, body: "", type: "newRating",
     read: false, createdAtMs: null, href: null as string | null, gone: false, opens: false, reply: false, ...over });
   async function drawer(views: unknown[], gone: string | null = null) {
-    vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => ({ markRead: async () => true }) }));
+    vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => ({ markRead: async () => ({ ok: true }) }) }));
     const { NotificationList } = await import("@/components/me/NotificationList");
     hooks.states = [];
     return (initial: unknown[] = views) => { hooks.i = 0; return NotificationList({ initial: initial as never, gone }) as ReactElement; };

@@ -14,7 +14,7 @@ import { askOlder, type MoreNotices } from "./notifications/olderNotices";
 import { toast } from "@/components/ui/toastStore";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { withDayHeaders } from "@/lib/models/noticeDays";
-import { appendOlder } from "@/lib/models/noticePages";
+import { appendOlder, withMarks } from "@/lib/models/noticePages";
 import { NOTICE_COPY, UNDO_MS, noticeErrorText, type NoticeStep } from "@/lib/models/noticeActions";
 import {
   allowsType,
@@ -79,6 +79,9 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   const [arrived, setArrived] = useState<ReadonlyMap<string, number>>(NONE_ARRIVED);
   // One page out at a time, whatever has been drawn since it went (the app's `_loadingMore`).
   const out = useRef(false);
+  // The ids marked read here whose mark has not failed (the app's `_markedRead`, a8e0c971): drawn read in every page the list
+  // takes after, the page read again or an older one, which a read served before the server took the mark answers unread.
+  const marked = useRef<Set<string>>(new Set());
   // The read the rows are drawn from: a page asked of an earlier one is not added to a fresh one (the app's `_firstReads`).
   const drawn = useRef(initial);
   // The page read again (shown again: nav/ReadsAgainWhenShown, the app's ReadsAgainWhenShown): its rows replace these,
@@ -87,7 +90,7 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   const [drawnFrom, setDrawnFrom] = useState(initial);
   if (drawnFrom !== initial) {
     setDrawnFrom(initial);
-    setRows(initial.filter((n) => n.id !== pending.current?.id));
+    setRows(withMarks(initial.filter((n) => n.id !== pending.current?.id), marked.current));
     setOlder((o) => ({ cursor: next, busy: o.busy, failed: null }));
     setArrived(NONE_ARRIVED);
   }
@@ -111,7 +114,7 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
       setOlder({ cursor, busy: false, failed: page.failed });
       return;
     }
-    setRows((r) => appendOlder(r, page.rows));
+    setRows((r) => appendOlder(r, withMarks(page.rows, marked.current)));
     setArrived((m) => new Map([...m, ...page.rows.map((n, i) => [n.id, i] as const)]));
     setOlder({ cursor: page.next, busy: false, failed: null });
   }
@@ -130,11 +133,19 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   const muted = version > 0 ? readMuted() : new Set<never>();
   const visible = rows.filter((n) => allowsType(n.type, muted));
 
+  // An engine that would not load: the app's default sentence.
+  const engineFailed = (): NoticeStep => ({ ok: false, message: noticeErrorText("") });
+
+  /** A row's tap (the cubit's `markAsRead`): drawn read at once and kept read; a mark that fails lets the id go, draws that row
+   *  unread again by its id, whatever was drawn meanwhile, and says why, as the app's page says the cubit's failure. */
   async function markRead(id: string) {
-    const before = rows;
+    marked.current.add(id);
     setRows((r) => r.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    const landed = await loadNotificationEngine().then((engine) => engine.markRead(id), () => false);
-    if (!landed) setRows(before);
+    const done = await loadNotificationEngine().then((engine) => engine.markRead(id), engineFailed);
+    if (done.ok) return;
+    marked.current.delete(id);
+    setRows((r) => r.map((n) => (n.id === id ? { ...n, read: false } : n)));
+    toast(done.message, { tone: "error" });
   }
 
   // «تحديد الكل كمقروء» and a delete with «تراجع» (notifications_page.dart). What an action came to goes out as the site's
@@ -142,18 +153,18 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   // project door's «لم يعد هذا العنصر متاحا» for a row not on this page.
   const [said, setSaid] = useState<string | null>(() => (gone !== null && !initial.some((n) => n.id === gone) ? NOTICE_GONE : null));
   const hasUnread = rows.some((n) => !n.read);
-  const engineFailed = (): NoticeStep => ({ ok: false, message: noticeErrorText("") });
 
   async function markAll() {
     if (!hasUnread) return;
-    const before = rows;
     const unread = rows.filter((n) => !n.read).map((n) => n.id);
     setSaid(null);
     setRows((r) => r.map((n) => (n.read ? n : { ...n, read: true })));
     const done = await loadNotificationEngine().then((engine) => engine.markAllRead(unread), engineFailed);
     if (done.ok) toast(NOTICE_COPY.markedAll);
     else {
-      setRows(before);
+      // Put back by id the rows it drew read, and only those: an older page added meanwhile stays.
+      const flipped = new Set(unread);
+      setRows((r) => r.map((n) => (flipped.has(n.id) ? { ...n, read: false } : n)));
       toast(done.message, { tone: "error" });
     }
   }

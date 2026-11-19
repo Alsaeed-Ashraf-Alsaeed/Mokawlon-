@@ -18,6 +18,16 @@ export type NoticePage = { rows: NotificationView[]; next: string | null } | { f
 export const NEAR_END_PX = 200;
 
 /**
+ * The cubit's `_withMarks` (a8e0c971): each row marked read here, whose mark has not failed, drawn read whatever a page says
+ * of it — a page read while the mark was out can be served before the server took it, and nothing makes a notice unread
+ * again on the server.
+ */
+export function withMarks<T extends { id: string; read: boolean }>(rows: T[], marked: ReadonlySet<string>): T[] {
+  if (marked.size === 0) return rows;
+  return rows.map((n) => (!n.read && marked.has(n.id) ? { ...n, read: true } : n));
+}
+
+/**
  * The next page added under the rows drawn (NotificationsCubit `_mergeAll`), in K1's order: newest first, so its rows go
  * below. A row already drawn keeps its place and what the reader did to it; K1 pages by id, so none should come twice, and a
  * list must not draw one twice.

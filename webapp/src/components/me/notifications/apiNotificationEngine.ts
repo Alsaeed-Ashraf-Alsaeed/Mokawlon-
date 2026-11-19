@@ -6,7 +6,8 @@ import type { NotificationEngine } from "./notificationEngine";
 
 export const apiNotificationEngine: NotificationEngine = {
   async markRead(id) {
-    return (await markNotificationRead(id)).ok;
+    const r = await markNotificationRead(id);
+    return r.ok ? { ok: true } : { ok: false, message: noticeFailure(r.status, r.error) };
   },
   // K5: the server marks every one of the visitor's, the pages not drawn here too, as the app's does.
   async markAllRead() {

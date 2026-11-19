@@ -3,8 +3,8 @@
 import type { NoticeStep } from "@/lib/models/noticeActions";
 
 export interface NotificationEngine {
-  /** Marks the notification read; true when the write landed, false when it did not (the row then reverts). */
-  markRead(id: string): Promise<boolean>;
+  /** Marks the notification read: done, or the sentence its failure is said in (the row then reverts, and the list says it). */
+  markRead(id: string): Promise<NoticeStep>;
   /** «تحديد الكل كمقروء»: every one of the visitor's. `unread` is what the page holds unread, for a store that marks by
    *  id (Firebase); the new backend marks them all itself (K5). */
   markAllRead(unread: readonly string[]): Promise<NoticeStep>;

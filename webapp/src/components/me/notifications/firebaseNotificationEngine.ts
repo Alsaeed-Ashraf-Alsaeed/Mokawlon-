@@ -19,12 +19,12 @@ const signedIn = (): Promise<User | null> =>
 export const firebaseNotificationEngine: NotificationEngine = {
   async markRead(id) {
     const phone = (await signedIn())?.uid ?? null;
-    if (!phone) return false;
+    if (!phone) return { ok: false, message: noticeErrorText("unauthenticated") };
     try {
       await updateDoc(doc(db, "users", phone, "notifications", id), { read: true });
-      return true;
+      return { ok: true };
     } catch {
-      return false;
+      return { ok: false, message: noticeErrorText("") };
     }
   },
   // The rules' `allow update, delete: if isOwner(phone)`: the unread the page holds, in one batch (at most the page's

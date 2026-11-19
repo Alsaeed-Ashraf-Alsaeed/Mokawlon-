@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { NEAR_END_PX, appendOlder, type NoticePage } from "@/lib/models/noticePages";
+import { NEAR_END_PX, appendOlder, withMarks, type NoticePage } from "@/lib/models/noticePages";
 import { NOTICE_COPY } from "@/lib/models/noticeActions";
 import { askOlder } from "@/components/me/notifications/olderNotices";
 import { NoticesEnd, watchEnd, type ObserverClass } from "@/components/me/notifications/NoticesEnd";
@@ -39,6 +39,23 @@ describe("appendOlder (the cubit's `_mergeAll` for a next page)", () => {
       .toEqual([["a", true], ["b", false], ["c", false], ["d", false]]);
     expect(appendOlder(rows, [])).toEqual(rows);
     expect(appendOlder(rows, []), "a new list, never the one drawn").not.toBe(rows);
+  });
+});
+
+describe("withMarks (the cubit's `_withMarks`, a8e0c971)", () => {
+  it("a row marked here is drawn read whatever the page says; the rest as the page says them; no marks, the page itself", () => {
+    const page = [view("a"), view("b"), view("c", true)];
+    const kept = withMarks(page, new Set(["a", "c", "z"]));
+    expect(kept.map((n) => [n.id, n.read])).toEqual([["a", true], ["b", false], ["c", true]]);
+    // A row the marks do not change is the page's own: one read already, or one never marked.
+    expect(kept[1]).toBe(page[1]);
+    expect(kept[2]).toBe(page[2]);
+    expect(withMarks(page, new Set())).toBe(page);
+    expect(page[0].read, "the page's rows are not changed in place").toBe(false);
+    // The cubit keeps the ids its marks named and draws each page through them, the first and the next.
+    expect(CUBIT).toMatch(/!n\.read && _markedRead\.contains\(n\.id\) \? n\.copyWith\(read: true\) : n/);
+    expect(CUBIT).toMatch(/notifications = _withMarks\(_visible\(page\.notifications\)\);/);
+    expect(CUBIT).toMatch(/for \(final NotificationModel item in _withMarks\(incoming\)\)/);
   });
 });
 
