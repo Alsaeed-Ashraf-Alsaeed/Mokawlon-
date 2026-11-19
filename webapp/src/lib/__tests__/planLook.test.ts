@@ -132,3 +132,23 @@ describe("the bands", () => {
     expect(panel).toContain("Icon(Icons.delete_outline, size: 18.r, color: Colors.red.shade700),");
   });
 });
+
+describe("the two plan pages", () => {
+  const pages = ["app/me/requests/[date]/plan/page.tsx", "app/me/offers/[id]/plan/page.tsx"];
+  const site = (p: string) => readFileSync(join(SRC, p), "utf8");
+
+  it("read the schedule again when shown again, as the app's _ProjectPlanView does (ReadsAgainWhenShown)", () => {
+    expect(PAGE).toContain("class _ProjectPlanViewState extends State<_ProjectPlanView> with ReadsAgainWhenShown<_ProjectPlanView> {");
+    for (const p of pages) {
+      expect(site(p), p).toContain('import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";');
+      expect(site(p).split("<ReadsAgainWhenShown />").length - 1, p).toBe(1);
+    }
+  });
+
+  it("go back to their list by a quiet pill whose arrow points back (right, in Arabic)", () => {
+    for (const p of pages) {
+      const link = site(p).match(/<Link href="\/me\/(?:requests|offers)" className="([^"]*)">/)![1].split(" ");
+      for (const c of ["btn", "btn-quiet", "before:content-['→']"]) expect(link, `${p} ${c}`).toContain(c);
+    }
+  });
+});

@@ -19,6 +19,7 @@ import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
 import { applicationFromQuote } from "@/lib/data/myQuotes";
 import { PlanBoard } from "@/components/me/PlanBoard";
 import { MeShell } from "@/components/me/MeShell";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { decodeSegment } from "@/lib/safe";
 import { applicationFromJson, type Application } from "@/lib/models/application";
 import type { SeedStage } from "@/components/me/PlanBoard";
@@ -154,9 +155,12 @@ export default async function PlanPage({ params }: Params) {
 
   return (
     <MeShell title="خطة الدفعات">
-      <p className="mt-1 text-sm text-ink-faint">
+      {/* The schedule read again, quietly, when the page is shown again (the app's _ProjectPlanView is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
+      {/* Back to the list as a quiet pill, its arrow pointing the way back (right, in Arabic). */}
+      <p className="-mt-1 mb-4">
         {/* Back to the list by the title the list wears (the app's cab3fd12a), as the project page's link says it. */}
-        <Link href="/me/requests" className="text-accent">
+        <Link href="/me/requests" className="btn btn-quiet gap-1.5 px-3.5 py-1.5 text-sm before:text-accent before:transition-[translate] before:duration-[var(--duration-fast)] before:content-['→'] hover:before:translate-x-0.5">
           {MY_PROJECTS_TITLE}
         </Link>
       </p>

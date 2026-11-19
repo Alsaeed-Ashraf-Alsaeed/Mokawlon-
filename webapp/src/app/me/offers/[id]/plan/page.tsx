@@ -9,6 +9,7 @@ import { DATABLE_PENDING, type ProjectPlan } from "@/lib/models/projectPlan";
 import { planFromView } from "@/lib/data/myPlan";
 import { PlanBoard } from "@/components/me/PlanBoard";
 import { MeShell } from "@/components/me/MeShell";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { decodeSegment } from "@/lib/safe";
 import { UUID_PATTERN } from "../../../../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../../../../backend/core/src/me.ts";
@@ -68,8 +69,11 @@ export default async function ContractorPlanPage({ params }: Params) {
 
   return (
     <MeShell title="خطة الدفعات">
-      <p className="mt-1 text-sm text-ink-faint">
-        <Link href="/me/offers" className="text-accent">
+      {/* The schedule read again, quietly, when the page is shown again (the app's _ProjectPlanView is ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
+      {/* Back to the list as a quiet pill, its arrow pointing the way back (right, in Arabic). */}
+      <p className="-mt-1 mb-4">
+        <Link href="/me/offers" className="btn btn-quiet gap-1.5 px-3.5 py-1.5 text-sm before:text-accent before:transition-[translate] before:duration-[var(--duration-fast)] before:content-['→'] hover:before:translate-x-0.5">
           عروضي
         </Link>
       </p>
