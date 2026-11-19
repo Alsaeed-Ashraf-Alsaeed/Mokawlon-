@@ -2,6 +2,8 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   briefOf, detailFromRequest, metaDescription, pageActions, requestDetailFromCore, type RequestDetailView,
 } from "@/lib/models/requestDetail";
@@ -34,7 +36,9 @@ const request = (over: Record<string, unknown> = {}): AskedServiceModel => asked
   specs: {}, date: DATE, ...over,
 }, { customerPhone: PHONE, id: DATE });
 
+const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
 const CANCELLED_AT = "2026-11-09T08:30:00.000Z";
+const SITE_LOCATION = { lat: 24.713612, lng: 46.675311, url: "https://maps.app.goo.gl/SITE-LOCATION-SENTINEL" };
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099c0001", slug: "sabaka-riyadh-7h3k9q", details: "ترميم دورة مياه",
   cityId: 1, regionId: 1, districtId: null, projectTypeKey: null, contractScope: null,
@@ -47,6 +51,9 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   // 0390: D2 tells a PARTY when the customer cancelled the project. Set, like the block above, so the pins show the page never
   // carries it: the site reads D2 as nobody, and a value the mapper copied would reach the page's HTML.
   cancelledAt: CANCELLED_AT,
+  // bf93571e: D2 tells the contractor whose offer was accepted the site's pin and maps link («only after the offer
+  // accepted», the owner, 16 Nov 2026). Set, like the two above, so the pins show the page never carries it.
+  siteLocation: SITE_LOCATION,
   posterReviews: { items: [], nextCursor: null }, ...over,
 });
 const names = { trades: ["سباك"], city: "الرياض" };
@@ -62,6 +69,17 @@ describe("the page's shape, from either database", () => {
     expect(html).not.toContain(CANCELLED_AT);
     expect(html).not.toContain(CANCELLED_AT.slice(0, 19));
     expect(html).not.toMatch(/cancel/i);
+  });
+
+  it("the project's location D2 told the hired contractor never reaches the page: not under a key, not by value (bf93571e)", () => {
+    const view = requestDetailFromCore(core(), names);
+    const html = JSON.stringify(view);
+    for (const told of [SITE_LOCATION.url, "SITE-LOCATION-SENTINEL", String(SITE_LOCATION.lat), String(SITE_LOCATION.lng)]) {
+      expect(html, told).not.toContain(told);
+    }
+    expect(Object.keys(view).filter((k) => /location|lat|lng|map|pin/i.test(k))).toEqual([]);
+    // The page is one cached page for everybody, read as nobody: the app's card goes to the hired contractor alone.
+    expect(repo("mobile-app/lib/data/api/requests_api.dart")).toContain("if (a['siteLocation'] is Map) ...<String, dynamic>{");
   });
 
   it("the two read one request the same way where both can say it", () => {
