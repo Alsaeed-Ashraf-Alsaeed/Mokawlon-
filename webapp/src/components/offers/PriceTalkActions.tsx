@@ -185,12 +185,12 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
               <span className="tabular-nums">{acceptPriceLabel(standing)}</span>
             </Morph>
           </button>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
             <button
               type="button"
               onClick={() => !locked && openSheet("decline")}
               disabled={locked}
-              className="flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-[#B3261E]/45 bg-white px-3 py-2 text-[13.5px] font-bold text-[#B3261E] transition-[transform,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:border-[#B3261E] hover:bg-[#B3261E]/[0.05] active:scale-[0.98] disabled:opacity-60"
+              className="flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-[#B3261E]/45 bg-white whitespace-nowrap px-3 py-2 text-[13.5px] font-bold text-[#B3261E] transition-[transform,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:border-[#B3261E] hover:bg-[#B3261E]/[0.05] active:scale-[0.98] disabled:opacity-60"
             >
               <Morph phase={phaseOf("decline")}>
                 <ActionIcon name="close" />
@@ -201,7 +201,7 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
               type="button"
               onClick={() => !locked && openSheet("newPrice")}
               disabled={locked}
-              className="flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-accent/45 bg-white px-3 py-2 text-[13.5px] font-bold text-accent transition-[transform,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:border-accent hover:bg-accent-soft active:scale-[0.98] disabled:opacity-60"
+              className="flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-accent/45 bg-white whitespace-nowrap px-3 py-2 text-[13.5px] font-bold text-accent transition-[transform,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:border-accent hover:bg-accent-soft active:scale-[0.98] disabled:opacity-60"
             >
               <Morph phase={phaseOf("newPrice")}>
                 <ActionIcon name="swap" />

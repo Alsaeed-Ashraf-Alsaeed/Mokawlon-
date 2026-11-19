@@ -291,11 +291,12 @@ export function SiteVisitCard({
             )}
 
             {step === null && !busy && owesAnswer && (
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => write("confirmed")} className={FILLED}>
+              // Side by side while both fit on one line each, else one under the other: never «لا يناسبني» on two lines.
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => write("confirmed")} className={`${FILLED} flex-1 whitespace-nowrap`}>
                   {SITE_VISIT.yes}
                 </button>
-                <button type="button" onClick={() => write("declined")} className={OUTLINED}>
+                <button type="button" onClick={() => write("declined")} className={`${OUTLINED} flex-1 whitespace-nowrap`}>
                   {SITE_VISIT.no}
                 </button>
               </div>

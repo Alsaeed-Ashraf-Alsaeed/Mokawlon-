@@ -131,6 +131,16 @@ describe("what each side is offered, by the offer's state", () => {
     expect(buttons(actions("contractor", customersWaits())()).map(text)).toEqual(["قبول السعر 190,000 ريال", "رفض السعر", "سعر آخر"]);
   });
 
+  it("«رفض السعر» and «سعر آخر» each on one line: one under the other below 400px, side by side from it (V11's 390 shot: «رفض السعر» broke in two at ~90px)", () => {
+    const tree = actions("contractor", customersWaits())();
+    const own = (el: El) => [el.props.children].flat().filter((c): c is El => isEl(c) && c.type === "button");
+    const rows = all(tree, (el) => el.type === "div" && own(el).length === 2);
+    expect(rows).toHaveLength(1);
+    expect(own(rows[0]).map(text)).toEqual(["رفض السعر", "سعر آخر"]);
+    expect(String(rows[0].props.className).split(" ")).toEqual(expect.arrayContaining(["grid", "grid-cols-1", "min-[400px]:grid-cols-2"]));
+    for (const b of own(rows[0])) expect(String(b.props.className).split(" "), text(b)).toContain("whitespace-nowrap");
+  });
+
   it("nobody's price waiting: the customer's «سعر مقابل» before any price and after a refusal; the contractor's «سعر جديد» after a refusal only", () => {
     expect(buttons(actions("customer", offer([]))()).map(text)).toEqual(["سعر مقابل"]);
     const refused = offer([round("customer", "counter", 190000), round("contractor", "declined")]);

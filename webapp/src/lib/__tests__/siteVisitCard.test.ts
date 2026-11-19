@@ -123,6 +123,19 @@ describe("the card as drawn", () => {
     expect(buttons()).toEqual(["يناسبني", "لا يناسبني"]);
   });
 
+  it("the two answers are never on two lines each: side by side while both fit, one under the other once they do not (V11's 390 shot: «لا يناسبني» broke in two)", () => {
+    props.offer = offer({ visitStatus: "proposed", visitAt: ahead });
+    const own = (el: El) => [el.props.children].flat().filter((c): c is El => !!c && typeof c === "object" && (c as El).type === "button");
+    const rows = all(draw(), (el) => el.type === "div" && own(el).length === 2);
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(String(row.props.className).split(" ")).toEqual(expect.arrayContaining(["flex", "flex-wrap"]));
+    expect(String(row.props.className)).not.toMatch(/grid-cols-2/);
+    for (const b of own(row)) {
+      expect(String(b.props.className).split(" "), text(b.props.children)).toEqual(expect.arrayContaining(["flex-1", "whitespace-nowrap"]));
+    }
+  });
+
   it("one button otherwise: «اقترح موعد معاينة» with no moment (whatever the status), «اقترح موعدًا آخر» on one's own or a declined one, «تغيير الموعد» once agreed", () => {
     for (const [extra, label] of [
       [{}, "اقترح موعد معاينة"],

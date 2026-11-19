@@ -209,6 +209,17 @@ describe("«سحب العرض» in the bar of «عرضي على هذا المش�
     expect((await button("pending", { look: "row", open: false })).draw()).toBeNull();
   });
 
+  it("«سحب العرض» stays on one line beside «تعديل عرضك»: its words never wrap, and its side of the bar is never narrower than them (no min-w-0; V11's 390 shot: it broke in two)", async () => {
+    const b = await button("pending", { look: "bar", open: true });
+    const tree = b.draw() as El;
+    expect(tree.type).toBe("div");
+    const side = String(tree.props.className).split(" ");
+    expect(side).toEqual(expect.arrayContaining(["flex", "flex-[2]", "flex-col"]));
+    expect(side).not.toContain("min-w-0");
+    const [press] = all(tree, tag("button"));
+    expect(String(press.props.className).split(" ")).toEqual(expect.arrayContaining(["whitespace-nowrap", "shrink-0"]));
+  });
+
   it("done: the button gives way to «تم سحب عرضك» with a tick, and it stays when the page reads the quote withdrawn", async () => {
     api(() => ({ status: 204 }));
     const b = await button("pending", { look: "bar" });
