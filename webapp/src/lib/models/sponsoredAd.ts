@@ -135,8 +135,8 @@ export function myAdStanding(
 }
 
 export const AD_KIND_LABEL: Record<AdKind, string> = {
-  offering: "أقدّم خدمة",
-  seeking: "أبحث عن خدمة",
+  offering: "يقدم خدمة",
+  seeking: "يبحث عن",
 };
 
 /**

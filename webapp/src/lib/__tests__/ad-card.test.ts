@@ -2,8 +2,10 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { adCardFromCore, adCardFromMine, adPriceOf, cardFromAd, kindLabelOf, NO_PUBLISHER } from "@/lib/models/adCard";
-import { adDetailFromCore, detailFromAd } from "@/lib/models/adDetail";
+import { adDetailFromCore, detailFromAd, ownAdDetail } from "@/lib/models/adDetail";
 import { adFromJson } from "@/lib/models/sponsoredAd";
 import { userFromJson } from "@/lib/models/user";
 import { adPageFromPostgres, adStripFromPostgres } from "@/lib/data/adSurfacesPostgres";
@@ -12,6 +14,15 @@ import { makeTrades } from "@/lib/data/tradeCatalogue";
 import type { AdCard as CoreCard, AdDetail as CoreDetail } from "../../../../backend/core/src/ads.ts";
 import type { MyAd } from "../../../../backend/core/src/ad-write.ts";
 import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
+
+/** The app's SponsoredAdKind.label (sponsored_ad_model.dart), the chip on the card and at the head of the page, read from
+ *  the Dart: every expected kind below is the app's word, never the site's. */
+const KIND_DART = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/models/sponsored_ad_model.dart"), "utf8");
+const KIND_GETTER = KIND_DART.match(/String get label \{([\s\S]*?)\n  \}/)?.[1] ?? "";
+const KIND = {
+  offering: KIND_GETTER.match(/offering:\s*return '([^']+)';/)?.[1] ?? "<no offering label in the Dart>",
+  seeking: KIND_GETTER.match(/seeking:\s*return '([^']+)';/)?.[1] ?? "<no seeking label in the Dart>",
+};
 
 /** THE AD CARD'S AND PAGE'S PUBLIC SURFACES (9a, 9b), written out: editing either changes what is published. */
 const CARD_KEYS = ["coverImage", "href", "kindLabel", "place", "postedAt", "price", "publisher", "title", "trades"];
@@ -65,7 +76,7 @@ describe("a Firestore advert says what the live card and page said", () => {
   it("the card: its id address, the publisher's name, the typed place, two trades", () => {
     const c = cardFromAd(fsAd());
     expect(c).toMatchObject({
-      href: "/ads/Fs1dAbCdEfGhIjKlMnOp", publisher: "مؤسسة العزل", kindLabel: "أقدّم خدمة",
+      href: "/ads/Fs1dAbCdEfGhIjKlMnOp", publisher: "مؤسسة العزل", kindLabel: KIND.offering,
       price: "٥٠٠ ريال", place: "الرياض", trades: ["عزل", "دهان"], coverImage: "https://x/a.webp",
     });
     expect(cardFromAd(fsAd({ publisherName: "" })).publisher).toBe(NO_PUBLISHER);
@@ -86,7 +97,7 @@ describe("a Postgres advert carries no publisher and no number, on its page", ()
   it("the card: the slug, «أحد المستخدمين», the kind, the catalogue place, two trades, no number", () => {
     const c = adCardFromCore(coreCard(), { trades: ["عزل", "دهان", "سباك"], place: "الرياض" });
     expect(c).toMatchObject({
-      href: "/ads/khasm-al-azl-7h3k", publisher: NO_PUBLISHER, kindLabel: "أبحث عن خدمة",
+      href: "/ads/khasm-al-azl-7h3k", publisher: NO_PUBLISHER, kindLabel: KIND.seeking,
       price: "٥٠٠ ريال", place: "الرياض", trades: ["عزل", "دهان"],
     });
     expect(c.postedAt?.toISOString()).toBe("2026-09-01T07:00:00.000Z");
@@ -110,7 +121,28 @@ describe("a Postgres advert carries no publisher and no number, on its page", ()
     expect(adPriceOf(12500, "  ")).toBe("12,500");
     expect([adPriceOf(null, ""), adPriceOf(0, "")]).toEqual([null, null]);
     expect([kindLabelOf("seeking"), kindLabelOf("offering"), kindLabelOf(null), kindLabelOf("other")])
-      .toEqual(["أبحث عن خدمة", "أقدّم خدمة", "أقدّم خدمة", "أقدّم خدمة"]);
+      .toEqual([KIND.seeking, KIND.offering, KIND.offering, KIND.offering]);
+  });
+});
+
+describe("the kind's chip is the app's SponsoredAdKind.label, on every surface that draws it", () => {
+  it("the Dart's two words, and neither is the site's old first-person pair (the form's words are formLabel's)", () => {
+    expect(KIND.offering).not.toMatch(/^</);
+    expect(KIND.seeking).not.toMatch(/^</);
+    expect([KIND.offering, KIND.seeking]).not.toContain("أقدّم خدمة");
+    expect([KIND.offering, KIND.seeking]).not.toContain("أبحث عن خدمة");
+  });
+
+  it("the board's and the home's card, «إعلاناتي»'s card, the public page, the owner's own page, a Firestore card", () => {
+    const names = { trades: [], place: null };
+    for (const kind of ["offering", "seeking"] as const) {
+      expect(adCardFromCore(coreCard({ kind }), names).kindLabel, `core card ${kind}`).toBe(KIND[kind]);
+      expect(adCardFromMine(myAd({ kind }), names).kindLabel, `my card ${kind}`).toBe(KIND[kind]);
+      expect(adDetailFromCore(coreDetail({ kind }), names).kindLabel, `page ${kind}`).toBe(KIND[kind]);
+      expect(ownAdDetail(myAd({ kind }), names).kindLabel, `own page ${kind}`).toBe(KIND[kind]);
+      expect(cardFromAd(fsAd({ kind })).kindLabel, `firestore card ${kind}`).toBe(KIND[kind]);
+      expect(detailFromAd(fsAd({ kind }), null).kindLabel, `firestore page ${kind}`).toBe(KIND[kind]);
+    }
   });
 });
 

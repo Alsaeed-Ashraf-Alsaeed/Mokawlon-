@@ -339,16 +339,16 @@ describe("the page, run with its server reads stood in", () => {
     expect(all(page, AdCard).map((e) => e.props.ad)).toStrictEqual([
       {
         href: "/ads/%D8%B3%D8%A8%D8%A7%D9%83%D8%A9-a1", title: "سباكة وكهرباء", coverImage: "https://files.mokawlon.com/public/images/ad1_b.webp",
-        publisher: "أحد المستخدمين", kindLabel: "أقدّم خدمة", postedAt: new Date("2026-10-20T10:00:00Z"), price: "١٢٥٠ ريال قابل للتفاوض",
+        publisher: "أحد المستخدمين", kindLabel: "يقدم خدمة", postedAt: new Date("2026-10-20T10:00:00Z"), price: "١٢٥٠ ريال قابل للتفاوض",
         place: "الرياض", trades: ["سباكة", "كهرباء"],
       },
       {
-        href: "/ads/%D8%AF%D9%87%D8%A7%D9%86-a2", title: "دهان", coverImage: null, publisher: "أحد المستخدمين", kindLabel: "أقدّم خدمة",
+        href: "/ads/%D8%AF%D9%87%D8%A7%D9%86-a2", title: "دهان", coverImage: null, publisher: "أحد المستخدمين", kindLabel: "يقدم خدمة",
         postedAt: new Date("2026-10-20T10:00:00Z"), price: "800", place: null, trades: ["دهانات"],
       },
       {
         href: "/ads/%D8%B9%D8%B2%D9%84-a3", title: "عزل", coverImage: "https://files.mokawlon.com/public/images/ad1_b.webp",
-        publisher: "أحد المستخدمين", kindLabel: "أبحث عن خدمة", postedAt: new Date("2026-10-20T10:00:00Z"), price: null, place: "الرياض", trades: [],
+        publisher: "أحد المستخدمين", kindLabel: "يبحث عن", postedAt: new Date("2026-10-20T10:00:00Z"), price: null, place: "الرياض", trades: [],
       },
     ]);
     // The refused ad's note reaches its author, as on Firebase.
@@ -499,7 +499,7 @@ describe("the publisher's reading of an ad (myAdStanding, the app's _statusLabel
   it("the card's chip says the reading when it is handed one, and the status's word when not", async () => {
     const { AdCard } = await import("@/components/AdCard");
     const card = {
-      href: "/ads/x", title: "x", coverImage: null, publisher: "أحد المستخدمين", kindLabel: "أقدّم خدمة",
+      href: "/ads/x", title: "x", coverImage: null, publisher: "أحد المستخدمين", kindLabel: "يقدم خدمة",
       postedAt: new Date("2026-10-20T10:00:00Z"), price: null, place: null, trades: [],
     };
     const chip = (props: Record<string, unknown>) => {

@@ -33,7 +33,7 @@ export interface AdCardView {
   coverImage: string | null;
   /** Who is speaking, on the photo. */
   publisher: string;
-  /** «أقدّم خدمة» or «أبحث عن خدمة», as the kind reads. */
+  /** «يقدم خدمة» or «يبحث عن», as the kind reads (the app's SponsoredAdKind.label). */
   kindLabel: string;
   postedAt: Date | null;
   /** The price as the advertiser wrote it, or `null` when none was given. */
