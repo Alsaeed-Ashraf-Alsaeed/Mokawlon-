@@ -10,7 +10,6 @@ import {
   gateFrom,
   nafathCopy,
   nafathMessage,
-  shouldPrompt,
   dotFromCookie,
   nafathCookieValue,
   badgeFrom,
@@ -113,27 +112,6 @@ describe("the server's refusals", () => {
       expect(NAFATH_MESSAGE, code).toHaveProperty(code);
       expect(nafathMessage(code).length, code).toBeGreaterThan(10);
     }
-  });
-});
-
-describe("when the prompt appears", () => {
-  const base = {
-    verified: false,
-    dismissedForever: false,
-    dismissedThisSession: false,
-  };
-
-  it("appears for an unverified account that has not dismissed it", () => {
-    expect(shouldPrompt(base)).toBe(true);
-  });
-
-  it("never appears once verified, whatever was dismissed", () => {
-    expect(shouldPrompt({ ...base, verified: true })).toBe(false);
-  });
-
-  it("respects «تخطٍّ الآن» and «لا تظهر مرة أخرى» alike", () => {
-    expect(shouldPrompt({ ...base, dismissedThisSession: true })).toBe(false);
-    expect(shouldPrompt({ ...base, dismissedForever: true })).toBe(false);
   });
 });
 

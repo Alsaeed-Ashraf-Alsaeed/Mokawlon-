@@ -4,9 +4,10 @@
 /**
  * النفاذ الوطني الموحد, on the browser side.
  *
- * Three things live here, and the reason they are together is that they are the
- * three the app has to agree with word for word: the Arabic copy, when the
- * prompt may be shown, and what each server refusal means.
+ * The things that live here are together because the app has to agree with each
+ * word for word: the Arabic copy and what each server refusal means. When the
+ * introduction is asked is the home's (components/me/nafath/NafathPrompt.tsx,
+ * lib/nafathMfa.ts), as the app asks it on its home.
  *
  * The Dart half is `mobile-app/lib/data/nafath/nafath_gate.dart`. KEEP THE TWO
  * IN SYNC — `AGENTS.md` requires the same screens, the same validation and the
@@ -221,67 +222,6 @@ export function startFailureCode(err: {
   return "error";
 }
 
-// -------------------------------------------------------------- the prompt
-
-/**
- * Whether the post-sign-in prompt should appear.
- *
- * PURE. The dismissal is deliberately **device-local** rather than a field on
- * `users/{phone}`: it is a display preference, not a security fact, and putting
- * it on the user document would mean widening an update rule that is currently
- * narrow for good reason. Re-asking on a new device is correct behaviour.
- *
- * Note what dismissing does NOT do: the banner and the red dot stay. The prompt
- * is the introduction, not the reminder.
- */
-export function shouldPrompt(args: {
-  verified: boolean;
-  dismissedForever: boolean;
-  dismissedThisSession: boolean;
-}): boolean {
-  if (args.verified) return false;
-  if (args.dismissedForever) return false;
-  if (args.dismissedThisSession) return false;
-  return true;
-}
-
-const foreverKey = (phone: string) => `nafathPromptOff|${phone}`;
-const sessionKey = (phone: string) => `nafathPromptSkipped|${phone}`;
-
-/** Reads both dismissals. Storage can throw — a private window, or a browser
- *  set to block site data — and a prompt is never worth an exception. */
-export function readDismissal(phone: string): {
-  dismissedForever: boolean;
-  dismissedThisSession: boolean;
-} {
-  try {
-    return {
-      dismissedForever: localStorage.getItem(foreverKey(phone)) === "1",
-      dismissedThisSession: sessionStorage.getItem(sessionKey(phone)) === "1",
-    };
-  } catch {
-    return { dismissedForever: false, dismissedThisSession: false };
-  }
-}
-
-/** «تخطٍّ الآن» — gone until the next sign-in. */
-export function dismissForSession(phone: string): void {
-  try {
-    sessionStorage.setItem(sessionKey(phone), "1");
-  } catch {
-    /* nothing to do; the prompt simply appears again */
-  }
-}
-
-/** «لا تظهر هذه الرسالة مرة أخرى» — gone on this device. */
-export function dismissForever(phone: string): void {
-  try {
-    localStorage.setItem(foreverKey(phone), "1");
-  } catch {
-    /* as above */
-  }
-}
-
 // ----------------------------------------------------------------- the dot
 
 /**
@@ -294,7 +234,7 @@ export function dismissForever(phone: string): void {
  * exists to prevent. So the badge travels the same way, under the same terms:
  *
  * **It carries no authority.** Forging it gets you a header without a dot.
- * Every decision that matters — the banner, the prompt, the publish gate — is
+ * Every decision that matters — the banner, the introduction, the publish gate — is
  * made from `users/{phone}.nafathVerified` server-side or by `firestore.rules`.
  *
  * Three states, and the third is the one worth naming: absent means *unknown*,
