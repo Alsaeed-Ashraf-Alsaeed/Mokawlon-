@@ -82,6 +82,10 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   // the project alone — it closes when both agree, and the close request is sent from the card. Only a
   // card drawn before the contractor came back (a suspension lifted), or a build before A-a, reaches it.
   close_by_both: "يُغلق المشروع بموافقة المقاول: أرسل له طلب الإغلاق أولًا",
+  // E-a (the owner, 19 Nov 2026): D4 refuses an edit of a project in progress, completed or cancelled.
+  // The app hides «تعديل» then (ownerMayEdit); only a form opened before the hire and sent after it
+  // reaches this.
+  edit_hired: "لا يمكن تعديل المشروع بعد قبول أحد العروض",
   // A staged bid's milestones (H5-1a, 0303): one milestone twice, or more than twelve.
   duplicate_stage: "تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى",
   too_many_stages: "يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى",

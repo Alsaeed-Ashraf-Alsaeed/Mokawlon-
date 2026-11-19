@@ -18,7 +18,7 @@ import { OFFERS_PAGE, projectHasHire } from "@/lib/models/projectOffers";
 import {
   PROJECT_PAGE, heroPhotos, offersMeta, placeLine, priceSentence, publicHeading, scopeLabelOf, startOf,
 } from "@/lib/models/projectPage";
-import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
+import { MY_PROJECTS_TITLE, ownerMayEdit } from "@/lib/models/myProject";
 import { briefOf } from "@/lib/models/requestDetail";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { projectOwnerHref } from "@/lib/models/publicProfile";
@@ -31,7 +31,8 @@ export const dynamic = "force-dynamic";
  * first-hand: «F», of six rendered designs): the project's photos at the top, crossfading, with its status, its place and
  * its price written on them; «مشروعك»; the publisher right under them; the door to the offers; «وصف المشروع», then
  * «مواصفات المشروع»; the reference photos; «أضف صور الموقع» while the project has no site photo; then the hire's own
- * cards, its completion and its cancel. «تعديل» and «حذف» at the top, as the app's round buttons are.
+ * cards, its completion and its cancel. «تعديل» and «حذف» at the top, as the app's round buttons are. Neither «تعديل»
+ * nor «أضف صور الموقع» once an offer is accepted (E-a, `ownerMayEdit`): D4 refuses the edit then (`edit_hired`).
  *
  * Its offers are on a page of their own (the owner, 17 Nov 2026, first-hand: «make a new page for the offers … instead of
  * them being in the bottom of the project details page»): «عرض كل العروض على هذا المشروع» opens `/me/requests/[date]/offers`,
@@ -69,6 +70,9 @@ export default async function MyRequestPage({ params }: Params) {
   const hired = projectHasHire({ status: request.status, cancelled: request.cancelled ?? false });
   // The app's `_isOwner && !s.status.awaitingReview`: a project an admin still holds, or turned down, has no offers.
   const awaitingReview = request.status === "pending" || request.status === "rejected";
+  // E-a (the owner, 19 Nov 2026): no edit once an offer is accepted — in progress, completed, cancelled. Both doors to the
+  // edit ask it, as the app's `ownerMayEdit` does: «تعديل» at the top and «أضف صور الموقع».
+  const mayEdit = ownerMayEdit(request.status, request.cancelled ?? false);
   const status = STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق");
 
   const brief = mine ? briefOf(mine.projectTypeKey, mine.contractScope, mine.specs) : null;
@@ -116,7 +120,7 @@ export default async function MyRequestPage({ params }: Params) {
             />
           </ProjectGallery>
           <div className="absolute end-3 top-3 sm:end-4 sm:top-4">
-            <ProjectOwnerActions phone={phone} projectId={serviceDate} editHref={`${base}/edit`} />
+            <ProjectOwnerActions phone={phone} projectId={serviceDate} editHref={mayEdit ? `${base}/edit` : null} />
           </div>
         </div>
 
@@ -150,7 +154,7 @@ export default async function MyRequestPage({ params }: Params) {
         <DescriptionCard details={request.serviceDetails} trades={request.services} />
         <SpecsCard brief={brief} />
         <ReferenceStrip photos={(mine?.inspirationPhotos ?? []).map((p) => p.url)} />
-        {mine && mine.sitePhotos.length === 0 && <AddSitePhotos href={`${base}/edit`} />}
+        {mine && mine.sitePhotos.length === 0 && mayEdit && <AddSitePhotos href={`${base}/edit`} />}
       </div>
 
       {/* The exit from `inProgress`, which the site did not have. Accepting an

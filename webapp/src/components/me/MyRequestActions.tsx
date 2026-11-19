@@ -10,7 +10,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
 import {
   CLOSED_SAID, CLOSE_PROJECT_EXPLAINED, CLOSE_PROJECT_QUESTION, DELETED_SAID, DELETE_CONFIRM, DELETE_TITLE, REOPENED_SAID,
-  deleteWarning, editLabel, ownerMayToggleOpen,
+  deleteWarning, editLabel, ownerMayEdit, ownerMayToggleOpen,
 } from "@/lib/models/myProject";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { loadRequestEngine } from "./requestChoice";
@@ -20,7 +20,8 @@ import { loadRequestEngine } from "./requestChoice";
  * admin has it), the rest under «إجراءات» — «إغلاق المشروع» or «إعادة فتح المشروع» where the app's ownerMayToggleOpen
  * allows it, and «حذف» — with the project's other pages (`children`) beside them. Closing asks «إغلاق المشروع؟» first and
  * deleting asks «حذف المشروع», each in a sheet that rises from the card; every write is the build's engine's, and the
- * page reads again after it (`router.refresh()`), as the app's list does.
+ * page reads again after it (`router.refresh()`), as the app's list does. «تعديل» only while the app's ownerMayEdit
+ * allows it (E-a): not once an offer is accepted.
  */
 export function MyRequestActions({
   phone,
@@ -51,6 +52,8 @@ export function MyRequestActions({
   const closed = status === "closed";
   const locked = status === "inProgress" || status === "completed" || cancelled;
   const toggles = ownerMayToggleOpen(status, cancelled) && !locked;
+  // E-a (the owner, 19 Nov 2026): no edit once an offer is accepted — in progress, completed, cancelled; D4 refuses it.
+  const mayEdit = ownerMayEdit(status, cancelled);
 
   // The menu closes on a press outside it and on Escape, as a website's menu does.
   useEffect(() => {
@@ -126,12 +129,14 @@ export function MyRequestActions({
 
   return (
     <div ref={box} className="relative flex shrink-0 items-center gap-0.5">
-      <Link
-        href={`/me/requests/${requestSlugFor(date)}/edit`}
-        className="rounded-lg px-2.5 py-2 text-[13px] font-bold text-accent transition-colors duration-fast hover:bg-accent-soft"
-      >
-        {editLabel(status)}
-      </Link>
+      {mayEdit && (
+        <Link
+          href={`/me/requests/${requestSlugFor(date)}/edit`}
+          className="rounded-lg px-2.5 py-2 text-[13px] font-bold text-accent transition-colors duration-fast hover:bg-accent-soft"
+        >
+          {editLabel(status)}
+        </Link>
+      )}
       <button
         type="button"
         aria-haspopup="menu"

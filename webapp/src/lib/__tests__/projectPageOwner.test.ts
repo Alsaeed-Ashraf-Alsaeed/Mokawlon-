@@ -1,7 +1,7 @@
 // منصة مقاولون — a customer's own project page in design F (/me/requests/[date]): the blocks in the app's order, the
 // top's photos (the site's, else the reference photos, said so), the words written on them, the publisher's counts,
-// and «أضف صور الموقع» only while the project has no site photo. The project's read is a stand-in here; offersFlow
-// holds the read itself, the door and the hire's cards.
+// and «أضف صور الموقع» only while the project has no site photo and may still be edited (E-a). The project's read is a
+// stand-in here; offersFlow holds the read itself, the door and the hire's cards.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ const SITE = "https://firebasestorage.googleapis.com/v0/b/x/o/site.webp";
 const IDEA = "https://firebasestorage.googleapis.com/v0/b/x/o/idea.webp";
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
 
-function project(over: { site?: string[]; status?: string; count?: number } = {}) {
+function project(over: { site?: string[]; status?: string; count?: number; cancelled?: boolean } = {}) {
   const status = over.status ?? "open";
   return {
     phone: "", next: null, approved: null, offers: [], total: 0, budget: { budgetMin: 10000, budgetMax: 20000 }, hasTrades: true,
@@ -31,7 +31,7 @@ function project(over: { site?: string[]; status?: string; count?: number } = {}
     request: {
       id: P, serviceDetails: "ترميم حمامين في شقة مسكونة", location: "الرياض", date: new Date(Date.now() - 3 * 86_400_000).toISOString(),
       isOpen: status === "open", status, applicationsCount: over.count ?? 0, views: 7, services: ["سباك", "كهربائي"],
-      isUrgent: true, reviewNote: "", publicPath: "/requests/sabaka-riyadh", cancelled: false, readiness: null,
+      isUrgent: true, reviewNote: "", publicPath: "/requests/sabaka-riyadh", cancelled: over.cancelled ?? false, readiness: null,
     },
     mine: {
       sitePhotos: (over.site ?? []).map((url) => ({ uploadId: null, url })), inspirationPhotos: [{ uploadId: null, url: IDEA }],
@@ -79,7 +79,7 @@ describe("the customer's project page, design F", () => {
     expect(words.title).toBeUndefined();
   });
 
-  it("the top shows the site's photos; with none, the reference photos, said so; «أضف صور الموقع» only while none", async () => {
+  it("the top shows the site's photos; with none, the reference photos, said so; «أضف صور الموقع» only while none, and only while the project may be edited (E-a)", async () => {
     let els = await draw();
     expect(of(els, ProjectGallery)[0].props.photos).toEqual([IDEA]);
     expect(of(els, AddSitePhotos).map((e) => e.props.href)).toEqual([`/me/requests/${P}/edit`]);
@@ -88,7 +88,18 @@ describe("the customer's project page, design F", () => {
     expect(of(els, ProjectGallery)[0].props.photos).toEqual([SITE]);
     expect(of(els, HeroWords)[0].props.reference).toBe(false);
     expect(of(els, AddSitePhotos)).toEqual([]);
-    expect(repo("mobile-app/lib/ui/pages/full_asked_service_page.dart")).toContain("if (!_isOwner || widget.askedService.hasImages) {");
+    // E-a: adding a photograph is an edit, which D4 refuses once an offer is accepted (`edit_hired`): none in progress,
+    // completed or cancelled, with no site photo either; waiting, refused and closed by hand (no hire) still have it.
+    for (const over of [{ status: "inProgress" }, { status: "completed" }, { status: "closed", cancelled: true }]) {
+      stood.found = project(over);
+      expect(of(await draw(), AddSitePhotos), JSON.stringify(over)).toEqual([]);
+    }
+    for (const over of [{ status: "pending" }, { status: "rejected" }, { status: "closed" }]) {
+      stood.found = project(over);
+      expect(of(await draw(), AddSitePhotos).map((e) => e.props.href), JSON.stringify(over)).toEqual([`/me/requests/${P}/edit`]);
+    }
+    expect(repo("mobile-app/lib/ui/pages/full_asked_service_page.dart"))
+      .toContain("if (!_isOwner || widget.askedService.hasImages || !ownerMayEdit(widget.askedService)) {");
   });
 
   it("the publisher: the job as the heading (the owner's own row names no customer), the counts, the start, the age", async () => {

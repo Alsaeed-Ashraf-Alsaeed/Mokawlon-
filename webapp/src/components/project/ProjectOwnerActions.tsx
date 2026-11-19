@@ -7,7 +7,8 @@
  * form that published it, and «حذف», asked first in the app's own question (`_confirmDelete`'s AlertDialog: «حذف
  * المشروع», «حذف» in red and «إلغاء») — V's Dialog, never the browser's own box. The delete is the build's request
  * engine's (`requestChoice.ts`: Firebase's rule, or the new backend's D7, which refuses a hired project until it is
- * cancelled and says so); done, the customer is back on «مشاريعي», as the app pops the page.
+ * cancelled and says so); done, the customer is back on «مشاريعي», as the app pops the page. «تعديل» only with an address
+ * to open (`editHref`): none once an offer is accepted (E-a, the page asks `ownerMayEdit`), and «حذف» alone stays.
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -21,7 +22,7 @@ import { Dialog } from "@/components/ui/Dialog";
 const PILL =
   "inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white/85 px-4 text-sm font-bold shadow-soft backdrop-blur-md transition-transform duration-fast hover:-translate-y-0.5 active:scale-95 disabled:opacity-60";
 
-export function ProjectOwnerActions({ phone, projectId, editHref }: { phone: string; projectId: string; editHref: string }) {
+export function ProjectOwnerActions({ phone, projectId, editHref }: { phone: string; projectId: string; editHref: string | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +50,7 @@ export function ProjectOwnerActions({ phone, projectId, editHref }: { phone: str
   return (
     <div className="flex flex-col items-end gap-2">
       <div className="flex items-center gap-2">
-        <Link href={editHref} className={`${PILL} text-ink`}>{PROJECT_PAGE.edit}</Link>
+        {editHref !== null && <Link href={editHref} className={`${PILL} text-ink`}>{PROJECT_PAGE.edit}</Link>}
         <button type="button" disabled={busy} onClick={() => setAsking(true)} className={`${PILL} text-red-700`}>
           {busy && <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" aria-hidden />}
           {PROJECT_PAGE.delete}

@@ -46,6 +46,17 @@ export function ownerMayToggleOpen(status: string, cancelled: boolean): boolean 
   return !(status === "inProgress" || status === "completed" || cancelled || status === "pending" || status === "rejected");
 }
 
+/**
+ * Whether the owner may edit (`ownerMayEdit`, E-a; the owner, 19 Nov 2026, first-hand: «E-a»): not once an offer is
+ * accepted. In progress, completed and cancelled are past it — the contractor was hired on the project as it then stood,
+ * and D4 refuses the edit as `edit_hired`. Open, closed by hand, and waiting for review or refused (an edit sends a
+ * refused one back, 0486) are edited as before. Every door to the edit form asks this: «تعديل» at the top of the project's
+ * page and its «أضف صور الموقع», and «تعديل» on «مشاريعي»'s card.
+ */
+export function ownerMayEdit(status: string, cancelled: boolean): boolean {
+  return !(status === "inProgress" || status === "completed" || cancelled);
+}
+
 /** One line inside the card, in the colour of what it is about (`MyProjectNotice`). */
 export interface MyProjectNotice {
   kind: "review" | "rejected" | "offers";
