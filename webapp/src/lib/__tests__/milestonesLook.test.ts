@@ -8,6 +8,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { MilestonesBoard } from "@/components/milestones/MilestonesBoard";
 import { milestonesPage, milestonesPageView, type MilestonesPage } from "@/lib/models/projectMilestones";
 import type { Milestone as CoreMilestone, ProjectMilestones as CorePage } from "../../../../backend/core/src/milestones.ts";
@@ -45,7 +47,9 @@ describe("«مراحل المشروع»: every entrance plays the property it st
     const html = board(FOUR);
     const done = [...html.matchAll(/data-dot="done"[^>]*>([\s\S]*?)<\/span>/g)].map((m) => m[1]);
     expect(done).toHaveLength(2);
-    for (const d of done) expect(d).toMatch(/<path class="check-draw" /);
+    // globals.css draws `.check-draw path`: the class on the svg, the tick a path inside it (on the path itself it matched nothing).
+    for (const d of done) expect(d).toMatch(/^<svg [^>]*class="check-draw [^"]*"[^>]*><path d="/);
+    expect(readFileSync(join(__dirname, "..", "..", "app", "globals.css"), "utf8")).toMatch(/\.check-draw path \{\s*stroke-dasharray: 24;/);
     // Four milestones, three lines: proposed → active, active → done, done → done.
     expect([...html.matchAll(/data-rail="([a-z]+)"/g)].map((m) => m[1])).toEqual(["on", "on", "done"]);
     const rail = (kind: string) => html.match(new RegExp(`data-rail="${kind}" class="([^"]*)"`))![1];

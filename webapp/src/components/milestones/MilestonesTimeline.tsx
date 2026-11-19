@@ -43,9 +43,10 @@ function Dot({ state }: { state: MilestoneState }) {
   if (state === "done") {
     return (
       <span data-dot="done" className={`${base} bg-[#2e7d32] shadow-[0_0_0_4px_rgba(46,125,50,0.14)]`}>
-        <svg viewBox="0 0 16 16" className="size-2.5 text-white" aria-hidden="true">
-          {/* The tick draws itself in once (V's check-draw; drawn whole under reduced motion). */}
-          <path className="check-draw" d="M3.5 8.3l2.7 2.7L12.5 4.8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        {/* The tick draws itself in once (V's check-draw, whose rule reaches the PATHS inside the element that wears it: on the
+            path itself it drew nothing; drawn whole under reduced motion). */}
+        <svg viewBox="0 0 16 16" className="check-draw size-2.5 text-white" aria-hidden="true">
+          <path d="M3.5 8.3l2.7 2.7L12.5 4.8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </span>
     );
