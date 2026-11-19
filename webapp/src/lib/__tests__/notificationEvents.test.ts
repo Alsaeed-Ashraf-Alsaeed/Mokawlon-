@@ -50,13 +50,6 @@ const ID = "abc123";
 
 /** Every event this site can raise, built once. */
 const built: Record<string, NotificationEvent> = {
-  goodInterest: events.goodInterest({
-    interestedName: NAME,
-    interestedPhone: OTHER,
-    goodName: TITLE,
-    ownerPhone: PHONE,
-    goodDate: DATE,
-  }),
   applicationFiledPriced: events.applicationFiled({
     contractorName: NAME,
     contractorPhone: PHONE,

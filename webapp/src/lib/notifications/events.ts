@@ -133,23 +133,9 @@ const riyals = (amount: number): string => {
 // Goods marketplace
 // ===========================================================================
 
-/** Somebody opened call or WhatsApp on a good. → the good's owner. */
-export const goodInterest = (a: {
-  interestedName: string;
-  interestedPhone: string;
-  goodName: string;
-  ownerPhone: string;
-  goodDate: string;
-}): NotificationEvent => ({
-  type: "goodInterest",
-  title: "مهتم بمنتجك",
-  body:
-    `${name(a.interestedName)} مهتم بـ "${excerpt(a.goodName, 40)}" ` +
-    "وتواصل معك بشأنه",
-  targetId: composeTarget(a.ownerPhone, a.goodDate),
-  targetType: "good",
-  actorPhone: a.interestedPhone,
-});
+// Nothing on a goods listing composes a notice here any more. The «مهتم بمنتجك» of a call or a WhatsApp opened on a good (the
+// app's `goodInterest` event, which has no caller) went with those buttons: the goods page offers «مراسلة» alone (f0a04b0b1, contact
+// through the app only). `goodInterest` stays a live wire type: the database's «أُضيف عرضك إلى المفضلة», a goods listing saved (0378, 0454).
 
 // ===========================================================================
 // Service requests and applications
