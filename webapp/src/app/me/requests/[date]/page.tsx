@@ -8,23 +8,36 @@ import { readMyProject } from "@/lib/data/myProjectOffers";
 import { MeShell } from "@/components/me/MeShell";
 import { CompleteProject } from "@/components/me/CompleteProject";
 import { CancelProject } from "@/components/me/CancelProject";
+import { ReadsAgain } from "@/components/project/ReadsAgain";
+import { ProjectGallery } from "@/components/project/ProjectGallery";
+import { ProjectOwnerActions } from "@/components/project/ProjectOwnerActions";
+import {
+  AddSitePhotos, DescriptionCard, HeroWords, PageBand, PublisherBlock, ReferenceStrip, SpecsCard,
+} from "@/components/project/ProjectSections";
 import { OFFERS_PAGE, projectHasHire } from "@/lib/models/projectOffers";
-import { decodeSegment } from "@/lib/safe";
+import {
+  PROJECT_PAGE, heroPhotos, offersMeta, placeLine, priceSentence, scopeLabelOf, startOf,
+} from "@/lib/models/projectPage";
+import { briefOf } from "@/lib/models/requestDetail";
+import { arabicRelativeTime } from "@/lib/models/time";
+import { decodeSegment, safeImageUrl } from "@/lib/safe";
 
 export const dynamic = "force-dynamic";
 
 /**
- * One of my projects (the app's FullAskedServicePage, the owner's view).
+ * One of my projects (the app's FullAskedServicePage, the owner's view), in design F (the owner, 16 Nov 2026,
+ * first-hand: «F», of six rendered designs): the project's photos at the top, crossfading, with its status, its place and
+ * its price written on them; «مشروعك»; the publisher right under them; the door to the offers; «وصف المشروع», then
+ * «مواصفات المشروع»; the reference photos; «أضف صور الموقع» while the project has no site photo; then the hire's own
+ * cards, its completion and its cancel. «تعديل» and «حذف» at the top, as the app's round buttons are.
  *
- * This is the page "عرض التفاصيل والعروض" on `/me/requests` used to point at. Its offers are on a page of their own now
- * (the owner, 17 Nov 2026, first-hand: «make a new page for the offers … instead of them being in the bottom of the
- * project details page»): «عرض كل العروض على هذا المشروع» opens `/me/requests/[date]/offers`, and once somebody is hired
- * «العرض المقبول» opens `/me/requests/[date]/accepted` — past review only, as the app draws the door. The hire's own cards
- * stay here: its completion and its cancel. No «خطة الدفعات»: the project's milestones replace the plan, agreed in its
- * chat (the owner, 18 Nov 2026; the app's 55877fb5).
+ * Its offers are on a page of their own (the owner, 17 Nov 2026, first-hand: «make a new page for the offers … instead of
+ * them being in the bottom of the project details page»): «عرض كل العروض على هذا المشروع» opens `/me/requests/[date]/offers`,
+ * and once somebody is hired «العرض المقبول» opens `/me/requests/[date]/accepted` — past review only, as the app draws the
+ * door. No «خطة الدفعات»: the project's milestones replace the plan, agreed in its chat (the owner, 18 Nov 2026; 55877fb5).
  *
  * Everything is scoped to the visitor, never to a value from the URL (`readMyProject`). Read cost: one transaction —
- * readMe, myRequestById, approvedQuote, the place and trade catalogues; no quote list.
+ * readMe, myRequestById, approvedQuote, the place and trade catalogues; no quote list. Read again when the tab comes back.
  */
 type Params = { params: Promise<{ date: string }> };
 
@@ -49,13 +62,24 @@ export default async function MyRequestPage({ params }: Params) {
     redirect(`/login?next=${encodeURIComponent(base)}`);
   }
   if (found === "none" || found === "again") notFound();
-  const { phone, request, approved } = found;
+  const { phone, request, approved, mine } = found;
   const hired = projectHasHire({ status: request.status, cancelled: request.cancelled ?? false });
   // The app's `_isOwner && !s.status.awaitingReview`: a project an admin still holds, or turned down, has no offers.
   const awaitingReview = request.status === "pending" || request.status === "rejected";
+  const status = STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق");
+
+  const brief = mine ? briefOf(mine.projectTypeKey, mine.contractScope, mine.specs) : null;
+  // The app's `projectCardTitle`: the project type's own name, else the trades, else «طلب مشروع».
+  const title = brief?.typeLabel ?? (request.services.length > 0 ? request.services.join(" · ") : "طلب مشروع");
+  const top = heroPhotos(
+    (mine?.sitePhotos ?? []).map((p) => p.url),
+    (mine?.inspirationPhotos ?? []).map((p) => p.url),
+  );
+  const posted = Number.isNaN(Date.parse(request.date)) ? null : arabicRelativeTime(new Date(request.date));
 
   return (
-    <MeShell title="عروض المشروع" lede={request.serviceDetails || undefined}>
+    <MeShell title={title}>
+      <ReadsAgain />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-ink-muted">
         <Link href="/me/requests" className="text-accent">
           ← طلباتي
@@ -65,7 +89,7 @@ export default async function MyRequestPage({ params }: Params) {
             request.isOpen ? "bg-accent-soft text-accent" : "bg-black/5 text-ink-faint"
           }`}
         >
-          {STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق")}
+          {status}
         </span>
         {request.location && <span>{request.location}</span>}
         {request.views !== null && <span className="tabular-nums">{request.views} مشاهدة</span>}
@@ -82,16 +106,53 @@ export default async function MyRequestPage({ params }: Params) {
         )}
       </div>
 
-      {/* The door to the offers, where «تم العثور على مقاول» was; «العرض المقبول» once somebody is hired. */}
-      {!awaitingReview && (
-        <Link
-          href={`${base}/${hired ? "accepted" : "offers"}`}
-          data-offers-door={hired ? "accepted" : "offers"}
-          className="btn btn-primary mt-8 w-full justify-center gap-2 py-3.5 text-base"
-        >
-          {hired ? OFFERS_PAGE.acceptedButton : OFFERS_PAGE.allOffersButton}
-        </Link>
-      )}
+      <div className="mt-6 space-y-4">
+        <div className="relative">
+          <ProjectGallery photos={top.photos.map((u) => safeImageUrl(u))} alt={title}>
+            <HeroWords
+              urgent={request.isUrgent && request.isOpen}
+              status={<span className="rounded-full bg-white/90 px-2.5 py-1 text-accent-strong">{status}</span>}
+              reference={top.reference}
+              place={placeLine(scopeLabelOf(mine?.contractScope), request.location || "مدينة غير محددة", found.district)}
+              price={priceSentence(mine?.budgetMin, mine?.budgetMax)}
+              onPhoto={top.photos.length > 0}
+            />
+          </ProjectGallery>
+          <div className="absolute end-3 top-3 sm:end-4 sm:top-4">
+            <ProjectOwnerActions phone={phone} projectId={serviceDate} editHref={`${base}/edit`} />
+          </div>
+        </div>
+
+        {/* «تم إلغاء هذا المشروع» for the project's parties (owner, 10 Nov), then «مشروعك», to its publisher. */}
+        {request.cancelled && <PageBand tone="cancelled">{PROJECT_PAGE.cancelledBanner}</PageBand>}
+        <PageBand tone="own">{PROJECT_PAGE.ownBanner}</PageBand>
+
+        <PublisherBlock
+          // The app's `heading` on the owner's own row, which names no customer: the job itself.
+          heading={request.services.length > 0 ? request.services.join(" · ") : "طلب مشروع"}
+          picture={found.picture || null}
+          offers={offersMeta(request.applicationsCount, request.isOpen)}
+          views={request.views ?? 0}
+          start={startOf(mine?.specs)}
+          posted={posted}
+        />
+
+        {/* The door to the offers, where «تم العثور على مقاول» was; «العرض المقبول» once somebody is hired. */}
+        {!awaitingReview && (
+          <Link
+            href={`${base}/${hired ? "accepted" : "offers"}`}
+            data-offers-door={hired ? "accepted" : "offers"}
+            className="btn btn-primary w-full justify-center gap-2 py-3.5 text-base shadow-lift transition-transform duration-fast after:transition-transform after:duration-fast after:content-['←'] hover:-translate-y-0.5 hover:after:-translate-x-1 active:scale-[0.99]"
+          >
+            {hired ? OFFERS_PAGE.acceptedButton : OFFERS_PAGE.allOffersButton}
+          </Link>
+        )}
+
+        <DescriptionCard details={request.serviceDetails} trades={request.services} />
+        <SpecsCard brief={brief} />
+        <ReferenceStrip photos={(mine?.inspirationPhotos ?? []).map((p) => p.url)} />
+        {mine && mine.sitePhotos.length === 0 && <AddSitePhotos href={`${base}/edit`} />}
+      </div>
 
       {/* The exit from `inProgress`, which the site did not have. Accepting an
           offer writes `inProgress`, and until then nothing in `webapp/src`

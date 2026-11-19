@@ -1,0 +1,115 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+/**
+ * The top of a project's page in design F (the app's `_hero`): the project's photos one at a time, crossfading as the
+ * reader moves through them — by swipe, by the arrows, by the arrow keys — darkened at the foot where the page writes
+ * its words (`children`, drawn on the server). A project with no photo of either kind draws the same words on the
+ * app's green, so it never opens on an empty frame (the owner, 18 Nov 2026).
+ *
+ * Only the photo on show is in the page, through Next's image sizes for the width it is drawn at; the first is the
+ * page's largest paint and is fetched first. Transform and opacity only; with reduced motion, a cut. Named for the
+ * lead to swap in worker V's primitives at integration.
+ */
+import { useState } from "react";
+import Image from "next/image";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { EASE, SLOW, seconds } from "@/lib/motion";
+import { photoCount } from "@/lib/models/projectPage";
+
+const ROUND =
+  "pointer-events-auto grid size-11 place-items-center rounded-full bg-white/85 text-ink shadow-soft backdrop-blur-md transition-transform duration-fast hover:scale-105 active:scale-95";
+
+export function ProjectGallery({ photos, alt, children }: { photos: string[]; alt: string; children: React.ReactNode }) {
+  const [at, setAt] = useState(0);
+  const [from, setFrom] = useState<number | null>(null);
+  const reduce = useReducedMotion();
+  const n = photos.length;
+  if (n === 0) {
+    return (
+      <div data-project-top="green" className="relative isolate overflow-hidden rounded-3xl bg-accent px-5 pb-6 pt-16 text-white shadow-lift sm:px-8 sm:pb-8">
+        <div aria-hidden className="absolute -end-24 -top-24 size-72 rounded-full bg-white/10 blur-2xl" />
+        <div aria-hidden className="absolute -bottom-28 -start-16 size-64 rounded-full bg-black/10 blur-2xl" />
+        <div className="relative">{children}</div>
+      </div>
+    );
+  }
+  const i = Math.min(at, n - 1);
+  // Right to left: the next photo lies to the left, so a finger moving right brings it, as the app's PageView does.
+  const go = (step: number) => setAt((k) => (Math.min(k, n - 1) + step + n) % n);
+  return (
+    <div
+      data-project-top="photos"
+      className="relative isolate aspect-[4/3] touch-pan-y select-none overflow-hidden rounded-3xl bg-tint shadow-lift sm:aspect-[16/9]"
+      onPointerDown={(e) => setFrom(e.clientX)}
+      onPointerUp={(e) => {
+        if (from === null || n < 2) return;
+        const dx = e.clientX - from;
+        setFrom(null);
+        if (Math.abs(dx) > 40) go(dx > 0 ? 1 : -1);
+      }}
+      onKeyDown={(e) => {
+        if (n < 2) return;
+        if (e.key === "ArrowLeft") go(1);
+        if (e.key === "ArrowRight") go(-1);
+      }}
+      tabIndex={n > 1 ? 0 : undefined}
+      aria-roledescription={n > 1 ? "carousel" : undefined}
+    >
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={i}
+          className="absolute inset-0"
+          initial={{ opacity: 0, scale: reduce ? 1 : 1.04 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduce ? 0 : seconds(SLOW), ease: EASE.enter }}
+        >
+          <Image
+            src={photos[i]}
+            alt={alt}
+            fill
+            priority={i === 0}
+            sizes="(min-width: 1280px) 1200px, 100vw"
+            className="object-cover"
+            draggable={false}
+          />
+        </motion.div>
+      </AnimatePresence>
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent from-30% to-black/80" />
+      {n > 1 && (
+        <>
+          <div className="pointer-events-none absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-between">
+            <button type="button" aria-label="الصورة السابقة" className={ROUND} onClick={() => go(-1)}>
+              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+                <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button type="button" aria-label="الصورة التالية" className={ROUND} onClick={() => go(1)}>
+              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+                <path d="m15 6-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 top-4 flex items-center justify-center gap-1.5" aria-hidden>
+            {photos.map((p, k) => (
+              <span
+                key={`${p}:${k}`}
+                className={`h-1.5 rounded-full bg-white transition-[width,opacity] duration-medium ${k === i ? "w-5 opacity-100" : "w-1.5 opacity-60"}`}
+              />
+            ))}
+          </div>
+          <span
+            data-photo-count
+            dir="ltr"
+            className="absolute bottom-4 end-4 rounded-full bg-black/45 px-3 py-1 text-xs font-bold tabular-nums text-white backdrop-blur-sm"
+          >
+            {photoCount(i, n)}
+          </span>
+        </>
+      )}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 px-5 pb-5 pt-16 text-white sm:px-8 sm:pb-7">{children}</div>
+    </div>
+  );
+}

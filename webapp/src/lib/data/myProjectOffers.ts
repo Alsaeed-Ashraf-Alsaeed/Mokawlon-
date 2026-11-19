@@ -54,6 +54,11 @@ export interface MyProject {
   budget: Budget;
   /** Whether the project names its trades: which hint «لا توجد عروض بعد» carries. */
   hasTrades: boolean;
+  /** The customer's own picture, for the publisher block on their project's page (design F: the app's
+   *  `projectPosterPicture` on the viewer's own project); "" on Firebase. */
+  picture: string;
+  /** The project's district by the catalogue's name (the place line); null where none, and off the project page. */
+  district: string | null;
 }
 
 /** null for nobody signed in, "none" for no such project of the visitor's, "again" for a cursor that is not D11's or is
@@ -68,6 +73,7 @@ async function firebaseProject(serviceDate: string): Promise<MyProjectRead> {
   return {
     phone, request, mine: null, offers, next: null, approved: offers.find((o) => o.status === "approved") ?? null,
     total: offers.length, budget: { budgetMin: 0, budgetMax: 0 }, hasTrades: request.services.length > 0,
+    picture: "", district: null,
   };
 }
 
@@ -86,10 +92,10 @@ async function apiProject(id: string, page: ProjectPage, cursor: string | null):
       }
     }
     const won = await approvedQuote(tx, id);
-    if (page !== "project") return { me, mine, quotes, won, city: null, labels: new Map<number, string>() };
-    const city = placeNamesOf(await placeCatalogue(tx), { cityId: mine.cityId, districtId: null }).city;
+    if (page !== "project") return { me, mine, quotes, won, city: null, district: null, labels: new Map<number, string>() };
+    const { city, district } = placeNamesOf(await placeCatalogue(tx), { cityId: mine.cityId, districtId: mine.districtId });
     const labels = new Map((await tradeCatalogue(tx)).map((t) => [t.id, t.label] as const));
-    return { me, mine, quotes, won, city, labels };
+    return { me, mine, quotes, won, city, district, labels };
   });
   if (!found?.value.me) return null;
   const v = found.value;
@@ -102,6 +108,7 @@ async function apiProject(id: string, page: ProjectPage, cursor: string | null):
     offers: (v.quotes?.items ?? []).map(applicationFromQuote), next: v.quotes?.nextCursor ?? null,
     approved: v.won ? applicationFromQuote(v.won) : null, total: v.mine.applicationsCount,
     budget: { budgetMin: v.mine.budgetMin, budgetMax: v.mine.budgetMax }, hasTrades: v.mine.tradeIds.length > 0,
+    picture: v.me.imageUrl, district: v.district,
   };
 }
 
