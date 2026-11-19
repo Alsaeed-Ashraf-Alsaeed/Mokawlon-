@@ -19,6 +19,12 @@ import { morphAccepts, morphNext, type MorphEvent, type MorphState } from "./log
  * `aria-disabled` rather than `disabled`, so keyboard focus stays on it, and a
  * second press is not a second action (`morphAccepts`). A live region says each
  * state once.
+ *
+ * `showBusyLabel` puts the busy words on the button beside the spinner, as the
+ * app's buttons say «جارٍ الإرسال…» or «جارٍ رفع الصور…»; the busy face is in
+ * the same cell, so the button is as wide as those words from the first paint
+ * and nothing moves when they appear. Without it the face is the spinner alone
+ * and the words are only read out.
  */
 export function MorphButton({
   state,
@@ -26,6 +32,7 @@ export function MorphButton({
   busyLabel,
   doneLabel,
   errorLabel,
+  showBusyLabel = false,
   variant = "primary",
   className = "",
   onClick,
@@ -36,8 +43,10 @@ export function MorphButton({
   state: MorphState;
   /** The label at rest. */
   children: ReactNode;
-  /** Read out while busy; the face is the spinner. «جارٍ الحفظ…», for instance. */
+  /** Read out while busy; the face is the spinner, and these words beside it with `showBusyLabel`. «جارٍ الحفظ…». */
   busyLabel?: string;
+  /** Show `busyLabel` on the button beside the spinner, as the app does; by default it is only read out. */
+  showBusyLabel?: boolean;
   /** Beside the ✓: «تم الحفظ», «تم الإرسال». */
   doneLabel: string;
   /** In place of the label after a refusal; the label itself when omitted. */
@@ -68,13 +77,13 @@ export function MorphButton({
         <span className={`${face} ${state === "idle" ? "" : `${off} ${state === "error" ? "" : "-translate-y-3"}`}`}>{children}</span>
         <span aria-hidden="true" className={`${face} ${state === "busy" ? "" : `${off} translate-y-3`}`}>
           <Spinner className="size-[1.1em]" />
+          {showBusyLabel && busyLabel}
         </span>
         <span aria-hidden="true" className={`${face} ${state === "done" ? "" : `${off} scale-90`}`}>
-          {state === "done" && (
-            <svg className="check-draw" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m5 12.5 4.5 4.5L19 7" />
-            </svg>
-          )}
+          {/* Always drawn, so the cell keeps the ✓'s width at rest too; it draws itself in when the face arrives. */}
+          <svg className={state === "done" ? "check-draw" : undefined} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m5 12.5 4.5 4.5L19 7" />
+          </svg>
           {doneLabel}
         </span>
         {errorLabel && (

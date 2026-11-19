@@ -71,8 +71,30 @@ describe("the morphing button: label → spinner → ✓ with its message", () =
     expect(html("done")).toContain('<span class="sr-only" aria-live="polite">تم الحفظ</span>');
     expect(html("done")).toContain('class="check-draw"');
     expect(html("idle")).not.toContain("check-draw");
-    // Every face is in the one grid cell from the first paint, so the width never changes as it morphs.
+    // Every face is in the one grid cell from the first paint, so the width never changes as it morphs — the ✓ too,
+    // which widened the button by its 18px and the gap when it was drawn only on arrival.
     expect(html("idle").match(/col-start-1 row-start-1/g)).toHaveLength(3);
+    for (const s of ["idle", "busy", "error"] as MorphState[]) expect(html(s), s).toMatch(/<svg width="18" height="18"[^>]*><path d="m5 12\.5 4\.5 4\.5L19 7"><\/path><\/svg>تم الحفظ<\/span>/);
+  });
+
+  // The app's buttons say what they are doing («جارٍ الإرسال…», «جارٍ رفع الصور…»); asked, the busy face says it too.
+  it("asked, the busy face shows its words beside the spinner, in the one cell from the first paint; by default the spinner alone", () => {
+    const html = (s: MorphState, showBusyLabel?: boolean) =>
+      renderToStaticMarkup(createElement(MorphButton, { state: s, doneLabel: "تم الإرسال", busyLabel: "جارٍ الإرسال…", children: "إرسال", showBusyLabel }));
+    const busyFace = (markup: string) => /<span aria-hidden="true" class="(col-start-1 row-start-1 [^"]*)"><span aria-hidden="true" class="inline-block shrink-0 animate-spin[^"]*"><\/span>([^<]*)<\/span>/.exec(markup);
+    const shown = busyFace(html("busy", true));
+    expect(shown?.[2]).toBe("جارٍ الإرسال…");
+    expect(shown?.[1]).not.toMatch(/opacity-0/);
+    // At rest the words are already in the cell, faded and lowered: the button is their width before the press.
+    const resting = busyFace(html("idle", true));
+    expect(resting?.[2]).toBe("جارٍ الإرسال…");
+    expect(resting?.[1]).toMatch(/pointer-events-none opacity-0 translate-y-3/);
+    // Opacity and transform only, as every face.
+    expect(resting?.[1]).toMatch(/transition-\[opacity,transform\]/);
+    // Today's default: the spinner alone on the face, the words in the live region only.
+    for (const s of ["idle", "busy"] as MorphState[]) expect(busyFace(html(s))?.[2], s).toBe("");
+    expect(html("busy")).toContain('<span class="sr-only" aria-live="polite">جارٍ الإرسال…</span>');
+    expect(html("busy", true).match(/جارٍ الإرسال…/g)).toHaveLength(2);
   });
 });
 
