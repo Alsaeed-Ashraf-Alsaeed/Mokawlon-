@@ -37,6 +37,10 @@ export function ListingCard({
 }) {
   const meta = cardMetaLine(listing);
   const posted = agoLabel(parseStamp(listing.postedAt));
+  // "" when the listing names no offer or no type, or one the catalogue does not know: then no chip at all, rather
+  // than an empty pill on the photo.
+  const offer = cardOfferLabel(listing);
+  const type = cardTypeLabel(listing);
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
@@ -65,12 +69,16 @@ export function ListingCard({
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"
           />
-          <span className="absolute start-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-accent">
-            {cardOfferLabel(listing)}
-          </span>
-          <span className="absolute end-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-xs text-white">
-            {cardTypeLabel(listing)}
-          </span>
+          {offer && (
+            <span className="absolute start-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-accent">
+              {offer}
+            </span>
+          )}
+          {type && (
+            <span className="absolute end-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-xs text-white">
+              {type}
+            </span>
+          )}
           {listing.dealStatus === "sold" && (
             <span className="absolute bottom-3 start-3 rounded-full bg-ink/85 px-2.5 py-1 text-xs text-white">
               تم البيع
