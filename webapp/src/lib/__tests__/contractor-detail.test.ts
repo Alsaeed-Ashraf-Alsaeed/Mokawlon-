@@ -12,7 +12,7 @@ import type { Review } from "@/lib/models/review";
 import type { ContractorCardView } from "@/lib/models/contractorCard";
 import { relatedFrom } from "@/lib/data/contractorRelated";
 import {
-  contractorPageFromPostgres, contractorSitemapFromPostgres, REVIEWS_PAGE,
+  contractorPageFromPostgres, contractorSitemapFromPostgres,
 } from "@/lib/data/contractorPagePostgres";
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
@@ -275,10 +275,6 @@ describe("the page from Postgres: a redirect for every address that is not the s
     expect(await contractorPageFromPostgres(db, places, trades, "nobody-here")).toEqual({ kind: "missing" });
     expect(seen.some((s) => /portfolio_total/.test(s))).toBe(false);
     expect(await contractorPageFromPostgres(db, places, trades, "  ")).toEqual({ kind: "missing" });
-  });
-
-  it("the page reads the newest reviews, one C3 page as the app's profile holds it (B2)", () => {
-    expect(REVIEWS_PAGE).toBe(15);
   });
 });
 

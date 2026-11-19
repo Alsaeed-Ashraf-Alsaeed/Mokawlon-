@@ -76,6 +76,10 @@ export const tabLabel = (kind: RatingKind | null, count: number): string =>
 /** Under a kind's tab, beside its stars and average: «تقييم المشاريع · 3» (ratings_page.dart's _KindLine). */
 export const kindLine = (kind: RatingKind, count: number): string => `${ratingOf(kind)} · ${count}`;
 
+/** The standing note under a contractor's ratings card, shown to everybody (each_worker_page.dart's _reviewRule). Here and not in
+ *  the page, which Next.js lets export only its own fields. */
+export const REVIEW_RULE = "لا يمكن التقييم إلا لعميل قَبِل عرض هذا المقاول على مشروعه، ومرة واحدة لكل مشروع.";
+
 /** The way from a profile's ratings card to every rating (public_profile_page.dart's kPublicRatingsOpen). */
 export const RATINGS_OPEN = "عرض كل التقييمات";
 

@@ -1,12 +1,14 @@
-// منصة مقاولون — every review of one contractor, as the app lists them (B2): the profile draws six, then
-// «عرض كل التقييمات (N)» opens /contractor/<slug>/reviews, «التقييمات (N)», fifteen at a time, «عرض المزيد» for the
-// next fifteen, a failed page in the app's words, and the contractor's reply there as on the profile. Before it the
-// site's profile drew twelve and had no way to the rest. The app's: contractor_reviews_page.dart and
-// each_worker_page.dart's `_reviewsCard`. Expectations are written out; the Dart is read only to hold the words to it.
-import { readFileSync } from "node:fs";
+// منصة مقاولون — every rating of one contractor, as the app shows them since S-C1 and the owner's header of 15 Nov 2026: the contractor's
+// page draws ONE rating, the combined card (the overall, its stars, «من 7 تقييمات») and «عرض كل التقييمات», with the app's rule under it;
+// the card opens /contractor/<slug>/reviews, the app's public ratings page (ratings_page.dart read only, public_profile_page.dart's
+// publicRatingsPage): «تقييمات {name}», the card again, «الكل (N)» and a tab per kind, a kind's own line, «تفاصيل تقييم المشاريع» on the
+// projects tab, each rating with the contractor's answer under «رد {name}», twenty a page, and a notice's `?rating=` looked for in «الكل»
+// (five pages at most), drawn marked and in view, or said gone. The six reviews and their list (contractor_reviews_page.dart) are gone
+// from the app (c681900d) and from here. Expectations are written out; the Dart is read only to hold the words and the rules to it.
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isValidElement, type ReactNode } from "react";
+import { isValidElement } from "react";
 
 // React's state, transitions and effects stood in, so AppendList runs as a function and its «عرض المزيد» is the
 // handler the browser calls.
@@ -24,17 +26,24 @@ vi.mock("react", async (original) => ({
 vi.mock("@/components/nav/AppLink", () => ({ AppLink: function AppLink() { return null; } }));
 vi.mock("@/components/Busy", () => ({ Spinner: function Spinner() { return null; } }));
 vi.mock("@/lib/navProgress", () => ({ beginNav: () => {}, endNav: () => {} }));
+vi.mock("server-only", () => ({}));
 
 // The pages' server reads, stood in; the build's sign-in.
 const reads = vi.hoisted(() => ({
-  page: null as unknown, list: null as unknown, more: null as unknown,
-  asked: [] as unknown[], mode: "api" as "api" | "firebase",
+  page: null as unknown, who: null as unknown, asked: [] as unknown[], mode: "api" as "api" | "firebase",
+  ratings: (() => null) as (q: { kind?: string; cursor?: string }) => unknown,
 }));
 vi.mock("@/lib/data/contractorPage", () => ({
   loadContractorPage: async () => reads.page,
   relatedContractors: async () => [],
-  loadContractorReviews: async (address: string, after: string | null) => { reads.asked.push(["list", address, after]); return reads.list; },
-  moreContractorReviews: async (account: string, cursor: string) => { reads.asked.push(["more", account, cursor]); return reads.more; },
+  loadContractorRatings: async (address: string) => { reads.asked.push(["who", address]); return reads.who; },
+}));
+vi.mock("@/lib/data/ratingsPages", async (orig) => ({
+  ...(await orig<object>()),
+  publicRatingsRead: async (door: string, key: string, q: { kind?: string; cursor?: string }) => {
+    reads.asked.push(["ratings", door, key, q]);
+    return reads.ratings(q);
+  },
 }));
 vi.mock("@/lib/auth/signInMode", async (orig) => ({ ...(await orig<object>()), signInFrom: () => reads.mode }));
 vi.mock("next/navigation", async (orig) => ({
@@ -44,7 +53,7 @@ vi.mock("next/navigation", async (orig) => ({
   permanentRedirect: (to: string) => { throw new Error(`NEXT_REDIRECT 308 ${to}`); },
 }));
 
-// C2's resolution and body, stood in for the Postgres loaders; C3 runs for real against a stand-in database.
+// C2's resolution and body, stood in for the Postgres loader.
 const c2 = vi.hoisted(() => ({ hit: null as unknown, detail: null as unknown }));
 vi.mock("../../../../backend/core/src/contractor-detail.ts", async (orig) => ({
   ...(await orig<object>()),
@@ -52,26 +61,31 @@ vi.mock("../../../../backend/core/src/contractor-detail.ts", async (orig) => ({
   contractorById: async () => c2.detail,
 }));
 
+import { BAD_CURSOR, LOAD_MORE, LOAD_MORE_FAILED } from "@/lib/models/allReviews";
+import { contractorDetailFromCore } from "@/lib/models/contractorDetail";
 import {
-  ALL_REVIEWS_LINK, BAD_CURSOR, LOAD_MORE, LOAD_MORE_FAILED, REVIEWS_ON_PROFILE, allReviewsLink, reviewsCount, reviewsTitle,
-} from "@/lib/models/allReviews";
-import { contractorDetailFromCore, detailFromUser } from "@/lib/models/contractorDetail";
-import { userFromJson } from "@/lib/models/user";
-import { contractorPageFromPostgres, contractorReviewsFromPostgres, reviewsPage } from "@/lib/data/contractorPagePostgres";
+  KIND_WORDS, RATINGS_OPEN, RATINGS_WORDS, REVIEW_RULE, kindLine, overallCountLine, tabLabel, type RatingSummary, type RatingView,
+} from "@/lib/models/ratings";
+import { contractorPageFromPostgres } from "@/lib/data/contractorPagePostgres";
+import { SEEK_PAGES, seekRating, type RatingsRead } from "@/lib/data/ratingsPages";
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
 import { AppendList } from "@/components/layout/AppendList";
-import { ReviewItem, Reviews, REVIEWS_LIST } from "@/components/Reviews";
 import { AppLink } from "@/components/nav/AppLink";
 import { SeeAll } from "@/components/SeeAll";
-import { ContractorReply } from "@/components/ContractorReply";
-import { ReviewReply } from "@/components/ReviewReply";
-import { encodeCursor } from "../../../../backend/core/src/cursor.ts";
+import { Reviews } from "@/components/Reviews";
+import { RATINGS_LIST, RatingsBoard, moreHref, ratingRows, tabHref } from "@/components/ratings/RatingsBoard";
+import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
+import { RatingsTabs } from "@/components/ratings/RatingsTabs";
+import { RatingTile } from "@/components/ratings/RatingTile";
+import { FocusRating } from "@/components/ratings/FocusRating";
+import { OwnRatingsLink } from "@/components/ratings/OwnRatingsLink";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
-import type { Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
 
 const ROOT = join(__dirname, "../../../..");
 const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
+/** A Dart string written over two lines ('…، '\n'…') read as the one string it is. */
+const joined = (s: string) => s.replace(/'\s*\n\s*'/g, "");
 
 type El = { type: unknown; props: Record<string, unknown> };
 function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
@@ -80,323 +94,342 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
   const el = node as El;
   if (pick(el)) out.push(el);
   all(el.props.children, pick, out);
+  for (const k of ["footer"]) all(el.props[k], pick, out);
   return out;
 }
 const words = (el: El) => [el.props.children].flat(4).filter((c) => typeof c === "string").join("").trim();
+const named = (name: string) => (e: El) => typeof e.type === "function" && (e.type as { name: string }).name === name;
 
 const ACCOUNT = "01890a5d-ac96-774b-bcce-b302099d0001";
 const SLUG = "moassasat-albinaa-7h3k";
 const PROFILE = `/contractor/${SLUG}`;
-// Declared in backend/etl/fixtures/known-numbers.txt.
-const PHONE = "+966552170006";
+const BASE = `${PROFILE}/reviews`;
+const NAME = "مؤسسة البناء";
+const PHOTO = "https://img.example/him.webp";
 
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
-  id: ACCOUNT, slug: SLUG, matchedBy: "slug", name: "مؤسسة البناء", imageUrl: "", aboutMe: "", cityId: 1, regionId: 1,
+  id: ACCOUNT, slug: SLUG, matchedBy: "slug", name: NAME, imageUrl: "", aboutMe: "", cityId: 1, regionId: 1,
   verified: false, nafathVerified: false, joinedAt: "2025-01-02", isAvailable: true,
   ratingCount: 39, ratingAvg: 4.5, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
   trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
   portfolio: [], portfolioTotal: 0, jobsDoneCount: 0, overall: { count: 39, avg: 4.5 }, ...over,
 });
-const coreReview = (i: number): CoreReview => ({
-  id: `r${i}`, rate: 5, body: `نص ${i}`, reply: null, repliedAt: null, writtenAt: "2026-01-02T07:00:00.000Z",
-  raterName: `عميل ${i}`, legacy: false, criteria: {},
-});
-const reviews = (n: number) => Array.from({ length: n }, (_, i) => coreReview(i + 1));
 const names = { trades: ["سباك"], city: "الرياض" };
 
-/** C3's rows as Postgres answers them, newest first, one day apart. */
-const uuid = (i: number) => `01890a5d-ac96-774b-bcce-b302099f${String(i).padStart(4, "0")}`;
-const day = (i: number) => `2026-01-${String(31 - i).padStart(2, "0")}`;
-const c3Row = (i: number) => ({
-  id: uuid(i), rate: 4, body: `نص ${i}`, reply: i === 1 ? "شكرا" : null, replied_at: null,
-  written_at: new Date(`${day(i)}T00:00:00Z`), legacy: false, criteria: {}, rater_name: `عميل ${i}`,
-  sort_key: `${day(i)} 00:00:00+00`,
+const SUMMARY: RatingSummary = {
+  overall: { count: 7, avg: 4.4 }, project: { count: 3, avg: 4.7 }, property: { count: 4, avg: 4.2 }, good: { count: 0, avg: null },
+};
+const rating = (id: string, over: Partial<RatingView> = {}): RatingView => ({
+  kind: "project", id, kindLabel: "مشروع", title: `ترميم ${id}`, rate: 4, body: `نص ${id}`, writtenAt: "2026-11-14T10:00:00.000Z",
+  day: "2026-11-14", reply: "", replyDay: "", raterName: `عميل ${id}`, raterImageUrl: "", criteria: [], ...over,
 });
-/** A database answering C3 with `n` rows (C3 asks for one past its page), and what it was asked. */
-function c3Db(n: number) {
-  const asked: { sql: string; params: unknown[] }[] = [];
-  return {
-    asked,
-    db: {
-      query: async (sql: string, params: unknown[] = []) => {
-        asked.push({ sql, params });
-        if (/FROM review_feed/.test(sql)) return { rows: Array.from({ length: n }, (_, i) => c3Row(i + 1)) };
-        return { rows: [] };
-      },
-    },
-  };
-}
+const read = (items: RatingView[], next: string | null): RatingsRead => ({ summary: SUMMARY, items, next });
+const answered = (r: RatingsRead) => ({ kind: "page", read: r });
 
 beforeEach(() => {
   hooks.states = []; hooks.i = 0; hooks.pending = [];
-  reads.page = null; reads.list = null; reads.more = null; reads.asked = []; reads.mode = "api";
+  reads.page = null; reads.asked = []; reads.mode = "api";
+  reads.who = { kind: "page", slug: SLUG, profilePath: PROFILE, name: NAME, imageUrl: PHOTO };
+  reads.ratings = () => answered(read([rating("a")], null));
   c2.hit = { id: ACCOUNT, slug: SLUG, matchedBy: "slug" }; c2.detail = core();
 });
 
-describe("the words and the rule are the app's", () => {
-  it("as the site says them", () => {
-    expect(REVIEWS_ON_PROFILE).toBe(6);
-    expect(ALL_REVIEWS_LINK).toBe("عرض كل التقييمات");
-    expect(LOAD_MORE).toBe("عرض المزيد");
-    expect(LOAD_MORE_FAILED).toBe("تعذر تحميل المزيد، حاول مرة أخرى");
-    expect(BAD_CURSOR).toBe("تعذر تحميل المزيد، أعد فتح الصفحة");
-  });
-
-  // Since 12 Nov 2026 the app's list says it holds project reviews: «تقييمات المشاريع (N)», «عرض كل تقييمات المشاريع (N)»,
-  // «لا توجد تقييمات مشاريع بعد» (mokawlon-25's crop of a contractor's page; taker). The site is paused (owner, 12 Nov 2026:
-  // «forget about the site we will do everything in the app only») and keeps «التقييمات (N)», «عرض كل التقييمات» and
-  // «لا توجد تقييمات بعد»: where the two differ, the pins below record the app's words for whoever takes the site up again.
+describe("the words and the rules are the app's", () => {
   it("held to the Dart", () => {
-    const list = dart("ui/pages/contractor_reviews_page.dart");
-    expect(list).toContain("const int kReviewsOnProfile = 6;");
-    expect(list).toContain("const String kAllReviewsLink = 'عرض كل تقييمات المشاريع';");
-    expect(list).toContain("const String kProjectReviewsTitle = 'تقييمات المشاريع';");
-    expect(list).toContain("const String kLoadMore = 'عرض المزيد';");
-    expect(list).toContain("const String kLoadMoreFailed = 'تعذر تحميل المزيد، حاول مرة أخرى';");
-    expect(list).toContain("'$kProjectReviewsTitle ($total)'");
-    expect(list).toContain("final int total = widget.total > _reviews.length ? widget.total : _reviews.length;");
-    expect(dart("data/api/api_messages.dart")).toContain("'bad_cursor': 'تعذر تحميل المزيد، أعد فتح الصفحة',");
-    const profile = dart("ui/pages/each_worker_page.dart");
-    expect(profile).toContain("for (final RateModel review in reviews.take(kReviewsOnProfile))");
-    expect(profile).toContain("bool get _hasMoreReviews => reviews.length > kReviewsOnProfile || (_drawingServed && _reviewsCursor != null);");
-    expect(profile).toContain("_seeAll('$kAllReviewsLink (${eachWorker!.reviewCount > reviews.length ? eachWorker!.reviewCount : reviews.length})', _openAllReviews)");
+    const page = dart("ui/pages/ratings_page.dart");
+    // «الكل» first, then a tab per kind, each with its count; under a kind's tab its line; the card's count.
+    expect(page).toContain("for (final RatingKind? kind in <RatingKind?>[null, ...RatingKind.values])");
+    expect(page).toContain("label: Text('${kind?.plural ?? kRatingsAll} (${summary.of(kind).count})'");
+    expect([tabLabel(null, 7), tabLabel("project", 3), tabLabel("good", 0)]).toEqual(["الكل (7)", "المشاريع (3)", "السلع (0)"]);
+    expect(page).toContain("'${kind.ratingOf} · ${rating.count}',");
+    expect(kindLine("property", 4)).toBe("تقييم العقارات · 4");
+    expect(page).toContain("Text('من ${ratingsCounted(rating.count, afterPreposition: true)}'");
+    expect(overallCountLine(7)).toBe("من 7 تقييمات");
+    // A kind with nothing in it says so; «الكل» with nothing in it is already said by the card. The criteria: the projects tab only.
+    expect(page).toContain("(state.tab == null ? const SizedBox.shrink() : _EmptyLine(text: state.tab!.emptyLine))");
+    expect(page).toContain("if (state.tab == RatingKind.project && tab.items.any((RatingItem i) => i.criteria.isNotEmpty))");
+    // A notice's rating: five pages of «الكل» at most, and «gone» only for a list read to its end without it.
+    const cubit = dart("logic/ratings_cubit/ratings_cubit.dart");
+    expect(cubit).toContain(`seek(String id, {int pages = ${SEEK_PAGES}}) async {`);
+    expect(cubit).toContain("if (all.next == null) return (item: null, ended: true);");
+    expect(cubit).toContain("if (read >= pages) return (item: null, ended: false);");
+    // The public page is that page, read only, under the person's name.
+    const profile = dart("ui/pages/public_profile_page.dart");
+    expect(profile).toContain(`const String kPublicRatingsOpen = '${RATINGS_OPEN}';`);
+    expect(profile).toContain("      readOnly: true,\n      replyLabel: 'رد $name',");
+    // The contractor's page: the card through the contractor's own door, the contractor on his own page sent to his own ratings,
+    // and the rule under it for everybody.
+    const worker = dart("ui/pages/each_worker_page.dart");
+    expect(worker).toContain("PublicRatingsCard(door: ProfileDoor.contractor, thing: eachWorker!.slug, name: eachWorker!.name,");
+    expect(worker).toContain("onOpen: isViewingSelf");
+    expect(joined(worker)).toContain(`'${REVIEW_RULE}',`);
+    // The six reviews and their list are gone from the app; «عرض المزيد» and its failure now live on the works' list.
+    expect(existsSync(join(ROOT, "mobile-app/lib/ui/pages/contractor_reviews_page.dart"))).toBe(false);
+    expect(worker).not.toContain("kReviewsOnProfile");
+    const works = dart("ui/pages/contractor_works_page.dart");
+    expect(works).toContain(`const String kLoadMore = '${LOAD_MORE}';`);
+    expect(works).toContain(`const String kLoadMoreFailed = '${LOAD_MORE_FAILED}';`);
+    expect(dart("data/api/api_messages.dart")).toContain(`'bad_cursor': '${BAD_CURSOR}',`);
   });
 
-  it("the link: past six in hand, or another page; the count is the served one, or what is in hand when more", () => {
-    expect(allReviewsLink(PROFILE, 39, 15, "c")).toEqual({ href: `${PROFILE}/reviews`, label: "عرض كل التقييمات (39)" });
-    expect(allReviewsLink(PROFILE, 4, 7, null)).toEqual({ href: `${PROFILE}/reviews`, label: "عرض كل التقييمات (7)" });
-    expect(allReviewsLink(PROFILE, 6, 6, "c")).toEqual({ href: `${PROFILE}/reviews`, label: "عرض كل التقييمات (6)" });
-    expect(allReviewsLink(PROFILE, 6, 6, null)).toBeNull();
-    expect(allReviewsLink(PROFILE, 9, 0, null)).toBeNull();
-    expect(reviewsCount(39, 15)).toBe(39);
-    expect(reviewsCount(3, 15)).toBe(15);
-    expect(reviewsTitle(39, 15)).toBe("التقييمات (39)");
-    expect(reviewsTitle(0, 2)).toBe("التقييمات (2)");
+  it("a tab's address, and «عرض المزيد»'s in the tab it belongs to", () => {
+    expect(tabHref(BASE, null)).toBe(BASE);
+    expect(tabHref(BASE, "good")).toBe(`${BASE}?kind=good`);
+    expect(moreHref(BASE, null, "c/1+")).toBe(`${BASE}?after=c%2F1%2B`);
+    expect(moreHref(BASE, "project", "c/1+")).toBe(`${BASE}?kind=project&after=c%2F1%2B`);
   });
 });
 
-describe("the profile draws six, then the link", () => {
-  it("from Postgres: the first six of the page held, and the link to the list", () => {
-    const v = contractorDetailFromCore(core({ ratingCount: 4 }), reviews(7), names);
-    expect(v.reviews.map((r) => r.id)).toEqual(["r1", "r2", "r3", "r4", "r5", "r6"]);
-    expect(v.allReviews).toEqual({ href: `${PROFILE}/reviews`, label: "عرض كل التقييمات (7)" });
+describe("the contractor's page: one rating", () => {
+  const render = async (view: unknown) => {
+    reads.page = { kind: "page", view };
+    const { default: Page } = await import("@/app/contractor/[address]/page");
+    return Page({ params: Promise.resolve({ address: SLUG }) } as never);
+  };
+
+  it("the card with the overall, «عرض كل التقييمات» to every rating (or the contractor's own), the rule; no reviews, no list", async () => {
+    const tree = await render(contractorDetailFromCore(core(), [], names));
+    const [card] = all(tree, (e) => e.type === RatingsOverallCard);
+    expect(card.props.rating).toEqual({ count: 39, avg: 4.5 });
+    const [open] = all(card.props.footer, (e) => e.type === OwnRatingsLink);
+    expect(open.props).toMatchObject({ href: BASE, owned: { accountId: ACCOUNT } });
+    expect(words(open)).toBe(RATINGS_OPEN);
+    expect(all(tree, (e) => e.type === "p").map(words)).toContain(REVIEW_RULE);
+    expect(all(tree, (e) => e.type === Reviews)).toEqual([]);
+    expect(all(tree, (e) => e.type === SeeAll && String(e.props.href).endsWith("/reviews"))).toEqual([]);
   });
 
-  it("six or fewer and no page after: all of them, and no link; another page: the link", () => {
-    expect(contractorDetailFromCore(core(), reviews(6), names).allReviews).toBeNull();
-    expect(contractorDetailFromCore(core(), reviews(6), names).reviews).toHaveLength(6);
-    expect(contractorDetailFromCore(core(), reviews(3), names, "next").allReviews)
-      .toEqual({ href: `${PROFILE}/reviews`, label: "عرض كل التقييمات (39)" });
+  it("no card where there is no door to every rating (no slug), and nobody's own page in a Firebase build", async () => {
+    expect(all(await render(contractorDetailFromCore(core({ slug: null }), [], names)), (e) => e.type === RatingsOverallCard)).toEqual([]);
+    reads.mode = "firebase";
+    const [card] = all(await render(contractorDetailFromCore(core(), [], names)), (e) => e.type === RatingsOverallCard);
+    expect(all(card.props.footer, (e) => e.type === OwnRatingsLink)[0].props.owned).toBeNull();
   });
 
-  it("from Firestore: the twelve it reads, and no link (that build goes whole)", () => {
-    const u = userFromJson({ name: "x", services: [], projects: [], jobsDone: [] }, PHONE);
-    const twelve = Array.from({ length: 12 }, (_, i) => ({
-      id: `f${i}`, raterPhone: "", raterName: "", raterImageUrl: "", rate: 5, body: "", date: "", reply: "", replyDate: "",
-    }));
-    const v = detailFromUser(u, twelve);
-    expect(v.reviews).toHaveLength(12);
-    expect(v.allReviews).toBeNull();
-  });
-
-  it("the Postgres page asks C3 for its page of fifteen and hands on the cursor", async () => {
-    const { db, asked } = c3Db(16);
+  it("the Postgres page reads C2 and no review list", async () => {
+    const asked: string[] = [];
+    const db = { query: async (sql: string) => { asked.push(sql); return { rows: [] }; } };
     const places = makePlaces(async () => ({ regions: [], cities: [{ id: 1, name: "الرياض", regionId: 1, isRegion: true }], districts: [] }));
     const trades = makeTrades(async () => [{ id: 7, label: "سباك" }]);
     const page = await contractorPageFromPostgres(db, places, trades, SLUG);
-    const c3 = asked.find((a) => /FROM review_feed/.test(a.sql))!;
-    expect(c3.params.at(-1)).toBe(16);
     if (page.kind !== "page") throw new Error(page.kind);
-    expect(page.view.reviews).toHaveLength(6);
-    expect(page.view.allReviews).toEqual({ href: `${PROFILE}/reviews`, label: "عرض كل التقييمات (39)" });
-  });
-
-  it("the profile draws the link under the reviews, and no link where the view has none", async () => {
-    const { default: Page } = await import("@/app/contractor/[address]/page");
-    const linkTo = async (view: unknown) => {
-      reads.page = { kind: "page", view };
-      const tree = await Page({ params: Promise.resolve({ address: SLUG }) } as never);
-      // The profile's footer (SeeAll), run as the function it is: the link it draws.
-      return all(tree, (e) => e.type === SeeAll && e.props.href === `${PROFILE}/reviews`)
-        .flatMap((e) => all(SeeAll(e.props as never), (l) => l.type === AppLink && l.props.href === `${PROFILE}/reviews`));
-    };
-    const drawn = contractorDetailFromCore(core(), reviews(7), names);
-    const [link] = await linkTo(drawn);
-    expect(words(link)).toBe("عرض كل التقييمات (39)");
-    reads.page = { kind: "page", view: drawn };
-    const tree = await Page({ params: Promise.resolve({ address: SLUG }) } as never);
-    expect((all(tree, (e) => e.type === Reviews)[0].props.reviews as unknown[]).length).toBe(6);
-    expect(await linkTo(contractorDetailFromCore(core(), reviews(6), names))).toEqual([]);
+    expect(page.view.overall).toEqual({ count: 39, avg: 4.5 });
+    expect(asked.filter((s) => /review/i.test(s))).toEqual([]);
   });
 });
 
-describe("the list's reads (Postgres)", () => {
-  it("the slug: the name, the served count, the account, one C3 page from the newest", async () => {
-    const { db, asked } = c3Db(16);
-    const out = await contractorReviewsFromPostgres(db, SLUG, null);
-    if (out.kind !== "page") throw new Error(out.kind);
-    expect({ ...out, reviews: out.reviews.length }).toEqual({
-      kind: "page", profilePath: PROFILE, name: "مؤسسة البناء", served: 39, accountId: ACCOUNT, reviews: 15,
-      nextCursor: encodeCursor("newest", `${day(15)} 00:00:00+00`, uuid(15)),
-    });
-    expect(out.reviews[0]).toMatchObject({ id: uuid(1), raterName: "عميل 1", rate: 4, body: "نص 1", reply: "شكرا", raterKey: null });
-    expect(asked.filter((a) => /FROM review_feed/.test(a.sql))).toHaveLength(1);
-    expect(asked[0].params).toEqual([ACCOUNT, 16]);
-  });
-
-  it("from a cursor: the page after it", async () => {
-    const { db, asked } = c3Db(3);
-    const cursor = encodeCursor("newest", `${day(15)} 00:00:00+00`, uuid(15));
-    const out = await contractorReviewsFromPostgres(db, SLUG, cursor);
-    if (out.kind !== "page") throw new Error(out.kind);
-    expect(out.nextCursor).toBeNull();
-    expect(asked[0].sql).toContain("(r.written_at, r.id) <");
-    expect(asked[0].params).toEqual([ACCOUNT, `${day(15)} 00:00:00+00`, uuid(15), 16]);
-  });
-
-  it("any address but the slug goes to the slug's list; nobody, or blank, is missing", async () => {
-    const { db } = c3Db(0);
-    c2.hit = { id: ACCOUNT, slug: SLUG, matchedBy: "legacy" };
-    expect(await contractorReviewsFromPostgres(db, PHONE, null)).toEqual({ kind: "redirect", to: `${PROFILE}/reviews` });
-    c2.hit = { id: ACCOUNT, slug: SLUG, matchedBy: "id" };
-    expect(await contractorReviewsFromPostgres(db, ACCOUNT, null)).toEqual({ kind: "redirect", to: `${PROFILE}/reviews` });
-    c2.hit = null;
-    expect(await contractorReviewsFromPostgres(db, "nobody", null)).toEqual({ kind: "missing" });
-    expect(await contractorReviewsFromPostgres(db, "  ", null)).toEqual({ kind: "missing" });
-    c2.hit = { id: ACCOUNT, slug: SLUG, matchedBy: "slug" }; c2.detail = null;
-    expect(await contractorReviewsFromPostgres(db, SLUG, null)).toEqual({ kind: "missing" });
-  });
-
-  it("a cursor C3 did not mint starts the list again; a nameless contractor is «مقاول»", async () => {
-    const { db } = c3Db(2);
-    expect(await contractorReviewsFromPostgres(db, SLUG, "garbage")).toEqual({ kind: "restart", to: `${PROFILE}/reviews` });
-    c2.detail = core({ name: "  " });
-    const out = await contractorReviewsFromPostgres(db, SLUG, null);
-    expect(out.kind === "page" && out.name).toBe("مقاول");
-  });
-
-  it("«عرض المزيد»'s page: the next fifteen; a refused cursor is null; any other failure is not swallowed", async () => {
-    const { db } = c3Db(16);
-    const page = await reviewsPage(db, ACCOUNT, encodeCursor("newest", `${day(1)} 00:00:00+00`, uuid(1)));
-    expect(page?.reviews).toHaveLength(15);
-    expect(await reviewsPage(db, ACCOUNT, "garbage")).toBeNull();
-    const broken = { query: async () => { throw new Error("down"); } };
-    await expect(reviewsPage(broken, ACCOUNT, null)).rejects.toThrow("down");
-  });
-});
-
-describe("the list's page", () => {
-  const list = (over: Record<string, unknown> = {}) => ({
-    kind: "page", profilePath: PROFILE, name: "مؤسسة البناء", served: 39, accountId: ACCOUNT,
-    reviews: [{ id: "a", raterName: "عميل", raterImageUrl: "", rate: 5, body: "", when: null, reply: null, raterKey: null }],
-    nextCursor: "c/1+", ...over,
-  });
-  const render = async (after?: string) => {
+describe("the ratings page", () => {
+  const render = async (q: Record<string, string> = {}) => {
     const { default: Page } = await import("@/app/contractor/[address]/reviews/page");
-    return Page({ params: Promise.resolve({ address: SLUG }), searchParams: Promise.resolve(after ? { after } : {}) } as never);
+    return Page({ params: Promise.resolve({ address: SLUG }), searchParams: Promise.resolve(q) } as never) as Promise<unknown>;
+  };
+  const boardOf = async (q: Record<string, string> = {}) => {
+    const tree = await render(q);
+    const [board] = all(tree, (e) => e.type === RatingsBoard);
+    return { tree, board: board.props as Parameters<typeof RatingsBoard>[0] };
   };
 
-  it("«التقييمات (N)», the reviews, and «عرض المزيد» as a link to the next page, failing in the app's words", async () => {
-    reads.list = list();
-    const tree = await render();
-    expect(words(all(tree, (e) => e.type === "h1")[0])).toBe("التقييمات (39)");
-    const [more] = all(tree, (e) => e.type === AppendList);
-    expect(more.props).toMatchObject({
-      listClassName: REVIEWS_LIST, initialNext: "c/1+", initialHref: `${PROFILE}/reviews?after=c%2F1%2B`,
-      label: "عرض المزيد", failedLabel: "تعذر تحميل المزيد، حاول مرة أخرى",
-    });
-    const items = all(more.props.children, (e) => e.type === ReviewItem);
-    expect(items.map((i) => i.props.replyAs)).toEqual([{ from: "api", account: ACCOUNT }]);
-    expect(reads.asked).toEqual([["list", SLUG, null]]);
+  it("«تقييمات {name}», the board on «الكل» with the answers under «رد {name}» beside the contractor's photo", async () => {
+    reads.ratings = () => answered(read([rating("a"), rating("b")], "c/1+"));
+    const { tree, board } = await boardOf();
+    expect(words(all(tree, (e) => e.type === "h1")[0])).toBe(`تقييمات ${NAME}`);
+    expect(board).toMatchObject({ summary: SUMMARY, next: "c/1+", kind: null, base: BASE, gone: false });
+    expect(board.items.map((r) => r.id)).toEqual(["a", "b"]);
+    expect(board.tiles).toEqual({ replyLabel: `رد ${NAME}`, replierImageUrl: PHOTO, focusId: null });
+    expect(reads.asked).toEqual([["who", SLUG], ["ratings", "contractor", SLUG, {}]]);
   });
 
-  it("a later page is read from its cursor; no reply widget in a Firebase build", async () => {
-    reads.list = list({ nextCursor: null });
-    reads.mode = "firebase";
-    const tree = await render("c/1+");
-    expect(reads.asked).toEqual([["list", SLUG, "c/1+"]]);
-    const [more] = all(tree, (e) => e.type === AppendList);
-    expect(more.props.initialHref).toBeNull();
-    expect(all(more.props.children, (e) => e.type === ReviewItem).map((i) => i.props.replyAs)).toEqual([null]);
+  it("a tab is `?kind=`, a later page `?after=`; a kind nobody has is «الكل»", async () => {
+    await boardOf({ kind: "property", after: "c/1+" });
+    expect(reads.asked.at(-1)).toEqual(["ratings", "contractor", SLUG, { kind: "property", cursor: "c/1+" }]);
+    const { board } = await boardOf({ kind: "workers" });
+    expect(board.kind).toBeNull();
+    expect(reads.asked.at(-1)).toEqual(["ratings", "contractor", SLUG, {}]);
   });
 
-  it("«عرض المزيد»: the next page drawn as reviews, or the API's words for a cursor it refuses", async () => {
-    reads.list = list();
-    const [more] = all(await render(), (e) => e.type === AppendList);
-    const load = more.props.load as (c: string) => Promise<{ rows: ReactNode; next: string | null; href: string | null; failed?: string }>;
-    reads.more = { reviews: [{ id: "b", raterName: "", raterImageUrl: "", rate: 3, body: "", when: null, reply: null, raterKey: null }], nextCursor: "c/2" };
-    const page = await load("c/1+");
-    expect(reads.asked.at(-1)).toEqual(["more", ACCOUNT, "c/1+"]);
-    expect(all(page.rows, (e) => e.type === ReviewItem).map((i) => [(i.props.review as { id: string }).id, i.props.replyAs]))
-      .toEqual([["b", { from: "api", account: ACCOUNT }]]);
-    expect([page.next, page.href, page.failed]).toEqual(["c/2", `${PROFILE}/reviews?after=c%2F2`, undefined]);
-    reads.more = { reviews: [], nextCursor: null };
-    expect(await load("c/2")).toEqual({ rows: [], next: null, href: null });
-    reads.more = null;
-    expect(await load("bad")).toEqual({ rows: null, next: null, href: null, failed: "تعذر تحميل المزيد، أعد فتح الصفحة" });
+  it("«عرض المزيد»: the next twenty of the tab as tiles, the next address, or the page's failure", async () => {
+    const { board } = await boardOf({ kind: "project" });
+    reads.ratings = (q) => (q.cursor === "c1" ? answered(read([rating("c")], "c2")) : { kind: "restart" });
+    const more = await board.load("c1");
+    expect(reads.asked.at(-1)).toEqual(["ratings", "contractor", SLUG, { kind: "project", cursor: "c1" }]);
+    const tiles = all(more.rows, (e) => e.type === RatingTile);
+    expect(tiles.map((t) => [(t.props.r as RatingView).id, t.props.replyLabel, t.props.replierImageUrl])).toEqual([["c", `رد ${NAME}`, PHOTO]]);
+    expect([more.next, more.href, more.failed]).toEqual(["c2", `${BASE}?kind=project&after=c2`, undefined]);
+    expect(await board.load("bad")).toEqual({ rows: null, next: null, href: null, failed: RATINGS_WORDS.loadFailed });
   });
 
-  it("no reviews: the empty line, no list", async () => {
-    reads.list = list({ reviews: [], nextCursor: null, served: 0 });
-    const tree = await render();
-    expect(all(tree, (e) => e.type === AppendList)).toEqual([]);
-    expect(all(tree, (e) => e.type === Reviews)[0].props.reviews).toEqual([]);
-  });
-
-  it("another address goes for good, a bad cursor starts again, nobody is not found", async () => {
-    reads.list = { kind: "redirect", to: `${PROFILE}/reviews` };
-    await expect(render()).rejects.toThrow(`NEXT_REDIRECT 308 ${PROFILE}/reviews`);
-    reads.list = { kind: "restart", to: `${PROFILE}/reviews` };
-    await expect(render("bad")).rejects.toThrow(`NEXT_REDIRECT 307 ${PROFILE}/reviews`);
-    reads.list = { kind: "missing" };
+  it("another address goes for good, a cursor not minted starts the tab again, nobody is not found", async () => {
+    reads.who = { kind: "redirect", to: BASE };
+    await expect(render()).rejects.toThrow(`NEXT_REDIRECT 308 ${BASE}`);
+    reads.who = { kind: "missing" };
+    await expect(render()).rejects.toThrow("NEXT_NOT_FOUND");
+    reads.who = { kind: "page", slug: SLUG, profilePath: PROFILE, name: NAME, imageUrl: "" };
+    reads.ratings = () => ({ kind: "restart" });
+    await expect(render({ kind: "good", after: "bad" })).rejects.toThrow(`NEXT_REDIRECT 307 ${BASE}?kind=good`);
+    reads.ratings = () => ({ kind: "missing" });
     await expect(render()).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
-  it("its metadata: the list's own canonical; a later page followed, not indexed", async () => {
+  it("its metadata: «تقييمات {name}», its own canonical; a tab, a later page or a notice's rating followed, not indexed", async () => {
     const { generateMetadata } = await import("@/app/contractor/[address]/reviews/page");
-    const meta = (after?: string) => generateMetadata({ params: Promise.resolve({ address: SLUG }), searchParams: Promise.resolve(after ? { after } : {}) } as never);
-    reads.list = list();
-    expect(await meta()).toMatchObject({ title: "التقييمات (39) — مؤسسة البناء", alternates: { canonical: `${PROFILE}/reviews` }, robots: undefined });
-    expect((await meta("c/1+")).robots).toEqual({ index: false, follow: true });
-    reads.list = { kind: "missing" };
+    const meta = (q: Record<string, string> = {}) =>
+      generateMetadata({ params: Promise.resolve({ address: SLUG }), searchParams: Promise.resolve(q) } as never);
+    expect(await meta()).toMatchObject({ title: `تقييمات ${NAME}`, alternates: { canonical: BASE }, robots: undefined });
+    for (const q of [{ after: "c" }, { kind: "good" }, { rating: "a" }] as Record<string, string>[]) expect((await meta(q)).robots).toEqual({ index: false, follow: true });
+    reads.who = { kind: "missing" };
     expect(await meta()).toEqual({ title: "مقاول غير موجود", robots: { index: false } });
+  });
+
+  it("a notice's `?rating=`: looked for in «الكل» from the top, page after page, drawn marked with every page read", async () => {
+    const pages: Record<string, RatingsRead> = {
+      top: read([rating("a"), rating("b")], "c1"), c1: read([rating("c")], "c2"), c2: read([rating("d")], null),
+    };
+    reads.ratings = (q) => answered(pages[q.cursor ?? "top"]);
+    // Its tab and page are not where a notice's rating is looked for.
+    const { board } = await boardOf({ rating: "c", kind: "good", after: "zz" });
+    expect(reads.asked.slice(1)).toEqual([["ratings", "contractor", SLUG, {}], ["ratings", "contractor", SLUG, { cursor: "c1" }]]);
+    expect(board).toMatchObject({ kind: null, next: "c2", gone: false, tiles: { focusId: "c" } });
+    expect(board.items.map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("a notice's rating the list ends without: every page drawn, and said gone", async () => {
+    const pages: Record<string, RatingsRead> = { top: read([rating("a")], "c1"), c1: read([rating("b")], null) };
+    reads.ratings = (q) => answered(pages[q.cursor ?? "top"]);
+    const { board } = await boardOf({ rating: "zz" });
+    expect(board).toMatchObject({ next: null, gone: true, tiles: { focusId: "zz" } });
+    expect(board.items.map((r) => r.id)).toEqual(["a", "b"]);
   });
 });
 
-describe("one review, as the profile and the list draw it", () => {
-  const review = (over: Record<string, unknown> = {}) => ({ id: "a", raterName: "عميل", raterImageUrl: "", rate: 5, body: "ممتاز", when: null, reply: null, raterKey: null, ...over });
-  const SUBJECT = { from: "api", account: ACCOUNT } as const;
+describe("a notice's rating, looked for (seekRating, the app's RatingsCubit.seek)", () => {
+  /** Pages `p0`, `p1`, … of one rating each, the last with no next; and the cursors read. */
+  const list = (n: number) => {
+    const asked: string[] = [];
+    const page = (i: number) => read([rating(`r${i}`)], i + 1 < n ? `p${i + 1}` : null);
+    return { asked, first: page(0), more: async (c: string) => { asked.push(c); return page(Number(c.slice(1))); } };
+  };
 
-  it("no reviews: «لا توجد تقييمات بعد» (the app's words until 12 Nov 2026), and no invitation saying when a review opens", () => {
-    // The site's own line went on «— كن أول من يقيّم بعد قبول عرضه على مشروعك», which said a review opens with the
-    // hire; it opens once the hire has ended (0389, item 13), and the app's card says the four words alone.
-    const drawn = Reviews({ reviews: [], replyAs: null }) as unknown as El;
-    expect(all(drawn, (e) => e.type === "p").map(words)).toEqual(["لا توجد تقييمات بعد"]);
-    // The app's card now says «لا توجد تقييمات مشاريع بعد» (see "held to the Dart"); the site keeps its four words.
-    expect(dart("ui/pages/each_worker_page.dart")).toContain("              kProjectReviewsNone,");
-    expect(dart("ui/pages/contractor_reviews_page.dart")).toContain("const String kProjectReviewsNone = 'لا توجد تقييمات مشاريع بعد';");
+  it("on the first page: found, and nothing more read", async () => {
+    const { first, more, asked } = list(9);
+    expect(await seekRating(first, more, "r0")).toMatchObject({ found: true, gone: false });
+    expect(asked).toEqual([]);
   });
 
-  it("an answered review: the contractor's answer under «رد المقاول», and no way to answer again", () => {
-    const tree = ReviewItem({ review: review({ reply: "شكرا لك" }), replyAs: SUBJECT }) as unknown as El;
-    const [answer] = all(tree, (e) => e.type === ContractorReply);
-    expect(answer.props.text).toBe("شكرا لك");
-    expect(all(tree, (e) => e.type === ReviewReply)).toEqual([]);
-    const drawn = ContractorReply({ text: "شكرا لك" }) as unknown as El;
-    expect(all(drawn, (e) => e.type === "p").map(words)).toEqual(["رد المقاول", "شكرا لك"]);
+  it("further down: the pages read until it is, kept together under the first page's numbers", async () => {
+    const { first, more, asked } = list(9);
+    const out = await seekRating(first, more, "r2");
+    expect(asked).toEqual(["p1", "p2"]);
+    expect(out).toMatchObject({ found: true, gone: false, read: { summary: SUMMARY, next: "p3" } });
+    expect(out.read.items.map((r) => r.id)).toEqual(["r0", "r1", "r2"]);
   });
 
-  it("one not answered: the way to answer, for the reviewed contractor; nothing drawn as an answer", () => {
-    const tree = ReviewItem({ review: review(), replyAs: SUBJECT }) as unknown as El;
-    expect(all(tree, (e) => e.type === ContractorReply)).toEqual([]);
-    expect(all(tree, (e) => e.type === ReviewReply).map((e) => e.props)).toEqual([{ subject: SUBJECT, review: { id: "a", raterKey: null } }]);
+  it("five pages at most: one further down is said nothing, and the sixth page is never read", async () => {
+    const { first, more, asked } = list(9);
+    const out = await seekRating(first, more, "r5");
+    expect(asked).toEqual(["p1", "p2", "p3", "p4"]);
+    expect(out).toMatchObject({ found: false, gone: false, read: { next: "p5" } });
+    expect((await seekRating(list(9).first, list(9).more, "r4")).found).toBe(true);
+  });
+
+  it("gone only when the list ended without it; a page that does not come stops the look and says nothing", async () => {
+    const short = list(3);
+    expect(await seekRating(short.first, short.more, "zz")).toMatchObject({ found: false, gone: true, read: { next: null } });
+    expect(short.asked).toEqual(["p1", "p2"]);
+    const broken = list(9);
+    const out = await seekRating(broken.first, async (c) => (c === "p2" ? null : broken.more(c)), "zz");
+    expect(out).toMatchObject({ found: false, gone: false, read: { next: "p2" } });
+  });
+});
+
+describe("the board", () => {
+  const draw = (over: Partial<Parameters<typeof RatingsBoard>[0]> = {}) =>
+    RatingsBoard({
+      summary: SUMMARY, items: [rating("a"), rating("b", { reply: "شكرا" })], next: "c/1", kind: null, base: BASE,
+      load: async () => ({ rows: null, next: null, href: null }), tiles: { replyLabel: `رد ${NAME}`, replierImageUrl: PHOTO }, ...over,
+    }) as unknown as El;
+
+  it("the card, «الكل (7)» and a tab per kind with its count, the tiles, «عرض المزيد» to the next twenty", () => {
+    const tree = draw();
+    expect(all(tree, (e) => e.type === RatingsOverallCard)[0].props.rating).toEqual(SUMMARY.overall);
+    const [tabs] = all(tree, (e) => e.type === RatingsTabs);
+    expect(tabs.props).toEqual({
+      selected: "all",
+      tabs: [
+        { key: "all", label: "الكل (7)", href: BASE }, { key: "project", label: "المشاريع (3)", href: `${BASE}?kind=project` },
+        { key: "property", label: "العقارات (4)", href: `${BASE}?kind=property` }, { key: "good", label: "السلع (0)", href: `${BASE}?kind=good` },
+      ],
+    });
+    const [more] = all(tree, (e) => e.type === AppendList);
+    expect(more.props).toMatchObject({
+      listClassName: RATINGS_LIST, initialNext: "c/1", initialHref: `${BASE}?after=c%2F1`, label: "عرض المزيد", failedLabel: RATINGS_WORDS.loadFailed,
+    });
+    expect(all(more.props.children, (e) => e.type === RatingTile).map((t) => (t.props.r as RatingView).id)).toEqual(["a", "b"]);
+    // «الكل» has no kind line and no criteria.
+    expect(all(tree, (e) => e.props["data-kind-line"] !== undefined)).toEqual([]);
+    expect(all(tree, named("CriteriaSummary"))).toEqual([]);
+  });
+
+  it("a kind's tab: its own stars, average and line; the projects tab its criteria; a kind with none its own empty line", () => {
+    const line = all(draw({ kind: "property" }), (e) => e.props["data-kind-line"] !== undefined);
+    expect(line.map((l) => all(l, (e) => e.type === "span").map(words))).toEqual([["4.2", "تقييم العقارات · 4"]]);
+    expect(all(draw({ kind: "project" }), named("CriteriaSummary"))).toHaveLength(1);
+    expect(all(draw({ kind: "property" }), named("CriteriaSummary"))).toEqual([]);
+    const empty = draw({ kind: "good", items: [], next: null });
+    expect(all(empty, (e) => e.type === "p").map(words)).toEqual([KIND_WORDS.good.emptyLine]);
+    expect(all(empty, (e) => e.type === AppendList)).toEqual([]);
+    expect(all(empty, (e) => e.props["data-kind-line"] !== undefined)).toEqual([]);
+  });
+
+  it("«الكل» with nothing in it: the card says it, and nothing else does", () => {
+    const tree = draw({ items: [], next: null });
+    expect(all(tree, (e) => e.type === "p")).toEqual([]);
+    expect(all(tree, (e) => e.type === AppendList)).toEqual([]);
+  });
+
+  it("a notice's rating: marked and brought into view when it is drawn; one gone is said so", () => {
+    const tree = draw({ tiles: { replyLabel: "x", replierImageUrl: "", focusId: "b" } });
+    expect(all(tree, (e) => e.type === RatingTile).map((t) => [(t.props.r as RatingView).id, t.props.focused])).toEqual([["a", false], ["b", true]]);
+    expect(all(tree, (e) => e.type === FocusRating).map((f) => f.props.id)).toEqual(["b"]);
+    expect(all(draw({ tiles: { replyLabel: "x", replierImageUrl: "", focusId: "zz" } }), (e) => e.type === FocusRating)).toEqual([]);
+    expect(all(tree, (e) => e.props.role === "status")).toEqual([]);
+    const gone = draw({ gone: true, tiles: { replyLabel: "x", replierImageUrl: "", focusId: "zz" } });
+    expect(all(gone, (e) => e.props.role === "status").map(words)).toEqual([RATINGS_WORDS.gone]);
+  });
+
+  it("the tiles: numbered on for the stagger, the way to answer where the page hands one", () => {
+    const rows = ratingRows([rating("a"), rating("b")], { replyLabel: "x", replierImageUrl: "", actionFor: (r) => `answer ${r.id}` }, 20);
+    expect(all(rows, (e) => e.type === RatingTile).map((t) => [t.props.index, t.props.action])).toEqual([[20, "answer a"], [21, "answer b"]]);
+  });
+});
+
+describe("one rating's tile", () => {
+  const tile = (over: Partial<Parameters<typeof RatingTile>[0]> = {}) =>
+    RatingTile({ r: rating("a"), replyLabel: `رد ${NAME}`, replierImageUrl: PHOTO, ...over }) as unknown as El;
+
+  it("its address `#rating-<id>`; the one a notice named marked, the rest not", () => {
+    expect(tile().props).toMatchObject({ id: "rating-a", "data-rating-id": "a", "data-focused": undefined });
+    expect(all(tile(), (e) => String(e.props.className ?? "").includes("mk-focus-ring"))).toEqual([]);
+    expect(tile({ focused: true }).props["data-focused"]).toBe("");
+    expect(all(tile({ focused: true }), (e) => String(e.props.className ?? "").includes("mk-focus-ring"))).toHaveLength(1);
+  });
+
+  it("answered: the thread down to the answer under «رد {name}», and no way to answer; not answered: the way, no thread", () => {
+    const done = tile({ r: rating("a", { reply: "شكرا لك", replyDay: "2026-11-15" }), action: "ANSWER" });
+    expect(all(done, (e) => e.props["data-thread-line"] !== undefined)).toHaveLength(1);
+    const [answer] = all(done, (e) => e.props["data-reply"] !== undefined);
+    expect(all(answer, (e) => e.type === "span").map(words)).toEqual(expect.arrayContaining([`رد ${NAME}`, "2026-11-15"]));
+    expect(all(answer, (e) => e.type === "p").map(words)).toContain("شكرا لك");
+    expect(JSON.stringify(done)).not.toContain("ANSWER");
+    const open = tile({ action: "ANSWER" });
+    expect(all(open, (e) => e.props["data-reply"] !== undefined || e.props["data-thread-line"] !== undefined)).toEqual([]);
+    expect(JSON.stringify(open)).toContain("ANSWER");
   });
 });
 
 describe("AppendList says a failed page", () => {
   const draw = (props: Record<string, unknown>) => {
     hooks.i = 0;
-    return AppendList({ listClassName: REVIEWS_LIST, initialNext: "c1", initialHref: "/x?after=c1", children: null, ...props } as never) as unknown as El;
+    return AppendList({ listClassName: RATINGS_LIST, initialNext: "c1", initialHref: "/x?after=c1", children: null, ...props } as never) as unknown as El;
   };
   const press = async (props: Record<string, unknown>) => {
     const [link] = all(draw(props), (e) => e.type === AppLink);
@@ -424,3 +457,4 @@ describe("AppendList says a failed page", () => {
     expect(isValidElement(tree)).toBe(true);
   });
 });
+

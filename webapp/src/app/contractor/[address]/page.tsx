@@ -20,7 +20,7 @@ import { SaveToggle } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
 import { OwnRatingsLink } from "@/components/ratings/OwnRatingsLink";
-import { RATINGS_OPEN } from "@/lib/models/ratings";
+import { RATINGS_OPEN, REVIEW_RULE } from "@/lib/models/ratings";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
@@ -114,9 +114,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     },
   };
 }
-
-/** The standing note under the ratings card, shown to everybody (each_worker_page.dart's _reviewRule). */
-export const REVIEW_RULE = "لا يمكن التقييم إلا لعميل قَبِل عرض هذا المقاول على مشروعه، ومرة واحدة لكل مشروع.";
 
 export default async function ContractorPage({ params }: Params) {
   const { address } = await params;
