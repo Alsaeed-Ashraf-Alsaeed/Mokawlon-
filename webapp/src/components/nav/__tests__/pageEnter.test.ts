@@ -72,3 +72,19 @@ describe("the page wrapper's entrance", () => {
     expect(bare("src/components/ui/Dialog.tsx")).toContain('className="fixed inset-0 z-[80] grid place-items-end overflow-y-auto p-4 sm:place-items-center"');
   });
 });
+
+describe("the page's entrance never widens a phone, and the /me lists enter (worker V13, 19 Nov 2026)", () => {
+  const read = (rel: string) => readFileSync(join(__dirname, "..", "..", "..", rel), "utf8");
+
+  it("#main clips its own horizontal overflow, and never with a scroll container that would unstick its sticky bars", () => {
+    const main = /id="main"[\s\S]*?className="([^"]*)"/.exec(read("app/layout.tsx"))?.[1].split(/\s+/) ?? [];
+    expect(main).toContain("overflow-x-clip");
+    for (const cls of main) expect(cls, cls).not.toMatch(/^overflow(-x|-y)?-(hidden|auto|scroll)$/);
+  });
+
+  it("the blocked accounts, the portfolio and the notification settings enter as a stagger", () => {
+    expect(read("components/me/BlockedList.tsx")).toContain('<ul className="stagger-in flex flex-col gap-3">');
+    expect(read("components/me/PortfolioEditor.tsx")).toContain('<ul className="stagger-in flex flex-col gap-3">');
+    expect(read("components/me/SettingsPanel.tsx")).toContain('<ul className="stagger-in mt-3 flex flex-col gap-1">');
+  });
+});

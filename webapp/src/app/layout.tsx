@@ -108,11 +108,15 @@ export default function RootLayout({
             the browser scrolls to the anchor and leaves focus in the nav, so the
             next Tab returns to the header the link exists to escape.
             `scroll-mt` clears the sticky header, which otherwise paints over
-            whatever the link jumped to. */}
+            whatever the link jumped to. `overflow-x-clip`: the page's entrance slides
+            it 40px (`.page-enter`), and in a right-to-left page that overflow is
+            scrollable, so a phone laid out 430px wide at 390 for the entrance
+            (A14, measured). `clip`, not `hidden`: it makes no scroll container, so
+            every sticky bar inside the page still sticks. */}
         <div
           id="main"
           tabIndex={-1}
-          className="flex-1 scroll-mt-[var(--header-h)] outline-none"
+          className="flex-1 scroll-mt-[var(--header-h)] overflow-x-clip outline-none"
         >
           <PageTransition>{children}</PageTransition>
         </div>
