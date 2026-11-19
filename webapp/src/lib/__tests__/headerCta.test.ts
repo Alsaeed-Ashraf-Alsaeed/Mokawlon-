@@ -26,7 +26,8 @@ vi.mock("next/navigation", async (original) => ({
   useSearchParams: () => new URLSearchParams(where.search),
 }));
 
-import { ADVERTISE, SIGN_IN, headerCta } from "@/lib/headerCta";
+import { SIGN_IN, headerCta } from "@/lib/headerCta";
+import { ADVERTISE_SECTION, ME_GROUP_LABEL } from "@/components/me/sections";
 import { AccountMenu, SignInLink, signInHref } from "@/components/auth/AccountMenu";
 import { CtaLink } from "@/components/SiteHeader";
 
@@ -46,24 +47,26 @@ afterEach(() => {
 });
 
 describe("the header's call to action is the app's centre", () => {
-  // THE APP, later on 10 Nov 2026 (owner: "add advert in the bottom [bar] move to the profile as a section"): the
-  // app's «أعلن» left its bar for a section of حسابي that opens the same paid-ad form; the bar's centre is a guest's
-  // «دخول» and a customer's «أضف مشروع». These pins say what is now true of the APP. The site's header still offers
-  // «أعلن» to a signed-in account: the site is paused until the app ships (owner, 10 Nov), and moving it is that half.
-  it("«أعلن» is the app's حسابي section, «دخول» the guest's centre — word for word", () => {
-    const body = home.slice(home.indexOf("String get publishLabel {"), home.indexOf("}", home.indexOf("String get publishLabel {")));
-    expect(body).toContain(`if (isGuestUser) return '${SIGN_IN.label}';`);
-    expect(home).not.toContain(`'${ADVERTISE.label}'`);
+  // THE APP, 10 Nov 2026 (owner: "add advert in the bottom [bar] move to the profile as a section"): «أعلن» left the bar
+  // for a section of حسابي; and 16 Nov 2026 (28a31f79: «in the user app there is a bottom nav bar called add project
+  // remove it»): a customer's «أضف مشروع» left its centre for «مشاريعي»'s floating button. Only a guest's «دخول» is
+  // left. So the site's header offers «دخول» to a guest and nothing to an account; «أعلن» is the hub's section.
+  it("the centre is a guest's alone, «دخول»; «أعلن» is the app's حسابي section — word for word", () => {
+    expect(home).toContain("bool get hasCentre => isGuestUser;");
+    expect(home).toContain(`String get publishLabel => '${SIGN_IN.label}';`);
+    expect(home).not.toContain("'أعلن'");
+    expect(home).not.toContain("'أضف مشروع'");
     const advertise = profile.slice(profile.indexOf("Widget _buildAdvertiseGroup() {"), profile.indexOf("\n  }\n", profile.indexOf("Widget _buildAdvertiseGroup() {")));
-    expect(advertise).toContain(`title: '${ADVERTISE.label}',`);
-    expect(headerCta(true)).toEqual(ADVERTISE);
+    expect(advertise).toContain(`title: '${ME_GROUP_LABEL.advertise}',`);
+    expect(advertise).toContain(`title: '${ADVERTISE_SECTION.title}',`);
+    expect(headerCta(true)).toBeNull();
     expect(headerCta(false)).toEqual(SIGN_IN);
     expect(SIGN_IN).toEqual({ href: "/login", label: "دخول" });
   });
 
   it("each opens what the app's opens: the advert form; for a guest the sign-in door, which leads on to a new account", () => {
     const body = (head: string) => home.slice(home.indexOf(head), home.indexOf("\n  }", home.indexOf(head)));
-    expect(body("void openPrimaryAction() {")).toMatch(/if \(isGuestUser\) \{\s*openSignIn\(\);\s*return;\s*\}/);
+    expect(home).toContain("void openPrimaryAction() => openSignIn();");
     // The app's «أعلن» opens the paid-ad form, as the site's /me/ads/new is.
     const open = profile.slice(profile.indexOf("void _openPublishAd() {"), profile.indexOf("\n  }\n", profile.indexOf("void _openPublishAd() {")));
     expect(open).toContain("SponsoredAdFormPage(user: user, cubit: usersCubit)");
@@ -90,10 +93,8 @@ describe("the header's call to action is the app's centre", () => {
 });
 
 describe("the call to action, drawn", () => {
-  it("an account's: the advert form, as it was", () => {
-    const el = CtaLink({ cta: ADVERTISE, ready: true, className: "btn" }) as El;
-    expect(el.props).toMatchObject({ href: "/me/ads/new", className: "btn", children: "أعلن" });
-    expect(el.props["aria-hidden"]).toBeUndefined();
+  it("an account's: none — the app's bar has no centre for a signed-in account", () => {
+    expect(CtaLink({ cta: null, ready: true, className: "btn" })).toBeNull();
   });
 
   it("a guest's: the sign-in door, sent back to where they were, with a plain /login while the query is read", () => {
@@ -106,11 +107,11 @@ describe("the call to action, drawn", () => {
     expect((el.props.fallback as El).props).toMatchObject({ href: "/login", className: "btn w-full", children: "دخول" });
   });
 
-  it("before the mark is read: its room held, nothing to read or reach — never «دخول» swapped for «أعلن»", () => {
-    for (const cta of [SIGN_IN, ADVERTISE]) {
+  it("before the mark is read: the guest's room held, nothing to read or reach, for whoever is reading", () => {
+    for (const cta of [SIGN_IN, null]) {
       const el = CtaLink({ cta, ready: false, className: "btn" }) as El;
       expect(el.type).not.toBe(Suspense);
-      expect(el.props).toMatchObject({ className: "btn invisible", "aria-hidden": true, tabIndex: -1 });
+      expect(el.props).toMatchObject({ className: "btn invisible", "aria-hidden": true, tabIndex: -1, children: "دخول" });
     }
   });
 
