@@ -16,7 +16,7 @@ import {
 } from "@/components/project/ProjectSections";
 import { OFFERS_PAGE, projectHasHire } from "@/lib/models/projectOffers";
 import {
-  PROJECT_PAGE, heroPhotos, offersMeta, placeLine, priceSentence, scopeLabelOf, startOf,
+  PROJECT_PAGE, heroPhotos, offersMeta, placeLine, priceSentence, publicHeading, scopeLabelOf, startOf,
 } from "@/lib/models/projectPage";
 import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
 import { briefOf } from "@/lib/models/requestDetail";
@@ -126,7 +126,7 @@ export default async function MyRequestPage({ params }: Params) {
 
         <PublisherBlock
           // The app's `heading` on the owner's own row, which names no customer: the job itself.
-          heading={request.services.length > 0 ? request.services.join(" · ") : "طلب مشروع"}
+          heading={publicHeading(request.services)}
           picture={found.picture || null}
           offers={offersMeta(request.applicationsCount, request.isOpen)}
           views={request.views ?? 0}

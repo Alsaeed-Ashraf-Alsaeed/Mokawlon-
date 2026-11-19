@@ -28,7 +28,7 @@ import {
   DescriptionCard, HeroWords, PublisherBlock, ReadinessCard, ReferenceStrip, SpecsCard,
 } from "@/components/project/ProjectSections";
 import { ContractorBar } from "@/components/project/ContractorBar";
-import { heroPhotos, offersMeta, placeLine } from "@/lib/models/projectPage";
+import { heroPhotos, offersMeta, placeLine, publisherHeading } from "@/lib/models/projectPage";
 import { projectOwnerHref } from "@/lib/models/publicProfile";
 
 // A page rendered while its project was open keeps that render — the access notes included — for up to
@@ -196,7 +196,7 @@ export default async function RequestPage({ params }: Params) {
                 it shows besides; the job itself where there is no name. It opens their public profile through the
                 project (A's /people/by-request), as the app's block does on a row the API answered. */}
             <PublisherBlock
-              heading={request.poster ?? request.face.title}
+              heading={publisherHeading(request.poster, request.trades)}
               picture={request.face.picture}
               offers={offersMeta(request.applicationsCount, open)}
               views={request.views}

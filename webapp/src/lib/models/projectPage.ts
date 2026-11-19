@@ -53,6 +53,15 @@ export const QUOTE_BAR = {
   locked: "لم يعد هذا الطلب يستقبل عروضًا",
 } as const;
 
+/** The job a project is shown under where its customer is not (asked_service_model.dart `publicHeading`): the trades it
+ *  was filed under, else «طلب مشروع». */
+export const publicHeading = (trades: readonly string[]): string => (trades.length > 0 ? trades.join(" · ") : "طلب مشروع");
+
+/** What heads the publisher's block on the project's page (`heading`): the poster's first name where the row carries one
+ *  (0318), else the job itself — never the project type's name, which is the page's title. */
+export const publisherHeading = (poster: string | null | undefined, trades: readonly string[]): string =>
+  poster ? poster : publicHeading(trades);
+
 /** «البدء: خلال أسبوع». */
 export const startLine = (start: string): string => `البدء: ${start}`;
 
