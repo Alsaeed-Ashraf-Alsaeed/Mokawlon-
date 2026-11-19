@@ -19,6 +19,7 @@ import type { PhotoToSave } from "@/components/ideabookSave/saveSheetEngine";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
+import { RequestLikeThis } from "@/components/requests/RequestLikeThis";
 
 export const revalidate = 3600;
 
@@ -194,12 +195,7 @@ export default async function IdeaPhotoPage({ params }: Params) {
               </ul>
             )}
 
-            <Link
-              href={`/request-quote${photo.trades[0] ? `?service=${encodeURIComponent(photo.trades[0])}` : ""}`}
-              className="btn btn-primary mt-7 w-full"
-            >
-              اطلب عملاً مشابهاً
-            </Link>
+            <RequestLikeThis ideaPath={photo.canonicalPath} className="mt-7" />
 
             {/* Client-gated on the sign-in cookie, so this page stays a shared
                 hourly render and a crawler never loads the Firebase SDK. */}
