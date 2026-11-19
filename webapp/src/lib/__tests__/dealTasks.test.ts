@@ -303,12 +303,60 @@ describe("what the banner draws (deal_tasks_banner.dart)", () => {
     expect(await draw(snap({ toAnswer: [row("q1")], toRate: [] }, { dismissed: true }))).toBe("");
   });
 
-  it("the rating box: its title, the hint, the note, and «أرسل التقييم» off until a star is chosen", async () => {
-    const { DealReviewBox } = await import("@/components/deals/DealTasksBanner");
-    const html = renderToStaticMarkup(createElement(DealReviewBox, { name: "ناشر «شقة»", onClose: () => {}, onSend: async () => null }));
-    expect(html).toContain("قيّم ناشر «شقة»");
-    expect(html).toContain(M.DEAL_REVIEW_HINT);
-    expect(html).toContain(M.DEAL_REVIEW_NOTE);
-    expect(html).toMatch(/disabled=""[^>]*>أرسل التقييم<\/button>/);
+  it("the rating box: a sheet from below on a phone, a dialog on a wide screen (the site's ui/), its title, the hint, the note, «أرسل التقييم» off until a star is chosen, and focus on the first star", async () => {
+    type P = { open: boolean; title: unknown; children: unknown; placement?: string };
+    const drawn = async (wide: boolean, open = true) => {
+      vi.resetModules();
+      vi.doMock("@/components/ui/useMedia", () => ({ WIDE: "(min-width: 640px)", useMediaQuery: (q: string) => q === "(min-width: 640px)" && wide }));
+      vi.doMock("@/components/ui/Sheet", () => ({
+        Sheet: (p: P) => createElement("div", { "data-sheet": p.placement, "data-open": String(p.open) }, createElement("h2", null, p.title as never), p.children as never),
+      }));
+      vi.doMock("@/components/ui/Dialog", () => ({
+        Dialog: (p: P) => createElement("div", { "data-dialog": "", "data-open": String(p.open) }, createElement("h2", null, p.title as never), p.children as never),
+      }));
+      const { DealReviewBox } = await import("@/components/deals/DealTasksBanner");
+      return renderToStaticMarkup(createElement(DealReviewBox, { open, dealId: "d1", name: "ناشر «شقة»", onClose: () => {}, onSend: async () => null }));
+    };
+    try {
+      const phone = await drawn(false);
+      const wide = await drawn(true);
+      expect(phone).toMatch(/^<div data-sheet="bottom" data-open="true">/);
+      expect(wide).toMatch(/^<div data-dialog="" data-open="true">/);
+      // Closed, it is still drawn shut, so it can leave by its own exit rather than vanish.
+      expect(await drawn(false, false)).toMatch(/^<div data-sheet="bottom" data-open="false">/);
+      expect(await drawn(true, false)).toMatch(/^<div data-dialog="" data-open="false">/);
+      for (const html of [phone, wide]) {
+        expect(html).toContain("<h2>قيّم ناشر «شقة»</h2>");
+        expect(html).toContain(M.DEAL_REVIEW_HINT);
+        expect(html).toContain(M.DEAL_REVIEW_NOTE);
+        expect(html).toMatch(/disabled=""[^>]*>أرسل التقييم<\/button>/);
+        expect((html.match(/<button[^>]*data-autofocus=""[^>]*>/g) ?? []).map((b) => /aria-label="1 من ٥"/.test(b))).toEqual([true]);
+      }
+    } finally {
+      vi.doUnmock("@/components/ui/useMedia");
+      vi.doUnmock("@/components/ui/Sheet");
+      vi.doUnmock("@/components/ui/Dialog");
+      vi.resetModules();
+    }
+  });
+
+  it("what it says goes out as the site's toast (the layout's <Toaster />) for the app's four seconds: a rating taken thanked, a refusal an error", async () => {
+    vi.resetModules();
+    const { sayDealToast, TOAST_MS } = await import("@/components/deals/DealTasksBanner");
+    const { toasts } = await import("@/components/ui/toastStore");
+    sayDealToast(M.DEAL_RATE_THANKS);
+    sayDealToast(M.DEAL_TASK_GONE);
+    try {
+      expect(TOAST_MS).toBe(4000);
+      expect(toasts.snapshot().map((t) => [t.message, t.tone, t.duration])).toEqual([[M.DEAL_RATE_THANKS, "success", 4000], [M.DEAL_TASK_GONE, "error", 4000]]);
+      // The banner says through it alone: its answers and its box's sends, and no toast of its own beside it.
+      const source = readFileSync(join(ROOT, "webapp/src/components/deals/DealTasksBanner.tsx"), "utf8");
+      expect(source).toContain("const say = sayDealToast;");
+      expect(source.match(/answerFromBanner\(store, task\.dealId, (true|false), say\)/g)).toHaveLength(2);
+      expect(source).toMatch(/rateFromBox\(store, box\.task\.dealId, stars, words, say\)/);
+      expect(source).not.toMatch(/role="status"|aria-live="polite" className="pointer-events-none fixed/);
+    } finally {
+      for (const t of toasts.snapshot()) toasts.dismiss(t.id);
+    }
   });
 });

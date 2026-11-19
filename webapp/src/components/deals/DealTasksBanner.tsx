@@ -20,8 +20,12 @@ import { readAgainOnReturn } from "@/components/me/notifications/NoticesReadAgai
 import { STAR_PATH } from "@/components/Stars";
 import { scoreLabel } from "@/lib/models/reviewCompose";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
+import { Dialog } from "@/components/ui/Dialog";
+import { Sheet } from "@/components/ui/Sheet";
+import { toast, type ToastTone } from "@/components/ui/toastStore";
+import { useMediaQuery, WIDE } from "@/components/ui/useMedia";
 import {
-  BOX_SENDING, DEAL_NO, DEAL_RATE_BUTTON, DEAL_RATE_NOTE, DEAL_REVIEW_HINT, DEAL_REVIEW_MAX, DEAL_REVIEW_NOTE,
+  BOX_SENDING, DEAL_NO, DEAL_RATE_BUTTON, DEAL_RATE_NOTE, DEAL_RATE_THANKS, DEAL_REVIEW_HINT, DEAL_REVIEW_MAX, DEAL_REVIEW_NOTE,
   DEAL_REVIEW_SEND, DEAL_TASK_DISMISS, DEAL_TASK_WAITING, DealTasksStore, cutReviewWords, dealReviewTitle, dealTaskMore,
   dealTaskQuestion, dealTaskRateTitle, dealTaskRatee, dealTaskYes, dealTasksTotal, firstDealTask, firstIsQuestion,
   answerFromBanner, followSignIn, rateFromBox, type DealTask, type DealTasksSnapshot,
@@ -35,7 +39,11 @@ export const STAR_GOLD = "#E8A33D";
 /** The box's failure line, review_widgets.dart `sendFailureLine`. */
 export const FAILURE_RED = "#C62828";
 /** A SnackBar's four seconds. */
-const TOAST_MS = 4000;
+export const TOAST_MS = 4000;
+
+/** What the banner says goes out as the site's toast (the app's SnackBar): a rating taken is thanked, anything else is a refusal. */
+export const dealToastTone = (text: string): ToastTone => (text === DEAL_RATE_THANKS ? "success" : "error");
+export const sayDealToast = (text: string): void => void toast(text, { tone: dealToastTone(text), duration: TOAST_MS });
 
 /** Where the row's words open: its chat, as the app's `PushService.openChatFor`. */
 export const dealTaskChatHref = (task: DealTask): string => `/me/chats/${encodeURIComponent(task.threadId)}`;
@@ -50,8 +58,8 @@ export function DealTasksBanner({ store = shared }: { store?: DealTasksStore }) 
   const signedInNow = useRef(signedIn);
   signedInNow.current = signedIn;
   void pathname;
-  const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
-  const [rating, setRating] = useState<DealTask | null>(null);
+  // The row the rating box was opened for, kept while the box closes so its title does not blank on the way out.
+  const [box, setBox] = useState<{ task: DealTask; open: boolean } | null>(null);
 
   // Only a change of sign-in reads (or clears): a page drawn under the same sign-in reads nothing.
   useEffect(() => {
@@ -67,14 +75,8 @@ export function DealTasksBanner({ store = shared }: { store?: DealTasksStore }) 
     });
   }, [store]);
 
-  useEffect(() => {
-    if (toast === null) return;
-    const t = setTimeout(() => setToast(null), TOAST_MS);
-    return () => clearTimeout(t);
-  }, [toast]);
-
   if (builtSignIn !== "api") return null;
-  const say = (text: string) => setToast((was) => ({ text, n: (was?.n ?? 0) + 1 }));
+  const say = sayDealToast;
 
   return (
     <>
@@ -82,35 +84,18 @@ export function DealTasksBanner({ store = shared }: { store?: DealTasksStore }) 
         snap={snap}
         onYes={(task) => void answerFromBanner(store, task.dealId, true, say)}
         onNo={(task) => void answerFromBanner(store, task.dealId, false, say)}
-        onRate={setRating}
+        onRate={(task) => setBox({ task, open: true })}
         onDismiss={() => store.dismiss()}
       />
-      <AnimatePresence>
-        {rating !== null && (
-          <DealReviewBox
-            key={rating.dealId}
-            name={dealTaskRatee(rating)}
-            onClose={() => setRating(null)}
-            onSend={(stars, words) => rateFromBox(store, rating.dealId, stars, words, say)}
-          />
-        )}
-      </AnimatePresence>
-      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-6 z-[72] flex justify-center px-4">
-        <AnimatePresence>
-          {toast !== null && (
-            <motion.p
-              key={toast.n}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
-              className="max-w-md rounded-2xl bg-ink px-4 py-3 text-center text-sm font-medium text-white shadow-lg"
-            >
-              {toast.text}
-            </motion.p>
-          )}
-        </AnimatePresence>
-      </div>
+      {box !== null && (
+        <DealReviewBox
+          open={box.open}
+          dealId={box.task.dealId}
+          name={dealTaskRatee(box.task)}
+          onClose={() => setBox((was) => (was === null ? was : { ...was, open: false }))}
+          onSend={(stars, words) => rateFromBox(store, box.task.dealId, stars, words, say)}
+        />
+      )}
     </>
   );
 }
@@ -265,30 +250,51 @@ function StarIcon() {
 }
 
 /**
- * deal_review_sheet.dart `DealReviewSheet`: the stars and the words, nothing else, once and for good. «أرسل التقييم» is off
- * until a star is chosen; one send at a time, the button saying «جارٍ الإرسال…» while it is out; the box closes only on a send
- * that is done (`onSend` answers null), and a failure worth another try is said inside it, above its button, with what was
- * written kept (`SendsFromBox`). The words are counted and cut in code points, the route's unit.
+ * deal_review_sheet.dart `DealReviewSheet`, in the site's own modal: a bottom sheet on a phone, as the app's
+ * `showModalBottomSheet`, and a dialog on a wide screen. Either is a modal (`useModal`): focus moves in (to the first star),
+ * Escape and the scrim close it, and focus goes back to «قيّم». A new deal's box starts empty (`key`); a closing one keeps what
+ * it showed until it has left.
  */
-export function DealReviewBox({ name, onClose, onSend }: { name: string; onClose: () => void; onSend: (rate: number, body: string) => Promise<string | null> }) {
+export function DealReviewBox({ open, dealId, name, onClose, onSend }: {
+  open: boolean;
+  dealId: string;
+  name: string;
+  onClose: () => void;
+  onSend: (rate: number, body: string) => Promise<string | null>;
+}) {
+  const wide = useMediaQuery(WIDE, true);
+  const form = <DealReviewForm key={dealId} onClose={onClose} onSend={onSend} />;
+  return wide ? (
+    <Dialog open={open} onClose={onClose} title={dealReviewTitle(name)}>
+      {form}
+    </Dialog>
+  ) : (
+    <Sheet open={open} onClose={onClose} title={dealReviewTitle(name)} placement="bottom" size="sm">
+      {form}
+    </Sheet>
+  );
+}
+
+/**
+ * The box's stars and words, nothing else, once and for good. «أرسل التقييم» is off until a star is chosen; one send at a time,
+ * the button saying «جارٍ الإرسال…» while it is out; the box closes only on a send that is done (`onSend` answers null), and a
+ * failure worth another try is said inside it, above its button, with what was written kept (`SendsFromBox`). The words are
+ * counted and cut in code points, the route's unit.
+ */
+export function DealReviewForm({ onClose, onSend }: { onClose: () => void; onSend: (rate: number, body: string) => Promise<string | null> }) {
   const reduce = useReducedMotion();
   const [stars, setStars] = useState(0);
   const [words, setWords] = useState("");
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const first = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
 
   useEffect(() => {
     alive.current = true;
-    first.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
     return () => {
       alive.current = false;
-      window.removeEventListener("keydown", esc);
     };
-  }, [onClose]);
+  }, []);
 
   async function send() {
     if (sending || stars < 1) return;
@@ -305,73 +311,51 @@ export function DealReviewBox({ name, onClose, onSend }: { name: string; onClose
   }
 
   return (
-    <motion.div
-      className="fixed inset-0 z-[71] flex items-end justify-center bg-black/40 backdrop-blur-sm sm:items-center"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: seconds(FAST) }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <motion.div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="deal-review-title"
-        initial={reduce ? { opacity: 0 } : { y: 48, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={reduce ? { opacity: 0 } : { y: 32, opacity: 0 }}
-        transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 360, damping: 32 }}
-        className="w-full max-w-md rounded-t-[20px] bg-card p-4 shadow-2xl sm:rounded-[20px] sm:p-6"
+    <div>
+      <div className="flex items-center justify-center gap-1.5" dir="rtl">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <motion.button
+            key={n}
+            data-autofocus={n === 1 ? "" : undefined}
+            type="button"
+            aria-label={`${n} من ٥`}
+            aria-pressed={stars === n}
+            onClick={() => setStars(n)}
+            whileTap={reduce ? undefined : { scale: 0.85 }}
+            animate={reduce ? undefined : { scale: n <= stars ? 1.08 : 1 }}
+            transition={{ duration: seconds(FAST), ease: EASE.pop }}
+            className="grid size-11 place-items-center rounded-full"
+            style={{ color: n <= stars ? STAR_GOLD : "var(--color-line)" }}
+          >
+            <svg viewBox="0 0 24 24" className="size-8" fill="currentColor" aria-hidden="true"><path d={STAR_PATH} /></svg>
+          </motion.button>
+        ))}
+      </div>
+      <p aria-live="polite" className="mt-1.5 min-h-5 text-center text-[13px] font-bold text-accent">{scoreLabel(stars)}</p>
+      <textarea
+        value={words}
+        onChange={(e) => setWords(cutReviewWords(e.target.value))}
+        rows={4}
+        placeholder={DEAL_REVIEW_HINT}
+        aria-label={DEAL_REVIEW_HINT}
+        className="mt-3 w-full resize-none rounded-2xl border border-line bg-white p-3 text-[13px] leading-relaxed outline-none transition-[box-shadow,border-color] duration-fast focus:border-accent focus:ring-2 focus:ring-accent/25"
+      />
+      <div className="flex items-start justify-between gap-3 text-[11px] leading-relaxed text-ink-muted">
+        <span>{DEAL_REVIEW_NOTE}</span>
+        <span className="shrink-0 tabular-nums">{Array.from(words).length} / {DEAL_REVIEW_MAX}</span>
+      </div>
+      {failure !== null && (
+        <p role="alert" className="rise-in mt-2 text-center text-xs font-semibold leading-relaxed" style={{ color: FAILURE_RED }}>{failure}</p>
+      )}
+      <button
+        type="button"
+        onClick={() => void send()}
+        disabled={stars < 1 || sending}
+        aria-busy={sending}
+        className={`btn btn-primary mt-4 w-full ${sending ? "" : "disabled:opacity-50 disabled:shadow-none"}`}
       >
-        <span aria-hidden="true" className="mx-auto mb-3 block h-1 w-10 rounded-full bg-black/15 sm:hidden" />
-        <h2 id="deal-review-title" className="text-center text-lg font-bold text-ink">{dealReviewTitle(name)}</h2>
-        <div className="mt-4 flex items-center justify-center gap-1.5" dir="rtl">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <motion.button
-              key={n}
-              ref={n === 1 ? first : undefined}
-              type="button"
-              aria-label={`${n} من ٥`}
-              aria-pressed={stars === n}
-              onClick={() => setStars(n)}
-              whileTap={reduce ? undefined : { scale: 0.85 }}
-              animate={reduce ? undefined : { scale: n <= stars ? 1.08 : 1 }}
-              transition={{ duration: seconds(FAST), ease: EASE.pop }}
-              className="grid size-11 place-items-center rounded-full"
-              style={{ color: n <= stars ? STAR_GOLD : "var(--color-line)" }}
-            >
-              <svg viewBox="0 0 24 24" className="size-8" fill="currentColor" aria-hidden="true"><path d={STAR_PATH} /></svg>
-            </motion.button>
-          ))}
-        </div>
-        <p aria-live="polite" className="mt-1.5 min-h-5 text-center text-[13px] font-bold text-accent">{scoreLabel(stars)}</p>
-        <textarea
-          value={words}
-          onChange={(e) => setWords(cutReviewWords(e.target.value))}
-          rows={4}
-          placeholder={DEAL_REVIEW_HINT}
-          aria-label={DEAL_REVIEW_HINT}
-          className="mt-3 w-full resize-none rounded-xl border border-line bg-white p-3 text-[13px] leading-relaxed outline-none transition-[box-shadow,border-color] duration-fast focus:border-accent focus:ring-2 focus:ring-accent/25"
-        />
-        <div className="flex items-start justify-between gap-3 text-[11px] leading-relaxed text-ink-muted">
-          <span>{DEAL_REVIEW_NOTE}</span>
-          <span className="shrink-0 tabular-nums">{Array.from(words).length} / {DEAL_REVIEW_MAX}</span>
-        </div>
-        {failure !== null && (
-          <p role="alert" className="mt-2 text-center text-xs font-semibold leading-relaxed" style={{ color: FAILURE_RED }}>{failure}</p>
-        )}
-        <button
-          type="button"
-          onClick={() => void send()}
-          disabled={stars < 1 || sending}
-          aria-busy={sending}
-          className={`mt-3 inline-flex h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-sm font-bold text-white transition-[transform,opacity] duration-fast active:scale-[0.98] ${
-            sending ? "" : "disabled:opacity-50"
-          }`}
-        >
-          {sending ? BOX_SENDING : DEAL_REVIEW_SEND}
-        </button>
-      </motion.div>
-    </motion.div>
+        {sending ? BOX_SENDING : DEAL_REVIEW_SEND}
+      </button>
+    </div>
   );
 }
