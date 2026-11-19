@@ -183,6 +183,13 @@ describe("«عروضي» on the new backend", () => {
     expect(server.asked.filter((a) => a.startsWith("city"))).toEqual(Array(9).fill("city 10"));
   });
 
+  it("an offer the server put under another chip than the one asked is not drawn under it (the app's `wanted.matches`)", async () => {
+    database([ROW(1, "open"), ROW(2, "closed", { chip: "closed" }), ROW(3, "open", { chip: null })]);
+    const { cards } = await run("api", { chip: "open" });
+    expect(cards.map((c) => [c.key, c.standing])).toEqual([[Q(1), "open"], [Q(3), "open"]]);
+    expect(dart("logic/users_cubit/user_cubit.dart")).toContain("if (!wanted.matches(offer)) continue;");
+  });
+
   it("THE WHOLE CARD opens «عرضي على هذا المشروع» by the project's id — its project gone or not — and no card links the public page or the schedule", async () => {
     database([ROW(1, "open"), ROW(2, "inProgress", { status: "approved", chip: "accepted" }), ROW(3, null), ROW(4, "pending")]);
     const { cards } = await run("api");

@@ -204,6 +204,9 @@ describe("what the customer did, and whose move it is (offer_updates.dart)", () 
     expect([words(mine), mine.tone]).toEqual([["اقترحت سعرًا جديدًا", "48,000 ريال", "بانتظار رد العميل"], "plain"]);
     expect(words(offerUpdatesFor(offer({ rounds: [round(1, "contractor", "counter", 0, 40)] }))[0])).toEqual(["اقترحت مدة جديدة", "مدة التنفيذ 40 يوم", "بانتظار رد العميل"]);
     expect(words(offerUpdatesFor(offer({ rounds: [round(1, "contractor", "counter")] }))[0])).toEqual(["أرسلت ردك للعميل", "بانتظار رد العميل"]);
+    // «بدل» is the customer's number beside the contractor's: never on the contractor's own, even one the offer's price
+    // has not caught up with.
+    expect(offerUpdatesFor(offer({ rounds: [round(1, "contractor", "counter", 52000)] }))[0].detail).toBe("52,000 ريال");
   });
 
   it("an answered price waits on nobody: the customer agreed (its number), refused, the contractor agreed or declined", () => {
