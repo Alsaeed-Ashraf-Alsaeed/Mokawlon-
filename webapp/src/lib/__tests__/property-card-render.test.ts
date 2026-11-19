@@ -16,6 +16,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 vi.mock("@/components/nav/CardLink", async () => {
   const react = await import("react");
@@ -31,7 +33,7 @@ vi.mock("next/image", async () => {
 
 import { PropertyCard } from "@/components/PropertyCard";
 import { ownerStatusOf, type OwnerStatus } from "@/lib/models/property";
-import { cardFromProperty, type PropertyCardView } from "@/lib/models/propertyCard";
+import { VERIFIED_AD, cardFromProperty, verifiedAdLine, type PropertyCardView } from "@/lib/models/propertyCard";
 import {
   FIXTURES, LEGACY_TONE_CLASS, TITLE, fixtureProperty, legacyHref, legacyPlace, legacyReservedChip, unitShown,
 } from "./property-card-oracle";
@@ -89,8 +91,13 @@ describe("the card as it renders, against the written-out expectations", () => {
         expect(textAfter(html, '<span class="text-xl font-extrabold text-accent">', "</span>")).toBe(fixture.price);
         expect(textAfter(html, '<span class="text-xs text-ink-faint">', "</span>")).toBe(unitShown(fixture) ? fixture.unit : null);
 
-        expect(html.includes("ترخيص الإعلان:")).toBe(Boolean(p.adLicenseNumber));
-        if (p.adLicenseNumber) expect(html).toContain(`<span dir="ltr">${plain(p.adLicenseNumber)}</span>`);
+        // The licence line is the app's since 18 Nov 2026 (property_card.dart, `verifiedAdLine`): «إعلان موثّق ·
+        // ترخيص <number>», the number read; the old «ترخيص الإعلان:» is gone.
+        expect(html.includes(`${VERIFIED_AD} · ترخيص `)).toBe(Boolean(p.adLicenseNumber));
+        if (p.adLicenseNumber) {
+          expect(html).toContain(`${VERIFIED_AD} · ترخيص <span dir="ltr">${plain(p.adLicenseNumber)}</span>`);
+        }
+        expect(html.includes("ترخيص الإعلان:")).toBe(false);
       });
     }
   }
@@ -147,9 +154,27 @@ describe("a card with real nulls — the shape the Postgres mapper will hand it 
       expect(textAfter(html, '<span class="text-xs text-ink-faint">', "</span>")).toBeNull();
       expect(textAfter(html, '<p class="mt-2 line-clamp-1 text-sm text-ink-muted">', "</p>")).toBeNull();
       expect(html.includes("ترخيص الإعلان:")).toBe(false);
+      expect(html.includes(VERIFIED_AD)).toBe(false);
     }
     expect(textAfter(render({ ...bare, district: "النرجس" }), '<span class="truncate">', "</span>")).toBe(" · النرجس");
     expect(textAfter(render({ ...bare, city: "الرياض" }), '<span class="truncate">', "</span>")).toBe("الرياض");
     expect(textAfter(render(bare), '<span class="truncate">', "</span>")).toBe("");
+  });
+});
+
+describe("the licence line's words are the app's card's", () => {
+  // Read off the Dart, never retyped: `kVerifiedAd` and `verifiedAdLine` (property_card.dart, 650525ef).
+  const dart = readFileSync(join(process.cwd(), "../mobile-app/lib/ui/widgets/properties/property_card.dart"), "utf8");
+
+  it("«إعلان موثّق» is kVerifiedAd", () => {
+    expect(dart).toContain(`const String kVerifiedAd = '${VERIFIED_AD}';`);
+  });
+
+  it("the line is verifiedAdLine: the mark, a middle dot, «ترخيص» and the number", () => {
+    expect(dart).toContain("String verifiedAdLine(String number) => '$kVerifiedAd · ترخيص $number';");
+    expect(verifiedAdLine("7200012345")).toBe("إعلان موثّق · ترخيص 7200012345");
+    // The card renders the same words, the number in its own left-to-right run.
+    const html = render({ ...cardFromProperty(fixtureProperty(FIXTURES[0])), adLicenseNumber: "7200012345" });
+    expect(html.replace(/<span dir="ltr">([^<]*)<\/span>/, "$1")).toContain(verifiedAdLine("7200012345"));
   });
 });

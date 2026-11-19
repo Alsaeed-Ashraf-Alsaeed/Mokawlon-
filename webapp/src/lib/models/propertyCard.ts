@@ -62,6 +62,17 @@ export interface PropertyCardView {
   adLicenseNumber: string | null;
 }
 
+/**
+ * What the card's licence line says before the REGA advertising licence's number: the app's `kVerifiedAd`
+ * (`mobile-app/lib/ui/widgets/properties/property_card.dart`). The line is «إعلان موثّق · ترخيص <number>», the
+ * app's `verifiedAdLine` (owner, 18 Nov 2026: «licence number should be seen in the properties … as REGA said»);
+ * no other licence number reaches a card.
+ */
+export const VERIFIED_AD = "إعلان موثّق";
+
+/** The licence line as text, as the app's `verifiedAdLine(number)` writes it. */
+export const verifiedAdLine = (number: string): string => `${VERIFIED_AD} · ترخيص ${number}`;
+
 /** "" is how the Firestore model says a text field was not given. */
 const given = (s: string): string | null => (s === "" ? null : s);
 

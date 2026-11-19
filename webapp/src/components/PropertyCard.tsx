@@ -11,7 +11,7 @@ import {
   typeLabel,
   type OwnerStatus,
 } from "@/lib/models/property";
-import type { PropertyCardView } from "@/lib/models/propertyCard";
+import { VERIFIED_AD, type PropertyCardView } from "@/lib/models/propertyCard";
 import { safeImageUrl } from "@/lib/safe";
 
 /**
@@ -139,9 +139,17 @@ export function PropertyCard({
             )}
           </div>
 
+          {/* The REGA advertising licence, as the app's card reads it since 18 Nov 2026: «إعلان موثّق · ترخيص …»
+              beside the verified mark (the owner: «licence number should be seen in the properties … as REGA
+              said»). The ad licence is the one number a viewer reads; every other licence is a badge. */}
           {p.adLicenseNumber && (
-            <p className="mt-2 truncate text-[11px] text-ink-faint">
-              ترخيص الإعلان: <span dir="ltr">{p.adLicenseNumber}</span>
+            <p className="mt-2 flex min-w-0 items-center gap-1 text-[11px] font-semibold text-accent">
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" className="shrink-0">
+                <path d="M12 1.8l2.6 1.9 3.2-.1 1 3.1 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3.1-3.2-.1L12 22.2l-2.6-1.9-3.2.1-1-3.1-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3.1 3.2.1L12 1.8zm-1.2 13.6l5.6-5.6-1.4-1.4-4.2 4.2-2.1-2.1-1.4 1.4 3.5 3.5z" />
+              </svg>
+              <span className="min-w-0 truncate">
+                {VERIFIED_AD} · ترخيص <span dir="ltr">{p.adLicenseNumber}</span>
+              </span>
             </p>
           )}
         </div>
