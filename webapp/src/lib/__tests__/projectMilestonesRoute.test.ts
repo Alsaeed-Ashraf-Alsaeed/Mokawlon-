@@ -8,6 +8,10 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ProjectMilestones as CorePage } from "../../../../backend/core/src/milestones.ts";
 import type { Thread } from "../../../../backend/core/src/chat.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { MILESTONES_RETRY, MilestonesFailed } from "@/components/milestones/MilestonesFailed";
+import { MILESTONE_NOT_FOUND, milestoneFailureText } from "@/lib/api/milestoneMessages";
 
 const server = vi.hoisted(() => ({
   mode: "api" as "api" | "firebase", visitor: true, asked: [] as string[],
@@ -22,7 +26,11 @@ vi.mock("@/lib/auth/account", () => ({
   },
 }));
 vi.mock("../../../../backend/core/src/milestones.ts", () => ({
-  threadMilestones: async (_tx: unknown, id: string) => (server.asked.push(`threadMilestones ${id}`), server.page),
+  threadMilestones: async (_tx: unknown, id: string) => {
+    server.asked.push(`threadMilestones ${id}`);
+    if (server.page instanceof Error) throw server.page;
+    return server.page;
+  },
 }));
 vi.mock("../../../../backend/core/src/chat.ts", () => ({
   threadWithMessages: async (_tx: unknown, id: string, limit: number) =>
@@ -135,10 +143,37 @@ describe("/me/chats/[id]/milestones", () => {
     expect(server.asked).toContain(`redirect /login?next=${encodeURIComponent(`/me/chats/${CHAT}/milestones`)}`);
   });
 
-  it("not the visitor's, not a project's, or no hire: not found, and the chat is not read for it", async () => {
+  it("not the visitor's, not a project's, or no hire: said on the page with «إعادة المحاولة», as the app's first read says it, and the chat is not read for it", async () => {
     server.page = null;
-    await expect(open()).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(server.asked).toEqual(["asVisitor", `threadMilestones ${CHAT}`, "notFound"]);
+    const tree = await open();
+    expect(server.asked).toEqual(["asVisitor", `threadMilestones ${CHAT}`]);
+    const failed = elements(tree).filter((e) => e.type === MilestonesFailed);
+    expect(failed.map((e) => (e.props as { text: string }).text)).toEqual([MILESTONE_NOT_FOUND]);
+    expect(MILESTONE_NOT_FOUND).toBe(milestoneFailureText({ code: "not_found" }));
+    const shell = elements(tree).find((e) => (e.type as { name?: string }).name === "MeShell")!;
+    expect((shell.props as { title: string }).title).toBe("مراحل المشروع");
+    expect(elements(tree).some((e) => (e.type as { name?: string }).name === "MilestonesPageView")).toBe(false);
+    // The app's: the first read's failure, in milestoneFailureText's words, and the retry under it.
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/project_milestones_page.dart"), "utf8");
+    const waiting = app.slice(app.indexOf("Widget _waiting() {"), app.indexOf("Widget _body(ProjectMilestones page) {"));
+    expect(waiting).toContain("Text(milestoneFailureText(failed),");
+    expect(waiting).toContain("key: const ValueKey<String>('milestonesRetry'),");
+    expect(waiting).toContain(`child: const Text('${MILESTONES_RETRY}'),`);
+    expect(waiting).toContain("setState(() => _failed = null);\n                unawaited(_read());");
+  });
+
+  it("a page this build cannot read, and a read that failed, are the general line with «إعادة المحاولة»", async () => {
+    for (const page of [{ ...PAGE, role: "someone" }, new Error("the database is away")]) {
+      server.page = page;
+      server.asked.length = 0;
+      const failed = elements(await open()).filter((e) => e.type === MilestonesFailed);
+      expect(failed.map((e) => (e.props as { text: string }).text), String(page)).toEqual(["حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى"]);
+    }
+    // The app's: a page it cannot parse is no ApiException, and its general line is the same sentence.
+    const dart = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/api/milestones_api.dart"), "utf8");
+    expect(dart).toContain("if (error is! ApiException) return kApiGenericMessage;");
+    expect(readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/api/api_messages.dart"), "utf8"))
+      .toContain("const String kApiGenericMessage = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';");
   });
 
   it("an id that is no chat's, and the Firebase build, are not found before anything is read", async () => {

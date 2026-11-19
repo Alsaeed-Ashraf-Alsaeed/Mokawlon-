@@ -11,7 +11,8 @@
  * again or when a push is heard — every step tells the other side (0481), whose page this is too.
  *
  * Its clock: the first render uses the server's moment, so the server's HTML and the browser's first render say the same
- * «منذ …»; the browser's own clock takes over after it, and again at each read. «Today» is Riyadh's (riyadhDay).
+ * «منذ …»; the browser's own clock takes over after it, and again each time the page is drawn anew — every step's answer, every
+ * read, the page shown again — as the app's build takes DateTime.now() each time it draws. «Today» is Riyadh's (riyadhDay).
  */
 import { useEffect, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
@@ -50,8 +51,12 @@ const NOTICE_MS = 4500;
 
 export function MilestonesPageView({ chatId, initial, otherName, agreedPrice, now: serverNow }: MilestonesPageViewProps) {
   const [state, setState] = useState<MilestonesState>(() => ({ page: initial, busy: null, landed: null, notice: null }));
-  const [engine] = useState(() => new MilestonesPageEngine(initial, milestonesDoors(chatId), setState));
   const [now, setNow] = useState(() => new Date(serverNow));
+  // Every change the engine makes is a page drawn anew, and takes the clock with it (one render: React batches the two).
+  const [engine] = useState(() => new MilestonesPageEngine(initial, milestonesDoors(chatId), (next) => {
+    setState(next);
+    setNow(new Date());
+  }));
   const [sheet, setSheet] = useState<{ sheet: Sheet; open: boolean; n: number } | null>(null);
   const [heard, setHeard] = useState(0);
   const [confirm, question] = useConfirmStep();

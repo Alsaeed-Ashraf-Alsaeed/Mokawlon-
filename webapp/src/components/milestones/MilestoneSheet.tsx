@@ -31,6 +31,27 @@ import { MilestoneDialog, useDialogId } from "./MilestoneDialog";
 /** How long the ✓ shows before the sheet slides away. */
 export const LANDED_MS = 520;
 
+/** What Enter does in a field of the sheet, as the app's fields do: the title's moves on to the details (`next`: its
+ *  TextInputAction.next), the amount's lets the field go (`done`: a one-line field's own action), a day's opens its picker (`pick`:
+ *  the day button's press). The details' is a new line. None sends — only the send button does, as in the app, where no field's
+ *  action submits the sheet. */
+export type SheetEnter = "next" | "done" | "pick";
+
+/** Enter in one of the sheet's one-line fields: the browser's own sending of the form held back, and the field's own action
+ *  taken. A key that is not Enter, or one still composing a word, is left alone. */
+export function sheetEnterKey(
+  what: SheetEnter,
+  e: { key: string; nativeEvent: { isComposing?: boolean }; preventDefault(): void; currentTarget: { blur(): void; showPicker?: () => void } },
+  details: { focus(): void } | null,
+): void {
+  if (e.key !== "Enter" || e.nativeEvent.isComposing === true) return;
+  e.preventDefault();
+  if (what === "next") details?.focus();
+  else if (what === "pick") {
+    try { e.currentTarget.showPicker?.(); } catch { /* the browser opens its own */ }
+  } else e.currentTarget.blur();
+}
+
 export interface MilestoneSheetProps {
   /** Shown while true. Each opening starts from `initial` (or empty) again. */
   open: boolean;
@@ -73,7 +94,9 @@ export function MilestoneSheetForm({ mode, otherName, initial, today, onSubmit, 
   const [failure, setFailure] = useState<string | null>(null);
   const [phase, setPhase] = useState<StepPhase>("idle");
   const alive = useRef(true);
+  const detailsField = useRef<HTMLTextAreaElement>(null);
   useEffect(() => () => { alive.current = false; }, []);
+  const enter = (what: SheetEnter) => (e: React.KeyboardEvent<HTMLInputElement>) => sheetEnterKey(what, e, detailsField.current);
   const first = addDays(today, -MILESTONE_DAYS_OFFERED), last = addDays(today, MILESTONE_DAYS_OFFERED);
   const sending = phase !== "idle";
 
@@ -134,6 +157,7 @@ export function MilestoneSheetForm({ mode, otherName, initial, today, onSubmit, 
             onChange={(e) => set({ title: cutToCodePoints(e.target.value, MILESTONE_TITLE_MAX) })}
             placeholder={SHEET_LABELS.titleHint}
             enterKeyHint="next"
+            onKeyDown={enter("next")}
             aria-invalid={errors.title ? true : undefined}
             aria-describedby={errors.title ? `${headingId}-title` : undefined}
             className={fieldClass(!!errors.title)}
@@ -144,6 +168,7 @@ export function MilestoneSheetForm({ mode, otherName, initial, today, onSubmit, 
         <label className="block">
           <span className="text-[0.82rem] font-bold text-ink">{SHEET_LABELS.details}</span>
           <textarea
+            ref={detailsField}
             value={draft.details}
             onChange={(e) => set({ details: cutToCodePoints(e.target.value, MILESTONE_DETAILS_MAX) })}
             placeholder={SHEET_LABELS.detailsHint}
@@ -180,6 +205,7 @@ export function MilestoneSheetForm({ mode, otherName, initial, today, onSubmit, 
                     aria-invalid={bad || undefined}
                     aria-describedby={bad ? `${headingId}-dates` : undefined}
                     onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch { /* the browser opens its own */ } }}
+                    onKeyDown={enter("pick")}
                     onChange={(e) => {
                       set(end === "from" ? { startsOn: e.target.value } : { endsOn: e.target.value });
                       setErrors((was) => (was.dates === undefined ? was : { title: was.title, details: was.details, amount: was.amount }));
@@ -199,6 +225,8 @@ export function MilestoneSheetForm({ mode, otherName, initial, today, onSubmit, 
             value={draft.amount}
             onChange={(e) => { const kept = amountTyped(e.target.value); if (kept !== null) set({ amount: kept }); }}
             inputMode="decimal"
+            enterKeyHint="done"
+            onKeyDown={enter("done")}
             dir="ltr"
             placeholder="0"
             aria-invalid={errors.amount ? true : undefined}

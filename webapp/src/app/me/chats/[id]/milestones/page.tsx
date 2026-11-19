@@ -16,6 +16,10 @@
  * From the press, the route's loading.tsx draws the page's shell with the timeline's skeleton; the page's Suspense draws the same
  * while the read runs (MilestonesPageFallback), so one skeleton stands in until the page lands. Every step after that goes
  * through the API, in the browser (MilestonesPageView), and the page reads itself again when it is shown again.
+ *
+ * A first read that finds no page is said on the page with «إعادة المحاولة», as the app's page says it (`_waiting`): a chat not
+ * there for the visitor (a stranger's, one a block closed, not a project's, no hire) is milestoneFailureText's not_found line, a
+ * page this build cannot read or a read that failed is the general line. Only an address that is no chat's is not found.
  */
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
@@ -27,6 +31,8 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { roomName } from "@/components/chat/roomClosure";
 import { MilestonesPageView } from "@/components/milestones/MilestonesPageView";
 import { MilestonesPageFallback } from "@/components/milestones/MilestonesSkeleton";
+import { MilestonesFailed } from "@/components/milestones/MilestonesFailed";
+import { milestoneFailureText } from "@/lib/api/milestoneMessages";
 import { MILESTONES_PAGE_TITLE, milestonesAbout, milestonesPage } from "@/lib/models/projectMilestones";
 import { threadWithMessages } from "../../../../../../../backend/core/src/chat.ts";
 import { threadMilestones } from "../../../../../../../backend/core/src/milestones.ts";
@@ -51,19 +57,36 @@ export default async function ProjectMilestonesPage({ params }: Params) {
   );
 }
 
-/** The page once read: not found, the sign-in, or the milestones. */
-async function Milestones({ chatId }: { chatId: string }) {
-  const found = await asVisitor(async (tx) => {
+/** Why the first read found no page, said on the page with «إعادة المحاولة» (the app's `_waiting`). */
+const failedPage = (text: string) => (
+  <MeShell title={MILESTONES_PAGE_TITLE}>
+    <MilestonesFailed text={text} />
+  </MeShell>
+);
+
+/** The hire's page and the chat's names and figures, in the visitor's one transaction; null with no session. */
+function readMilestonesPage(chatId: string) {
+  return asVisitor(async (tx) => {
     const page = await threadMilestones(tx, chatId);
     if (!page) return null;
     const room = await threadWithMessages(tx, chatId, 1);
     return room && { page, thread: room.thread, at: new Date().toISOString() };
   });
+}
+
+/** The page once read: the sign-in, why there is none, or the milestones. */
+async function Milestones({ chatId }: { chatId: string }) {
+  let found: Awaited<ReturnType<typeof readMilestonesPage>>;
+  try {
+    found = await readMilestonesPage(chatId);
+  } catch {
+    return failedPage(milestoneFailureText({ code: "internal" }));
+  }
   if (!found) redirect(signIn(chatId));
-  if (!found.value) notFound();
+  if (!found.value) return failedPage(milestoneFailureText({ code: "not_found" }));
   const { thread, at } = found.value;
   const page = milestonesPage(found.value.page);
-  if (!page) notFound();
+  if (!page) return failedPage(milestoneFailureText({ code: "internal" }));
 
   // The project's own about (J3's card), when the chat still reads it: its title, and the price the customer accepted.
   const about = thread.about !== null && "agreedPrice" in thread.about ? thread.about : null;
