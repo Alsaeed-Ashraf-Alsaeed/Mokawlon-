@@ -76,7 +76,9 @@ export async function getProperty(id: string): Promise<Property | null> {
   return fromDoc(doc);
 }
 
-export type PropertySort = "newest" | "priceAsc" | "priceDesc";
+/** The board's orders — core's SORTS (G1). `oldest` (c6a5d5b2, «الأقدم أولًا») is Postgres's: Firestore has no
+ *  ascending date index, so on Firestore it reads as `newest` (see `listProperties`). */
+export type PropertySort = "newest" | "oldest" | "priceAsc" | "priceDesc";
 
 export interface PropertiesOptions {
   offerGroup?: OfferGroup;
@@ -147,7 +149,9 @@ export async function listProperties(
     cursor,
     limit = PAGE_SIZE,
   } = opts;
-  const byPrice = sort !== "newest";
+  // The two price orders, by name: `oldest` is a date order, and Firestore's indexes serve the date descending only,
+  // so it reads as `newest` here (phase 2 does not extend the Firebase side; Postgres serves it).
+  const byPrice = sort === "priceAsc" || sort === "priceDesc";
   if (!configured()) {
     return { properties: [], nextCursor: null, exhausted: true };
   }

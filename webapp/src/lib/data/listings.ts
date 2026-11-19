@@ -38,7 +38,9 @@ const col = () => adminDb().collection("listings");
 
 export const PAGE_SIZE = BOARD_PAGE_SIZE;
 
-export type ListingSort = "newest" | "priceAsc" | "priceDesc";
+/** The board's orders — core's SORTS (H1). `oldest` (96270aa8, «الأقدم أولًا») is Postgres's: on Firestore it reads
+ *  as `newest` (see `listListings`). */
+export type ListingSort = "newest" | "oldest" | "priceAsc" | "priceDesc";
 
 export interface ListingsOptions {
   offerGroup?: ListingOfferGroup;
@@ -113,7 +115,8 @@ export async function listListings(
     return { listings: [], nextCursor: null, exhausted: true };
   }
 
-  const byPrice = sort !== "newest";
+  // The two price orders, by name: `oldest` is a date order Firestore's indexes do not serve, read as `newest` here.
+  const byPrice = sort === "priceAsc" || sort === "priceDesc";
 
   let q = col()
     .where("status", "==", "approved")

@@ -1,0 +1,387 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * Everything that narrows or orders the public property board, as one value: what the drawer behind «الفلاتر» edits
+ * as a draft and hands back whole, what the board's applied pills read, and what the board's URL carries — the site
+ * half of `mobile-app/lib/data/properties/board_filters.dart` (owner, 17 Nov 2026: one drawer — the offer, the place,
+ * the type, the time, then the order by time or by price, and the price from–to).
+ *
+ * The offer group is always set — it is the board's primary tab, and there is no «all offers» query to fall back to —
+ * so it is never counted as a filter and «مسح الكل» keeps it.
+ *
+ * ## The URL is the state
+ *
+ * The board is a server page: what it shows is what its query string says, so a filter applied is a navigation and a
+ * board read, ONE per «عرض النتائج» however many fields changed (the app's one read per apply). The same string
+ * carries the filters from the list to the map and back («القائمة»), so the two views ask the same question. A type
+ * travels as its Arabic LABEL, as it always has (the home page's group links write `?type=<label>`): the property
+ * catalogue's labels are unique, which a test holds.
+ */
+import { PROPERTY_GROUPS, PROPERTY_TYPES, typeSpec } from "@/lib/generated/propertySchema";
+import { OFFER_GROUP_LABEL } from "@/lib/generated/propertySchema";
+import type { OfferGroup } from "@/lib/models/property";
+import { keepDigits } from "@/lib/digits";
+import { sinceDate } from "@/lib/since";
+import type { PropertiesOptions } from "@/lib/data/properties";
+
+export const OFFER_GROUPS: readonly OfferGroup[] = ["sale", "rent", "wanted", "other"];
+
+/** The orders G1 takes (core's SORTS in backend/core/src/properties.ts), the board's default first. */
+export const BOARD_SORTS = ["newest", "oldest", "priceAsc", "priceDesc"] as const;
+export type BoardSort = (typeof BOARD_SORTS)[number];
+
+/** A pill's words for an order: the app's `kPropertySortLabel` (property_schema.dart). */
+export const BOARD_SORT_LABEL: Record<BoardSort, string> = {
+  newest: "الأحدث",
+  oldest: "الأقدم",
+  priceAsc: "السعر: من الأقل",
+  priceDesc: "السعر: من الأعلى",
+};
+
+/** An order as the drawer's «الترتيب» names it: the app's `_sortTitle` (board_filters_sheet.dart). */
+export const SORT_TITLE: Record<BoardSort, string> = {
+  newest: "الأحدث أولًا",
+  oldest: "الأقدم أولًا",
+  priceAsc: "من الأقل سعرًا إلى الأعلى",
+  priceDesc: "من الأعلى سعرًا إلى الأقل",
+};
+
+export const isPriceSort = (sort: BoardSort): boolean => sort === "priceAsc" || sort === "priceDesc";
+
+/** One «تاريخ النشر» window: the app's `PostedSince` (posted_since.dart). `0` is «أي وقت», no window at all. */
+export interface PostedSinceOption {
+  days: number;
+  label: string;
+}
+
+/** The app's `kPostedSinceOptions`, widest first — the drawer's pills, in their order. */
+export const POSTED_SINCE: readonly PostedSinceOption[] = [
+  { days: 0, label: "أي وقت" },
+  { days: 1, label: "آخر ٢٤ ساعة" },
+  { days: 7, label: "آخر أسبوع" },
+  { days: 30, label: "آخر ٣٠ يوماً" },
+  { days: 90, label: "آخر ٣ أشهر" },
+];
+
+/** The window [days] names, or «أي وقت» when it names none — rejected, never clamped (`postedSinceFor`). */
+export function postedSinceFor(days: number): PostedSinceOption {
+  return POSTED_SINCE.find((o) => o.days === days) ?? POSTED_SINCE[0];
+}
+
+/** The board's six ranges, as G1 takes them; `null` is no filter. The app's `BoardRanges`. */
+export interface BoardRanges {
+  priceMin: number | null;
+  priceMax: number | null;
+  areaMin: number | null;
+  areaMax: number | null;
+  rooms: number | null;
+  baths: number | null;
+}
+
+export const NO_RANGES: BoardRanges = {
+  priceMin: null, priceMax: null, areaMin: null, areaMax: null, rooms: null, baths: null,
+};
+
+/** The bounds a range is read within (`BoardRanges.maxPrice` …): past them a number is no filter, never clamped. */
+export const MAX_PRICE = 100_000_000_000;
+export const MAX_AREA = 10_000_000;
+export const MAX_COUNT = 50;
+
+/** How many digits each field takes as typed (the drawer's `GroupedDigitsFormatter(maxDigits)`). */
+export const PRICE_DIGITS = 11;
+export const AREA_DIGITS = 7;
+
+export interface BoardFilters {
+  offerGroup: OfferGroup;
+  /** A city or a region, `""` for every place. */
+  city: string;
+  /** A حي of `city`, `""` for every district. Meaningless without a city. */
+  district: string;
+  /** A catalogue type key, a group key, or `""` for every type. */
+  type: string;
+  /** The «تاريخ النشر» window in days, `0` for any time. */
+  since: number;
+  sort: BoardSort;
+  ranges: BoardRanges;
+}
+
+export function boardFilters(partial: Partial<BoardFilters> = {}): BoardFilters {
+  return {
+    offerGroup: partial.offerGroup ?? "sale",
+    city: partial.city ?? "",
+    district: partial.city ? (partial.district ?? "") : "",
+    type: partial.type ?? "",
+    since: partial.since ?? 0,
+    sort: partial.sort ?? "newest",
+    ranges: { ...NO_RANGES, ...partial.ranges },
+  };
+}
+
+/** Every filter off, the offer tab kept (`cleared()`). */
+export const clearedBoard = (f: BoardFilters): BoardFilters => boardFilters({ offerGroup: f.offerGroup });
+
+/** A new place: a حي belongs to the city above it, so a new city drops it unless one is given with it (`copyWith`). */
+export function withPlace(f: BoardFilters, city: string, district?: string): BoardFilters {
+  const next = city.trim();
+  return {
+    ...f,
+    city: next,
+    district: next ? (district ?? (next === f.city ? f.district : "")).trim() : "",
+  };
+}
+
+export const hasPlace = (f: BoardFilters): boolean => f.city !== "";
+export const hasType = (f: BoardFilters): boolean => f.type !== "";
+export const hasSince = (f: BoardFilters): boolean => f.since !== 0;
+export const hasSort = (f: BoardFilters): boolean => f.sort !== "newest";
+export const hasPrice = (f: BoardFilters): boolean => f.ranges.priceMin !== null || f.ranges.priceMax !== null;
+export const hasArea = (f: BoardFilters): boolean => f.ranges.areaMin !== null || f.ranges.areaMax !== null;
+export const hasRooms = (f: BoardFilters): boolean => f.ranges.rooms !== null;
+export const hasBaths = (f: BoardFilters): boolean => f.ranges.baths !== null;
+
+export const rangesAny = (r: BoardRanges): boolean =>
+  r.priceMin !== null || r.priceMax !== null || r.areaMin !== null || r.areaMax !== null || r.rooms !== null
+  || r.baths !== null;
+
+/** What the «الفلاتر» badge shows: one for each thing that narrows or reorders the board (`activeCount`). */
+export function activeCount(f: BoardFilters): number {
+  return [hasPlace(f), hasType(f), hasSince(f), hasSort(f), hasPrice(f), hasArea(f), hasRooms(f), hasBaths(f)]
+    .filter(Boolean).length;
+}
+
+/** Whether anything narrows the rows (the order alone narrows nothing): «no match for your filters» against
+ *  «nothing here yet» (`narrows`). */
+export const narrows = (f: BoardFilters): boolean => hasPlace(f) || hasType(f) || hasSince(f) || rangesAny(f.ranges);
+
+/** Equal filters, the order aside: the map's pins answer the same whatever the order (the app's pins cache key). */
+export function sameNarrowing(a: BoardFilters, b: BoardFilters): boolean {
+  return pinsKey(a) === pinsKey(b);
+}
+
+/** The place as the board names it: the حي first, the rung the reader is checking (`placeLabel`). */
+export function placeLabel(f: { city: string; district: string }): string {
+  if (f.city === "") return "كل المناطق";
+  return f.district === "" ? f.city : `${f.district} — ${f.city}`;
+}
+
+/** A type filter's name: the type, the whole group, or «كل الأنواع» (`boardTypeLabel`). */
+export function boardTypeLabel(filter: string): string {
+  if (filter === "") return "كل الأنواع";
+  const type = typeSpec(filter);
+  if (type) return type.label;
+  return PROPERTY_GROUPS.find((g) => g.key === filter)?.label ?? "كل الأنواع";
+}
+
+/** The group a type filter sits in — the group itself, or the group of its type — or null (`boardTypeGroup`). */
+export function boardTypeGroup(filter: string): string | null {
+  if (filter === "") return null;
+  const type = typeSpec(filter);
+  if (type) return type.group;
+  return PROPERTY_GROUPS.some((g) => g.key === filter) ? filter : null;
+}
+
+/** Whether rooms and bathrooms mean anything under a type filter: not for land, nor for a parking space or a bare
+ *  plot of space, where a «3 rooms or more» would match nothing (`boardTypeHasRooms`). */
+export function boardTypeHasRooms(filter: string): boolean {
+  const group = boardTypeGroup(filter);
+  return group !== "land" && group !== "space";
+}
+
+/** The types of one group, in the catalogue's order (`typesInGroup`). */
+export const propertyTypesIn = (group: string) => PROPERTY_TYPES.filter((t) => t.group === group);
+
+/** 1250000 → «1,250,000» (`groupDigits`). */
+export function groupDigits(value: number): string {
+  const raw = String(Math.trunc(value));
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (i > 0 && (raw.length - i) % 3 === 0) out += ",";
+    out += raw[i];
+  }
+  return out;
+}
+
+/** «من 500,000 إلى 900,000», «من 500,000», «حتى 900,000». Words, not a dash: a dash between two numbers in a
+ *  right-to-left line is read in either order (`boardSpanLabel`). */
+export function spanLabel(min: number | null, max: number | null): string {
+  if (min !== null && max !== null) return `من ${groupDigits(min)} إلى ${groupDigits(max)}`;
+  if (min !== null) return `من ${groupDigits(min)}`;
+  if (max !== null) return `حتى ${groupDigits(max)}`;
+  return "";
+}
+
+/**
+ * The site's rule for a board range, as the app reads it (`boardWholeNumber` over `asciiDigits`): the digits typed —
+ * Arabic-Indic and Persian read as 0–9, the grouping commas dropped — as a whole number above zero and within [max],
+ * or no filter at all. Never clamped: a number past the bound is what a control could not have meant.
+ */
+export function wholeNumber(raw: string | null | undefined, max: number): number | null {
+  const digits = keepDigits(raw ?? "");
+  if (digits === "") return null;
+  const n = Number(digits);
+  return Number.isSafeInteger(n) && n > 0 && n <= max ? n : null;
+}
+
+/** A query-string integer: digits only, above zero and within [max], or absent (the page's old `posInt`). */
+function posInt(raw: string | null | undefined, max: number): number | null {
+  if (raw === null || raw === undefined || !/^\d+$/.test(raw.trim())) return null;
+  const n = Number(raw.trim());
+  return Number.isSafeInteger(n) && n > 0 && n <= max ? n : null;
+}
+
+/** One applied filter as a pill on the board: its label, and the filters with it removed (`BoardFilterTag`). */
+export interface FilterTag<F> {
+  id: string;
+  label: string;
+  without: F;
+}
+
+/** The applied filters, one pill each, in the drawer's order; each knows the filters without it (`tags`). */
+export function boardTags(f: BoardFilters): FilterTag<BoardFilters>[] {
+  const out: FilterTag<BoardFilters>[] = [];
+  const r = f.ranges;
+  if (hasPlace(f)) out.push({ id: "place", label: placeLabel(f), without: { ...f, city: "", district: "" } });
+  if (hasType(f)) out.push({ id: "type", label: boardTypeLabel(f.type), without: { ...f, type: "" } });
+  if (hasSince(f)) out.push({ id: "since", label: postedSinceFor(f.since).label, without: { ...f, since: 0 } });
+  if (hasSort(f)) out.push({ id: "sort", label: BOARD_SORT_LABEL[f.sort], without: { ...f, sort: "newest" } });
+  if (hasPrice(f)) {
+    out.push({
+      id: "price",
+      label: `السعر ${spanLabel(r.priceMin, r.priceMax)} ريال`,
+      without: { ...f, ranges: { ...r, priceMin: null, priceMax: null } },
+    });
+  }
+  if (hasArea(f)) {
+    out.push({
+      id: "area",
+      label: `المساحة ${spanLabel(r.areaMin, r.areaMax)} م²`,
+      without: { ...f, ranges: { ...r, areaMin: null, areaMax: null } },
+    });
+  }
+  if (hasRooms(f)) {
+    out.push({ id: "rooms", label: `الغرف: ${r.rooms} فأكثر`, without: { ...f, ranges: { ...r, rooms: null } } });
+  }
+  if (hasBaths(f)) {
+    out.push({ id: "baths", label: `دورات المياه: ${r.baths} فأكثر`, without: { ...f, ranges: { ...r, baths: null } } });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------------------------------------ the URL
+
+type Search = URLSearchParams | Record<string, string | string[] | undefined>;
+
+function read(search: Search, key: string): string {
+  if (search instanceof URLSearchParams) return search.get(key) ?? "";
+  const v = search[key];
+  return (Array.isArray(v) ? v[0] : v) ?? "";
+}
+
+/** A `type` value back to its key: a group's or a type's label (what the board writes), or a key itself. */
+export function typeFromParam(raw: string): string {
+  const v = raw.trim();
+  if (v === "") return "";
+  const group = PROPERTY_GROUPS.find((g) => g.label === v);
+  if (group) return group.key;
+  const type = PROPERTY_TYPES.find((t) => t.label === v);
+  if (type) return type.key;
+  if (typeSpec(v) || PROPERTY_GROUPS.some((g) => g.key === v)) return v;
+  return "";
+}
+
+/** A type key as the URL writes it: its label. */
+export const typeToParam = (key: string): string => (key === "" ? "" : boardTypeLabel(key));
+
+/** The filters a board URL says. Anything a control could not have produced is read as absent, never clamped. */
+export function boardFiltersFrom(search: Search): BoardFilters {
+  const offer = read(search, "offer");
+  const city = read(search, "city").trim();
+  const sort = read(search, "sort");
+  const since = Number(read(search, "since"));
+  return {
+    offerGroup: (OFFER_GROUPS as readonly string[]).includes(offer) ? (offer as OfferGroup) : "sale",
+    city: city === "الكل" ? "" : city,
+    // Only alongside a city: a district on its own names nothing the query can narrow.
+    district: city && city !== "الكل" ? read(search, "district").trim() : "",
+    type: typeFromParam(read(search, "type")),
+    since: POSTED_SINCE.some((o) => o.days === since && since > 0) ? since : 0,
+    sort: (BOARD_SORTS as readonly string[]).includes(sort) ? (sort as BoardSort) : "newest",
+    ranges: {
+      priceMin: posInt(read(search, "pmin"), MAX_PRICE),
+      priceMax: posInt(read(search, "pmax"), MAX_PRICE),
+      areaMin: posInt(read(search, "amin"), MAX_AREA),
+      areaMax: posInt(read(search, "amax"), MAX_AREA),
+      rooms: posInt(read(search, "rooms"), MAX_COUNT),
+      baths: posInt(read(search, "baths"), MAX_COUNT),
+    },
+  };
+}
+
+/** The filters as the board's query string, defaults left out, in one fixed order. */
+export function boardSearch(f: BoardFilters): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.offerGroup !== "sale") p.set("offer", f.offerGroup);
+  if (f.city) p.set("city", f.city);
+  if (f.city && f.district) p.set("district", f.district);
+  if (f.type) p.set("type", typeToParam(f.type));
+  if (f.since) p.set("since", String(f.since));
+  if (f.sort !== "newest") p.set("sort", f.sort);
+  const r = f.ranges;
+  for (const [k, v] of [["pmin", r.priceMin], ["pmax", r.priceMax], ["amin", r.areaMin], ["amax", r.areaMax],
+    ["rooms", r.rooms], ["baths", r.baths]] as const) {
+    if (v !== null) p.set(k, String(v));
+  }
+  return p;
+}
+
+/** A board address: [base] (the list or the map) under [f]. */
+export function boardHref(base: string, f: BoardFilters): string {
+  const s = boardSearch(f).toString();
+  return s ? `${base}?${s}` : base;
+}
+
+/**
+ * The filters as the board's data layer takes them (`PropertiesOptions`): the place, a حي only under its place, the
+ * type key, the window as its first day, the order and the six ranges. One translation for the list and the map.
+ */
+export function boardOptions(f: BoardFilters): PropertiesOptions {
+  return {
+    offerGroup: f.offerGroup,
+    place: f.city || undefined,
+    district: f.city && f.district ? f.district : undefined,
+    type: f.type || undefined,
+    postedAfter: sinceDate(f.since ? String(f.since) : null),
+    sort: f.sort,
+    ...f.ranges,
+  };
+}
+
+/** What the map's pins are held and asked under: the filters, the order aside (it changes no pin). */
+export function pinsKey(f: BoardFilters): string {
+  return boardSearch({ ...f, sort: "newest" }).toString();
+}
+
+export { OFFER_GROUP_LABEL };
+
+/**
+ * The map's list in the board's order (the drawer's «الترتيب»): the pins come newest first from the server, so newest
+ * is their order and oldest its reverse; by price, an advert with no price is the tail both ways, as on the list. Ties
+ * keep the server's order (`inBoardOrder`, properties_map_page.dart).
+ */
+export function inBoardOrder<T>(rows: readonly T[], sort: BoardSort, priceOf: (row: T) => number | null): T[] {
+  if (sort === "newest") return [...rows];
+  if (sort === "oldest") return [...rows].reverse();
+  const indexed = rows.map((row, i) => ({ row, i, price: priceOf(row) }));
+  indexed.sort((a, b) => {
+    const aNone = a.price === null || a.price <= 0;
+    const bNone = b.price === null || b.price <= 0;
+    if (aNone !== bNone) return aNone ? 1 : -1;
+    if (!aNone && !bNone) {
+      const by = sort === "priceAsc" ? (a.price as number) - (b.price as number) : (b.price as number) - (a.price as number);
+      if (by !== 0) return by;
+    }
+    return a.i - b.i;
+  });
+  return indexed.map((e) => e.row);
+}
