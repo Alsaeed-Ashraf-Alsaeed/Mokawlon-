@@ -6,6 +6,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { COMPLAINT_POLICY, COMPLAINT_SLA } from "@/lib/models/complaint";
+import { Magnetic } from "@/components/ui/Magnetic";
 
 /**
  * سياسة معالجة الشكاوى — the complaints policy as a document.
@@ -45,44 +46,74 @@ export default function ComplaintsPolicyPage() {
         title="سياسة معالجة الشكاوى"
         lede="الوثيقة التي تنظم استقبال الشكاوى في منصة مقاولون ومعالجتها والبت فيها، وحقوق مقدم الشكوى في كل مرحلة."
         action={
-          <Link href="/complaints" className="btn btn-primary">
-            تقديم شكوى
-          </Link>
+          <Magnetic>
+            <Link href="/complaints" className="btn btn-primary">
+              تقديم شكوى
+            </Link>
+          </Magnetic>
         }
       />
 
       <Container width="prose" className="pb-[var(--section-y)] pt-11">
+        {/* How far through the policy the reader is: a hairline across the top
+            of the window that grows with the scroll. Drawn only where it can
+            move — elsewhere a still bar would read as a full one. */}
+        <div
+          aria-hidden="true"
+          className="scroll-progress fixed inset-x-0 top-0 z-[55] hidden h-[3px] bg-gradient-to-l from-accent via-brand-splash to-tint motion-safe:supports-[animation-timeline:scroll()]:block"
+        />
+
         {/* The legal basis, first and stated plainly. A policy that does not
             name the regulation it satisfies leaves the reader to guess whether
             it was written for them or for a lawyer. */}
-        <div className="panel p-7">
-          <p className="eyebrow mb-3">السند النظامي</p>
-          <p className="leading-relaxed text-ink-muted">
-            صدرت هذه السياسة استيفاءً لما تقتضيه{" "}
-            <strong className="font-semibold text-ink">
-              اللائحة التنظيمية للتسويق والإعلانات العقارية
-            </strong>{" "}
-            الصادرة عن الهيئة العامة للعقار، وعلى وجه الخصوص ما ورد في{" "}
-            <strong className="font-semibold text-ink">المادة الثامنة</strong>{" "}
-            من التزام المنصات الإلكترونية العقارية بإتاحة صفحة لاستقبال الشكاوى
-            تتضمن نموذج تقديم الشكوى، ورقم قيد الشكوى وتاريخها، والإجراءات التي
-            تمت بشأنها ومدة معالجتها.
-          </p>
+        <div className="tile mesh in-view-scale flex flex-col gap-4 p-7 sm:flex-row sm:items-start sm:p-8">
+          <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-2xl bg-card text-accent shadow-raised">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3v18" />
+              <path d="M7 21h10" />
+              <path d="M5 7h14" />
+              <path d="m5 7-3 7a3.2 3.2 0 0 0 6 0z" />
+              <path d="m19 7-3 7a3.2 3.2 0 0 0 6 0z" />
+            </svg>
+          </span>
+          <div>
+            <p className="eyebrow mb-3">السند النظامي</p>
+            <p className="leading-relaxed text-ink-muted">
+              صدرت هذه السياسة استيفاءً لما تقتضيه{" "}
+              <strong className="font-semibold text-ink">
+                اللائحة التنظيمية للتسويق والإعلانات العقارية
+              </strong>{" "}
+              الصادرة عن الهيئة العامة للعقار، وعلى وجه الخصوص ما ورد في{" "}
+              <strong className="font-semibold text-ink">المادة الثامنة</strong>{" "}
+              من التزام المنصات الإلكترونية العقارية بإتاحة صفحة لاستقبال الشكاوى
+              تتضمن نموذج تقديم الشكوى، ورقم قيد الشكوى وتاريخها، والإجراءات التي
+              تمت بشأنها ومدة معالجتها.
+            </p>
+          </div>
         </div>
 
-        <dl className="mt-8 grid gap-4 sm:grid-cols-2">
+        {/* The commitments as the complaints page draws them: a wave of tiles
+            lit along the top, the value in the brand's gradient. */}
+        <dl className="reveal-stagger mt-8 grid gap-4 sm:grid-cols-2">
           {COMPLAINT_SLA.map((s) => (
-            <div key={s.label} className="card p-5">
+            <div
+              key={s.label}
+              className="tile bg-card p-5 before:absolute before:inset-x-5 before:top-0 before:h-px before:bg-gradient-to-l before:from-transparent before:via-accent/45 before:to-transparent"
+            >
               <dt className="text-sm text-ink-faint">{s.label}</dt>
-              <dd className="mt-1.5 text-h3 font-extrabold text-accent">{s.value}</dd>
+              <dd className="text-gradient mt-1.5 text-h3 font-extrabold">{s.value}</dd>
             </div>
           ))}
         </dl>
 
-        <div className="mt-12 flex flex-col gap-10">
+        {/* The document itself on a lit paper card; each section fades up as
+            it is reached, its heading marked by a short green rule. */}
+        <div className="edge-light mt-12 flex flex-col gap-10 rounded-[var(--radius-panel)] border border-card-edge bg-card p-6 sm:p-10">
           {COMPLAINT_POLICY.map((section) => (
-            <section key={section.title}>
-              <h2 className="text-h3 font-extrabold">{section.title}</h2>
+            <section key={section.title} className="in-view-fade">
+              <h2 className="flex items-center gap-3 text-h3 font-extrabold before:h-6 before:w-1 before:shrink-0 before:rounded-full before:bg-gradient-to-b before:from-accent before:to-tint">
+                {section.title}
+              </h2>
               <div className="mt-4 flex flex-col gap-3.5">
                 {section.body.map((para, i) => (
                   <p key={i} className="leading-relaxed text-ink-muted">
@@ -94,7 +125,8 @@ export default function ComplaintsPolicyPage() {
           ))}
         </div>
 
-        <div className="panel band-deep mt-14 p-8">
+        <div className="mesh-deep grain in-view-scale relative mt-14 overflow-hidden rounded-[var(--radius-hero)] p-8 shadow-overlay sm:p-10">
+          <div aria-hidden="true" className="dot-grid absolute inset-0 -z-10 opacity-40" />
           <h2 className="text-h3 font-extrabold text-white">
             التصعيد إلى الهيئة العامة للعقار
           </h2>
