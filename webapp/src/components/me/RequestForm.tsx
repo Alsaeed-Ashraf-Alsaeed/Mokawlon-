@@ -487,6 +487,7 @@ export function RequestForm({
           field={f}
           value={specs[f.key]}
           disabled={busy}
+          allowOther
           onChange={(v) =>
             setSpecs((current) => {
               const next = { ...current };

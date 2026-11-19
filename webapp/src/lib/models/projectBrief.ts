@@ -22,6 +22,7 @@ import {
   type ProjectScope,
   type ProjectTypeSpec,
 } from "@/lib/generated/projectSchema";
+import { isOtherAnswer, otherProblem } from "@/lib/models/specOther";
 
 export type SpecAnswers = Record<string, unknown>;
 
@@ -37,8 +38,16 @@ export function answerMissing(v: unknown): boolean {
   );
 }
 
-/** The one problem with this answer, or null. Mirrors `validateSpecField`. */
-export function validateSpecField(field: SpecField, value: unknown): string | null {
+/** The one problem with this answer, or null. Mirrors `validateSpecField`.
+ *
+ *  [allowOther] is true only for the property and project catalogues, whose forms add «أخرى» to every choice
+ *  (specOther.ts): a choice may then be «أخرى: …» as well as one of its options, and a multi-choice may hold one such
+ *  entry among them. The marketplace catalogue leaves it false and is exactly as strict as before. */
+export function validateSpecField(
+  field: SpecField,
+  value: unknown,
+  { allowOther = false }: { allowOther?: boolean } = {},
+): string | null {
   if (answerMissing(value)) {
     return field.required ? `أدخل ${field.label}` : null;
   }
@@ -55,19 +64,30 @@ export function validateSpecField(field: SpecField, value: unknown): string | nu
       }
       return null;
     }
-    case "choice":
-      if (typeof value !== "string" || !(field.options ?? []).includes(value)) {
-        return `${field.label}: اختر من القائمة`;
+    case "choice": {
+      // A field's own options come first: a few questions already list a plain «أخرى» among them, and that stays a
+      // good answer as it always was.
+      const options = field.options ?? [];
+      if (typeof value === "string" && options.includes(value)) return null;
+      if (allowOther && isOtherAnswer(value)) return otherProblem(field, value);
+      return `${field.label}: اختر من القائمة`;
+    }
+    case "multiChoice": {
+      if (!Array.isArray(value)) return `${field.label}: اختر من القائمة`;
+      const options = field.options ?? [];
+      let others = 0;
+      for (const v of value) {
+        if (typeof v === "string" && options.includes(v)) continue;
+        if (allowOther && isOtherAnswer(v)) {
+          if (++others > 1) return `${field.label}: «أخرى» مرة واحدة فقط`;
+          const problem = otherProblem(field, v);
+          if (problem !== null) return problem;
+        } else {
+          return `${field.label}: اختر من القائمة`;
+        }
       }
       return null;
-    case "multiChoice":
-      if (
-        !Array.isArray(value) ||
-        value.some((v) => typeof v !== "string" || !(field.options ?? []).includes(v))
-      ) {
-        return `${field.label}: اختر من القائمة`;
-      }
-      return null;
+    }
     case "boolean":
       if (typeof value !== "boolean") return `${field.label}: قيمة غير صالحة`;
       return null;
@@ -91,7 +111,7 @@ export function validateProjectSpecs(
     return "عدد المواصفات أكبر من المسموح";
   }
   for (const field of fieldsFor(spec, scope)) {
-    const problem = validateSpecField(field, specs[field.key]);
+    const problem = validateSpecField(field, specs[field.key], { allowOther: true });
     if (problem !== null) return problem;
   }
   // The one rule no single field can see. Checked after the loop so a
@@ -115,7 +135,7 @@ export function validateProjectSpecsSection(
   const section = sections[sectionIndex];
   if (!section) return null;
   for (const field of section.fields) {
-    const problem = validateSpecField(field, specs[field.key]);
+    const problem = validateSpecField(field, specs[field.key], { allowOther: true });
     if (problem !== null) return problem;
   }
   return null;

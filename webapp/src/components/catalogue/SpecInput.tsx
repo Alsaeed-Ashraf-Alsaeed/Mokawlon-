@@ -4,8 +4,10 @@
 "use client";
 
 import { useState } from "react";
+import { Chip } from "@/components/ui/Chip";
 import { toLatinDigits } from "@/lib/digits";
 import type { SpecField } from "@/lib/generated/propertySchema";
+import { OTHER_OPTION, OTHER_TEXT_MAX, isOtherAnswer, otherAnswer, otherText } from "@/lib/models/specOther";
 
 /**
  * One catalogue question, as a form control.
@@ -58,16 +60,105 @@ export function shownNumber(kind: SpecField["kind"], typed: string, value: SpecV
   return held === null ? "" : String(held);
 }
 
+/** `kSearchableChoices`: a choice question this long is drawn with a search box above its chips (the app's f3fb2314,
+ *  B6: «نوع النظام» has nineteen choices, «نوع العطل» sixteen, «نوع العمل» fifteen). Shorter questions have none. */
+export const SEARCHABLE_CHOICES = 15;
+
+/** The words around a choice question, the app's (spec_field_input.dart). */
+export const SPEC_CHOICE_COPY = {
+  search: "ابحث في الخيارات",
+  none: "لا يوجد خيار بهذا الاسم",
+  noneOther: "لا يوجد خيار بهذا الاسم — اختر «أخرى» واكتبه",
+  otherHint: "اكتب ما تقصده",
+} as const;
+
+/** `searchFold`: Arabic letters people type either way made one (أ إ آ → ا, ة → ه, ى → ي, ؤ → و, ئ → ي), the short
+ *  vowels and the tatweel gone, spaces folded — on both sides of the comparison. */
+export const searchFold = (text: string): string =>
+  text
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replaceAll("ة", "ه")
+    .replaceAll("ى", "ي")
+    .replaceAll("ؤ", "و")
+    .replaceAll("ئ", "ي")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+/** `choiceMatches`: every word of [query] is in [option], after [searchFold]. An empty query matches everything. */
+export function choiceMatches(option: string, query: string): boolean {
+  const o = searchFold(option);
+  return searchFold(query).split(" ").filter((w) => w !== "").every((w) => o.includes(w));
+}
+
+/** What a choice question draws for [query]: each option's chip while it matches, and always while it is chosen, so
+ *  an answer never disappears from under the customer — a plain «أخرى» among the options is not drawn where the form
+ *  adds its own (one «أخرى» chip, the last, with the box) — and whether nothing matches (`none`). */
+export function choiceView(
+  field: SpecField,
+  selected: readonly string[],
+  query: string,
+  allowOther: boolean,
+): { shown: string[]; none: boolean } {
+  const options = (field.options ?? []).filter((o) => !(allowOther && o === OTHER_OPTION));
+  return {
+    shown: options.filter((o) => selected.includes(o) || choiceMatches(o, query)),
+    none: searchFold(query) !== "" && !options.some((o) => choiceMatches(o, query)),
+  };
+}
+
+/** A chip of [option] tapped to [picked]: a multi-choice adds or drops it; a single one takes it, and tapping the
+ *  chosen chip clears an optional answer while a required one keeps it. */
+export function choiceTapped(
+  field: SpecField,
+  multi: boolean,
+  selected: readonly string[],
+  option: string,
+  picked: boolean,
+): SpecValue | null {
+  if (multi) return picked ? [...selected, option] : selected.filter((x) => x !== option);
+  return picked ? option : field.required ? option : null;
+}
+
+/** The «أخرى» chip tapped to [on], with [typed] in its box: picking it stores the bare answer until something is
+ *  written (`otherAnswer`); a multi-choice holds one «أخرى» among its options. */
+export function otherTapped(
+  field: SpecField,
+  multi: boolean,
+  selected: readonly string[],
+  on: boolean,
+  typed: string,
+): SpecValue | null {
+  if (multi) return [...selected.filter((e) => !isOtherAnswer(e)), ...(on ? [otherAnswer(typed)] : [])];
+  return on ? otherAnswer(typed) : field.required ? OTHER_OPTION : null;
+}
+
+/** The box under a chosen «أخرى» typed into: «أخرى: …», in the place of the one it held. */
+export const otherBoxTyped = (multi: boolean, selected: readonly string[], raw: string): SpecValue =>
+  multi ? [...selected.filter((e) => !isOtherAnswer(e)), otherAnswer(raw)] : otherAnswer(raw);
+
+/** What the box under «أخرى» opens with: the words after «أخرى: » in what is stored. */
+export function storedOtherText(value: SpecValue | undefined): string {
+  if (Array.isArray(value)) return otherText(value.find((e) => isOtherAnswer(e)));
+  return otherText(value);
+}
+
 export function SpecInput({
   field,
   value,
   disabled,
   onChange,
+  allowOther = false,
 }: {
   field: SpecField;
   value: SpecValue | undefined;
   disabled: boolean;
   onChange: (v: SpecValue | null) => void;
+  /** Adds «أخرى» as the last choice of a choice or multi-choice question, with a box to say what it is (the owner,
+   *  10 Nov 2026: "add other with every select"). The property and project forms pass it; the marketplace's does not,
+   *  and its questions are as they were. */
+  allowOther?: boolean;
 }) {
   const label = (
     <span className="mb-2 block text-sm font-bold text-ink-muted">
@@ -80,6 +171,11 @@ export function SpecInput({
   );
   // The number field's typed text (`shownNumber`); unused by the other kinds, and declared before any return.
   const [typed, setTyped] = useState(typeof value === "number" ? String(value) : "");
+  // The box under a chosen «أخرى»: made once from what is stored and never reset from outside while the customer
+  // types (the app's _otherController); the parent keeps the answer, this only edits it.
+  const [other, setOther] = useState(() => storedOtherText(value));
+  // The search over a long choice question: it filters what is drawn, never what is stored.
+  const [query, setQuery] = useState("");
   const input =
     "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent";
 
@@ -96,57 +192,88 @@ export function SpecInput({
       </label>
     );
   }
-  if (field.kind === "choice") {
-    return (
-      <div>
-        {label}
-        <select
-          className={input}
-          value={typeof value === "string" ? value : ""}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.value || null)}
-        >
-          <option value="">—</option>
-          {(field.options ?? []).map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
-      </div>
-    );
-  }
-  if (field.kind === "multiChoice") {
-    const selected = Array.isArray(value) ? value : [];
+  if (field.kind === "choice" || field.kind === "multiChoice") {
+    const multi = field.kind === "multiChoice";
+    const selected = multi
+      ? Array.isArray(value) ? value : []
+      : typeof value === "string" ? [value] : [];
+    // The answers that are «أخرى», written or not, are shown by one chip, not by a chip each.
+    const otherPicked = allowOther && selected.some((e) => isOtherAnswer(e));
+    const searchable = (field.options ?? []).length >= SEARCHABLE_CHOICES;
+    const { shown, none } = choiceView(field, selected, searchable ? query : "", allowOther);
     return (
       <div className="sm:col-span-2">
         {label}
-        <div className="flex flex-wrap gap-2">
-          {(field.options ?? []).map((o) => {
-            const active = selected.includes(o);
-            return (
-              <button
-                key={o}
-                type="button"
-                disabled={disabled}
-                className={`rounded-pill border px-3 py-1 text-xs transition-colors ${
-                  active
-                    ? "border-accent bg-accent text-white"
-                    : "border-line bg-surface text-ink-muted"
-                }`}
-                onClick={() =>
-                  onChange(
-                    active
-                      ? selected.filter((x) => x !== o)
-                      : [...selected, o],
-                  )
-                }
-              >
-                {o}
-              </button>
-            );
-          })}
+        {searchable && (
+          <label className="relative mb-3 block">
+            <span className="sr-only">{SPEC_CHOICE_COPY.search}</span>
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-ink-faint"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              type="search"
+              dir="rtl"
+              className={`${input} ps-10`}
+              value={query}
+              disabled={disabled}
+              placeholder={SPEC_CHOICE_COPY.search}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+        )}
+        {searchable && none && (
+          <p className="mb-3 text-xs text-ink-faint" style={{ animation: "fade-in var(--duration-medium) var(--ease-enter) both" }}>
+            {allowOther ? SPEC_CHOICE_COPY.noneOther : SPEC_CHOICE_COPY.none}
+          </p>
+        )}
+        <div role="group" aria-label={field.label} className="flex flex-wrap gap-2">
+          {shown.map((o) => (
+            <Chip
+              key={o}
+              pressed={selected.includes(o)}
+              disabled={disabled}
+              onPressedChange={(picked) => onChange(choiceTapped(field, multi, selected, o, picked))}
+            >
+              {o}
+            </Chip>
+          ))}
+          {allowOther && (
+            <Chip
+              pressed={otherPicked}
+              disabled={disabled}
+              onPressedChange={(on) => onChange(otherTapped(field, multi, selected, on, other))}
+            >
+              {OTHER_OPTION}
+            </Chip>
+          )}
         </div>
+        {otherPicked && (
+          <input
+            dir="rtl"
+            className={`${input} mt-3`}
+            style={{ animation: "enter-up var(--duration-medium) var(--ease-enter) both" }}
+            maxLength={OTHER_TEXT_MAX}
+            value={other}
+            disabled={disabled}
+            placeholder={SPEC_CHOICE_COPY.otherHint}
+            aria-label={`${field.label}: ${OTHER_OPTION}`}
+            onChange={(e) => {
+              setOther(e.target.value);
+              onChange(otherBoxTyped(multi, selected, e.target.value));
+            }}
+          />
+        )}
       </div>
     );
   }

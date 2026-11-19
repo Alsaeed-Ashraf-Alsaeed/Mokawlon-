@@ -186,7 +186,7 @@ export function requestProblems(d: {
     for (const section of sectionsFor(spec, scope)) {
       for (const field of section.fields) {
         const value = specs[field.key];
-        let said = validateSpecField(field, value);
+        let said = validateSpecField(field, value, { allowOther: true });
         if (said === null && typeof value === "string") {
           const rude = d.rejects(value);
           if (rude !== null) said = `${field.label}: ${rude}`;
