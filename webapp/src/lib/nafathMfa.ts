@@ -9,6 +9,7 @@
 // (backend/api/src/nafath-mfa-routes.ts); the site only shows the number and the word that comes back. The id typed is
 // sent once and never kept.
 import { apiGet, apiPost } from "@/lib/api/client";
+import { GATE_OFF, gateFrom, type NafathGate } from "@/lib/nafath";
 
 /** waiting · binding (approved; the badge follows in a moment) · verified · rejected · expired · error · identity_taken · identity_mismatch. */
 export const NAFATH_ATTEMPT_STATUSES = [
@@ -142,6 +143,50 @@ export function landing(next: NafathAttempt, now: number):
     return { phase: "number", attempt: next };
   }
   return { phase: "failed", failure: next.status };
+}
+
+/**
+ * kNafathAskAgainAfter: the introduction is asked for again when the browser comes back after at least this long with the
+ * tab hidden (the owner, 18 Nov 2026: «every time the user opens the app»), as the app asks again after half an hour in
+ * the background.
+ */
+export const NAFATH_ASK_AGAIN_MS = 30 * 60_000;
+
+/** nafathAsksAgain: hidden since `hiddenSince` (null while shown), shown again at `now`. */
+export const nafathAsksAgain = (hiddenSince: number | null, now: number): boolean =>
+  hiddenSince !== null && now - hiddenSince >= NAFATH_ASK_AGAIN_MS;
+
+/** What the home's ask answers: the account is verified; nothing is owed; or the introduction, with its gate and a live number. */
+export type NafathPromptAnswer =
+  | { kind: "verified" }
+  | { kind: "nothing" }
+  | { kind: "owed"; gate: NafathGate; resume: NafathAttempt | null };
+
+/**
+ * NafathPromptWhenShown.askNafathPrompt (nafath_notice.dart): the introduction is owed to a signed-in account that is not
+ * verified (GET /me, B1), when the server offers Nafath in the app — GET /nafath/mfa/current answers 503 when it does not,
+ * and any failure to ask is read the same way: nothing is owed. The same read hands back a live number, so a browser
+ * closed while its number was up reopens on it. The gate words the introduction (GET /config/nafath; unreadable reads as
+ * off, as NafathConfig.fetch reads it). Three GETs at most, in that order, each only when the one before allows it.
+ */
+export async function askNafathPrompt(fetcher?: typeof fetch): Promise<NafathPromptAnswer> {
+  try {
+    const me = await apiGet<{ nafathVerified?: unknown }>("/me", fetcher);
+    if (!me.ok) return { kind: "nothing" };
+    if (me.data?.nafathVerified === true) return { kind: "verified" };
+  } catch {
+    return { kind: "nothing" };
+  }
+  const live = await currentAttempt(fetcher);
+  if (!live.ok) return { kind: "nothing" };
+  let gate = GATE_OFF;
+  try {
+    const got = await apiGet<unknown>("/config/nafath", fetcher);
+    if (got.ok) gate = gateFrom(got.data);
+  } catch {
+    // Off, as a gate that cannot be read is.
+  }
+  return { kind: "owed", gate, resume: live.value };
 }
 
 /** Whether «حاول مرة أخرى» is offered after a failure: never for an identity held by another account, or not this one's. */
