@@ -6,7 +6,6 @@ import {
   MAX_PROPOSED_STAGES,
   applicationFromJson,
   isStaged,
-  stagedDurationDays,
   stagedMatchesPrice,
   stagedTotal,
   awaitingRoundFrom,
@@ -18,9 +17,7 @@ import {
   standingPrice,
   breakdownMatchesPrice,
   breakdownTotal,
-  effectiveVatRate,
   hasBreakdown,
-  payablePrice,
   type Application,
 } from "@/lib/models/application";
 
@@ -42,22 +39,7 @@ const offer = (over: Record<string, unknown> = {}): Application =>
     ...over,
   });
 
-describe("payablePrice", () => {
-  it("lifts VAT-exclusive offers and leaves the others alone", () => {
-    expect(payablePrice(offer({ price: 100000, vat: "excluded", vatRate: 15 }))).toBe(115000);
-    expect(payablePrice(offer({ price: 115000, vat: "included" }))).toBe(115000);
-    expect(payablePrice(offer({ price: 115000 }))).toBe(115000);
-  });
-
-  it("an excluded offer with no rate uses the standard one", () => {
-    expect(payablePrice(offer({ price: 100000, vat: "excluded" }))).toBe(115000);
-    expect(effectiveVatRate(offer({ price: 100000, vat: "excluded" }))).toBe(15);
-  });
-
-  it("an unpriced offer stays unpriced, whatever the VAT says", () => {
-    expect(payablePrice(offer({ price: 0, vat: "excluded", vatRate: 15 }))).toBe(0);
-  });
-
+describe("the VAT fields", () => {
   it("the rate is clamped and an unknown value degrades", () => {
     expect(offer({ price: 100, vat: "excluded", vatRate: 900 }).vatRate).toBe(15);
     expect(offer({ price: 100, vat: "somethingNewer" }).vat).toBe("unspecified");
@@ -96,7 +78,6 @@ describe("the breakdown", () => {
     expect(a.costLabour).toBe(0);
     expect(a.vat).toBe("unspecified");
     expect(a.vatRate).toBe(0);
-    expect(payablePrice(a)).toBe(500);
   });
 });
 
@@ -236,7 +217,7 @@ describe("staged bids", () => {
     note: "حفر وصب قواعد ورقاب أعمدة", ...over,
   });
 
-  it("a lump sum is not staged; a staged bid sums and times", () => {
+  it("a lump sum is not staged; a staged bid sums", () => {
     expect(isStaged(offer({ price: 100000 }))).toBe(false);
     const a = offer({
       price: 100000,
@@ -244,7 +225,6 @@ describe("staged bids", () => {
     });
     expect(isStaged(a)).toBe(true);
     expect(stagedTotal(a)).toBe(100000);
-    expect(stagedDurationDays(a)).toBe(65);
     expect(stagedMatchesPrice(a)).toBe(true);
     expect(a.proposedStages[0].note).toBe("حفر وصب قواعد ورقاب أعمدة");
   });

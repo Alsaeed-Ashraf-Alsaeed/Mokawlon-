@@ -50,9 +50,8 @@ export const MAX_QUOTE_DURATION_DAYS = 3650;
 /** The platform's cut, as stated in the usage agreement (المادة الثانية): 1%. */
 export const COMMISSION_RATE = 0.01;
 
-/** The app's form asks for 10 and takes 500 (quote_form.dart's `maxLength: 500`); `firestore.rules` and D13 take
- *  1000, so a quote filed in the app is never refused here, and the site asks no more than the app does. */
-export const MIN_OFFER_MESSAGE = 10;
+/** The app's form takes 500 (quote_form.dart's `maxLength: 500`); `firestore.rules` and D13 take 1000, so a quote filed
+ *  in the app is never refused here, and the site asks no more than the app does. */
 export const MAX_OFFER_MESSAGE = 500;
 
 export interface Application {
@@ -108,20 +107,10 @@ export interface Application {
  * honest reading of every offer in production: the contractor did not say.
  *
  * It is the difference between two quotes being comparable and only looking
- * comparable — see `payablePrice`.
+ * comparable.
  */
 export type QuoteVat = "unspecified" | "excluded" | "included";
 
-export const VAT_LABEL: Record<QuoteVat, string> = {
-  unspecified: "الضريبة غير محددة",
-  excluded: "غير شامل الضريبة",
-  included: "شامل الضريبة",
-};
-
-/** The Saudi standard rate, and what `0` means when VAT is excluded — a
- *  contractor who ticked «غير شامل الضريبة» and left the rate blank meant the
- *  ordinary one, and reading it as zero would make their offer look cheaper
- *  than the one that spelled it out. */
 /** How many rounds one negotiation may run to: twenty (0489; the owner, 18 Nov 2026, «… and so on till one agrees», with
  *  twenty as the bound picked for it — the app's kMaxQuoteRounds). The round door refuses a twenty-first round of ANY
  *  kind (`rounds_full`), an acceptance or a refusal included, so at twenty nothing more is offered. */
@@ -191,7 +180,6 @@ export const MAX_ROUND_NOTE = 280;
 
 export type NegotiationStatus = "none" | "countered" | "agreed" | "declined";
 
-export const DEFAULT_VAT_RATE = 15;
 export const MAX_VAT_RATE = 15;
 
 const STATUSES: ApplicationStatus[] = [
@@ -343,20 +331,6 @@ export function applicationFromJson(
 export const isLive = (a: Application): boolean =>
   a.status === "pending" || a.status === "approved";
 
-/** When the quoted price stops being held, or `null` for an open-ended offer
- *  (and for one whose `date` will not parse). */
-export function validUntil(a: Application): Date | null {
-  if (a.validDays <= 0) return null;
-  const filed = new Date(a.date.replace(" ", "T"));
-  if (Number.isNaN(filed.getTime())) return null;
-  return new Date(filed.getTime() + a.validDays * 86400000);
-}
-
-export function isExpiredAt(a: Application, now: number = Date.now()): boolean {
-  const until = validUntil(a);
-  return until !== null && now > until.getTime();
-}
-
 export const hasPrice = (a: Application): boolean => a.price > 0;
 
 export const hasQuote = (a: Application): boolean =>
@@ -398,31 +372,6 @@ export const hasBreakdown = (a: Application): boolean => breakdownTotal(a) > 0;
  *  note on the card rather than a write nobody can explain. */
 export const breakdownMatchesPrice = (a: Application): boolean =>
   !hasBreakdown(a) || !hasPrice(a) || Math.abs(breakdownTotal(a) - a.price) <= 1;
-
-export const effectiveVatRate = (a: Application): number =>
-  a.vat === "excluded" && a.vatRate <= 0 ? DEFAULT_VAT_RATE : a.vatRate;
-
-/**
- * What the customer actually pays — the number two offers must be compared on.
- *
- * A 100,000 offer marked «غير شامل الضريبة» and a 110,000 marked «شامل الضريبة»
- * cost within a few hundred riyals of each other; ordering on the raw figure
- * puts the first on top and prints «الأقل سعراً» on it.
- *
- * Derived, never stored: `price` is what the contractor typed and must stay
- * exactly that. An unpriced offer stays unpriced — `0` still means «بعد
- * المعاينة» and must never sort cheapest. KEEP IN SYNC with
- * `ServiceApplication.payablePrice` in the Dart.
- */
-export function payablePrice(a: Application): number {
-  if (!hasPrice(a)) return 0;
-  if (a.vat !== "excluded") return a.price;
-  // Rounded to the riyal, as the Dart does. `100000 * 1.15` is
-  // 114999.99999999999 in binary floating point, and that number would reach
-  // the badge and the sort — where it is wrong to read and, worse, unstable:
-  // two offers that should tie would order arbitrarily.
-  return Math.round(a.price * (1 + effectiveVatRate(a) / 100));
-}
 
 /** The last move, or null when nobody has haggled. */
 export const latestRound = (a: Application): QuoteRound | null =>
@@ -481,9 +430,6 @@ export const isStaged = (a: Application): boolean => a.proposedStages.length > 0
 /** The milestones added up. `0` when none carry a figure. */
 export const stagedTotal = (a: Application): number =>
   a.proposedStages.reduce((n, s) => n + s.amount, 0);
-
-export const stagedDurationDays = (a: Application): number =>
-  a.proposedStages.reduce((n, s) => n + s.durationDays, 0);
 
 /** Whether the milestones add up to the stated total, within one riyal. Said on
  *  the card, never enforced — the same call the cost breakdown makes. */

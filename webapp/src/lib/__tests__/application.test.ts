@@ -10,8 +10,6 @@ import {
   commission,
   hasPrice,
   hasQuote,
-  isExpiredAt,
-  validUntil,
   type Application,
 } from "@/lib/models/application";
 
@@ -79,29 +77,6 @@ describe("a price of zero is not a price", () => {
 
   it("takes 1% of a real price", () => {
     expect(commission(offer({ price: 12000 }))).toBe(120);
-  });
-});
-
-describe("the validity window", () => {
-  const filed = "2026-09-01 10:00:00.000000";
-  const day = 86400000;
-  // Taken through the same parse the model uses, not a UTC literal. `date` is
-  // a Dart `DateTime.now().toString()` — no zone — so both Dart and JS read it
-  // as LOCAL time; anchoring the test to a `Z` instant would make it drift by
-  // the runner's offset and fail somewhere other than here.
-  const filedMs = new Date(filed.replace(" ", "T")).getTime();
-
-  it("is open-ended when validDays is zero", () => {
-    expect(validUntil(offer({ date: filed, validDays: 0 }))).toBeNull();
-    expect(isExpiredAt(offer({ date: filed, validDays: 0 }), filedMs + 999 * day))
-      .toBe(false);
-  });
-
-  it("lapses after the window, and is open-ended when the date will not parse", () => {
-    const a = offer({ date: filed, validDays: 7 });
-    expect(isExpiredAt(a, filedMs + 6 * day)).toBe(false);
-    expect(isExpiredAt(a, filedMs + 8 * day)).toBe(true);
-    expect(validUntil(offer({ date: "not a date", validDays: 7 }))).toBeNull();
   });
 });
 
