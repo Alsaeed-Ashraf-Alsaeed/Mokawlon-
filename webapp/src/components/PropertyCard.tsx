@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
+import { Morph } from "@/components/motion/Morph";
 import {
   DEAL_STATUS_LABEL,
   formatMetaLine,
@@ -81,13 +82,17 @@ export function PropertyCard({
       >
         <div className="relative overflow-hidden">
           {p.coverImage ? (
-            <Image
-              src={safeImageUrl(p.coverImage)}
-              alt=""
-              width={720}
-              height={540}
-              className="aspect-[4/3] w-full bg-tint object-cover transition-transform duration-slow group-hover/prop:scale-[1.04]"
-            />
+            // The photo flies to the advert's first photo on its page, and back (`Morph`, by the address both draw: the
+            // card's href is the page's canonical path on both backends).
+            <Morph of={p.href}>
+              <Image
+                src={safeImageUrl(p.coverImage)}
+                alt=""
+                width={720}
+                height={540}
+                className="aspect-[4/3] w-full bg-tint object-cover transition-transform duration-slow group-hover/prop:scale-[1.04]"
+              />
+            </Morph>
           ) : (
             <div
               aria-hidden="true"

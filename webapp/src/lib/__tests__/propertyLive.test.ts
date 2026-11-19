@@ -54,6 +54,7 @@ import {
 import { drawAdLicence, drawDealChips, drawOfferRega, drawPrice, VERIFIED_BY_REGA } from "@/components/properties/PropertyLiveParts";
 import { liveFromMine, liveFromPublic, liveOf, sameLive, type PropertyLive } from "@/lib/models/propertyLive";
 import { VERIFIED_AD } from "@/lib/models/licenceBadges";
+import { Morph } from "@/components/motion/Morph";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const APP_PAGE = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_page.dart"), "utf8");
@@ -66,6 +67,13 @@ const text = (node: unknown): string => {
   return node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
 };
 const settle = async () => { for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0)); };
+/** Every element of `type` in a drawn tree. */
+const findAll = (node: unknown, type: unknown): El[] => {
+  if (Array.isArray(node)) return node.flatMap((n) => findAll(n, type));
+  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  const el = node as El;
+  return [...(el.type === type ? [el] : []), ...findAll(el.props.children, type)];
+};
 
 const FUTURE = "2099-01-01";
 /** Core's public detail (propertyById), the fields the island reads. */
@@ -220,6 +228,21 @@ describe("the island over the page", () => {
     expect(JSON.stringify(price.props.children)).toContain("rise-in");
   });
 
+  it("its own gallery names its first photo by the page's address, as the server's does, so a card still flies into it", async () => {
+    arrive();
+    reads.pub = pub({ images: ["https://files.invalid/c.jpg", "https://files.invalid/a.jpg", "https://files.invalid/b.jpg"] });
+    hooks.shown!();
+    await settle();
+    expect(draw().own).toBe(true);
+    const named = LiveGallery({ title: "فيلا", address: "/properties/villa-1", children: CHILD } as never) as unknown as El;
+    const morphs = findAll(named.props.children, Morph);
+    expect(morphs.map((m) => m.props.of)).toEqual(["/properties/villa-1"]);
+    // The named photo is the gallery's first (its title for alt, the first paint's), and the page's address is the only
+    // name: no address, no name.
+    expect((morphs[0].props.children as El).props).toMatchObject({ alt: "فيلا", priority: true });
+    expect(findAll(parts().gallery.props.children, Morph)).toEqual([]);
+  });
+
   it("an answer that changes nothing keeps the server's drawing; one that answers nothing keeps what is drawn", async () => {
     arrive();
     reads.pub = pub();
@@ -283,7 +306,7 @@ describe("the island over the page", () => {
   it("the page: the island keyed by the advert, around the gallery, the chips, the licence and the price, each part's first drawing the server's", () => {
     expect(SITE_PAGE).toContain("<PropertyLiveIsland key={p.canonicalPath} initial={live} target={target} mine={p.hidden !== null}>");
     for (const part of [
-      "<LiveGallery title={p.title}>{drawGallery(live.images, p.title)}</LiveGallery>",
+      "<LiveGallery title={p.title} address={p.canonicalPath}>{drawGallery(live.images, p.title, p.canonicalPath)}</LiveGallery>",
       "<LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>",
       "<LiveAdLicence>{drawAdLicence(live)}</LiveAdLicence>",
       "<LiveOfferRega>{drawOfferRega(live)}</LiveOfferRega>",

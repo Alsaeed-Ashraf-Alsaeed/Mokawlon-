@@ -127,10 +127,11 @@ export function PropertyLiveIsland({ initial, target, mine = false, children }: 
   return <Live.Provider value={shown}>{children}</Live.Provider>;
 }
 
-/** The gallery: the server's drawing (`children`) until a read changes the advert, then its own. */
-export function LiveGallery({ title, children }: { title: string; children: ReactNode }) {
+/** The gallery: the server's drawing (`children`) until a read changes the advert, then its own, its first photo named by
+ *  the same address as the server's (`address`, the page's canonical path), so a card still flies into it. */
+export function LiveGallery({ title, address, children }: { title: string; address?: string; children: ReactNode }) {
   const s = useShown();
-  return <>{s.own ? drawGallery(s.live.images, title) : children}</>;
+  return <>{s.own ? drawGallery(s.live.images, title, address) : children}</>;
 }
 
 /** «قابل للتفاوض» and «محجوز». */

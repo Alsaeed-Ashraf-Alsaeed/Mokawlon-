@@ -11,6 +11,7 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
+import { Morph } from "@/components/motion/Morph";
 import { priceLabel } from "@/lib/models/property";
 import type { PropertyLive } from "@/lib/models/propertyLive";
 import { safeImageUrl } from "@/lib/safe";
@@ -45,14 +46,29 @@ export const mosaicTiles = (count: number): number => Math.max(0, Math.min(3, co
  * cut the column after the first; C9's render). Photos past the fourth are counted in a pill on the last tile («+n صورة»), and drawn below — a
  * listing's fifth photo is often the floor plan — just below the fold: on a phone one row (three or more swipe), from sm a grid
  * of four.
+ *
+ * `address` is the advert's canonical path: the first photo alone is named by it (`Morph`), so a card's cover that links
+ * there (PropertyCard, by its href) flies into it, and back. Without one nothing is named.
  */
-export function drawGallery(images: readonly string[], title: string): ReactNode {
+export function drawGallery(images: readonly string[], title: string, address?: string): ReactNode {
   if (images.length === 0) return null;
   const tiles = images.slice(1, 1 + mosaicTiles(images.length));
   const more = images.slice(4);
   // Below sm the photos past the fourth are one row whatever their count: two or fewer fill it, more swipe.
   const swipes = more.length > 2;
   const alone = more.length === 1;
+  const first = (
+    <Image
+      src={safeImageUrl(images[0])}
+      alt={title}
+      width={1200}
+      height={800}
+      priority
+      className={`w-full bg-tint object-cover ${
+        tiles.length === 0 ? "aspect-[16/9] rounded-panel" : "aspect-[4/3] rounded-3xl sm:aspect-auto sm:h-full"
+      }`}
+    />
+  );
   return (
     <>
       <div
@@ -61,16 +77,7 @@ export function drawGallery(images: readonly string[], title: string): ReactNode
           tiles.length === 0 ? "grid-cols-1" : "sm:h-[26rem] sm:grid-cols-[2fr_1fr] sm:grid-rows-1 lg:h-[32rem] lg:grid-cols-[2.2fr_1fr]"
         }`}
       >
-        <Image
-          src={safeImageUrl(images[0])}
-          alt={title}
-          width={1200}
-          height={800}
-          priority
-          className={`w-full bg-tint object-cover ${
-            tiles.length === 0 ? "aspect-[16/9] rounded-panel" : "aspect-[4/3] rounded-3xl sm:aspect-auto sm:h-full"
-          }`}
-        />
+        {address ? <Morph of={address}>{first}</Morph> : first}
         {tiles.length > 0 && (
           <ul className={`grid gap-2.5 ${TILE_COLS[tiles.length]} sm:h-full sm:grid-cols-1 ${TILE_ROWS[tiles.length]}`}>
             {tiles.map((src, i) => (

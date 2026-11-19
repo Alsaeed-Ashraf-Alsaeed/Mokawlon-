@@ -226,8 +226,10 @@ export default async function PropertyPage({ params }: Params) {
         <OwnAdvertBanner owned={target ? { propertyId: target.id } : null} className="mt-6" />
 
         <PropertyLiveIsland key={p.canonicalPath} initial={live} target={target} mine={p.hidden !== null}>
-        {/* The gallery first: a property is decided on its pictures (PropertyLiveParts' drawGallery). */}
-        <LiveGallery title={p.title}>{drawGallery(live.images, p.title)}</LiveGallery>
+        {/* The gallery first: a property is decided on its pictures (PropertyLiveParts' drawGallery). Its first photo is
+            where a property card lands from a board, the home, «المحفوظات» or a profile (`Morph`, by the address both
+            draw: the card's href is this page's canonical path). */}
+        <LiveGallery title={p.title} address={p.canonicalPath}>{drawGallery(live.images, p.title, p.canonicalPath)}</LiveGallery>
 
         {/* ---------------------------------------------------------------
             BODY — the listing beside a sticky price-and-contact rail.
