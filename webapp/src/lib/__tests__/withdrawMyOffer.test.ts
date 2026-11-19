@@ -1,10 +1,13 @@
-// منصة مقاولون — «سحب العرض» on «عروضي» (/me/offers), as the app's my_offers_page.dart offers it (the parity sweep of
-// 9 Nov): on a pending quote only, asked first in the app's dialog's words, then D14 by the project's id; done, the
-// app's toast and the list drawn again; refused, the API's sentence, with the button still there. The button runs as a
-// function, its state held by stand-ins for React's hooks, so a tap is the handler the browser calls.
+// منصة مقاولون — «سحب العرض», on «عروضي» (/me/offers) and in «عرضي على هذا المشروع»'s bar, as the app offers it
+// (my_offers_page.dart's `_withdraw`, applications_section.dart's `_withdrawMine`): on a pending quote only — on the
+// quote's page, only while the project is open — asked first in the app's own dialog («سحب العرض», its sentence, «إلغاء»,
+// the red «سحب العرض»), then D14 by the project's id; done, «تم سحب عرضك» and the page drawn again; refused, the API's
+// sentence, with the button still there. The button runs as a function, its state held by stand-ins for React's hooks,
+// so a tap is the handler the browser calls.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { filesWhere } from "./codeScan";
 
 const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, refreshed: 0 }));
 vi.mock("react", async (original) => ({
@@ -21,19 +24,23 @@ vi.mock("next/navigation", async (original) => ({
 }));
 
 const SRC = join(__dirname, "..", "..");
-const APP = (p: string) => readFileSync(join(SRC, "..", "..", "mobile-app", p), "utf8");
+const ROOT = join(SRC, "..", "..");
+const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
 const PROJECT = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
 
 type El = { type: unknown; props: Record<string, unknown> };
-function all(node: unknown, type: unknown, out: El[] = []): El[] {
-  if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
+function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
+  if (Array.isArray(node)) { for (const n of node) all(n, pick, out); return out; }
   if (!node || typeof node !== "object" || !("props" in node)) return out;
   const el = node as El;
-  if (el.type === type) out.push(el);
-  all(el.props.children, type, out);
+  if (pick(el)) out.push(el);
+  all(el.props.children, pick, out);
   return out;
 }
-const text = (el: El) => [el.props.children].flat().filter((c) => typeof c === "string").join("");
+const text = (node: unknown): string =>
+  Array.isArray(node) ? node.map(text).join("") : typeof node === "string" ? node
+    : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
+const tag = (t: string) => (el: El) => el.type === t;
 
 /** A stand-in for the API: each request recorded as "METHOD path body", answered by `answer`. */
 function api(answer: () => { status: number; body?: unknown } | "no answer") {
@@ -47,85 +54,125 @@ function api(answer: () => { status: number; body?: unknown } | "no answer") {
   return sent;
 }
 
-/** The browser's confirm, answering `yes`, recording what it was asked. */
-function confirmer(yes: boolean) {
-  const asked: string[] = [];
-  vi.stubGlobal("window", { confirm: (q: string) => (asked.push(q), yes) });
-  return asked;
-}
+const settle = async () => { for (let n = 0; n < 6; n++) await new Promise((r) => setTimeout(r, 0)); };
 
-async function button(status: string) {
-  const { WithdrawMyOffer } = await import("@/components/me/WithdrawMyOffer");
-  const draw = (s = status) => { hooks.i = 0; return WithdrawMyOffer({ requestId: PROJECT, status: s }); };
-  const settle = async () => { for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0)); };
-  const tap = async () => {
-    const [b] = all(draw(), "button");
-    (b.props.onClick as () => void)();
-    await settle();
+async function button(status: string, over: { open?: boolean; look?: "row" | "bar" } = {}) {
+  const { WithdrawMyOffer, WithdrawDialog } = await import("@/components/me/WithdrawMyOffer");
+  const draw = (s = status) => { hooks.i = 0; return WithdrawMyOffer({ requestId: PROJECT, status: s, ...over }); };
+  const buttons = (s?: string) => all(draw(s), tag("button"));
+  const dialog = (s?: string) => all(draw(s), (el) => el.type === WithdrawDialog)[0] as El | undefined;
+  return {
+    draw,
+    dialog,
+    labels: (s?: string) => buttons(s).map((b) => text(b.props.children)),
+    said: (s?: string) => all(draw(s), tag("p")).map((p) => text(p.props.children)),
+    tap: () => (buttons()[0].props.onClick as () => void)(),
+    confirm: async () => { (dialog()!.props.onConfirm as () => void)(); await settle(); },
+    cancel: () => (dialog()!.props.onCancel as () => void)(),
   };
-  return { draw, tap, buttons: (s?: string) => all(draw(s), "button").map(text), said: (s?: string) => all(draw(s), "p").map(text) };
 }
 
 beforeEach(() => { hooks.states.length = 0; hooks.i = 0; hooks.refreshed = 0; });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("«سحب العرض» in the app's words and on the app's quotes", () => {
-  it("the app's dialog, its toasts, and its `canWithdraw`, word for word", async () => {
+  it("the app's dialog, its toasts, and its `canWithdraw`, word for word, on «عروضي» and on the quote's page", async () => {
     const { WITHDRAW_COPY, canWithdraw } = await import("@/lib/models/withdrawOffer");
     expect(WITHDRAW_COPY).toEqual({
       action: "سحب العرض",
+      title: "سحب العرض",
       body: "سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.",
+      cancel: "إلغاء",
+      confirm: "سحب العرض",
       done: "تم سحب عرضك",
       failed: "تعذر سحب العرض، حاول مرة أخرى",
     });
-    const page = APP("lib/ui/pages/my_offers_page.dart");
-    for (const said of ["'سحب العرض'", "'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '",
-      "'يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.'", "'تم سحب عرضك'", "'تعذر سحب العرض، حاول مرة أخرى'"]) {
-      expect(page).toContain(said);
+    for (const file of ["ui/pages/my_offers_page.dart", "ui/widgets/applications_section.dart"]) {
+      // Read as one line: dartfmt breaks the red button's text where the two files' line lengths differ.
+      const page = dart(file).replace(/\s+/g, " ");
+      for (const said of ["title: Text('سحب العرض', style: AppTheme.title),", "'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '",
+        "'يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.'", "'إلغاء'", "child: Text('سحب العرض', style: TextStyle(color: Colors.red.shade700)),",
+        "'تم سحب عرضك'", "'تعذر سحب العرض، حاول مرة أخرى'"]) {
+        expect(page, `${file}: ${said}`).toContain(said);
+      }
     }
-    expect(APP("lib/data/models/service_application_model.dart")).toContain("bool get canWithdraw => status == ServiceApplicationStatus.pending;");
+    expect(dart("data/models/service_application_model.dart")).toContain("bool get canWithdraw => status == ServiceApplicationStatus.pending;");
     expect(["pending", "approved", "rejected", "withdrawn"].map(canWithdraw)).toEqual([true, false, false, false]);
   });
 
-  it("the project's page asks the same question and says the same toasts", () => {
-    const form = readFileSync(join(SRC, "components/OfferFormLive.tsx"), "utf8");
-    expect(form).toContain("if (!window.confirm(WITHDRAW_COPY.body)) return;");
-    expect(form).toContain("setDone(WITHDRAW_COPY.done);");
-    expect(form).toContain("setError(WITHDRAW_COPY.failed);");
-    expect(form).not.toContain("سيتم سحب عرضك من هذا المشروع");
+  it("the sentence lives in one place: every withdrawal on the site asks through WITHDRAW_COPY", () => {
+    const holders = filesWhere(SRC, (abs) => readFileSync(abs, "utf8").includes("سيظهر للعميل أنك سحبت عرضك"));
+    expect(holders).toEqual(["lib/models/withdrawOffer.ts"]);
+  });
+});
+
+describe("the dialog: the browser's own modal, «إلغاء» first", () => {
+  it("its title and sentence, «إلغاء» focused, the red «سحب العرض»; Escape and a press outside are «إلغاء»", async () => {
+    const { WithdrawDialog } = await import("@/components/me/WithdrawMyOffer");
+    let confirmed = 0;
+    let cancelled = 0;
+    const d = WithdrawDialog({ onConfirm: () => { confirmed++; }, onCancel: () => { cancelled++; } }) as unknown as El;
+    expect(d.type).toBe("dialog");
+    expect(all(d, tag("h2")).map((h) => text(h.props.children))).toEqual(["سحب العرض"]);
+    expect(all(d, tag("p")).map((p) => text(p.props.children))).toEqual([
+      "سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا."]);
+    const [no, yes] = all(d, tag("button"));
+    expect([text(no.props.children), no.props.autoFocus, text(yes.props.children)]).toEqual(["إلغاء", true, "سحب العرض"]);
+    expect(String(yes.props.className)).toContain("bg-red-700");
+    (yes.props.onClick as () => void)();
+    (no.props.onClick as () => void)();
+    expect([confirmed, cancelled]).toEqual([1, 1]);
+    // Escape: the dialog's cancel, kept from closing it behind React's back.
+    let prevented = false;
+    (d.props.onCancel as (e: { preventDefault: () => void }) => void)({ preventDefault: () => { prevented = true; } });
+    expect([prevented, cancelled]).toEqual([true, 2]);
+    // A press on the backdrop (the dialog itself) cancels; one inside it does not.
+    const self = {};
+    (d.props.onClick as (e: unknown) => void)({ target: self, currentTarget: self });
+    (d.props.onClick as (e: unknown) => void)({ target: {}, currentTarget: self });
+    expect(cancelled).toBe(3);
+    // Opened modal by its ref, once.
+    let opened = 0;
+    const node = { open: false, showModal: () => { opened++; node.open = true; } };
+    (d.props.ref as (el: unknown) => void)(node);
+    (d.props.ref as (el: unknown) => void)(node);
+    expect(opened).toBe(1);
   });
 });
 
 describe("«سحب العرض» on a row of «عروضي»", () => {
   it("is offered on a pending quote only", async () => {
     const b = await button("pending");
-    expect(b.buttons()).toEqual(["سحب العرض"]);
+    expect(b.labels()).toEqual(["سحب العرض"]);
     for (const s of ["approved", "rejected", "withdrawn"]) expect(b.draw(s)).toBeNull();
   });
 
-  it("asks first in the app's words; declined, nothing is sent", async () => {
-    const asked = confirmer(false);
+  it("a tap asks first, in the app's dialog; «إلغاء» closes it and nothing is sent", async () => {
     const sent = api(() => ({ status: 204 }));
     const b = await button("pending");
-    await b.tap();
-    expect(asked).toEqual(["سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا."]);
+    expect(b.dialog()).toBeUndefined();
+    b.tap();
+    expect(b.dialog()).toBeDefined();
     expect(sent).toEqual([]);
-    expect([b.buttons(), b.said(), hooks.refreshed]).toEqual([["سحب العرض"], [], 0]);
+    b.cancel();
+    expect(b.dialog()).toBeUndefined();
+    await settle();
+    expect([sent, b.labels(), b.said(), hooks.refreshed]).toEqual([[], ["سحب العرض"], [], 0]);
   });
 
-  it("confirmed: D14 by the project's id with no body; done, the app's toast, the list drawn again, and the line stays once the row reads withdrawn", async () => {
-    confirmer(true);
+  it("confirmed: D14 by the project's id with no body; done, the app's toast, the page drawn again, and the line stays once the quote reads withdrawn", async () => {
     const sent = api(() => ({ status: 204 }));
     const b = await button("pending");
-    await b.tap();
+    b.tap();
+    await b.confirm();
     expect(sent).toEqual([`DELETE /api/v1/requests/${PROJECT}/applications/me`]);
     expect(hooks.refreshed).toBe(1);
-    expect([b.buttons(), b.said()]).toEqual([[], ["تم سحب عرضك"]]);
-    expect([b.buttons("withdrawn"), b.said("withdrawn")]).toEqual([[], ["تم سحب عرضك"]]);
+    expect(b.dialog()).toBeUndefined();
+    expect([b.labels(), b.said()]).toEqual([[], ["تم سحب عرضك"]]);
+    expect([b.labels("withdrawn"), b.said("withdrawn")]).toEqual([[], ["تم سحب عرضك"]]);
   });
 
-  it("refused: the API's sentence for its code, the button still there, the list not drawn again", async () => {
-    confirmer(true);
+  it("refused: the API's sentence for its code, the button still there, the page not drawn again", async () => {
     // As request-routes.ts answers D14: decided on, 409 `conflict` with its reason; too often, 429 `withdraw_limit`.
     for (const [status, error, sentence] of [
       [409, { code: "conflict", reason: "not_undecided" }, "لا يُسحب عرض بعد أن قرّر العميل فيه"],
@@ -134,22 +181,42 @@ describe("«سحب العرض» on a row of «عروضي»", () => {
       hooks.states.length = 0;
       api(() => ({ status, body: { error } }));
       const b = await button("pending");
-      await b.tap();
-      expect([b.buttons(), b.said(), hooks.refreshed]).toEqual([["سحب العرض"], [sentence], 0]);
+      b.tap();
+      await b.confirm();
+      expect([b.labels(), b.said(), hooks.refreshed]).toEqual([["سحب العرض"], [sentence], 0]);
     }
   });
 
   it("a request that throws says the app's own failure, the button still there", async () => {
-    confirmer(true);
     vi.doMock("@/lib/api/quotes", () => ({ withdrawMyQuote: async () => { throw new Error("boom"); } }));
     vi.resetModules();
     try {
       const b = await button("pending");
-      await b.tap();
-      expect([b.buttons(), b.said(), hooks.refreshed]).toEqual([["سحب العرض"], ["تعذر سحب العرض، حاول مرة أخرى"], 0]);
+      b.tap();
+      await b.confirm();
+      expect([b.labels(), b.said(), hooks.refreshed]).toEqual([["سحب العرض"], ["تعذر سحب العرض، حاول مرة أخرى"], 0]);
     } finally {
       vi.doUnmock("@/lib/api/quotes");
       vi.resetModules();
     }
+  });
+});
+
+describe("«سحب العرض» in the bar of «عرضي على هذا المشروع»", () => {
+  it("offered while the quote waits on an open project; on a closed one, nothing (the app's bar door)", async () => {
+    expect((await button("pending", { look: "bar", open: true })).labels()).toEqual(["سحب العرض"]);
+    expect((await button("pending", { look: "bar", open: false })).draw()).toBeNull();
+    expect((await button("pending", { look: "row", open: false })).draw()).toBeNull();
+  });
+
+  it("done: the button gives way to «تم سحب عرضك» with a tick, and it stays when the page reads the quote withdrawn", async () => {
+    api(() => ({ status: 204 }));
+    const b = await button("pending", { look: "bar" });
+    b.tap();
+    await b.confirm();
+    expect([b.labels("withdrawn"), b.said("withdrawn")]).toEqual([[], ["تم سحب عرضك"]]);
+    const line = all(b.draw("withdrawn"), tag("p"))[0];
+    expect(line.props.role).toBe("status");
+    expect(all(line, (el) => typeof el.type === "function" && (el.type as { name: string }).name === "Tick")).toHaveLength(1);
   });
 });
