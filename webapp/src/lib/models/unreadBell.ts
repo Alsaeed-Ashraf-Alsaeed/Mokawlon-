@@ -182,3 +182,10 @@ export function bellMotion(reduced: boolean, from: number, to: number): { countU
   if (reduced) return { countUp: false, ring: false, pop: false };
   return { countUp: from !== to, ring: to > from, pop: from !== to };
 }
+
+/**
+ * Whether «تحديد الكل كمقروء» has anything to do: the cubit's `hasUnread`, «unreadCount > 0 || notifications.any(!read)» — the
+ * bell's count, which also covers an unread row on a page not drawn yet, or an unread row the list holds (it holds no muted one).
+ */
+export const inboxHasUnread = (bell: UnreadBadge | null, rows: readonly { read: boolean }[]): boolean =>
+  (bell?.count ?? 0) > 0 || rows.some((n) => !n.read);

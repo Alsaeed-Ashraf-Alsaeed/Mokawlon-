@@ -309,3 +309,19 @@ describe("where the bell is drawn, on «حسابي»", () => {
     expect(hub.match(/<NotificationsBell\b/g)).toHaveLength(1);
   });
 });
+
+describe("the inbox's «تحديد الكل كمقروء» wakes on the bell's count too (the cubit's hasUnread)", () => {
+  it("the count, or an unread row drawn; nothing of either, asleep", async () => {
+    expect(readFileSync(join(ROOT, "mobile-app/lib/logic/notifications_cubit/notifications_cubit.dart"), "utf8")).toContain(
+      "bool get hasUnread =>\n      unreadCount > 0 || notifications.any((NotificationModel n) => !n.read);",
+    );
+    const { inboxHasUnread } = await import("@/lib/models/unreadBell");
+    expect(inboxHasUnread({ count: 2, capped: false }, [{ read: true }])).toBe(true);
+    expect(inboxHasUnread(null, [{ read: false }])).toBe(true);
+    expect(inboxHasUnread({ count: 0, capped: false }, [{ read: true }])).toBe(false);
+    expect(inboxHasUnread(null, [])).toBe(false);
+    const list = readFileSync(join(__dirname, "..", "..", "components", "me", "NotificationList.tsx"), "utf8");
+    expect(list).toContain("const bell = useSyncExternalStore(sharedBell.subscribe, sharedBell.getSnapshot, () => null);");
+    expect(list).toContain("const hasUnread = inboxHasUnread(bell, visible);");
+  });
+});

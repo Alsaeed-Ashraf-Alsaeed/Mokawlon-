@@ -12,6 +12,8 @@ import { NoticeIcon, NoticeMotion } from "./notifications/NoticeIcon";
 import { NoticesEnd } from "./notifications/NoticesEnd";
 import { InboxMessage } from "./notifications/InboxMessage";
 import { askOlder, type MoreNotices } from "./notifications/olderNotices";
+import { sharedBell } from "./notifications/unreadBellShared";
+import { inboxHasUnread } from "@/lib/models/unreadBell";
 import { toast } from "@/components/ui/toastStore";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { withDayHeaders } from "@/lib/models/noticeDays";
@@ -160,10 +162,12 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   // toast (the layout's <Toaster />), as the app's `showDoneToast`, its SnackBar and its refusals; the status line keeps only a
   // project door's «لم يعد هذا العنصر متاحا» for a row not on this page.
   const [said, setSaid] = useState<string | null>(() => (gone !== null && !initial.some((n) => n.id === gone) ? NOTICE_GONE : null));
-  // Whether «تحديد الكل كمقروء» has anything to do (the cubit's `hasUnread`): an unread row the reader is shown. The app's list
-  // holds no muted row (`_visible`), and the unread count it reads beside it is the server's with the muted types left out
-  // (K2, told them by `_tellMuted`), so a muted row never wakes it; a press marks the muted ones read with the rest.
-  const hasUnread = visible.some((n) => !n.read);
+  // Whether «تحديد الكل كمقروء» has anything to do (the cubit's `hasUnread`): the bell's count, or an unread row the reader is
+  // shown. The count is K2's with the muted types left out (`_tellMuted`; the header's bell reads it for this page, no read of
+  // its own here), so it covers an unread row on a page not drawn yet; the app's list holds no muted row (`_visible`), so a
+  // muted row never wakes it. A press marks the muted ones read with the rest. On Firebase no bell reads: the rows alone.
+  const bell = useSyncExternalStore(sharedBell.subscribe, sharedBell.getSnapshot, () => null);
+  const hasUnread = inboxHasUnread(bell, visible);
 
   async function markAll() {
     if (!hasUnread) return;
