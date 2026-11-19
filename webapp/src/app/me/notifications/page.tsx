@@ -9,7 +9,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { myNotifications } from "@/lib/data/me";
 import { viewFromCore, viewFromFirestoreRow, type NotificationView } from "@/lib/models/notification";
 import { NotificationList } from "@/components/me/NotificationList";
-import { NoticesReadAgain } from "@/components/me/notifications/NoticesReadAgain";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { BadCursorError, myNotifications as inbox, standingOf, targetStandings } from "../../../../../backend/core/src/notifications.ts";
 import { moderatorStanding } from "../../../../../backend/core/src/me.ts";
@@ -66,7 +66,9 @@ export default async function NotificationsPage({ searchParams }: { searchParams
 
   return (
     <MeShell title="الإشعارات">
-      <NoticesReadAgain />
+      {/* Read again, quietly, when the page is shown again: the tab back in view, a back-forward return, a return inside the
+          site (the app's notifications page is ReadsAgainWhenShown). Its server read runs again and the list takes its rows. */}
+      <ReadsAgainWhenShown />
       {rows.length === 0 ? (
         <Empty text="لا توجد إشعارات" />
       ) : (

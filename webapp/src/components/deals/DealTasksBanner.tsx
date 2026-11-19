@@ -6,8 +6,8 @@
 // THE DEAL BANNER (S-H): the site half of mobile-app/lib/ui/widgets/deals/deal_tasks_banner.dart. The app draws it at the top of
 // the home shell, over every tab, for as long as `GET /me/deal-tasks` lists something for the person; the site draws it under
 // the header on every page (mounted once, in the root layout), sticky, so it is there while the page scrolls. Its × hides it
-// until the list is read again (5d906f2e): on every page load, when the tab comes back into view, after an answer or a rating
-// here, and when a sign-in begins. A guest, and a build for Firebase, read nothing and draw nothing. One bounded read (at most
+// until the list is read again (5d906f2e): on every page load, when the page is shown again (the tab back in view, a back-forward
+// restore), after an answer or a rating here, and when a sign-in begins. A guest, and a build for Firebase, read nothing and draw nothing. One bounded read (at most
 // ten of each list) per load or return; nothing is polled.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
@@ -16,7 +16,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { dealTasksDoors } from "@/lib/api/dealTasks";
-import { readAgainOnReturn } from "@/components/me/notifications/NoticesReadAgain";
+import { watchShown, type ShownTab } from "@/components/nav/ReadsAgainWhenShown";
 import { STAR_PATH } from "@/components/Stars";
 import { scoreLabel } from "@/lib/models/reviewCompose";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
@@ -45,6 +45,18 @@ export const TOAST_MS = 4000;
 export const dealToastTone = (text: string): ToastTone => (text === DEAL_RATE_THANKS ? "success" : "error");
 export const sayDealToast = (text: string): void => void toast(text, { tone: dealToastTone(text), duration: TOAST_MS });
 
+/**
+ * The list read again each time the page is shown again — the tab back in view, the browser's back-forward restore (D's
+ * `watchShown`, the site's half of the app's ReadsAgainWhenShown) — as the app's shell reads it when the app comes back to the
+ * front (home_page.dart, `DealTasks.refreshShared`), and only while someone is signed in. Not on a move between the site's pages:
+ * the app reads it on none of its own. Returns the stop.
+ */
+export function readTasksWhenShown(store: Pick<DealTasksStore, "refresh">, signedIn: () => boolean, doc: ShownTab, win: ShownTab): () => void {
+  return watchShown(() => {
+    if (signedIn()) void store.refresh();
+  }, doc, win);
+}
+
 /** Where the row's words open: its chat, as the app's `PushService.openChatFor`. */
 export const dealTaskChatHref = (task: DealTask): string => `/me/chats/${encodeURIComponent(task.threadId)}`;
 
@@ -67,12 +79,10 @@ export function DealTasksBanner({ store = shared }: { store?: DealTasksStore }) 
     held.current = followSignIn(store, held.current, signedIn);
   }, [signedIn, store]);
 
-  // The app reads the list again when it comes back to the front; the site, when the tab comes back into view.
+  // The app reads the list again when it comes back to the front; the site, when the page is shown again.
   useEffect(() => {
     if (builtSignIn !== "api") return;
-    return readAgainOnReturn(() => {
-      if (signedInNow.current) void store.refresh();
-    });
+    return readTasksWhenShown(store, () => signedInNow.current, document, window);
   }, [store]);
 
   if (builtSignIn !== "api") return null;

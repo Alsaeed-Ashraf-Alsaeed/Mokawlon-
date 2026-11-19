@@ -56,7 +56,7 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
   // A project's notice whose door found nothing comes back here with its id: said on its row, or above the list when the row
   // is not on this page.
   const [goneAt, setGoneAt] = useState<string | null>(gone);
-  // The page read again (the tab came back into view: NoticesReadAgain, the app's ReadsAgainWhenShown): its rows replace these,
+  // The page read again (shown again: nav/ReadsAgainWhenShown, the app's ReadsAgainWhenShown): its rows replace these,
   // but for one whose delete is still waiting out its «تراجع».
   const [drawnFrom, setDrawnFrom] = useState(initial);
   if (drawnFrom !== initial) {

@@ -298,6 +298,41 @@ describe("what the banner draws (deal_tasks_banner.dart)", () => {
     expect(html).not.toContain(M.DEAL_TASK_WAITING);
   });
 
+  it("the list is read again when the page is shown again (the tab back in view, a back-forward restore), only while signed in", async () => {
+    const { readTasksWhenShown } = await import("@/components/deals/DealTasksBanner");
+    const target = () => {
+      const on = new Map<string, (e: Event) => void>();
+      return { on, visibilityState: "hidden" as DocumentVisibilityState,
+        addEventListener: (t: string, f: (e: Event) => void) => void on.set(t, f), removeEventListener: (t: string) => void on.delete(t) };
+    };
+    const watch = (signedIn: boolean) => {
+      const doc = target(), win = target(), store = { refresh: vi.fn(async () => {}) };
+      return { doc, win, store, stop: readTasksWhenShown(store, () => signedIn, doc, win) };
+    };
+    const tab = watch(true);
+    tab.doc.on.get("visibilitychange")?.(new Event("visibilitychange"));
+    expect(tab.store.refresh, "a tab hidden reads nothing").toHaveBeenCalledTimes(0);
+    tab.doc.visibilityState = "visible";
+    tab.doc.on.get("visibilitychange")?.(new Event("visibilitychange"));
+    expect(tab.store.refresh).toHaveBeenCalledTimes(1);
+    tab.stop();
+    expect(tab.doc.on.size + tab.win.on.size, "the stop lets go of both").toBe(0);
+    const back = watch(true);
+    back.win.on.get("pageshow")?.({ persisted: false } as unknown as Event);
+    expect(back.store.refresh, "a fresh load is the mount's read, not a second").toHaveBeenCalledTimes(0);
+    back.win.on.get("pageshow")?.({ persisted: true } as unknown as Event);
+    expect(back.store.refresh).toHaveBeenCalledTimes(1);
+    const out = watch(false);
+    out.doc.visibilityState = "visible";
+    out.doc.on.get("visibilitychange")?.(new Event("visibilitychange"));
+    out.win.on.get("pageshow")?.({ persisted: true } as unknown as Event);
+    expect(out.store.refresh, "nobody signed in reads nothing").toHaveBeenCalledTimes(0);
+    // The banner listens through it, with the page's document and window, on a build for the new backend alone.
+    const source = readFileSync(join(ROOT, "webapp/src/components/deals/DealTasksBanner.tsx"), "utf8");
+    expect(source).toContain("return readTasksWhenShown(store, () => signedInNow.current, document, window);");
+    expect(source).not.toMatch(/visibilitychange|NoticesReadAgain/);
+  });
+
   it("nothing when nothing waits, or when it was closed", async () => {
     expect(await draw(snap({ toAnswer: [], toRate: [] }))).toBe("");
     expect(await draw(snap({ toAnswer: [row("q1")], toRate: [] }, { dismissed: true }))).toBe("");

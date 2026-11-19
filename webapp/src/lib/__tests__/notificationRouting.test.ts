@@ -5,7 +5,7 @@
 // Where a notice opens since the app's 14–17 Nov commits (ba00e0ec c8b331c7 f423c1d9 7ddf337e 0e6c9866 4c7d7457), each rule
 // held to the Dart it mirrors: notifications_page.dart's resolveNotificationTarget, notification_model.dart's
 // NotificationTarget, notification_tile.dart's words and colours, notification_prefs.dart's channels.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -14,7 +14,6 @@ import {
 } from "@/lib/models/notification";
 import { CHANNEL_OF } from "@/lib/prefs";
 import { NOTIFICATION_TYPES } from "../../../../backend/core/src/notifications.ts";
-import { readAgainOnReturn, type Tab } from "@/components/me/notifications/NoticesReadAgain";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const dart = (path: string) => readFileSync(join(ROOT, "mobile-app/lib", path), "utf8");
@@ -184,21 +183,12 @@ describe("what a row offers and says (notification_tile.dart)", () => {
   });
 });
 
-describe("the inbox reads again when the tab comes back", () => {
-  it("each return to view reads once; a hidden tab, and a stopped listener, read nothing", () => {
-    let heard: (() => void) | null = null;
-    const tab = { visibilityState: "hidden", addEventListener: (_: string, f: () => void) => { heard = f; },
-      removeEventListener: () => { heard = null; } } as unknown as Tab & { visibilityState: string };
-    const read = vi.fn();
-    const stop = readAgainOnReturn(read, tab);
-    (heard as unknown as () => void)();
-    expect(read).toHaveBeenCalledTimes(0);
-    (tab as { visibilityState: string }).visibilityState = "visible";
-    (heard as unknown as () => void)();
-    expect(read).toHaveBeenCalledTimes(1);
-    stop();
-    expect(heard).toBeNull();
+describe("the inbox reads again when it is shown again", () => {
+  it("the page draws D's ReadsAgainWhenShown, the site's one helper for it (the app's page is ReadsAgainWhenShown); the inbox's own stand-in is gone", () => {
     const page = readFileSync(join(__dirname, "..", "..", "app/me/notifications/page.tsx"), "utf8");
-    expect(page).toContain("<NoticesReadAgain />");
+    expect(page).toContain('import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";');
+    expect(page.match(/<ReadsAgainWhenShown \/>/g)).toHaveLength(1);
+    expect(existsSync(join(__dirname, "..", "..", "components/me/notifications/NoticesReadAgain.tsx"))).toBe(false);
+    expect(PAGE).toMatch(/class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWhenShown/);
   });
 });

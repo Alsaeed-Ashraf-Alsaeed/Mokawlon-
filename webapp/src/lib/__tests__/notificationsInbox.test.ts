@@ -145,6 +145,14 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
       .toEqual([[ID(2), false, `/properties/${ID(90)}`], [ID(1), true, null]]);
   });
 
+  it("the page reads again, quietly, when it is shown again: one ReadsAgainWhenShown in its tree, beside the list", async () => {
+    server.rows = [coreRow(1, null)];
+    const tree = await page();
+    const { ReadsAgainWhenShown } = await import("@/components/nav/ReadsAgainWhenShown");
+    expect(all(tree, (e) => e.type === ReadsAgainWhenShown)).toHaveLength(1);
+    expect(listOf(tree)).toHaveLength(1);
+  });
+
   it("each row pointed at its page by its id, a project's and a pre-rebuild good's among them", async () => {
     server.rows = [coreRow(6, ["request", ID(91)]), coreRow(5, ["good", ID(92)]), coreRow(4, ["worker", ID(93)]), coreRow(3, ["sponsoredAd", ID(94)])];
     const [list] = listOf(await page());
@@ -499,7 +507,7 @@ describe("what a row offers, and the rows the page reads again (the app's f423c1
     expect(said((await drawer([view(1)]))())).toEqual([]);
   });
 
-  it("the page read again hands new rows, and the list draws them (the tab came back: NoticesReadAgain)", async () => {
+  it("the page read again hands new rows, and the list draws them (shown again: ReadsAgainWhenShown)", async () => {
     const first = [view(1), view(2)];
     const draw = await drawer(first);
     const titles = (tree: unknown) => all(tree, (e) => e.type === "p" && /line-clamp-2/.test(String(e.props.className ?? ""))).map((e) => text(e.props.children));
