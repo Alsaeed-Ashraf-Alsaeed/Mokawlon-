@@ -150,8 +150,13 @@ describe("core's page, and the island that reads it again while it is open", () 
 });
 
 describe("the Firestore document: its card and its page", () => {
+  it("reads a padded review status trimmed, as the app's `_statusFrom` does", () => {
+    expect(propertyFromJson({ status: " approved " }, "p-1").status).toBe("approved");
+    expect(propertyFromJson({ status: "rejected\n" }, "p-1").status).toBe("rejected");
+    expect(propertyFromJson({ status: " other " }, "p-1").status).toBe("pending");
+  });
   it("reads every word as the app does", () => {
-    for (const [wire, read] of CASES) {
+    for (const [wire, read] of [...CASES, ...PADDED]) {
       const p = propertyFromJson(wire === undefined ? {} : { dealStatus: wire }, "p-1");
       expect([p.dealStatus, cardFromProperty(p).dealStatus, detailFromProperty(p).dealStatus], String(wire))
         .toEqual([read, read, read]);
@@ -178,12 +183,12 @@ describe("the owner's own rows: «عقاراتي» and their advert's page", () 
   }
 
   it("«عقاراتي» reads each row's word as the app does (core sends it as text)", async () => {
-    server.rows = CASES.map(([wire], i) => ({ ...ROW, id: `p-${i}`, deal_status: wire }));
+    server.rows = [...CASES, ...PADDED].map(([wire], i) => ({ ...ROW, id: `p-${i}`, deal_status: wire }));
     const { MyPropertyCard } = await import("@/components/properties/MyPropertyCard");
     const { default: MyPropertiesPage } = await import("@/app/me/properties/page");
     const page = await MyPropertiesPage({ searchParams: Promise.resolve({}) });
     const rows = all(page, MyPropertyCard).map((e) => (e.props as { row: { dealStatus: string } }).row.dealStatus);
-    expect(rows).toEqual(CASES.map(([, read]) => read));
+    expect(rows).toEqual([...CASES, ...PADDED].map(([, read]) => read));
   });
 
   it("the owner's advert read as its own page and its edit form reads it as the app does", () => {
@@ -196,6 +201,6 @@ describe("the owner's own rows: «عقاراتي» and their advert's page", () 
       adLicenseExpiry: null, falLicenseNumber: "", extraLicenseNumber: "", hasDisputes: false, rightsNotes: "", specs: {},
       photos: [], views: 0,
     }) as unknown as MyPropertyDetail;
-    for (const [wire, read] of CASES) expect(propertyFromMine(mine(wire), PLACE, "").dealStatus, String(wire)).toBe(read);
+    for (const [wire, read] of [...CASES, ...PADDED]) expect(propertyFromMine(mine(wire), PLACE, "").dealStatus, String(wire)).toBe(read);
   });
 });

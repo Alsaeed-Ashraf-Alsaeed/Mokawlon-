@@ -95,13 +95,14 @@ export function checksFrom(c: { adLicenceChecked?: unknown; falVerified?: unknow
 export const NO_CHECKS: Readonly<PropertyChecks> = checksFrom(null);
 
 const statusFrom = (v: unknown): PropertyStatus => {
-  const s = asString(v);
+  // Trimmed, as the app's `_statusFrom` and `_dealStatusFrom` read a word (property_model.dart).
+  const s = asString(v).trim();
   // Unknown degrades to pending — closed, never approved.
   return s === "approved" || s === "rejected" ? s : "pending";
 };
 
 const dealFrom = (v: unknown): PropertyDealStatus => {
-  const s = asString(v);
+  const s = asString(v).trim();
   return s === "reserved" || s === "closed" ? s : "available";
 };
 
