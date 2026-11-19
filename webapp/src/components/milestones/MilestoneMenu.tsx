@@ -53,7 +53,7 @@ export function MilestoneMenu({ open, reading, waiting, otherName, projectTitle,
         aria-busy={reading || undefined}
         disabled={waiting}
         onClick={onPlus}
-        className="grid size-11 place-items-center rounded-full bg-accent-soft text-accent transition-[transform,background-color] duration-[var(--duration-fast)] hover:bg-tint active:scale-95 disabled:opacity-50"
+        className="grid size-11 place-items-center rounded-full bg-accent-soft text-accent transition-[transform,scale,background-color] duration-[var(--duration-fast)] hover:bg-tint active:scale-95 disabled:opacity-50"
       >
         {reading ? (
           <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
