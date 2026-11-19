@@ -3,155 +3,229 @@
 // المؤلف: السيد بدير
 "use client";
 
-/**
- * The owner's controls under one of their own projects: edit, close or
- * reopen, delete.
- *
- * ## Why this exists
- *
- * Everything else a person posts here already had them. A property has
- * `MyPropertyActions` and a marketplace listing has `MyListingActions` — and
- * the app has had delete and edit on a project card since
- * `asked_services_page.dart` shipped them. The site had neither: «طلباتي»
- * listed projects with links to their offers and their public page, and no way
- * to change or remove one. Somebody who mistyped their phone number into a
- * project description could read it on the board and do nothing about it.
- *
- * ## What each write is
- *
- * The build's engine's (`requestChoice.ts`, W-2n): on Firebase the client SDK
- * against `firestore.rules`, which is the boundary for the app's writes too; on
- * the new backend the API's D5 and D7, as the app's API build sends them.
- *
- *  * **edit** is a link to the composer — an edit to a project the queue has
- *    not passed puts it back in the queue, and an approved one stays on the
- *    board (see `RequestForm`);
- *  * **close / reopen** — on Firebase `status` and `isOpen` written together,
- *    because `isOpen` is the field the board's `where` reads; on the new backend
- *    D5, which refuses any other state. Closing asks first, as the app's status
- *    control does («هل تم العثور على مقاول ؟»): it takes the project out of
- *    every contractor's feed. Hidden while a project is still with an admin:
- *    there is nothing to close that anyone can see, and both refuse the write;
- *  * **delete** — on Firebase the `askedServices` rule's `isOwner(phone) ||
- *    isModerator()`, the same path `APP_STORE_REVIEW_NOTES.md` commits to for
- *    removing content within 24 hours; on the new backend D7, which takes the
- *    project down and keeps the row for the contractors who priced it.
- */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { awaitingReview, requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
+import { requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
+import {
+  CLOSED_SAID, CLOSE_PROJECT_EXPLAINED, CLOSE_PROJECT_QUESTION, DELETED_SAID, DELETE_CONFIRM, DELETE_TITLE, REOPENED_SAID,
+  deleteWarning, editLabel, ownerMayToggleOpen,
+} from "@/lib/models/myProject";
+import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { loadRequestEngine } from "./requestChoice";
 
+/**
+ * The end of a «مشاريعي» card's bottom row (design D, cab3fd12): «تعديل» in sight («تعديل وإعادة الإرسال» while an
+ * admin has it), the rest under «إجراءات» — «إغلاق المشروع» or «إعادة فتح المشروع» where the app's ownerMayToggleOpen
+ * allows it, and «حذف» — with the project's other pages (`children`) beside them. Closing asks «إغلاق المشروع؟» first and
+ * deleting asks «حذف المشروع», each in a sheet that rises from the card; every write is the build's engine's, and the
+ * page reads again after it (`router.refresh()`), as the app's list does.
+ */
 export function MyRequestActions({
   phone,
   date,
   status,
   cancelled = false,
   applicationsCount,
+  children,
 }: {
   phone: string;
-  /** The project's own id: on Firebase the document's, which is also its date; on the new backend its id. */
+  /** The project's own id (the document's on Firebase, the row's on the new backend). */
   date: string;
   status: AskedServiceStatus;
-  /** «إلغاء المشروع» (0390): a cancelled project is closed for good — no reopen, which D5 refuses. */
+  /** «إلغاء المشروع» (0390): a cancelled project reopens no more. */
   cancelled?: boolean;
-  /** Named in the delete confirmation: deleting a project with offers on it
-   *  throws away work other people did, and they should be told that before
-   *  they do it, not after. */
   applicationsCount: number;
+  /** The project's other pages, drawn in the menu. */
+  children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const reduced = useReducedMotion();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
+  const [menu, setMenu] = useState(false);
+  const [asking, setAsking] = useState<"close" | "delete" | null>(null);
+  const [said, setSaid] = useState<{ text: string; ok: boolean } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const project = { phone, id: date };
-  const underReview = awaitingReview(status);
   const closed = status === "closed";
-  // The lifecycle states the accept and completion flows own. Closing or
-  // reopening a hired or finished project would quietly un-hire or un-finish
-  // it with one press.
   const locked = status === "inProgress" || status === "completed" || cancelled;
+  const toggles = ownerMayToggleOpen(status, cancelled) && !locked;
+
+  // The menu closes on a press outside it and on Escape, as a website's menu does.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setMenu(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [menu]);
+
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(null), 2600);
+    return () => clearTimeout(t);
+  }, [said]);
 
   async function setOpen(open: boolean) {
-    // The app's question before a close (asked_service_status.dart), in its words; a reopen is asked nothing.
-    if (!open && !window.confirm("هل تم العثور على مقاول ؟\n\nسيتم إغلاق الطلب وإخفاؤه عن المقاولين، ويمكنك إعادة فتحه في أي وقت")) return;
+    setAsking(null);
     setBusy(true);
-    setError(null);
     try {
       const done = await (await loadRequestEngine()).setOpen(project, open);
       if (!done.ok) {
-        setError(done.message);
+        setSaid({ text: done.message, ok: false });
         return;
       }
+      setSaid({ text: open ? REOPENED_SAID : CLOSED_SAID, ok: true });
       router.refresh();
     } catch {
-      // The engine itself did not arrive: nothing was written.
-      setError("تعذر تحديث حالة المشروع");
+      setSaid({ text: "تعذر تحديث حالة الطلب، حاول مرة أخرى", ok: false });
     } finally {
       setBusy(false);
     }
   }
 
   async function remove() {
-    const warning = applicationsCount > 0
-      ? `على هذا المشروع ${applicationsCount} عرضاً. سيتم حذفه نهائياً ولا يمكن التراجع. متابعة؟`
-      : "سيتم حذف المشروع نهائياً ولا يمكن التراجع. متابعة؟";
-    if (!window.confirm(warning)) return;
+    setAsking(null);
     setBusy(true);
-    setError(null);
     try {
       const done = await (await loadRequestEngine()).withdraw(project);
       if (!done.ok) {
-        setError(done.message);
+        setSaid({ text: done.message, ok: false });
         return;
       }
+      setSaid({ text: DELETED_SAID, ok: true });
       router.refresh();
     } catch {
-      // The engine itself did not arrive: nothing was written.
-      setError("تعذر حذف المشروع");
+      setSaid({ text: "تعذر حذف المشروع، حاول مرة أخرى", ok: false });
     } finally {
       setBusy(false);
     }
   }
 
-  const action =
-    "text-sm font-semibold transition-opacity duration-fast hover:opacity-75 disabled:opacity-40";
+  function choose(what: "toggle" | "delete") {
+    setMenu(false);
+    // Closing asks first: it takes the project out of every contractor's feed. Reopening does not.
+    if (what === "toggle") {
+      if (closed) void setOpen(true);
+      else setAsking("close");
+    } else {
+      setAsking("delete");
+    }
+  }
+
+  const pop = reduced
+    ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
+    : { initial: { opacity: 0, y: -6, scale: 0.97 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: -4, scale: 0.98 } };
 
   return (
-    <div className="flex flex-wrap items-center gap-4">
+    <div ref={box} className="relative flex shrink-0 items-center gap-0.5">
       <Link
         href={`/me/requests/${requestSlugFor(date)}/edit`}
-        className="link-rule text-sm font-semibold text-accent"
+        className="rounded-lg px-2.5 py-2 text-[13px] font-bold text-accent transition-colors duration-fast hover:bg-accent-soft"
       >
-        {underReview ? "تعديل وإعادة الإرسال" : "تعديل"}
+        {editLabel(status)}
       </Link>
-
-      {!underReview && !locked && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => setOpen(closed)}
-          className={`${action} text-ink-muted`}
-        >
-          {closed ? "إعادة الفتح" : "إغلاق المشروع"}
-        </button>
-      )}
-
       <button
         type="button"
+        aria-haspopup="menu"
+        aria-expanded={menu}
+        aria-label="إجراءات"
+        title="إجراءات"
         disabled={busy}
-        onClick={remove}
-        className={`${action} text-red-700`}
+        onClick={() => setMenu((m) => !m)}
+        className="grid size-9 place-items-center rounded-full text-ink-muted transition-colors duration-fast hover:bg-ground hover:text-ink disabled:opacity-40"
       >
-        حذف
+        {busy ? (
+          <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-accent/25 border-t-accent" />
+        ) : (
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="5.5" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="12" cy="18.5" r="1.7" />
+          </svg>
+        )}
       </button>
 
-      {error && (
-        <span role="alert" className="text-sm text-red-600">
-          {error}
-        </span>
-      )}
+      <AnimatePresence>
+        {menu && (
+          <motion.div
+            role="menu"
+            {...pop}
+            transition={{ duration: seconds(FAST), ease: EASE.enter }}
+            className="absolute bottom-full end-0 z-30 mb-1 w-52 origin-bottom rounded-2xl border border-line/70 bg-card/95 p-1.5 shadow-xl backdrop-blur-md"
+          >
+            {children}
+            {toggles && (
+              <button type="button" role="menuitem" onClick={() => choose("toggle")} className="block w-full rounded-lg px-3 py-2 text-start text-[13px] font-medium text-ink transition-colors duration-fast hover:bg-ground">
+                {closed ? "إعادة فتح المشروع" : "إغلاق المشروع"}
+              </button>
+            )}
+            <button type="button" role="menuitem" onClick={() => choose("delete")} className="block w-full rounded-lg px-3 py-2 text-start text-[13px] font-medium text-[#B3261E] transition-colors duration-fast hover:bg-[#B3261E]/[0.06]">
+              حذف
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {asking && (
+          <motion.div
+            key={asking}
+            role="alertdialog"
+            aria-modal="false"
+            aria-label={asking === "close" ? CLOSE_PROJECT_QUESTION : DELETE_TITLE}
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
+            className="absolute bottom-full end-0 z-30 mb-1 w-[min(20rem,calc(100vw-3rem))] rounded-2xl bg-deep/95 p-4 text-center text-white shadow-2xl backdrop-blur-md"
+          >
+            <p className="text-[14px] font-bold">{asking === "close" ? CLOSE_PROJECT_QUESTION : DELETE_TITLE}</p>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/75">
+              {asking === "close" ? CLOSE_PROJECT_EXPLAINED : deleteWarning(applicationsCount)}
+            </p>
+            <div className="mt-4 flex justify-center gap-3">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => (asking === "close" ? setOpen(false) : remove())}
+                className={`rounded-xl px-5 py-2 text-[13px] font-bold transition-transform duration-fast active:scale-95 ${asking === "delete" ? "bg-[#B3261E] text-white" : "bg-white text-deep"}`}
+              >
+                {asking === "close" ? "نعم" : DELETE_CONFIRM}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAsking(null)}
+                className="rounded-xl bg-white/10 px-5 py-2 text-[13px] font-bold text-white transition-colors duration-fast hover:bg-white/20"
+              >
+                {asking === "close" ? "لا" : "إلغاء"}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* The app's toasts, as a website's: a line that rises over the row and goes. Read out as it appears. */}
+      <span role="status" aria-live="polite" className="sr-only">{said?.text ?? ""}</span>
+      <AnimatePresence>
+        {said && !asking && (
+          <motion.span
+            aria-hidden="true"
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: seconds(FAST), ease: EASE.enter }}
+            className={`pointer-events-none absolute bottom-full end-0 z-30 mb-1 w-max max-w-[16rem] rounded-xl px-3 py-2 text-[12px] font-semibold text-white shadow-lg ${said.ok ? "bg-accent" : "bg-[#B3261E]"}`}
+          >
+            {said.text}
+          </motion.span>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

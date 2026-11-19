@@ -4,6 +4,7 @@
 import "server-only";
 import { askedServiceFromJson, awaitingReview, requestSlugFor } from "@/lib/models/askedService";
 import { requestCompleteness, type RequestReadiness } from "@/lib/models/completeness";
+import { projectCardPlace, projectCardTitle, projectPriceSentence } from "@/lib/models/requestCard";
 
 /**
  * Server-side reads of one signed-in user's own data.
@@ -136,6 +137,20 @@ export interface RequestRow {
    *  send a browser so it can derive one word. The read cost is unchanged
    *  either way — the documents are already fetched. */
   readiness: RequestReadiness;
+  /** What «مشاريعي»'s card draws (design D, cab3fd12): the board card's title, the price as one line, the place line
+   *  and the first site photo, each by the app's rule (requestCard.ts). */
+  card: MyProjectCardBits;
+}
+
+export interface MyProjectCardBits {
+  /** `projectCardTitle`: the type's name, else the trades, else «طلب مشروع». */
+  title: string;
+  /** `projectPriceSentence`: «من 20,000 إلى 40,000 ريال», or null with no budget («بدون ميزانية»). */
+  price: string | null;
+  /** `projectCardPlace`: «توريد وتنفيذ · الرياض، الملقا». */
+  placeLine: string;
+  /** The first site photo, or null: the card draws the app's green with a tool. */
+  photo: string | null;
 }
 
 function requestRow(id: string, v: Record<string, unknown>): RequestRow {
@@ -161,6 +176,12 @@ function requestRow(id: string, v: Record<string, unknown>): RequestRow {
     isUrgent: v.isUrgent === true,
     reviewNote: typeof v.reviewNote === "string" ? v.reviewNote : "",
     publicPath: awaitingReview(full.status) ? null : `/requests/${requestSlugFor(id)}`,
+    card: {
+      title: projectCardTitle(full.projectType, services),
+      price: projectPriceSentence(full.budgetMin, full.budgetMax),
+      placeLine: projectCardPlace(full.contractScope, full.location.trim() || "مدينة غير محددة", null),
+      photo: full.images[0] ?? null,
+    },
   };
 }
 

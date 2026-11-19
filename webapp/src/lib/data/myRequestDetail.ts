@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import { askedServiceFromJson, awaitingReview, type AskedServiceModel } from "@/lib/models/askedService";
 import { requestCompleteness } from "@/lib/models/completeness";
+import { projectCardPlace, projectCardTitle, projectPriceSentence } from "@/lib/models/requestCard";
 import type { RequestKept } from "@/components/me/requestEngine";
 import type { RequestRow } from "./me";
 import type { MyRequest } from "../../../../backend/core/src/request-write.ts";
@@ -59,7 +60,7 @@ export function requestFromMine(
  * readiness scored on the very model the edit draws, and D8's view count, which D9 serves its owner (VIEW-COUNTS).
  */
 export function requestRowFromMine(
-  m: MyRequest, city: string | null, labels: ReadonlyMap<number, string>, phone: string,
+  m: MyRequest, city: string | null, labels: ReadonlyMap<number, string>, phone: string, district: string | null = null,
 ): RequestRow {
   const { request } = requestFromMine(m, city, labels, phone);
   return {
@@ -72,5 +73,13 @@ export function requestRowFromMine(
     publicPath: awaitingReview(request.status) ? null : `/requests/${encodeURIComponent(m.slug)}`,
     takenDown: m.takenDown,
     cancelled: m.cancelledAt !== null,
+    // «مشاريعي»'s card (design D): the board card's own rules over the owner's row; the photo the first SITE photo,
+    // as the app's `_photo` takes it, never an inspiration picture.
+    card: {
+      title: projectCardTitle(m.projectTypeKey, request.services),
+      price: projectPriceSentence(m.budgetMin, m.budgetMax),
+      placeLine: projectCardPlace(m.contractScope, city ?? "مدينة غير محددة", district),
+      photo: m.sitePhotos[0]?.url ?? null,
+    },
   };
 }

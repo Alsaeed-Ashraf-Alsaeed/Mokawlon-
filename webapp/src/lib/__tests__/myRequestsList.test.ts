@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { staticReach } from "./codeScan";
+import { CLOSED_SAID, CLOSE_PROJECT_EXPLAINED, CLOSE_PROJECT_QUESTION, REOPENED_SAID } from "@/lib/models/myProject";
 
 // Firebase's engine writes the document; it is tested against these stand-ins.
 const store = vi.hoisted(() => ({ writes: [] as Array<{ op: string; path: string; data?: unknown }>, fail: null as null | Error }));
@@ -35,7 +36,7 @@ vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.pu
 vi.mock("@/lib/data/me", () => ({
   myRequests: async () => {
     server.asked.push("myRequests (Firebase)");
-    return [{ id: "2026-10-23 09:00:00.000000", serviceDetails: "تسريب", location: "الرياض", date: "2026-10-23 09:00:00.000000", isOpen: true, status: "open", applicationsCount: 1, views: 7, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: "thin", publicPath: "/requests/2026-10-23%2009%3A00%3A00.000000" }];
+    return [{ id: "2026-10-23 09:00:00.000000", serviceDetails: "تسريب", location: "الرياض", date: "2026-10-23 09:00:00.000000", isOpen: true, status: "open", applicationsCount: 1, views: 7, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: "thin", publicPath: "/requests/2026-10-23%2009%3A00%3A00.000000", card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } }];
   },
 }));
 vi.mock("@/components/me/MyRequestActions", () => ({ MyRequestActions: function MyRequestActions() { return null; } }));
@@ -101,8 +102,8 @@ describe("a project as the list shows it (requestRowFromMine)", () => {
     expect(listed).toEqual([
       // A project awaiting review has no public page; an open one is linked by its slug, never its id (the W-2n
       // review's F1 and N1).
-      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null, takenDown: false, cancelled: false },
-      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}`, takenDown: false, cancelled: false },
+      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null, takenDown: false, cancelled: false, card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } },
+      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}`, takenDown: false, cancelled: false, card: { title: "سباك", price: null, placeLine: "الرياض", photo: null } },
     ]);
     // The same score the model gives: a project with no type, no budget and no photo is thin.
     expect(listed[1].readiness).toBe("thin");
@@ -146,7 +147,8 @@ describe("the list page, run with its server reads stood in", () => {
     expect(read("app/me/requests/page.tsx")).toContain("await myOwnRequests(tx, { cursor, limit: SHOWN });");
     expect(read("app/me/requests/page.tsx")).toContain("const SHOWN = 50;");
     // The controls handed each project's own id, never the date it was posted.
-    expect(all(page, MyRequestActions).map((e) => e.props)).toEqual([
+    const PROPS = ["phone", "date", "status", "cancelled", "applicationsCount"] as const;
+    expect(all(page, MyRequestActions).map((e) => Object.fromEntries(PROPS.map((k) => [k, e.props[k]])))).toEqual([
       { phone: "+966590008020", date: A, status: "pending", cancelled: false, applicationsCount: 3 },
       { phone: "+966590008020", date: B, status: "open", cancelled: false, applicationsCount: 3 },
     ]);
@@ -319,10 +321,14 @@ describe("the list's controls", () => {
     expect(actions).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|updateDoc|deleteDoc/);
     expect(actions).toContain("const done = await (await loadRequestEngine()).setOpen(project, open);");
     expect(actions).toContain("const done = await (await loadRequestEngine()).withdraw(project);");
-    expect(actions).toContain('if (!open && !window.confirm("هل تم العثور على مقاول ؟\\n\\nسيتم إغلاق الطلب وإخفاؤه عن المقاولين، ويمكنك إعادة فتحه في أي وقت")) return;');
+    // A close asks «إغلاق المشروع؟» first (the owner, 17 Nov 2026: it was «هل تم العثور على مقاول ؟», which accepting an
+    // offer now answers), in the app's words; a reopen asks nothing.
+    expect(actions).toMatch(/if \(closed\) void setOpen\(true\);\s*else setAsking\("close"\);/);
+    expect(actions).toContain('onClick={() => (asking === "close" ? setOpen(false) : remove())}');
     const dart = repo("mobile-app/lib/ui/widgets/asked_service_status.dart");
-    expect(dart).toContain("'هل تم العثور على مقاول ؟'");
-    expect(dart).toContain("'سيتم إغلاق الطلب وإخفاؤه عن المقاولين، ويمكنك إعادة فتحه في أي وقت'");
+    expect(dart).toContain(`const String kCloseProjectQuestion = '${CLOSE_PROJECT_QUESTION}';`);
+    expect(dart).toContain(`const String kCloseProjectExplained = '${CLOSE_PROJECT_EXPLAINED}';`);
+    expect(dart).toContain(`showDoneToast(closing ? '${CLOSED_SAID}' : '${REOPENED_SAID}', context);`);
   });
 
   it("reach no Firebase package in a build for the new backend, with the controls or by what an action fetches", () => {
