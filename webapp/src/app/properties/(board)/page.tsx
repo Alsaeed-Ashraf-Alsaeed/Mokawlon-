@@ -148,7 +148,8 @@ export default async function PropertiesPage({ searchParams }: { searchParams: S
       <PageHero
         crumbs={[{ label: "الرئيسية", href: "/" }, { label: "العقارات" }]}
         eyebrow="لوحة العقارات"
-        title={`${OFFER_GROUP_LABEL[offerGroup]} في السعودية`}
+        // The offer's own words, a noun in each («عقارات للبيع في السعودية»), as its <title> and its list say them.
+        title={OFFER_SEO[offerGroup].title}
         lede="إعلانات عقارية مرخّصة من ملاك ووسطاء، تتم مراجعتها قبل النشر — من الغرفة إلى المجمع التجاري."
         action={
           <Link href="/me/properties/new" className="btn btn-primary">

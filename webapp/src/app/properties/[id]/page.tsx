@@ -220,51 +220,106 @@ export default async function PropertyPage({ params }: Params) {
         {/* ---------------------------------------------------------------
             BODY — the listing beside a sticky price-and-contact rail.
         --------------------------------------------------------------- */}
-        <div className="grid gap-10 pb-[var(--section-y-tight)] pt-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <div className="min-w-0 space-y-9">
-            <header>
-              <div className="flex flex-wrap items-center gap-2">
-                {offer && (
-                  <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
-                    {offer}
-                  </span>
-                )}
-                <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
-                  {typeLabel(p)}
+        <div className="grid gap-x-10 gap-y-9 pb-[var(--section-y-tight)] pt-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <header className="min-w-0 lg:col-start-1 lg:row-start-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {offer && (
+                <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-white">
+                  {offer}
                 </span>
-                <LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>
-                {posted && <span className="text-xs text-ink-faint">{posted}</span>}
+              )}
+              <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
+                {typeLabel(p)}
+              </span>
+              <LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>
+              {posted && <span className="text-xs text-ink-faint">{posted}</span>}
+            </div>
+
+            <h1 className="mt-4 text-balance text-h1 font-extrabold">{p.title}</h1>
+
+            <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ink-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
+                  <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
+                  <circle cx="12" cy="10" r="2.4" />
+                </svg>
+                {p.city}
+                {p.city && p.district && <> — </>}
+                {p.district}
+              </span>
+              {maps && (
+                <a
+                  href={maps}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="link-rule font-semibold text-accent"
+                >
+                  افتح في الخرائط
+                </a>
+              )}
+            </p>
+
+            {meta && (
+              <p className="mt-2 text-ink-muted">{meta}</p>
+            )}
+          </header>
+
+          {/* The price and «مراسلة» second: below lg they come right after the title, before the details — DOM order is
+              reading order (V6's 0bdfcf28 on /ads/[id]); at lg the second column, beside the title and the details, sticky. */}
+          <aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+            <div className="panel p-6 shadow-lift">
+              {offer && <p className="text-sm text-ink-faint">{offer}</p>}
+              <LivePrice unit={priceUnitLabel(p)}>{drawPrice(live, priceUnitLabel(p))}</LivePrice>
+
+              <div className="mt-6 space-y-2.5">
+                {/* None of the three to the ad's own publisher (PRE-2): on the new backend the visitor's browser asks
+                    whether it is theirs, by its id. */}
+                <HiddenFromOwner owned={signIn === "api" && p.saveKey ? { propertyId: p.saveKey } : null}>
+                  {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the publisher by this
+                      property's id, and the conversation is about its title, as the app's API build opens it. With no
+                      number it is the advert's one door, and the main one. */}
+                  {widgets.chat && p.saveKey && (
+                    <StartChatApi
+                      to={{ propertyId: p.saveKey }}
+                      projectSummary={p.title}
+                      back={p.canonicalPath}
+                      className={contact ? "btn btn-quiet w-full" : "btn btn-primary w-full"}
+                    >
+                      مراسلة
+                    </StartChatApi>
+                  )}
+                  {/* No number, no buttons — rather than a `tel:` to nothing. */}
+                  {contact && (
+                    <>
+                      <a
+                        href={`https://wa.me/${contact.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحبا، أتواصل معك بخصوص «${p.title}» عبر منصة مقاولون`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-primary w-full"
+                      >
+                        واتساب المعلن
+                      </a>
+                      <a href={`tel:${contact}`} className="btn btn-outline w-full">
+                        اتصال
+                      </a>
+                    </>
+                  )}
+                </HiddenFromOwner>
+                <div className="flex gap-2.5">
+                  {widgets.save && itemId && <SaveToggle kind="savedProperties" itemId={itemId} />}
+                  <ShareButton title={p.title} className="btn btn-quiet flex-1" />
+                </div>
               </div>
 
-              <h1 className="mt-4 text-balance text-h1 font-extrabold">{p.title}</h1>
-
-              <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ink-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
-                    <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
-                    <circle cx="12" cy="10" r="2.4" />
-                  </svg>
-                  {p.city}
-                  {p.city && p.district && <> — </>}
-                  {p.district}
-                </span>
-                {maps && (
-                  <a
-                    href={maps}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="link-rule font-semibold text-accent"
-                  >
-                    افتح في الخرائط
-                  </a>
-                )}
-              </p>
-
-              {meta && (
-                <p className="mt-2 text-ink-muted">{meta}</p>
+              {p.views !== null && (
+                <p className="mt-5 border-t border-line/60 pt-4 text-center text-xs text-ink-faint">
+                  {p.views} مشاهدة
+                </p>
               )}
-            </header>
+            </div>
+          </aside>
 
+          <div className="min-w-0 space-y-9 lg:col-start-1 lg:row-start-2">
             {specs.length > 0 && (
               <DetailSection title="المواصفات">
                 <dl className="grid grid-cols-1 gap-x-8 gap-y-0 sm:grid-cols-2">
@@ -363,59 +418,10 @@ export default async function PropertyPage({ params }: Params) {
             )}
           </div>
 
-          <aside className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
-            <div className="panel p-6 shadow-lift">
-              {offer && <p className="text-sm text-ink-faint">{offer}</p>}
-              <LivePrice unit={priceUnitLabel(p)}>{drawPrice(live, priceUnitLabel(p))}</LivePrice>
-
-              <div className="mt-6 space-y-2.5">
-                {/* None of the three to the ad's own publisher (PRE-2): on the new backend the visitor's browser asks
-                    whether it is theirs, by its id. */}
-                <HiddenFromOwner owned={signIn === "api" && p.saveKey ? { propertyId: p.saveKey } : null}>
-                  {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the publisher by this
-                      property's id, and the conversation is about its title, as the app's API build opens it. With no
-                      number it is the advert's one door, and the main one. */}
-                  {widgets.chat && p.saveKey && (
-                    <StartChatApi
-                      to={{ propertyId: p.saveKey }}
-                      projectSummary={p.title}
-                      back={p.canonicalPath}
-                      className={contact ? "btn btn-quiet w-full" : "btn btn-primary w-full"}
-                    >
-                      مراسلة
-                    </StartChatApi>
-                  )}
-                  {/* No number, no buttons — rather than a `tel:` to nothing. */}
-                  {contact && (
-                    <>
-                      <a
-                        href={`https://wa.me/${contact.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحبا، أتواصل معك بخصوص «${p.title}» عبر منصة مقاولون`)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-primary w-full"
-                      >
-                        واتساب المعلن
-                      </a>
-                      <a href={`tel:${contact}`} className="btn btn-outline w-full">
-                        اتصال
-                      </a>
-                    </>
-                  )}
-                </HiddenFromOwner>
-                <div className="flex gap-2.5">
-                  {widgets.save && itemId && <SaveToggle kind="savedProperties" itemId={itemId} />}
-                  <ShareButton title={p.title} className="btn btn-quiet flex-1" />
-                </div>
-              </div>
-
-              {p.views !== null && (
-                <p className="mt-5 border-t border-line/60 pt-4 text-center text-xs text-ink-faint">
-                  {p.views} مشاهدة
-                </p>
-              )}
-            </div>
-
-            <div className="panel mt-5 bg-accent-soft/60 p-6">
+          {/* What is not the advert's own — the invitation to publish, and the reports — last: after the details on a phone,
+              and under the rail at lg. */}
+          <div className="min-w-0 space-y-5 lg:col-start-2 lg:row-start-3">
+            <div className="panel bg-accent-soft/60 p-6">
               <h2 className="text-sm font-bold">عندك عقار مثل هذا؟</h2>
               <p className="mt-2 text-sm leading-relaxed text-ink-muted">
                 انشر إعلانك مجاناً — يُراجع خلال 24 ساعة ويظهر في التطبيق والموقع.
@@ -440,8 +446,7 @@ export default async function PropertyPage({ params }: Params) {
             )}
             {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). */}
             {signIn === "api" && p.saveKey && <ModeratorTakedown kind="property" id={p.saveKey} />}
-
-          </aside>
+          </div>
         </div>
         </PropertyLiveIsland>
       </Container>

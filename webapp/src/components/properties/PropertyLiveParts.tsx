@@ -27,19 +27,32 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
 
 const rise = (changed: boolean) => (changed ? "rise-in " : "");
 
+/** The tiles beside the first photo, by how many: one row of them on a phone, one column of them beside it from sm, each
+ *  column's height the first photo's. Whole class names, so the stylesheet carries each. */
+const TILE_COLS = ["", "grid-cols-1", "grid-cols-2", "grid-cols-3"] as const;
+const TILE_ROWS = ["", "sm:grid-rows-1", "sm:grid-rows-2", "sm:grid-rows-3"] as const;
+
+/** How many tiles the mosaic draws beside the first photo: the next three at most. */
+export const mosaicTiles = (count: number): number => Math.max(0, Math.min(3, count - 1));
+
 /**
- * The photos: a mosaic — the first large, the next three banked beside it — and the rest below it. A property is decided
+ * The photos: a mosaic — the first large, up to three more banked beside it — and the rest below it. A property is decided
  * on its pictures, so the best one is drawn at the size it deserves without hiding the others behind an interaction; the
- * first is the page's first paint (`priority`). The images beyond the mosaic are still drawn — a listing's fifth photo is
- * often the floor plan — just below the fold rather than competing with the first four.
+ * first is the page's first paint (`priority`). On a phone the tiles are one full row under it (never one alone on a row
+ * of two); from sm they are a column beside it exactly as tall as it is, the row's height fixed, so neither side outgrows
+ * the other at any width. Photos past the fourth are counted in a pill on the last tile («+n صورة»), and drawn below — a
+ * listing's fifth photo is often the floor plan — just below the fold, an odd one out on a phone drawn across the row.
  */
 export function drawGallery(images: readonly string[], title: string): ReactNode {
   if (images.length === 0) return null;
+  const tiles = images.slice(1, 1 + mosaicTiles(images.length));
+  const more = images.slice(4);
   return (
     <>
       <div
+        data-mosaic={tiles.length}
         className={`mt-6 grid gap-2.5 overflow-hidden rounded-panel ${
-          images.length === 1 ? "grid-cols-1" : "sm:grid-cols-[2fr_1fr] lg:grid-cols-[2.2fr_1fr]"
+          tiles.length === 0 ? "grid-cols-1" : "sm:h-[26rem] sm:grid-cols-[2fr_1fr] lg:h-[32rem] lg:grid-cols-[2.2fr_1fr]"
         }`}
       >
         <Image
@@ -49,31 +62,50 @@ export function drawGallery(images: readonly string[], title: string): ReactNode
           height={800}
           priority
           className={`w-full bg-tint object-cover ${
-            images.length === 1 ? "aspect-[16/9] rounded-panel" : "aspect-[4/3] rounded-3xl sm:aspect-auto sm:h-full sm:max-h-[32rem]"
+            tiles.length === 0 ? "aspect-[16/9] rounded-panel" : "aspect-[4/3] rounded-3xl sm:aspect-auto sm:h-full"
           }`}
         />
-        {images.length > 1 && (
-          <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-1 sm:content-start">
-            {images.slice(1, 4).map((src, i) => (
-              <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
-                <Image src={safeImageUrl(src)} alt="" width={600} height={450} className="aspect-[4/3] w-full rounded-3xl bg-tint object-cover" />
+        {tiles.length > 0 && (
+          <ul className={`grid gap-2.5 ${TILE_COLS[tiles.length]} sm:h-full sm:grid-cols-1 ${TILE_ROWS[tiles.length]}`}>
+            {tiles.map((src, i) => (
+              <li key={src} className="rise-in relative min-h-0 overflow-hidden rounded-3xl" style={{ "--i": i } as React.CSSProperties}>
+                <Image
+                  src={safeImageUrl(src)}
+                  alt=""
+                  width={600}
+                  height={450}
+                  className={`w-full bg-tint object-cover sm:aspect-auto sm:h-full ${tiles.length === 1 ? "aspect-[2/1]" : "aspect-[4/3]"}`}
+                />
+                {i === tiles.length - 1 && more.length > 0 && (
+                  <span className="absolute bottom-2.5 start-2.5 rounded-full bg-deep/70 px-3 py-1 text-xs font-bold text-white shadow-soft backdrop-blur-sm">
+                    +{more.length} صورة
+                  </span>
+                )}
               </li>
             ))}
-            {images.length > 4 && (
-              <li className="grid aspect-[4/3] place-items-center rounded-3xl bg-accent-soft text-sm font-bold text-accent">
-                +{images.length - 4} صورة
-              </li>
-            )}
           </ul>
         )}
       </div>
-      {images.length > 4 && (
+      {more.length > 0 && (
         <ul className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          {images.slice(4).map((src, i) => (
-            <li key={src} className="rise-in" style={{ "--i": i } as React.CSSProperties}>
-              <Image src={safeImageUrl(src)} alt="" width={600} height={450} className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover" />
-            </li>
-          ))}
+          {more.map((src, i) => {
+            const across = more.length % 2 === 1 && i === more.length - 1;
+            return (
+              <li
+                key={src}
+                className={`rise-in ${across ? "col-span-2 sm:col-span-1" : ""}`}
+                style={{ "--i": i } as React.CSSProperties}
+              >
+                <Image
+                  src={safeImageUrl(src)}
+                  alt=""
+                  width={600}
+                  height={450}
+                  className={`w-full rounded-2xl bg-tint object-cover sm:aspect-[4/3] ${across ? "aspect-[2/1]" : "aspect-[4/3]"}`}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
     </>
