@@ -18,6 +18,7 @@ vi.mock("@/lib/auth/signInMode", async (orig) => ({ ...(await orig<object>()), s
 
 import { formatMetaLine, propertyFromJson, roomCountsOf } from "@/lib/models/property";
 import { detailFromCore, detailFromProperty } from "@/lib/models/propertyDetail";
+import { cardFromCore } from "@/lib/models/propertyCard";
 import { propertyRow } from "@/lib/models/propertyQueueApi";
 import { drawPrice, pricePerMetreLabel } from "@/components/properties/PropertyLiveParts";
 import { liveOf } from "@/lib/models/propertyLive";
@@ -69,6 +70,26 @@ describe("the scan line (roomCountsOf), on every card, «عقاراتي» and th
     const bed = propertyFromJson({ propertyType: "bedSpace", offerType: "monthlyRent", offerGroup: "rent", area: 12 }, "b-1");
     const flat = propertyFromJson({ propertyType: "apartment", offerType: "sale", offerGroup: "sale", area: 120 }, "f-1");
     expect([detailFromProperty(bed).area, detailFromProperty(flat).area]).toEqual([null, 120]);
+  });
+});
+
+describe("the Postgres card (cardFromCore): the board, the home strip, the city pages, a saved list, a profile's rows", () => {
+  const card = (propertyType: string | null, area: number | null) => cardFromCore({
+    id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "x-riyadh-7h3k9q", title: "عقار", description: "", propertyType,
+    offerType: "sale", offerGroup: "sale", advertiserRole: "owner", cityId: 1, regionId: 1, districtId: null, districtRaw: null,
+    area, price: 900_000, priceNegotiable: false, dealStatus: "available", adLicenseNumber: null, adLicenseExpiry: null,
+    coverImage: null, postedAt: "2026-03-04T09:00:00.000Z", rooms: null, bedrooms: null, bathrooms: 2, floors: null,
+  }, { city: "الرياض", district: null });
+
+  it("draws no area of a bed, a parking bay or a board; a flat's, an unknown type's and a typeless row's as they hold it", () => {
+    for (const type of ["bedSpace", "parking", "adSpace"]) {
+      expect(card(type, 30).area, type).toBeNull();
+      expect(formatMetaLine(card(type, 30)), type).toBe("2 دورات مياه");
+    }
+    expect(card("apartment", 180).area).toBe(180);
+    expect(formatMetaLine(card("apartment", 180))).toBe("2 دورات مياه · 180 م²");
+    expect([card("someNewType", 50).area, card(null, 50).area]).toEqual([50, 50]);
+    expect([card("apartment", 0).area, card("apartment", null).area]).toEqual([null, null]);
   });
 });
 

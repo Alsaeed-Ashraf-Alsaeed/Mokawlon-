@@ -35,6 +35,7 @@
  * `null` for both, so a price of zero is never a price.
  */
 import { roomCountsOf, type OfferGroup, type Property, type PropertyDealStatus } from "./property";
+import { hasAreaQuestion } from "./propertyAsked";
 import type { PropertyCard as CoreCard } from "../../../../backend/core/src/properties.ts";
 
 export interface PropertyCardView {
@@ -136,7 +137,10 @@ export function cardFromCore(
     bedrooms: c.bedrooms,
     bathrooms: c.bathrooms,
     floors: c.floors,
-    area: c.area,
+    // No area for a type the form asks none of (a bed, a parking bay, an advertising board), though an older advert may
+    // hold one: property_card.dart's `property.area > 0 && property.hasAreaQuestion`, as roomCountsOf reads a Firestore
+    // advert. A row with no type is the app's '' (propertyJsonFromApi), a type it does not know: it draws what it holds.
+    area: c.area !== null && c.area > 0 && hasAreaQuestion(c.propertyType ?? "") ? c.area : null,
     adLicenseNumber: c.adLicenseNumber === null || c.adLicenseNumber === "" ? null : c.adLicenseNumber,
   };
 }
