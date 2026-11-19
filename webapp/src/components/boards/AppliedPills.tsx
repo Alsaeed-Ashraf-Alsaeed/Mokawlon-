@@ -97,6 +97,7 @@ export function AppliedPills({
       <LayoutGroup>
         <motion.ul
           layout
+          layoutScroll={onMap}
           className={`flex min-w-0 items-center gap-2 ${
             onMap ? "overflow-x-auto py-1.5 [scrollbar-width:none]" : "flex-wrap"
           }`}

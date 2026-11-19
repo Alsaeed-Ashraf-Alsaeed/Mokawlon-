@@ -134,7 +134,7 @@ export function PropertyFiltersSheet({
 
       {/* 1. the offer: the board's primary tab, so always exactly one. */}
       <Block icon={<TagIcon size={16} />} title={BOARD_DRAWER.offer}>
-        <Pills className="!flex-nowrap">
+        <Pills className="flex-nowrap!">
           {OFFER_GROUPS.map((g) => (
             <Pill key={g} grow selected={draft.offerGroup === g} onClick={() => setDraft({ ...draft, offerGroup: g })}>
               {OFFER_GROUP_LABEL[g]}

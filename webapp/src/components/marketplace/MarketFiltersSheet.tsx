@@ -135,7 +135,7 @@ export function MarketFiltersSheet({
       <SectionTitle icon={<FilterIcon size={17} />}>{BOARD_DRAWER.filtering}</SectionTitle>
 
       <Block icon={<TagIcon size={16} />} title={BOARD_DRAWER.offer}>
-        <Pills className="!flex-nowrap">
+        <Pills className="flex-nowrap!">
           {MARKET_OFFER_GROUPS.map((g) => (
             <Pill key={g} grow selected={draft.offerGroup === g} onClick={() => setDraft({ ...draft, offerGroup: g })}>
               {OFFER_GROUP_LABEL[g]}

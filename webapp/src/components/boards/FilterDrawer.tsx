@@ -199,7 +199,8 @@ function Panel({
             down, while the body below scrolls as a list. */}
         <div
           onPointerDown={(e) => {
-            if (phone && !reduced) drag.start(e);
+            // The close and «مسح الكل» buttons stay buttons: a press on them never starts the sheet's drag.
+            if (phone && !reduced && !(e.target as HTMLElement).closest("button")) drag.start(e);
           }}
           className={`shrink-0 border-b border-line/70 ${phone ? "touch-none cursor-grab active:cursor-grabbing" : ""}`}
         >
@@ -232,7 +233,10 @@ function Panel({
         </div>
 
         <div className="relative min-h-0 flex-1 overflow-hidden">
-          <div className="h-full overflow-y-auto overscroll-contain px-4 pb-10 pt-5 sm:px-6">{children}</div>
+          {/* `layoutScroll`: the sliding highlights and the blocks that move measure themselves inside this scroll. */}
+          <motion.div layoutScroll className="h-full overflow-y-auto overscroll-contain px-4 pb-10 pt-5 sm:px-6">
+            {children}
+          </motion.div>
           <AnimatePresence>{overlay}</AnimatePresence>
         </div>
 
