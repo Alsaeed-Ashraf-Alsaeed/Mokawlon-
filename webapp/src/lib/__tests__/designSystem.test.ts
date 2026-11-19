@@ -227,6 +227,21 @@ describe("the state colours are real, readable, and re-pointed on the deep groun
   });
 });
 
+// Native controls (V11, 19 Nov): the forms' twenty checkboxes and radios drew in the browser's blue («متاح لاستقبال أعمال
+// جديدة» on /me/profile), since no rule named an accent. One inherited declaration on <html> gives them the brand's green.
+describe("native controls take the brand's accent", () => {
+  it("<html> sets accent-color to the accent token, which is the app's green and holds a white check at 4.5:1", async () => {
+    const html = walk(await built([])).filter((r) => r.sel === "html").map((r) => r.body.replace(/\s+/g, " ")).join(" ");
+    expect(html).toContain("accent-color: var(--color-accent);");
+    expect(html).toContain("color-scheme: light;");
+    const accent = /--color-accent: (#[0-9a-f]{6});/.exec(globals())![1];
+    expect(accent).toBe("#306543");
+    expect(contrast("#ffffff", accent)).toBeGreaterThanOrEqual(4.5);
+    // CONTROL: no other rule names an accent-color, so the one on <html> is what every control inherits.
+    expect(walk(await built([])).filter((r) => /accent-color/.test(r.body)).map((r) => r.sel)).toEqual(["html"]);
+  });
+});
+
 describe("motion only where it is supported and wanted", () => {
   it("every scroll-driven animation is inside @supports (animation-timeline: view()) and prefers-reduced-motion: no-preference", async () => {
     const rules = walk(await built([])).filter((r) => /animation-timeline/.test(r.body));

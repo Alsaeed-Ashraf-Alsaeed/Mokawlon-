@@ -130,6 +130,10 @@ html {
   /* The app is Arabic throughout. Direction is set on <html> in layout.tsx so
      that logical properties resolve correctly everywhere below it. */
   color-scheme: light;
+  /* Every native control the site draws (twenty checkboxes and radios across the forms: «متاح لاستقبال أعمال جديدة»,
+     the deal pick, the report reasons…) in the brand's green, not the browser's blue. Inherited, so a control that
+     names its own accent keeps it, and one that names a token the theme lacks falls back to this (V11, 19 Nov). */
+  accent-color: var(--color-accent);
 }
 
 body {
