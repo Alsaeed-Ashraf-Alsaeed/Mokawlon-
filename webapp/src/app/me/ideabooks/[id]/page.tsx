@@ -64,7 +64,9 @@ export default async function IdeabookPage({ params }: Params) {
           }
         />
       ) : (
-        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        // The gallery's tiles, a wave of them, with the gallery's breathing room
+        // from a tablet up; each tile carries its own entrance and hover.
+        <ul className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:gap-6">
           {book.photos.map((item, i) => (
             // `group` and `relative` are the tile's, so the remove button can
             // sit on the photo and appear on hover or focus rather than

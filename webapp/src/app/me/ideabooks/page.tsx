@@ -63,26 +63,56 @@ export default async function IdeabooksPage() {
             return (
               <li key={b.id}>
                 <Reveal index={i % 6}>
+                  {/* The book rises under the pointer (the `translate` property, so
+                      it never meets the entrance's transform), its cover eases in
+                      under the frame and an arrow comes up in its corner — the
+                      gallery tile's motion. The bar under the title is how full
+                      the book is, drawn beside the count it repeats. */}
                   <Link
                     href={`/me/ideabooks/${encodeURIComponent(b.id)}`}
-                    className="card lift block overflow-hidden"
+                    className="tile group block rounded-[var(--radius-panel)] bg-card transition-[translate,box-shadow,border-color] duration-medium ease-[var(--ease-emphasized)] motion-safe:hover:-translate-y-1"
                   >
-                    {cover ? (
-                      <Image
-                        src={safeImageUrl(cover)}
-                        alt=""
-                        width={480}
-                        height={280}
-                        className="aspect-[16/9] w-full bg-tint object-cover"
-                      />
-                    ) : (
-                      <div className="aspect-[16/9] w-full bg-tint" />
-                    )}
+                    <div className="relative overflow-hidden">
+                      {cover ? (
+                        <Image
+                          src={safeImageUrl(cover)}
+                          alt=""
+                          width={480}
+                          height={280}
+                          className="aspect-[16/9] w-full bg-tint object-cover transition-transform duration-slow ease-[var(--ease-emphasized)] group-hover:scale-[1.05]"
+                        />
+                      ) : (
+                        <div className="mesh grid aspect-[16/9] w-full place-items-center">
+                          <span aria-hidden="true" className="grid size-12 place-items-center rounded-2xl bg-white/85 text-accent shadow-raised">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z" />
+                              <path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z" />
+                            </svg>
+                          </span>
+                        </div>
+                      )}
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-3 start-3 grid size-9 translate-y-1 place-items-center rounded-full bg-white/90 text-accent opacity-0 shadow-raised transition-[opacity,translate] duration-medium group-hover:translate-y-0 group-hover:opacity-100"
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M15 6l-6 6 6 6" />
+                        </svg>
+                      </span>
+                    </div>
                     <div className="p-4">
                       <p className="truncate font-bold">{b.title || "دفتر بدون اسم"}</p>
-                      <p className="mt-0.5 text-sm text-ink-faint tabular-nums">
-                        {b.count} / {MAX_IDEABOOK_ITEMS}
-                      </p>
+                      <div className="mt-1.5 flex items-center gap-3">
+                        <span aria-hidden="true" className="h-1 flex-1 overflow-hidden rounded-full bg-accent-soft">
+                          <span
+                            className="block h-full origin-right rounded-full bg-gradient-to-l from-accent to-brand-splash"
+                            style={{ transform: `scaleX(${Math.min(1, b.count / MAX_IDEABOOK_ITEMS)})` }}
+                          />
+                        </span>
+                        <p className="shrink-0 text-sm text-ink-faint tabular-nums">
+                          {b.count} / {MAX_IDEABOOK_ITEMS}
+                        </p>
+                      </div>
                     </div>
                   </Link>
                   {/* Under the card rather than on it: the card is a link, and
