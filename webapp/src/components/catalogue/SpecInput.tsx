@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Chip } from "@/components/ui/Chip";
 import { toLatinDigits } from "@/lib/digits";
 import type { SpecField } from "@/lib/generated/propertySchema";
@@ -144,12 +144,16 @@ export function storedOtherText(value: SpecValue | undefined): string {
   return otherText(value);
 }
 
+/** The line under a question's label, as the app's `_heading()` draws [SpecField.hint]: a blank one draws nothing. */
+export const specHintShown = (hint: string | null | undefined): string | null => (hint && hint.trim() ? hint : null);
+
 export function SpecInput({
   field,
   value,
   disabled,
   onChange,
   allowOther = false,
+  hint,
 }: {
   field: SpecField;
   value: SpecValue | undefined;
@@ -159,9 +163,24 @@ export function SpecInput({
    *  10 Nov 2026: "add other with every select"). The property and project forms pass it; the marketplace's does not,
    *  and its questions are as they were. */
   allowOther?: boolean;
+  /** What the question asks, in a line under its label (the app's aedc0800 [SpecField.hint], drawn by
+   *  spec_field_input.dart's `_heading()`): the property form passes its own (C's table); the project and goods
+   *  catalogues have none yet. The control is described by it. */
+  hint?: string;
 }) {
+  const said = specHintShown(hint);
+  const id = useId();
+  const hintId = `${id}-hint`;
+  const describedBy = said ? hintId : undefined;
+  // Under the label, in the faint small type of the form's own hints (`_heading()`: the label row, 2 under it the line);
+  // the gap to the control moves from the label to it.
+  const hintLine = said ? (
+    <span id={hintId} data-hint="" className="mb-2 mt-0.5 block text-xs leading-relaxed text-ink-faint">
+      {said}
+    </span>
+  ) : null;
   const label = (
-    <span className="mb-2 block text-sm font-bold text-ink-muted">
+    <span className={`${said ? "" : "mb-2 "}block text-sm font-bold text-ink-muted`}>
       {field.label}
       {field.required && <span className="text-red-600"> *</span>}
       {field.unit && (
@@ -182,11 +201,24 @@ export function SpecInput({
   if (field.kind === "boolean") {
     return (
       <label className="flex items-center justify-between gap-3 text-sm">
-        <span className="font-semibold text-ink-muted">{field.label}</span>
+        {said ? (
+          // The switch row's start edge is the heading: its label, and the line under it (the app's
+          // `Expanded(child: _heading())`). The box is named by the label and described by the line.
+          <span className="min-w-0">
+            <span id={`${id}-label`} className="block font-semibold text-ink-muted">{field.label}</span>
+            <span id={hintId} data-hint="" className="mt-0.5 block text-xs leading-relaxed text-ink-faint">
+              {said}
+            </span>
+          </span>
+        ) : (
+          <span className="font-semibold text-ink-muted">{field.label}</span>
+        )}
         <input
           type="checkbox"
           checked={value === true}
           disabled={disabled}
+          aria-labelledby={said ? `${id}-label` : undefined}
+          aria-describedby={describedBy}
           onChange={(e) => onChange(e.target.checked)}
         />
       </label>
@@ -204,6 +236,7 @@ export function SpecInput({
     return (
       <div className="sm:col-span-2">
         {label}
+        {hintLine}
         {searchable && (
           <label className="relative mb-3 block">
             <span className="sr-only">{SPEC_CHOICE_COPY.search}</span>
@@ -237,7 +270,7 @@ export function SpecInput({
             {allowOther ? SPEC_CHOICE_COPY.noneOther : SPEC_CHOICE_COPY.none}
           </p>
         )}
-        <div role="group" aria-label={field.label} className="flex flex-wrap gap-2">
+        <div role="group" aria-label={field.label} aria-describedby={describedBy} className="flex flex-wrap gap-2">
           {shown.map((o) => (
             <Chip
               key={o}
@@ -281,8 +314,10 @@ export function SpecInput({
   return (
     <div>
       {label}
+      {hintLine}
       <input
         className={input}
+        aria-describedby={describedBy}
         dir={numeric ? "ltr" : "rtl"}
         inputMode={numeric ? (field.kind === "integer" ? "numeric" : "decimal") : undefined}
         maxLength={numeric ? 12 : 120}
