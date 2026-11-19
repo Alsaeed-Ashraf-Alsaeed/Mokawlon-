@@ -124,11 +124,13 @@ body {
    the web layer's softer, wider shadow, so a page never mixes two different
    elevations for the same idea. `.panel` and `.card` are one system at two
    sizes now, not two systems. */
-.card {
-  background: var(--color-card);
-  border: 1px solid var(--color-card-edge);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-soft);
+@layer components {
+  .card {
+    background: var(--color-card);
+    border: 1px solid var(--color-card-edge);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-soft);
+  }
 }
 
 /* ---- Entrance animations ------------------------------------------------
@@ -199,10 +201,12 @@ body {
 
 /* Keyboard focus must stay visible: the Flutter app has no equivalent, but a
    website without it is unusable for anyone not holding a mouse. */
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-  border-radius: 4px;
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
 
 /* The route-progress bar.
@@ -522,228 +526,262 @@ html {
    Kept small and semantic. Tailwind carries the one-off decisions; these are
    the handful of shapes that repeat on every page, where a class list copied
    into thirty files is how a design system stops being one.
+
+   In `@layer components`, under the utilities (19 Nov 2026). Outside any layer
+   they outranked every Tailwind class whatever its specificity, so the class an
+   author wrote beside them never applied: 105 call sites — `btn … px-4 py-2`
+   kept the 1.6rem padding, `panel … shadow-lift` the soft shadow, `card bg-tint`
+   a white ground, and the header's `btn … hidden sm:inline-flex` showed on a
+   phone. In the layer a utility beside them wins, as `.card` above does and
+   for the reason `one-line.test.ts` holds for `p, li`.
 --------------------------------------------------------------------------- */
 
 /* The web card. Larger radius, softer edge and a real hover response — the
    `.card` above stays exactly as it was, because the phone-scale surfaces
    inside /me and /admin still want it. */
-.panel {
-  background: var(--color-card);
-  border: 1px solid var(--color-card-edge);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-soft);
-}
+@layer components {
+  .panel {
+    background: var(--color-card);
+    border: 1px solid var(--color-card-edge);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-soft);
+  }
 
-/* A card that answers the pointer. Transform and box-shadow only, both
-   compositable; `will-change` is deliberately absent — promoting every card in
-   a 24-item grid to its own layer is how a listing page starts dropping frames
-   on the phones this is built for. */
-.lift {
-  transition:
-    transform var(--duration-medium) var(--ease-emphasized),
-    box-shadow var(--duration-medium) var(--ease-emphasized),
-    border-color var(--duration-medium) var(--ease-emphasized);
-}
+  /* A card that answers the pointer. Transform and box-shadow only, both
+     compositable; `will-change` is deliberately absent — promoting every card in
+     a 24-item grid to its own layer is how a listing page starts dropping frames
+     on the phones this is built for. */
+  .lift {
+    transition:
+      transform var(--duration-medium) var(--ease-emphasized),
+      box-shadow var(--duration-medium) var(--ease-emphasized),
+      border-color var(--duration-medium) var(--ease-emphasized);
+  }
 
-.lift:hover,
-.lift:focus-within {
-  transform: translateY(-4px);
-  box-shadow: var(--shadow-lift);
-  border-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
-}
-
-@media (prefers-reduced-motion: reduce) {
   .lift:hover,
   .lift:focus-within {
-    transform: none;
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-lift);
+    border-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
   }
-}
 
-/* The small label above a section heading. It is what tells a reader they have
-   arrived at a new part of the page before they have read a word of it — the
-   thing a stack of same-weight card grids never said. */
-.eyebrow {
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--color-accent);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
+  @media (prefers-reduced-motion: reduce) {
+    .lift:hover,
+    .lift:focus-within {
+      transform: none;
+    }
+  }
 
-.eyebrow::before {
-  content: "";
-  inline-size: 1.5rem;
-  block-size: 2px;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: 0.55;
-}
+  /* The small label above a section heading. It is what tells a reader they have
+     arrived at a new part of the page before they have read a word of it — the
+     thing a stack of same-weight card grids never said. */
+  .eyebrow {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--color-accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
 
-/* Buttons. Three weights, one shape language. */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  border-radius: 999px;
-  font-weight: 600;
-  line-height: 1.2;
-  padding-block: 0.8rem;
-  padding-inline: 1.6rem;
-  transition:
-    transform var(--duration-fast) var(--ease-emphasized),
-    box-shadow var(--duration-medium) var(--ease-emphasized),
-    background-color var(--duration-fast) linear,
-    color var(--duration-fast) linear,
-    border-color var(--duration-fast) linear;
-}
+  .eyebrow::before {
+    content: "";
+    inline-size: 1.5rem;
+    block-size: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    opacity: 0.55;
+  }
 
-.btn:active {
-  transform: translateY(1px);
-}
+  /* Buttons. Three weights, one shape language. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 999px;
+    font-weight: 600;
+    line-height: 1.2;
+    padding-block: 0.8rem;
+    padding-inline: 1.6rem;
+    transition:
+      transform var(--duration-fast) var(--ease-emphasized),
+      box-shadow var(--duration-medium) var(--ease-emphasized),
+      background-color var(--duration-fast) linear,
+      color var(--duration-fast) linear,
+      border-color var(--duration-fast) linear;
+  }
 
-.btn-primary {
-  background: var(--color-accent);
-  color: #fff;
-  box-shadow: 0 1px 2px rgba(16, 40, 27, 0.18), 0 8px 20px rgba(48, 101, 67, 0.24);
-}
+  .btn:active {
+    transform: translateY(1px) scale(0.985);
+  }
 
-.btn-primary:hover {
-  background: var(--color-accent-strong);
-  box-shadow: 0 2px 4px rgba(16, 40, 27, 0.2), 0 14px 30px rgba(48, 101, 67, 0.3);
-}
+  /* A light from above: the same green, a lighter top edge and an inner
+     highlight, so the button reads as a pressable object rather than a flat
+     rectangle of colour. Still `--color-accent` at its centre. */
+  .btn-primary {
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 82%, white) 0%, var(--color-accent) 55%, var(--color-accent-strong) 100%);
+    color: #fff;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 1px 2px rgba(16, 40, 27, 0.18),
+      0 8px 20px rgba(48, 101, 67, 0.24);
+  }
 
-.btn-outline {
-  border: 1.5px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
-  color: var(--color-accent);
-  background: transparent;
-}
+  .btn-primary:hover {
+    background:
+      linear-gradient(180deg, var(--color-accent) 0%, var(--color-accent-strong) 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 2px 4px rgba(16, 40, 27, 0.2),
+      0 14px 30px rgba(48, 101, 67, 0.3);
+  }
 
-.btn-outline:hover {
-  border-color: var(--color-accent);
-  background: var(--color-accent-soft);
-}
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .btn-primary:hover,
+    .btn-outline:hover {
+      transform: translateY(-1px);
+    }
+  }
 
-.btn-quiet {
-  border: 1px solid var(--color-line);
-  color: var(--color-ink-muted);
-  background: var(--color-card);
-}
+  .btn-outline {
+    border: 1.5px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+    color: var(--color-accent);
+    background: transparent;
+  }
 
-.btn-quiet:hover {
-  border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
-  color: var(--color-accent);
-}
+  .btn-outline:hover {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
 
-/* A link that reads as one on a page full of cards: the rule grows from the
-   reading edge, which in an RTL document is the right. */
-.link-rule {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
+  .btn-quiet {
+    border: 1px solid var(--color-line);
+    color: var(--color-ink-muted);
+    background: var(--color-card);
+  }
 
-.link-rule::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  bottom: -3px;
-  block-size: 1.5px;
-  background: currentColor;
-  transform: scaleX(0);
-  transform-origin: right;
-  transition: transform var(--duration-medium) var(--ease-emphasized);
-}
+  .btn-quiet:hover {
+    border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+    color: var(--color-accent);
+  }
 
-.link-rule:hover::after,
-.link-rule:focus-visible::after {
-  transform: scaleX(1);
-}
+  /* A link that reads as one on a page full of cards: the rule grows from the
+     reading edge, which in an RTL document is the right. */
+  .link-rule {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
 
-/* The dark band. Used by the closing call to action and the footer, and it is
-   what finally gives the page an end — a site that fades out on white just
-   stops. */
-.band-deep {
-  background:
-    radial-gradient(70% 120% at 85% 0%, var(--color-deep-soft), transparent 60%),
-    var(--color-deep);
-  color: #fff;
-}
+  .link-rule::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: -3px;
+    block-size: 1.5px;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform var(--duration-medium) var(--ease-emphasized);
+  }
 
-/* The hero's living colour field. Two blobs, opposing drifts, both pure
-   transforms — no repaint, no layout, and it collapses to a static wash under
-   reduced motion. */
-.aurora {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
+  .link-rule:hover::after,
+  .link-rule:focus-visible::after {
+    transform: scaleX(1);
+  }
 
-.aurora::before,
-.aurora::after {
-  content: "";
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(70px);
-  opacity: 0.55;
-}
+  /* The dark band. Used by the closing call to action and the footer, and it is
+     what finally gives the page an end — a site that fades out on white just
+     stops. */
+  .band-deep {
+    background:
+      radial-gradient(70% 120% at 85% 0%, var(--color-deep-soft), transparent 60%),
+      var(--color-deep);
+    color: #fff;
+  }
 
-.aurora::before {
-  inset-block-start: -22%;
-  inset-inline-end: -12%;
-  inline-size: 58%;
-  aspect-ratio: 1;
-  background: var(--color-tint);
-  animation: var(--animate-drift);
-}
+  /* The hero's living colour field. A still mesh on the element — four soft
+     light sources in the brand's greens, painted once — and two blobs on
+     opposing drifts above it, both pure transforms: no repaint, no layout, and
+     it collapses to the still mesh under reduced motion.
 
-.aurora::after {
-  inset-block-end: -34%;
-  inset-inline-start: -10%;
-  inline-size: 46%;
-  aspect-ratio: 1;
-  background: color-mix(in srgb, var(--color-accent) 26%, white);
-  animation: var(--animate-drift);
-  animation-direction: reverse;
-  animation-duration: 28s;
-}
+     The blobs are radial gradients, not blurred discs. `filter: blur(70px)` on
+     a moving layer is a GPU blur of half the hero on every frame, which is the
+     one cost here a mid-range Android phone actually feels; a gradient that
+     fades to transparent draws the same soft edge for nothing. */
+  .aurora {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--mesh-brand);
+  }
 
-@media (prefers-reduced-motion: reduce) {
   .aurora::before,
   .aurora::after {
-    animation: none;
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    opacity: 0.8;
   }
-}
 
-/* A hairline grid, behind the hero. Fades out toward the bottom so it never
-   competes with the copy sitting on it. */
-.grid-lines {
-  background-image:
-    linear-gradient(to left, color-mix(in srgb, var(--color-accent) 7%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--color-accent) 7%, transparent) 1px, transparent 1px);
-  background-size: 72px 72px;
-  mask-image: radial-gradient(70% 70% at 50% 30%, #000 25%, transparent 100%);
-}
+  .aurora::before {
+    inset-block-start: -30%;
+    inset-inline-end: -18%;
+    inline-size: 70%;
+    aspect-ratio: 1;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--color-tint) 85%, transparent), transparent);
+    animation: var(--animate-drift);
+  }
 
-/* The scrolling trade strip. Duplicated content inside, so the translate of
-   -50% lands exactly on the seam. */
-.marquee-track {
-  display: flex;
-  inline-size: max-content;
-  animation: var(--animate-marquee);
-}
+  .aurora::after {
+    inset-block-end: -42%;
+    inset-inline-start: -16%;
+    inline-size: 60%;
+    aspect-ratio: 1;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--color-brand-splash) 30%, transparent), transparent);
+    animation: var(--animate-drift);
+    animation-direction: reverse;
+    animation-duration: 28s;
+  }
 
-.marquee-mask {
-  mask-image: linear-gradient(to left, transparent, #000 12%, #000 88%, transparent);
-}
+  @media (prefers-reduced-motion: reduce) {
+    .aurora::before,
+    .aurora::after {
+      animation: none;
+    }
+  }
 
-/* Pause on hover, so a reader can actually read the item they stopped on. */
-.marquee-mask:hover .marquee-track {
-  animation-play-state: paused;
+  /* A hairline grid, behind the hero. Fades out toward the bottom so it never
+     competes with the copy sitting on it. */
+  .grid-lines {
+    background-image:
+      linear-gradient(to left, color-mix(in srgb, var(--color-accent) 7%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--color-accent) 7%, transparent) 1px, transparent 1px);
+    background-size: 72px 72px;
+    mask-image: radial-gradient(70% 70% at 50% 30%, #000 25%, transparent 100%);
+  }
+
+  /* The scrolling trade strip. Duplicated content inside, so the translate of
+     -50% lands exactly on the seam. */
+  .marquee-track {
+    display: flex;
+    inline-size: max-content;
+    animation: var(--animate-marquee);
+  }
+
+  .marquee-mask {
+    mask-image: linear-gradient(to left, transparent, #000 12%, #000 88%, transparent);
+  }
+
+  /* Pause on hover, so a reader can actually read the item they stopped on. */
+  .marquee-mask:hover .marquee-track {
+    animation-play-state: paused;
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -833,5 +871,520 @@ button:disabled,
 @layer base {
   img {
     background-color: color-mix(in srgb, var(--color-tint) 35%, white);
+  }
+}
+
+/* ===========================================================================
+   THE 2026 LAYER (19 Nov 2026)
+   ===========================================================================
+
+   The owner, first-hand: «you have to focus on really modern ui with
+   animations, you know 2026 UIs the fantastic ones», and «the same as the
+   features and the functionalities but the looks the site should look as a
+   modern site with animations». Everything above stays — the app's tokens,
+   their values, the motion vocabulary — and this adds what a site of now has
+   on top of them: an elevation ladder that reaches overlays, glass with a solid
+   fallback, the brand's mesh light, a grain, a focus ring, springs as CSS
+   easing, scroll-driven reveals with a stagger, and view transitions.
+
+   The same rules as the web layer: transform and opacity only for anything that
+   moves; nothing hidden that a reader without the feature would not see; every
+   one of them stilled by `prefers-reduced-motion`. The primitives that use this
+   live in `src/components/ui/`.
+--------------------------------------------------------------------------- */
+
+@theme {
+  /* ---- Elevation, the rest of the ladder -------------------------------
+     soft → lift → float above are the page's; these are the overlay's. */
+  --shadow-hairline: 0 0 0 1px rgba(16, 40, 27, 0.06);
+  --shadow-raised:
+    0 1px 1px rgba(16, 40, 27, 0.04), 0 2px 4px rgba(16, 40, 27, 0.05),
+    0 10px 28px -8px rgba(16, 40, 27, 0.12);
+  --shadow-overlay:
+    0 1px 2px rgba(16, 40, 27, 0.08), 0 24px 48px -12px rgba(16, 40, 27, 0.28),
+    0 56px 110px -28px rgba(16, 40, 27, 0.3);
+  --shadow-glow:
+    0 0 0 1px rgba(48, 101, 67, 0.14), 0 12px 32px -8px rgba(13, 133, 77, 0.42);
+  --shadow-inset-light: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+
+  /* ---- Glass ------------------------------------------------------------
+     Translucent white over the page, blurred. `glass-strong` is what a
+     browser without backdrop-filter gets instead, so text on it never sits on
+     an unblurred, busy background. */
+  --color-glass: rgb(255 255 255 / 0.64);
+  --color-glass-strong: rgb(255 255 255 / 0.9);
+  --color-glass-deep: rgb(16 40 27 / 0.6);
+  --color-glass-edge: rgb(255 255 255 / 0.6);
+  --blur-glass: 18px;
+
+  --radius-island: 22px;
+
+  /* ---- Easing, springs included -------------------------------------
+     `glide` is the long, settling ease-out of a modern interface (expo out).
+     `spring` is a spring sampled into `linear()`: one soft overshoot of about
+     4.5% and a settle, the CSS twin of `SPRING.soft` in src/lib/motion.ts.
+     Where `linear()` is unsupported the transition falls back to `ease`. */
+  --ease-glide: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: linear(0, 0.06 5%, 0.24 12%, 0.52 22%, 0.78 32%, 0.95 42%, 1.03 52%, 1.045 60%, 1.03 70%, 1.01 82%, 1);
+
+  --animate-sheen-x: sheen 1.6s var(--ease-enter) infinite;
+}
+
+:root {
+  /* The brand's light, as a still mesh: four soft sources in the greens,
+     painted once. Positions are physical — the strongest light sits top
+     right, where an RTL reader's eye starts. */
+  --mesh-brand:
+    radial-gradient(55% 60% at 88% 0%, color-mix(in srgb, var(--color-tint) 60%, transparent) 0%, transparent 70%),
+    radial-gradient(42% 48% at 6% 18%, color-mix(in srgb, var(--color-brand-splash) 13%, transparent) 0%, transparent 72%),
+    radial-gradient(60% 55% at 50% 108%, color-mix(in srgb, var(--color-accent) 12%, transparent) 0%, transparent 70%),
+    radial-gradient(36% 40% at 28% 78%, color-mix(in srgb, var(--color-tint) 38%, transparent) 0%, transparent 72%);
+  --mesh-deep:
+    radial-gradient(60% 75% at 88% 0%, color-mix(in srgb, var(--color-brand-splash) 46%, transparent) 0%, transparent 66%),
+    radial-gradient(50% 60% at 0% 100%, color-mix(in srgb, var(--color-tint) 20%, transparent) 0%, transparent 70%),
+    radial-gradient(45% 55% at 45% 45%, color-mix(in srgb, var(--color-accent) 38%, transparent) 0%, transparent 72%),
+    var(--color-deep);
+
+  /* A fine grain, so a large gradient reads as a surface rather than as a
+     smooth, synthetic sheet. One tiled 160px SVG, rasterised once; never
+     animated, never blended — a plain alpha layer costs nothing per frame. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  /* The focus ring for a control that draws its own: a gap of the ground,
+     then the green, so it reads on white, on tint and on a photo. */
+  --ring-focus: 0 0 0 2px var(--color-surface), 0 0 0 4.5px color-mix(in srgb, var(--color-accent) 80%, transparent);
+}
+
+@layer components {
+  /* ---- Glass --------------------------------------------------------- */
+  .glass,
+  .glass-deep {
+    border: 1px solid var(--color-glass-edge);
+    box-shadow: var(--shadow-inset-light), var(--shadow-raised);
+  }
+
+  .glass {
+    background: var(--color-glass-strong);
+  }
+
+  .glass-deep {
+    background: rgb(16 40 27 / 0.92);
+    border-color: rgb(255 255 255 / 0.12);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), var(--shadow-overlay);
+    color: #fff;
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .glass {
+      background: var(--color-glass);
+      -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
+      backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
+    }
+
+    .glass-deep {
+      background: var(--color-glass-deep);
+      -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.4);
+      backdrop-filter: blur(var(--blur-glass)) saturate(1.4);
+    }
+  }
+
+  /* ---- Light ----------------------------------------------------------- */
+  .mesh {
+    background: var(--mesh-brand), var(--color-ground);
+  }
+
+  .mesh-deep {
+    background: var(--mesh-deep);
+    color: #fff;
+  }
+
+  /* The grain, as a layer over whatever the element paints. */
+  .grain {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--grain);
+    background-size: 160px 160px;
+    opacity: 0.045;
+    border-radius: inherit;
+  }
+
+  /* The accent word of a display heading. Solid green where text clipping is
+     unsupported, so the word is never transparent on a page. */
+  .text-gradient {
+    color: var(--color-accent);
+  }
+
+  @supports (background-clip: text) or (-webkit-background-clip: text) {
+    .text-gradient {
+      background-image: linear-gradient(
+        115deg,
+        var(--color-accent-strong) 0%,
+        var(--color-brand-splash) 46%,
+        color-mix(in srgb, var(--color-brand-splash) 62%, var(--color-tint)) 72%,
+        var(--color-accent) 100%
+      );
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+  }
+
+  /* A hairline that is lighter at the top edge: what makes a white card on a
+     tinted ground look lit rather than pasted. */
+  .edge-light {
+    box-shadow: var(--shadow-inset-light), var(--shadow-raised);
+  }
+
+  /* ---- Pointer ---------------------------------------------------------
+     `TiltCard` writes the transform and the light's position; these are
+     what the card looks like while it does. A soft light follows the pointer
+     over the surface — one radial gradient on a pseudo-element, so moving it
+     repaints that layer alone. */
+  .spotlight {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .spotlight::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity var(--duration-medium) var(--ease-enter);
+    background: radial-gradient(
+      460px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+      rgb(255 255 255 / 0.5),
+      color-mix(in srgb, var(--color-tint) 18%, transparent) 30%,
+      transparent 60%
+    );
+  }
+
+  .spotlight[data-pointer]::before {
+    opacity: 1;
+  }
+
+  .tilt {
+    transition: transform var(--duration-slow) var(--ease-glide);
+  }
+
+  .tilt[data-pointer] {
+    transition-duration: var(--duration-fast);
+  }
+
+  .magnetic {
+    transition: transform var(--duration-deliberate) var(--ease-spring);
+  }
+
+  .magnetic[data-pointer] {
+    transition: transform var(--duration-fast) var(--ease-enter);
+  }
+
+  /* ---- Skeleton ---------------------------------------------------------
+     A tinted block and a sheen that crosses it. The sheen is a transform on
+     a pseudo-element, not an animated background position, so it runs on the
+     compositor; `.shimmer` above stays for the places already drawn with it. */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--color-tint) 42%, white);
+  }
+
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translate3d(-120%, 0, 0);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgb(255 255 255 / 0.65) 50%,
+      transparent
+    );
+    animation: var(--animate-sheen-x);
+  }
+
+  :dir(rtl) .skeleton::after,
+  [dir="rtl"] .skeleton::after {
+    animation-direction: reverse;
+  }
+
+  /* ---- The morphing button's check, drawn once ---------------------- */
+  .check-draw path {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: check-draw var(--duration-slow) var(--ease-enter) 60ms forwards;
+  }
+
+  /* ---- The strip pauses for a keyboard as it does for a pointer ------ */
+  .marquee-mask:focus-within .marquee-track {
+    animation-play-state: paused;
+  }
+
+  .marquee-track[data-reverse] {
+    animation-direction: reverse;
+  }
+}
+
+@keyframes check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* The focus ring, for a control that draws its own (`focus-ring`). The
+   global `:focus-visible` outline above stays the default for everything
+   else; this one follows the control's radius exactly and sits outside it. */
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--ring-focus);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Staggers and scroll-driven reveals, extended
+
+   `stagger-in` gives the children of a list the app's entrance, each trailing
+   the one before by `--stagger-step`, capped at `--stagger-max` — the same rule
+   as `.rise-in`, without an index written on every child. `reveal-stagger`
+   is the scroll-driven twin: each child's range starts a little later than its
+   neighbour's, so a row arrives as a wave as it rises into view.
+--------------------------------------------------------------------------- */
+.stagger-in > *,
+.reveal-stagger > * {
+  --i: 0;
+}
+
+.stagger-in > :nth-child(2),
+.reveal-stagger > :nth-child(2) {
+  --i: 1;
+}
+
+.stagger-in > :nth-child(3),
+.reveal-stagger > :nth-child(3) {
+  --i: 2;
+}
+
+.stagger-in > :nth-child(4),
+.reveal-stagger > :nth-child(4) {
+  --i: 3;
+}
+
+.stagger-in > :nth-child(5),
+.reveal-stagger > :nth-child(5) {
+  --i: 4;
+}
+
+.stagger-in > :nth-child(6),
+.reveal-stagger > :nth-child(6) {
+  --i: 5;
+}
+
+.stagger-in > :nth-child(n + 7),
+.reveal-stagger > :nth-child(n + 7) {
+  --i: 6;
+}
+
+.stagger-in > * {
+  animation: rise-in var(--duration-medium) var(--ease-enter) both;
+  animation-delay: calc(min(var(--i, 0), var(--stagger-max)) * var(--stagger-step));
+}
+
+@keyframes enter-x {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--enter-x, 28px), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes parallax-y {
+  from {
+    transform: translate3d(0, var(--parallax, 48px), 0);
+  }
+  to {
+    transform: translate3d(0, calc(var(--parallax, 48px) * -1), 0);
+  }
+}
+
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .in-view-fade {
+      animation: fade-in var(--duration-slow) linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+
+    /* From the reading edge: the right in this document, the left in a
+       left-to-right one. */
+    .in-view-start {
+      --enter-x: 32px;
+      animation: enter-x var(--duration-slow) var(--ease-enter) both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+
+    [dir="ltr"] .in-view-start {
+      --enter-x: -32px;
+    }
+
+    .reveal-stagger > * {
+      animation: enter-up var(--duration-slow) var(--ease-enter) both;
+      animation-timeline: view();
+      animation-range: entry calc(var(--i, 0) * 5%) entry calc(65% + var(--i, 0) * 5%);
+    }
+
+    /* A decorative layer drifting against the scroll. Only ever on a layer
+       that carries no words. */
+    .parallax {
+      animation: parallax-y linear both;
+      animation-timeline: view();
+      animation-range: cover;
+    }
+
+    /* The reading progress of the whole document, as a bar's scale. */
+    .scroll-progress {
+      transform-origin: right;
+      animation: grow-x linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stagger-in > *,
+  .check-draw path {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    stroke-dashoffset: 0;
+  }
+
+  .skeleton::after,
+  .marquee-track {
+    animation: none !important;
+  }
+
+  .tilt,
+  .magnetic {
+    transform: none !important;
+  }
+}
+
+/* Glass a reader asked to see through less of is a solid surface. In the
+   components layer with the rest of the glass, so a utility still wins. */
+@layer components {
+  @media (prefers-reduced-transparency: reduce) {
+    .glass {
+      background: var(--color-surface);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    .glass-deep {
+      background: var(--color-deep);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   View transitions (`PageTransition`)
+
+   Where the browser has them, a route change keeps a snapshot of the page
+   being left and fades it out over the arriving one: the exit half the app's
+   `AppPageRoute` has and the CSS entrance alone could not give, with no
+   outgoing tree kept alive. The arrival is still `.page-enter`, everywhere,
+   so a browser without them sees exactly what it saw before.
+
+   The document's own snapshot does not cross-fade: the header, the footer
+   and the seal are the same on both sides, and a fade of identical pixels is
+   only a flicker. The header is named while a transition runs and held above
+   the leaving page, so a page left from far down never paints over it.
+--------------------------------------------------------------------------- */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(root) {
+  animation: none;
+}
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+}
+
+:root:active-view-transition .site-header {
+  view-transition-name: site-header;
+}
+
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+
+::view-transition-old(site-header) {
+  display: none;
+}
+
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+@keyframes page-exit {
+  to {
+    opacity: 0;
+    transform: translate3d(calc(var(--page-travel) * -0.6), 0, 0);
+  }
+}
+
+::view-transition-old(.page-exit) {
+  animation: page-exit var(--duration-medium) var(--ease-exit) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
   }
 }
