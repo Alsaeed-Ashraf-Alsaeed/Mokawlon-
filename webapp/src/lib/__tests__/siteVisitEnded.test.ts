@@ -96,7 +96,7 @@ describe("the customer's offers", () => {
     expect(read("app/requests/[slug]/page.tsx")).not.toContain("Visit");
     expect(read("components/me/myQuote/MyQuoteView.tsx").match(/<MyQuoteVisit /g)).toHaveLength(1);
     expect(read("components/me/myQuote/myQuotePage.ts")).toContain("visit: q !== null && visitShown(q, p.status),");
-    expect(read("components/MyOfferVisit.tsx")).toContain('return <SiteVisitCard offer={offer} myPhone="" customerPhone="" serviceDate={requestId} />;');
+    expect(read("components/me/myQuote/MyQuoteVisit.tsx")).toContain('return <SiteVisitCard offer={offer} myPhone="" customerPhone="" serviceDate={requestId} />;');
     // The app's: under the contractor's live quote, until the work has ended (_visitsOver), whatever else the project is.
     expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain(
       "visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)");

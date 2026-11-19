@@ -62,7 +62,7 @@ vi.mock("@/components/me/myOffers/MessageCustomer", async () => ({ MessageCustom
 vi.mock("@/components/quote/EditMyOffer", async () => ({ EditMyOffer: h.stand(await import("react"), "EditMyOffer") }));
 vi.mock("@/components/me/WithdrawMyOffer", async () => ({ WithdrawMyOffer: h.stand(await import("react"), "WithdrawMyOffer") }));
 vi.mock("@/components/RateCustomerCard", async () => ({ RateCustomerCard: h.stand(await import("react"), "RateCustomerCard") }));
-vi.mock("@/components/MyOfferVisit", async () => ({ MyQuoteVisit: h.stand(await import("react"), "MyQuoteVisit") }));
+vi.mock("@/components/me/myQuote/MyQuoteVisit", async () => ({ MyQuoteVisit: h.stand(await import("react"), "MyQuoteVisit") }));
 vi.mock("@/components/offers/PriceTalkActions", async () => ({ PriceTalkActions: h.stand(await import("react"), "PriceTalkActions") }));
 vi.mock("@/components/me/myQuote/SiteMap", async () => ({ SiteMap: h.stand(await import("react"), "SiteMap") }));
 vi.mock("@/lib/maps", async (original) => ({ ...(await original<object>()), mapsConfigured: () => true }));

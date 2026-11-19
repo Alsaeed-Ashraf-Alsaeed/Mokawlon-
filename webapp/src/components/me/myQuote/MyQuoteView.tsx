@@ -7,13 +7,13 @@
  * behind its skeleton.
  */
 import type { CSSProperties } from "react";
-import { MyQuoteVisit } from "@/components/MyOfferVisit";
 import { RateCustomerCard, type EndedStatus } from "@/components/RateCustomerCard";
 import { WithdrawMyOffer } from "@/components/me/WithdrawMyOffer";
 import { MessageCustomer } from "@/components/me/myOffers/MessageCustomer";
 import { EditMyOffer } from "@/components/quote/EditMyOffer";
 import { PriceTalkActions } from "@/components/offers/PriceTalkActions";
 import { MyQuoteBar } from "./MyQuoteBar";
+import { MyQuoteVisit } from "./MyQuoteVisit";
 import { ProjectStrip } from "./ProjectStrip";
 import { QuoteJourney } from "./QuoteJourney";
 import { SiteCard } from "./SiteCard";

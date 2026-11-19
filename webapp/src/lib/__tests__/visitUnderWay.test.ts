@@ -272,7 +272,7 @@ describe("«عرضي على هذا المشروع»'s card (243870b0: the contra
   });
 
   it("a write answered: the page read again from the server, and the card drawn by what it reads, nothing held in the browser", async () => {
-    const { MyQuoteVisit } = await import("@/components/MyOfferVisit");
+    const { MyQuoteVisit } = await import("@/components/me/myQuote/MyQuoteVisit");
     const offer = mine({ visitStatus: "proposed", visitAt: filed(-48 * HOUR) });
     const card = MyQuoteVisit({ requestId: P, offer }) as unknown as { type: unknown; props: Record<string, unknown> };
     // The card is the read's: the quote handed, by the project's id, the caller known to the server; no state of its own
