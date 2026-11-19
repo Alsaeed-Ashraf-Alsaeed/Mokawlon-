@@ -59,15 +59,16 @@ const NAV: NavItem[] = [
 
 /**
  * The one action that starts something rather than browsing something: the app's centre destination (`headerCta`) —
- * «أعلن» for a signed-in account, «دخول» for a guest. It was the property composer, which stays in «العقارات».
+ * «دخول» for a guest, and none for a signed-in account, whose «أعلن» is the hub's section and whose «أضف مشروع» is
+ * «مشاريعي»'s own button (the app, 16 Nov 2026). It was the property composer, which stays in «العقارات».
  */
 const CTA_SECOND = { href: "/request-quote", label: "اطلب عروض أسعار" };
 
 /**
  * The call to action, in each of the header's three places. A guest's is the sign-in door, sent back to where they
  * were (`SignInLink`, in a Suspense boundary as the account area is). Kept invisible until the browser's mark has been
- * read, holding its room: the server cannot know who is reading, and «دخول» swapped for «أعلن» a moment later reads as
- * having been signed out.
+ * read, holding the guest's room: the server cannot know who is reading; a signed-in account's then closes, as the
+ * account area beside it says «حسابي».
  */
 export function CtaLink({
   cta,
@@ -75,28 +76,31 @@ export function CtaLink({
   className,
   onClick,
 }: {
-  cta: HeaderCta;
+  cta: HeaderCta | null;
   ready: boolean;
   className: string;
   onClick?: () => void;
 }) {
+  // A signed-in account has no call to action; until the mark is read, the guest's room is held.
+  if (ready && !cta) return null;
+  const shown = cta ?? SIGN_IN;
   const held = (
     <AppLink
-      href={cta.href}
+      href={shown.href}
       spinner={false}
       onClick={onClick}
       aria-hidden={ready ? undefined : true}
       tabIndex={ready ? undefined : -1}
       className={ready ? className : `${className} invisible`}
     >
-      {cta.label}
+      {shown.label}
     </AppLink>
   );
-  if (!ready || cta !== SIGN_IN) return held;
+  if (!ready || shown !== SIGN_IN) return held;
   return (
     <Suspense fallback={held}>
       <SignInLink className={className} onClick={onClick}>
-        {cta.label}
+        {shown.label}
       </SignInLink>
     </Suspense>
   );
