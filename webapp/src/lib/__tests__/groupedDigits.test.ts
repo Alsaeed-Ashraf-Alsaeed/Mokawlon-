@@ -28,5 +28,11 @@ describe("a number typed into a drawer", () => {
     expect(type("1000")).toEqual({ text: "1,000", caret: 5 });
     // At the start: before every digit.
     expect(type("51,000", 0)).toEqual({ text: "51,000", caret: 0 });
+    // Leading zeros dropped before the caret move it back with them: «001|50» → «1|50».
+    expect(type("00150", 3)).toEqual({ text: "150", caret: 1 });
+  });
+
+  it("counts the field's length after the leading zeros are dropped", () => {
+    expect(groupedEdit("00001234567", 11, 7)?.text).toBe("1,234,567");
   });
 });
