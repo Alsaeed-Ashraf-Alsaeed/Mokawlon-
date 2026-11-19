@@ -9,6 +9,8 @@ import { join } from "node:path";
 import * as M from "@/lib/models/chatDeal";
 import { DEAL_NOT_FOUND, DEAL_RATE_THANKS, DEAL_REASON_MESSAGES, DEAL_GOOD_REASON_MESSAGES } from "@/lib/models/dealTasks";
 import type { ApiResult } from "@/lib/api/wire";
+import { NO_STEPS, overTheRoom, reportFormOpen } from "@/components/chat/chatRoomEngine";
+import type { ConfirmWords, MessageAsk, MilestonesPage } from "@/lib/models/projectMilestones";
 
 const ROOT = join(__dirname, "../../../..");
 const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
@@ -468,5 +470,64 @@ describe("the strip's modals (DealDialogs)", () => {
     expect(asked).toContain("نعم، أخذت السلعة");
     expect(asked).toContain(`>${M.DEAL_LATER}<`);
     expect(await dialogs({})).toBe("");
+  });
+});
+
+describe("E6 waits while the room is not on top (chat_room_page.dart `_askIfAsked`)", () => {
+  beforeEach(() => M.forgetAsked());
+  const roomDart = dart("ui/pages/chat_room_page.dart");
+  const site = readFileSync(join(__dirname, "..", "..", "components/chat/ChatRoomApi.tsx"), "utf8");
+  const menuSource = readFileSync(join(__dirname, "..", "..", "components/ReportOrBlockApi.tsx"), "utf8");
+
+  it("the app asks only while the room is the page on top, and a question held back is not marked asked", () => {
+    const body = roomDart.slice(roomDart.indexOf("void _askIfAsked(DealStripState s)"));
+    const onTop = body.indexOf("ModalRoute.of(context)?.isCurrent != true) return;");
+    expect(onTop).toBeGreaterThan(0);
+    expect(body.indexOf("if (!DealQuestionsAsked.first(deal.id)) return;")).toBeGreaterThan(onTop);
+  });
+
+  it("overTheRoom: the «+»'s menu, the add sheet, a «لا»'s reason, a close's second question, R3's box, the report form", () => {
+    expect(overTheRoom(NO_STEPS, null, false)).toBe(false);
+    expect(overTheRoom(NO_STEPS, { box: null }, false)).toBe(false);
+    expect(overTheRoom({ ...NO_STEPS, busy: { key: "+", kind: "plus" }, said: { text: "x", n: 1 } }, { box: null }, false)).toBe(false);
+    expect(overTheRoom({ ...NO_STEPS, menu: {} as MilestonesPage }, null, false)).toBe(true);
+    expect(overTheRoom({ ...NO_STEPS, adding: true }, null, false)).toBe(true);
+    expect(overTheRoom({ ...NO_STEPS, refusing: {} as MessageAsk }, null, false)).toBe(true);
+    expect(overTheRoom({ ...NO_STEPS, confirm: {} as ConfirmWords }, null, false)).toBe(true);
+    expect(overTheRoom(NO_STEPS, { box: { role: "customer" } }, false)).toBe(true);
+    expect(overTheRoom(NO_STEPS, null, true)).toBe(true);
+  });
+
+  it("reportFormOpen: the menu's <form> under the room's holder, drawn only while «إبلاغ عن هذا المحتوى» is open", () => {
+    const holder = (form: boolean) => ({ querySelector: (q: string) => (q === "form" && form ? {} : null) });
+    expect(reportFormOpen(null)).toBe(false);
+    expect(reportFormOpen(holder(false))).toBe(false);
+    expect(reportFormOpen(holder(true))).toBe(true);
+    // The shared menu draws its form only while open and not yet sent: the holder's question is true to it.
+    expect(menuSource).toMatch(/\{open && !sent && \(\s+<form onSubmit=\{onReport\}/);
+    expect(menuSource.match(/<form\b/g)).toHaveLength(1);
+  });
+
+  it("a question held back by a layer is asked by the next read once the room is on top again, once", async () => {
+    const covered = { on: true };
+    const { r } = room(doors(wire(wireDeal())), { mayAsk: () => !covered.on });
+    await r.load();
+    expect(r.view.asking).toBeNull();
+    await r.load();
+    expect(r.view.asking).toBeNull();
+    covered.on = false;
+    await r.load();
+    expect(r.view.asking).toMatchObject({ open: true, of: { id: "d1" } });
+    r.later();
+    await r.load();
+    expect(r.view.asking?.open).toBe(false);
+  });
+
+  it("the room asks through its gate, which reads every layer at the moment of asking", () => {
+    expect(site).toContain(
+      "mayAsk: () => dealGate.current\n        && !overTheRoom(stepper.current?.view() ?? NO_STEPS, rater.current?.view() ?? null, reportFormOpen(reportAt.current)),",
+    );
+    expect(site).toMatch(/<div ref=\{reportAt\} className="contents">\s+<ReportOrBlock\s/);
+    expect(site.match(/<ReportOrBlock\b/g)).toHaveLength(1);
   });
 });

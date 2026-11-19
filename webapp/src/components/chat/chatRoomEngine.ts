@@ -408,6 +408,21 @@ export interface StepsView {
 export const NO_STEPS: StepsView = { busy: null, endedHere: {}, confirm: null, refusing: null, menu: null, adding: false, said: null };
 
 /**
+ * E6 «only while the room is the page on top» (chat_room_page.dart `_askIfAsked`: `ModalRoute.of(context)?.isCurrent != true`, before
+ * `DealQuestionsAsked.first`): whether one of the room's own layers is open over it — the «+»'s menu, the add sheet, a «لا»'s reason
+ * or a close's second question (`steps`), R3's rating box (`rate.box`), or the report form (`report`). The deal's question waits
+ * behind any of them and is not marked asked, so the next read asks it, as the app's next state does. The strip's own dialogs are
+ * RoomDeal's to hold.
+ */
+export function overTheRoom(steps: StepsView, rate: { box: unknown } | null, report: boolean): boolean {
+  return steps.menu !== null || steps.adding || steps.refusing !== null || steps.confirm !== null || (rate?.box ?? null) !== null
+    || report;
+}
+
+/** The room's report form is open: «إبلاغ عن هذا المحتوى» draws its `<form>` under `at` only while it is (ReportOrBlockApi). */
+export const reportFormOpen = (at: { querySelector(selectors: string): unknown } | null): boolean => (at?.querySelector("form") ?? null) !== null;
+
+/**
  * ONE STEP AT A TIME: while one is out, every card's buttons and the «+» wait, and a second is not sent. Each step is one call that
  * answers the hire's page; then J3 once, so the top card says what it left. A refusal is said in a line and the conversation is
  * asked again (`nudge`). The close is answered only after a second question («تأكيد الإغلاق», confirmCloseWords), and asked only

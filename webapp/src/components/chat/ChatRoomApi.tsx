@@ -58,7 +58,8 @@ import { refreshDealTasks, sayDealToast } from "@/components/deals/DealTasksBann
 import { chatDealDoors } from "@/lib/api/chatDeal";
 import { NO_DEAL, RoomDeal, dealBandsOf, dealName, type DealView } from "@/lib/models/chatDeal";
 import {
-  LiveRoom, NO_STEPS, RoomSteps, messageTime, roomMessages, sleepFor, type RoomMessage, type RoomView, type StepsView,
+  LiveRoom, NO_STEPS, RoomSteps, messageTime, overTheRoom, reportFormOpen, roomMessages, sleepFor, type RoomMessage, type RoomView,
+  type StepsView,
 } from "./chatRoomEngine";
 import { RateBox, RateInChat, sendCustomerRating } from "./RateInChat";
 import {
@@ -207,13 +208,21 @@ export function ChatRoomApi({
 
   // The property or good deal (`RoomDeal`, the app's DealCubit): read on opening, after each of its own steps, when the room is
   // shown again, and — at most every twenty seconds — when the other side writes. Its question is asked in a dialog too (E6),
-  // never to an account that is gone or in a chat the advert's closing made read-only, where the card offers no deal.
+  // never to an account that is gone or in a chat the advert's closing made read-only, where the card offers no deal; and only
+  // while the room is on top (the app's `ModalRoute.isCurrent`): not over a milestone sheet or question, R3's box or the report
+  // form (`overTheRoom`, asked at the moment of asking), and a question held back is not marked asked, so the next read asks it.
   const [deal, setDeal] = useState<DealView>(NO_DEAL);
   const dealGate = useRef(true);
   dealGate.current = !closing.closure.gone && closing.closure.closedAs !== "readOnly";
+  const reportAt = useRef<HTMLDivElement | null>(null);
   const dealer = useRef<RoomDeal | null>(null);
   if (dealer.current === null) {
-    dealer.current = new RoomDeal(chatDealDoors(chatId), setDeal, { say: sayDealToast, mayAsk: () => dealGate.current, moved: refreshDealTasks });
+    dealer.current = new RoomDeal(chatDealDoors(chatId), setDeal, {
+      say: sayDealToast,
+      mayAsk: () => dealGate.current
+        && !overTheRoom(stepper.current?.view() ?? NO_STEPS, rater.current?.view() ?? null, reportFormOpen(reportAt.current)),
+      moved: refreshDealTasks,
+    });
   }
   useEffect(() => {
     const d = dealer.current;
@@ -695,13 +704,16 @@ export function ChatRoomApi({
         onCloseRating={() => dealer.current?.closeRating()}
         onSendRating={(stars, words) => dealer.current?.sendRating(stars, words) ?? Promise.resolve(null)}
       />
+      {/* Held so the deal's question can tell its report form is open (`reportFormOpen`); `contents` draws no box of its own. */}
       {otherId && (
-        <ReportOrBlock
-          subject={{ account: otherId }}
-          kind="chatMessage"
-          contentId={chatId}
-          contentSummary={`محادثة مع ${name}`}
-        />
+        <div ref={reportAt} className="contents">
+          <ReportOrBlock
+            subject={{ account: otherId }}
+            kind="chatMessage"
+            contentId={chatId}
+            contentSummary={`محادثة مع ${name}`}
+          />
+        </div>
       )}
       {/* The send the server refused because the advert closed, said as the app's bar says it, with the words to copy
           (none for a photograph alone); it goes by itself after six seconds. Over the centre's seal (z-40), as the
