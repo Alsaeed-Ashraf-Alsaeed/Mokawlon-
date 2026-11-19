@@ -9,7 +9,10 @@ export type ReviewSubject = { from: "firestore"; phone: string } | { from: "api"
 /** A job the visitor may review: the engine's own address for it, and how the form names it. */
 export interface ReviewProject { id: string; label: string }
 
-export type ReviewFiled = { ok: true } | { ok: false; message: string };
+/** What filing came to. A refusal says, where its engine knows: `already` for a review already on record for that job, `again` for a
+ *  failure worth another try (no answer, the server's own failure, the meter: the app's sendMayBeTriedAgain), which the form says
+ *  and keeps everything written for; any other is a refusal by name, which an opener may say instead (the app's RatingBoxOutcome). */
+export type ReviewFiled = { ok: true } | { ok: false; message: string; already?: boolean; again?: boolean };
 
 export interface ReviewFormEngine {
   /** The jobs that may be reviewed now, at most MAX_PROJECTS; none for nobody, for one's own profile, or when a read

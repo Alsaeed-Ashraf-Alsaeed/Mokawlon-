@@ -32,6 +32,14 @@
  * and write, by phone, where the review's id is the dedupe; the new backend's
  * asks B7 and files through F1, by the contractor's account, where the database
  * holds the entitlement. The form keeps its fields, its caps and its sentences.
+ *
+ * ## In a box that knows its job (a project's chat, R3)
+ *
+ * The app's chat opens its rating box on THIS project and asks nothing (chat_room_page.dart's `_rate`), and says what the send
+ * came to once the box is closed (RatingBoxOutcome). So an opener may hand the form `projectId` — then nothing is read, no picker
+ * is drawn and the form is there at once — and `onSent` / `onRefused`: filed, the opener takes it from here (the page is not read
+ * again under it); refused by name («سبق أن قيّمت هذا المقاول على هذا المشروع», or the API's sentence), the opener is told, as the
+ * room says it. A failure worth another try stays the form's own to say, with everything written kept for the next try.
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -51,17 +59,33 @@ import {
  *  load, or a send that broke on the way. */
 export const NOT_FILED = "تعذر إضافة التقييم، حاول مرة أخرى";
 
+/** A send the store refused by name, as an opener is told it (the app's RatingBoxOutcome): «already reviewed», or another refusal. */
+export interface ReviewRefused {
+  already: boolean;
+  message: string;
+}
+
 export function ReviewFormLive({
   subject,
   subjectName,
+  projectId,
+  onSent,
+  onRefused,
 }: {
   subject: ReviewSubject;
   subjectName: string;
+  /** The job reviewed, when the opener knows it (a project's chat: its project): nothing is asked and no picker is drawn. */
+  projectId?: string;
+  /** Filed: the opener takes it from here (its box, its page read again); the form does not read the page again itself. */
+  onSent?: () => void;
+  /** Refused by name: the opener is told, to say it as the app's room does once the box is closed. */
+  onRefused?: (refused: ReviewRefused) => void;
 }) {
   const router = useRouter();
+  const given = projectId?.trim() ?? "";
 
-  const [projects, setProjects] = useState<ReviewProject[] | null>(null);
-  const [projectDate, setProjectDate] = useState("");
+  const [projects, setProjects] = useState<ReviewProject[] | null>(given ? [{ id: given, label: "" }] : null);
+  const [projectDate, setProjectDate] = useState(given);
   // None chosen until the reviewer picks, as the app's sheet opens (`_overall = 0`).
   const [rate, setRate] = useState(0);
   const [criteria, setCriteria] = useState<ReviewCriteria>({});
@@ -75,6 +99,8 @@ export function ReviewFormLive({
   // answers, and nothing when it names none — nobody signed in, one's own profile, no hire, a read that failed.
   const key = subject.from === "api" ? subject.account : subject.phone;
   useEffect(() => {
+    // The opener named the job: there is nothing to ask.
+    if (given) return;
     let live = true;
     loadReviewFormEngine()
       .then((engine) => engine.open(subject))
@@ -89,7 +115,7 @@ export function ReviewFormLive({
     };
     // The subject is a fresh object each render; what it names is the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subject.from, key]);
+  }, [subject.from, key, given]);
 
   if (projects === null || projects.length === 0) return null;
 
@@ -110,10 +136,14 @@ export function ReviewFormLive({
       const filed = await engine.file(subject, projectDate, rate, body, criteria);
       if (!filed.ok) {
         setError(filed.message);
+        // A refusal by name, for the opener to say once its box closes; a failure worth another try is the form's alone.
+        if (onRefused && filed.again === false) onRefused({ already: filed.already === true, message: filed.message });
         return;
       }
       setDone(true);
-      router.refresh();
+      // Inside a box the opener reads its own page again (a chat reads its room); on its own the form reads the page it is on.
+      if (onSent) onSent();
+      else router.refresh();
     } catch {
       setError(NOT_FILED);
     } finally {

@@ -11,6 +11,11 @@ import { MAX_BODY, MAX_PROJECTS, type ReviewFormEngine } from "./reviewFormEngin
 /** The app's sentence for F1's `already_reviewed` (each_worker_page.dart), which is the customer's to know, not fix. */
 export const ALREADY_REVIEWED = "سبق أن قيّمت هذا المقاول على هذا المشروع";
 
+/** A failure worth another try, which the form says and stays for: no answer, the server's own failure, or the meter
+ *  (api_client.dart's sendMayBeTriedAgain; the chat's mayBeTriedAgain, chatAbout.ts, is the same rule). */
+export const sendMayBeTriedAgain = (r: { status: number; error: { code: string } }): boolean =>
+  r.error.code === "network" || r.status >= 500 || r.error.code === "rate_limited";
+
 /** The first `n` characters of `s` by code point, as the API counts a text's length. */
 const upTo = (s: string, n: number): string => Array.from(s).slice(0, n).join("");
 
@@ -43,6 +48,7 @@ export const apiReviewFormEngine: ReviewFormEngine = {
     if (r.ok) return { ok: true };
     // A refusal by name, as the app's page says it: already written is its own sentence; the rest (`not_hired`,
     // nobody signed in, no answer) the API table's.
-    return { ok: false, message: r.error.code === "already_reviewed" ? ALREADY_REVIEWED : apiMessage(r.error) };
+    const already = r.error.code === "already_reviewed";
+    return { ok: false, message: already ? ALREADY_REVIEWED : apiMessage(r.error), already, again: sendMayBeTriedAgain(r) };
   },
 };

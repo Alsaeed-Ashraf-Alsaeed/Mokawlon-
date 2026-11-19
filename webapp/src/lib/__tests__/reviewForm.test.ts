@@ -179,14 +179,34 @@ describe("the new backend's engine: the jobs B7 says may be reviewed, and F1", (
       vi.resetModules();
       return out;
     };
-    expect(await said(409, { code: "already_reviewed" })).toEqual({ ok: false, message: "سبق أن قيّمت هذا المقاول على هذا المشروع" });
-    expect(await said(403, { code: "not_hired" })).toEqual({ ok: false, message: "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة" });
-    expect(await said(401, { code: "unauthenticated" })).toEqual({ ok: false, message: "سجّل دخولك للمتابعة" });
-    expect(await said(0, "no answer")).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
+    // Each says whether it is «already», and whether it is worth another try (no answer, the server's own failure, the meter).
+    expect(await said(409, { code: "already_reviewed" }))
+      .toEqual({ ok: false, message: "سبق أن قيّمت هذا المقاول على هذا المشروع", already: true, again: false });
+    expect(await said(403, { code: "not_hired" }))
+      .toEqual({ ok: false, message: "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة", already: false, again: false });
+    expect(await said(401, { code: "unauthenticated" })).toEqual({ ok: false, message: "سجّل دخولك للمتابعة", already: false, again: false });
+    expect(await said(0, "no answer"))
+      .toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت", already: false, again: true });
+    expect(await said(503, { code: "internal" })).toMatchObject({ already: false, again: true });
+    expect(await said(429, { code: "rate_limited" })).toMatchObject({ already: false, again: true });
     const sent = api(() => ({ status: 200, body: { id: R(80) } }));
     const { apiReviewFormEngine } = await import("@/components/reviewForm/apiReviewFormEngine");
     expect((await apiReviewFormEngine.file(FS_SUBJECT, "2026-01-01", 5, "", {})).ok).toBe(false);
     expect(sent).toEqual([]);
+  });
+
+  it("worth another try is the app's rule (sendMayBeTriedAgain), and the chat's (mayBeTriedAgain): the same answer for each failure", async () => {
+    const repo = (f: string) => readFileSync(join(__dirname, "..", "..", "..", "..", f), "utf8");
+    expect(repo("mobile-app/lib/data/api/api_client.dart"))
+      .toContain("error is! ApiException || error.isNetwork || error.status >= 500 || error.code == 'rate_limited';");
+    const { sendMayBeTriedAgain } = await import("@/components/reviewForm/apiReviewFormEngine");
+    const { mayBeTriedAgain } = await import("@/lib/models/chatAbout");
+    const cases = [[0, "network", true], [500, "internal", true], [502, "x", true], [429, "rate_limited", true], [409, "already_reviewed", false],
+      [403, "not_hired", false], [401, "unauthenticated", false], [400, "validation_failed", false], [499, "x", false]] as const;
+    for (const [status, code, again] of cases) {
+      expect([status, code, sendMayBeTriedAgain({ status, error: { code } })]).toEqual([status, code, again]);
+      expect(mayBeTriedAgain({ status, error: { code } })).toBe(again);
+    }
   });
 
   it("the sentences are the app's: already written is each_worker_page.dart's own, not_hired kApiMessages'", async () => {
@@ -250,9 +270,9 @@ describe("Firebase's engine: the form's reads and write, as they were", () => {
 });
 
 describe("the form asks only its engine (ReviewFormLive)", () => {
-  async function mount(subject: { from: "api"; account: string } | { from: "firestore"; phone: string } = API_SUBJECT) {
+  async function mount(subject: { from: "api"; account: string } | { from: "firestore"; phone: string } = API_SUBJECT, extra: object = {}) {
     const { ReviewFormLive } = await import("@/components/ReviewFormLive");
-    const draw = () => { hooks.i = 0; hooks.e = 0; return ReviewFormLive({ subject, subjectName: "مؤسسة البناء" }) as unknown; };
+    const draw = () => { hooks.i = 0; hooks.e = 0; return ReviewFormLive({ subject, subjectName: "مؤسسة البناء", ...extra }) as unknown; };
     draw(); await settle();
     const submit = async () => {
       const [f] = all(draw(), (e) => e.type === "form");
@@ -304,6 +324,48 @@ describe("the form asks only its engine (ReviewFormLive)", () => {
     form.broken = true;
     await s.submit();
     expect(s.alert()).toEqual(["تعذر إضافة التقييم، حاول مرة أخرى"]);
+  });
+
+  it("handed its job by its opener (a project's chat): nothing asked, drawn at once with no picker, filed with that job", async () => {
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/chat_room_page.dart"), "utf8");
+    expect(app).toContain("final AskedService project = AskedService.fromJson(<String, dynamic>{'apiId': page.requestId});");
+    form.projects = [{ id: R(1), label: "ترميم" }, { id: R(2), label: "مشروع 2026-10-21" }];
+    const { ReviewFormLive } = await import("@/components/ReviewFormLive");
+    hooks.i = 0; hooks.e = 0;
+    expect(all(ReviewFormLive({ subject: API_SUBJECT, subjectName: "م", projectId: R(7) }), (e) => e.type === "form"), "the first paint").toHaveLength(1);
+    fresh();
+    const s = await mount(API_SUBJECT, { projectId: R(7) });
+    expect(form.calls).toEqual([]);
+    expect(all(s.draw(), (e) => e.type === "select")).toEqual([]);
+    s.star(4); s.swear();
+    await s.submit();
+    expect(form.calls).toEqual([`file api ${R(7)} 4  {}`]);
+  });
+
+  it("filed: the opener is told and the page is not read again under it; refused by name the opener is told; worth a retry, the form alone says it", async () => {
+    const told: unknown[] = [];
+    let sent = 0;
+    form.filed = { ok: false, message: "سبق أن قيّمت هذا المقاول على هذا المشروع", already: true, again: false };
+    const s = await mount(API_SUBJECT, { projectId: R(7), onSent: () => { sent++; }, onRefused: (r: unknown) => told.push(r) });
+    s.star(5); s.swear();
+    await s.submit();
+    expect([told, s.alert(), nav.refreshed]).toEqual([[{ already: true, message: "سبق أن قيّمت هذا المقاول على هذا المشروع" }], ["سبق أن قيّمت هذا المقاول على هذا المشروع"], 0]);
+    form.filed = { ok: false, message: "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة", already: false, again: false };
+    await s.submit();
+    expect(told).toHaveLength(2);
+    expect(told[1]).toEqual({ already: false, message: "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة" });
+    // Worth another try, an engine that does not say (Firebase's), or one that did not load: the form's own, the opener not told.
+    for (const filed of [{ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت", already: false, again: true }, { ok: false, message: "تعذر" }]) {
+      form.filed = filed;
+      await s.submit();
+      expect(s.alert()).toEqual([filed.message]);
+    }
+    form.broken = true;
+    await s.submit();
+    expect([told.length, s.alert(), sent]).toEqual([2, ["تعذر إضافة التقييم، حاول مرة أخرى"], 0]);
+    form.broken = false; form.filed = { ok: true };
+    await s.submit();
+    expect([sent, nav.refreshed, s.status()]).toEqual([1, 0, ["شكرًا على تقييمك"]]);
   });
 
   it("while the send is out the button says «جارٍ الإرسال…» and a second tap sends nothing; a failure keeps every word, said above the button", async () => {
