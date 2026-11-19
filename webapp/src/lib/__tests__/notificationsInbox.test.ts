@@ -744,6 +744,28 @@ describe("a muted channel, as the app's cubit drops its rows before the page dra
     expect(end(draw()), "past the last page: no footer, no watch").toBeUndefined();
   });
 
+  it("«تحديد الكل كمقروء» has nothing to do while every unread row is of a muted channel, as the cubit's `hasUnread`; a press still marks them with the rest", async () => {
+    const markAll = (tree: unknown) => all(tree, (e) => e.type === "button" && wordsOf(e.props.children) === "تحديد الكل كمقروء")[0];
+    muting(["myWork"]);
+    const { draw } = await drawer([view(1, "applicationUpdate"), view(2, "newMessage", true)]);
+    expect(markAll(draw()).props.disabled, "the one unread row is muted").toBe(true);
+    // Every row muted: the action stays, disabled, over the empty inbox, as the app's header action does.
+    vi.resetModules(); muting(["myWork"]);
+    const silent = await drawer([view(1, "applicationUpdate"), view(2, "system")]);
+    expect(markAll(silent.draw()).props.disabled).toBe(true);
+    // CONTROL: the muted row unread beside an unread row shown: the press marks both, the muted one with the rest.
+    vi.resetModules(); muting(["myWork"]);
+    const mixed = await drawer([view(1, "applicationUpdate"), view(2, "newMessage")]);
+    expect(markAll(mixed.draw()).props.disabled).toBe(false);
+    await (markAll(mixed.draw()).props.onClick as () => Promise<void>)();
+    await settle();
+    expect(engine.markAllRead.mock.calls).toEqual([[[ID(1), ID(2)]]]);
+    // The app's: the list holds no muted row, and the count beside it is the server's with the muted types left out.
+    expect(CUBIT).toMatch(/bool get hasUnread =>\s*unreadCount > 0 \|\| notifications\.any\(\(NotificationModel n\) => !n\.read\);/);
+    expect(CUBIT).toMatch(/if \(!NotificationPrefs\.instance\.allows\(type\)\) type,\s*\};\s*if \(setEquals\(muted, _inbox\.muted\)\) return;\s*_inbox\.muted = muted;/);
+    expect(CUBIT).toContain("unreadCount = _lastUnread.count;");
+  });
+
   it("an older page that brings a row of a channel not muted draws it in the empty inbox's place", async () => {
     muting(["myWork"]);
     const { asked, draw, message, end } = await drawer([view(1, "system")], ID(1));

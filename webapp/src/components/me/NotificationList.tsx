@@ -160,7 +160,10 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   // toast (the layout's <Toaster />), as the app's `showDoneToast`, its SnackBar and its refusals; the status line keeps only a
   // project door's «لم يعد هذا العنصر متاحا» for a row not on this page.
   const [said, setSaid] = useState<string | null>(() => (gone !== null && !initial.some((n) => n.id === gone) ? NOTICE_GONE : null));
-  const hasUnread = rows.some((n) => !n.read);
+  // Whether «تحديد الكل كمقروء» has anything to do (the cubit's `hasUnread`): an unread row the reader is shown. The app's list
+  // holds no muted row (`_visible`), and the unread count it reads beside it is the server's with the muted types left out
+  // (K2, told them by `_tellMuted`), so a muted row never wakes it; a press marks the muted ones read with the rest.
+  const hasUnread = visible.some((n) => !n.read);
 
   async function markAll() {
     if (!hasUnread) return;
