@@ -59,3 +59,15 @@ describe("MeShell's header", () => {
     expect(shell).not.toMatch(/motion\/react|@keyframes|transition-|animate-/);
   });
 });
+
+describe("MeShell's tabs on a phone", () => {
+  it("each tab of the strip over every /me page answers a 44px finger below 640px (it measured 36px at 390)", async () => {
+    const html = renderToStaticMarkup((await MeShell({ title: "حسابي", wasCustomer: true, children: createElement("p", null, "BODY") })) as ReactElement);
+    // The phone's strip, not the rail beside the page on a wide screen: the nav of the two that hides from `lg` up.
+    const strip = [...html.matchAll(/<nav [^>]*>[\s\S]*?<\/nav>/g)].map((m) => m[0]).filter((nav) => /^<nav [^>]*class="[^"]*\blg:hidden\b/.test(nav));
+    expect(strip).toHaveLength(1);
+    const tabs = [...strip[0].matchAll(/<a [^>]*class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
+    expect(tabs.length).toBeGreaterThan(5);
+    for (const tab of tabs) expect(tab).toContain("max-sm:min-h-11");
+  });
+});
