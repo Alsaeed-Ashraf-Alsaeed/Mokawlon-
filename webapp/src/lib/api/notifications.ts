@@ -17,3 +17,15 @@ export function markAllNotificationsRead(fetcher?: typeof fetch): Promise<ApiRes
 export function deleteNotification(id: string, fetcher?: typeof fetch): Promise<ApiResult<null>> {
   return apiRequest<null>("DELETE", `/notifications/${encodeURIComponent(id)}`, undefined, fetcher);
 }
+
+/** Past the browser's HTTP cache: the count is read again to be current (dealTasks.ts's `fresh`). */
+const fresh = ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, cache: "no-store" })) as typeof fetch;
+
+/**
+ * GET /notifications/unread (K2): the bell's count, less the types muted in this browser (`muted=`, the wire names
+ * comma-joined, as the app's `recount` sends them; none, no parameter). Signed, or not sent at all: a guest has no count.
+ */
+export function readUnreadBadge(muted: readonly string[], fetcher: typeof fetch = fresh): Promise<ApiResult<unknown>> {
+  const query = muted.length > 0 ? `?muted=${encodeURIComponent(muted.join(","))}` : "";
+  return apiRequest<unknown>("GET", `/notifications/unread${query}`, undefined, fetcher, { signedOnly: true });
+}

@@ -249,7 +249,7 @@ describe("the gates that draw by the mark", () => {
       "components/InviteToBid.tsx", "components/ModeratorTakedown.tsx", "components/OfferForm.tsx", "components/PlanEntry.tsx", "components/RateCustomerCard.tsx", "components/ReportOrBlock.tsx", "components/ReviewForm.tsx",
       "components/SaveToIdeabook.tsx", "components/SaveToggle.tsx", "components/auth/AccountMenu.tsx",
       "components/auth/SignInEnded.tsx", "components/chat/StartChatApi.tsx", "components/deals/DealTasksBanner.tsx",
-      "components/me/nafath/NafathPrompt.tsx", "components/properties/PropertyLive.tsx", "components/ratings/OwnRatingsLink.tsx", "components/requests/CardSaveButton.tsx", "lib/api/client.ts",
+      "components/me/nafath/NafathPrompt.tsx", "components/me/notifications/NotificationsBell.tsx", "components/properties/PropertyLive.tsx", "components/ratings/OwnRatingsLink.tsx", "components/requests/CardSaveButton.tsx", "lib/api/client.ts",
     ]);
     // The header reads it once, at render, by design (its comment), the page's sentence of an ended sign-in once,
     // when a page is drawn, to know whether there was a sign-in to end (F3), and the door once, at each send of a
