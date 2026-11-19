@@ -14,13 +14,17 @@ import { useEffect } from "react";
  * shows Next's default English error screen. The message stays deliberately
  * vague: the underlying error can contain a document path or a field name, and
  * neither belongs on a stranger's screen.
+ *
+ * «إعادة المحاولة» is Next 16's `retry` (node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/error.md,
+ * stable since 16.3): it reads the segment again and draws it, so a read that failed for a moment can come back. `reset`
+ * alone would draw again from the payload that failed, and the same screen would return.
  */
 export default function Error({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     // The digest is what correlates this screen with the server log entry; the
@@ -57,7 +61,7 @@ export default function Error({
         </p>
 
         <div className="mt-10 flex flex-wrap justify-center gap-3">
-          <button type="button" onClick={reset} className="btn btn-primary">
+          <button type="button" onClick={() => retry()} className="btn btn-primary">
             إعادة المحاولة
           </button>
           <Link href="/" className="btn btn-outline">

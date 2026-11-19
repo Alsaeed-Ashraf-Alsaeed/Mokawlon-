@@ -227,7 +227,7 @@ describe("the complaints pages, the legal pages and the idea-book shelf", () => 
 describe("the 404 and the error page", () => {
   const pages = () => ({
     notfound: renderToStaticMarkup(h(NotFound)),
-    error: renderToStaticMarkup(h(RouteError, { error: Object.assign(new Error("x"), { digest: "d1" }), reset: () => {} })),
+    error: renderToStaticMarkup(h(RouteError, { error: Object.assign(new Error("x"), { digest: "d1" }), retry: () => {} })),
   });
 
   it("a wave and a float never share an element (each sets `animation`), and nothing the wave brings in moves on hover", () => {
