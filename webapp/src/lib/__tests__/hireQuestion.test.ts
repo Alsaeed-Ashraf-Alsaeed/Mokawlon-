@@ -58,9 +58,10 @@ const offer = (rounds: Array<{ by: string; kind: string; price: number }>) => ({
   apiId: "01a16810-aaaa-7e4f-8a9b-0c1d2e3f4a11",
 });
 let shown = offer([]);
+let pages: { wholeList?: boolean } = {};
 const draw = () => {
   hooks.i = 0;
-  return OffersList({ offers: [shown], customerPhone: "+966590008020", serviceDate: "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a09", requestIsOpen: true, projectStatus: "open" }) as unknown;
+  return OffersList({ offers: [shown], customerPhone: "+966590008020", serviceDate: "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a09", requestIsOpen: true, projectStatus: "open", ...pages }) as unknown;
 };
 const dialog = () => all(draw(), (el) => el.type === Dialog)[0];
 /** The Dialog as it stands: open or not, its title, its description, its answers' words. */
@@ -75,7 +76,7 @@ const press = async (word: string) => {
   await settle();
 };
 
-beforeEach(() => { Object.assign(hooks, { states: [], i: 0 }); engine.asked = []; vi.stubGlobal("window", { confirm: () => { throw new Error("the browser's confirm box was asked"); } }); });
+beforeEach(() => { Object.assign(hooks, { states: [], i: 0 }); engine.asked = []; pages = {}; vi.stubGlobal("window", { confirm: () => { throw new Error("the browser's confirm box was asked"); } }); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("«قبول» asks first, in the app's two questions", () => {
@@ -118,6 +119,18 @@ describe("«قبول» asks first, in the app's two questions", () => {
       shown = offer(rounds);
       await press("قبول");
       expect(asked(), JSON.stringify(rounds)).toMatchObject({ open: true, title: "قبول المقاول", answers: ["قبول", "إلغاء"] });
+    }
+  });
+
+  it("with pages of offers left, the hire says it turns the rest down even when the page drawn holds no other (the app's `!_wholeList ||`)", async () => {
+    const REST = "سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة.";
+    for (const [wholeList, said] of [[false, true], [true, false]] as const) {
+      Object.assign(hooks, { states: [], i: 0 });
+      shown = offer([]);
+      pages = { wholeList };
+      await press("قبول");
+      expect(asked().title).toBe("قبول المقاول");
+      expect(String(asked().body).includes(REST), `wholeList ${wholeList}`).toBe(said);
     }
   });
 });

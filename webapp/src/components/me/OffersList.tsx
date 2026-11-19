@@ -182,7 +182,9 @@ export function OffersList({
       setError(OFFER_CARD.alreadyHired);
       return;
     }
-    const rivals = offers.some((o) => offerKey(o) !== offerKey(chosen) && offerLive(o));
+    // Pages not drawn may hold live offers too, and the hire turns every one of them down: with pages left the sentence is
+    // said, as the app's `!_wholeList ||` says it (D11-PAGE).
+    const rivals = !wholeList || offers.some((o) => offerKey(o) !== offerKey(chosen) && offerLive(o));
     const body = acceptConfirm(chosen, { rivals, opensChat: chatWith(chosen) !== null });
     const waits = hireWhilePriceWaits(chosen);
     setAsking({ offer: chosen, step: waits === null ? "hire" : "price", line: waits ?? "", body, open: true });
