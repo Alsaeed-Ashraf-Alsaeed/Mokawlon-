@@ -3,8 +3,8 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useEffect, useState } from "react";
-import { LayoutGroup, MotionConfig, motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { LayoutGroup, MotionConfig, motion, useReducedMotion } from "motion/react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { MEDIUM, seconds } from "@/lib/motion";
 
@@ -15,6 +15,32 @@ export interface RatingsTab {
   /** Where the tab goes; unused when the tabs are buttons (`onSelect`). */
   href?: string;
 }
+
+/** Which ends of a row that scrolls hide a tab: «start», «end», both, or none when the row fits. */
+export type TabEdges = "none" | "start" | "end" | "both";
+
+/**
+ * The ends of the row that hide a tab, from where it is scrolled to. The page is right to left, so `scrollLeft` runs from 0
+ * at the start (the right) to -(scrollWidth - clientWidth) at the end (the left); a pixel either way is rounding, not a tab.
+ */
+export function tabEdges(scrollLeft: number, scrollWidth: number, clientWidth: number): TabEdges {
+  const hidden = scrollWidth - clientWidth;
+  if (hidden <= 1) return "none";
+  const gone = Math.abs(scrollLeft);
+  const start = gone > 1;
+  const end = gone < hidden - 1;
+  return start && end ? "both" : start ? "start" : end ? "end" : "none";
+}
+
+const FADE = "2.5rem";
+/** A fade over each end that hides a tab, so a row past the edge reads as one that scrolls (V10's note: at 390 «السلع (0)»
+ *  stood 77px past the edge, cut, with nothing to say more lay there). Right to left: the start is the right edge. */
+export const TAB_FADES: Record<TabEdges, string | undefined> = {
+  none: undefined,
+  start: `linear-gradient(to left, transparent, #000 ${FADE})`,
+  end: `linear-gradient(to right, transparent, #000 ${FADE})`,
+  both: `linear-gradient(to right, transparent, #000 ${FADE}, #000 calc(100% - ${FADE}), transparent)`,
+};
 
 /**
  * «الكل (N)» and one tab per kind, each with its count (ratings_page.dart's _Tabs): real links (`?kind=`), so a reader with no
@@ -29,6 +55,38 @@ export function RatingsTabs({
 }: { tabs: RatingsTab[]; selected: string; ariaLabel?: string; group?: string; onSelect?: (key: string) => void }) {
   const [shown, setShown] = useState(selected);
   useEffect(() => setShown(selected), [selected]);
+  const scroller = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState<TabEdges>("none");
+  const reduce = useReducedMotion();
+  // Where the row is scrolled to, read when it scrolls and when it changes size: the fades follow it.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const read = () => setEdges(tabEdges(box.scrollLeft, box.scrollWidth, box.clientWidth));
+    read();
+    box.addEventListener("scroll", read, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
+    ro?.observe(box);
+    return () => {
+      box.removeEventListener("scroll", read);
+      ro?.disconnect();
+    };
+  }, []);
+  // The chosen tab in view, clear of the fade: a kind chosen by the address («السلع» at 390) opened scrolled out of sight.
+  // The row scrolls, never the page.
+  useEffect(() => {
+    const box = scroller.current;
+    const tab = box?.querySelector<HTMLElement>(`[data-tab="${shown}"]`);
+    if (!box || !tab) return;
+    const t = tab.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    const clear = 40;
+    const by = t.left < b.left + clear ? t.left - b.left - clear : t.right > b.right - clear ? t.right - b.right + clear : 0;
+    if (by) box.scrollBy({ left: by, behavior: reduce ? "auto" : "smooth" });
+  }, [shown, reduce]);
+  const rowBox = "-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]";
+  const fade = TAB_FADES[edges];
+  const rowStyle = fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined;
   const look = (on: boolean) =>
     `relative block whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-semibold transition-colors duration-fast ${
       on ? "text-white" : "text-ink-muted hover:text-ink"
@@ -82,11 +140,11 @@ export function RatingsTabs({
     <MotionConfig reducedMotion="user">
       <LayoutGroup id={group}>
         {onSelect ? (
-          <div role="group" aria-label={ariaLabel} className="-mx-1 overflow-x-auto px-1 pb-1">
+          <div ref={scroller as React.RefObject<HTMLDivElement>} role="group" aria-label={ariaLabel} data-edges={edges} className={rowBox} style={rowStyle}>
             {row}
           </div>
         ) : (
-          <nav aria-label={ariaLabel} className="-mx-1 overflow-x-auto px-1 pb-1">
+          <nav ref={scroller} aria-label={ariaLabel} data-edges={edges} className={rowBox} style={rowStyle}>
             {row}
           </nav>
         )}
