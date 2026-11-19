@@ -159,3 +159,14 @@ export function toastKeyTarget(items: ReadonlyArray<{ id: number; action?: unkno
 /** Focus sits in the toast `at` (its id as the DOM carries it), which is no longer on the list: it has to be given back. */
 export const focusOrphaned = (at: string | null, items: ReadonlyArray<{ id: number }>): boolean =>
   at !== null && !items.some((t) => String(t.id) === at);
+
+/**
+ * The share of the window a sticky bar may cover. A board's filters on a phone stack into a column — four selects
+ * and the tabs are 268px of an 844px screen, with the header 40% — and a slab that size held over the results hides
+ * what the filters are for. Past this share the bar lies in the page and scrolls away with it; under it, it sticks.
+ */
+export const STICKY_SHARE = 0.25;
+
+/** Whether a bar `barPx` tall may stick in a window `viewportPx` tall. A window not measured yet (0) lets it stick. */
+export const barSticks = (barPx: number, viewportPx: number): boolean =>
+  viewportPx <= 0 || barPx <= viewportPx * STICKY_SHARE;

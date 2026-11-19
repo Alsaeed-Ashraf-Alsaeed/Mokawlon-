@@ -1,6 +1,8 @@
 // منصة مقاولون — the ui/ primitives the site's 2026 look is built from (19 Nov 2026): each decision as a function, and
 // each component's markup as the server draws it, the way the site's other component tests render (react-dom/server).
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -12,6 +14,8 @@ import {
   morphAccepts,
   morphNext,
   rovingIndex,
+  barSticks,
+  STICKY_SHARE,
   sheetMotion,
   tiltFromPointer,
   trapFocus,
@@ -372,6 +376,26 @@ describe("markup the server draws", () => {
     expect(html).toMatch(/^<span aria-hidden="true" class="block h-px"><\/span><div class="group\/bar sticky top-\[var\(--header-h\)\] z-30/);
     expect(html).not.toContain("data-stuck");
     expect(html).toContain("opacity-0");
+  });
+
+  it("a glass bar sticks only while it covers at most a quarter of the window; an unmeasured window lets it stick", () => {
+    expect(STICKY_SHARE).toBe(0.25);
+    // /requests' bar at 390 (four stacked selects and the tabs: 311px of 844) lies in the page; at 1440 (96 of 900) it sticks.
+    expect([barSticks(311, 844), barSticks(96, 900), barSticks(77, 844)]).toEqual([false, true, true]);
+    expect([barSticks(211, 844), barSticks(211.5, 844), barSticks(400, 0)]).toEqual([true, false, true]);
+  });
+
+  it("a glass bar measures itself in the browser: too tall, it is in the page (relative), not stuck, and shows no glass", () => {
+    const src = readFileSync(join(__dirname, "..", "GlassBar.tsx"), "utf8");
+    expect(src).toContain("const measure = () => setSticks(barSticks(el.offsetHeight, window.innerHeight));");
+    expect(src).toContain("const ro = new ResizeObserver(measure);");
+    expect(src).toContain("ro.observe(el);");
+    expect(src).toContain("ref={bar}");
+    expect(src).toContain('window.addEventListener("resize", measure);');
+    expect(src).toContain('${sticks ? `sticky ${top === "header" ? "top-[var(--header-h)]" : "top-0"}` : "relative"}');
+    expect(src).toContain('data-stuck={stuck && sticks ? "" : undefined}');
+    expect(src).toContain('stuck && sticks ? "scale-100 opacity-100" : "scale-[0.985] opacity-0"');
+    expect(src).toContain("const [sticks, setSticks] = useState(true);");
   });
 
   it("a CSS length as pixels, for script that must agree with a token", () => {

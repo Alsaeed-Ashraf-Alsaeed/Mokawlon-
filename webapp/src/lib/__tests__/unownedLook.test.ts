@@ -113,6 +113,13 @@ describe("the boards' filter bar", () => {
     expect(html.indexOf("تصفية:")).toBeLessThan(html.indexOf(">24<"));
   });
 
+  it("on a phone the trailing side (a board's tabs, its sort) takes a line of its own; from sm it is back at the far end", () => {
+    // V8, 19 Nov: squeezed beside /requests' four stacked selects it left them a 155px column at 390, the tabs floating
+    // half-way down it. The filters come first in the reading order, the tabs under them.
+    const html = renderToStaticMarkup(h(Toolbar, { count: "24", children: h("span", null, "تصفية:") }));
+    expect(html).toContain('<div class="ms-auto shrink-0 basis-full text-sm text-ink-faint sm:basis-auto">24</div>');
+  });
+
   it("sticky={false} is the same row with its hairline, nothing sticky and no glass", () => {
     const html = renderToStaticMarkup(h(Toolbar, { sticky: false, count: "24", children: h("span", null, "تصفية:") }));
     expect(html).not.toContain("sticky");

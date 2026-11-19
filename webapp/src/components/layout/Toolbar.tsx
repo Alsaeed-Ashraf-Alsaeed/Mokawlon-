@@ -24,6 +24,12 @@
  *
  * `sticky={false}` is the same row without the glass: a bar that does not
  * stick has nothing to float over.
+ *
+ * On a phone the trailing side takes a line of its own (`basis-full`, from sm
+ * back to its own width at the far end). Squeezed beside the filters it left
+ * them a 155px column on /requests, its tabs floating half-way down the four
+ * selects. And a phone's bar of stacked selects is too tall to stick: GlassBar
+ * measures it and lets it lie in the page (`barSticks`).
  */
 import { GlassBar } from "@/components/ui/GlassBar";
 
@@ -41,7 +47,7 @@ export function Toolbar({
     <div className="flex flex-wrap items-center gap-x-3 gap-y-3 py-4">
       {children}
       {count && (
-        <div className="ms-auto shrink-0 text-sm text-ink-faint">{count}</div>
+        <div className="ms-auto shrink-0 basis-full text-sm text-ink-faint sm:basis-auto">{count}</div>
       )}
     </div>
   );
