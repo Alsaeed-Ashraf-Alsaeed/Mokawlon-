@@ -57,6 +57,12 @@ describe("the window: one message per id, in the server's order", () => {
   it("writes a message's time on Riyadh's clock", () => {
     expect(messageTime("2026-10-31T09:05:00.000Z")).toContain("12:05");
     expect(messageTime("not a time")).toBe("");
+    // The app's `_time`: two digits each, a 24-hour clock (Riyadh's, as the room is drawn on the server and in the browser).
+    expect(readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/chat_room_page.dart"), "utf8")).toMatch(
+      /String _time\(DateTime at\) \{\s*final String h = at\.hour\.toString\(\)\.padLeft\(2, '0'\);\s*final String m = at\.minute\.toString\(\)\.padLeft\(2, '0'\);\s*return '\$h:\$m';/);
+    expect(messageTime("2026-11-19T11:05:00.000Z")).toBe("14:05");
+    expect(messageTime("2026-11-19T21:00:00.000Z")).toBe("00:00");
+    expect(messageTime("2026-11-19T06:07:00.000Z")).toBe("09:07");
   });
 
   it("sleeps until its time, or until it is let go", async () => {

@@ -44,7 +44,10 @@ export function messageTime(iso: string): string {
   return Number.isNaN(at.getTime()) ? "" : MESSAGE_TIME.format(at);
 }
 
-const MESSAGE_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", { timeStyle: "short", timeZone: "Asia/Riyadh" });
+/** The app's `_time` (chat_room_page.dart): the hour and the minute, two digits each, on a 24-hour clock — «14:05», never «2:05 م». */
+const MESSAGE_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", {
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Riyadh",
+});
 
 /** A message from the API's JSON (J3, J4, J7), or null for anything that is not one. */
 export function roomMessage(row: unknown): RoomMessage | null {
