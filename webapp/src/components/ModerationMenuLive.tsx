@@ -183,7 +183,7 @@ export function ModerationMenuLive({
                     value={r.value}
                     checked={reason === r.value}
                     onChange={() => setReason(r.value)}
-                    className="size-4 accent-[var(--accent)]"
+                    className="size-4"
                   />
                   {r.label}
                 </label>
