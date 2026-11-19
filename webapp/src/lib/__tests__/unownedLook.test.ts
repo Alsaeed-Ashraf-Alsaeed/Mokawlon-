@@ -44,6 +44,8 @@ import TermsPage from "@/app/terms/page";
 import PrivacyPage from "@/app/privacy/page";
 import { COMPLAINT_PROCEDURE, COMPLAINT_SLA } from "@/lib/models/complaint";
 import { MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
+import NotFound from "@/app/not-found";
+import RouteError from "@/app/error";
 
 type Node = { tag: string; cls: string[]; parent: Node | null };
 const VOID = new Set(["img", "input", "br", "hr", "meta", "link", "source"]);
@@ -211,5 +213,32 @@ describe("the complaints pages, the legal pages and the idea-book shelf", () => 
     expect(scales).toEqual([3 / MAX_IDEABOOK_ITEMS, 0, 1]);
     // ...beside the count it draws, which stays the app's words.
     expect(html).toContain(`>3 / ${MAX_IDEABOOK_ITEMS}<`);
+  });
+});
+
+// The 404 and the route error (worker V4): the landing hero's light behind them, the copy arriving as one wave.
+describe("the 404 and the error page", () => {
+  const pages = () => ({
+    notfound: renderToStaticMarkup(h(NotFound)),
+    error: renderToStaticMarkup(h(RouteError, { error: Object.assign(new Error("x"), { digest: "d1" }), reset: () => {} })),
+  });
+
+  it("a wave and a float never share an element (each sets `animation`), and nothing the wave brings in moves on hover", () => {
+    for (const [name, html] of Object.entries(pages())) {
+      const els = elements(html);
+      const clash = els.filter((n) => revealed(n) && (moved(n) || n.cls.some((c) => c.startsWith("animate-")))).map((n) => `${n.tag}.${n.cls.join(".")}`);
+      expect(clash, name).toEqual([]);
+      // CONTROL: the float is there, inside an item the wave brings in.
+      const floats = els.filter((n) => n.cls.includes("animate-float-y"));
+      expect(floats, name).toHaveLength(1);
+      expect(revealed(floats[0].parent!), name).toBe(true);
+    }
+  });
+
+  it("the light is painted behind the page and hidden from a reader: the aurora, a dot field, a grain", () => {
+    for (const [name, html] of Object.entries(pages())) {
+      const layer = /<div aria-hidden="true" class="absolute inset-0 -z-10">((?:<div class="[^"]*"><\/div>)+)<\/div>/.exec(html)?.[1] ?? "";
+      for (const c of ["aurora", "dot-grid", "grain-layer"]) expect(layer, `${name} ${c}`).toMatch(new RegExp(`class="${c}[ "]`));
+    }
   });
 });

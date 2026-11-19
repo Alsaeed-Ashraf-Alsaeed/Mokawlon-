@@ -15,12 +15,22 @@ import { Container } from "@/components/layout/Container";
  */
 export default function NotFound() {
   return (
-    <main className="relative isolate flex min-h-[calc(100dvh-var(--header-h))] items-center overflow-hidden bg-ground">
-      <div aria-hidden="true" className="aurora opacity-60" />
-      <div aria-hidden="true" className="grid-lines absolute inset-0 -z-10 opacity-60" />
+    <main className="relative isolate flex min-h-[calc(100dvh-var(--header-h))] items-center overflow-hidden bg-[linear-gradient(180deg,var(--color-surface)_0%,var(--color-ground)_70%)]">
+      {/* The landing hero's light, painted once: the aurora, a dot field that fades out from the middle, a grain. */}
+      <div aria-hidden="true" className="absolute inset-0 -z-10">
+        <div className="aurora opacity-70" />
+        <div className="dot-grid absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,#000_25%,transparent_72%)]" />
+        <div className="grain-layer absolute inset-0" />
+      </div>
 
       <Container className="relative py-20 text-center">
-        <p className="text-display font-extrabold leading-none text-accent/25">٤٠٤</p>
+        {/* One wave on arrival, as the landing hero's copy enters. */}
+        <div className="stagger-in flex flex-col items-center">
+        {/* The wave brings the numeral in; the float is on the span inside, so the two animations never share one
+            element (each sets `animation`, and the later rule would cancel the other). */}
+        <p className="text-[clamp(5.5rem,3.5rem+9vw,10rem)] font-extrabold leading-none tracking-tight">
+          <span className="text-gradient animate-float-y inline-block drop-shadow-[0_18px_40px_rgba(48,101,67,0.18)]">٤٠٤</span>
+        </p>
         <h1 className="mt-6 text-balance text-h1 font-extrabold">الصفحة غير موجودة</h1>
         <p className="mx-auto mt-4 max-w-md text-lede text-pretty text-ink-muted">
           قد يكون الرابط قديماً، أو أن المحتوى حُذف أو انتهت صلاحية إعلانه.
@@ -38,7 +48,7 @@ export default function NotFound() {
           </Link>
         </div>
 
-        <nav aria-label="روابط سريعة" className="mt-12 border-t border-line/70 pt-8">
+        <nav aria-label="روابط سريعة" className="glass mt-12 rounded-2xl px-6 py-3.5 sm:rounded-full">
           <ul className="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
             {[
               { href: "/requests", label: "طلبات المشاريع" },
@@ -58,6 +68,7 @@ export default function NotFound() {
             ))}
           </ul>
         </nav>
+        </div>
       </Container>
     </main>
   );

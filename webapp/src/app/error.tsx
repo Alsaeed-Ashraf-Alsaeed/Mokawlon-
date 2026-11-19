@@ -29,20 +29,26 @@ export default function Error({
   }, [error]);
 
   return (
-    <main className="relative isolate flex min-h-[calc(100dvh-var(--header-h))] items-center overflow-hidden bg-ground">
-      <div aria-hidden="true" className="aurora opacity-50" />
+    <main className="relative isolate flex min-h-[calc(100dvh-var(--header-h))] items-center overflow-hidden bg-[linear-gradient(180deg,var(--color-surface)_0%,var(--color-ground)_70%)]">
+      {/* The 404's light: the aurora, a dot field fading out from the middle, a grain. */}
+      <div aria-hidden="true" className="absolute inset-0 -z-10">
+        <div className="aurora opacity-60" />
+        <div className="dot-grid absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,#000_25%,transparent_72%)]" />
+        <div className="grain-layer absolute inset-0" />
+      </div>
 
       <Container className="relative py-20 text-center">
-        <span
-          aria-hidden="true"
-          className="mx-auto grid size-16 place-items-center rounded-3xl bg-card text-accent shadow-lift"
-        >
-          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <div className="stagger-in flex flex-col items-center">
+        {/* The wave brings the mark in; it floats on the span inside, so the two animations never share one element. */}
+        <div aria-hidden="true">
+        <span className="glass animate-float-y mx-auto grid size-20 place-items-center rounded-[1.75rem] text-accent shadow-lift">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 8.5v5" />
             <path d="M12 17h.01" />
             <circle cx="12" cy="12" r="9" />
           </svg>
         </span>
+        </div>
 
         <h1 className="mt-7 text-balance text-h1 font-extrabold">حدث خطأ غير متوقع</h1>
         <p className="mx-auto mt-4 max-w-md text-lede text-pretty text-ink-muted">
@@ -60,10 +66,11 @@ export default function Error({
         </div>
 
         {error.digest && (
-          <p className="mt-10 text-xs text-ink-faint" dir="ltr">
+          <p className="mt-10 rounded-full bg-ink/[0.04] px-3 py-1 font-mono text-xs text-ink-faint" dir="ltr">
             {error.digest}
           </p>
         )}
+        </div>
       </Container>
     </main>
   );
