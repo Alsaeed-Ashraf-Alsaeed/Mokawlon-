@@ -8,6 +8,8 @@ import { TradeIcon } from "@/components/TradeIcon";
 import { PageHero } from "@/components/layout/PageHero";
 import { Section } from "@/components/layout/Section";
 import { CtaBand } from "@/components/layout/CtaBand";
+import { Magnetic } from "@/components/ui/Magnetic";
+import { TiltCard } from "@/components/ui/TiltCard";
 
 /**
  * Browse by trade.
@@ -26,6 +28,12 @@ import { CtaBand } from "@/components/layout/CtaBand";
  * the remaining sixty-odd follow in a denser grid underneath — the standard
  * shape of an index page, and the reason it can be scanned rather than only
  * searched.
+ *
+ * Both grids arrive as a wave as they rise into view (`reveal-stagger`, on the
+ * list items); the featured tiles lean toward a mouse with a light following
+ * it (`TiltCard`, inside the item, so the reveal's held transform and the tilt
+ * never meet on one element), and every tile's icon plate turns green and an
+ * arrow slides in on hover — transform and opacity only.
  */
 export const dynamic = "force-static";
 
@@ -51,26 +59,33 @@ export default function TradesPage() {
         title="كل تخصصات المقاولين"
         lede={`${TRADES.length} تخصصاً مسجّلاً على المنصة — اختر ما تحتاجه لعرض المقاولين تحته في كل مدينة.`}
         action={
-          <Link href="/request-quote" className="btn btn-primary">
-            اطلب عروض أسعار
-          </Link>
+          <Magnetic>
+            <Link href="/request-quote" className="btn btn-primary">
+              اطلب عروض أسعار
+            </Link>
+          </Magnetic>
         }
       />
 
       <Section eyebrow="الأكثر طلباً" title="التخصصات الرئيسية" tight>
-        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {top.map((t, i) => (
-            <li key={t.label} className="in-view" style={{ animationDelay: `${(i % 8) * 35}ms` }}>
-              <Link
-                href={`/trades/${encodeURIComponent(t.label)}`}
-                spinner={false}
-                className="panel lift group flex h-full items-center gap-4 p-5"
-              >
-                <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent transition-colors duration-medium group-hover:bg-accent group-hover:text-white">
-                  <TradeIcon icon={t.icon} size={22} />
-                </span>
-                <span className="text-[15px] font-bold leading-snug wrap-break-word">{t.label}</span>
-              </Link>
+        <ul className="reveal-stagger grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          {top.map((t) => (
+            <li key={t.label}>
+              <TiltCard max={4} className="tile h-full bg-card">
+                <Link
+                  href={`/trades/${encodeURIComponent(t.label)}`}
+                  spinner={false}
+                  className="group flex h-full flex-col items-start gap-4 p-5 sm:flex-row sm:items-center"
+                >
+                  <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent shadow-[0_0_0_5px_color-mix(in_srgb,var(--color-accent-soft)_45%,transparent)] transition-[background-color,color,box-shadow] duration-medium group-hover:bg-accent group-hover:text-white group-hover:shadow-glow">
+                    <TradeIcon icon={t.icon} size={22} />
+                  </span>
+                  <span className="min-w-0 flex-1 text-[15px] font-bold leading-snug wrap-break-word">{t.label}</span>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="hidden shrink-0 translate-x-1 text-accent opacity-0 transition-[opacity,translate] duration-medium group-hover:translate-x-0 group-hover:opacity-100 sm:block">
+                    <path d="M15 6l-6 6 6 6" />
+                  </svg>
+                </Link>
+              </TiltCard>
             </li>
           ))}
         </ul>
@@ -82,15 +97,15 @@ export default function TradesPage() {
         title="بقية التخصصات"
         subtitle="من الأعمال الإنشائية إلى التشطيبات والصيانة والخدمات المساندة."
       >
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {rest.map((t, i) => (
-            <li key={t.label} className="in-view" style={{ animationDelay: `${(i % 10) * 25}ms` }}>
+        <ul className="reveal-stagger grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {rest.map((t) => (
+            <li key={t.label}>
               <Link
                 href={`/trades/${encodeURIComponent(t.label)}`}
                 spinner={false}
-                className="lift group flex h-full items-center gap-3 rounded-2xl border border-card-edge bg-card p-3.5 shadow-soft"
+                className="lift group flex h-full items-center gap-3 rounded-2xl border border-card-edge bg-card p-3.5 shadow-[var(--shadow-inset-light),var(--shadow-soft)]"
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent transition-colors duration-medium group-hover:bg-accent group-hover:text-white">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent transition-[background-color,color,box-shadow] duration-medium group-hover:bg-accent group-hover:text-white group-hover:shadow-glow">
                   <TradeIcon icon={t.icon} size={17} />
                 </span>
                 <span className="min-w-0 text-[13px] font-medium leading-snug">{t.label}</span>

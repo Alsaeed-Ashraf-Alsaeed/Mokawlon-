@@ -15,6 +15,7 @@ import { PageHero } from "@/components/layout/PageHero";
 import { Section } from "@/components/layout/Section";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { CtaBand } from "@/components/layout/CtaBand";
+import { Magnetic } from "@/components/ui/Magnetic";
 
 export const revalidate = 3600;
 
@@ -86,18 +87,20 @@ export default async function TradePage({ params }: Params) {
         aside={
           <span
             aria-hidden="true"
-            className="hidden size-20 place-items-center rounded-3xl bg-card text-accent shadow-lift lg:grid"
+            className="glass hidden size-24 place-items-center rounded-[1.75rem] text-accent shadow-glow motion-safe:animate-float-y lg:grid"
           >
-            <TradeIcon icon={meta.icon} size={38} />
+            <TradeIcon icon={meta.icon} size={42} />
           </span>
         }
         action={
-          <Link
-            href={`/request-quote?service=${encodeURIComponent(trade)}`}
-            className="btn btn-primary"
-          >
-            اطلب عرض سعر لـ{trade}
-          </Link>
+          <Magnetic>
+            <Link
+              href={`/request-quote?service=${encodeURIComponent(trade)}`}
+              className="btn btn-primary"
+            >
+              اطلب عرض سعر لـ{trade}
+            </Link>
+          </Magnetic>
         }
       />
 
@@ -108,20 +111,20 @@ export default async function TradePage({ params }: Params) {
           subtitle="لكل مدينة صفحتها بمقاوليها المسجّلين تحت هذا التخصص."
           tight
         >
-          <ul className="flex flex-wrap gap-2.5">
-            {cities.map((c, i) => (
-              <li key={c.city} className="in-view" style={{ animationDelay: `${(i % 8) * 30}ms` }}>
+          <ul className="reveal-stagger flex flex-wrap gap-2.5">
+            {cities.map((c) => (
+              <li key={c.city}>
                 <Link
                   href={`/contractors/${encodeURIComponent(c.city)}/${encodeURIComponent(trade)}`}
                   spinner={false}
-                  className="lift inline-flex items-center gap-2.5 rounded-full border border-card-edge bg-card px-4 py-2.5 text-sm font-medium shadow-soft"
+                  className="lift group inline-flex items-center gap-2.5 rounded-full border border-card-edge bg-card px-4 py-2.5 text-sm font-medium shadow-[var(--shadow-inset-light),var(--shadow-soft)]"
                 >
                   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent">
                     <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
                     <circle cx="12" cy="10" r="2.4" />
                   </svg>
                   {c.city}
-                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-bold tabular-nums text-accent">
+                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-bold tabular-nums text-accent transition-colors duration-medium group-hover:bg-accent group-hover:text-white">
                     {c.count}
                   </span>
                 </Link>
