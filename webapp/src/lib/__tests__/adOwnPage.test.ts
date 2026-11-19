@@ -132,8 +132,20 @@ describe("the owner's line: sponsored_ad_page.dart's _ownerStatusLine, in its wo
   it("the page draws the line, is never indexed for it, and its doors stay keyed to a public advert", () => {
     const page = readFileSync(join(__dirname, "..", "..", "app/ads/[id]/page.tsx"), "utf8");
     expect(page).toContain("if (ad.ownerLine) return { title: ad.title, robots: { index: false } };");
-    // In its box (AdOwnerLineBox, the live page's too: adLiveOwnerLine.test.ts), at the head of the card.
-    expect(page).toContain(`{ad.ownerLine && <AdOwnerLineBox line={ad.ownerLine} className="mb-5" />}`);
+    // In its box (AdOwnerLineBox, the live page's too: adLiveOwnerLine.test.ts), after the trades, as the app's note comes
+    // after them: where the live page draws its owner's line, in «مراسلة»'s place, and before the rest of the card.
+    const body = APP_PAGE.slice(APP_PAGE.indexOf("body: ListView("));
+    expect(body.indexOf("_trades(),")).toBeGreaterThan(body.indexOf("_facts(),"));
+    expect(body.indexOf("_ownerNote(),")).toBeGreaterThan(body.indexOf("_trades(),"));
+    const trades = page.indexOf("{ad.trades.length > 0 && (");
+    const live = page.indexOf("<LiveAdOwnerLine adId={ad.advertKey} />");
+    const line = page.indexOf(`{ad.ownerLine && <AdOwnerLineBox line={ad.ownerLine} className="mt-8" />}`);
+    const publisher = page.indexOf("{publisher && (");
+    expect(trades).toBeGreaterThan(page.indexOf("<h1"));
+    expect(live).toBeGreaterThan(trades);
+    expect(line).toBeGreaterThan(live);
+    expect(publisher).toBeGreaterThan(line);
+    expect(page.match(/<AdOwnerLineBox /g)).toHaveLength(1);
     // Every door of the page needs the public advert's key, which the owner's own view never carries.
     for (const door of ["<BumpAdvertViews", "<StartChatApi", "<ReportOrBlock", "<ModeratorTakedown"]) {
       const at = page.indexOf(door);

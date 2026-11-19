@@ -117,9 +117,6 @@ export default async function AdPage({ params }: Params) {
           {/* The side card first: below lg the title, the price and «مراسلة» come before every photo, and DOM order is
               reading order; at lg it takes the second column of the first row, beside the gallery, and stays in view. */}
           <div className="rise-in min-w-0 rounded-[var(--radius-hero)] border border-card-edge bg-card p-6 shadow-[var(--shadow-inset-light),var(--shadow-raised)] [--i:1] sm:p-7 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
-            {/* Its owner's own page of an advert off the board says why nobody else sees it (sponsored_ad_page.dart's
-                _ownerStatusLine): read by its id, as its owner, with no door on it (`ownAdDetail`). */}
-            {ad.ownerLine && <AdOwnerLineBox line={ad.ownerLine} className="mb-5" />}
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-deep px-3 py-1 text-xs font-bold text-white shadow-soft">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-tint" />
@@ -188,6 +185,10 @@ export default async function AdPage({ params }: Params) {
                 <LiveAdOwnerLine adId={ad.advertKey} />
               </>
             )}
+            {/* Its owner's own page of an advert off the board says why nobody else sees it (sponsored_ad_page.dart's
+                _ownerStatusLine): read by its id, as its owner, with no door on it (`ownAdDetail`). After the trades, as the
+                app's `_ownerNote()` comes after `_trades()`: where the live page draws its owner's line, in «مراسلة»'s place. */}
+            {ad.ownerLine && <AdOwnerLineBox line={ad.ownerLine} className="mt-8" />}
 
             {publisher && (
               <Link
