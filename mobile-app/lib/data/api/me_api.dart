@@ -137,6 +137,8 @@ Map<String, dynamic> meJsonFromApi(Map<String, dynamic> m) {
     'verificationStatus': m['verificationStatus'] ?? 'unverified',
     'verifiedAt': m['verifiedAt'] ?? '',
     'nafathVerified': m['nafathVerified'] == true,
+    // A broker's FAL, verified and current (account_fal_current; me.ts serves it): the badge under the name on «حسابي».
+    'falVerified': m['falVerified'] == true,
     'date': m['createdAt'] ?? '',
     'serial': '',
     'stars': '',

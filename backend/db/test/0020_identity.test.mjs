@@ -99,6 +99,7 @@ describe('every field of the user document has somewhere to go', () => {
     goods: '0090_listings',             // the pre-migration embedded marketplace
     ratings: '0402_a_property_deal_is_rated_by_the_person_who_took_it', // S-R: GET /me's counts and averages of the three kinds, read from the counters table account_ratings; a document holds none
     overall: '0456_a_contractors_card_shows_the_overall_and_the_board_ranks_it_fairly', // C1's and C2's overall {count, avg}: contractor_profiles.rating_overall and rating_overall_count, kept by account_rating_add; a document holds none
+    falVerified: '0484_a_publishers_licences_are_checked_at_rega', // GET /me's falVerified: account_fal_current(id), over account_fal_checks (0484), the «فال» mark on «حسابي» (19 Nov 2026); a document holds none
   };
 
   /** Document field -> why nothing stores it. */

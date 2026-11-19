@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/badges/official_badge.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 
@@ -285,6 +286,22 @@ class ProfileHeaderCard extends StatelessWidget {
               ),
             ),
           ),
+          // The marks the state gave the account, under the name, as everyone else sees them on its public profile (the
+          // owner, 19 Nov 2026: «verification badges should appear in the user profile page so if the current user pressed
+          // profile they can see it»): «نفاذ» once verified through النفاذ الوطني, «فال» while a broker's FAL is current.
+          if (!isGuest && u != null && (u.nafathVerified || u.falVerified)) ...<Widget>[
+            SizedBox(height: 6.h),
+            Wrap(
+              key: const ValueKey<String>('profileHeaderMarks'),
+              alignment: WrapAlignment.center,
+              spacing: 12.w,
+              runSpacing: 6.h,
+              children: <Widget>[
+                if (u.nafathVerified) const OfficialBadge(OfficialMark.nafath, key: ValueKey<String>('profileHeaderNafath')),
+                if (u.falVerified) const OfficialBadge(OfficialMark.fal, key: ValueKey<String>('profileHeaderFal')),
+              ],
+            ),
+          ],
           SizedBox(height: 8.h),
           _rolePill(),
           SizedBox(height: 8.h),

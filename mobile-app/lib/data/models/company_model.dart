@@ -105,6 +105,10 @@ class UserModel {
   /// When that assertion was made. Empty unless [nafathVerified].
   String nafathVerifiedAt;
 
+  /// The account's FAL licence is verified and current (0484, `/me`'s `falVerified`): «فال» under the name on «حسابي»
+  /// (the owner, 19 Nov 2026). The server's, like [nafathVerified]: never sent back in [toJson].
+  bool falVerified;
+
   // ------------------------------------------------------ reputation, served
   //
   // All four are the server's: the review trigger keeps them on Postgres, and
@@ -232,6 +236,7 @@ class UserModel {
     this.verificationNote = '',
     this.nafathVerified = false,
     this.nafathVerifiedAt = '',
+    this.falVerified = false,
     this.isPublicProfile = false,
   });
 
@@ -327,6 +332,7 @@ class UserModel {
       // (`raw === true`) read it.
       nafathVerified: e['nafathVerified'] == true,
       nafathVerifiedAt: asString(e['nafathVerifiedAt']),
+      falVerified: e['falVerified'] == true,
       isPublicProfile: e['publicProfile'] == true,
     );
   }
