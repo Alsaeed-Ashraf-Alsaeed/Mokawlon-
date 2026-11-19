@@ -10,10 +10,10 @@ import { myThreads } from "@/lib/data/chat";
 import { trades } from "@/lib/data/tradeCatalogue";
 import { displayName, otherParty } from "@/lib/models/chat";
 import { advertKindOf, cardPersonOf, chatCardView, chipKindOf, type CardNames, type ChatCardView } from "@/lib/models/chatCard";
-import { chatsEmptyText, chatsHref, chatsTabFrom, threadsQueryOf, type ChatsTab } from "@/lib/models/chatTabs";
+import { chatsEmptyIcon, chatsEmptyText, chatsHref, chatsTabFrom, threadsQueryOf, type ChatsTab } from "@/lib/models/chatTabs";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { Reveal } from "@/components/motion/Reveal";
-import { ChatCard } from "@/components/chat/ChatCard";
+import { ChatCard, Icon } from "@/components/chat/ChatCard";
 import { ChatsContractDialog } from "@/components/chat/ChatsContract";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ChatsTabs } from "@/components/chat/ChatsTabs";
@@ -135,7 +135,18 @@ export default async function ChatsPage({ searchParams }: { searchParams: Promis
       <ChatsTabs tab={tab} counts={counts} />
       <div className="mt-5">
         {cards.length === 0 ? (
-          <Empty text={chatsEmptyText(tab)} />
+          // The app's picture for the empty tab (chatsEmptyIcon) in a soft disc that sits on the block's top edge and pops
+          // in after it; the block and its words are MeShell's Empty, as before.
+          <div className="relative pt-9">
+            <span
+              aria-hidden="true"
+              data-empty-mark={chatsEmptyIcon(tab)}
+              className="absolute inset-x-0 top-0 z-[1] mx-auto grid size-[4.5rem] place-items-center rounded-full bg-accent-soft text-accent shadow-[var(--shadow-ring)] ring-8 ring-surface transition-[opacity,scale] delay-[var(--duration-fast)] duration-[var(--duration-deliberate)] ease-[var(--ease-pop)] starting:scale-50 starting:opacity-0 motion-reduce:delay-0"
+            >
+              <Icon name={chatsEmptyIcon(tab)} size={30} />
+            </span>
+            <Empty text={chatsEmptyText(tab)} />
+          </div>
         ) : (
           <ul className="flex flex-col gap-3">
             {cards.map((card, i) => (

@@ -537,6 +537,12 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     expect(await inbox({ state: "agreed" })).toContain('<p data-empty="">لا توجد محادثات مكتملة</p>');
     expect(await inbox({ state: "open", kind: "people" })).toContain('<p data-empty="">لا توجد محادثات مع أشخاص بعد</p>');
     expect(await inbox()).toContain('<p data-empty="">لا توجد محادثات نشطة</p>');
+    // Above the words, the app's picture for the tab (chatsEmptyIcon), drawn and never read out.
+    for (const [query, icon] of [[{}, "bubble"], [{ state: "agreed" }, "handshake"], [{ state: "readOnly", kind: "property" }, "property"],
+      [{ state: "open", kind: "people" }, "people"]] as [Record<string, string>, string][]) {
+      const html = await inbox(query);
+      expect(html, icon).toMatch(new RegExp(`<span aria-hidden="true" data-empty-mark="${icon}" class="[^"]*starting:scale-50[^"]*"><svg[\\s\\S]*?</svg></span><p data-empty="">`));
+    }
   });
 
   it("the contract line is a dialog now, once (440069ff): on every tab, an empty one too, for the visitor's own account; no card", async () => {

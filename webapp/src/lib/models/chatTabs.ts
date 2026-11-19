@@ -143,3 +143,24 @@ export function chatsEmptyText(tab: ChatsTab): string {
       return "لا توجد محادثات مع أشخاص بعد";
   }
 }
+
+/** The empty tab's picture, by the site's outline icons' names (ChatCard's Icon). */
+export type ChatsEmptyIcon = "bubble" | "handshake" | "lock" | "property" | "request" | "listing" | "people";
+
+/**
+ * The empty tab's picture, as the app's chatsEmptyIcon (chats_page.dart): a kind's chip its kind's own (chatAboutIcon: a
+ * house, a clipboard, a shop), «الأشخاص» the people, and «الكل» its top tab's own — a chat bubble under «نشطة», the
+ * handshake under «مكتملة», the lock under «مغلقة».
+ */
+export function chatsEmptyIcon(tab: ChatsTab): ChatsEmptyIcon {
+  switch (tab.kind) {
+    case "all":
+      return tab.state === "open" ? "bubble" : tab.state === "agreed" ? "handshake" : "lock";
+    case "property":
+    case "request":
+    case "listing":
+      return tab.kind;
+    case "people":
+      return "people";
+  }
+}

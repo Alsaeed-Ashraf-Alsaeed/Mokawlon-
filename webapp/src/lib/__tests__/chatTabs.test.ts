@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  CHATS_KIND_LABEL, CHATS_STATE_HINT, CHATS_STATE_LABEL, CHATS_STATES, OPEN_ALL, SHOWN_MAX, chatsEmptyText, chatsHref, chatsTabFrom,
+  CHATS_KIND_LABEL, CHATS_STATE_HINT, CHATS_STATE_LABEL, CHATS_STATES, OPEN_ALL, SHOWN_MAX, chatsEmptyIcon, chatsEmptyText, chatsHref, chatsTabFrom,
   chipsOf, countLabel, tabCount, threadsQueryOf, type ChatsKind, type ChatsState, type ChatsTab,
 } from "@/lib/models/chatTabs";
 import { CHAT_PAGE_STATES, CHAT_TAB_KINDS, CHAT_TAB_STATES } from "../../../../backend/core/src/chat.ts";
@@ -226,5 +226,28 @@ describe("an empty tab says what it would hold, as the app's chatsEmptyText", ()
       const block = body.slice(sorted[i].at, i + 1 < sorted.length ? sorted[i + 1].at : body.length);
       expect(cases(block), sorted[i].s).toEqual(expected[sorted[i].s]);
     }
+  });
+});
+
+describe("an empty tab's picture, as the app's chatsEmptyIcon", () => {
+  it("«الكل» its top tab's own, a kind's chip its kind's own (chatAboutIcon), «الأشخاص» the people, read off the Dart", () => {
+    const page = dart("ui/pages/chats_page.dart");
+    const fn = page.slice(page.indexOf("IconData chatsEmptyIcon(ChatTab tab) {"));
+    const body = fn.slice(0, fn.indexOf("\n}\n"));
+    const about = dart("ui/widgets/chat/chat_about.dart");
+    const aboutIcon = (kind: string) => new RegExp(`case ChatAdvertKind\\.${kind}:\\s*return Icons\\.(\\w+);`).exec(about)![1];
+    // The site's outline for each Material icon the app names.
+    const site: Record<string, string> = { chat_bubble_outline: "bubble", handshake_outlined: "handshake", lock_outline: "lock",
+      home_work_outlined: "property", assignment_outlined: "request", storefront_outlined: "listing", people_alt_outlined: "people" };
+    const top: Record<string, string> = { open: "open", agreed: "agreed", closed: "readOnly" };
+    for (const [, state, icon] of body.matchAll(/case ChatTabState\.(\w+):\s*return Icons\.(\w+);/g)) {
+      expect(chatsEmptyIcon({ state: top[state] as ChatsState, kind: "all" }), state).toBe(site[icon]);
+    }
+    for (const kind of ["property", "request", "listing"] as const) {
+      expect(body).toContain(`case ChatTabKind.${kind}:\n      return chatAboutIcon(ChatAdvertKind.${kind});`);
+      for (const state of CHATS_STATES) expect(chatsEmptyIcon({ state, kind }), `${state} ${kind}`).toBe(site[aboutIcon(kind)]);
+    }
+    expect(body).toContain("case ChatTabKind.people:\n      return Icons.people_alt_outlined;");
+    expect(chatsEmptyIcon({ state: "open", kind: "people" })).toBe("people");
   });
 });

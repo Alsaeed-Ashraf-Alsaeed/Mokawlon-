@@ -208,8 +208,8 @@ function Avatar({ avatar }: { avatar: CardAvatar }) {
 }
 
 /** The card's marks (the status chip's lock, each kind's, the person's two marks and their rating's star, an old chat's, an
- *  avatar's) and the tabs' (ChatsTabs: a conversation going on, a deal made, the lock, the hint's info). */
-type IconName = ChipIcon | AdvertKind | "verified" | "shield" | "badge" | "bubble" | "star" | "history" | "person" | "personOff" | "forum" | "handshake" | "info";
+ *  avatar's), the tabs' (ChatsTabs: a conversation going on, a deal made, the lock, the hint's info) and an empty tab's. */
+type IconName = ChipIcon | AdvertKind | "verified" | "shield" | "badge" | "bubble" | "star" | "history" | "person" | "personOff" | "forum" | "handshake" | "info" | "people";
 
 /** The chat pages' outline icons, as the app's Material ones are: one stroke, the colour of the text around it; none of them
  *  carries a word on its own. */
@@ -242,4 +242,6 @@ const PATHS: Readonly<Record<IconName, React.ReactNode>> = {
   history: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>,
   person: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
   personOff: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0M3 3l18 18" /></>,
+  // An empty «الأشخاص» (Icons.people_alt_outlined): two people, one behind the other.
+  people: <><circle cx="9" cy="8.5" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M15 5.2a3.5 3.5 0 0 1 0 6.6M17.5 14.2A6.5 6.5 0 0 1 21.5 20" /></>,
 };
