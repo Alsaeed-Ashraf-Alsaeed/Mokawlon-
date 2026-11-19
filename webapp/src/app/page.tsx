@@ -581,11 +581,13 @@ export default async function Home() {
           subtitle="اطّلع على الأعمال السابقة والتقييمات، وتواصل مباشرة — دون وسيط ودون رسوم."
           href={showingRated ? "/contractors?sort=rating" : "/contractors"}
         >
-          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {/* Still a column on a phone, where the app scrolls its rated contractors sideways (rated_workers_carousel.dart):
-                in a snap row's card (88% of the row) ContractorCard leaves the name about 60px beside the avatar and the
-                stars, «مؤس…». The row waits for the card to draw its stars under the name; then this list takes
-                `snap-row` as the two strips above do. */}
+          <ul
+            className="snap-row grid gap-6 max-sm:gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            style={{ "--snap-item": "88%" } as React.CSSProperties}
+          >
+            {/* On a phone one row that scrolls sideways card by card, as the app's rated contractors do
+                (rated_workers_carousel.dart's ListView); the card draws its stars under the name, so the name keeps the
+                column in an 88% card. From sm the grid. */}
             {workers.map((w, i) => (
               <ContractorCard key={w.href} worker={w} index={i} />
             ))}
