@@ -622,8 +622,9 @@ export function milestoneCardView(page: MilestonesPage, m: ProjectMilestone, c: 
 }
 
 /** The foot: money, not a count — the agreed milestones' sum and the price the customer accepted. Null while none is agreed.
- *  `sumText` and `priceText` are the two figures as the line writes them, for the foot to set them in bold. */
-export interface MoneyView { line: string; sum: number; price: number | null; sumText: string; priceText: string | null }
+ *  `sumText` and `priceText` are the two figures as the line writes them, for the foot to set them in bold. The line is all the
+ *  app draws (`_money`, one Text): no figure here is drawn any other way. */
+export interface MoneyView { line: string; sumText: string; priceText: string | null }
 export function moneyView(page: MilestonesPage, agreedPrice: number | null): MoneyView | null {
   const agreed = page.milestones.filter((m) => m.state !== "proposed");
   if (agreed.length === 0) return null;
@@ -633,8 +634,6 @@ export function moneyView(page: MilestonesPage, agreedPrice: number | null): Mon
     line: priceText === null
       ? `مجموع المراحل المتفق عليها ${sumText}`
       : `مجموع المراحل المتفق عليها ${sumText} من السعر المتفق عليه ${priceText}`,
-    sum,
-    price: agreedPrice,
     sumText,
     priceText,
   };

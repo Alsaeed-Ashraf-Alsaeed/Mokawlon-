@@ -8,9 +8,10 @@
  * `milestonesPageView` reads off the page: a page that is history says so above everything and draws no button; the close, while
  * asked and the hire under way, is pinned above the milestones (sticky and glassy from `md` up) with «تأكيد الإغلاق» and «رفض»
  * for the other side, «سحب الطلب» for whoever asked; «مرحلة» while something can be asked; the timeline, or the empty page and
- * its way in; and the foot — money, never a count: the agreed milestones' sum and the price the customer accepted, in a glassy bar
- * that stays at the bottom, or in a side panel beside the timeline on a wide screen. Presentational: the page's view owns the
- * steps.
+ * its way in; and the foot — money, never a count: the app's one sentence (`_money`), the agreed milestones' sum and the price the
+ * customer accepted, with nothing drawn beside it (no bar, no count, no stepper: the owner's milestones decision, 18 Nov), in a
+ * glassy bar that stays at the bottom, or in a side panel beside the timeline on a wide screen. Presentational: the page's view
+ * owns the steps.
  */
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -46,20 +47,6 @@ function AddButton({ onAdd, busy, block = false }: { onAdd: () => void; busy: bo
 function MoneyLine({ money }: { money: MoneyView }) {
   const parts = lineParts(money.line, money.priceText === null ? [money.sumText] : [money.sumText, money.priceText]);
   return <>{parts.map((p, i) => (p.figure ? <strong key={i} className="font-extrabold text-ink tabular-nums">{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
-}
-
-/** The sum against the price, as a bar (the sentence beside it says the figures; the bar only shows them). */
-function MoneyBar({ money }: { money: MoneyView }) {
-  if (money.price === null || money.price <= 0) return null;
-  const share = Math.max(0, Math.min(1, money.sum / money.price));
-  return (
-    <div aria-hidden="true" className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-tint/45">
-      <div
-        className="h-full origin-right rounded-full bg-linear-to-l from-accent to-[#4c8a63] transition-transform duration-[var(--duration-deliberate)] ease-[var(--ease-emphasized)] starting:scale-x-0"
-        style={{ transform: `scaleX(${share})` }}
-      />
-    </div>
-  );
 }
 
 function ReadOnly({ text }: { text: string }) {
@@ -152,7 +139,6 @@ export function MilestonesBoard({ view, busy, landed, onAdd, onAction, onClosing
           <div className="sticky bottom-4 z-20 mt-2 xl:hidden">
             <div data-money="" className={`rounded-2xl border border-card-edge bg-surface/80 px-4 py-3 text-[0.85rem] leading-relaxed text-ink-muted shadow-[var(--shadow-lift)] backdrop-blur-md ${RISE}`}>
               <MoneyLine money={view.money} />
-              <MoneyBar money={view.money} />
             </div>
           </div>
         )}
@@ -161,9 +147,8 @@ export function MilestonesBoard({ view, busy, landed, onAdd, onAction, onClosing
         <aside className="hidden xl:sticky xl:top-[calc(var(--header-h)+1.5rem)] xl:block">
           <div className={`rounded-[var(--radius-panel)] border border-card-edge bg-surface/85 p-5 shadow-[var(--shadow-soft)] backdrop-blur-md ${RISE}`}>
             {view.money && (
-              <div className="text-[0.9rem] leading-relaxed text-ink-muted">
+              <div data-money="" className="text-[0.9rem] leading-relaxed text-ink-muted">
                 <MoneyLine money={view.money} />
-                <MoneyBar money={view.money} />
               </div>
             )}
             {view.canAdd && <div className={view.money ? "mt-5" : ""}><AddButton onAdd={onAdd} busy={waiting} block /></div>}

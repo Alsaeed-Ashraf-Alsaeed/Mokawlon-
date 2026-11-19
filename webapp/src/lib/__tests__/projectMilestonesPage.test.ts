@@ -431,13 +431,19 @@ describe("THE CLOSE, HISTORY, THE EMPTY PAGE AND THE FOOT, as drawn", () => {
     expect(buttons(history)).toEqual([]);
   });
 
-  it("THE FOOT is money, not a count: the sentence as the app says it, its figures set apart, and a bar of the price", () => {
+  it("THE FOOT is money, not a count: the sentence as the app says it, its figures set apart, and nothing drawn beside it", () => {
     const p = page({ milestones: [wireMilestone(M2, { amount: 20000 }), wireMilestone(M1, { state: "done", amount: 5000 }), wireMilestone(M3, { state: "proposed", amount: 9000 })] });
     const html = board(p);
-    const foot = /<div[^>]*data-money[\s\S]*?<\/div><\/div>/.exec(html)![0];
-    expect(text(foot)).toBe("مجموع المراحل المتفق عليها 25,000 ريال من السعر المتفق عليه 50,000 ريال");
-    expect([...foot.matchAll(/<strong[^>]*>([^<]*)<\/strong>/g)].map((m) => m[1])).toEqual(["25,000 ريال", "50,000 ريال"]);
-    expect(foot).toContain("scaleX(0.5)");
+    // Both places that draw it (the sticky foot, the wide screen's side panel) hold the sentence and nothing else: the app's
+    // `_money` is one Text, and the owner's milestones decision (18 Nov) is no count and no stepper, so no bar either.
+    const feet = [...html.matchAll(/<div[^>]*data-money=""[^>]*>([\s\S]*?)<\/div>/g)].map((m) => m[1]);
+    expect(feet.length).toBe(2);
+    for (const foot of feet) {
+      expect(text(foot)).toBe("مجموع المراحل المتفق عليها 25,000 ريال من السعر المتفق عليه 50,000 ريال");
+      expect([...foot.matchAll(/<strong[^>]*>([^<]*)<\/strong>/g)].map((m) => m[1])).toEqual(["25,000 ريال", "50,000 ريال"]);
+      expect(new Set([...foot.matchAll(/<([a-z][a-z0-9]*)\b/g)].map((m) => m[1]))).toEqual(new Set(["span", "strong"]));
+    }
+    expect(html).not.toMatch(/scaleX|role="progressbar"|<progress\b|<meter\b/);
     expect(text(board(p, { c: { agreedPrice: null } }))).toContain("مجموع المراحل المتفق عليها 25,000 ريال");
     expect(board(page({ milestones: [wireMilestone(M3, { state: "proposed" })] }))).not.toContain("data-money");
   });

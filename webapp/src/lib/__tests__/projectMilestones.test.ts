@@ -424,7 +424,7 @@ describe("the close, the history, the empty page and the foot", () => {
       ],
     });
     expect(moneyView(p, 50000)).toEqual({
-      line: "مجموع المراحل المتفق عليها 20,001 ريال من السعر المتفق عليه 50,000 ريال", sum: 20000.5, price: 50000,
+      line: "مجموع المراحل المتفق عليها 20,001 ريال من السعر المتفق عليه 50,000 ريال",
       sumText: "20,001 ريال", priceText: "50,000 ريال",
     });
     expect(moneyView(p, null)?.line).toBe("مجموع المراحل المتفق عليها 20,001 ريال");
