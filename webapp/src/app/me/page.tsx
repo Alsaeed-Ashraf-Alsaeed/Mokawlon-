@@ -19,7 +19,7 @@ import {
 } from "@/components/me/sections";
 import { adminDb } from "@/lib/firebase/admin";
 import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
-import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
+import { NafathBanner } from "@/components/me/NafathNotice";
 import { roleLabel } from "@/lib/signupRoles";
 import { ProfileRatingCard, type ProfileRatings } from "@/components/ratings/ProfileRatingCard";
 
@@ -146,7 +146,6 @@ export default async function MePage() {
       <div className="mt-6">
         <NafathBanner verified={nafathVerified} gate={nafathGate} />
       </div>
-      <NafathPrompt phone={phone} verified={nafathVerified} gate={nafathGate} />
 
       <div className="mt-8 space-y-10">
         {/* The app's order: «نشاطي», then «أعلن» (the paid-ad form, out of the header since the app moved it into حسابي),

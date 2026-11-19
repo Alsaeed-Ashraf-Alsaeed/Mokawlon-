@@ -470,7 +470,8 @@ describe("the profile page, run on the new backend", () => {
     expect(find(page, ProfileEditor)?.props.renameUnverifies).toBe(true);
     expect(JSON.stringify(find(page, ProfileEditor)?.props)).not.toContain("MARKER");
     expect(find(page, NafathBanner)?.props).toStrictEqual({ verified: false, gate: { requiredForPublishers: true } });
-    expect(find(page, NafathPrompt)?.props).toStrictEqual({ phone: "+966590008006", verified: false, gate: { requiredForPublishers: true } });
+    // The introduction is the home's now (C8's components/me/nafath/NafathPrompt, as the app asks on its home): the profile keeps the banner only.
+    expect(find(page, NafathPrompt) ?? null).toBeNull();
     expect(server.asked).toEqual(["currentMe"]);
   });
 

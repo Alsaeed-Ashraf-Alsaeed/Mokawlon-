@@ -31,6 +31,7 @@ import { PROPERTY_GROUPS } from "@/lib/generated/propertySchema";
 import { PLACES } from "@/lib/cities";
 import { ogImages } from "@/lib/og";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
+import { NafathPrompt } from "@/components/me/nafath/NafathPrompt";
 
 export const metadata: Metadata = {
   title: "عقارات للبيع والإيجار في السعودية | مقاولون",
@@ -105,6 +106,7 @@ export default async function Home() {
     <main>
       {/* Reads again when the visitor comes back to the tab, as the app's page does (ReadsAgainWhenShown). */}
       <ReadsAgainWhenShown />
+      <NafathPrompt />
       {/* The homepage shows six live listings and said nothing about them.
           Organization and WebSite already sit in the root layout; what was
           missing was the one thing the page is actually about. */}

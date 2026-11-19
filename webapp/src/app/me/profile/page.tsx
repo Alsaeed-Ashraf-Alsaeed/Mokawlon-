@@ -7,7 +7,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { currentMe } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { adminDb } from "@/lib/firebase/admin";
-import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
+import { NafathBanner } from "@/components/me/NafathNotice";
 import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
 import { ProfileEditor } from "@/components/me/ProfileEditor";
 import { Empty, MeShell } from "@/components/me/MeShell";
@@ -118,7 +118,6 @@ export default async function ProfilePage() {
       lede="بياناتك كما تظهر للآخرين على المنصة — الاسم، الصورة، المدينة والتخصصات."
     >
       <NafathBanner verified={nafathVerified} gate={nafathGate} />
-      <NafathPrompt phone={phone} verified={nafathVerified} gate={nafathGate} />
       <ProfileEditor initial={data} renameUnverifies={renameUnverifies} />
       {/* The app's tile «أعمالي و مشاريعي السابقة» under «خدماتي و أعمالي» (profile_page.dart), a contractor's only. */}
       {portfolio && (
