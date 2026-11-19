@@ -232,3 +232,16 @@ describe("the sponsored-ad form waits for its photos (sponsored_ad_form_page.dar
     expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.advert}</UploadWaitLine>");
   });
 });
+
+describe("«إضافة مشروع سابق» waits for its pictures (profile_sheets.dart, 10875792)", () => {
+  const form = site("components/me/PortfolioEditor.tsx");
+
+  it("asks the wait before anything, so a picture on its way is never answered with «attach a picture»", () => {
+    expect(form).toMatch(/async function add\(\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*setNotice\(null\);\n\s*if \(!title\.trim\(\) \|\| !note\.trim\(\) \|\| photos\.length === 0\) \{/);
+    expect(form).toMatch(/setPhotoBusy\(true\);\n\s*uploadingNow\(take\.length\);/);
+    expect(form).toMatch(/setPhotoBusy\(false\);\n\s*uploadingNow\(0\);/);
+    expect(form).toMatch(/onClick=\{add\}\n\s*disabled=\{busy\}\n/);
+    expect(form).toContain('{wait.label("أضف المشروع")}');
+    expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.portfolio}</UploadWaitLine>");
+  });
+});

@@ -7,6 +7,8 @@ import { projectPhotosLabel } from "@/lib/projectPhotos";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BusyLabel } from "@/components/Busy";
+import { UploadWaitLine } from "@/components/UploadWaitLine";
+import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { ACCEPTED } from "@/lib/imageAccept";
 import { apiMessage, photoMessage } from "@/lib/api/messages";
 import { addProject, PROJECT_PHOTOS_MAX, removeProject } from "@/lib/api/portfolio";
@@ -74,6 +76,9 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<Array<{ url: string; upload: string }>>([]);
   const [photoBusy, setPhotoBusy] = useState(false);
+  /** Pictures still uploading (the app's 10875792): «أضف المشروع» reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
+  const wait = useUploadWait();
+  const uploadingNow = wait.reporter("photos");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -103,6 +108,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
     const take = files.slice(0, Math.max(0, room));
     if (take.length === 0) return;
     setPhotoBusy(true);
+    uploadingNow(take.length);
     try {
       for (const file of take) {
         const laddered = await ladderPhoto(file);
@@ -122,10 +128,14 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
       setError(PORTFOLIO_COPY.imageFailure);
     } finally {
       setPhotoBusy(false);
+      uploadingNow(0);
     }
   }
 
   async function add() {
+    // A picture joins the list only once its upload is done, so a save now would go without it — or, with none landed
+    // yet, be told to attach one (profile_sheets.dart's _save): nothing is sent, and the line under the button says wait.
+    if (wait.holds()) return;
     setNotice(null);
     if (!title.trim() || !note.trim() || photos.length === 0) {
       setError(PORTFOLIO_COPY.required);
@@ -306,11 +316,14 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
         <button
           type="button"
           onClick={add}
-          disabled={busy || photoBusy}
+          disabled={busy}
           className="btn btn-primary mt-6 disabled:opacity-60"
         >
-          <BusyLabel busy={busy} busyText="جارٍ الإضافة…">أضف المشروع</BusyLabel>
+          <BusyLabel busy={busy} busyText="جارٍ الإضافة…">{wait.label("أضف المشروع")}</BusyLabel>
         </button>
+        <div className="mt-3">
+          <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.portfolio}</UploadWaitLine>
+        </div>
       </section>
     </div>
   );
