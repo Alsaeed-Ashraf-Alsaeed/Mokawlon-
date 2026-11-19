@@ -73,6 +73,7 @@ import { PropertyPreview } from "./PropertyPreview";
 import { ChosenLine, FieldHeading, SpecQuestion } from "./FieldHints";
 import { previewCardOf } from "./previewCard";
 import { NafathSheet } from "@/components/me/nafath/NafathSheet";
+import { ShownAgain } from "./ShownAgain";
 import { currentAttempt, NAFATH_SHEET_WORDS } from "@/lib/nafathMfa";
 import type { NafathGate } from "@/lib/nafath";
 
@@ -215,27 +216,29 @@ export function PropertyForm({
   // The cap as the page last read it: a refresh after the sheet (another ad sent meanwhile) is what the send asks again.
   const pendingNow = useRef(pendingCount);
   useEffect(() => { pendingNow.current = pendingCount; }, [pendingCount]);
-  // Whether Nafath is on (`_loadNafathOffer`), when the form opens and each time the tab is shown again, with the account
-  // read again then (`readAgain`: a Nafath decided elsewhere). What was typed stays.
+  // Whether Nafath is on (`_loadNafathOffer`), when the form opens and each time the page is shown again (<ShownAgain>,
+  // D's helper), with the account read again then (`readAgain`: a Nafath decided elsewhere). What was typed stays. Only the
+  // latest answer counts, and none once Nafath no longer asks.
+  const offerAsk = useRef(0);
+  const askNafathOffer = async () => {
+    const n = ++offerAsk.current;
+    const r = await currentAttempt();
+    if (n === offerAsk.current) setNafathOffered(r.ok || r.code !== "not_configured");
+  };
   useEffect(() => {
     if (!nafathAsked || nafathDone) return;
-    let live = true;
-    const ask = async () => {
-      const r = await currentAttempt();
-      if (live) setNafathOffered(r.ok || r.code !== "not_configured");
-    };
-    void ask();
-    const back = () => {
-      if (document.visibilityState !== "visible") return;
-      router.refresh();
-      void ask();
-    };
-    document.addEventListener("visibilitychange", back);
+    void askNafathOffer();
     return () => {
-      live = false;
-      document.removeEventListener("visibilitychange", back);
+      offerAsk.current++;
     };
-  }, [nafathAsked, nafathDone, router]);
+    // The ask reads only a ref and a setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nafathAsked, nafathDone]);
+  const nafathShownAgain = () => {
+    if (!nafathAsked || nafathDone) return;
+    router.refresh();
+    void askNafathOffer();
+  };
 
   /** The Nafath sheet over the form (the draft stays as it is): true once verified (`_verifyNafath`). */
   function verifyNafath(): Promise<boolean> {
@@ -1123,6 +1126,7 @@ export function PropertyForm({
         />
       </StepPanel>
 
+      <ShownAgain read={nafathShownAgain} />
       {nafathAsked && (
         <NafathSheet
           open={sheetOpen}

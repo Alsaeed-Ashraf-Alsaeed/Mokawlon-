@@ -8,9 +8,11 @@
  * shown; verified and current it is a ✓ line, otherwise the number and «تحقق الآن» (POST /rega/fal/check). Every change
  * of what the account holds goes to `onChanged` — null while it could not be read. The property form's last step and
  * «عقاراتي»'s renewal draw the same card: a valid check is also the renewal that brings back the ads its end hid.
- * Back on the tab it reads again quietly (the owner's rule of 12 Nov 2026), keeping what was typed.
+ * Shown again it reads again quietly (the owner's rule of 12 Nov 2026; fal_check_card.dart's readAgain), keeping what was
+ * typed: through D's one helper, the tab back in view, a back-forward restore, a return inside the site.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import {
   checkFal, falAnswerText, falOkText, readFal, regaFailureText, REGA_WORDS, type FalView,
 } from "@/lib/rega";
@@ -26,7 +28,7 @@ export function FalCheckCard({ enabled, onChanged }: { enabled: boolean; onChang
   const busy = useRef(false);
   useEffect(() => { told.current = onChanged; }, [onChanged]);
 
-  /** GET /rega/fal; `quiet` (back on the tab) keeps what the card shows when it fails, and draws no spinner. */
+  /** GET /rega/fal; `quiet` (shown again) keeps what the card shows when it fails, and draws no spinner. */
   const read = useCallback(async (quiet: boolean) => {
     if (busy.current) return;
     busy.current = true;
@@ -45,10 +47,10 @@ export function FalCheckCard({ enabled, onChanged }: { enabled: boolean; onChang
 
   useEffect(() => {
     void read(false);
-    const shown = () => { if (document.visibilityState === "visible") void read(true); };
-    document.addEventListener("visibilitychange", shown);
-    return () => document.removeEventListener("visibilitychange", shown);
   }, [read]);
+  useReadsAgainWhenShown(() => {
+    void read(true);
+  });
 
   async function check() {
     const typed = number.trim();

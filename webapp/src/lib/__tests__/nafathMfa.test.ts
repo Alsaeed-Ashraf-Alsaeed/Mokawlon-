@@ -16,7 +16,7 @@ vi.mock("react", async (original) => ({
   useEffect: () => {},
   useSyncExternalStore: (_s: unknown, _c: unknown, server?: () => unknown) => server?.(),
 }));
-vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ replace: () => {}, push: () => {}, refresh: () => {} }) }));
+vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ replace: () => {}, push: () => {}, refresh: () => { sets.calls.push("refresh"); } }) }));
 vi.mock("next/image", () => ({ default: function Image() { return null; } }));
 vi.mock("@/components/properties/propertyChoice", () => ({ loadPropertyEngine: async () => ({}) }));
 
@@ -179,6 +179,23 @@ describe("the form's last step asks for Nafath (ff096127)", () => {
     expect(nafath(edited)).toEqual([]);
     expect(all(edited, (e) => name(e.type) === "NafathSheet")).toHaveLength(0);
     expect(nafath(await form("firebase", { nafathVerified: false, nafathGate: { requiredForPublishers: true } }))).toEqual([]);
+  });
+
+  it("shown again while Nafath asks: the account read again and the offer asked again; verified, or an edit, nothing", async () => {
+    const shownAgain = (tree: unknown) => all(tree, (e) => name(e.type) === "ShownAgain");
+    const asking = shownAgain(await form("api", { nafathVerified: false, nafathGate: { requiredForPublishers: true } }));
+    expect(asking).toHaveLength(1);
+    sets.calls = [];
+    (asking[0].props.read as () => void)();
+    expect(sets.calls).toEqual(["refresh"]);
+    const edit = { id: "p1", propertyType: "villa", offerType: "sale", city: "", district: "", specs: {}, images: [], advertiserRole: "owner",
+      adLicenseNumber: "", adLicenseExpiry: "", title: "", description: "", price: 0, area: 0 };
+    for (const props of [{ nafathVerified: true }, { existing: edit, nafathVerified: false }]) {
+      const quiet = shownAgain(await form("api", { ...props, nafathGate: { requiredForPublishers: true } }));
+      sets.calls = [];
+      (quiet[0].props.read as () => void)();
+      expect(sets.calls, JSON.stringify(Object.keys(props))).toEqual([]);
+    }
   });
 
   it("the send opens the sheet first, says why when it closes unverified, and asks the cap again after it", () => {

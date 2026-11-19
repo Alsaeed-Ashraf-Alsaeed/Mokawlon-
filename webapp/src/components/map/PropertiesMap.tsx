@@ -9,6 +9,7 @@ import type { GeoJSONSource, Map as GLMap, MapMouseEvent, Marker as GLMarker } f
 import type { FeatureCollection, Point } from "geojson";
 import { AnimatePresence } from "motion/react";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { beginNav, endNav } from "@/lib/navProgress";
 import { MAP_STYLE, SLOT, loadMapboxGL, type MapboxGL } from "@/lib/mapbox/gl";
 import { mapsConfigured } from "@/lib/maps";
@@ -586,15 +587,12 @@ export function PropertiesMap({ filters }: { filters: BoardFilters }) {
     };
   }, [key, attempt, read]);
 
-  // Shown again (the owner, 12 Nov 2026: «update any page you navigate to it»): the pins read again, quietly — the map,
-  // the cards and the sheet stay drawn while it runs, and a failure keeps them and says nothing.
-  useEffect(() => {
-    const onShown = () => {
-      if (document.visibilityState === "visible") read(keyRef.current, true).catch(() => {});
-    };
-    document.addEventListener("visibilitychange", onShown);
-    return () => document.removeEventListener("visibilitychange", onShown);
-  }, [read]);
+  // Shown again (the owner, 12 Nov 2026: «update any page you navigate to it»; properties_map_page.dart's readAgain): the
+  // pins read again, quietly — the map, the cards and the sheet stay drawn while it runs, and a failure keeps them and
+  // says nothing. Through D's one helper: the tab back in view, a back-forward restore, a return inside the site.
+  useReadsAgainWhenShown(() => {
+    read(keyRef.current, true).catch(() => {});
+  });
 
   // ------------------------------------------------------------------------------------------------------ view
 
