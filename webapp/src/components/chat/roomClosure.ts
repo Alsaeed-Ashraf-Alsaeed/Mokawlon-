@@ -92,12 +92,18 @@ export interface ClosingPlan {
  * sign-in over) says its own sentence, and nothing about the closing is drawn under it; then an account that is gone, which
  * J5 refuses first (0448); then the closing. The line names no closing to a gone account (the app's card is hidden for one),
  * and is drawn in a room that ended, as the app's card is.
+ *
+ * `rate`: an ended hire's rating is offered (R3), which an empty room draws in its list, in place of the invitation to write (the
+ * app's `state.messages.isEmpty && _rateOn == null`); after the ended, gone and closed rooms, which say only why.
  */
-export function closingPlan(c: RoomClosure, room: { empty: boolean; ended: boolean; notice: string | null }): ClosingPlan {
+export function closingPlan(
+  c: RoomClosure, room: { empty: boolean; ended: boolean; notice: string | null; rate?: boolean },
+): ClosingPlan {
   const readOnly = c.closedAs === "readOnly";
   // The app's _closedEmpty: ended with nothing to show, where the sentence alone is said.
   const endedEmpty = room.ended && !!room.notice && room.empty;
-  const middle: RoomMiddle = !room.empty ? "messages" : endedEmpty ? "ended" : c.gone ? "gone" : readOnly ? "closed" : "invite";
+  const middle: RoomMiddle = !room.empty ? "messages" : endedEmpty ? "ended" : c.gone ? "gone" : readOnly ? "closed"
+    : room.rate === true ? "messages" : "invite";
   const bottom = room.empty || room.ended ? null : c.gone ? "gone" : readOnly ? "closed" : null;
   return { line: c.gone ? null : closedLine(c), middle, bottom, composer: !c.gone && !readOnly };
 }
@@ -137,7 +143,8 @@ export class RoomClosing {
   private readonly read: () => Promise<ApiResult<{ thread: unknown }>>;
   private readonly onChange: (view: ClosingView) => void;
   /** Each thread a read brought and that was taken: the room's top card reads what the chat is about from it, a project's hire
-   *  and milestones row included (chatAbout.ts), so the room reads J3 once for both. */
+   *  and milestones row included (chatAbout.ts), and so does R3, whether an ended hire's rating is offered, so the room reads J3
+   *  once for all three. */
   private readonly onThread: (thread: unknown) => void;
 
   constructor(

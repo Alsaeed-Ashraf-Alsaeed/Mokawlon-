@@ -7,12 +7,15 @@ import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import {
   CHAT_ACCEPTED_OFFER, CHAT_CONTRACTOR_OFFER, CHAT_MILESTONES_TITLE, CHAT_MILESTONES_WAITING, CHAT_MY_OFFER, HIRE_DONE, HIRE_UNDER_WAY,
-  PLAN_ADD, PLAN_CLOSE, PLAN_PLUS_TIP, RATE_THANKS, WITHDRAW_LABEL, DONE_QUESTION, ADVERT_GONE,
-  aboutHref, answerLabels, askStateLine, bandView, chatAboutLine, chatHireLine, chatMilestonesLine, chatOfferLabel, chatRateLabel,
-  chatRateQuestion, closeAskWarning, closeAskWords, closeNote, closeWaitsLine, hireEndedOf, milestoneCardHeading, milestoneEndLine,
-  milestoneRefuseHeading, offerHref, planAddSub, planCloseSub, plansLive, roomAboutOf, roomCards, type RoomAbout,
+  PLAN_ADD, PLAN_CLOSE, PLAN_PLUS_TIP, RATE_THANKS, RATE_TITLE, WITHDRAW_LABEL, DONE_QUESTION, ADVERT_GONE,
+  aboutHref, answerLabels, askStateLine, bandView, cardHolding, chatAboutLine, chatHireLine, chatMilestonesLine, chatOfferLabel,
+  chatRateLabel, chatRateQuestion, closeAskWarning, closeAskWords, closeNote, closeWaitsLine, hireEndedOf, landedStep,
+  milestoneCardHeading, milestoneEndLine, milestoneRefuseHeading, offerHref, planAddSub, planCloseSub, plansLive, rateStart, roomAboutOf,
+  roomCards, type RateView, type RoomAbout,
 } from "@/lib/models/chatAbout";
 import { NO_STEPS, RoomSteps, roomMessage, type StepsView } from "@/components/chat/chatRoomEngine";
+import { RateBoxBody, RateInChat } from "@/components/chat/RateInChat";
+import { closingPlan } from "@/components/chat/roomClosure";
 import { MilestoneAskCard } from "@/components/milestones/MilestoneChatCard";
 import { CONFIRM_CLOSE_WORDS, milestonesPage, type MessageAsk, type MilestonesPage } from "@/lib/models/projectMilestones";
 
@@ -23,6 +26,8 @@ const CARDS = dart("ui/widgets/milestones/milestone_chat_cards.dart");
 const ROOM = dart("ui/pages/chat_room_page.dart");
 /** A site sentence as the Dart writes it: the name «X» is `$otherName`, «T» the title. */
 const asDart = (s: string) => s.replaceAll("X", "$otherName").replaceAll("«T»", "$t");
+/** A button React drew disabled: the attribute, not a class name that carries the word. */
+const DISABLED = 'disabled=""';
 
 const thread = (about: Record<string, unknown> | null, o: Record<string, unknown> = {}) => ({
   advertKind: "request", advertId: "req-1", projectSummary: "ترميم فيلا", about, ...o,
@@ -189,6 +194,130 @@ describe("the cards in the chat", () => {
     expect(mine).toContain(">سحب الطلب<");
     expect(mine).toContain("بانتظار موافقة سلطان");
     expect(mine).not.toContain(">قبول<");
+  });
+});
+
+describe("a step's ✓ on its card", () => {
+  const CHECK = 'd="M5 12.5l4.2 4.2L19 7"';
+  const SPIN = 'd="M21 12a9 9 0 0 0-9-9"';
+  const draw = (o: { busy?: "accept" | "reject" | "withdraw" | null; landed?: "accept" | "reject" | "withdraw" | null; a?: MessageAsk }) =>
+    renderToStaticMarkup(createElement(MilestoneAskCard, {
+      messageId: "m1", ask: o.a ?? ask(), state: "open", otherName: "سلطان", thisYear: 2026, time: "", actions: true,
+      waiting: o.landed != null, busy: o.busy ?? null, landed: o.landed ?? null, onAccept: () => {}, onReject: () => {}, onWithdraw: () => {},
+    }));
+  /** The markup of the button whose words are `label`. */
+  const button = (html: string, label: string) => {
+    const at = html.indexOf(`>${label}<`);
+    const start = html.lastIndexOf("<button", at);
+    return html.slice(start, html.indexOf("</button>", at) + 9);
+  };
+
+  it("landed: the button that took the step on its ✓, the words kept under it, every button waiting; none spins", () => {
+    const html = draw({ landed: "accept" });
+    expect(button(html, "قبول")).toContain(CHECK);
+    expect(button(html, "قبول")).toContain(DISABLED);
+    expect(button(html, "رفض مع السبب")).not.toContain(CHECK);
+    expect(button(html, "رفض مع السبب")).toContain(DISABLED);
+    expect(html).not.toContain(SPIN);
+    expect(button(draw({ landed: "reject" }), "رفض مع السبب")).toContain(CHECK);
+    expect(button(draw({ landed: "withdraw", a: ask({ mine: true }) }), "سحب الطلب")).toContain(CHECK);
+  });
+
+  it("CONTROL: out, its spinner and no ✓; at rest, neither", () => {
+    expect(button(draw({ busy: "accept" }), "قبول")).toContain(SPIN);
+    expect(draw({ busy: "accept" })).not.toContain(CHECK);
+    expect(draw({})).not.toContain(CHECK);
+    expect(draw({})).not.toContain(SPIN);
+  });
+
+  it("landedStep: only a card's step that ended its request here; a refusal, the «+», nothing out: none", () => {
+    const out = (key: string, kind: string) => ({ ...NO_STEPS, busy: { key, kind } });
+    expect(landedStep(out("k1", "accept"), { ...NO_STEPS, endedHere: { k1: "accepted" } })).toEqual({ key: "k1", kind: "accept" });
+    expect(landedStep(out("k1", "withdraw"), { ...NO_STEPS, endedHere: { k1: "withdrawn" } })).toEqual({ key: "k1", kind: "withdraw" });
+    expect(landedStep(out("k1", "reject"), { ...NO_STEPS, endedHere: { k1: "rejected" } })).toEqual({ key: "k1", kind: "reject" });
+    // Refused: busy gone, nothing ended.
+    expect(landedStep(out("k1", "accept"), NO_STEPS)).toBeNull();
+    // Still out.
+    expect(landedStep(out("k1", "accept"), { ...out("k1", "accept"), endedHere: { k1: "accepted" } })).toBeNull();
+    // Ended before this step (a step on another card, a re-render).
+    expect(landedStep({ ...out("k1", "accept"), endedHere: { k1: "accepted" } }, { ...NO_STEPS, endedHere: { k1: "accepted" } })).toBeNull();
+    // The «+» ends no card.
+    expect(landedStep(out("+", "plus"), { ...NO_STEPS, endedHere: { "+": "accepted" } })).toBeNull();
+    expect(landedStep(NO_STEPS, { ...NO_STEPS, endedHere: { k1: "accepted" } })).toBeNull();
+  });
+
+  it("cardHolding: the newest card of the request, never an answer's line that came after it", () => {
+    const card1 = { id: "m1", ask: ask({ latest: false }) }, card2 = { id: "m2", ask: ask({ step: "revised" }) };
+    const line = { id: "m3", ask: ask({ step: "accepted", state: "accepted" }) };
+    expect(cardHolding([card1, card2, line, { id: "m4" }], "k1")).toBe("m2");
+    expect(cardHolding([card1], "k1")).toBe("m1");
+    expect(cardHolding([card1, card2], "k2")).toBeNull();
+  });
+});
+
+describe("R3's card, the thanks and its box", () => {
+  const view = (o: Partial<RateView> = {}): RateView => ({ ...rateStart({ requestId: "r", role: "customer" }), ...o });
+  const foot = (v: RateView, offered = true) =>
+    renderToStaticMarkup(createElement(RateInChat, { view: v, offered, otherName: "سلطان", onOpen: () => {} }));
+
+  it("offered: «التقييم», «كيف كان تعاملك مع سلطان؟» and «قيّم سلطان», which waits while the box is up", () => {
+    const html = foot(view());
+    expect(html).toContain("data-rate-card");
+    expect(html).toContain(`>${RATE_TITLE}<`);
+    expect(html).toContain(chatRateQuestion("سلطان"));
+    expect(html).toContain(`${chatRateLabel("سلطان")}<`);
+    expect(html).not.toContain(RATE_THANKS);
+    const up = foot(view({ box: { requestId: "r", role: "customer" } }));
+    expect(up.slice(up.lastIndexOf("<button"))).toContain(DISABLED);
+    expect(html.slice(html.lastIndexOf("<button"))).not.toContain(DISABLED);
+  });
+
+  it("taken: the thanks in its place and no card; said: the line under it; not offered: no card", () => {
+    const thanked = foot(view({ on: null, thanked: true }), false);
+    expect(thanked).toContain(`${RATE_THANKS}</p>`);
+    expect(thanked).toContain("data-rate-thanks");
+    expect(thanked).not.toContain("data-rate-card");
+    // A page read late that still offers it is not drawn over the thanks.
+    expect(foot(view({ thanked: true }), true)).not.toContain("data-rate-card");
+    const said = foot(view({ said: { text: "سبق أن قيّمت هذا المشروع", n: 1 } }));
+    expect(said).toContain("سبق أن قيّمت هذا المشروع</p>");
+    expect(foot(view(), false)).not.toContain("data-rate-card");
+  });
+
+  it("the contractor's box: «قيّم العميل», the stars and the words, «أرسل التقييم», a failure worth another try said inside", () => {
+    const box = { requestId: "r", role: "contractor" as const };
+    const html = renderToStaticMarkup(createElement(RateBoxBody, {
+      view: view({ box, boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" }), box, headingId: "h", otherId: "acc-b", otherName: "سلطان",
+      projectTitle: "ترميم فيلا", onClose: () => {}, onRate: () => {},
+    }));
+    expect(html).toContain('id="h"');
+    expect(html).toContain(">قيّم العميل<");
+    expect(html).toContain("أرسل التقييم");
+    expect(html).toContain('placeholder="كيف كان التواصل والالتزام بالدفعات؟"');
+    expect(html).toContain("تعذر إضافة التقييم، حاول مرة أخرى");
+  });
+
+  it("the customer's box: named «قيّم سلطان», the project at its top, and a skeleton until the review form has asked", () => {
+    const box = { requestId: "r", role: "customer" as const };
+    const html = renderToStaticMarkup(createElement(RateBoxBody, {
+      view: view({ box }), box, headingId: "h", otherId: "acc-b", otherName: "سلطان", projectTitle: "ترميم فيلا",
+      onClose: () => {}, onRate: () => {},
+    }));
+    expect(html).toContain('id="h" class="sr-only">قيّم سلطان<');
+    expect(html).toContain(">ترميم فيلا<");
+    expect(html).toContain("data-rate-skeleton");
+    expect(html).not.toContain("قيّم العميل");
+  });
+
+  it("an empty room draws the offered card in its list, in place of the invitation; gone, closed and ended rooms still say only why", () => {
+    const c = { closedAs: "" as const, project: true, gone: false };
+    const room = (o: { rate?: boolean; ended?: boolean; empty?: boolean } = {}) => ({ empty: o.empty ?? true, ended: o.ended ?? false, notice: o.ended ? "انتهت" : null, rate: o.rate });
+    expect(closingPlan(c, room({ rate: true })).middle).toBe("messages");
+    expect(closingPlan(c, room()).middle).toBe("invite");
+    expect(closingPlan({ ...c, gone: true }, room({ rate: true })).middle).toBe("gone");
+    expect(closingPlan({ ...c, closedAs: "readOnly" }, room({ rate: true })).middle).toBe("closed");
+    expect(closingPlan(c, room({ rate: true, ended: true })).middle).toBe("ended");
+    expect(closingPlan(c, room({ rate: true, empty: false })).middle).toBe("messages");
   });
 });
 

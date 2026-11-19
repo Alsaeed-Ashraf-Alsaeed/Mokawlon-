@@ -19,11 +19,17 @@
  * way to «هذه المحادثة مغلقة لأن الإعلان أُغلق» («… المشروع …» for a project) and a line under the header says the advert
  * closed; the two who agreed keep the composer, and the line says they may go on. A send J5 refuses because the advert closed
  * closes the room at once and offers the words back («نسخ الرسالة»). Back on the tab, the room reads J3 once, so it closes,
- * or opens again, while the visitor looks away. An account that is gone is said first: «هذا الحساب غير موجود» where the
- * composer was, and «حساب غير موجود» as their name.
+ * or opens again, while the visitor looks away; and once when the visitor comes back to it inside the site (the router's back
+ * or forward, `ReadsAgainOnReturn`), which restores the page as the router kept it. An account that is gone is said first:
+ * «هذا الحساب غير موجود» where the composer was, and «حساب غير موجود» as their name.
+ *
+ * Once a project's hire has ended, the foot of the conversation asks each side to rate the other (R3: `RoomRating`, chatAbout.ts,
+ * and `RateInChat`), for as long as the hire's page says this person may.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
+import { restoredFromCache } from "@/components/nav/ReadsAgainWhenShown";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { refresh } from "@/lib/api/auth";
 import {
@@ -37,7 +43,8 @@ import { photoRetry } from "@/lib/photoRetry";
 import { safeImageUrl } from "@/lib/safe";
 import { answerProjectAsk, askProjectClose, proposeMilestone, readMilestones, withdrawProjectAsk } from "@/lib/api/milestones";
 import {
-  bandView, hireEndedOf, milestoneRefuseHeading, plansLive, roomAboutOf, roomCards, type RoomAbout,
+  RoomRating, STEP_DONE_MS, bandView, cardHolding, hireEndedOf, landedStep, milestoneRefuseHeading, plansLive, rateStart, roomAboutOf,
+  roomCards, type RateOn, type RateView, type RoomAbout,
 } from "@/lib/models/chatAbout";
 import { CONFIRM_CLOSE_WORDS, askIsEnd, riyadhDay, type ConfirmWords, type Day } from "@/lib/models/projectMilestones";
 import { ConfirmStep } from "@/components/milestones/ConfirmStep";
@@ -49,8 +56,10 @@ import { ChatAboutBand } from "./ChatAboutBand";
 import {
   LiveRoom, NO_STEPS, RoomSteps, messageTime, roomMessages, sleepFor, type RoomMessage, type RoomView, type StepsView,
 } from "./chatRoomEngine";
+import { RateBox, RateInChat, sendCustomerRating } from "./RateInChat";
 import {
-  COPY_UNSENT, GONE_NOTICE, RoomClosing, closedNotice, closingPlan, isAdvertClosed, roomName, type ClosingView, type RoomClosure,
+  COPY_UNSENT, GONE_NOTICE, RoomClosing, closedNotice, closingPlan, isAdvertClosed, roomClosure, roomName, type ClosingView,
+  type RoomClosure,
 } from "./roomClosure";
 
 /** The Firebase room's sentence for a photo that did not go (ChatRoom's sendImage). */
@@ -90,6 +99,7 @@ export function ChatRoomApi({
   hasOlder,
   closure,
   about: initialAbout = null,
+  rating = null,
   today = riyadhDay(),
 }: {
   chatId: string;
@@ -111,6 +121,9 @@ export function ChatRoomApi({
   /** What the chat is about, as the page's J3 read it (`roomAboutOf`): the top card, a project's hire and milestones row. Null
    *  for the pair's general chat. Each later J3 the room reads (RoomClosing) brings it again. */
   about?: RoomAbout | null;
+  /** R3, as the page read the hire's page (only once the hire has ended): the visitor's side and the project while they may rate
+   *  the other side; null while there is nothing to offer. Each later J3 the room reads asks the hire's page again. */
+  rating?: RateOn | null;
   /** Riyadh's day as the page drew it, so the server's render and the browser's name the same day. */
   today?: Day;
 }) {
@@ -170,13 +183,30 @@ export function ChatRoomApi({
   const [closing, setClosing] = useState<ClosingView>(() => ({ closure, unsent: null }));
   const closer = useRef<RoomClosing | null>(null);
   const [about, setAbout] = useState<RoomAbout | null>(initialAbout);
+  // R3 (`RoomRating`, chatAbout.ts): the page's read of the hire's page; then the hire's page again on each J3 the room takes, once
+  // the hire has ended, and the box's send (`sendCustomerRating`).
+  const [rate, setRate] = useState<RateView>(() => rateStart(rating));
+  const rater = useRef<RoomRating | null>(null);
+  if (rater.current === null) {
+    rater.current = new RoomRating({ on: rating, about: initialAbout, gone: closure.gone }, {
+      page: () => readMilestones(chatId),
+      rateCustomer: (requestId, stars, body) => sendCustomerRating(requestId, stars, body),
+    }, setRate);
+  }
   if (closer.current === null) {
-    closer.current = new RoomClosing(closure, () => readChat(chatId), setClosing, (thread) => setAbout(roomAboutOf(thread)));
+    closer.current = new RoomClosing(closure, () => readChat(chatId), setClosing, (thread) => {
+      const now = roomAboutOf(thread);
+      setAbout(now);
+      void rater.current?.thread(now, roomClosure(thread).gone);
+    });
   }
 
   // A project's milestones, from the room (`RoomSteps`): a card's answer, a request taken back, the «+». One step at a time; each
   // reads J3 again after it, so the top card says what it left, and a refused one asks the conversation again.
   const [steps, setSteps] = useState<StepsView>(NO_STEPS);
+  // A step that landed on a card (`landedStep`): its button's ✓, the card's buttons held STEP_DONE_MS before they give way.
+  const [landed, setLanded] = useState<{ key: string; kind: "accept" | "reject" | "withdraw" } | null>(null);
+  const stepsSeen = useRef<StepsView>(NO_STEPS);
   const stepper = useRef<RoomSteps | null>(null);
   if (stepper.current === null) {
     stepper.current = new RoomSteps({
@@ -187,8 +217,18 @@ export function ChatRoomApi({
       askClose: () => askProjectClose(chatId),
       readAgain: () => void closer.current?.readAgain(),
       nudge: () => room.current?.again(),
-    }, setSteps);
+    }, (next) => {
+      const done = landedStep(stepsSeen.current, next);
+      stepsSeen.current = next;
+      setSteps(next);
+      if (done) setLanded(done);
+    });
   }
+  useEffect(() => {
+    if (landed === null) return;
+    const t = setTimeout(() => setLanded(null), STEP_DONE_MS);
+    return () => clearTimeout(t);
+  }, [landed]);
   const lastWords = useRef<ConfirmWords>(CONFIRM_CLOSE_WORDS);
   if (steps.confirm) lastWords.current = steps.confirm;
 
@@ -333,7 +373,14 @@ export function ChatRoomApi({
   }
 
   const said = view.notice ?? error;
-  const plan = closingPlan(closing.closure, { empty: view.messages.length === 0, ended: view.ended, notice: view.notice });
+  // R3's card is drawn while it is offered and the other account is here (the app's `_rateOn != null && !_otherGone`); an empty room
+  // draws it in its list, in place of the invitation.
+  const rateCard = rate.on !== null && !closing.closure.gone;
+  const plan = closingPlan(closing.closure, { empty: view.messages.length === 0, ended: view.ended, notice: view.notice, rate: rateCard });
+  const foot = (plan.middle === "messages" || plan.middle === "invite") && (rateCard || rate.thanked || rate.said !== null);
+  const r = rater.current;
+  // The card a landed step is on: the newest card of its request, an answer's line aside.
+  const holder = landed ? cardHolding(view.messages, landed.key) : null;
   const name = roomName(otherName, closing.closure.gone);
   const notice = closedNotice(closing.closure.project);
   const unsent = closing.unsent;
@@ -414,9 +461,11 @@ export function ChatRoomApi({
                 otherName={name}
                 thisYear={thisYear}
                 time={messageTime(m.sentAt)}
-                actions={cards.carriesButtons(m.id, m.ask)}
-                waiting={steps.busy !== null}
+                // Once its step landed the card keeps its buttons a moment, the one that took it showing its ✓, the others waiting.
+                actions={cards.carriesButtons(m.id, m.ask) || (landed !== null && holder === m.id)}
+                waiting={steps.busy !== null || (landed !== null && holder === m.id)}
                 busy={steps.busy?.key === m.ask.id && steps.busy.kind !== "plus" ? steps.busy.kind : null}
+                landed={landed !== null && holder === m.id ? landed.kind : null}
                 onAccept={() => s.accept(m.ask!)}
                 onReject={() => s.refuse(m.ask!)}
                 onWithdraw={() => s.withdraw(m.ask!)}
@@ -443,6 +492,12 @@ export function ChatRoomApi({
               </div>
             </li>
           ))}
+          {foot && (
+            // R3, at the foot of the conversation: the newest thing in it, under the last message.
+            <li className="mt-5 flex justify-center">
+              <RateInChat view={rate} offered={rateCard} otherName={name} onOpen={() => r.open()} />
+            </li>
+          )}
           <div ref={bottom} />
         </ol>
 
@@ -569,6 +624,16 @@ export function ChatRoomApi({
       />
       <ConfirmStep open={steps.confirm !== null} words={lastWords.current} onAnswer={(yes) => s.answered(yes)} />
       <MilestoneSheet open={steps.adding} mode="add" otherName={name} today={today} onSubmit={(v) => s.propose(v)} onClose={() => s.addClosed()} />
+      {/* R3's box, opened from the card at the foot; kept here so a read that takes the card away leaves the box as it is. */}
+      <RateBox
+        view={rate}
+        otherId={otherId}
+        otherName={name}
+        projectTitle={about?.title || about?.summary || ""}
+        onClose={() => void r.closed()}
+        onRate={(stars, body) => void r.rate(stars, body)}
+      />
+      <ReadsAgainOnReturn read={() => void closer.current?.readAgain()} />
       {otherId && (
         <ReportOrBlock
           subject={{ account: otherId }}
@@ -595,6 +660,26 @@ export function ChatRoomApi({
       )}
     </>
   );
+}
+
+/**
+ * A RETURN INSIDE THE SITE: the visitor comes back to the room by the router's back or forward, which restores the page as its
+ * cache kept it — the messages the stream then brings up to date, the closing, the top card and R3 as they stood. The room reads J3
+ * once then (`read`: RoomClosing.readAgain, which hands the thread to the top card and to R3). A fresh visit was read on the server
+ * just now and reads nothing (`restoredFromCache`: the router keeps a page's bfcacheId for a back or forward, and makes a new one for
+ * every fresh visit). One read per return, from this mount alone: the tab coming back into view is the room's own listener, and a
+ * second one here would read twice.
+ */
+function ReadsAgainOnReturn({ read }: { read: () => void }) {
+  const router = useRouter();
+  const path = usePathname();
+  const bfcacheId = (router as { bfcacheId?: string }).bfcacheId;
+  useEffect(() => {
+    if (restoredFromCache(path, bfcacheId)) read();
+    // Once per mount, by the page's own id: a new `read` each render is the same read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, bfcacheId]);
+  return null;
 }
 
 /** The few marks the closing draws, in outline as the app's Material ones are (W1's card draws the same): a lock, a

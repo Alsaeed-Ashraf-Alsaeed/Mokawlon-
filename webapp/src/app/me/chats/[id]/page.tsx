@@ -12,11 +12,13 @@ import { ChatRoom } from "@/components/chat/ChatRoom";
 import { ChatRoomApi } from "@/components/chat/ChatRoomApi";
 import { partyName, roomMessages } from "@/components/chat/chatRoomEngine";
 import { roomClosure, roomName } from "@/components/chat/roomClosure";
-import { roomAboutOf } from "@/lib/models/chatAbout";
+import { hireEndedOf, rateOnOf, roomAboutOf } from "@/lib/models/chatAbout";
+import { milestonesPage } from "@/lib/models/projectMilestones";
 import { MeShell } from "@/components/me/MeShell";
 import { decodeSegment } from "@/lib/safe";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { threadWithMessages } from "../../../../../../backend/core/src/chat.ts";
+import { threadMilestones } from "../../../../../../backend/core/src/milestones.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -50,15 +52,26 @@ export default async function ChatRoomPage({ params }: Params) {
  * (`roomClosure`, W2 of the closed-chats plan): the room draws both from it with no read of its own, and the heading names
  * a gone account «حساب غير موجود», as the room does. The same read names what the chat is about (`roomAboutOf`): the room's top
  * card, a project's offer row or its milestones row, and the milestone cards' rules, with no read of their own.
+ *
+ * R3: once the project's hire has ended (done or cancelled, as J3's `about.hire` says) and the other account is here, the same
+ * transaction reads the hire's page (core's threadMilestones, the API's GET /chats/:id/milestones) for whether the visitor may rate
+ * the other side now (`canReview`) and from which side; nothing is read for it while the hire is under way, on any other chat, or
+ * about an account that is gone. Core calls per page: one (threadWithMessages), two for a chat whose hire has ended.
  */
 async function apiRoom(chatId: string) {
   if (!UUID.test(chatId)) notFound();
-  const found = await asVisitor((tx) => threadWithMessages(tx, chatId, FIRST_PAGE));
+  const found = await asVisitor(async (tx) => {
+    const room = await threadWithMessages(tx, chatId, FIRST_PAGE);
+    if (!room) return null;
+    const ended = hireEndedOf(roomAboutOf(room.thread)) && !room.thread.otherGone;
+    return { ...room, hire: ended ? await threadMilestones(tx, chatId) : null };
+  });
   if (!found) redirect(signIn(chatId));
   if (!found.value) notFound();
-  const { thread, messages } = found.value;
+  const { thread, messages, hire } = found.value;
   const name = partyName(thread.otherName);
   const closure = roomClosure(thread);
+  const about = roomAboutOf(thread);
 
   return (
     <MeShell title={roomName(thread.otherName, closure.gone)} lede={thread.projectSummary || undefined} action={allChats}>
@@ -70,7 +83,8 @@ async function apiRoom(chatId: string) {
         initialUnread={thread.unread}
         hasOlder={messages.length >= FIRST_PAGE}
         closure={closure}
-        about={roomAboutOf(thread) ?? undefined}
+        about={about ?? undefined}
+        rating={rateOnOf(about, milestonesPage(hire), closure.gone) ?? undefined}
       />
     </MeShell>
   );

@@ -1,0 +1,316 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+/**
+ * THE RATING IN THE CHAT (R3; the app's ChatRateCard and the room's `_rate`, milestone_chat_cards.dart and chat_room_page.dart,
+ * 55877fb5): once a project's hire has ended, closed in the chat or cancelled, a card at the foot of the conversation asks «كيف كان
+ * تعاملك مع …؟» for as long as the hire's page says this person may rate the other side (`RoomRating`, chatAbout.ts, which the room
+ * keeps). «قيّم …» opens the box the project's page opens:
+ *
+ *  - the contractor's of the customer: the stars and the words (the completion card's RatingForm, the contractor's hint), sent by
+ *    the project through F4 (RateCustomerCard's sendRating) — `sendCustomerRating`, which also says whether a refusal may be tried
+ *    again, in the box, or is said by the room once the box closes;
+ *  - the customer's of the contractor: the review form of the contractor's page (ReviewFormLive: the stars, the detailed scores, the
+ *    words), filed by the contractor's account through F1. It says its own answers; once the box closes the room reads the page again.
+ *
+ * Taken: the card cross-fades into «شكرًا على تقييمك», for good in this room. The card rises in with a soft spring; its star turns
+ * and its stars light in a wave under a pointer; the button morphs to its spinner while a send the box no longer holds is out.
+ * Transform and opacity only; under reduced motion, nothing travels.
+ */
+import { useRef, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { DELIBERATE, EASE, FAST, MEDIUM, STAGGER, seconds } from "@/lib/motion";
+import type { ApiResult } from "@/lib/api/client";
+import { rateOtherParty } from "@/lib/api/plans";
+import {
+  RATE_THANKS, RATE_TITLE, chatRateLabel, chatRateQuestion, mayBeTriedAgain, type RateOn, type RateSent, type RateView,
+} from "@/lib/models/chatAbout";
+import { BACK_LABEL } from "@/lib/models/projectMilestones";
+import { RatingForm } from "@/components/me/PlanCompletionCard";
+import { RATE_CUSTOMER_TITLE } from "@/components/RateCustomerCard";
+import { MilestoneButton } from "@/components/milestones/MilestoneButton";
+import { MilestoneDialog, useDialogId } from "@/components/milestones/MilestoneDialog";
+
+/** The customer's box: fetched when it is first opened, never on the room's first paint (ReviewForm.tsx loads it the same way). */
+const ReviewFormLive = dynamic(() => import("@/components/ReviewFormLive").then((m) => m.ReviewFormLive), { ssr: false });
+
+/** The app's star gold (review_widgets.dart's kStarGold). */
+export const STAR_GOLD = "#E8A33D";
+
+/**
+ * F4 from the chat's box, by the project: RateCustomerCard's sendRating — taken, already on record («سبق أن قيّمت هذا المشروع»), or
+ * refused in the API's sentence («تعذر إضافة التقييم، حاول مرة أخرى» for no answer at all) — and whether a refusal may be tried
+ * again (`mayBeTriedAgain`): no answer, the server's own failure, the meter. Loaded at the send, so the room's first paint carries
+ * none of it. Never throws.
+ */
+export async function sendCustomerRating(
+  requestId: string,
+  stars: number,
+  body: string,
+  rate: (project: string, rate: number, body?: string) => Promise<ApiResult<{ id: string }>> = rateOtherParty,
+): Promise<RateSent> {
+  const seen: { answer: ApiResult<{ id: string }> | null } = { answer: null };
+  const { sendRating } = await import("@/components/RateCustomerCard");
+  const sent = await sendRating(requestId, stars, body, async (project, r, b) => (seen.answer = await rate(project, r, b)));
+  if (sent.ok) return { taken: true };
+  if (sent.already) return { taken: false, already: true, message: sent.message, again: false };
+  const answer = seen.answer;
+  return { taken: false, already: false, message: sent.message, again: answer === null || (!answer.ok && mayBeTriedAgain(answer)) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The card at the foot of the conversation
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+function StarShape({ filled, className }: { filled: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <path
+        d="M12 3.2l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.5l6-.8z"
+        fill={filled ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={filled ? 0 : 1.6}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** The app's rate_review mark, before the button's words. */
+function ReviewMark() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="size-[1.05em] transition-transform duration-[var(--duration-medium)] ease-[var(--ease-emphasized)] group-hover/button:-rotate-12">
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"
+        fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" />
+      <path d="M12 6.6l1 2 2.2.3-1.6 1.5.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.5 2.2-.3z" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Five quiet stars under the question that light, one after another, under a pointer: what the button opens. Drawn only. */
+function StarWave() {
+  return (
+    <span aria-hidden="true" className="flex justify-center gap-1" style={{ color: STAR_GOLD }}>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <span key={i} className="relative grid size-5 place-items-center">
+          <StarShape filled={false} className="size-5 text-ink-faint/45" />
+          <span
+            className="absolute inset-0 grid scale-50 place-items-center opacity-0 transition-[opacity,scale] duration-[var(--duration-medium)] ease-[var(--ease-emphasized)] group-hover:scale-100 group-hover:opacity-100"
+            style={{ transitionDelay: `${i * STAGGER}ms` }}
+          >
+            <StarShape filled className="size-5" />
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export interface RateInChatProps {
+  view: RateView;
+  /** The card is drawn: offered, and the other account is here (the app's `_rateOn != null && !_otherGone`). */
+  offered: boolean;
+  otherName: string;
+  onOpen: () => void;
+}
+
+/** The foot of the conversation: the card while it is offered, the thanks once a rating was taken here, and what the room said
+ *  once the box closed («already», or a refusal by name). */
+export function RateInChat({ view, offered, otherName, onOpen }: RateInChatProps) {
+  const reduced = useReducedMotion() ?? false;
+  // The box is up, or its send is out: the card's button waits; with its spinner only while a send the box no longer holds is out.
+  const waits = view.box !== null || view.sending;
+  const card = offered && !view.thanked;
+  return (
+    <div data-rate-foot="" className="flex w-full flex-col items-center gap-2.5">
+      {/* The card and the thanks share one cell, so one cross-fades into the other in place. The card rises in on the room's first
+          paint too: it is the newest thing in the conversation. */}
+      <div className="grid w-full place-items-center [&>*]:[grid-area:1/1]">
+        <AnimatePresence>
+          {card && (
+            <motion.article
+              key="card"
+              data-rate-card=""
+              aria-label={RATE_TITLE}
+              initial={reduced ? false : { opacity: 0, y: 22, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: reduced ? 1 : 0.96, transition: { duration: seconds(FAST), ease: EASE.exit } }}
+              transition={reduced ? { duration: seconds(FAST) } : { type: "spring", duration: seconds(DELIBERATE), bounce: 0.3 }}
+              className="group relative w-full max-w-[19rem] overflow-hidden rounded-[20px] border border-accent/30 bg-surface shadow-[0_1px_2px_rgba(16,40,27,0.06),0_14px_34px_rgba(16,40,27,0.10)] transition-[box-shadow,border-color] duration-[var(--duration-medium)] hover:border-accent/50 hover:shadow-[0_2px_4px_rgba(16,40,27,0.08),0_20px_44px_rgba(48,101,67,0.16)]"
+            >
+              <header className="flex items-center gap-2 bg-linear-to-l from-tint/70 via-tint/40 to-tint/20 px-3.5 py-2 text-accent">
+                <span className="grid place-items-center transition-transform duration-[var(--duration-medium)] ease-[var(--ease-emphasized)] group-hover:rotate-[18deg] group-hover:scale-110">
+                  <motion.span
+                    className="grid place-items-center"
+                    style={{ color: STAR_GOLD }}
+                    initial={reduced ? false : { opacity: 0, scale: 0.4, rotate: -40 }}
+                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                    transition={{ delay: reduced ? 0 : seconds(MEDIUM), duration: seconds(MEDIUM), ease: EASE.pop }}
+                  >
+                    <StarShape filled className="size-4" />
+                  </motion.span>
+                </span>
+                <span className="text-[12px] font-extrabold">{RATE_TITLE}</span>
+              </header>
+              <div className="flex flex-col items-stretch gap-3 px-4 pb-4 pt-3.5 text-center">
+                <p data-rate-question="" className="text-[13.5px] font-semibold leading-relaxed text-ink">{chatRateQuestion(otherName)}</p>
+                <StarWave />
+                <MilestoneButton
+                  tone="filled"
+                  label={chatRateLabel(otherName)}
+                  icon={<ReviewMark />}
+                  phase={view.sending && view.box === null ? "busy" : "idle"}
+                  disabled={waits}
+                  onClick={onOpen}
+                  block
+                  className="group/button"
+                />
+              </div>
+            </motion.article>
+          )}
+          {view.thanked && (
+            <motion.p
+              key="thanks"
+              role="status"
+              data-rate-thanks=""
+              initial={reduced ? false : { opacity: 0, scale: 0.9, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: seconds(MEDIUM), ease: EASE.pop, delay: reduced ? 0 : seconds(FAST) }}
+              className="flex items-center gap-2 rounded-full border border-accent/20 bg-accent-soft px-4 py-2 text-[13px] font-bold text-accent shadow-[0_6px_18px_rgba(48,101,67,0.14)]"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4">
+                <motion.path
+                  d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"
+                  initial={{ pathLength: reduced ? 1 : 0 }}
+                  animate={{ pathLength: 1 }}
+                  transition={{ duration: seconds(MEDIUM), ease: EASE.enter, delay: reduced ? 0 : seconds(MEDIUM) }}
+                />
+              </svg>
+              {RATE_THANKS}
+            </motion.p>
+          )}
+        </AnimatePresence>
+      </div>
+      <AnimatePresence initial={false}>
+        {view.said && (
+          <motion.p
+            key={view.said.n}
+            role="status"
+            data-rate-said=""
+            initial={reduced ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
+            className="mx-auto max-w-[22rem] rounded-2xl bg-[#eef1ef] px-3.5 py-1.5 text-center text-[12.5px] font-semibold text-ink"
+          >
+            {view.said.text}
+          </motion.p>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The box
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+export interface RateBoxProps {
+  view: RateView;
+  /** The other party's account: the contractor F1 rates, when the visitor is the customer. */
+  otherId: string;
+  otherName: string;
+  /** The project's title, shown at the top of the customer's box as the app's composer shows it. */
+  projectTitle: string;
+  onClose: () => void;
+  /** The contractor's «أرسل التقييم». */
+  onRate: (stars: number, body: string) => void;
+}
+
+/** The box, in the milestones' dialog shell: a sheet that rises on a phone's width, a panel from `sm` up. */
+export function RateBox(p: RateBoxProps) {
+  const id = useDialogId();
+  // What the box was opened for, kept through its exit so the panel does not empty as it leaves.
+  const last = useRef<RateOn | null>(p.view.box);
+  if (p.view.box) last.current = p.view.box;
+  const box = p.view.box ?? last.current;
+  return (
+    <MilestoneDialog open={p.view.box !== null} onClose={p.onClose} labelledBy={id} size={box?.role === "contractor" ? "sm" : "md"}>
+      {box && <RateBoxBody {...p} box={box} headingId={id} />}
+    </MilestoneDialog>
+  );
+}
+
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label={BACK_LABEL}
+      className="grid size-9 shrink-0 place-items-center rounded-full text-ink-muted transition-[transform,background-color,color] duration-[var(--duration-fast)] hover:bg-ink/5 hover:text-ink active:scale-90"
+    >
+      <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+    </button>
+  );
+}
+
+/** What the box holds, for one side: the contractor's stars and words, or the customer's review of the contractor. */
+export function RateBoxBody({ view, box, headingId, otherId, otherName, projectTitle, onClose, onRate }: RateBoxProps & { box: RateOn; headingId: string }) {
+  const reduced = useReducedMotion() ?? false;
+  let body: ReactNode;
+  if (box.role === "contractor") {
+    body = (
+      <div data-rate-box="contractor" className="px-5 pb-5 pt-3 sm:px-7 sm:pb-7 sm:pt-6">
+        <div className="flex items-start justify-between gap-4">
+          <h2 id={headingId} className="text-h3 font-extrabold text-ink">{RATE_CUSTOMER_TITLE}</h2>
+          <CloseButton onClose={onClose} />
+        </div>
+        <div className="mt-4">
+          <RatingForm role="contractor" busy={view.sending} onRate={onRate} />
+        </div>
+        <AnimatePresence initial={false}>
+          {view.boxSaid && (
+            <motion.p
+              key={view.boxSaid}
+              role="alert"
+              initial={reduced ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: seconds(FAST), ease: EASE.enter }}
+              className="mt-3 text-center text-[0.85rem] font-semibold leading-relaxed text-[#c62828]"
+            >
+              {view.boxSaid}
+            </motion.p>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  } else {
+    body = (
+      <div data-rate-box="customer" className="px-3 pb-3 pt-2 sm:px-4 sm:pb-4 sm:pt-3">
+        <div className="flex items-center justify-between gap-3 px-2">
+          <h2 id={headingId} className="sr-only">{chatRateLabel(otherName)}</h2>
+          {projectTitle !== "" ? (
+            <p className="min-w-0 truncate rounded-full bg-accent-soft px-3 py-1 text-[12.5px] font-semibold text-accent">{projectTitle}</p>
+          ) : <span />}
+          <CloseButton onClose={onClose} />
+        </div>
+        {/* The form draws nothing until it has asked which job may be reviewed: a skeleton in its shape stands in until then. */}
+        <div className="peer/review mt-1 empty:hidden [&>form]:mb-0 [&>form]:shadow-none">
+          <ReviewFormLive subject={{ from: "api", account: otherId }} subjectName={otherName} />
+        </div>
+        <div data-rate-skeleton="" aria-hidden="true" className="mt-2 hidden flex-col gap-3 p-4 peer-empty/review:flex">
+          <span className="shimmer h-5 w-40 rounded-full" />
+          <span className="shimmer h-4 w-56 rounded-full" />
+          <span className="mt-2 flex gap-1.5">{[0, 1, 2, 3, 4].map((i) => <span key={i} className="shimmer size-10 rounded-full" />)}</span>
+          <span className="shimmer mt-2 h-24 w-full rounded-xl" />
+          <span className="shimmer h-11 w-32 rounded-full" />
+        </div>
+      </div>
+    );
+  }
+  return body;
+}

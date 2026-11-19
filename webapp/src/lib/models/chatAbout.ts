@@ -9,13 +9,16 @@
  *   mobile-app/lib/ui/widgets/milestones/milestone_chat_cards.dart  a request's card, an answer's line, the «+», the rating card
  *   mobile-app/lib/ui/pages/chat_room_page.dart                  which card carries buttons (`_Cards`), when the «+» is offered
  *
- * Everything comes from the thread the room already reads (core's J3 `about`): no read of its own. READ AS SENT: a kind, a status, a
- * quote, a hire or a milestone state this build does not know is none, never a neighbour. Every word is the app's, copied from the
- * Dart; chatRoomMilestones.test.ts holds them to it. Pure: the components draw what these build.
+ * Everything comes from the thread the room already reads (core's J3 `about`): no read of its own, save R3's, once the hire has
+ * ended (the hire's page, for whether this person may rate the other, through the doors the room hands `RoomRating`). READ AS SENT: a
+ * kind, a status, a quote, a hire or a milestone state this build does not know is none, never a neighbour. Every word is the app's,
+ * copied from the Dart; chatRoomMilestones.test.ts and chatRoomRating.test.ts hold them to it. Pure: the components draw what these
+ * build.
  */
+import type { ApiResult } from "@/lib/api/client";
 import {
-  ASK_ENDED_LINE, atHand, formatRiyals, milestoneDay, milestonesHref, severalUnfinished,
-  type AskKind, type AskState, type ConfirmWords, type Day, type MessageAsk, type MilestonesPage, type OpenAsk,
+  ASK_ENDED_LINE, askIsEnd, atHand, formatRiyals, milestoneDay, milestonesHref, severalUnfinished,
+  type AskKind, type AskState, type ConfirmWords, type Day, type MessageAsk, type MilestonesPage, type OpenAsk, type ProjectRole,
 } from "./projectMilestones";
 import { ABOUT_LEAD, ABOUT_UNTITLED, type AdvertKind } from "./chatCard";
 
@@ -341,7 +344,37 @@ export const closeWaitsLine = (closing: OpenAsk, otherName: string): string => c
   : `طلب ${otherName} إغلاق المشروع، ردّ على طلبه أولًا`;
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// The rating in the chat (R3)
+// A step's ✓ on its card (the button's morph: words, spinner, ✓)
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** How long a card keeps its buttons once its step landed, so the button that took it shows its ✓ (drawn in MEDIUM) and is read
+ *  before the buttons give way. */
+export const STEP_DONE_MS = 900;
+
+/** The step that just LANDED on a card: `before` had it out on one of a card's buttons, `after` has none out and the request ended
+ *  here by it (its endedHere set by this very step). Null for anything else: a refusal (nothing ended, the button goes back to its
+ *  words), the «+», a view with no step. */
+export function landedStep(
+  before: { busy: { key: string; kind: string } | null; endedHere: Readonly<Record<string, unknown>> },
+  after: { busy: unknown; endedHere: Readonly<Record<string, unknown>> },
+): { key: string; kind: "accept" | "reject" | "withdraw" } | null {
+  const b = before.busy;
+  if (b === null || after.busy !== null || !(b.key in after.endedHere) || b.key in before.endedHere) return null;
+  return b.kind === "accept" || b.kind === "reject" || b.kind === "withdraw" ? { key: b.key, kind: b.kind } : null;
+}
+
+/** The message whose card carries `askId`'s buttons: its newest card in the window, an answer's line aside (the line comes after
+ *  the step, and must not take the ✓ from the card it landed on). Null when the window holds none. */
+export function cardHolding(messages: readonly CardMessage[], askId: string): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const ask = messages[i].ask;
+    if (ask && ask.id === askId && !askIsEnd(ask)) return messages[i].id;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The rating in the chat (R3; the app's 55877fb5)
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 export const RATE_TITLE = "التقييم";
@@ -352,3 +385,191 @@ export const RATE_THANKS = "شكرًا على تقييمك";
 /** R3 is offered: the hire ended, the other account is here, and the hire's page says this person may rate the other now. */
 export const rateOffered = (a: RoomAbout | null, page: Pick<MilestonesPage, "canReview" | "otherGone"> | null, gone: boolean): boolean =>
   hireEndedOf(a) && !gone && page !== null && page.canReview && !page.otherGone;
+
+/** What R3 rates from: the visitor's side of the hire, which says which box opens, and its project. */
+export interface RateOn { requestId: string; role: ProjectRole }
+
+/** R3 from a hire's page: its side and project while the page offers the rating (rateOffered), else null. */
+export function rateOnOf(a: RoomAbout | null, page: MilestonesPage | null, gone: boolean): RateOn | null {
+  return page !== null && rateOffered(a, page, gone) ? { requestId: page.requestId, role: page.role } : null;
+}
+
+/** A send that failed for a reason worth another try, which the box says and stays open for: no answer, the server's own failure,
+ *  or the meter (the app's sendMayBeTriedAgain). Anything else is a refusal by name, said by the room once the box is closed. */
+export const mayBeTriedAgain = (r: { status: number; error: { code: string } }): boolean =>
+  r.error.code === "network" || r.status >= 500 || r.error.code === "rate_limited";
+
+/** A rating's send that broke before any answer (the app's kRateSendFailed). */
+export const RATE_SEND_FAILED = "تعذر إضافة التقييم، حاول مرة أخرى";
+
+/** What the contractor's box's send came to (F4): taken; or not, already on record, or refused in words, and whether it may be
+ *  tried again. */
+export type RateSent = { taken: true } | { taken: false; already: boolean; message: string; again: boolean };
+
+/** R3's calls, which the room hands it. */
+export interface RateDoors {
+  /** GET /chats/:id/milestones: the hire's page, whose `canReview` says whether this person may rate the other now. */
+  page(): Promise<ApiResult<MilestonesPage>>;
+  /** F4 from the contractor's box: the stars and the words about the customer, by the project. */
+  rateCustomer(requestId: string, stars: number, body: string): Promise<RateSent>;
+}
+
+/** What the room draws of R3. */
+export interface RateView {
+  /** The card is offered, from the hire's page as last read (role and project); null while there is nothing to offer. */
+  on: RateOn | null;
+  /** The box is open, for this side and project; kept while it is open even when a read takes the card away. */
+  box: RateOn | null;
+  /** The contractor's send is out: the box's button waits, and so does the card's. */
+  sending: boolean;
+  /** A failure worth another try, said in the box, which stays open. */
+  boxSaid: string | null;
+  /** A rating this room sent and the store took: the card gave way to the thanks, for good in this room. */
+  thanked: boolean;
+  /** What the room says once the box closed: «already», or a refusal by name; a count, so the same sentence twice is said twice. */
+  said: { text: string; n: number } | null;
+}
+
+/** R3 before anything: the server page's read of the hire's page, if it offers. */
+export const rateStart = (on: RateOn | null): RateView => ({ on, box: null, sending: false, boxSaid: null, thanked: false, said: null });
+
+/**
+ * THE RATING IN THE CHAT (R3), kept as the app's room keeps it (chat_room_page.dart's `_rateOn`, `_rating`, `_ratedHere`,
+ * `_readRating`, `_rate`): once the project's hire has ended (closed in the chat, finished, or cancelled), a card at the foot of the
+ * conversation asks «كيف كان تعاملك مع …؟» for as long as the hire's page says this person may rate the other side.
+ *
+ * - `thread` is each J3 the room takes: while the hire is under way, about an account that is gone, or once a rating was taken here,
+ *   nothing is offered and nothing is read; else the hire's page is read once (the server page read it on opening) and the card is
+ *   offered while it says `canReview`. Of two reads out at once only the later is taken; a read that fails changes nothing; a read
+ *   sent before a rating was taken here and answered after it does not offer the card again.
+ * - `open` is «قيّم …»: the box the project's page opens. The contractor's (the stars and the words) sends through `rate`: taken, the
+ *   card gives way to «شكرًا على تقييمك» for good; already on record, «سبق أن قيّمت هذا المشروع» and the page read again; refused
+ *   by name, said once the box closes, the card left to ask again; a failure worth another try, said in the box. A box closed while
+ *   its send is out still ends in its answer. The customer's box files its own review and says its own answers; once it closes the
+ *   page is read again, and a page that no longer offers the rating means it was taken: the thanks, and the card gone.
+ *
+ * Read cost: one GET of the hire's page per J3 the room takes once the hire has ended, and one after the customer's box closes or the
+ * contractor's already; none otherwise.
+ */
+export class RoomRating {
+  private v: RateView;
+  private about: RoomAbout | null;
+  private gone: boolean;
+  /** The reads sent: an answer is taken only when no later read was sent. What it offers is judged against the room's latest
+   *  word (what the chat is about, the other account, a rating taken here), so a read still out when the offer ended brings
+   *  nothing back. */
+  private reads = 0;
+  private count = 0;
+  private readonly doors: RateDoors;
+  private readonly onChange: (view: RateView) => void;
+
+  constructor(
+    initial: { on: RateOn | null; about: RoomAbout | null; gone: boolean }, doors: RateDoors, onChange: (view: RateView) => void,
+  ) {
+    this.v = rateStart(initial.on);
+    this.about = initial.about;
+    this.gone = initial.gone;
+    this.doors = doors;
+    this.onChange = onChange;
+  }
+
+  view(): RateView {
+    return this.v;
+  }
+
+  /** A J3 the room took: what the chat is about now, and whether the other account is gone. */
+  async thread(about: RoomAbout | null, gone: boolean): Promise<void> {
+    this.about = about;
+    this.gone = gone;
+    if (!hireEndedOf(about) || gone || this.v.thanked) {
+      if (this.v.on !== null) this.set({ on: null });
+      return;
+    }
+    await this.readOffer();
+  }
+
+  /** «قيّم …»: the box opens, for the side and project the card was offered with. */
+  open(): void {
+    if (this.v.on === null || this.v.box !== null || this.v.sending) return;
+    this.set({ box: this.v.on, boxSaid: null, said: null });
+  }
+
+  /** The contractor's box: «أرسل التقييم» with the stars and the words. */
+  async rate(stars: number, body: string): Promise<void> {
+    const box = this.v.box;
+    if (box === null || box.role !== "contractor" || this.v.sending) return;
+    this.set({ sending: true, boxSaid: null });
+    let sent: RateSent;
+    try {
+      sent = await this.doors.rateCustomer(box.requestId, stars, body);
+    } catch {
+      sent = { taken: false, already: false, message: RATE_SEND_FAILED, again: true };
+    }
+    const stillOpen = this.v.box !== null;
+    if (sent.taken) {
+      this.set({ sending: false, box: null, boxSaid: null, on: null, thanked: true, said: null });
+      return;
+    }
+    if (sent.already) {
+      this.set({ sending: false, box: null, boxSaid: null });
+      this.say(sent.message);
+      await this.readOffer();
+      return;
+    }
+    // Worth another try: the box's to say, and it stays open. A box closed meanwhile says nothing: nothing was taken or refused.
+    if (sent.again) {
+      this.set({ sending: false, boxSaid: stillOpen ? sent.message : null });
+      return;
+    }
+    this.set({ sending: false, box: null, boxSaid: null });
+    this.say(sent.message);
+  }
+
+  /** The box closed (its way out, Escape, the ground). The customer's box said its own answers: the page is read again, and a page
+   *  that no longer offers the rating means it was taken. */
+  async closed(): Promise<void> {
+    const box = this.v.box;
+    if (box === null) return;
+    this.set({ box: null, boxSaid: null });
+    if (box.role !== "customer") return;
+    const page = await this.readPage();
+    if (page === null) return;
+    if (!this.v.thanked && hireEndedOf(this.about) && !this.gone && !page.canReview && !page.otherGone) {
+      this.set({ on: null, thanked: true });
+      return;
+    }
+    this.offerFrom(page);
+  }
+
+  /** The hire's page once, and the card as it says. */
+  private async readOffer(): Promise<void> {
+    const page = await this.readPage();
+    if (page !== null) this.offerFrom(page);
+  }
+
+  /** The page, or null for a read that failed or that a later read (or a word ending the offer) overtook. */
+  private async readPage(): Promise<MilestonesPage | null> {
+    const asked = ++this.reads;
+    let r: ApiResult<MilestonesPage>;
+    try {
+      r = await this.doors.page();
+    } catch {
+      return null;
+    }
+    return r.ok && asked === this.reads ? r.data : null;
+  }
+
+  private offerFrom(page: MilestonesPage): void {
+    const on = this.v.thanked ? null : rateOnOf(this.about, page, this.gone);
+    if (on !== null || this.v.on !== null) this.set({ on });
+  }
+
+  private say(text: string): void {
+    if (text !== "") this.set({ said: { text, n: ++this.count } });
+  }
+
+  private set(change: Partial<RateView>): void {
+    this.v = { ...this.v, ...change };
+    this.onChange(this.v);
+  }
+}

@@ -8,9 +8,10 @@
  * request is a CARD on its sender's side: its heading («طلب مرحلة جديدة من …»), the milestone, its days and amount, its details, a
  * change's old and new lines, what it waits on or what came of it. Only the newest card of a request still open carries buttons
  * (`actions`, the room's `roomCards`): «قبول» and «رفض مع السبب» for the other side, «سحب الطلب» for the one who asked; while any
- * step is out every button waits, and the one whose step is out shows its spinner. An answer or a withdrawal is a LINE across the
- * chat, with a refusal's reason. Words: chatAbout.ts. Each card slides in from its sender's side; the buttons give way softly once
- * the request is answered (transform and opacity only; none under reduced motion).
+ * step is out every button waits, and the one whose step is out shows its spinner; once it landed, its ✓ for a moment (`landed`),
+ * then the buttons give way. An answer or a withdrawal is a LINE across the chat, with a refusal's reason. Words: chatAbout.ts. Each
+ * card slides in from its sender's side; the buttons give way softly once the request is answered (transform and opacity only; none
+ * under reduced motion).
  */
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
@@ -20,7 +21,7 @@ import {
 import {
   formatRiyals, milestoneChangeLines, milestoneRange, type AskState, type MessageAsk,
 } from "@/lib/models/projectMilestones";
-import { MILESTONE_AMBER_GROUND, MILESTONE_AMBER_INK, MILESTONE_RED, MilestoneButton } from "./MilestoneButton";
+import { MILESTONE_AMBER_GROUND, MILESTONE_AMBER_INK, MILESTONE_RED, MilestoneButton, type StepPhase } from "./MilestoneButton";
 
 /** The step out on this card, if any: which of its buttons. */
 export type CardBusy = "accept" | "reject" | "withdraw" | null;
@@ -40,6 +41,9 @@ export interface MilestoneAskCardProps {
   waiting: boolean;
   /** This card's own step out. */
   busy: CardBusy;
+  /** This card's own step LANDED a moment ago (the room's `landedStep`): its button shows its ✓ while the room holds the card's
+   *  buttons for STEP_DONE_MS, then they give way. Static under reduced motion (the ✓ is drawn, not traced). */
+  landed?: CardBusy;
   onAccept: () => void;
   onReject: () => void;
   onWithdraw: () => void;
@@ -56,6 +60,8 @@ export function MilestoneAskCard(p: MilestoneAskCardProps) {
   const to = ask.values;
   const stateLine = askStateLine(ask, state, otherName);
   const [yes, no] = answerLabels(ask.kind);
+  // Each button's face: its ✓ once its step landed, its spinner while its step is out, else its words.
+  const phase = (kind: Exclude<CardBusy, null>): StepPhase => (p.landed === kind ? "done" : p.busy === kind ? "busy" : "idle");
   return (
     <motion.article
       data-milestone-card={p.messageId}
@@ -107,13 +113,13 @@ export function MilestoneAskCard(p: MilestoneAskCardProps) {
               transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
             >
               {ask.mine ? (
-                <MilestoneButton tone="dangerText" label={WITHDRAW_LABEL} phase={p.busy === "withdraw" ? "busy" : "idle"}
+                <MilestoneButton tone="dangerText" label={WITHDRAW_LABEL} phase={phase("withdraw")}
                   disabled={p.waiting} onClick={p.onWithdraw} />
               ) : (
                 <>
-                  <MilestoneButton tone={close ? "danger" : "filled"} label={yes} phase={p.busy === "accept" ? "busy" : "idle"}
+                  <MilestoneButton tone={close ? "danger" : "filled"} label={yes} phase={phase("accept")}
                     disabled={p.waiting} onClick={p.onAccept} />
-                  <MilestoneButton tone="outlined" label={no} phase={p.busy === "reject" ? "busy" : "idle"}
+                  <MilestoneButton tone="outlined" label={no} phase={phase("reject")}
                     disabled={p.waiting} onClick={p.onReject} />
                 </>
               )}
