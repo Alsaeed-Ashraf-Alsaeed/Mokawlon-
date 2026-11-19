@@ -157,28 +157,7 @@ export const OFFER_TYPES: OfferTypeInfo[] =
 ];
 
 export const COMMON_FIELDS: SpecField[] =
-  [
-  {
-    "key": "ageYears",
-    "label": "عمر العقار",
-    "kind": "integer",
-    "unit": "سنة",
-    "min": 0,
-    "max": 200
-  },
-  {
-    "key": "utilities",
-    "label": "الخدمات الواصلة",
-    "kind": "multiChoice",
-    "options": [
-      "كهرباء",
-      "ماء",
-      "صرف صحي",
-      "ألياف بصرية",
-      "غاز مركزي"
-    ]
-  }
-];
+  [];
 
 export const RENT_FIELDS: SpecField[] =
   [
@@ -223,20 +202,7 @@ export const RENT_FIELDS: SpecField[] =
 ];
 
 export const BUILT_FIELDS: SpecField[] =
-  [
-  {
-    "key": "condition",
-    "label": "حالة العقار",
-    "kind": "choice",
-    "options": [
-      "جديد",
-      "مستعمل",
-      "تحت الإنشاء",
-      "عظم"
-    ],
-    "required": true
-  }
-];
+  [];
 
 export const PROPERTY_TYPES: PropertyTypeSpec[] =
   [
@@ -269,11 +235,9 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "kitchens",
-        "label": "عدد المطابخ",
-        "kind": "integer",
-        "min": 0,
-        "max": 20
+        "key": "kitchenInstalled",
+        "label": "المطبخ راكب",
+        "kind": "boolean"
       },
       {
         "key": "floorNumber",
@@ -284,20 +248,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "buildingFloors",
-        "label": "عدد أدوار المبنى",
-        "kind": "integer",
-        "min": 1,
-        "max": 200
-      },
-      {
         "key": "elevator",
         "label": "مصعد",
-        "kind": "boolean"
-      },
-      {
-        "key": "privateEntrance",
-        "label": "مدخل خاص",
         "kind": "boolean"
       },
       {
@@ -340,8 +292,13 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "driverRoom",
-        "label": "غرفة سائق",
+        "key": "roofRights",
+        "label": "سطح خاص",
+        "kind": "boolean"
+      },
+      {
+        "key": "separateMeter",
+        "label": "عداد كهرباء مستقل",
         "kind": "boolean"
       },
       {
@@ -360,22 +317,34 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
-        "key": "streetWidth",
-        "label": "عرض الشارع",
-        "kind": "decimal",
-        "unit": "م",
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
         "min": 0,
         "max": 200
-      },
-      {
-        "key": "separateMeter",
-        "label": "عداد كهرباء مستقل",
-        "kind": "boolean"
-      },
-      {
-        "key": "roofRights",
-        "label": "سطح خاص",
-        "kind": "boolean"
       }
     ],
     "offerTypes": [
@@ -396,12 +365,27 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "residential",
     "fields": [
       {
+        "key": "floorNumber",
+        "label": "الدور",
+        "kind": "integer",
+        "min": 0,
+        "max": 200,
+        "required": true
+      },
+      {
         "key": "rooms",
         "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
         "max": 500,
         "required": true
+      },
+      {
+        "key": "majlis",
+        "label": "عدد المجالس",
+        "kind": "integer",
+        "min": 0,
+        "max": 20
       },
       {
         "key": "livingRooms",
@@ -419,30 +403,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "kitchens",
-        "label": "عدد المطابخ",
-        "kind": "integer",
-        "min": 0,
-        "max": 20
-      },
-      {
-        "key": "floorNumber",
-        "label": "الدور",
-        "kind": "integer",
-        "min": 0,
-        "max": 200,
-        "required": true
-      },
-      {
-        "key": "buildingFloors",
-        "label": "عدد أدوار المبنى",
-        "kind": "integer",
-        "min": 1,
-        "max": 200
-      },
-      {
-        "key": "elevator",
-        "label": "مصعد",
+        "key": "kitchenInstalled",
+        "label": "المطبخ راكب",
         "kind": "boolean"
       },
       {
@@ -456,6 +418,26 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "integer",
         "min": 0,
         "max": 10000
+      },
+      {
+        "key": "maidRoom",
+        "label": "غرفة خادمة",
+        "kind": "boolean"
+      },
+      {
+        "key": "driverRoom",
+        "label": "غرفة سائق",
+        "kind": "boolean"
+      },
+      {
+        "key": "roofRights",
+        "label": "سطح خاص",
+        "kind": "boolean"
+      },
+      {
+        "key": "elevator",
+        "label": "مصعد",
+        "kind": "boolean"
       },
       {
         "key": "furnished",
@@ -480,18 +462,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
-        "key": "balcony",
-        "label": "شرفة / بلكونة",
-        "kind": "boolean"
-      },
-      {
-        "key": "maidRoom",
-        "label": "غرفة خادمة",
-        "kind": "boolean"
-      },
-      {
-        "key": "driverRoom",
-        "label": "غرفة سائق",
+        "key": "separateMeter",
+        "label": "عداد كهرباء مستقل",
         "kind": "boolean"
       },
       {
@@ -510,22 +482,34 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
-        "key": "streetWidth",
-        "label": "عرض الشارع",
-        "kind": "decimal",
-        "unit": "م",
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
         "min": 0,
         "max": 200
-      },
-      {
-        "key": "separateMeter",
-        "label": "عداد كهرباء مستقل",
-        "kind": "boolean"
-      },
-      {
-        "key": "roofRights",
-        "label": "سطح خاص",
-        "kind": "boolean"
       }
     ],
     "offerTypes": [
@@ -550,8 +534,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "عدد الأدوار",
         "kind": "integer",
         "min": 1,
-        "max": 200,
-        "required": true
+        "max": 200
       },
       {
         "key": "rooms",
@@ -591,14 +574,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 20
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
-      {
         "key": "builtArea",
         "label": "مسطحات البناء",
         "kind": "decimal",
@@ -629,8 +604,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "elevator",
-        "label": "مصعد",
+        "key": "heatedPool",
+        "label": "مسبح مدفأ",
         "kind": "boolean"
       },
       {
@@ -649,6 +624,11 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
+        "key": "elevator",
+        "label": "مصعد",
+        "kind": "boolean"
+      },
+      {
         "key": "parkingCount",
         "label": "عدد المواقف",
         "kind": "integer",
@@ -664,8 +644,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "تشطيب عادي",
           "لوكس",
           "سوبر لوكس"
-        ],
-        "required": true
+        ]
       },
       {
         "key": "buildingPermit",
@@ -722,6 +701,48 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "مركزي",
           "صحراوي",
           "شباك"
+        ]
+      },
+      {
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
         ]
       }
     ],
@@ -743,14 +764,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "residential",
     "fields": [
       {
-        "key": "floors",
-        "label": "عدد الأدوار",
-        "kind": "integer",
-        "min": 1,
-        "max": 200,
-        "required": true
-      },
-      {
         "key": "rooms",
         "label": "عدد غرف النوم",
         "kind": "integer",
@@ -788,14 +801,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 20
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
-      {
         "key": "builtArea",
         "label": "مسطحات البناء",
         "kind": "decimal",
@@ -826,8 +831,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "elevator",
-        "label": "مصعد",
+        "key": "heatedPool",
+        "label": "مسبح مدفأ",
         "kind": "boolean"
       },
       {
@@ -836,13 +841,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "basement",
-        "label": "قبو",
-        "kind": "boolean"
-      },
-      {
-        "key": "internalStairs",
-        "label": "درج داخلي",
+        "key": "elevator",
+        "label": "مصعد",
         "kind": "boolean"
       },
       {
@@ -861,8 +861,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "تشطيب عادي",
           "لوكس",
           "سوبر لوكس"
-        ],
-        "required": true
+        ]
       },
       {
         "key": "buildingPermit",
@@ -919,6 +918,267 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "مركزي",
           "صحراوي",
           "شباك"
+        ]
+      },
+      {
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
+        ]
+      }
+    ],
+    "offerTypes": [
+      "sale",
+      "yearlyRent",
+      "monthlyRent",
+      "dailyRent",
+      "investment",
+      "auction",
+      "wantedBuy",
+      "wantedRent",
+      "partnership"
+    ]
+  },
+  {
+    "key": "townhouse",
+    "label": "تاون هاوس",
+    "group": "residential",
+    "fields": [
+      {
+        "key": "floors",
+        "label": "عدد الأدوار",
+        "kind": "integer",
+        "min": 1,
+        "max": 200
+      },
+      {
+        "key": "rooms",
+        "label": "عدد غرف النوم",
+        "kind": "integer",
+        "min": 0,
+        "max": 500,
+        "required": true
+      },
+      {
+        "key": "majlis",
+        "label": "عدد المجالس",
+        "kind": "integer",
+        "min": 0,
+        "max": 20
+      },
+      {
+        "key": "livingRooms",
+        "label": "عدد الصالات",
+        "kind": "integer",
+        "min": 0,
+        "max": 50
+      },
+      {
+        "key": "bathrooms",
+        "label": "عدد دورات المياه",
+        "kind": "integer",
+        "min": 0,
+        "max": 100,
+        "required": true
+      },
+      {
+        "key": "kitchens",
+        "label": "عدد المطابخ",
+        "kind": "integer",
+        "min": 0,
+        "max": 20
+      },
+      {
+        "key": "builtArea",
+        "label": "مسطحات البناء",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 1,
+        "max": 10000000
+      },
+      {
+        "key": "annexesCount",
+        "label": "عدد الملاحق",
+        "kind": "integer",
+        "min": 0,
+        "max": 50
+      },
+      {
+        "key": "maidRoom",
+        "label": "غرفة خادمة",
+        "kind": "boolean"
+      },
+      {
+        "key": "driverRoom",
+        "label": "غرفة سائق",
+        "kind": "boolean"
+      },
+      {
+        "key": "garden",
+        "label": "حديقة / حوش",
+        "kind": "boolean"
+      },
+      {
+        "key": "internalStairs",
+        "label": "درج داخلي",
+        "kind": "boolean"
+      },
+      {
+        "key": "elevator",
+        "label": "مصعد",
+        "kind": "boolean"
+      },
+      {
+        "key": "parkingCount",
+        "label": "عدد المواقف",
+        "kind": "integer",
+        "min": 0,
+        "max": 10000
+      },
+      {
+        "key": "finishing",
+        "label": "التشطيب",
+        "kind": "choice",
+        "options": [
+          "عظم",
+          "تشطيب عادي",
+          "لوكس",
+          "سوبر لوكس"
+        ]
+      },
+      {
+        "key": "buildingPermit",
+        "label": "رقم رخصة البناء",
+        "kind": "text"
+      },
+      {
+        "key": "streetsCount",
+        "label": "عدد الشوارع",
+        "kind": "integer",
+        "min": 0,
+        "max": 4
+      },
+      {
+        "key": "streetWidth",
+        "label": "عرض الشارع",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "facing",
+        "label": "الواجهة",
+        "kind": "choice",
+        "options": [
+          "شمالية",
+          "جنوبية",
+          "شرقية",
+          "غربية",
+          "شمالية شرقية",
+          "شمالية غربية",
+          "جنوبية شرقية",
+          "جنوبية غربية"
+        ]
+      },
+      {
+        "key": "furnished",
+        "label": "التأثيث",
+        "kind": "choice",
+        "options": [
+          "غير مفروشة",
+          "مفروشة جزئيًا",
+          "مفروشة بالكامل"
+        ]
+      },
+      {
+        "key": "aircon",
+        "label": "التكييف",
+        "kind": "choice",
+        "options": [
+          "بدون",
+          "سبليت",
+          "مركزي",
+          "صحراوي",
+          "شباك"
+        ]
+      },
+      {
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
         ]
       }
     ],
@@ -944,8 +1204,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "عدد الأدوار",
         "kind": "integer",
         "min": 1,
-        "max": 200,
-        "required": true
+        "max": 200
       },
       {
         "key": "rooms",
@@ -985,20 +1244,9 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 20
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
-      {
-        "key": "builtArea",
-        "label": "مسطحات البناء",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
+        "key": "garden",
+        "label": "حوش",
+        "kind": "boolean"
       },
       {
         "key": "annexesCount",
@@ -1006,65 +1254,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "integer",
         "min": 0,
         "max": 50
-      },
-      {
-        "key": "maidRoom",
-        "label": "غرفة خادمة",
-        "kind": "boolean"
-      },
-      {
-        "key": "driverRoom",
-        "label": "غرفة سائق",
-        "kind": "boolean"
-      },
-      {
-        "key": "pool",
-        "label": "مسبح",
-        "kind": "boolean"
-      },
-      {
-        "key": "elevator",
-        "label": "مصعد",
-        "kind": "boolean"
-      },
-      {
-        "key": "garden",
-        "label": "حديقة / حوش",
-        "kind": "boolean"
-      },
-      {
-        "key": "basement",
-        "label": "قبو",
-        "kind": "boolean"
-      },
-      {
-        "key": "internalStairs",
-        "label": "درج داخلي",
-        "kind": "boolean"
-      },
-      {
-        "key": "parkingCount",
-        "label": "عدد المواقف",
-        "kind": "integer",
-        "min": 0,
-        "max": 10000
-      },
-      {
-        "key": "finishing",
-        "label": "التشطيب",
-        "kind": "choice",
-        "options": [
-          "عظم",
-          "تشطيب عادي",
-          "لوكس",
-          "سوبر لوكس"
-        ],
-        "required": true
-      },
-      {
-        "key": "buildingPermit",
-        "label": "رقم رخصة البناء",
-        "kind": "text"
       },
       {
         "key": "streetsCount",
@@ -1097,25 +1286,45 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
-        "key": "furnished",
-        "label": "التأثيث",
+        "key": "allowedOccupants",
+        "label": "الفئة",
         "kind": "choice",
         "options": [
-          "غير مفروشة",
-          "مفروشة جزئيًا",
-          "مفروشة بالكامل"
+          "عوائل",
+          "عزّاب",
+          "الجميع"
         ]
       },
       {
-        "key": "aircon",
-        "label": "التكييف",
+        "key": "condition",
+        "label": "حالة العقار",
         "kind": "choice",
         "options": [
-          "بدون",
-          "سبليت",
-          "مركزي",
-          "صحراوي",
-          "شباك"
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
         ]
       }
     ],
@@ -1141,8 +1350,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "عدد الأدوار",
         "kind": "integer",
         "min": 1,
-        "max": 200,
-        "required": true
+        "max": 200
       },
       {
         "key": "rooms",
@@ -1182,14 +1390,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 20
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
-      {
         "key": "builtArea",
         "label": "مسطحات البناء",
         "kind": "decimal",
@@ -1220,8 +1420,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "elevator",
-        "label": "مصعد",
+        "key": "heatedPool",
+        "label": "مسبح مدفأ",
         "kind": "boolean"
       },
       {
@@ -1240,6 +1440,11 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
+        "key": "elevator",
+        "label": "مصعد",
+        "kind": "boolean"
+      },
+      {
         "key": "parkingCount",
         "label": "عدد المواقف",
         "kind": "integer",
@@ -1255,8 +1460,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "تشطيب عادي",
           "لوكس",
           "سوبر لوكس"
-        ],
-        "required": true
+        ]
       },
       {
         "key": "buildingPermit",
@@ -1313,6 +1517,48 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "مركزي",
           "صحراوي",
           "شباك"
+        ]
+      },
+      {
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
         ]
       }
     ],
@@ -1364,27 +1610,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100
       },
       {
-        "key": "annualIncome",
-        "label": "الدخل السنوي",
-        "kind": "decimal",
-        "unit": "ريال",
-        "min": 0,
-        "max": 100000000000
-      },
-      {
-        "key": "occupancyRate",
-        "label": "نسبة الإشغال",
-        "kind": "decimal",
-        "unit": "٪",
-        "min": 0,
-        "max": 100
-      },
-      {
-        "key": "separateMeter",
-        "label": "عداد كهرباء مستقل",
-        "kind": "boolean"
-      },
-      {
         "key": "parkingCount",
         "label": "عدد المواقف",
         "kind": "integer",
@@ -1392,12 +1617,9 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 10000
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
+        "key": "separateMeter",
+        "label": "عدادات كهرباء مستقلة للشقق",
+        "kind": "boolean"
       },
       {
         "key": "builtArea",
@@ -1446,8 +1668,55 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "تشطيب عادي",
           "لوكس",
           "سوبر لوكس"
+        ]
+      },
+      {
+        "key": "annualIncome",
+        "label": "الدخل السنوي",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000000
+      },
+      {
+        "key": "occupancyRate",
+        "label": "نسبة الإشغال",
+        "kind": "decimal",
+        "unit": "٪",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
         ],
         "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
+        ]
       }
     ],
     "offerTypes": [
@@ -1476,13 +1745,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "livingRooms",
-        "label": "عدد الصالات",
-        "kind": "integer",
-        "min": 0,
-        "max": 50
-      },
-      {
         "key": "bathrooms",
         "label": "عدد دورات المياه",
         "kind": "integer",
@@ -1491,30 +1753,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "kitchens",
-        "label": "عدد المطابخ",
-        "kind": "integer",
-        "min": 0,
-        "max": 20
-      },
-      {
-        "key": "floorNumber",
-        "label": "الدور",
-        "kind": "integer",
-        "min": 0,
-        "max": 200,
-        "required": true
-      },
-      {
-        "key": "buildingFloors",
-        "label": "عدد أدوار المبنى",
-        "kind": "integer",
-        "min": 1,
-        "max": 200
-      },
-      {
-        "key": "elevator",
-        "label": "مصعد",
+        "key": "kitchenInstalled",
+        "label": "المطبخ راكب",
         "kind": "boolean"
       },
       {
@@ -1523,11 +1763,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "parkingCount",
-        "label": "عدد المواقف",
-        "kind": "integer",
-        "min": 0,
-        "max": 10000
+        "key": "roofRights",
+        "label": "سطح خاص",
+        "kind": "boolean"
+      },
+      {
+        "key": "elevator",
+        "label": "مصعد",
+        "kind": "boolean"
       },
       {
         "key": "furnished",
@@ -1552,52 +1795,39 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
-        "key": "balcony",
-        "label": "شرفة / بلكونة",
-        "kind": "boolean"
-      },
-      {
-        "key": "maidRoom",
-        "label": "غرفة خادمة",
-        "kind": "boolean"
-      },
-      {
-        "key": "driverRoom",
-        "label": "غرفة سائق",
-        "kind": "boolean"
-      },
-      {
-        "key": "facing",
-        "label": "الواجهة",
-        "kind": "choice",
-        "options": [
-          "شمالية",
-          "جنوبية",
-          "شرقية",
-          "غربية",
-          "شمالية شرقية",
-          "شمالية غربية",
-          "جنوبية شرقية",
-          "جنوبية غربية"
-        ]
-      },
-      {
-        "key": "streetWidth",
-        "label": "عرض الشارع",
-        "kind": "decimal",
-        "unit": "م",
-        "min": 0,
-        "max": 200
-      },
-      {
         "key": "separateMeter",
         "label": "عداد كهرباء مستقل",
         "kind": "boolean"
       },
       {
-        "key": "roofRights",
-        "label": "سطح خاص",
-        "kind": "boolean"
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -1618,48 +1848,22 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "residential",
     "fields": [
       {
-        "key": "rooms",
-        "label": "عدد غرف النوم",
-        "kind": "integer",
-        "min": 0,
-        "max": 500,
-        "required": true
-      },
-      {
-        "key": "livingRooms",
-        "label": "عدد الصالات",
-        "kind": "integer",
-        "min": 0,
-        "max": 50
-      },
-      {
         "key": "bathrooms",
         "label": "عدد دورات المياه",
         "kind": "integer",
         "min": 0,
-        "max": 100,
-        "required": true
+        "max": 100
       },
       {
-        "key": "kitchens",
-        "label": "عدد المطابخ",
-        "kind": "integer",
-        "min": 0,
-        "max": 20
+        "key": "kitchenInstalled",
+        "label": "المطبخ راكب",
+        "kind": "boolean"
       },
       {
         "key": "floorNumber",
         "label": "الدور",
         "kind": "integer",
         "min": 0,
-        "max": 200,
-        "required": true
-      },
-      {
-        "key": "buildingFloors",
-        "label": "عدد أدوار المبنى",
-        "kind": "integer",
-        "min": 1,
         "max": 200
       },
       {
@@ -1671,13 +1875,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "key": "privateEntrance",
         "label": "مدخل خاص",
         "kind": "boolean"
-      },
-      {
-        "key": "parkingCount",
-        "label": "عدد المواقف",
-        "kind": "integer",
-        "min": 0,
-        "max": 10000
       },
       {
         "key": "furnished",
@@ -1707,47 +1904,39 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "maidRoom",
-        "label": "غرفة خادمة",
-        "kind": "boolean"
-      },
-      {
-        "key": "driverRoom",
-        "label": "غرفة سائق",
-        "kind": "boolean"
-      },
-      {
-        "key": "facing",
-        "label": "الواجهة",
-        "kind": "choice",
-        "options": [
-          "شمالية",
-          "جنوبية",
-          "شرقية",
-          "غربية",
-          "شمالية شرقية",
-          "شمالية غربية",
-          "جنوبية شرقية",
-          "جنوبية غربية"
-        ]
-      },
-      {
-        "key": "streetWidth",
-        "label": "عرض الشارع",
-        "kind": "decimal",
-        "unit": "م",
-        "min": 0,
-        "max": 200
-      },
-      {
         "key": "separateMeter",
         "label": "عداد كهرباء مستقل",
         "kind": "boolean"
       },
       {
-        "key": "roofRights",
-        "label": "سطح خاص",
-        "kind": "boolean"
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -1768,18 +1957,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "residential",
     "fields": [
       {
-        "key": "sharingType",
-        "label": "نوع السكن",
-        "kind": "choice",
-        "options": [
-          "غرفة خاصة",
-          "غرفة مشتركة"
-        ],
-        "required": true
-      },
-      {
         "key": "allowedOccupants",
-        "label": "الفئة",
+        "label": "السكن مخصص لـ",
         "kind": "choice",
         "options": [
           "عوائل",
@@ -1790,18 +1969,25 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
+        "key": "residentsCount",
+        "label": "عدد السكان الآخرين في السكن",
+        "kind": "integer",
+        "min": 0,
+        "max": 50
+      },
+      {
         "key": "privateBathroom",
-        "label": "دورة مياه خاصة",
+        "label": "دورة مياه خاصة بالغرفة",
         "kind": "boolean"
       },
       {
-        "key": "mealsIncluded",
-        "label": "وجبات",
+        "key": "privateEntrance",
+        "label": "مدخل خاص",
         "kind": "boolean"
       },
       {
-        "key": "internet",
-        "label": "إنترنت",
+        "key": "kitchenAccess",
+        "label": "يمكن استخدام المطبخ",
         "kind": "boolean"
       },
       {
@@ -1827,16 +2013,13 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
-        "key": "floorNumber",
-        "label": "الدور",
-        "kind": "integer",
-        "min": 0,
-        "max": 200,
-        "required": true
+        "key": "internet",
+        "label": "إنترنت مشمول",
+        "kind": "boolean"
       },
       {
-        "key": "privateEntrance",
-        "label": "مدخل خاص",
+        "key": "mealsIncluded",
+        "label": "وجبات مشمولة",
         "kind": "boolean"
       }
     ],
@@ -1853,16 +2036,8 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "residential",
     "fields": [
       {
-        "key": "bedsInRoom",
-        "label": "عدد الأشخاص في الغرفة",
-        "kind": "integer",
-        "min": 1,
-        "max": 50,
-        "required": true
-      },
-      {
         "key": "allowedOccupants",
-        "label": "الفئة",
+        "label": "السكن مخصص لـ",
         "kind": "choice",
         "options": [
           "عوائل",
@@ -1873,18 +2048,57 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
+        "key": "bedsInRoom",
+        "label": "عدد الأشخاص في الغرفة",
+        "kind": "integer",
+        "min": 1,
+        "max": 50,
+        "required": true
+      },
+      {
+        "key": "residentKind",
+        "label": "نوع السكن",
+        "kind": "choice",
+        "options": [
+          "موظفون",
+          "طلاب",
+          "عمال",
+          "الجميع"
+        ]
+      },
+      {
+        "key": "residentsCount",
+        "label": "عدد السكان في السكن كاملًا",
+        "kind": "integer",
+        "min": 1,
+        "max": 200
+      },
+      {
+        "key": "homeArea",
+        "label": "مساحة السكن كاملًا",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 1,
+        "max": 100000
+      },
+      {
         "key": "privateBathroom",
-        "label": "دورة مياه خاصة",
+        "label": "دورة مياه داخل الغرفة",
+        "kind": "boolean"
+      },
+      {
+        "key": "kitchenAccess",
+        "label": "يمكن استخدام المطبخ",
         "kind": "boolean"
       },
       {
         "key": "mealsIncluded",
-        "label": "وجبات",
+        "label": "وجبات مشمولة",
         "kind": "boolean"
       },
       {
         "key": "internet",
-        "label": "إنترنت",
+        "label": "إنترنت مشمول",
         "kind": "boolean"
       },
       {
@@ -1914,7 +2128,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "fields": [
       {
         "key": "rooms",
-        "label": "عدد غرف النوم",
+        "label": "عدد الغرف",
         "kind": "integer",
         "min": 0,
         "max": 500,
@@ -1929,34 +2143,11 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "furnished",
-        "label": "التأثيث",
-        "kind": "choice",
-        "options": [
-          "غير مفروشة",
-          "مفروشة جزئيًا",
-          "مفروشة بالكامل"
-        ]
-      },
-      {
-        "key": "aircon",
-        "label": "التكييف",
-        "kind": "choice",
-        "options": [
-          "بدون",
-          "سبليت",
-          "مركزي",
-          "صحراوي",
-          "شباك"
-        ]
-      },
-      {
         "key": "floorNumber",
         "label": "الدور",
         "kind": "integer",
         "min": 0,
-        "max": 200,
-        "required": true
+        "max": 200
       },
       {
         "key": "elevator",
@@ -1971,9 +2162,16 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 10000
       },
       {
-        "key": "tourismLicense",
-        "label": "رقم الترخيص السياحي",
-        "kind": "text"
+        "key": "aircon",
+        "label": "التكييف",
+        "kind": "choice",
+        "options": [
+          "بدون",
+          "سبليت",
+          "مركزي",
+          "صحراوي",
+          "شباك"
+        ]
       },
       {
         "key": "reception",
@@ -1984,6 +2182,47 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "key": "housekeeping",
         "label": "تنظيف دوري",
         "kind": "boolean"
+      },
+      {
+        "key": "tourismLicense",
+        "label": "رقم الترخيص السياحي",
+        "kind": "text"
+      },
+      {
+        "key": "weekendPrice",
+        "label": "سعر نهاية الأسبوع",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 10000000
+      },
+      {
+        "key": "holidayPrice",
+        "label": "سعر أيام الأعياد والإجازات",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 10000000
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -2040,6 +2279,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
+        "key": "builtArea",
+        "label": "مسطحات البناء",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 1,
+        "max": 10000000
+      },
+      {
         "key": "annualIncome",
         "label": "الدخل السنوي",
         "kind": "decimal",
@@ -2056,20 +2303,24 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
       },
       {
-        "key": "builtArea",
-        "label": "مسطحات البناء",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -2082,6 +2333,87 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
       "wantedBuy",
       "wantedRent",
       "partnership"
+    ]
+  },
+  {
+    "key": "workerHousing",
+    "label": "سكن عمال",
+    "group": "residential",
+    "fields": [
+      {
+        "key": "capacity",
+        "label": "عدد الأسرّة",
+        "kind": "integer",
+        "min": 1,
+        "max": 100000,
+        "required": true
+      },
+      {
+        "key": "rooms",
+        "label": "عدد الغرف",
+        "kind": "integer",
+        "min": 1,
+        "max": 10000
+      },
+      {
+        "key": "bathrooms",
+        "label": "عدد دورات المياه",
+        "kind": "integer",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "kitchens",
+        "label": "عدد المطابخ",
+        "kind": "integer",
+        "min": 0,
+        "max": 20
+      },
+      {
+        "key": "aircon",
+        "label": "التكييف",
+        "kind": "choice",
+        "options": [
+          "بدون",
+          "سبليت",
+          "مركزي",
+          "صحراوي",
+          "شباك"
+        ]
+      },
+      {
+        "key": "municipalLicense",
+        "label": "رقم الرخصة البلدية",
+        "kind": "text"
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      }
+    ],
+    "offerTypes": [
+      "yearlyRent",
+      "monthlyRent",
+      "sale",
+      "investment",
+      "wantedRent",
+      "wantedBuy"
     ]
   },
   {
@@ -2101,8 +2433,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
-        "max": 100,
-        "required": true
+        "max": 100
+      },
+      {
+        "key": "majlis",
+        "label": "عدد المجالس",
+        "kind": "integer",
+        "min": 0,
+        "max": 20
       },
       {
         "key": "bathrooms",
@@ -2113,13 +2451,18 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "heatedPool",
-        "label": "مسبح مدفأ",
+        "key": "twoSections",
+        "label": "قسمان (رجال ونساء)",
         "kind": "boolean"
       },
       {
         "key": "pool",
         "label": "مسبح",
+        "kind": "boolean"
+      },
+      {
+        "key": "heatedPool",
+        "label": "مسبح مدفأ",
         "kind": "boolean"
       },
       {
@@ -2159,6 +2502,16 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
         "key": "weekendPrice",
         "label": "سعر نهاية الأسبوع",
         "kind": "decimal",
@@ -2173,6 +2526,26 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "unit": "ريال",
         "min": 0,
         "max": 10000000
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -2204,8 +2577,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "عدد غرف النوم",
         "kind": "integer",
         "min": 0,
-        "max": 100,
-        "required": true
+        "max": 100
+      },
+      {
+        "key": "majlis",
+        "label": "عدد المجالس",
+        "kind": "integer",
+        "min": 0,
+        "max": 20
       },
       {
         "key": "bathrooms",
@@ -2216,13 +2595,18 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "heatedPool",
-        "label": "مسبح مدفأ",
+        "key": "twoSections",
+        "label": "قسمان (رجال ونساء)",
         "kind": "boolean"
       },
       {
         "key": "pool",
         "label": "مسبح",
+        "kind": "boolean"
+      },
+      {
+        "key": "heatedPool",
+        "label": "مسبح مدفأ",
         "kind": "boolean"
       },
       {
@@ -2262,6 +2646,16 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
         "key": "weekendPrice",
         "label": "سعر نهاية الأسبوع",
         "kind": "decimal",
@@ -2276,6 +2670,26 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "unit": "ريال",
         "min": 0,
         "max": 10000000
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ],
+        "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -2324,8 +2738,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "عدد دورات المياه",
         "kind": "integer",
         "min": 0,
-        "max": 100,
-        "required": true
+        "max": 100
       },
       {
         "key": "sittingAreas",
@@ -2333,8 +2746,26 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
+        "key": "allowedOccupants",
+        "label": "الفئة",
+        "kind": "choice",
+        "options": [
+          "عوائل",
+          "عزّاب",
+          "الجميع"
+        ]
+      },
+      {
         "key": "weekendPrice",
         "label": "سعر نهاية الأسبوع",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 10000000
+      },
+      {
+        "key": "holidayPrice",
+        "label": "سعر أيام الأعياد والإجازات",
         "kind": "decimal",
         "unit": "ريال",
         "min": 0,
@@ -2358,14 +2789,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "label": "مزرعة",
     "group": "leisure",
     "fields": [
-      {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
       {
         "key": "plantedArea",
         "label": "المساحة المزروعة",
@@ -2422,6 +2845,26 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "key": "barns",
         "label": "حظائر مواشي",
         "kind": "boolean"
+      },
+      {
+        "key": "deedType",
+        "label": "نوع الصك",
+        "kind": "choice",
+        "options": [
+          "إلكتروني",
+          "موحّد",
+          "زراعي",
+          "حجة استحكام",
+          "غير ذلك"
+        ]
+      },
+      {
+        "key": "weekendPrice",
+        "label": "سعر نهاية الأسبوع",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 10000000
       }
     ],
     "offerTypes": [
@@ -2448,6 +2891,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "unit": "م",
         "min": 0,
         "max": 500
+      },
+      {
+        "key": "streetWidth",
+        "label": "عرض الشارع",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
       },
       {
         "key": "ceilingHeight",
@@ -2494,11 +2945,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "text"
       },
       {
-        "key": "currentLeaseEnd",
-        "label": "نهاية عقد الإيجار الحالي",
-        "kind": "text"
-      },
-      {
         "key": "aircon",
         "label": "التكييف",
         "kind": "choice",
@@ -2509,6 +2955,43 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "صحراوي",
           "شباك"
         ]
+      },
+      {
+        "key": "currentLeaseEnd",
+        "label": "نهاية عقد الإيجار الحالي",
+        "kind": "text"
+      },
+      {
+        "key": "currentRent",
+        "label": "الإيجار السنوي للمالك",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000
+      },
+      {
+        "key": "includesFixtures",
+        "label": "شامل الديكور والمعدات",
+        "kind": "boolean"
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -2590,6 +3073,43 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "unit": "م",
         "min": 0,
         "max": 200
+      },
+      {
+        "key": "currentLeaseEnd",
+        "label": "نهاية عقد الإيجار الحالي",
+        "kind": "text"
+      },
+      {
+        "key": "currentRent",
+        "label": "الإيجار السنوي للمالك",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000
+      },
+      {
+        "key": "includesFixtures",
+        "label": "شامل الديكور والمعدات",
+        "kind": "boolean"
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -2614,24 +3134,21 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "الدور",
         "kind": "integer",
         "min": 0,
-        "max": 200,
-        "required": true
+        "max": 200
       },
       {
         "key": "rooms",
         "label": "عدد الغرف",
         "kind": "integer",
         "min": 0,
-        "max": 500,
-        "required": true
+        "max": 500
       },
       {
         "key": "bathrooms",
         "label": "عدد دورات المياه",
         "kind": "integer",
         "min": 0,
-        "max": 100,
-        "required": true
+        "max": 100
       },
       {
         "key": "furnished",
@@ -2676,6 +3193,43 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "صحراوي",
           "شباك"
         ]
+      },
+      {
+        "key": "currentLeaseEnd",
+        "label": "نهاية عقد الإيجار الحالي",
+        "kind": "text"
+      },
+      {
+        "key": "currentRent",
+        "label": "الإيجار السنوي للمالك",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000
+      },
+      {
+        "key": "includesFixtures",
+        "label": "شامل الديكور والمعدات",
+        "kind": "boolean"
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -2716,8 +3270,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "عدد الأدوار",
         "kind": "integer",
         "min": 1,
-        "max": 200,
-        "required": true
+        "max": 200
       },
       {
         "key": "parkingCount",
@@ -2725,22 +3278,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "integer",
         "min": 0,
         "max": 10000
-      },
-      {
-        "key": "occupancyRate",
-        "label": "نسبة الإشغال",
-        "kind": "decimal",
-        "unit": "٪",
-        "min": 0,
-        "max": 100
-      },
-      {
-        "key": "annualIncome",
-        "label": "الدخل السنوي",
-        "kind": "decimal",
-        "unit": "ريال",
-        "min": 0,
-        "max": 100000000000
       },
       {
         "key": "elevatorsCount",
@@ -2753,6 +3290,41 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "key": "anchorTenants",
         "label": "مستأجر رئيسي",
         "kind": "text"
+      },
+      {
+        "key": "annualIncome",
+        "label": "الدخل السنوي",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000000
+      },
+      {
+        "key": "occupancyRate",
+        "label": "نسبة الإشغال",
+        "kind": "decimal",
+        "unit": "٪",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -2781,16 +3353,22 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "apartmentsCount",
-        "label": "عدد الشقق",
+        "key": "officesCount",
+        "label": "عدد المكاتب",
         "kind": "integer",
         "min": 0,
-        "max": 5000,
-        "required": true
+        "max": 5000
       },
       {
         "key": "shopsCount",
         "label": "عدد المحلات",
+        "kind": "integer",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "apartmentsCount",
+        "label": "عدد الشقق",
         "kind": "integer",
         "min": 0,
         "max": 5000
@@ -2803,27 +3381,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100
       },
       {
-        "key": "annualIncome",
-        "label": "الدخل السنوي",
-        "kind": "decimal",
-        "unit": "ريال",
-        "min": 0,
-        "max": 100000000000
-      },
-      {
-        "key": "occupancyRate",
-        "label": "نسبة الإشغال",
-        "kind": "decimal",
-        "unit": "٪",
-        "min": 0,
-        "max": 100
-      },
-      {
-        "key": "separateMeter",
-        "label": "عداد كهرباء مستقل",
-        "kind": "boolean"
-      },
-      {
         "key": "parkingCount",
         "label": "عدد المواقف",
         "kind": "integer",
@@ -2831,12 +3388,9 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 10000
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
+        "key": "separateMeter",
+        "label": "عدادات كهرباء مستقلة للوحدات",
+        "kind": "boolean"
       },
       {
         "key": "builtArea",
@@ -2885,8 +3439,55 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "تشطيب عادي",
           "لوكس",
           "سوبر لوكس"
+        ]
+      },
+      {
+        "key": "annualIncome",
+        "label": "الدخل السنوي",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000000
+      },
+      {
+        "key": "occupancyRate",
+        "label": "نسبة الإشغال",
+        "kind": "decimal",
+        "unit": "٪",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
         ],
         "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
+        ]
       }
     ],
     "offerTypes": [
@@ -2915,16 +3516,22 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "apartmentsCount",
-        "label": "عدد الشقق",
+        "key": "officesCount",
+        "label": "عدد المكاتب",
         "kind": "integer",
         "min": 0,
-        "max": 5000,
-        "required": true
+        "max": 5000
       },
       {
         "key": "shopsCount",
         "label": "عدد المحلات",
+        "kind": "integer",
+        "min": 0,
+        "max": 5000
+      },
+      {
+        "key": "apartmentsCount",
+        "label": "عدد الشقق",
         "kind": "integer",
         "min": 0,
         "max": 5000
@@ -2937,27 +3544,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100
       },
       {
-        "key": "annualIncome",
-        "label": "الدخل السنوي",
-        "kind": "decimal",
-        "unit": "ريال",
-        "min": 0,
-        "max": 100000000000
-      },
-      {
-        "key": "occupancyRate",
-        "label": "نسبة الإشغال",
-        "kind": "decimal",
-        "unit": "٪",
-        "min": 0,
-        "max": 100
-      },
-      {
-        "key": "separateMeter",
-        "label": "عداد كهرباء مستقل",
-        "kind": "boolean"
-      },
-      {
         "key": "parkingCount",
         "label": "عدد المواقف",
         "kind": "integer",
@@ -2965,12 +3551,9 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 10000
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
+        "key": "separateMeter",
+        "label": "عدادات كهرباء مستقلة للوحدات",
+        "kind": "boolean"
       },
       {
         "key": "builtArea",
@@ -3019,8 +3602,55 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "تشطيب عادي",
           "لوكس",
           "سوبر لوكس"
+        ]
+      },
+      {
+        "key": "annualIncome",
+        "label": "الدخل السنوي",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000000
+      },
+      {
+        "key": "occupancyRate",
+        "label": "نسبة الإشغال",
+        "kind": "decimal",
+        "unit": "٪",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
         ],
         "required": true
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
+        ]
       }
     ],
     "offerTypes": [
@@ -3070,8 +3700,7 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "label": "عدد الأدوار",
         "kind": "integer",
         "min": 1,
-        "max": 200,
-        "required": true
+        "max": 200
       },
       {
         "key": "elevatorsCount",
@@ -3088,12 +3717,9 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 10000
       },
       {
-        "key": "occupancyRate",
-        "label": "نسبة الإشغال",
-        "kind": "decimal",
-        "unit": "٪",
-        "min": 0,
-        "max": 100
+        "key": "restaurant",
+        "label": "مطعم",
+        "kind": "boolean"
       },
       {
         "key": "annualIncome",
@@ -3104,9 +3730,31 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100000000000
       },
       {
-        "key": "restaurant",
-        "label": "مطعم",
-        "kind": "boolean"
+        "key": "occupancyRate",
+        "label": "نسبة الإشغال",
+        "kind": "decimal",
+        "unit": "٪",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3179,6 +3827,43 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "صحراوي",
           "شباك"
         ]
+      },
+      {
+        "key": "currentLeaseEnd",
+        "label": "نهاية عقد الإيجار الحالي",
+        "kind": "text"
+      },
+      {
+        "key": "currentRent",
+        "label": "الإيجار السنوي للمالك",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000
+      },
+      {
+        "key": "includesFixtures",
+        "label": "شامل الديكور والمعدات",
+        "kind": "boolean"
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3213,6 +3898,11 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 50
       },
       {
+        "key": "twoSections",
+        "label": "قسمان (رجال ونساء)",
+        "kind": "boolean"
+      },
+      {
         "key": "equippedKitchen",
         "label": "مطبخ مجهز",
         "kind": "boolean"
@@ -3240,6 +3930,43 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "صحراوي",
           "شباك"
         ]
+      },
+      {
+        "key": "currentLeaseEnd",
+        "label": "نهاية عقد الإيجار الحالي",
+        "kind": "text"
+      },
+      {
+        "key": "currentRent",
+        "label": "الإيجار السنوي للمالك",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000
+      },
+      {
+        "key": "includesFixtures",
+        "label": "شامل الديكور والمعدات",
+        "kind": "boolean"
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3277,22 +4004,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "annualIncome",
-        "label": "الدخل السنوي",
-        "kind": "decimal",
-        "unit": "ريال",
-        "min": 0,
-        "max": 100000000000
-      },
-      {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
-      {
         "key": "streetsCount",
         "label": "عدد الشوارع",
         "kind": "integer",
@@ -3303,6 +4014,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "key": "operatingCompany",
         "label": "الشركة المشغلة",
         "kind": "text"
+      },
+      {
+        "key": "annualIncome",
+        "label": "الدخل السنوي",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000000
       }
     ],
     "offerTypes": [
@@ -3365,6 +4084,43 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "صحراوي",
           "شباك"
         ]
+      },
+      {
+        "key": "currentLeaseEnd",
+        "label": "نهاية عقد الإيجار الحالي",
+        "kind": "text"
+      },
+      {
+        "key": "currentRent",
+        "label": "الإيجار السنوي للمالك",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000
+      },
+      {
+        "key": "includesFixtures",
+        "label": "شامل الديكور والمعدات",
+        "kind": "boolean"
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3441,6 +4197,43 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "صحراوي",
           "شباك"
         ]
+      },
+      {
+        "key": "currentLeaseEnd",
+        "label": "نهاية عقد الإيجار الحالي",
+        "kind": "text"
+      },
+      {
+        "key": "currentRent",
+        "label": "الإيجار السنوي للمالك",
+        "kind": "decimal",
+        "unit": "ريال",
+        "min": 0,
+        "max": 100000000
+      },
+      {
+        "key": "includesFixtures",
+        "label": "شامل الديكور والمعدات",
+        "kind": "boolean"
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3483,14 +4276,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "required": true
       },
       {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
-      {
         "key": "playground",
         "label": "ملعب / فناء",
         "kind": "boolean"
@@ -3518,6 +4303,25 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "صحراوي",
           "شباك"
         ]
+      },
+      {
+        "key": "condition",
+        "label": "حالة العقار",
+        "kind": "choice",
+        "options": [
+          "جديد",
+          "مستعمل",
+          "تحت الإنشاء",
+          "عظم"
+        ]
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3593,17 +4397,20 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "industrialLicense",
-        "label": "رقم الرخصة الصناعية",
-        "kind": "text"
-      },
-      {
         "key": "highwayDistance",
         "label": "المسافة لأقرب طريق رئيسي",
         "kind": "decimal",
         "unit": "كم",
         "min": 0,
         "max": 1000
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3651,16 +4458,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         ]
       },
       {
-        "key": "loadingYard",
-        "label": "ساحة تحميل",
-        "kind": "boolean"
-      },
-      {
-        "key": "officeAnnex",
-        "label": "مكتب ملحق",
-        "kind": "boolean"
-      },
-      {
         "key": "threePhasePower",
         "label": "كهرباء ثلاثية الأطوار",
         "kind": "boolean"
@@ -3674,22 +4471,35 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100000
       },
       {
-        "key": "coldStorage",
-        "label": "تبريد / تجميد",
+        "key": "officeAnnex",
+        "label": "مكتب ملحق",
         "kind": "boolean"
       },
       {
-        "key": "industrialLicense",
-        "label": "رقم الرخصة الصناعية",
+        "key": "currentLeaseEnd",
+        "label": "نهاية عقد الإيجار الحالي",
         "kind": "text"
       },
       {
-        "key": "highwayDistance",
-        "label": "المسافة لأقرب طريق رئيسي",
+        "key": "currentRent",
+        "label": "الإيجار السنوي للمالك",
         "kind": "decimal",
-        "unit": "كم",
+        "unit": "ريال",
         "min": 0,
-        "max": 1000
+        "max": 100000000
+      },
+      {
+        "key": "includesFixtures",
+        "label": "شامل الديكور والمعدات",
+        "kind": "boolean"
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3776,6 +4586,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "unit": "كم",
         "min": 0,
         "max": 1000
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3817,6 +4635,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "key": "separateMeter",
         "label": "عداد كهرباء مستقل",
         "kind": "boolean"
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3863,6 +4689,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "key": "power",
         "label": "كهرباء",
         "kind": "boolean"
+      },
+      {
+        "key": "ageYears",
+        "label": "عمر العقار",
+        "kind": "integer",
+        "unit": "سنة",
+        "min": 0,
+        "max": 200
       }
     ],
     "offerTypes": [
@@ -3883,6 +4717,36 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "land",
     "fields": [
       {
+        "key": "facing",
+        "label": "الواجهة",
+        "kind": "choice",
+        "options": [
+          "شمالية",
+          "جنوبية",
+          "شرقية",
+          "غربية",
+          "شمالية شرقية",
+          "شمالية غربية",
+          "جنوبية شرقية",
+          "جنوبية غربية"
+        ]
+      },
+      {
+        "key": "streetWidth",
+        "label": "عرض الشارع",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "streetsCount",
+        "label": "عدد الشوارع",
+        "kind": "integer",
+        "min": 0,
+        "max": 4
+      },
+      {
         "key": "planNumber",
         "label": "رقم المخطط",
         "kind": "text"
@@ -3925,36 +4789,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100000
       },
       {
-        "key": "streetsCount",
-        "label": "عدد الشوارع",
-        "kind": "integer",
-        "min": 0,
-        "max": 4
-      },
-      {
-        "key": "streetWidth",
-        "label": "عرض الشارع",
-        "kind": "decimal",
-        "unit": "م",
-        "min": 0,
-        "max": 200
-      },
-      {
-        "key": "facing",
-        "label": "الواجهة",
-        "kind": "choice",
-        "options": [
-          "شمالية",
-          "جنوبية",
-          "شرقية",
-          "غربية",
-          "شمالية شرقية",
-          "شمالية غربية",
-          "جنوبية شرقية",
-          "جنوبية غربية"
-        ]
-      },
-      {
         "key": "levelled",
         "label": "مستوية",
         "kind": "boolean"
@@ -3994,6 +4828,18 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "زراعي",
           "حجة استحكام",
           "غير ذلك"
+        ]
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
         ]
       }
     ],
@@ -4014,6 +4860,36 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "land",
     "fields": [
       {
+        "key": "facing",
+        "label": "الواجهة",
+        "kind": "choice",
+        "options": [
+          "شمالية",
+          "جنوبية",
+          "شرقية",
+          "غربية",
+          "شمالية شرقية",
+          "شمالية غربية",
+          "جنوبية شرقية",
+          "جنوبية غربية"
+        ]
+      },
+      {
+        "key": "streetWidth",
+        "label": "عرض الشارع",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "streetsCount",
+        "label": "عدد الشوارع",
+        "kind": "integer",
+        "min": 0,
+        "max": 4
+      },
+      {
         "key": "planNumber",
         "label": "رقم المخطط",
         "kind": "text"
@@ -4056,20 +4932,76 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100000
       },
       {
-        "key": "streetsCount",
-        "label": "عدد الشوارع",
-        "kind": "integer",
-        "min": 0,
-        "max": 4
+        "key": "levelled",
+        "label": "مستوية",
+        "kind": "boolean"
       },
       {
-        "key": "streetWidth",
-        "label": "عرض الشارع",
+        "key": "walled",
+        "label": "مسوّرة",
+        "kind": "boolean"
+      },
+      {
+        "key": "approvedPlan",
+        "label": "مخطط معتمد",
+        "kind": "boolean"
+      },
+      {
+        "key": "buildRatio",
+        "label": "نسبة البناء المسموحة",
         "kind": "decimal",
-        "unit": "م",
+        "unit": "٪",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "allowedFloors",
+        "label": "عدد الأدوار المسموح",
+        "kind": "integer",
         "min": 0,
         "max": 200
       },
+      {
+        "key": "deedType",
+        "label": "نوع الصك",
+        "kind": "choice",
+        "options": [
+          "إلكتروني",
+          "موحّد",
+          "زراعي",
+          "حجة استحكام",
+          "غير ذلك"
+        ]
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
+        ]
+      }
+    ],
+    "offerTypes": [
+      "sale",
+      "yearlyRent",
+      "investment",
+      "auction",
+      "offPlanSale",
+      "wantedBuy",
+      "wantedRent",
+      "partnership"
+    ]
+  },
+  {
+    "key": "mixedUseLand",
+    "label": "أرض سكنية تجارية",
+    "group": "land",
+    "fields": [
       {
         "key": "facing",
         "label": "الواجهة",
@@ -4084,6 +5016,63 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "جنوبية شرقية",
           "جنوبية غربية"
         ]
+      },
+      {
+        "key": "streetWidth",
+        "label": "عرض الشارع",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "streetsCount",
+        "label": "عدد الشوارع",
+        "kind": "integer",
+        "min": 0,
+        "max": 4
+      },
+      {
+        "key": "planNumber",
+        "label": "رقم المخطط",
+        "kind": "text"
+      },
+      {
+        "key": "parcelNumber",
+        "label": "رقم القطعة",
+        "kind": "text"
+      },
+      {
+        "key": "northLength",
+        "label": "طول الحد الشمالي",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 100000
+      },
+      {
+        "key": "southLength",
+        "label": "طول الحد الجنوبي",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 100000
+      },
+      {
+        "key": "eastLength",
+        "label": "طول الحد الشرقي",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 100000
+      },
+      {
+        "key": "westLength",
+        "label": "طول الحد الغربي",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 100000
       },
       {
         "key": "levelled",
@@ -4125,6 +5114,18 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "زراعي",
           "حجة استحكام",
           "غير ذلك"
+        ]
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
         ]
       }
     ],
@@ -4145,6 +5146,36 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "land",
     "fields": [
       {
+        "key": "facing",
+        "label": "الواجهة",
+        "kind": "choice",
+        "options": [
+          "شمالية",
+          "جنوبية",
+          "شرقية",
+          "غربية",
+          "شمالية شرقية",
+          "شمالية غربية",
+          "جنوبية شرقية",
+          "جنوبية غربية"
+        ]
+      },
+      {
+        "key": "streetWidth",
+        "label": "عرض الشارع",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "streetsCount",
+        "label": "عدد الشوارع",
+        "kind": "integer",
+        "min": 0,
+        "max": 4
+      },
+      {
         "key": "planNumber",
         "label": "رقم المخطط",
         "kind": "text"
@@ -4187,36 +5218,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100000
       },
       {
-        "key": "streetsCount",
-        "label": "عدد الشوارع",
-        "kind": "integer",
-        "min": 0,
-        "max": 4
-      },
-      {
-        "key": "streetWidth",
-        "label": "عرض الشارع",
-        "kind": "decimal",
-        "unit": "م",
-        "min": 0,
-        "max": 200
-      },
-      {
-        "key": "facing",
-        "label": "الواجهة",
-        "kind": "choice",
-        "options": [
-          "شمالية",
-          "جنوبية",
-          "شرقية",
-          "غربية",
-          "شمالية شرقية",
-          "شمالية غربية",
-          "جنوبية شرقية",
-          "جنوبية غربية"
-        ]
-      },
-      {
         "key": "levelled",
         "label": "مستوية",
         "kind": "boolean"
@@ -4256,6 +5257,18 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "زراعي",
           "حجة استحكام",
           "غير ذلك"
+        ]
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
         ]
       }
     ],
@@ -4276,6 +5289,36 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "land",
     "fields": [
       {
+        "key": "facing",
+        "label": "الواجهة",
+        "kind": "choice",
+        "options": [
+          "شمالية",
+          "جنوبية",
+          "شرقية",
+          "غربية",
+          "شمالية شرقية",
+          "شمالية غربية",
+          "جنوبية شرقية",
+          "جنوبية غربية"
+        ]
+      },
+      {
+        "key": "streetWidth",
+        "label": "عرض الشارع",
+        "kind": "decimal",
+        "unit": "م",
+        "min": 0,
+        "max": 200
+      },
+      {
+        "key": "streetsCount",
+        "label": "عدد الشوارع",
+        "kind": "integer",
+        "min": 0,
+        "max": 4
+      },
+      {
         "key": "planNumber",
         "label": "رقم المخطط",
         "kind": "text"
@@ -4318,36 +5361,6 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 100000
       },
       {
-        "key": "streetsCount",
-        "label": "عدد الشوارع",
-        "kind": "integer",
-        "min": 0,
-        "max": 4
-      },
-      {
-        "key": "streetWidth",
-        "label": "عرض الشارع",
-        "kind": "decimal",
-        "unit": "م",
-        "min": 0,
-        "max": 200
-      },
-      {
-        "key": "facing",
-        "label": "الواجهة",
-        "kind": "choice",
-        "options": [
-          "شمالية",
-          "جنوبية",
-          "شرقية",
-          "غربية",
-          "شمالية شرقية",
-          "شمالية غربية",
-          "جنوبية شرقية",
-          "جنوبية غربية"
-        ]
-      },
-      {
         "key": "levelled",
         "label": "مستوية",
         "kind": "boolean"
@@ -4358,24 +5371,9 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "kind": "boolean"
       },
       {
-        "key": "approvedPlan",
-        "label": "مخطط معتمد",
+        "key": "well",
+        "label": "بئر",
         "kind": "boolean"
-      },
-      {
-        "key": "buildRatio",
-        "label": "نسبة البناء المسموحة",
-        "kind": "decimal",
-        "unit": "٪",
-        "min": 0,
-        "max": 100
-      },
-      {
-        "key": "allowedFloors",
-        "label": "عدد الأدوار المسموح",
-        "kind": "integer",
-        "min": 0,
-        "max": 200
       },
       {
         "key": "deedType",
@@ -4387,6 +5385,18 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
           "زراعي",
           "حجة استحكام",
           "غير ذلك"
+        ]
+      },
+      {
+        "key": "utilities",
+        "label": "الخدمات الواصلة",
+        "kind": "multiChoice",
+        "options": [
+          "كهرباء",
+          "ماء",
+          "صرف صحي",
+          "ألياف بصرية",
+          "غاز مركزي"
         ]
       }
     ],
@@ -4628,6 +5638,14 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
     "group": "underConstruction",
     "fields": [
       {
+        "key": "builtArea",
+        "label": "مسطحات البناء",
+        "kind": "decimal",
+        "unit": "م²",
+        "min": 1,
+        "max": 10000000
+      },
+      {
         "key": "completionRatio",
         "label": "نسبة الإنجاز",
         "kind": "decimal",
@@ -4643,33 +5661,16 @@ export const PROPERTY_TYPES: PropertyTypeSpec[] =
         "max": 200
       },
       {
-        "key": "buildingPermit",
-        "label": "رقم رخصة البناء",
-        "kind": "text"
-      },
-      {
-        "key": "landArea",
-        "label": "مساحة الأرض",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
-      {
-        "key": "builtArea",
-        "label": "مسطحات البناء",
-        "kind": "decimal",
-        "unit": "م²",
-        "min": 1,
-        "max": 10000000
-      },
-      {
         "key": "floors",
         "label": "عدد الأدوار",
         "kind": "integer",
         "min": 1,
-        "max": 200,
-        "required": true
+        "max": 200
+      },
+      {
+        "key": "buildingPermit",
+        "label": "رقم رخصة البناء",
+        "kind": "text"
       },
       {
         "key": "streetsCount",

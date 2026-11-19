@@ -249,20 +249,41 @@ describe("catalogue integrity", () => {
     }
   });
 
-  // OWNER DECISION Q, "Buildings and units only". None of جديد / مستعمل /
-  // تحت الإنشاء / عظم is true of a plot of land, a parking bay or an
-  // advertising hoarding, so the form stops asking them. Keyed on the group,
-  // which also covers rooftop (سطح للإيجار) — in `space`, and not a building.
-  // Hardcoded ON PURPOSE — the decision record, not a copy of the rule. After a
-  // deliberate group change this reds SECOND, once the mirror cross-check is
-  // fixed, and the two reds mean different things: that one says "regenerate",
-  // this one says "nobody approved this group changing sides" (`mokawlon-2f`).
-  it("only built types are asked the condition question", () => {
-    const unbuilt = new Set(["land", "space"]);
+  // OWNER DECISION Q, "Buildings and units only", and the owner's 19 Nov 2026
+  // «the details we ask should be precisely details that are only related to
+  // this type». Q kept «حالة العقار» off land, a parking bay and a hoarding, by
+  // group; since 19 Nov it is no shared block at all: each type with a
+  // condition worth stating lists it, and a camp, a farm, a warehouse, a bed in
+  // a shared room, a plan still on paper do not. The three sets are the app's
+  // own record (property_schema_test.dart, «the condition question is asked of
+  // exactly the types the owner's 19 Nov decision names»), copied, not derived:
+  // a type moved in or out reds here, and that is a decision to take with the
+  // owner, not a build fix (`mokawlon-2f`).
+  it("the condition question is asked of exactly the types the owner's 19 Nov decision names", () => {
+    // Homes and whole buildings, where the condition decides the price.
+    const required = new Set([
+      "apartment", "floor", "villa", "duplex", "townhouse", "traditionalHouse", "palace", "residentialBuilding",
+      "annex", "studio", "hotelApartment", "compound", "workerHousing", "restHouse", "chalet", "commercialBuilding",
+      "tower",
+    ]);
+    // Commercial premises: asked, never required.
+    const optional = new Set([
+      "shop", "showroom", "office", "mall", "hotel", "restaurant", "weddingHall", "gym", "clinic", "school",
+    ]);
+    const never = new Set([
+      "room", "bedSpace", "camp", "farm", "gasStation", "warehouse", "workshop", "factory", "storageUnit", "shed",
+      "residentialLand", "commercialLand", "mixedUseLand", "industrialLand", "agriculturalLand", "landBlock",
+      "parking", "rooftop", "adSpace", "offPlanProject", "shellStructure",
+    ]);
+    expect(new Set([...required, ...optional, ...never]), "every type is decided").toEqual(
+      new Set(PROPERTY_TYPES.map((t) => t.key)),
+    );
+    expect(required.size + optional.size + never.size, "no type is in two sets").toBe(PROPERTY_TYPES.length);
     for (const spec of PROPERTY_TYPES) {
       for (const offer of spec.offerTypes) {
-        const asks = fieldsFor(spec, offer).some((f) => f.key === "condition");
-        expect(asks, `${spec.key} (${spec.group})`).toBe(!unbuilt.has(spec.group));
+        const asked = fieldsFor(spec, offer).filter((f) => f.key === "condition");
+        expect(asked.length, `${spec.key} under ${offer}`).toBe(never.has(spec.key) ? 0 : 1);
+        if (asked.length) expect(asked[0].required === true, `${spec.key}: required or not, as decided`).toBe(required.has(spec.key));
       }
     }
   });
