@@ -121,7 +121,7 @@ describe("the site's project form follows it, as the app's form does", () => {
 
   it("a restored draft and a project opened for editing bring their trades back through tradesFromSaved", () => {
     expect(form).toMatch(/setServices\(tradesFromSaved\(\{ saved: arr\("services"\), type: restoredType, max: MAX_TRADES \}\)\)/);
-    expect(form).toMatch(/useState<string\[\]>\(\(\) =>\s*tradesFromSaved\(\{\s*saved: existing\?\.services \?\? \[\],\s*type: existing \? typeOf\(existing\.projectType\) : undefined,/);
+    expect(form).toMatch(/useState<string\[\]>\(\(\) =>\s*existing\s*\? tradesFromSaved\(\{ saved: existing\.services, type: typeOf\(existing\.projectType\), max: MAX_TRADES \}\)\s*: \(start\?\.services \?\? \[\]\)\.slice\(0, MAX_TRADES\),/);
     const dart = repo("mobile-app/lib/ui/pages/request_form_page.dart");
     expect(dart).toMatch(/_services = tradesFromSaved\(\s*saved: <String>\[\.\.\.existing\.services\], type: kProjectTypes\[_typeKey\]/);
     expect(dart).toMatch(/_services = tradesFromSaved\(saved: _strings\(d\['services'\]\), type: kProjectTypes\[_typeKey\]/);

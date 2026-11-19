@@ -44,6 +44,10 @@ vi.mock("@/lib/uploadImage", () => ({
 const pipe = vi.hoisted(() => ({ ladder: null as unknown, upload: null as unknown, sent: [] as unknown[] }));
 vi.mock("@/lib/photoLadder", () => ({ ladderPhoto: async () => pipe.ladder }));
 vi.mock("@/lib/api/uploads", () => ({ uploadPhoto: async (p: unknown) => (pipe.sent.push(p), pipe.upload) }));
+// What «اطلب هذا» hands the form, as its page's reader would read it (the reader itself: requestStart.test.ts).
+const started = vi.hoisted(() => ({ asked: [] as unknown[] }));
+const START = { details: null, services: ["سباك"], inspiration: ["https://files.example/i.webp"], source: "أعمال سالم" };
+vi.mock("@/lib/data/requestStart", () => ({ requestStartFor: async (from: unknown) => (started.asked.push(from), START) }));
 // The page's server reads, stood in, each recording that it was asked; redirect ends the render as Next's does.
 const server = vi.hoisted(() => ({ mode: "api" as "api" | "firebase", me: null as unknown, asked: [] as string[] }));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
@@ -143,6 +147,22 @@ describe("the new backend's draft, as the app's API build makes it", () => {
       .toEqual({ ok: false, message: "إحدى الخدمات غير معروفة في القائمة — اخترها من جديد" });
     expect(await requestBody({ ...FIELDS, city: "مدينة لا توجد" })).toEqual({ ok: false, message: "المدينة غير معروفة، اختر مدينة من القائمة" });
     expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([]);
+  });
+
+  it("the reference photos the form holds go by their uploads at a create (3947bb6e), by upload or address at an edit", async () => {
+    api(CATALOGUES);
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    const refs = [{ url: "https://s/i1.webp", uploadId: "u-i1" }, { url: "https://s/i2.webp", uploadId: "u-i2" }];
+    expect(await requestBody({ ...FIELDS, inspiration: refs })).toEqual({ ok: true, body: { ...BODY, inspirationUploadIds: ["u-i1", "u-i2"] } });
+    // One held by its address alone (its copy failed) never reaches D3: the same refusal as a site photo's.
+    const unsent = await requestBody({ ...FIELDS, photos: [{ url: "https://s/x.webp", uploadId: null }] });
+    expect(unsent.ok).toBe(false);
+    expect(await requestBody({ ...FIELDS, inspiration: [refs[0], { url: "https://s/x.webp", uploadId: null }] })).toEqual(unsent);
+    const kept = { districtId: null, lat: null, lng: null, inspiration: [{ url: "https://s/old.webp", uploadId: null }] };
+    const edit = await requestBody({ ...FIELDS, inspiration: [kept.inspiration[0], refs[1]] }, kept);
+    expect(edit.ok && edit.body.inspirationPhotos).toEqual([{ keep: "https://s/old.webp" }, { uploadId: "u-i2" }]);
+    const untouched = await requestBody(FIELDS, kept);
+    expect(untouched.ok && untouched.body.inspirationPhotos).toEqual([{ keep: "https://s/old.webp" }]);
   });
 
   it("a catalogue that cannot be read: the network's sentence for the trades, the fetch's own for the places", async () => {
@@ -320,12 +340,13 @@ describe("the form", () => {
 
   it("asks only its engine: a photo through it and its upload kept, in the draft too; the warning and the save through it", () => {
     expect(form).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|notifyMany|setDoc|getDocs/);
-    expect(form).toContain("const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));");
-    expect(form).toMatch(/const engine = await loadRequestEngine\(\);\s+const sent = await engine\.upload\(file\);\s+if \(sent\.uploadId\) uploads\.current\.set\(sent\.url, sent\.uploadId\);/);
-    expect(form).toContain("imageUploads: Object.fromEntries([...uploads.current].filter(([url]) => images.includes(url))),");
-    expect(form).toMatch(/if \(typeof id === "string" && id\) uploads\.current\.set\(url, id\);/);
+    expect(form).toMatch(/const \[uploads, setUploads\] = useState<Record<string, string>>\(\(\) => \(\{\s+\.\.\.Object\.fromEntries\(\(kept\?\.inspiration \?\? \[\]\)\.flatMap\(\(p\) => \(p\.uploadId \? \[\[p\.url, p\.uploadId\]\] : \[\]\)\)\),\s+\.\.\.existingUploads,/);
+    expect(form).toMatch(/const engine = await loadRequestEngine\(\);\s+const sent = await engine\.upload\(file\);\s+const id = sent\.uploadId;\s+if \(id\) setUploads\(\(u\) => \(\{ \.\.\.u, \[sent\.url\]: id \}\)\);/);
+    expect(form).toMatch(/imageUploads: Object\.fromEntries\(\s+Object\.entries\(uploads\)\.filter\(\(\[url\]\) => images\.includes\(url\) \|\| inspiration\.includes\(url\)\),/);
+    expect(form).toMatch(/if \(typeof id === "string" && id\) fromDraft\[url\] = id;\s+\}\s+setUploads\(\(u\) => \(\{ \.\.\.u, \.\.\.fromDraft \}\)\);/);
     expect(form).toContain("if (!existing && (await engine.similarOpen(details, owner)) && !window.confirm(");
-    expect(form).toContain("details, photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),");
+    expect(form).toContain("const held = (url: string): HeldPhoto => ({ url, uploadId: uploads[url] ?? null });");
+    expect(form).toContain("details, photos: sitePhotos, inspiration: references,");
     expect(form).toContain("const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);");
     // A refusal: each problem the server named on its field, kept until that field changes; else the engine's line.
     expect(form).toMatch(/if \(!done\.ok\) \{[^}]*const named = done\.refusal \? problemsFromApi\(done\.refusal\) : \[\];\s+setServerProblems\(named\.map\(\(p\) => \(\{ problem: p, snapshot: snapshotOf\(p\) \}\)\)\);\s+setError\(named\.length > 0 \? "" : done\.message\);/);
@@ -383,7 +404,7 @@ describe("the page, run with its server reads stood in", () => {
   it("on the new backend: the account as the visitor; the form with the visitor's number and no snapshot; Firebase never asked", async () => {
     const { RequestForm } = await import("@/components/me/RequestForm");
     const page = await run("api", { me: { phone: "+966590008020", contractor: null }, gate: { requiredForPublishers: false } });
-    expect(all(page, RequestForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null }]);
+    expect(all(page, RequestForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null, start: null }]);
     expect(server.asked).toEqual(["currentMe"]);
   });
 
@@ -401,6 +422,27 @@ describe("the page, run with its server reads stood in", () => {
     server.asked.length = 0;
     await expect(run("firebase", null)).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Frequests%2Fnew");
     expect(server.asked).toEqual(["currentPhone", "redirect /login?next=%2Fme%2Frequests%2Fnew"]);
+  });
+
+  it("reached from an idea or a book (the app's 3947bb6e): the form opens with what it hands over, read by its id alone", async () => {
+    const { RequestForm } = await import("@/components/me/RequestForm");
+    const { default: NewRequestPage } = await import("@/app/me/requests/new/page");
+    const open = (q: Record<string, string | string[]>) => NewRequestPage({ searchParams: Promise.resolve(q) });
+    server.mode = "api";
+    server.me = { me: { phone: "+966590008020", contractor: null }, gate: { requiredForPublishers: false } };
+    started.asked.length = 0;
+    expect(all(await open({ idea: "p-1" }), RequestForm)[0].props.start).toEqual(START);
+    expect(all(await open({ ideabook: "b-1" }), RequestForm)[0].props.start).toEqual(START);
+    // A repeated parameter names nothing, and the reader is not asked at all without one.
+    expect(all(await open({ idea: ["p-1", "p-2"] }), RequestForm)[0].props.start).toBeNull();
+    expect(started.asked).toEqual([{ idea: "p-1", ideabook: undefined }, { idea: undefined, ideabook: "b-1" }]);
+    // Nobody signed in: sign-in comes back to the same door; a Firebase build opens the form as ever.
+    server.me = null;
+    await expect(open({ idea: "p-1" })).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Frequests%2Fnew%3Fidea%3Dp-1");
+    server.mode = "firebase";
+    started.asked.length = 0;
+    await expect(open({ ideabook: "b-1" })).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Frequests%2Fnew%3Fideabook%3Db-1");
+    expect(started.asked).toEqual([]);
   });
 });
 

@@ -54,16 +54,18 @@ const editPhoto = (p: { url: string; uploadId: string | null }) => (p.uploadId ?
  * city by the catalogue's id, the maps link through the app's own filter, the type and the scope by key (none as null),
  * the budget and the urgency as answered, the specs as answered, the trades (at most five, trimmed) by the catalogue's
  * ids. A new project: no district and no pin (the form asks neither), every site photo as the upload behind it — it
- * holds nothing to keep — and no inspiration photos, which the form never offers. An edit (`kept`, W-2m): the district
+ * holds nothing to keep — and each reference photo the same way (what «اطلب هذا» handed over, copied as the customer's at
+ * the publish: the app's 3947bb6e). An edit (`kept`, W-2m): the district
  * as it was read (the pin is the form's own, `RequestFields`), and each gallery as one ordered list, each photo by its upload or kept by its address
- * (the app's `edit: true`). Refused here, before a byte is sent, as the app refuses them: a trade or a city the
+ * (the app's `edit: true`), the reference photos the form holds. Refused here, before a byte is sent, as the app refuses them: a trade or a city the
  * catalogue does not know (a project with no city is announced to every matching contractor in the Kingdom, so a
  * drifted name is never sent as none), and a new project's photo with no upload behind it — an edit's is the server's
  * to judge, which knows whether the project holds that address.
  */
 export async function requestBody(f: RequestFields, kept?: RequestKept): Promise<Drafted> {
   const photos = f.photos.slice(0, MAX_REQUEST_IMAGES);
-  if (!kept && photos.some((p) => !p.uploadId)) return { ok: false, message: requestMessage({ code: "photo_not_uploaded" }) };
+  const references = (f.inspiration ?? kept?.inspiration ?? []).slice(0, MAX_REQUEST_IMAGES);
+  if (!kept && [...photos, ...references].some((p) => !p.uploadId)) return { ok: false, message: requestMessage({ code: "photo_not_uploaded" }) };
   const trades = await lookUpTrades(f.services.slice(0, MAX_TRADES));
   if (!trades) return { ok: false, message: requestMessage({ code: "network" }) };
   if (trades.unknown > 0) return { ok: false, message: requestMessage({ code: "unknown_trade" }) };
@@ -88,8 +90,8 @@ export async function requestBody(f: RequestFields, kept?: RequestKept): Promise
       specs: f.specs,
       tradeIds: trades.ids,
       ...(kept
-        ? { sitePhotos: photos.map(editPhoto), inspirationPhotos: kept.inspiration.slice(0, MAX_REQUEST_IMAGES).map(editPhoto) }
-        : { siteUploadIds: photos.map((p) => p.uploadId), inspirationUploadIds: [] }),
+        ? { sitePhotos: photos.map(editPhoto), inspirationPhotos: references.map(editPhoto) }
+        : { siteUploadIds: photos.map((p) => p.uploadId), inspirationUploadIds: references.map((p) => p.uploadId) }),
     },
   };
 }

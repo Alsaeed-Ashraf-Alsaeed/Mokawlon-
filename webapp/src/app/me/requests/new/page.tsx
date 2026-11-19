@@ -65,9 +65,32 @@ async function apiCustomer(): Promise<Customer | null> {
  * completion cliff that makes lengthening it the wrong move. This door is for
  * somebody already signed in, who has.
  */
-export default async function NewRequestPage() {
-  const customer = signInFrom(process.env) === "api" ? await apiCustomer() : await firebaseCustomer();
-  if (!customer) redirect("/login?next=%2Fme%2Frequests%2Fnew");
+/** What the form opens with, read only when it was reached from an idea or a book: the reader (and the idea pages'
+ *  loader behind it) is loaded for that alone. On the new backend only; a Firebase build opens the form as ever. */
+async function startOf(from: { idea?: string; ideabook?: string }, api: boolean) {
+  if (!api || (!from.idea && !from.ideabook)) return null;
+  const { requestStartFor } = await import("@/lib/data/requestStart");
+  return requestStartFor(from);
+}
+
+type Search = { searchParams: Promise<{ idea?: string | string[]; ideabook?: string | string[] }> };
+
+/** One value of a parameter, or none: a repeated one names nothing. */
+const one = (v: string | string[] | undefined) => (typeof v === "string" && v !== "" ? v : undefined);
+
+/**
+ * Reached from an idea (`?idea=`) or a book (`?ideabook=`) — the app's «اطلب هذا» — the form opens with what that
+ * hands over (`requestStartFor`: read here, by its id, as the visitor), and sign-in comes back to the same address.
+ */
+export default async function NewRequestPage({ searchParams }: Partial<Search> = {}) {
+  const q = (await searchParams) ?? {};
+  const from = { idea: one(q.idea), ideabook: one(q.ideabook) };
+  const api = signInFrom(process.env) === "api";
+  const customer = api ? await apiCustomer() : await firebaseCustomer();
+  if (!customer) {
+    const back = from.ideabook ? `?ideabook=${encodeURIComponent(from.ideabook)}` : from.idea ? `?idea=${encodeURIComponent(from.idea)}` : "";
+    redirect(`/login?next=${encodeURIComponent(`/me/requests/new${back}`)}`);
+  }
   if (customer.contractor) {
     return (
       <MeShell title="مشروع جديد" wasCustomer={customer.wasCustomer ?? null}>
@@ -85,7 +108,7 @@ export default async function NewRequestPage() {
       wasCustomer={customer.wasCustomer ?? null}
       lede="كل سؤال هنا سؤال يسأله المقاول قبل أن يسعّر. الإجابة عنها الآن تعني عروضاً بأرقام بدل «السعر بعد المعاينة»."
     >
-      <RequestForm phone={customer.phone} owner={customer.owner} />
+      <RequestForm phone={customer.phone} owner={customer.owner} start={await startOf(from, api)} />
     </MeShell>
   );
 }

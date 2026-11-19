@@ -204,7 +204,7 @@ describe("the form draws, lists and reveals them", () => {
   it("drawn once «أنشر طلبك» was pressed, live from then, the server's until their field changes", () => {
     expect(FORM).toContain("const drawn = tried ? [...problems] : [];");
     expect(FORM).toContain("if (snapshotOf(s.problem) === s.snapshot && !drawn.some((p) => sameProblem(p, s.problem))) drawn.push(s.problem);");
-    expect(FORM).toMatch(/setTried\(true\);\s+setServerProblems\(\[\]\);\s+setError\(""\);\s+const now = inOrder\(problems\);\s+if \(now\.length > 0\) \{\s+reveal\(now\[0\]\);\s+return;\s+\}/);
+    expect(FORM).toMatch(/setTried\(true\);\s+setServerProblems\(\[\]\);\s+setError\(""\);\s+\/\/[^\n]*\n\s+setUncopied\(new Set\(\)\);\s+const now = inOrder\(problemsWith\(\{ sitePhotos: images\.map\(held\), inspiration: inspiration\.map\(held\), uncopied: new Set\(\) \}\)\);\s+if \(now\.length > 0\) \{\s+reveal\(now\[0\]\);\s+return;\s+\}/);
     // The engine is asked nothing while a problem stands.
     expect(FORM.indexOf("reveal(now[0]);")).toBeLessThan(FORM.indexOf("await loadRequestEngine();\n      // A warning"));
     expect(FORM).toContain("const sent = requestSpecsToSend(spec, scope, specs);");

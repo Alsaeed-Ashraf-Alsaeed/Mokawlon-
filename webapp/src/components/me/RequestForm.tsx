@@ -41,6 +41,8 @@ import { MAX_REQUEST_IMAGES, type AskedServiceModel } from "@/lib/models/askedSe
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { tradesFromSaved, tradesOnTypeChange } from "@/lib/models/tradesFollowType";
 import { loadRequestEngine } from "./requestChoice";
+import { copyUnsent, fetchPhotoForCopy, type CopyGallery, type HeldPhoto } from "@/lib/photoCopy";
+import { INSPIRATION_LABEL, inspirationHint, type RequestStart } from "@/lib/models/requestStart";
 import type { RequestFields, RequestKept, RequestOwner } from "./requestEngine";
 import {
   PROJECT_FAMILIES,
@@ -89,6 +91,7 @@ export function RequestForm({
   existingLink,
   existingUploads,
   kept,
+  start = null,
   enrich = false,
 }: {
   /** The customer's own number: whose draft this browser keeps. */
@@ -103,6 +106,9 @@ export function RequestForm({
   existingUploads?: Record<string, string>;
   /** On the new backend's edit, what the save sends back unasked (W-2m). */
   kept?: RequestKept;
+  /** A new project reached from an idea or a book (the app's initialDetails, initialServices, initialInspiration and
+   *  inspirationSource): what it opens with. */
+  start?: RequestStart | null;
   /** Opened straight after the public funnel published a thin request. */
   enrich?: boolean;
 }) {
@@ -133,19 +139,27 @@ export function RequestForm({
     existing && existing.budgetMax > 0 ? String(existing.budgetMax) : "",
   );
   // Checked against the type, as the app's edit is (tradesFromSaved): the old form could save another type's trades.
+  // A new one opens with what an idea or a book handed over, as the app's takes initialServices (at most five).
   const [services, setServices] = useState<string[]>(() =>
-    tradesFromSaved({
-      saved: existing?.services ?? [],
-      type: existing ? typeOf(existing.projectType) : undefined,
-      max: MAX_TRADES,
-    }),
+    existing
+      ? tradesFromSaved({ saved: existing.services, type: typeOf(existing.projectType), max: MAX_TRADES })
+      : (start?.services ?? []).slice(0, MAX_TRADES),
   );
   const [isUrgent, setIsUrgent] = useState(existing?.isUrgent ?? false);
-  const [details, setDetails] = useState(existing?.serviceDetails ?? "");
+  const [details, setDetails] = useState(existing?.serviceDetails ?? start?.details ?? "");
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
   // The upload behind each photo sent, by its address: the new backend takes the upload, never an address from a
   // client (0235). Kept in the draft beside the photos, so a restored draft's photos still travel as theirs (W-2k).
-  const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));
+  // The reference photos (the app's second gallery): an edit's as read, or what an idea or a book handed over.
+  const [inspiration, setInspiration] = useState<string[]>(() =>
+    existing ? (kept?.inspiration ?? []).map((p) => p.url) : (start?.inspiration ?? []).slice(0, MAX_REQUEST_IMAGES),
+  );
+  const [uploads, setUploads] = useState<Record<string, string>>(() => ({
+    ...Object.fromEntries((kept?.inspiration ?? []).flatMap((p) => (p.uploadId ? [[p.url, p.uploadId]] : []))),
+    ...existingUploads,
+  }));
+  /** The galleries whose copy failed at the last publish (the app's _uncopied), cleared at each publish. */
+  const [uncopied, setUncopied] = useState<ReadonlySet<CopyGallery>>(() => new Set());
   const [showAllTrades, setShowAllTrades] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
   /** Set once, so a restore cannot fight the customer's own typing. */
@@ -207,10 +221,14 @@ export function RequestForm({
     setIsUrgent(d.isUrgent === true);
     setDetails(str("details"));
     setImages(arr("images").slice(0, MAX_REQUEST_IMAGES));
+    // As the app's draft: its reference photos replace what the form opened with (none, from a draft that has none).
+    setInspiration(arr("inspiration").slice(0, MAX_REQUEST_IMAGES));
     if (d.imageUploads && typeof d.imageUploads === "object" && !Array.isArray(d.imageUploads)) {
+      const fromDraft: Record<string, string> = {};
       for (const [url, id] of Object.entries(d.imageUploads as Record<string, unknown>)) {
-        if (typeof id === "string" && id) uploads.current.set(url, id);
+        if (typeof id === "string" && id) fromDraft[url] = id;
       }
+      setUploads((u) => ({ ...u, ...fromDraft }));
     }
       setDraftRestored(true);
     });
@@ -223,11 +241,13 @@ export function RequestForm({
     if (!typeKey && !details.trim() && images.length === 0) return;
     writeRequestDraft(phone, {
       typeKey, scope, specs, city, locationUrl, lat, lng,
-      budgetMin, budgetMax, services, isUrgent, details, images,
-      imageUploads: Object.fromEntries([...uploads.current].filter(([url]) => images.includes(url))),
+      budgetMin, budgetMax, services, isUrgent, details, images, inspiration,
+      imageUploads: Object.fromEntries(
+        Object.entries(uploads).filter(([url]) => images.includes(url) || inspiration.includes(url)),
+      ),
     });
   }, [existing, phone, typeKey, scope, specs, city, locationUrl, lat, lng,
-      budgetMin, budgetMax, services, isUrgent, details, images]);
+      budgetMin, budgetMax, services, isUrgent, details, images, inspiration, uploads]);
 
   const spec = typeKey ? PROJECT_TYPES[typeKey] : undefined;
   const sections = useMemo(
@@ -244,16 +264,20 @@ export function RequestForm({
     return [];
   }
 
-  // Every problem with the answers as they stand, each on its field (request_draft_rules.dart, the app's 0e727bc7). The
-  // site has no copy step yet («اطلب هذا»), so no gallery is uncopied and a photo's upload is not read here.
-  const problems: RequestProblem[] = [
+  /** A photo as the form holds it: its address, beside the upload behind it (none for one held by its address alone). */
+  const held = (url: string): HeldPhoto => ({ url, uploadId: uploads[url] ?? null });
+  type Galleries = { sitePhotos: HeldPhoto[]; inspiration: HeldPhoto[]; uncopied: ReadonlySet<CopyGallery> };
+  /** Every problem with the answers as they stand, each on its field (request_draft_rules.dart, the app's 0e727bc7), the
+   *  galleries as given: a photo held by its address alone is one only in a gallery whose copy failed (3947bb6e). */
+  const problemsWith = (g: Galleries): RequestProblem[] => [
     ...requestProblems({
       spec, scope, specs, cityChosen: !!city && isPlace(city), lat, lng, budgetMin, budgetMax, trades: services, details,
-      sitePhotos: images.map((url) => ({ url, uploadId: null })), inspiration: [], creating: !existing,
+      sitePhotos: g.sitePhotos, inspiration: g.inspiration, creating: !existing, uncopied: g.uncopied,
       rejects: rejectionReason,
     }),
     ...linkProblems(),
   ];
+  const problems = problemsWith({ sitePhotos: images.map(held), inspiration: inspiration.map(held), uncopied });
   const stepOf = (p: RequestProblem) => requestProblemStep(p, spec, scope);
   /** In the order the form asks, first step first (a stable sort keeps each step's own order). */
   const inOrder = (ps: RequestProblem[]) => [...ps].sort((a, b) => stepOf(a) - stepOf(b));
@@ -271,6 +295,7 @@ export function RequestForm({
       case "trades": return services.join("|");
       case "details": return details.trim();
       case "sitePhotos": return images.join("|");
+      case "inspiration": return inspiration.join("|");
       default: return "";
     }
   }
@@ -343,7 +368,8 @@ export function RequestForm({
   async function pickPhoto(file: File): Promise<{ url: string }> {
     const engine = await loadRequestEngine();
     const sent = await engine.upload(file);
-    if (sent.uploadId) uploads.current.set(sent.url, sent.uploadId);
+    const id = sent.uploadId;
+    if (id) setUploads((u) => ({ ...u, [sent.url]: id }));
     return { url: sent.url };
   }
 
@@ -360,7 +386,9 @@ export function RequestForm({
     setTried(true);
     setServerProblems([]);
     setError("");
-    const now = inOrder(problems);
+    // A publish tries every copy again: the galleries' last failure is no problem until this one fails too.
+    setUncopied(new Set());
+    const now = inOrder(problemsWith({ sitePhotos: images.map(held), inspiration: inspiration.map(held), uncopied: new Set() }));
     if (now.length > 0) {
       reveal(now[0]);
       return;
@@ -395,9 +423,34 @@ export function RequestForm({
         return;
       }
 
+      // A new project keeps a photo only by an upload of the customer's own: one carried in by its address (an idea's or
+      // a book's, through «اطلب هذا», or an old draft's) is fetched and sent up as theirs first (the app's _copyUnsent,
+      // 3947bb6e). One that cannot be keeps its place, turns its gallery red, and nothing is sent; an edit keeps its
+      // photos by their addresses, as before.
+      let sitePhotos = images.map(held);
+      let references = inspiration.map(held);
+      if (!existing) {
+        const copied = await copyUnsent(
+          { sitePhotos, inspiration: references },
+          async (url) => engine.upload(await fetchPhotoForCopy(url)),
+        );
+        sitePhotos = copied.sitePhotos;
+        references = copied.inspiration;
+        const taken = [...sitePhotos, ...references].flatMap((p) => (p.uploadId ? [[p.url, p.uploadId] as const] : []));
+        setUploads((u) => ({ ...u, ...Object.fromEntries(taken) }));
+        setImages(sitePhotos.map((p) => p.url));
+        setInspiration(references.map((p) => p.url));
+        if (copied.uncopied.size > 0) {
+          setUncopied(copied.uncopied);
+          const named = inOrder(problemsWith({ sitePhotos, inspiration: references, uncopied: copied.uncopied }));
+          if (named.length > 0) reveal(named[0]);
+          return;
+        }
+      }
+
       const fields: RequestFields = {
         typeKey: spec.key, scope, specs: sent, city, locationUrl, lat, lng, budgetMin, budgetMax, services, isUrgent,
-        details, photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
+        details, photos: sitePhotos, inspiration: references,
       };
       const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);
       if (!done.ok) {
@@ -792,6 +845,25 @@ export function RequestForm({
             />
           </div>
           </Framed>
+
+          {/* The reference photos, drawn only while the gallery holds one (the app's `if (_inspiration.isNotEmpty)`):
+              what an idea or a book handed over, or an edit's as read. */}
+          {inspiration.length > 0 && (
+            <Framed said={said("inspiration")} frameRef={frameRef("inspiration")}>
+            <div className="mt-6">
+              <span className="mb-2 block text-sm font-bold text-ink-muted">{INSPIRATION_LABEL}</span>
+              <ImagePicker
+                value={inspiration}
+                onChange={setInspiration}
+                max={MAX_REQUEST_IMAGES}
+                disabled={busy}
+                hint={inspirationHint(start?.source ?? null)}
+                upload={pickPhoto}
+                onUploadingChanged={wait.reporter("inspiration")}
+              />
+            </div>
+            </Framed>
+          )}
         </section>
       )}
 

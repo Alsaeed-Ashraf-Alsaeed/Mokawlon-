@@ -292,7 +292,7 @@ describe("the new backend's edit, as the app's API build sends one (D4)", () => 
 describe("the form and the funnel", () => {
   it("the form starts an edit from the uploads, the link and what it carries back, and hands the save all three", () => {
     const form = read("components/me/RequestForm.tsx");
-    expect(form).toContain("const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));");
+    expect(form).toMatch(/const \[uploads, setUploads\] = useState<Record<string, string>>\(\(\) => \(\{\s+\.\.\.Object\.fromEntries\(\(kept\?\.inspiration \?\? \[\]\)\.flatMap\(\(p\) => \(p\.uploadId \? \[\[p\.url, p\.uploadId\]\] : \[\]\)\)\),\s+\.\.\.existingUploads,/);
     expect(form).toContain('const [locationUrl, setLocationUrl] = useState(existingLink ?? existing?.locationUrl ?? "");');
     expect(form).toContain("const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);");
   });

@@ -22,6 +22,9 @@ export interface RequestFields {
   details: string;
   /** In the form's order: each site photo's address, beside the upload behind it on the new backend (null in Firebase's). */
   photos: { url: string; uploadId: string | null }[];
+  /** The reference photos the form holds, as `photos` (the app's inspiration gallery): what an idea or a book handed
+   *  over, or an edit's as read. None given, an edit sends back what it read (`RequestKept`) and a create sends none. */
+  inspiration?: { url: string; uploadId: string | null }[];
 }
 
 /** Firebase's snapshot of the customer, written into the project. The new backend knows the customer by the sign-in. */
