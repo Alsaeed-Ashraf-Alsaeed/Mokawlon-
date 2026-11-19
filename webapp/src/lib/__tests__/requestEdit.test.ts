@@ -312,15 +312,26 @@ describe("the form and the funnel", () => {
     const { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } = await import("@/lib/models/offersBeforeEdit");
     const rest = "على هذا الطلب، وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟";
     expect(OFFERS_BEFORE_EDIT_TITLE).toBe("لديك عروض على هذا الطلب");
-    expect([1, 2, 3, 5, 10, 11, 25, 100].map(offersBeforeEditLine)).toEqual([
+    // Past a hundred the last two digits decide, and a hundred itself takes the singular without its tanween (the app's
+    // d34c6c5e): «وصلك 100 عرض», «وصلك 103 عروض», «وصلك 112 عرضًا».
+    expect([1, 2, 3, 5, 10, 11, 25, 100, 103, 112].map(offersBeforeEditLine)).toEqual([
       `وصلك عرض ${rest}`, `وصلك عرضان ${rest}`, `وصلك 3 عروض ${rest}`, `وصلك 5 عروض ${rest}`, `وصلك 10 عروض ${rest}`,
-      `وصلك 11 عرضًا ${rest}`, `وصلك 25 عرضًا ${rest}`, `وصلك 100 عرضًا ${rest}`,
+      `وصلك 11 عرضًا ${rest}`, `وصلك 25 عرضًا ${rest}`, `وصلك 100 عرض ${rest}`, `وصلك 103 عروض ${rest}`,
+      `وصلك 112 عرضًا ${rest}`,
     ]);
     const dart = repo("mobile-app/lib/ui/pages/request_form_page.dart");
     expect(dart).toContain("'وصلك ${arabicCounted(offers, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا'])} على هذا الطلب، '");
     expect(dart).toContain("'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟';");
     const counted = repo("mobile-app/lib/ui/widgets/notifications/arabic_relative_time.dart");
-    expect(counted).toMatch(/if \(count == 1\) return forms\[0\];\s*if \(count == 2\) return forms\[1\];\s*if \(count >= 3 && count <= 10\) return '\$count \$\{forms\[2\]\}';\s*return '\$count \$\{forms\[3\]\}';/);
+    expect(counted).toMatch(/if \(count == 1\) return forms\[0\];\s*if \(count == 2\) return forms\[1\];\s*final int tail = count % 100;\s*if \(tail >= 3 && tail <= 10\) return '\$count \$\{forms\[2\]\}';\s*if \(tail >= 11\) return '\$count \$\{forms\[3\]\}';\s*return '\$count \$\{_withoutTanween\(forms\[3\]\)\}';/);
+    // The site's arabicCounted (the card's offers, a chat's age) is the same one rule, never a copy of it.
+    const { arabicCounted } = await import("@/lib/models/time");
+    const forms = ["عرض", "عرضان", "عروض", "عرضًا"] as const;
+    expect([1, 2, 3, 10, 11, 99, 100, 101, 102, 103, 110, 111, 200, 1000].map((n) => arabicCounted(n, forms))).toEqual([
+      "عرض", "عرضان", "3 عروض", "10 عروض", "11 عرضًا", "99 عرضًا", "100 عرض", "101 عرض", "102 عرض", "103 عروض",
+      "110 عروض", "111 عرضًا", "200 عرض", "1000 عرض",
+    ]);
+    expect(read("lib/models/time.ts")).toContain('import { arabicCount } from "@/lib/arabicCount";');
   });
 
   it("the funnel offers the project's brief on the new backend again, by its id", () => {

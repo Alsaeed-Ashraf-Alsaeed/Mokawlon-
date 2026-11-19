@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { arabicCount } from "@/lib/arabicCount";
+
 /**
  * Relative-time labels, shared by every card.
  *
@@ -38,12 +40,10 @@ const MONTH_FORMS = ["شهر", "شهرين", "أشهر", "شهرًا"] as const;
 const YEAR_FORMS = ["سنة", "سنتين", "سنوات", "سنة"] as const;
 
 /** The app's `arabicCounted`: one and two are words of their own, 3–10 the plural after the number, 11 and more the
- *  singular after it. */
+ *  singular after it; past a hundred the last two digits decide, and 100, 101, 102 take the singular without its
+ *  tanween («100 عرض»). Said by the site's one count rule, `arabicCount`, in this list's order. */
 export function arabicCounted(count: number, forms: readonly [string, string, string, string]): string {
-  if (count === 1) return forms[0];
-  if (count === 2) return forms[1];
-  if (count >= 3 && count <= 10) return `${count} ${forms[2]}`;
-  return `${count} ${forms[3]}`;
+  return arabicCount(count, { one: forms[0], two: forms[1], few: forms[2], many: forms[3] });
 }
 
 /**
