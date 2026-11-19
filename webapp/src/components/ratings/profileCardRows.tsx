@@ -12,9 +12,9 @@ import { RequestCard } from "@/components/RequestCard";
 export function profileCardRows(read: ProfileCards): ReactNode {
   switch (read.list) {
     case "properties":
-      return read.cards.map((c, i) => <PropertyCard key={c.href} property={c} index={i} />);
+      return read.cards.map((c, i) => <PropertyCard key={c.href} property={c} index={i} showAvailable />);
     case "listings":
-      return read.cards.map((c, i) => <ListingCard key={c.href} listing={c} index={i} />);
+      return read.cards.map((c, i) => <ListingCard key={c.href} listing={c} index={i} showAvailable />);
     case "projects":
       return read.cards.map((c, i) => <RequestCard key={c.href} request={c} index={i} />);
   }
