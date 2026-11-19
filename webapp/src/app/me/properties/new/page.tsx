@@ -170,8 +170,11 @@ export default async function NewPropertyPage({
   // flow, so it would leave an unverified advertiser unable to renew a licence
   // that had lapsed while still being told the listing is theirs. On the new
   // backend the same rule is 0080's trg_property_nafath, on the insert alone.
+  const api = signInFrom(process.env) === "api";
+  // On the new backend the form itself asks for Nafath at its last step and opens the Nafath sheet (ff096127; the
+  // owner, 18 Nov 2026): no block before the form, no banner over it. A Firebase build keeps both.
   const blocked =
-    !existing && nafathGate.requiredForPublishers && !nafathVerified;
+    !api && !existing && nafathGate.requiredForPublishers && !nafathVerified;
 
   return (
     <MeShell
@@ -183,7 +186,7 @@ export default async function NewPropertyPage({
           <NafathPublishBlock gate={nafathGate} />
         ) : (
         <>
-        <NafathBanner verified={nafathVerified} gate={nafathGate} />
+        {!api && <NafathBanner verified={nafathVerified} gate={nafathGate} />}
         <PropertyForm
           phone={phone}
           owner={owner}
@@ -191,6 +194,7 @@ export default async function NewPropertyPage({
           existingUploads={existingUploads}
           pendingCount={pendingCount}
           draftKey={draftKey}
+          {...(api ? { nafathVerified, nafathGate } : {})}
         />
         </>
         )}

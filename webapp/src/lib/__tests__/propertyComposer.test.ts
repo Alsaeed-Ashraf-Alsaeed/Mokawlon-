@@ -502,17 +502,18 @@ describe("the page, run with its server reads stood in", () => {
     const { PropertyForm } = await import("@/components/properties/PropertyForm");
     const { NafathBanner } = await import("@/components/me/NafathNotice");
     const page = await run("api", ME);
-    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: undefined }]);
-    expect(all(page, NafathBanner).map((e) => e.props)).toEqual([{ verified: false, gate: { requiredForPublishers: false } }]);
+    // The account's Nafath and the gate go to the form, which asks at its last step (ff096127): no banner over it.
+    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: undefined, nafathVerified: false, nafathGate: { requiredForPublishers: false } }]);
+    expect(all(page, NafathBanner)).toEqual([]);
     expect(server.asked).toEqual(["currentMe"]);
   });
 
-  it("on the new backend with نفاذ required and the visitor not verified: the publish block, no form", async () => {
+  it("on the new backend with نفاذ required and the visitor not verified: the form, which asks for Nafath at its last step — no block (ff096127)", async () => {
     const { PropertyForm } = await import("@/components/properties/PropertyForm");
     const { NafathPublishBlock } = await import("@/components/me/NafathNotice");
     const page = await run("api", { ...ME, gate: { requiredForPublishers: true } });
-    expect(all(page, PropertyForm)).toEqual([]);
-    expect(all(page, NafathPublishBlock).map((e) => e.props)).toEqual([{ gate: { requiredForPublishers: true } }]);
+    expect(all(page, PropertyForm).map((e) => [e.props.nafathVerified, e.props.nafathGate])).toEqual([[false, { requiredForPublishers: true }]]);
+    expect(all(page, NafathPublishBlock)).toEqual([]);
     const verified = await run("api", { me: { ...ME.me, nafathVerified: true }, gate: { requiredForPublishers: true } });
     expect(all(verified, PropertyForm)).toHaveLength(1);
   });
@@ -579,7 +580,7 @@ describe("the page, run with its server reads stood in", () => {
       server.asked.length = 0;
       server.statements.length = 0;
       const page = await run("api", { ...ME, gate: { requiredForPublishers: false } }, edit);
-      expect(all(page, PropertyForm).map((e) => e.props), edit).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: undefined }]);
+      expect(all(page, PropertyForm).map((e) => e.props), edit).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: undefined, nafathVerified: false, nafathGate: { requiredForPublishers: false } }]);
       expect(server.asked, edit).toEqual(["currentMe"]);
       expect(server.statements, edit).toEqual([]);
     }
@@ -607,7 +608,10 @@ describe("the page, run with its server reads stood in", () => {
     const { PropertyForm } = await import("@/components/properties/PropertyForm");
     database(false);
     const page = await run("api", { ...ME, gate: { requiredForPublishers: false } }, "01a166ce-17a4-7e77-8742-d966cd121081");
-    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: {} }]);
+    // The server's own gate and the account's flag (the database stand-in's) go to the form, which asks at its last step.
+    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{
+      phone: "", owner: null, existing: undefined, existingUploads: {}, nafathVerified: true, nafathGate: { requiredForPublishers: true },
+    }]);
     expect(server.statements.some((s) => s.text.includes("FROM cities"))).toBe(false);
   });
 

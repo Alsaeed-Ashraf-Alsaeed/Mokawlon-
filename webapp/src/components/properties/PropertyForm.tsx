@@ -66,6 +66,9 @@ import { FalCheckCard } from "./FalCheckCard";
 import { RegaCheckRow } from "./RegaCheckRow";
 import { clearDraft, DRAFT_SAVE_AFTER_MS, draftOf, readDraft, writeDraft, type DraftFields } from "./propertyDraft";
 import { LAST_STEP, StepNav, StepPanel, StepProgress } from "./PropertySteps";
+import { NafathSheet } from "@/components/me/nafath/NafathSheet";
+import { currentAttempt, NAFATH_SHEET_WORDS } from "@/lib/nafathMfa";
+import type { NafathGate } from "@/lib/nafath";
 
 /** A valid «تحقق الآن», with what it was for (`adCheckKey`) and when (the draft keeps it 24 h: AD_CHECK_KEPT_FOR_MS). */
 export interface AdCheck { checkId: string; expiresOn: string | null; key: string; at: number }
@@ -108,6 +111,8 @@ export function PropertyForm({
   existingUploads,
   pendingCount = 0,
   draftKey,
+  nafathVerified = false,
+  nafathGate,
 }: {
   /**
    * The advertiser's own number. In a Firebase build, the contact field's placeholder, which an empty field stands for
@@ -130,6 +135,9 @@ export function PropertyForm({
    * account's id on the new backend, whose form is handed no number. None: no draft. An edit keeps none either way.
    */
   draftKey?: string;
+  /** The new backend's: whether the account is verified through Nafath, and the server's gate (ff096127's last step). */
+  nafathVerified?: boolean;
+  nafathGate?: NafathGate;
 }) {
   const router = useRouter();
   // The checks at الهيئة العامة للعقار are the new backend's (0484): a Firebase build keeps its date and its FAL field.
@@ -186,6 +194,61 @@ export function PropertyForm({
   const [adAnswer, setAdAnswer] = useState<string | null>(null);
   const [adChecking, setAdChecking] = useState(false);
   const [fal, setFal] = useState<FalView | null>(null);
+  // Nafath at the last step (ff096127; the owner, 18 Nov 2026: «at the last step ask them to verify through nafath to
+  // continue»), on the new backend and for a new ad only (the rule is on the insert alone): offered while the server
+  // offers Nafath in the app (`_nafathOffered`: only `not_configured` says it is off) or its gate asks it; verified by the
+  // account's flag or by the sheet just now. The send opens the sheet first, and asks the cap again after it.
+  const nafathAsked = api && !existing;
+  const [nafathOffered, setNafathOffered] = useState(false);
+  const [nafathHere, setNafathHere] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const sheetDone = useRef<((ok: boolean) => void) | null>(null);
+  const nafathDone = nafathVerified || nafathHere;
+  const nafathBlocks = nafathAsked && !nafathDone && (Boolean(nafathGate?.requiredForPublishers) || nafathOffered);
+  // The cap as the page last read it: a refresh after the sheet (another ad sent meanwhile) is what the send asks again.
+  const pendingNow = useRef(pendingCount);
+  useEffect(() => { pendingNow.current = pendingCount; }, [pendingCount]);
+  // Whether Nafath is on (`_loadNafathOffer`), when the form opens and each time the tab is shown again, with the account
+  // read again then (`readAgain`: a Nafath decided elsewhere). What was typed stays.
+  useEffect(() => {
+    if (!nafathAsked || nafathDone) return;
+    let live = true;
+    const ask = async () => {
+      const r = await currentAttempt();
+      if (live) setNafathOffered(r.ok || r.code !== "not_configured");
+    };
+    void ask();
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      router.refresh();
+      void ask();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [nafathAsked, nafathDone, router]);
+
+  /** The Nafath sheet over the form (the draft stays as it is): true once verified (`_verifyNafath`). */
+  function verifyNafath(): Promise<boolean> {
+    return new Promise((resolve) => {
+      sheetDone.current = resolve;
+      setSheetOpen(true);
+    });
+  }
+
+  function sheetClosed(ok: boolean) {
+    setSheetOpen(false);
+    if (ok) {
+      setNafathHere(true);
+      setError(null);
+    }
+    const done = sheetDone.current;
+    sheetDone.current = null;
+    done?.(ok);
+  }
+
   // The five steps (`_step`), and which way the last move went: a panel slides in from the side the visitor travels to.
   const [step, setStep] = useState(0);
   const [travel, setTravel] = useState<1 | -1>(1);
@@ -469,6 +532,16 @@ export function PropertyForm({
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
+    }
+    // Not verified: the Nafath sheet first, over the form, and the send goes on once it says verified (`_submit`).
+    if (nafathBlocks && !(await verifyNafath())) {
+      setError(NAFATH_SHEET_WORDS.sendRefused);
+      return;
+    }
+    // Asked again after the sheet: an ad sent from another tab meanwhile counts too.
+    if (nafathBlocks && pendingNow.current >= MAX_PENDING_PROPERTIES) {
+      setError(TOO_MANY_PENDING_PROPERTIES);
+      return;
     }
     setBusy(true);
     setError(null);
@@ -800,6 +873,26 @@ export function PropertyForm({
 
       {/* 5 — الترخيص والإرسال */}
       <StepPanel index={4} {...panel}>
+        {nafathAsked && nafathDone && (
+          <p data-nafath="verified" className="rise-in mb-4 flex items-center gap-2 font-bold text-green-800">
+            <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-green-100 text-sm text-green-700">✓</span>
+            {NAFATH_SHEET_WORDS.verifiedLine}
+          </p>
+        )}
+        {nafathBlocks && (
+          <div data-nafath="card" className="rise-in mb-5 rounded-2xl border border-orange-200 bg-orange-50 p-4">
+            <p className="font-bold text-orange-900">{NAFATH_SHEET_WORDS.cardTitle}</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-orange-900/80">{NAFATH_SHEET_WORDS.cardBody}</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void verifyNafath()}
+              className="btn btn-primary mt-3 transition-transform duration-fast active:scale-[0.98] disabled:opacity-60"
+            >
+              {NAFATH_SHEET_WORDS.cardCta}
+            </button>
+          </div>
+        )}
         <div>
           <label className={label} htmlFor="prop-title">
             عنوان الإعلان{" "}
@@ -1009,6 +1102,16 @@ export function PropertyForm({
         )}
       </StepPanel>
 
+      {nafathAsked && (
+        <NafathSheet
+          open={sheetOpen}
+          onClose={sheetClosed}
+          onVerified={() => {
+            setNafathHere(true);
+            router.refresh();
+          }}
+        />
+      )}
       <StepNav
         step={step}
         busy={busy}
