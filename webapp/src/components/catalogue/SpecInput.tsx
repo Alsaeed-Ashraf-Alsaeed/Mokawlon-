@@ -94,14 +94,18 @@ export function choiceMatches(option: string, query: string): boolean {
 
 /** What a choice question draws for [query]: each option's chip while it matches, and always while it is chosen, so
  *  an answer never disappears from under the customer — a plain «أخرى» among the options is not drawn where the form
- *  adds its own (one «أخرى» chip, the last, with the box) — and whether nothing matches (`none`). */
+ *  adds its own (one «أخرى» chip, the last, with the box), nor a [retired] one unless it is the stored answer (the
+ *  app's `offered`: it stays on screen so it can be seen and changed) — and whether nothing matches (`none`). */
 export function choiceView(
   field: SpecField,
   selected: readonly string[],
   query: string,
   allowOther: boolean,
+  retired: readonly string[] = [],
 ): { shown: string[]; none: boolean } {
-  const options = (field.options ?? []).filter((o) => !(allowOther && o === OTHER_OPTION));
+  const options = (field.options ?? []).filter(
+    (o) => !(allowOther && o === OTHER_OPTION) && (!retired.includes(o) || selected.includes(o)),
+  );
   return {
     shown: options.filter((o) => selected.includes(o) || choiceMatches(o, query)),
     none: searchFold(query) !== "" && !options.some((o) => choiceMatches(o, query)),
@@ -147,6 +151,9 @@ export function storedOtherText(value: SpecValue | undefined): string {
 /** The line under a question's label, as the app's `_heading()` draws [SpecField.hint]: a blank one draws nothing. */
 export const specHintShown = (hint: string | null | undefined): string | null => (hint && hint.trim() ? hint : null);
 
+/** No option retired: one shared empty list, so the default is the same array every render. */
+const NONE_RETIRED: readonly string[] = [];
+
 export function SpecInput({
   field,
   value,
@@ -154,6 +161,8 @@ export function SpecInput({
   onChange,
   allowOther = false,
   hint,
+  optional = false,
+  retired = NONE_RETIRED,
 }: {
   field: SpecField;
   value: SpecValue | undefined;
@@ -167,7 +176,17 @@ export function SpecInput({
    *  spec_field_input.dart's `_heading()`): the property form passes its own (C's table); the project and goods
    *  catalogues have none yet. The control is described by it. */
   hint?: string;
+  /** Every question answered or not as the customer likes, whatever the catalogue says (the app's `optional`): a
+   *  «مطلوب» ad states what matters to a seeker and requires nothing, so it draws no «*», and a tapped chosen chip
+   *  clears. The property form passes it for a «مطلوب» ad (the owner, 19 Nov 2026). */
+  optional?: boolean;
+  /** Options still valid in stored answers but never offered again (the app's `SpecField.retired`): not drawn, unless
+   *  it is the stored answer. The property form passes its type's (propertyAsked.ts). */
+  retired?: readonly string[];
 }) {
+  // Whether this question must be answered here (`_required`): the catalogue's word, unless the form asks nothing as
+  // required. What the chips and the star read.
+  const asked: SpecField = optional && field.required ? { ...field, required: false } : field;
   const said = specHintShown(hint);
   const id = useId();
   const hintId = `${id}-hint`;
@@ -182,7 +201,7 @@ export function SpecInput({
   const label = (
     <span className={`${said ? "" : "mb-2 "}block text-sm font-bold text-ink-muted`}>
       {field.label}
-      {field.required && <span className="text-danger"> *</span>}
+      {asked.required && <span className="text-danger"> *</span>}
       {field.unit && (
         <span className="font-normal text-ink-faint"> ({field.unit})</span>
       )}
@@ -231,8 +250,10 @@ export function SpecInput({
       : typeof value === "string" ? [value] : [];
     // The answers that are «أخرى», written or not, are shown by one chip, not by a chip each.
     const otherPicked = allowOther && selected.some((e) => isOtherAnswer(e));
-    const searchable = (field.options ?? []).length >= SEARCHABLE_CHOICES;
-    const { shown, none } = choiceView(field, selected, searchable ? query : "", allowOther);
+    // Counted as it always was (a listed «أخرى» included), less the retired options it no longer draws.
+    const searchable =
+      (field.options ?? []).filter((o) => !retired.includes(o) || selected.includes(o)).length >= SEARCHABLE_CHOICES;
+    const { shown, none } = choiceView(field, selected, searchable ? query : "", allowOther, retired);
     return (
       <div className="sm:col-span-2">
         {label}
@@ -276,7 +297,7 @@ export function SpecInput({
               key={o}
               pressed={selected.includes(o)}
               disabled={disabled}
-              onPressedChange={(picked) => onChange(choiceTapped(field, multi, selected, o, picked))}
+              onPressedChange={(picked) => onChange(choiceTapped(asked, multi, selected, o, picked))}
             >
               {o}
             </Chip>
@@ -285,7 +306,7 @@ export function SpecInput({
             <Chip
               pressed={otherPicked}
               disabled={disabled}
-              onPressedChange={(on) => onChange(otherTapped(field, multi, selected, on, other))}
+              onPressedChange={(on) => onChange(otherTapped(asked, multi, selected, on, other))}
             >
               {OTHER_OPTION}
             </Chip>

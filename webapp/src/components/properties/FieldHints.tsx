@@ -75,17 +75,31 @@ export function SpecQuestion({
   value,
   disabled,
   onChange,
+  optional = false,
+  retired,
 }: {
   field: SpecField;
   hint: string | undefined;
   value: SpecValue | undefined;
   disabled: boolean;
   onChange: (v: SpecValue | null) => void;
+  /** A «مطلوب» ad's question: nothing required, no «*» (SpecInput's `optional`). */
+  optional?: boolean;
+  /** The question's retired options under this type (propertyAsked.ts): offered no more. */
+  retired?: readonly string[];
 }) {
   const wide = field.kind === "choice" || field.kind === "multiChoice";
   return (
     <div data-question={field.key} className={wide ? "sm:col-span-2" : undefined}>
-      <SpecInput field={field} value={value} disabled={disabled} onChange={onChange} allowOther />
+      <SpecInput
+        field={field}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+        allowOther
+        optional={optional}
+        retired={retired}
+      />
       {hint ? (
         <p data-hint="" className={`mt-1.5 ${HINT}`}>
           {hint}

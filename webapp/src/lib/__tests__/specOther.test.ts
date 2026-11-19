@@ -209,6 +209,34 @@ describe("a choice question as the app draws it (spec_field_input.dart)", () => 
     expect(draw(one, "أخرى: رخام")).not.toContain(SPEC_CHOICE_COPY.otherHint);
   });
 
+  it("a «مطلوب» ad's question is optional: no «*», and a tapped chosen chip or «أخرى» clears it", () => {
+    const must = field({ kind: "choice", label: "حالة العقار", options: ["جديد", "مستعمل"], required: true });
+    const drawn = (optional: boolean) =>
+      renderToStaticMarkup(createElement(SpecInput, { field: must, value: "جديد", disabled: false, onChange: () => {}, allowOther: true, optional }));
+    expect(drawn(false)).toContain('<span class="text-danger"> *</span>');
+    expect(drawn(true)).not.toContain('<span class="text-danger"> *</span>');
+    expect(choiceTapped(must, false, ["جديد"], "جديد", false)).toBe("جديد");
+    expect(choiceTapped({ ...must, required: false }, false, ["جديد"], "جديد", false)).toBeNull();
+  });
+
+  it("a retired option is drawn only while it is the stored answer, and is not counted toward the search", () => {
+    const occupants = field({ kind: "choice", label: "السكن مخصص لـ", options: ["عزاب", "عوائل", "الجميع"] });
+    const drawn = (value: SpecValue | undefined, retired: readonly string[]) =>
+      renderToStaticMarkup(createElement(SpecInput, { field: occupants, value, disabled: false, onChange: () => {}, allowOther: true, retired }));
+    expect(drawn(undefined, ["الجميع"])).not.toContain(">الجميع<");
+    expect(drawn(undefined, ["الجميع"])).toContain(">عوائل<");
+    expect(drawn("الجميع", ["الجميع"])).toContain(">الجميع<");
+    expect(drawn(undefined, [])).toContain(">الجميع<");
+    expect(choiceView(occupants, [], "", true, ["الجميع"]).shown).toEqual(["عزاب", "عوائل"]);
+    expect(choiceView(occupants, ["الجميع"], "", true, ["الجميع"]).shown).toEqual(["عزاب", "عوائل", "الجميع"]);
+    const long = field({ options: Array.from({ length: SEARCHABLE_CHOICES }, (_, i) => `خيار ${i}`) });
+    const search = (value: SpecValue | undefined, retired: readonly string[]) =>
+      renderToStaticMarkup(createElement(SpecInput, { field: long, value, disabled: false, onChange: () => {}, allowOther: true, retired }));
+    expect(search(undefined, [])).toContain(`placeholder="${SPEC_CHOICE_COPY.search}"`);
+    expect(search(undefined, ["خيار 0"])).not.toContain(SPEC_CHOICE_COPY.search);
+    expect(search("خيار 0", ["خيار 0"])).toContain(`placeholder="${SPEC_CHOICE_COPY.search}"`);
+  });
+
   it("a question of fifteen choices or more has the search box; a shorter one has none", () => {
     const options = Array.from({ length: SEARCHABLE_CHOICES }, (_, i) => `خيار ${i}`);
     expect(draw(field({ options }), undefined, true)).toContain(`placeholder="${SPEC_CHOICE_COPY.search}"`);
@@ -222,7 +250,14 @@ describe("a choice question as the app draws it (spec_field_input.dart)", () => 
     expect(input).toContain(`widget.allowOther ? '${SPEC_CHOICE_COPY.noneOther}' : '${SPEC_CHOICE_COPY.none}',`);
     expect(input).toContain(`hintText: '${SPEC_CHOICE_COPY.otherHint}',`);
     expect(input).toContain("maxLength: kOtherTextMax,");
-    expect(input).toContain("widget.onChanged(on ? otherAnswer(_otherController.text) : (widget.field.required ? kOtherOption : null));");
+    // A «مطلوب» ad's questions are optional (the app's 1a511bdf): the star and the chips read `_required`.
+    expect(input).toContain("bool get _required => widget.field.required && !widget.optional;");
+    expect(input).toContain("widget.onChanged(on ? otherAnswer(_otherController.text) : (_required ? kOtherOption : null));");
+    expect(input).toContain(": (_required ? option : null),");
+    expect(input).toContain("if (_required)\n          Text(\n            ' *',");
+    // A retired option is offered no more, unless it is the stored answer; the search counts what is drawn.
+    expect(input).toContain("if (!(widget.allowOther && o == kOtherOption) && (!widget.field.retired.contains(o) || selected.contains(o))) o,");
+    expect(input).toContain(".where((String o) => !widget.field.retired.contains(o) || selected.contains(o))");
     expect(input).toContain("if (widget.allowOther) _otherChip(multi: multi, selected: selected, picked: otherPicked),");
     expect(APP("lib/ui/pages/request_form_page.dart")).toMatch(/SpecFieldInput\([\s\S]{0,400}allowOther: true,/);
     expect(SITE("components/me/RequestForm.tsx")).toMatch(/<SpecInput\s+field=\{f\}\s+value=\{specs\[f\.key\]\}\s+disabled=\{busy\}\s+allowOther\s/);
