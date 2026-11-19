@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
@@ -27,6 +27,8 @@ import { loadProfileEngine } from "./profileChoice";
 import { photoAfterSave } from "./profileEngine";
 import type { PhotoChange } from "./profileEngine";
 import { safeImageUrl } from "@/lib/safe";
+import { MORPH_HOLD } from "@/components/ui/MorphButton";
+import { formUnsaved, ProfileSaveBar, saveLifted, type SavedFields } from "./ProfileSaveBar";
 
 /**
  * Editing your own profile.
@@ -89,6 +91,27 @@ export function ProfileEditor({
     // override meant the one gap the card kept naming never closed on screen.
     imageUrl,
   });
+
+  // What was last saved, or read: while the form differs from it, or holds a photo picked or removed and not yet sent, a
+  // change is unsaved, and on a phone the save stays at the foot of the screen (ProfileSaveBar; A-NEXT 27).
+  const draft: SavedFields = { name, location, aboutMe, hourlyRate, isAvailable, services, imageUrl };
+  const [savedDraft, setSavedDraft] = useState<SavedFields>(() => ({
+    name: user.name,
+    location: user.location,
+    aboutMe: user.aboutMe,
+    hourlyRate: user.hourlyRate,
+    isAvailable: user.isAvailable,
+    services: user.services,
+    imageUrl: user.imageUrl,
+  }));
+  const unsaved = formUnsaved(draft, savedDraft, photo.kind);
+  // The moment after a save lands (MorphButton's hold for its ✓), so its «تم الحفظ» is read where the save was pressed.
+  const [holding, setHolding] = useState(false);
+  useEffect(() => {
+    if (!holding) return;
+    const timer = setTimeout(() => setHolding(false), MORPH_HOLD);
+    return () => clearTimeout(timer);
+  }, [holding]);
 
   // The app's services page refuses an eleventh trade (profile_sub_pages.dart): said here when it is picked, so the
   // save is never the first to hear of it. A profile already past the cap (one loaded before it) can still drop some.
@@ -171,6 +194,9 @@ export function ProfileEditor({
         // draws the standing the server now holds — and no longer warns of a badge already gone. Any other save leaves
         // the standing as it was, and reads nothing.
         if (warnRename && name.trim() !== user.name.trim()) router.refresh();
+        // What this save sent is what the form is compared with from now on; the bar holds a moment before it goes.
+        setSavedDraft(draft);
+        setHolding(true);
       } else {
         setError(result.message);
       }
@@ -392,20 +418,24 @@ export function ProfileEditor({
         </section>
       )}
 
-      {error && (
-        <p role="alert" className="text-sm text-red-600">
-          {error}
-        </p>
-      )}
-      {saved && <p className="text-sm text-accent">تم الحفظ</p>}
+      {/* The refusal's line, «تم الحفظ» and the save, each as it was: on a phone they stick to the foot of the screen while a
+          change is unsaved, and for the moment after a save lands (ProfileSaveBar). */}
+      <ProfileSaveBar lifted={saveLifted({ unsaved, busy, holding })}>
+        {error && (
+          <p role="alert" className="rise-in text-sm text-red-600">
+            {error}
+          </p>
+        )}
+        {saved && <p className="rise-in text-sm text-accent">تم الحفظ</p>}
 
-      <button
-        type="submit"
-        disabled={busy || photoBusy}
-        className="btn btn-primary disabled:opacity-60"
-      >
-        <BusyLabel busy={busy} busyText="جارٍ الحفظ…">حفظ التغييرات</BusyLabel>
-      </button>
+        <button
+          type="submit"
+          disabled={busy || photoBusy}
+          className="btn btn-primary disabled:opacity-60"
+        >
+          <BusyLabel busy={busy} busyText="جارٍ الحفظ…">حفظ التغييرات</BusyLabel>
+        </button>
+      </ProfileSaveBar>
     </form>
   );
 }
