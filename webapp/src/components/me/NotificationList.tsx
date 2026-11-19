@@ -9,9 +9,12 @@ import { NOTICE_GONE, NOTICE_OPENS, NOTICE_REPLY, noticeTone, type NotificationV
 import { loadNotificationEngine } from "./notifications/notificationChoice";
 import { Reveal } from "@/components/motion/Reveal";
 import { NoticeIcon, NoticeMotion } from "./notifications/NoticeIcon";
+import { NoticesEnd } from "./notifications/NoticesEnd";
+import { askOlder, type MoreNotices } from "./notifications/olderNotices";
 import { toast } from "@/components/ui/toastStore";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { withDayHeaders } from "@/lib/models/noticeDays";
+import { appendOlder } from "@/lib/models/noticePages";
 import { NOTICE_COPY, UNDO_MS, noticeErrorText, type NoticeStep } from "@/lib/models/noticeActions";
 import {
   allowsType,
@@ -20,6 +23,9 @@ import {
   readMuted,
   subscribePrefs,
 } from "@/lib/prefs";
+
+/** No row added by an older page yet. */
+const NONE_ARRIVED: ReadonlyMap<string, number> = new Map();
 
 /**
  * Pinned to Riyadh, never to the runtime's own zone.
@@ -48,8 +54,17 @@ const NOTIFICATION_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", 
  * row reverts, and the worst case is a notification that looks read for a
  * moment. Going the other way — waiting for the server before dimming the row —
  * makes every tap feel broken on a slow connection.
+ *
+ * Older notices come as the app's do (`onScroll` → NotificationsCubit.loadMore): `next` is K1's cursor after the page drawn,
+ * and as the list's end comes near, `more` (the page's own read, a Server Function) brings the page after it, added under
+ * the rest — one page at a time, none past the last, and after a failure none until «إعادة المحاولة».
  */
-export function NotificationList({ initial, gone = null }: { initial: NotificationView[]; gone?: string | null }) {
+export function NotificationList({ initial, gone = null, next = null, more }: {
+  initial: NotificationView[];
+  gone?: string | null;
+  next?: string | null;
+  more?: MoreNotices;
+}) {
   const [rows, setRows] = useState(initial);
   // The row whose delete is still waiting out its «تراجع» (its toast still showing), which a page read again must not bring back.
   const pending = useRef<{ id: string } | null>(null);
@@ -57,12 +72,48 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
   // A project's notice whose door found nothing comes back here with its id: said on its row, or above the list when the row
   // is not on this page.
   const [goneAt, setGoneAt] = useState<string | null>(gone);
+  // The older pages: the cursor after the last row drawn (null after the last page), whether one is out, and the code of the
+  // last one's failure, which holds the next ask until «إعادة المحاولة» (the app's `pageFailed`).
+  const [older, setOlder] = useState<{ cursor: string | null; busy: boolean; failed: string | null }>({ cursor: next, busy: false, failed: null });
+  // Each added row's place in the page that brought it, so a page rises in the list's stagger from its own first row.
+  const [arrived, setArrived] = useState<ReadonlyMap<string, number>>(NONE_ARRIVED);
+  // One page out at a time, whatever has been drawn since it went (the app's `_loadingMore`).
+  const out = useRef(false);
+  // The read the rows are drawn from: a page asked of an earlier one is not added to a fresh one (the app's `_firstReads`).
+  const drawn = useRef(initial);
   // The page read again (shown again: nav/ReadsAgainWhenShown, the app's ReadsAgainWhenShown): its rows replace these,
-  // but for one whose delete is still waiting out its «تراجع».
+  // but for one whose delete is still waiting out its «تراجع», and the older pages start again from its cursor, as the app's
+  // refresh reads the first page and pages on from there.
   const [drawnFrom, setDrawnFrom] = useState(initial);
   if (drawnFrom !== initial) {
     setDrawnFrom(initial);
     setRows(initial.filter((n) => n.id !== pending.current?.id));
+    setOlder((o) => ({ cursor: next, busy: o.busy, failed: null }));
+    setArrived(NONE_ARRIVED);
+  }
+  drawn.current = initial;
+
+  /** The page after the last row drawn, added under them; `again` is «إعادة المحاولة», the one ask a failure lets through. */
+  async function loadOlder(again = false) {
+    const cursor = older.cursor;
+    if (!more || cursor === null || out.current || (older.failed !== null && !again)) return;
+    out.current = true;
+    const from = drawn.current;
+    setOlder((o) => ({ ...o, busy: true, failed: null }));
+    const page = await askOlder(more, cursor);
+    out.current = false;
+    if (drawn.current !== from) {
+      // Read again meanwhile: its own cursor stands, and the watch asks from there.
+      setOlder((o) => ({ ...o, busy: false }));
+      return;
+    }
+    if ("failed" in page) {
+      setOlder({ cursor, busy: false, failed: page.failed });
+      return;
+    }
+    setRows((r) => appendOlder(r, page.rows));
+    setArrived((m) => new Map([...m, ...page.rows.map((n, i) => [n.id, i] as const)]));
+    setOlder({ cursor: page.next, busy: false, failed: null });
   }
 
   // The channel switches on /me/settings were previously inert: they wrote to
@@ -177,19 +228,23 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
         {NOTICE_COPY.markAll}
       </button>
     </div>
-    <ul className="flex flex-col gap-3">
+    <ul className="flex flex-col gap-3" aria-busy={older.busy || undefined}>
       {visible.length === 0 && rows.length > 0 && (
         <li className="rounded-2xl border border-dashed border-line py-12 text-center text-ink-faint">
           كل الإشعارات مخفية بإعدادات القنوات الحالية.
         </li>
       )}
-      {withDayHeaders(visible, (n) => n.createdAtMs ?? null).map((row, i) => {
+      {withDayHeaders(visible, (n) => n.createdAtMs ?? null).map((row, i, drawnRows) => {
+        // Where the row rises in the stagger: its place on the page drawn, or in the page that brought it; a day's header
+        // with the row under it.
+        const under = row.kind === "day" ? drawnRows[i + 1] : row;
+        const rise = ((under?.kind === "item" ? arrived.get(under.item.id) : undefined) ?? i) % 6;
         // notifications_page.dart `_buildList`: a header above each calendar day, «اليوم», «أمس», a weekday, then the date.
         // It sticks softly under the site's header while its day scrolls by.
         if (row.kind === "day")
           return (
             <li key={`day-${row.key}`} data-day-header="" className="sticky top-[calc(var(--header-h)+0.5rem)] z-10 flex justify-center pt-1 first:pt-0">
-              <Reveal index={i % 6}>
+              <Reveal index={rise}>
                 <span suppressHydrationWarning className="inline-block rounded-pill border border-line/70 bg-surface/80 px-3.5 py-1 text-xs font-bold text-ink-muted shadow-sm backdrop-blur-md">
                   {row.label}
                 </span>
@@ -270,7 +325,7 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
 
         return (
           <li key={n.id} className="relative">
-            <Reveal index={i % 6}>
+            <Reveal index={rise}>
               {to ? (
                 // Not prefetched: an inbox draws up to fifty links and a reader opens one. On the new backend each
                 // points at an id its page redirects to the slug, two to four requests a link while the inbox is
@@ -309,6 +364,15 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
         );
       })}
     </ul>
+    {more && (older.cursor !== null || older.busy) && (
+      <NoticesEnd
+        armed={older.cursor !== null && !older.busy && older.failed === null}
+        busy={older.busy}
+        failed={older.failed}
+        onNear={() => void loadOlder()}
+        onRetry={() => void loadOlder(true)}
+      />
+    )}
     </>
   );
 }

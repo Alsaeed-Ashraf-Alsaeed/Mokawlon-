@@ -33,6 +33,8 @@ const server = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   // NOTIFICATION TAPS: what core's targetStandings read answers per target id — shown unless named here.
   own: [] as string[],
+  // The database failing under a read.
+  fail: false,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
@@ -42,6 +44,7 @@ vi.mock("@/lib/auth/account", () => ({
     if (!server.visitor) return null;
     const tx = {
       query: async (text: string, values?: unknown[]) => {
+        if (server.fail) throw new Error("the connection was lost");
         server.tx.push({ text, values });
         if (text.includes("FROM notifications")) return { rows: server.rows.slice(0, Number(values?.[1] ?? 0)) };
         // targetStandings: one row per asked id of each kind (its parameters in KINDS order), shown unless listed own.
@@ -117,15 +120,15 @@ const coreRow = (n: number, target: [string, string] | null, read = false) => ({
 });
 
 beforeEach(() => {
-  server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0; server.rows = []; server.own = [];
+  server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0; server.rows = []; server.own = []; server.fail = false;
   fb.user = { uid: "+966590008011" }; fb.writes = []; fb.fail = null;
   hooks.states = [];
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
-async function page(cursor?: string) {
+async function page(asked: Record<string, string> = {}) {
   const { default: NotificationsPage } = await import("@/app/me/notifications/page");
-  return NotificationsPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
+  return NotificationsPage({ searchParams: Promise.resolve(asked) });
 }
 const listOf = (tree: unknown) => all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "NotificationList");
 
@@ -185,45 +188,76 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     expect(listOf(tree)).toEqual([]);
   });
 
-  it("MINE-SET: a page past the fiftieth by K1's own cursor (`?cursor=`), «إشعارات أقدم» to the next while core hands one back and none on the last; the list keyed by its page; a cursor that is not K1's, or one past rows since removed, back to the first page", async () => {
-    const { AppLink } = await import("@/components/nav/AppLink");
-    const older = (tree: unknown) => all(tree, (e) => e.type === AppLink && e.props.children === "إشعارات أقدم").map((e) => String(e.props.href));
+  it("MINE-SET, the app's way: the first fifty, K1's cursor handed to the list as `next` and the page's own read as `more`; no link to another page, and no cursor read from the address", async () => {
     const k1 = () => server.tx.filter((q) => q.text.includes("FROM notifications"));
     // Fifty-one rows as the database answers: fifty drawn, and the one that says there is another page.
     server.rows = Array.from({ length: 51 }, (_, n) => coreRow(n, null));
-    const first = await page();
-    expect(k1().map((q) => q.values)).toEqual([[null, 51]]);
-    const [list] = listOf(first) as Array<El & { key?: unknown }>;
+    const tree = await page({ cursor: ID(20) });
+    expect(k1().map((q) => q.values), "the first page, whatever the address carries").toEqual([[null, 51]]);
+    const [list] = listOf(tree);
     expect((list.props.initial as unknown[]).length).toBe(50);
-    expect(older(first)).toEqual([`/me/notifications?cursor=${encodeURIComponent(ID(49))}`]);
-    // The next page: the cursor reaches core as the id to read below; the last page has no link; each page its own list.
-    server.tx.length = 0;
-    server.rows = [coreRow(50, null)];
-    const last = await page(ID(49));
-    expect(k1().map((q) => q.values)).toEqual([[ID(49), 51]]);
-    expect(older(last)).toEqual([]);
-    const [again] = listOf(last) as Array<El & { key?: unknown }>;
-    expect([list.key, again.key]).toEqual(["", ID(49)]);
-    // Not K1's (no id), and past rows since removed: the first page, by a redirect, and no read for the first.
-    server.tx.length = 0;
-    await expect(page("not-an-id")).rejects.toThrow("NEXT_REDIRECT /me/notifications");
-    expect(k1()).toEqual([]);
-    server.rows = [];
-    await expect(page(ID(49))).rejects.toThrow("NEXT_REDIRECT /me/notifications");
-    expect(server.asked.filter((a) => a.startsWith("redirect"))).toEqual(["redirect /me/notifications", "redirect /me/notifications"]);
-    // `?cursor=` with nothing after it is the first page: no cursor reaches core (whose uuid cast would refuse "").
+    expect(list.props.next).toBe(ID(49));
+    expect(typeof list.props.more).toBe("function");
+    const { AppLink } = await import("@/components/nav/AppLink");
+    expect(all(tree, (e) => e.type === AppLink)).toEqual([]);
+    // «إشعارات أقدم» was the site's word for that link; the app has none, and neither does the site now.
+    expect(filesWhere(SRC, (path) => !path.includes("__tests__") && readFileSync(path, "utf8").includes("إشعارات أقدم"))).toEqual([]);
+    // The last page: nothing after it.
     server.tx.length = 0;
     server.rows = [coreRow(1, null)];
-    const bare = await page("");
-    expect(k1().map((q) => q.values)).toEqual([[null, 51]]);
-    expect((listOf(bare)[0] as El & { key?: unknown }).key).toBe("");
+    expect(listOf(await page())[0].props.next).toBeNull();
+  });
+
+  it("an older page by `more` (the app's loadMore): K1 below the cursor, its rows pointed by the standings as the first page's are, in the visitor's transaction", async () => {
+    server.rows = Array.from({ length: 51 }, (_, n) => coreRow(n, null));
+    const more = listOf(await page())[0].props.more as (cursor: unknown) => Promise<unknown>;
+    server.tx.length = 0; server.asked.length = 0;
+    server.rows = [coreRow(48, ["request", ID(91)]), coreRow(47, ["sponsoredAd", ID(94)])];
+    server.own = [ID(91)];
+    const got = (await more(ID(49))) as { rows: Array<{ id: string; href: string | null }>; next: string | null };
+    expect(got.rows.map((v) => [v.id, v.href])).toEqual([[ID(48), `/me/requests/${ID(91)}/offers`], [ID(47), `/ads/${ID(94)}`]]);
+    expect(got.next).toBeNull();
+    expect(server.asked).toEqual(["asVisitor"]);
+    expect(server.tx.filter((q) => q.text.includes("FROM notifications")).map((q) => q.values)).toEqual([[ID(49), 51]]);
+    expect(server.tx.filter((q) => q.text.includes(" AS shown"))).toHaveLength(1);
+    // A whole page has the next one's cursor.
+    server.rows = Array.from({ length: 51 }, (_, n) => coreRow(n, null));
+    expect(((await more(ID(60))) as { next: string | null }).next).toBe(ID(49));
+  });
+
+  it("an older page that cannot be read comes back as the code the footer words: signed out, a cursor not K1's, the read failing; nothing read for a cursor that is not a string, nor on Firebase", async () => {
+    server.rows = [coreRow(1, null)];
+    const more = listOf(await page())[0].props.more as (cursor: unknown) => Promise<unknown>;
+    server.tx.length = 0; server.asked.length = 0;
+    // Nobody signed in, or the sign-in's token lapsed: the app's 401.
+    server.visitor = false;
+    expect(await more(ID(9))).toEqual({ failed: "unauthenticated" });
+    server.visitor = true;
+    // Not K1's: core refuses it before it reads.
+    expect(await more("not-an-id")).toEqual({ failed: "bad_cursor" });
+    server.asked.length = 0;
+    for (const bad of [undefined, null, 7, { id: ID(9) }, ""]) expect(await more(bad), String(bad)).toEqual({ failed: "bad_cursor" });
+    expect(server.asked, "a cursor that is not a string asks nothing").toEqual([]);
+    expect(server.tx.filter((q) => q.text.includes("FROM notifications"))).toEqual([]);
+    // The read failing: the app's «حدث خطأ، حاول مرة أخرى», and the failure logged on the server.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    server.fail = true;
+    expect(await more(ID(9))).toEqual({ failed: "internal" });
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+    server.fail = false;
+    // Firebase pages none: an older page is empty and last, with no read of the new backend.
+    server.mode = "firebase"; server.asked.length = 0;
+    expect(await more(ID(9))).toEqual({ rows: [], next: null });
+    expect(server.asked).toEqual([]);
   });
 
   it("the list is handed no phone: only the rows", async () => {
     server.rows = [coreRow(1, ["property", ID(90)])];
     const [list] = listOf(await page());
-    // `gone` is a notice's own id, which a project's door hands back when it found nothing to open: no phone.
-    expect(Object.keys(list.props).sort()).toEqual(["gone", "initial"]);
+    // `gone` is a notice's own id, which a project's door hands back when it found nothing to open; `next` K1's cursor and
+    // `more` the page's own read for the page after it: no phone.
+    expect(Object.keys(list.props).sort()).toEqual(["gone", "initial", "more", "next"]);
     expect(list.props.gone).toBeNull();
   });
 });
@@ -235,7 +269,9 @@ describe("a Firebase build reads as before", () => {
     expect(server.asked).toEqual(["currentPhone", "myNotifications (Firebase) +966590008011"]);
     expect(server.tx).toEqual([]);
     expect((list.props.initial as Array<{ href: string | null }>)[0].href).toBe(`/requests/${encodeURIComponent("2024-03-11 09:42:17.123456")}`);
-    expect(Object.keys(list.props).sort()).toEqual(["gone", "initial"]);
+    // Firestore's read is the newest fifty: no older page, and no read for one.
+    expect(Object.keys(list.props).sort()).toEqual(["gone", "initial", "next"]);
+    expect(list.props.next).toBeNull();
   });
 
   it("nobody signed in goes to the sign-in page", async () => {
@@ -431,6 +467,127 @@ describe("the list asks only its engine (NotificationList)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("older notices, as the app's list loads them (onScroll → NotificationsCubit.loadMore, _ListFooter)", () => {
+  const view = (n: number, over: Partial<Record<string, unknown>> = {}) => ({ id: ID(n), title: `إشعار ${n}`, body: "", type: "system",
+    read: false, createdAtMs: null as number | null, href: null, gone: false, opens: false, reply: false, ...over });
+  type Answer = { rows: unknown[]; next: string | null } | { failed: string };
+  type End = { armed: boolean; busy: boolean; failed: string | null; onNear: () => void; onRetry: () => void };
+  /** The list over `first`, with `more` held: each ask waits until the test answers it. */
+  async function lister(first: unknown[], next: string | null) {
+    const asked: Array<{ cursor: string; answer: (a: Answer) => void }> = [];
+    const more = (cursor: string) => new Promise<Answer>((answer) => asked.push({ cursor, answer }));
+    const { NotificationList } = await import("@/components/me/NotificationList");
+    const { NoticesEnd } = await import("@/components/me/notifications/NoticesEnd");
+    hooks.states = [];
+    const draw = (initial: unknown[] = first, cursor: string | null = next) => {
+      hooks.i = 0;
+      return NotificationList({ initial: initial as never, next: cursor, more: more as never }) as ReactElement;
+    };
+    const end = (tree: unknown) => all(tree, (e) => e.type === NoticesEnd)[0]?.props as End | undefined;
+    return { asked, draw, end };
+  }
+  const titles = (tree: unknown) => all(tree, (e) => e.type === "p" && /line-clamp-2/.test(String(e.props.className ?? ""))).map((e) => wordsOf(e.props.children));
+
+  it("near the end the page after K1's cursor is asked and added under the rest; one page out at a time; the last ends it", async () => {
+    const { asked, draw, end } = await lister([view(1), view(2)], ID(2));
+    expect(end(draw())).toMatchObject({ armed: true, busy: false, failed: null });
+    end(draw())!.onNear();
+    // The watch fires again while the page is out: nothing more is asked.
+    end(draw())!.onNear();
+    expect(asked.map((a) => a.cursor)).toEqual([ID(2)]);
+    expect(end(draw())).toMatchObject({ armed: false, busy: true });
+    expect(all(draw(), (e) => e.type === "ul")[0].props["aria-busy"]).toBe(true);
+    asked[0].answer({ rows: [view(3), view(4)], next: ID(4) });
+    await settle();
+    expect(titles(draw())).toEqual(["إشعار 1", "إشعار 2", "إشعار 3", "إشعار 4"]);
+    expect(end(draw())).toMatchObject({ armed: true, busy: false, failed: null });
+    end(draw())!.onNear();
+    expect(asked.map((a) => a.cursor)).toEqual([ID(2), ID(4)]);
+    asked[1].answer({ rows: [view(5)], next: null });
+    await settle();
+    expect(titles(draw())).toEqual(["إشعار 1", "إشعار 2", "إشعار 3", "إشعار 4", "إشعار 5"]);
+    expect(end(draw()), "past the last page: no footer, no watch").toBeUndefined();
+  });
+
+  it("a page that fails says why and holds the next ask until «إعادة المحاولة», which asks the same page again", async () => {
+    const { asked, draw, end } = await lister([view(1)], ID(1));
+    end(draw())!.onNear();
+    asked[0].answer({ failed: "unavailable" });
+    await settle();
+    expect(end(draw())).toMatchObject({ armed: false, busy: false, failed: "unavailable" });
+    // The watch, the end still in view: nothing is asked of a server already failing.
+    end(draw())!.onNear();
+    expect(asked).toHaveLength(1);
+    end(draw())!.onRetry();
+    expect(asked.map((a) => a.cursor)).toEqual([ID(1), ID(1)]);
+    expect(end(draw())).toMatchObject({ busy: true, failed: null });
+    asked[1].answer({ rows: [view(2)], next: ID(2) });
+    await settle();
+    expect(titles(draw())).toEqual(["إشعار 1", "إشعار 2"]);
+    expect(end(draw())).toMatchObject({ armed: true, failed: null });
+  });
+
+  it("the page read again while an older one is out: its rows stand, that page is not added, and the next ask goes from its cursor", async () => {
+    const first = [view(1), view(2)];
+    const { asked, draw, end } = await lister(first, ID(2));
+    end(draw())!.onNear();
+    // Shown again: the first page read afresh, with its own cursor.
+    const fresh = [view(9), view(1)];
+    draw(fresh, ID(1));
+    expect(titles(draw(fresh, ID(1)))).toEqual(["إشعار 9", "إشعار 1"]);
+    expect(end(draw(fresh, ID(1))), "the page out still counts").toMatchObject({ armed: false, busy: true });
+    asked[0].answer({ rows: [view(3)], next: ID(3) });
+    await settle();
+    expect(titles(draw(fresh, ID(1)))).toEqual(["إشعار 9", "إشعار 1"]);
+    expect(end(draw(fresh, ID(1)))).toMatchObject({ armed: true, busy: false });
+    end(draw(fresh, ID(1)))!.onNear();
+    expect(asked.map((a) => a.cursor)).toEqual([ID(2), ID(1)]);
+  });
+
+  it("a failure is forgotten when the page is read again: the watch asks from the fresh cursor", async () => {
+    const { asked, draw, end } = await lister([view(1)], ID(1));
+    end(draw())!.onNear();
+    asked[0].answer({ failed: "internal" });
+    await settle();
+    expect(end(draw())).toMatchObject({ failed: "internal" });
+    const fresh = [view(4), view(1)];
+    draw(fresh, ID(1));
+    expect(end(draw(fresh, ID(1)))).toMatchObject({ armed: true, failed: null });
+    // And read again with nothing after it: no footer.
+    const last = [view(4)];
+    draw(last, null);
+    expect(end(draw(last, null))).toBeUndefined();
+  });
+
+  it("an added page rises in the stagger from its own first row, a new day's header with the row under it; the page drawn keeps its places", async () => {
+    const { Reveal } = await import("@/components/motion/Reveal");
+    const day = (d: number) => Date.UTC(2026, 9, d, 9);
+    const { asked, draw, end } = await lister(Array.from({ length: 8 }, (_, n) => view(n + 1, { createdAtMs: day(20) })), ID(8));
+    end(draw())!.onNear();
+    asked[0].answer({ rows: [view(9, { createdAtMs: day(20) }), view(10, { createdAtMs: day(19) }), view(11, { createdAtMs: day(19) })], next: null });
+    await settle();
+    const rises = all(draw(), (e) => e.type === "li").map((li) => [
+      "data-day-header" in li.props ? "day" : wordsOf(all(li, (e) => e.type === "p")[0]?.props.children),
+      all(li, (e) => e.type === Reveal)[0]?.props.index,
+    ]);
+    expect(rises).toEqual([
+      ["day", 0], ...Array.from({ length: 8 }, (_, n) => [`إشعار ${n + 1}`, (n + 1) % 6]),
+      ["إشعار 9", 0], ["day", 1], ["إشعار 10", 1], ["إشعار 11", 2],
+    ]);
+    // Read again, a row that came with an older page now on the page drawn: it rises from its place there.
+    const fresh = [view(12, { createdAtMs: day(20) }), view(9, { createdAtMs: day(20) })];
+    draw(fresh, null);
+    expect(all(draw(fresh, null), (e) => e.type === Reveal).map((r) => r.props.index)).toEqual([0, 1, 2]);
+  });
+
+  it("no `more` (a Firebase build), no footer", async () => {
+    const { NotificationList } = await import("@/components/me/NotificationList");
+    const { NoticesEnd } = await import("@/components/me/notifications/NoticesEnd");
+    hooks.states = []; hooks.i = 0;
+    expect(all(NotificationList({ initial: [view(1)] as never, next: null }), (e) => e.type === NoticesEnd)).toEqual([]);
   });
 });
 

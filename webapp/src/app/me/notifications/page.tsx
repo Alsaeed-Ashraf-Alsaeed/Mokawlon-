@@ -2,12 +2,12 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { redirect } from "next/navigation";
-import { AppLink as Link } from "@/components/nav/AppLink";
 import { currentPhone } from "@/lib/auth/server";
 import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myNotifications } from "@/lib/data/me";
 import { viewFromCore, viewFromFirestoreRow, type NotificationView } from "@/lib/models/notification";
+import type { NoticePage } from "@/lib/models/noticePages";
 import { NotificationList } from "@/components/me/NotificationList";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { MeShell, Empty } from "@/components/me/MeShell";
@@ -16,7 +16,7 @@ import { moderatorStanding } from "../../../../../backend/core/src/me.ts";
 
 export const dynamic = "force-dynamic";
 
-/** How many of the newest the page draws: the Firebase read's limit, and K1's largest page. */
+/** How many each page of the inbox draws, the first and every older one: the Firebase read's limit, and K1's largest page. */
 const SHOWN = 50;
 
 /** A page of the inbox, and the cursor for the next; null after the last, and always on Firebase, which pages none. */
@@ -30,11 +30,12 @@ async function firebaseNotifications(): Promise<Listed | null> {
 }
 
 /**
- * The same on the new backend (W-2y): the visitor's newest notifications, read in their own transaction (core's
- * myNotifications, the API's K1, under the inbox's row security), each pointed at its page by the row's id. The next
- * page by K1's own cursor (`?cursor=`, MINE-SET), as /me/properties pages (MINE-CURSOR). Null for nobody signed in.
+ * The same on the new backend (W-2y): a page of the visitor's notifications, newest first, read in their own transaction
+ * (core's myNotifications, the API's K1, under the inbox's row security), each pointed at its page by the row's id; the first
+ * page with no cursor, an older one by K1's own cursor (MINE-SET). Null for nobody signed in; "bad_cursor" for a cursor that
+ * is not K1's.
  */
-async function apiNotifications(cursor: string | null): Promise<Listed | "again" | null> {
+async function apiNotifications(cursor: string | null): Promise<Listed | "bad_cursor" | null> {
   const found = await asVisitor(async (tx) => {
     try {
       const page = await inbox(tx, { cursor, limit: SHOWN });
@@ -47,40 +48,55 @@ async function apiNotifications(cursor: string | null): Promise<Listed | "again"
     }
   });
   if (!found) return null;
-  // A cursor that is not the inbox's, or one past rows since removed, starts again from the first page.
-  if (!found.value || (cursor !== null && found.value.items.length === 0)) return "again";
+  if (!found.value) return "bad_cursor";
   const { standings, moderator } = found.value;
   return { rows: found.value.items.map((n) => viewFromCore(n, { standing: standingOf(standings, n), moderator })), next: found.value.nextCursor };
 }
 
-export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[]; gone?: string | string[] }> }) {
+export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ gone?: string | string[] }> }) {
   const asked = await searchParams;
-  const raw = asked.cursor;
   // A project's notice whose door found nothing to open (/me/notifications/project/[id]): said on its row, as the app's toast.
   const gone = typeof asked.gone === "string" && asked.gone !== "" ? asked.gone : null;
-  const cursor = typeof raw === "string" && raw !== "" ? raw : null;
-  const listed = signInFrom(process.env) === "api" ? await apiNotifications(cursor) : await firebaseNotifications();
-  if (!listed) redirect("/login?next=%2Fme%2Fnotifications");
-  if (listed === "again") redirect("/me/notifications");
+  const api = signInFrom(process.env) === "api";
+
+  /**
+   * The page after `cursor`, as the list's end comes near (the app's `loadMore`): the same read as the first page's, so its rows
+   * are pointed as theirs are, in the visitor's own transaction. A Server Function can be called by anyone who can post to
+   * this page, so it asks for the sign-in itself and takes only a string; what fails comes back as the code the list words as
+   * the app's footer does (`arabicNotificationsError`). On Firebase there is no older page: its read is the newest fifty. It
+   * closes over nothing of the render: the cursor is its one input.
+   */
+  async function olderNotices(cursor: unknown): Promise<NoticePage> {
+    "use server";
+    if (signInFrom(process.env) !== "api") return { rows: [], next: null };
+    if (typeof cursor !== "string" || cursor === "") return { failed: "bad_cursor" };
+    try {
+      const page = await apiNotifications(cursor);
+      if (page === null) return { failed: "unauthenticated" };
+      if (page === "bad_cursor") return { failed: "bad_cursor" };
+      return page;
+    } catch (error) {
+      console.error("inbox: an older page failed", error);
+      return { failed: "internal" };
+    }
+  }
+
+  // The first page; older ones follow under it as the reader nears its end. A cursor in the address is not read: the
+  // site's link to the next page, which carried one, gave way to the app's scroll.
+  const listed = api ? await apiNotifications(null) : await firebaseNotifications();
+  if (!listed || listed === "bad_cursor") redirect("/login?next=%2Fme%2Fnotifications");
   const { rows, next } = listed;
 
   return (
     <MeShell title="الإشعارات">
       {/* Read again, quietly, when the page is shown again: the tab back in view, a back-forward return, a return inside the
-          site (the app's notifications page is ReadsAgainWhenShown). Its server read runs again and the list takes its rows. */}
+          site (the app's notifications page is ReadsAgainWhenShown). Its server read runs again, and the list takes its rows
+          and pages on from its cursor. */}
       <ReadsAgainWhenShown />
       {rows.length === 0 ? (
         <Empty text="لا توجد إشعارات" />
       ) : (
-        // Keyed by the page: the list holds its rows in state, which a client navigation to the next page would keep.
-        <NotificationList key={cursor ?? ""} initial={rows} gone={gone} />
-      )}
-      {next && (
-        <div className="mt-6 text-center">
-          <Link href={`/me/notifications?cursor=${encodeURIComponent(next)}`} className="btn btn-quiet px-5 py-2 text-sm">
-            إشعارات أقدم
-          </Link>
-        </div>
+        <NotificationList initial={rows} gone={gone} next={next} {...(api ? { more: olderNotices } : {})} />
       )}
     </MeShell>
   );

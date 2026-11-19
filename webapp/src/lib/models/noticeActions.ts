@@ -14,6 +14,8 @@ export const NOTICE_COPY = {
   deleted: "تم حذف الإشعار",
   undo: "تراجع",
   remove: "حذف الإشعار",
+  /** Under a page that did not come, beside its failure (`_ListFooter`), and in the empty and error states. */
+  retry: "إعادة المحاولة",
 } as const;
 
 /** The app's SnackBar holds its «تراجع» for four seconds before the delete goes out. */
