@@ -417,6 +417,10 @@ export const planTotal = (p: ProjectPlan): number =>
 export const paidTotal = (p: ProjectPlan): number =>
   p.stages.filter((s) => s.status === "paid").reduce((n, s) => n + s.amount, 0);
 
+/** What the customer owes the contractor now: the approved milestones not yet paid (project_plan_model.dart's dueAmount). */
+export const dueTotal = (p: ProjectPlan): number =>
+  p.stages.filter((s) => s.status === "approved").reduce((n, s) => n + s.amount, 0);
+
 /** Stages a contractor has finished, whether or not they have been paid for. */
 export const doneCount = (p: ProjectPlan): number =>
   p.stages.filter((s) => s.status === "approved" || s.status === "paid").length;

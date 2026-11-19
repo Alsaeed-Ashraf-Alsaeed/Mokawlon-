@@ -15,7 +15,9 @@ import {
   canReject,
   closeAskStands,
   DATABLE_UNPAID,
+  doneCount,
   dueRefusal,
+  dueTotal,
   MAX_REFUSE_REASON,
   MAX_STAGE_PHOTOS,
   isOverdueAt,
@@ -70,6 +72,69 @@ export const ACCEPT_LABEL = "أوافق على الخطة";
 /** With no schedule yet, the contractor's two sentences (project_plan_page.dart's empty view). */
 export const NO_PLAN_FOR_CONTRACTOR = "لم يضع العميل خطة دفعات بعد";
 export const NO_PLAN_FOR_CONTRACTOR_LEDE = "عندما يضع العميل مراحل المشروع ومبالغها ستظهر هنا، ويمكنك الموافقة عليها ومتابعة تنفيذها.";
+
+/** The schedule's summary in the app's words (plan_widgets.dart's PlanSummaryCard): the total, how many milestones are
+ *  approved under the bar that shows it, what is paid and what is owed to the contractor now. */
+export const PLAN_TOTAL_CAPTION = "إجمالي قيمة المشروع";
+export const PAID_METRIC = "مسدّد";
+export const DUE_METRIC = "مستحق للمقاول";
+export const approvedLine = (approved: number, of: number) => `تم اعتماد ${approved} من ${of} مراحل`;
+/** The milestones' section title, and what an onlooker is told (project_plan_page.dart). */
+export const STAGES_TITLE = "المراحل";
+export const OBSERVER_LINE = "أنت تشاهد الخطة للاطلاع فقط.";
+
+/** The app's money (plan_widgets.dart's formatRiyals): whole riyals grouped in thousands, then «ريال». */
+export const riyals = (amount: number) => `${Math.round(amount).toLocaleString("en-US")} ريال`;
+
+/** Each status's chip, the app's inks (plan_widgets.dart's stageForeground over stageBackground). */
+export const STAGE_CHIP: Readonly<Record<StageStatus, string>> = {
+  pending: "bg-[#EFF1F0] text-[#5B6B60]",
+  inProgress: "bg-[#E4EEF7] text-[#2E6FA8]",
+  submitted: "bg-[#FBF0D6] text-[#B07A05]",
+  approved: "bg-tint text-accent",
+  paid: "bg-accent text-white",
+};
+
+/** Each status's mark, by the app's Material icon (stageIcon). */
+export const STAGE_ICON: Readonly<Record<StageStatus, string>> = {
+  pending: "radio_button_unchecked",
+  inProgress: "trending_up",
+  submitted: "hourglass_top",
+  approved: "verified_outlined",
+  paid: "payments_outlined",
+};
+
+const ICON_PATHS: Readonly<Record<string, React.ReactNode>> = {
+  radio_button_unchecked: <circle cx="12" cy="12" r="8" />,
+  trending_up: <><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></>,
+  hourglass_top: <><path d="M6 3h12M6 21h12" /><path d="M8 3v3.5L12 12l-4 5.5V21M16 3v3.5L12 12l4 5.5V21" /><path d="M9.5 7h5" /></>,
+  verified_outlined: <><path d="M12 3l2.4 1.8 3-.2.9 2.9 2.4 1.8-1 2.7 1 2.7-2.4 1.8-.9 2.9-3-.2L12 21l-2.4-1.8-3 .2-.9-2.9-2.4-1.8 1-2.7-1-2.7 2.4-1.8.9-2.9 3 .2z" /><path d="M8.8 12.2l2.2 2.2 4.2-4.2" /></>,
+  payments_outlined: <><rect x="2.5" y="6" width="15.5" height="10.5" rx="2" /><circle cx="10.25" cy="11.25" r="2.4" /><path d="M21.5 9.5v9.5h-15" /></>,
+  event_outlined: <><rect x="4" y="5" width="16" height="15.5" rx="2" /><path d="M8 3v4M16 3v4M4 10h16" /></>,
+  event_busy_outlined: <><rect x="4" y="5" width="16" height="15.5" rx="2" /><path d="M8 3v4M16 3v4M4 10h16M10 13.5l4 4M14 13.5l-4 4" /></>,
+  sticky_note_2_outlined: <><path d="M5 4h14v10l-6 6H5z" /><path d="M13 20v-6h6" /></>,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  info_outline: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>,
+  delete_outline: <><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13" /><path d="M10.5 11v5.5M13.5 11v5.5" /></>,
+};
+
+/** One of the app's outline marks, by its Material name: one stroke in the colour of the words beside it, never read out. */
+function Mark({ name, className = "size-4" }: { name: string; className?: string }) {
+  return (
+    <svg data-icon={name} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9}
+      strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${className}`}>
+      {ICON_PATHS[name]}
+    </svg>
+  );
+}
+
+/** A milestone's chip pops in where it lands (and again when a move redraws it), the app's 20-radius pill. */
+const CHIP_ENTER = "transition-[opacity,scale] duration-[var(--duration-medium)] ease-[var(--ease-pop)] starting:scale-75 starting:opacity-0";
+/** A band's mark settles in after the band: a small pop, as the milestones page's empty mark does. */
+const MARK_ENTER = "transition-[opacity,scale] delay-[var(--duration-fast)] duration-[var(--duration-deliberate)] ease-[var(--ease-pop)] starting:scale-50 starting:opacity-0 motion-reduce:delay-0";
+/** The red band of an ask to delete the schedule (the app's red.shade50 panel, in the milestones page's closing band). */
+const CLOSE_BAND = "rounded-[22px] border border-[#c62828]/25 bg-[#fff5f5] p-4 text-sm shadow-[0_8px_28px_rgba(198,40,40,0.08)] sm:p-5";
+const CLOSE_TILE = `grid size-10 shrink-0 place-items-center rounded-2xl bg-[#c62828]/10 text-[#c62828] ${MARK_ENTER}`;
 
 /** Where to ask once more for a stage photograph that failed to load (`@/lib/photoRetry`, shared with the chat room). */
 export { photoRetry };
@@ -416,33 +481,42 @@ export function PlanBoard({
 
   const sum = planTotal(plan);
   const paid = paidTotal(plan);
+  const approved = doneCount(plan);
+  // The app's bar: the share of milestones approved (ProjectPlan.progress), drawn as a scale of a full-width fill — a
+  // transform, never a width — that grows from the start (the right, in Arabic) on first paint and to each new share.
+  const progress = plan.stages.length > 0 ? approved / plan.stages.length : 0;
   const savedDay = (s: ProjectStage) => (s.dueAt ? s.dueAt.split(" ")[0].slice(0, 10) : "");
 
   return (
     <div className="flex flex-col gap-4">
-      <section className="card p-6">
-        <div className="flex items-baseline justify-between">
-          <span className="font-semibold">المدفوع</span>
-          <span className="tabular-nums text-ink-muted">
-            <span className="text-xl font-extrabold text-accent">
-              {paid.toLocaleString("en-US")}
-            </span>{" "}
-            / {sum.toLocaleString("en-US")} ريال
-          </span>
-        </div>
+      <section data-summary="" className="card p-5 sm:p-6">
+        <span className="text-sm text-ink-muted">{PLAN_TOTAL_CAPTION}</span>
+        <div className="mt-1 text-[1.75rem] font-extrabold leading-tight tabular-nums text-ink">{riyals(sum)}</div>
         <div
-          className="mt-2 h-2 overflow-hidden rounded-full bg-tint"
+          className="mt-4 h-2 overflow-hidden rounded-full bg-[#EFF1F0]"
           role="progressbar"
-          aria-valuenow={sum > 0 ? Math.round((paid / sum) * 100) : 0}
+          aria-valuenow={Math.round(progress * 100)}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label="نسبة المدفوع"
+          aria-label={approvedLine(approved, plan.stages.length)}
         >
           <div
-            className="h-full rounded-full bg-accent transition-[width] duration-slow"
-            style={{ width: `${sum > 0 ? (paid / sum) * 100 : 0}%` }}
+            data-bar=""
+            className="h-full w-full origin-right rounded-full bg-[linear-gradient(90deg,var(--color-brand-splash),var(--color-accent))] scale-x-[var(--progress)] transition-[scale] duration-[var(--duration-deliberate)] ease-[var(--ease-emphasized)] starting:scale-x-0"
+            style={{ "--progress": progress } as React.CSSProperties}
           />
         </div>
+        <p className="mt-2 text-sm text-ink-muted">{approvedLine(approved, plan.stages.length)}</p>
+        <dl className="mt-4 grid grid-cols-2 divide-x divide-line border-t border-line/70 pt-4 text-center">
+          <div>
+            <dt className="text-sm text-ink-muted">{PAID_METRIC}</dt>
+            <dd className="mt-1 font-bold tabular-nums text-accent">{riyals(paid)}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-ink-muted">{DUE_METRIC}</dt>
+            <dd className="mt-1 font-bold tabular-nums text-[#B07A05]">{riyals(dueTotal(plan))}</dd>
+          </div>
+        </dl>
       </section>
 
       <PlanCompletionCard
@@ -456,23 +530,37 @@ export function PlanBoard({
         // The app's banner (plan_widgets.dart, PlanAcceptanceBanner), in its three sentences — the agreement, the
         // contractor's ask with «أوافق على الخطة» (E3), the customer's wait. Drawn where the plan says (the new backend's
         // acceptance): there a redraft clears it, and both parties should see that.
+        // Softer than the card it was: the brand's light wash once agreed, a tick drawing itself in (the app's handshake is
+        // a squiggle at this size); the app's amber with its info mark while it waits.
         <div
           role="status"
-          className={`card flex flex-col gap-3 p-4 text-sm ${plan.acceptedByContractor ? "bg-tint" : "bg-amber-50"}`}
+          data-banner={plan.acceptedByContractor ? "accepted" : "waiting"}
+          className={`flex flex-col gap-3 rounded-[var(--radius-card)] border p-4 text-sm ${plan.acceptedByContractor ? "border-accent/15 bg-accent-soft" : "border-[#B07A05]/20 bg-[#FBF0D6]/70"}`}
         >
-          <span>
-            {plan.acceptedByContractor
-              ? `وافق ${plan.contractorName} على هذه الخطة`
-              : role === "contractor"
-                ? ACCEPT_PROMPT
-                : `بانتظار موافقة ${plan.contractorName} على الخطة`}
-          </span>
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className={`grid size-9 shrink-0 place-items-center rounded-full bg-surface shadow-[var(--shadow-ring)] ${plan.acceptedByContractor ? "text-accent" : "text-[#B07A05]"} ${MARK_ENTER}`}
+            >
+              <Mark
+                name={plan.acceptedByContractor ? "check" : "info_outline"}
+                className={plan.acceptedByContractor ? "check-draw size-[18px]" : "size-[18px]"}
+              />
+            </span>
+            <span className="leading-relaxed text-ink">
+              {plan.acceptedByContractor
+                ? `وافق ${plan.contractorName} على هذه الخطة`
+                : role === "contractor"
+                  ? ACCEPT_PROMPT
+                  : `بانتظار موافقة ${plan.contractorName} على الخطة`}
+            </span>
+          </div>
           {canAcceptPlan(role, plan) && (
             <button
               type="button"
               disabled={busy}
               onClick={() => void accept()}
-              className="btn btn-primary self-start px-4 py-2 text-sm disabled:opacity-60"
+              className="btn btn-primary self-start px-5 py-2 text-sm disabled:opacity-60"
             >
               {busy ? "..." : ACCEPT_LABEL}
             </button>
@@ -483,8 +571,11 @@ export function PlanBoard({
       {role === "customer" && closeAskStands(plan) && (
         // E7: the customer's ask to delete the schedule stands until the contractor answers it, or the customer takes it
         // back here. No milestone moves meanwhile (0385).
-        <div role="status" className="card flex flex-wrap items-center justify-between gap-3 bg-amber-50 p-4 text-sm">
-          <span>{CLOSE_ASKED_LINE}</span>
+        <div role="status" data-band="close" className={`flex flex-wrap items-center justify-between gap-3 ${CLOSE_BAND}`}>
+          <span className="flex items-center gap-3 leading-relaxed text-ink">
+            <span aria-hidden="true" className={CLOSE_TILE}><Mark name="delete_outline" className="size-5" /></span>
+            {CLOSE_ASKED_LINE}
+          </span>
           <button
             type="button"
             disabled={busy}
@@ -499,8 +590,11 @@ export function PlanBoard({
       {canAnswerClose(role, plan) && (
         // E7, the contractor's half: the customer's ask, answered here. Until it is, the contractor starts nothing (0385
         // refuses every move while it stands), so no «بدء التنفيذ» is drawn below.
-        <div role="status" className="card flex flex-col gap-3 bg-red-50 p-4 text-sm">
-          <span>{CLOSE_ASKED_TO_CONTRACTOR}</span>
+        <div role="status" data-band="close" className={`flex flex-col gap-3 ${CLOSE_BAND}`}>
+          <span className="flex items-center gap-3 font-semibold leading-relaxed text-ink">
+            <span aria-hidden="true" className={CLOSE_TILE}><Mark name="delete_outline" className="size-5" /></span>
+            {CLOSE_ASKED_TO_CONTRACTOR}
+          </span>
           {refusing ? (
             <RefuseCloseForm busy={busy} onCancel={() => setRefusing(false)} onRefuse={(reason) => void answerClose(false, reason)} />
           ) : (
@@ -528,41 +622,65 @@ export function PlanBoard({
 
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
+      {/* The milestones under the app's section title, its accent mark before the word (a dot: a stroke beside Arabic reads as an alif). */}
+      <h2 className="mt-2 flex items-center gap-2 text-h3 font-bold">
+        <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-accent shadow-[0_0_0_4px_rgba(48,101,67,0.14)]" />
+        {STAGES_TITLE}
+      </h2>
+
       {/* G6: the handed-over milestones, then the work after the handover under its own heading — the order E2 keeps. */}
       {[plan.stages.filter((s) => !s.afterHandover), plan.stages.filter((s) => s.afterHandover)].map((group, g) =>
         group.length === 0 ? null : (
       <section key={g} className="flex flex-col gap-2" aria-label={g === 1 ? "أعمال إضافية بعد التسليم" : undefined}>
-      {g === 1 && <h2 className="mt-2 text-h3 font-bold">أعمال إضافية بعد التسليم</h2>}
-      <ul className="flex flex-col gap-2">
+      {g === 1 && (
+        <h2 className="mt-2 flex items-center gap-2 text-h3 font-bold">
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-accent shadow-[0_0_0_4px_rgba(48,101,67,0.14)]" />
+          أعمال إضافية بعد التسليم
+        </h2>
+      )}
+      <ul className="flex flex-col gap-3">
         {group.map((s, i) => {
           // E7: while the customer's ask stands the contractor answers it first — the app's `isContractor && !closeAsked`.
           const forward = role === "contractor" && closeAskStands(plan) ? null : moveFor(role, s.status);
           const reject = canReject(role, s.status);
+          const late = isOverdueAt(s, new Date());
           return (
-            <li key={s.id} className="rise-in card p-6" style={{ "--i": i } as React.CSSProperties}>
-              <div className="flex items-start justify-between gap-3">
+            // A submitted milestone waits on the customer: the app's amber edge (#E0A612, 1.4px), with a faint glow.
+            <li
+              key={s.id}
+              data-stage={s.status}
+              className={`rise-in card p-5 sm:p-6 ${s.status === "submitted" ? "border-[1.4px] border-[#E0A612] shadow-[0_0_0_4px_rgba(224,166,18,0.10),var(--shadow-soft)]" : ""}`}
+              style={{ "--i": i } as React.CSSProperties}
+            >
+              <div className="flex items-start gap-3">
+                {/* The milestone's number in its group, the app's tint square. */}
+                <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-tint/70 text-[0.8rem] font-extrabold tabular-nums text-accent">
+                  {i + 1}
+                </span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{s.title}</p>
-                  <p className="mt-0.5 text-sm text-ink-faint">
-                    {STAGE_STATUS_LABEL[s.status]}
-                  </p>
+                  <div className="font-bold leading-snug text-ink">{s.title}</div>
+                  <div className="mt-1 text-sm font-bold tabular-nums text-ink-muted">{riyals(s.amount)}</div>
                 </div>
-                <span className="shrink-0 tabular-nums font-semibold text-accent">
-                  {s.amount.toLocaleString("en-US")}
+                <span data-stage-chip={s.status} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[0.75rem] font-bold leading-none ${STAGE_CHIP[s.status]} ${CHIP_ENTER}`}>
+                  <Mark name={STAGE_ICON[s.status]} className="size-3.5" />
+                  {STAGE_STATUS_LABEL[s.status]}
                 </span>
               </div>
 
               {s.dueAt && (
-                <p
-                  className={`mt-1 text-sm ${
-                    isOverdueAt(s, new Date()) ? "text-red-700" : "text-ink-faint"
-                  }`}
-                >
-                  {isOverdueAt(s, new Date()) ? "تأخرت عن " : "الموعد "}
+                <p className={`mt-2 flex items-center gap-1.5 text-sm ${late ? "text-[#B3261E]" : "text-ink-faint"}`}>
+                  <Mark name={late ? "event_busy_outlined" : "event_outlined"} className="size-3.5" />
+                  {late ? "تأخرت عن " : "الموعد "}
                   {s.dueAt.split(" ")[0]}
                 </p>
               )}
-              {s.note && <p className="mt-2 text-sm text-ink-muted">{s.note}</p>}
+              {s.note && (
+                // What was said on the last move, in the app's tint box with its note mark.
+                <div className="mt-3 flex items-start gap-2 rounded-xl bg-tint/35 px-3 py-2 text-sm leading-relaxed text-ink">
+                  <Mark name="sticky_note_2_outlined" className="mt-0.5 size-3.5 text-accent" />
+                  <span className="min-w-0">{s.note}</span>
+                </div>
+              )}
               {s.photos.length > 0 && (
                 // Kept after approval on purpose: a stage approved on the
                 // strength of three photographs should still be able to show
@@ -691,14 +809,8 @@ export function PlanBoard({
         </button>
       )}
 
-      <p className="text-center text-xs text-ink-faint">
-        {role === "customer"
-          ? "الاعتماد وتأكيد السداد من صلاحيتك كصاحب المشروع، وبدء المراحل وإنجازها من صلاحية المقاول."
-          : role === "contractor"
-            ? "بدء المراحل وإنجازها من صلاحيتك، والاعتماد وتأكيد السداد من صاحب المشروع."
-            : "أنت تطّلع على هذه الخطة فقط."}{" "}
-        لا تمر أي مبالغ عبر المنصة.
-      </p>
+      {/* An onlooker is told they only read it; the two parties are told nothing more (project_plan_page.dart). */}
+      {role === "observer" && <p className="text-center text-sm text-ink-muted">{OBSERVER_LINE}</p>}
     </div>
   );
 }

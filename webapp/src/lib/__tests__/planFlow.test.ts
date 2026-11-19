@@ -784,7 +784,11 @@ describe("the board", () => {
   it("on Firebase, with no side named, the phones decide as they always did", async () => {
     expect(await draw({ initial: plan() })).toContain("اعتماد الإنجاز");
     const observer = await draw({ initial: plan(), viewer: "+966590008019" });
-    expect(observer).toContain("أنت تطّلع على هذه الخطة فقط.");
+    // An onlooker is told they only read it, in the app's sentence (project_plan_page.dart); the two parties are not.
+    const { OBSERVER_LINE } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    expect(observer).toContain(OBSERVER_LINE);
+    expect(repo("mobile-app/lib/ui/pages/project_plan_page.dart")).toContain(`if (!cubit.isParticipant)\n            Padding(\n              padding: EdgeInsets.fromLTRB(16.w, 18.h, 16.w, 0),\n              child: Text(\n                '${OBSERVER_LINE}',`);
+    for (const party of [await draw({ initial: plan() }), await draw({ initial: plan({ myRole: "contractor" }) })]) expect(party).not.toContain(OBSERVER_LINE);
     expect(observer).not.toContain("اعتماد الإنجاز");
   });
 

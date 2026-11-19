@@ -22,6 +22,8 @@ vi.mock("@/components/ImagePicker", () => ({ ImagePicker: function ImagePicker()
 
 const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
 const HEADING = "أعمال إضافية بعد التسليم";
+// The milestones' own section title, above both groups whenever a schedule is drawn (project_plan_page.dart).
+const STAGES = "المراحل";
 const stage = (id: string, status: string, afterHandover: boolean, dueAt = "") =>
   ({ id, apiId: `api-${id}`, afterHandover, title: `مرحلة ${id}`, amount: 1000.5, status, updatedAt: "", note: "", dueAt, photos: [] });
 const plan = (stages: unknown[]) => ({ contractorPhone: "", contractorName: "مؤسسة السباكة", createdAt: "", myRole: "customer", acceptedByContractor: true, stages });
@@ -65,7 +67,7 @@ describe("a completed project: work after the handover", () => {
 
   it("the additions under their own heading, after the handover; a date and «حذف» on the addition alone", async () => {
     const d = await draw(done());
-    expect(d.headings).toEqual([HEADING]);
+    expect(d.headings).toEqual([STAGES, HEADING]);
     expect(d.body.indexOf("مرحلة s1")).toBeLessThan(d.body.indexOf(HEADING));
     expect(d.body.indexOf(HEADING)).toBeLessThan(d.body.indexOf("مرحلة x1"));
     expect(d.dates).toHaveLength(1);
@@ -102,7 +104,7 @@ describe("a completed project: work after the handover", () => {
 
   it("a project still in progress, or on Firebase: no heading, no additions, no «حذف»", async () => {
     const d = await draw(plan([stage("s1", "pending", false)]), { additions: false, editable: true });
-    expect(d.headings).toEqual([]);
+    expect(d.headings).toEqual([STAGES]);
     expect(d.adds).toHaveLength(0);
     expect(d.removes).toHaveLength(0);
     const none = await draw(null, { additions: false, editable: false });
@@ -112,7 +114,7 @@ describe("a completed project: work after the handover", () => {
   it("the contractor reads the heading and moves an addition, but adds and removes nothing", async () => {
     const p = { ...done(), myRole: "contractor" };
     const d = await draw(p);
-    expect(d.headings).toEqual([HEADING]);
+    expect(d.headings).toEqual([STAGES, HEADING]);
     expect(d.adds).toHaveLength(0);
     expect(d.removes).toHaveLength(0);
     expect(d.dates).toHaveLength(0);
