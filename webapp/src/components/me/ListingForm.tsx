@@ -10,6 +10,9 @@ import { keepDigits } from "@/lib/digits";
 import { ImagePicker } from "@/components/ImagePicker";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
+import { SendButton, sendPhase } from "./SendButton";
+import { SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { toast } from "@/components/ui/toastStore";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isDistrictOf, isPlace } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
@@ -109,6 +112,8 @@ export function ListingForm({
   // an address from a client (0235). Firebase's photos have none.
   const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));
   const [busy, setBusy] = useState(false);
+  /** In: the ✓ stays while the page moves on, and the form takes no second send. */
+  const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   /** Photos still uploading (the app's 10875792): the send reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
   const wait = useUploadWait();
@@ -233,7 +238,7 @@ export function ListingForm({
     e.preventDefault();
     // The guard is here and not only on `disabled`, because a fast double-tap's
     // second event fires before React has re-rendered the disabled button.
-    if (busy) return;
+    if (busy || sent) return;
     // A photo joins the list only once its upload is done, so a send now would go without it (listing_form_page.dart).
     if (wait.holds()) return;
     const problem = validate();
@@ -270,6 +275,9 @@ export function ListingForm({
         ? await engine.resubmit(existing, sending, phone)
         : await engine.publish(sending, phone);
       if (done.ok) {
+        // A new advert says what became of it, in the site's toast as the app's showDoneToast (listing_form_page.dart).
+        if (!existing) toast(SENT_TOAST.listing);
+        setSent(true);
         router.push("/me/goods");
         router.refresh();
         return;
@@ -592,9 +600,12 @@ export function ListingForm({
               يُراجع الفريق كل عرض قبل نشره، فلا يظهر في السوق فور الإرسال.
             </p>
 
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? "جارٍ الإرسال…" : wait.label(existing ? "حفظ وإعادة المراجعة" : "إرسال للمراجعة")}
-            </button>
+            <SendButton
+              phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}
+              label={existing ? "إعادة الإرسال للمراجعة" : "إرسال للمراجعة"}
+              busyLabel="جارٍ الإرسال…"
+              doneLabel={SENT_FACE.sent}
+            />
             <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.listing}</UploadWaitLine>
           </div>
         </section>

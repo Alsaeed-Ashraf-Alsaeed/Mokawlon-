@@ -242,9 +242,15 @@ describe("the goods form waits for its photos (listing_form_page.dart, 10875792)
   const form = site("components/me/ListingForm.tsx");
 
   it("asks the wait first at the send, hears its picker, reads «جارٍ رفع الصور…» and says its own line", () => {
-    expect(form).toMatch(/if \(busy\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*const problem = validate\(\);/);
+    expect(form).toMatch(/if \(busy \|\| sent\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n\s*const problem = validate\(\);/);
     expect(form).toContain('onUploadingChanged={wait.reporter("photos")}');
-    expect(form).toContain('wait.label(existing ? "حفظ وإعادة المراجعة" : "إرسال للمراجعة")');
+    // The shared send: «جارٍ رفع الصور…» while a photo is on its way, the spinner beside «جارٍ الإرسال…», then ✓.
+    expect(form).toContain("phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}");
+    expect(form).toContain('busyLabel="جارٍ الإرسال…"');
+    // Its label is the Dart's, word for word, for a new advert and an edit.
+    const label = form.match(/label=\{existing \? "([^"]+)" : "([^"]+)"\}/);
+    expect(label).not.toBeNull();
+    expect(dart("ui/pages/listing_form_page.dart")).toContain(`: (_isEditing ? '${label![1]}' : '${label![2]}'))`);
     expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.listing}</UploadWaitLine>");
   });
 });

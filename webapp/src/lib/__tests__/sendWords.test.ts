@@ -14,6 +14,22 @@ describe("the toasts are the app's, word for word", () => {
   it("a new project: the cubit's, once the project is sent", () => {
     expect(dart("logic/users_cubit/user_cubit.dart")).toContain(`showDoneToast('${SENT_TOAST.request}', context);`);
   });
+
+  it("a new goods advert: the form's own, when it is not an edit", () => {
+    expect(dart("ui/pages/listing_form_page.dart")).toContain(
+      `_isEditing && done is ListingsActionSuccessState ? done.message : '${SENT_TOAST.listing}';`,
+    );
+  });
+});
+
+describe("the goods form (listing_form_page.dart)", () => {
+  const form = site("components/me/ListingForm.tsx");
+
+  it("says the toast after a new advert lands, then holds its ✓ while «بضائعي» opens", () => {
+    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.listing\);\n\s*setSent\(true\);\n\s*router\.push\("\/me\/goods"\);/);
+    expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
+    expect(form).toContain("doneLabel={SENT_FACE.sent}");
+  });
 });
 
 describe("«انشر مشروعك» (request_form_page.dart)", () => {
