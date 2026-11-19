@@ -95,7 +95,10 @@ describe("the app's viewer, and how it is opened", () => {
     };
     const count = () => all(frame(), (el) => el.props["data-viewer-count"] === true).map((p) => all(p, () => true).map((e) => e.props.children).flat().filter((c) => typeof c === "string").join(""));
     const photo = () => all(frame(), (el) => typeof el.props.src === "string")[0].props;
-    expect([count(), photo().src, photo().className, photo().sizes]).toEqual([["2 / 3"], "/b.webp", "object-contain", "100vw"]);
+    expect([count(), photo().src, photo().className, photo().sizes]).toEqual([["2 / 3"], "/b.webp", "object-contain bg-transparent", "100vw"]);
+    // Over black: every image carries the site's mint placeholder while it loads, which a contained photo keeps in the bands
+    // around it; the viewer's photo clears it (a utility over the base layer's rule).
+    expect(repo("webapp/src/app/globals.css")).toMatch(/@layer base \{\n  img \{\n    background-color: color-mix\(in srgb, var\(--color-tint\) 35%, white\);/);
     (frame().props.onKeyDown as (e: unknown) => void)({ key: "ArrowLeft" });
     expect(count()).toEqual(["3 / 3"]);
     (frame().props.onKeyDown as (e: unknown) => void)({ key: "ArrowRight" });

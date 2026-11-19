@@ -115,7 +115,9 @@ export function ViewerFrame({ panel, photos, alt, start, onClose }: {
             style={{ transformOrigin: closer ? `${closer.x * 100}% ${closer.y * 100}%` : "50% 50%" }}
             transition={{ duration: reduce ? 0 : seconds(MEDIUM), ease: EASE.emphasized }}
           >
-            <Image src={photos[at]} alt={alt} fill sizes="100vw" className="object-contain" draggable={false} />
+            {/* Over black: the site gives every image a mint placeholder while it loads (globals.css), which a contained
+                photo kept in the bands around it, above and below a landscape photo on a phone. */}
+            <Image src={photos[at]} alt={alt} fill sizes="100vw" className="object-contain bg-transparent" draggable={false} />
           </motion.div>
         </motion.div>
       </AnimatePresence>
