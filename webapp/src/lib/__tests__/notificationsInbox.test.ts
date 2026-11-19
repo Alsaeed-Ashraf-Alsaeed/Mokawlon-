@@ -457,6 +457,56 @@ describe("G9: an old notice whose item never loaded", () => {
   });
 });
 
+describe("what a row offers, and the rows the page reads again (the app's f423c1d9, ba00e0ec)", () => {
+  const view = (n: number, over: Partial<Record<string, unknown>> = {}) => ({ id: ID(n), title: `إشعار ${n}`, body: "", type: "newRating",
+    read: false, createdAtMs: null, href: null as string | null, gone: false, opens: false, reply: false, ...over });
+  async function drawer(views: unknown[], gone: string | null = null) {
+    vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => ({ markRead: async () => true }) }));
+    const { NotificationList } = await import("@/components/me/NotificationList");
+    hooks.states = [];
+    return (initial: unknown[] = views) => { hooks.i = 0; return NotificationList({ initial: initial as never, gone }) as ReactElement; };
+  }
+  afterEach(() => { vi.doUnmock("@/components/me/notifications/notificationChoice"); });
+  const text = (node: unknown): string =>
+    Array.isArray(node) ? node.map(text).join("") : typeof node === "string" ? node
+      : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
+  const words = (tree: unknown) => all(tree, (e) => e.type === "span").map((e) => text(e.props.children));
+  const said = (tree: unknown) => all(tree, (e) => e.props.role === "status").map((e) => text(e.props.children));
+
+  it("«رد» on a notice of one rating, «اضغط للعرض» on another that opens, neither on a row that opens nothing", async () => {
+    const draw = await drawer([view(1, { href: `/me/ratings?rating=${ID(9)}`, opens: true, reply: true }),
+      view(2, { href: `/properties/${ID(8)}`, opens: true }), view(3)]);
+    const rows = all(draw(), (e) => e.type === "li");
+    expect(rows.map((r) => words(r).filter((w) => w === "رد" || w === "اضغط للعرض"))).toEqual([["رد"], ["اضغط للعرض"], []]);
+  });
+
+  it("a row that names something which will not open says the app's sentence on a tap, as the app's toast does", async () => {
+    const draw = await drawer([view(1, { type: "system", opens: true }), view(2, { type: "system" })]);
+    const taps = () => all(draw(), (e) => typeof e.props.onClick === "function" && /^block\b/.test(String(e.props.className ?? "")));
+    await (taps()[1].props.onClick as () => Promise<void>)();
+    expect(said(draw())).toEqual([]);
+    await (taps()[0].props.onClick as () => Promise<void>)();
+    await settle();
+    expect(said(draw())).toEqual(["لم يعد هذا العنصر متاحا"]);
+  });
+
+  it("a project's door that found nothing comes back with the notice's id: said on its row, or above the list when not on it", async () => {
+    expect(said((await drawer([view(1), view(2)], ID(2)))())).toEqual(["لم يعد هذا العنصر متاحا"]);
+    expect(said((await drawer([view(1)], ID(7)))())).toEqual(["لم يعد هذا العنصر متاحا"]);
+    expect(said((await drawer([view(1)]))())).toEqual([]);
+  });
+
+  it("the page read again hands new rows, and the list draws them (the tab came back: NoticesReadAgain)", async () => {
+    const first = [view(1), view(2)];
+    const draw = await drawer(first);
+    const titles = (tree: unknown) => all(tree, (e) => e.type === "p" && /line-clamp-2/.test(String(e.props.className ?? ""))).map((e) => text(e.props.children));
+    expect(titles(draw(first))).toEqual(["إشعار 1", "إشعار 2"]);
+    const again = [view(3), view(1, { read: true })];
+    draw(again);
+    expect(titles(draw(again))).toEqual(["إشعار 3", "إشعار 1"]);
+  });
+});
+
 describe("«تحديد الكل كمقروء» and a delete with «تراجع», as the app's inbox has them (the parity sweep of 9 Nov)", () => {
   const appPage = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/notifications_page.dart"), "utf8");
 
