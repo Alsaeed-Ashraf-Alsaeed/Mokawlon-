@@ -85,7 +85,7 @@
 import { type Queryer, publishedCount, COUNT_KEYS, roomsKeyOf } from './properties.ts';
 import { RATING_SUMMARY_SCHEMA, ratingSummaryColumns, ratingSummaryFrom, type RatingSummary } from './ratings.ts';
 import {
-  type Catalogue, readCatalogue, compose, filterValues,
+  type Catalogue, type SpecField, readCatalogue, compose, filterValues,
 } from './spec-filter.ts';
 
 /** How the caller's address matched. Anything but `slug` wants a 301. */
@@ -277,17 +277,28 @@ export function filterSpecs(
   // the same signal the form tests, because a composite FK to
   // `property_offer_types(key, group_key)` forces the pair to agree and all
   // three columns are NOT NULL.
+  const allowed = declaredSpecs(cat, propertyType, offerGroup);
+  if (allowed === null) return {};
+  // «أخرى: …» is a good answer on a property, on the way in and on the way out (owner, 10 Nov 2026); see
+  // `otherAnswer` in spec-filter.ts for the shape and what it refuses.
+  return filterValues(allowed, specs, { allowOther: true });
+}
+
+/**
+ * The questions a property type declares under an offer group — what `filterSpecs` keeps — or null when
+ * `propertyType` is not a type. Its own function since 19 Nov 2026 because an edit asks it too: what is NOT in
+ * here is kept from the stored row rather than dropped (`keptSpecs`, property-write.ts).
+ */
+export function declaredSpecs(
+  cat: Catalogue, propertyType: string | null, offerGroup: string | null,
+): Map<string, SpecField> | null {
+  if (propertyType === null) return null;
   const group = cat.groupOf.get(propertyType);
   const owners: string[] = [];
   if (group !== undefined && !UNBUILT_GROUPS.has(group)) owners.push(NOT_A_TYPE.built);
   owners.push(NOT_A_TYPE.common);
   if (offerGroup === 'rent') owners.push(NOT_A_TYPE.rent);
-
-  const allowed = compose(cat, propertyType, owners);
-  if (allowed === null) return {};
-  // «أخرى: …» is a good answer on a property, on the way in and on the way out (owner, 10 Nov 2026); see
-  // `otherAnswer` in spec-filter.ts for the shape and what it refuses.
-  return filterValues(allowed, specs, { allowOther: true });
+  return compose(cat, propertyType, owners);
 }
 
 // ---------------------------------------------------------------------------

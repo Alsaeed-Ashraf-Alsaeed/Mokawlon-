@@ -29,7 +29,7 @@
 import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import { likePattern, searchKey, searchKeySql } from './search-key.ts';
 import { type Queryer, publishedCount } from './properties.ts';
-import { filterSpecs, loadSpecCatalogue } from './property-detail.ts';
+import { type Catalogue, declaredSpecs, filterSpecs, loadSpecCatalogue } from './property-detail.ts';
 import { slugFor } from './auth.ts';
 import { RUN_ENDED_SQL } from './listing-write.ts';
 import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
@@ -420,7 +420,7 @@ export async function editProperty(
   const { rows: [was] } = await tx.query(
     `SELECT id, advertiser_role::text AS role, ad_license_number AS number, property_type AS type, city_id,
             ad_licence_check_id AS check_id, to_char(ad_license_expiry, 'YYYY-MM-DD') AS expiry,
-            fal_license_number AS fal
+            fal_license_number AS fal, specs
        FROM properties WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL`, [id]);
   if (!was) return { outcome: 'unknown' };
   const prior: Prior = {
@@ -429,8 +429,12 @@ export async function editProperty(
     checkId: was.check_id === null ? null : String(was.check_id),
     expiry: was.expiry === null ? null : String(was.expiry), fal: String(was.fal ?? ''),
   };
-  const c = await check(tx, draft, prior);
-  if ('refusal' in c) return { outcome: c.refusal };
+  const checked = await check(tx, draft, prior);
+  if ('refusal' in checked) return { outcome: checked.refusal };
+  const c: Checked = {
+    ...checked,
+    specs: keptSpecs(await loadSpecCatalogue(tx), draft.propertyType, checked.offerGroup, was.specs, checked.specs),
+  };
 
   await tx.query('SAVEPOINT property_edit');
   // THE WHERE CARRIES THE OWNER AS WELL AS THE POLICY, for the reason batch 22 recorded on the
@@ -473,6 +477,43 @@ export async function editProperty(
   // AFTER the gallery, which may send the advertisement back for review itself (0347).
   const { rows: [now] } = await tx.query('SELECT status::text AS status FROM properties WHERE id = $1', [id]);
   return { outcome: 'saved', status: String(now.status) };
+}
+
+/** The most answers one advertisement holds: `properties.specs` is CHECKed to 40 keys (0080), as the route bounds it. */
+const MAX_SPEC_KEYS = 40;
+
+/**
+ * AN EDIT KEEPS WHAT THE CATALOGUE NO LONGER ASKS (19 Nov 2026, batch 3a of pfields/PLAN-property-fields.md).
+ *
+ * The form asks each type only its own questions and sends only the answers it showed (owner, 19 Nov 2026: «the
+ * details we ask should be precisely details that are only related to this type»). So a question taken off a type —
+ * «عدد أدوار المبنى» on an apartment — is never sent again, and a key the server no longer declares for the row's
+ * type and offer group used to be dropped by `filterSpecs` on the first edit: an answer the owner gave, gone without
+ * their doing anything (owner, 17 Sep 2026: erase nothing). Now:
+ *
+ *   * a stored key that `declaredSpecs` does NOT declare for the edited type and offer group is KEPT as it was —
+ *     unpublished and unfilterable, because both read through the same declaration (`filterSpecs`); the same holds
+ *     for the rent answers of an advertisement switched to sale, and for an old-app answer the loader kept as is;
+ *   * a key it DOES declare follows the form exactly: absent means the owner cleared it or the offer hides it;
+ *   * the kept keys fill only the room left under the 40-key cap, in their stored order, so an edit is never
+ *     refused by the CHECK for answers the owner cannot see.
+ */
+export function keptSpecs(
+  cat: Catalogue, propertyType: string | null, offerGroup: string | null,
+  stored: unknown, written: Record<string, unknown>,
+): Record<string, unknown> {
+  const declared = declaredSpecs(cat, propertyType, offerGroup);
+  if (declared === null || stored === null || typeof stored !== 'object' || Array.isArray(stored)) return written;
+  // `written` is what `filterSpecs` kept, so each of its keys is declared, and no kept key can meet one of them.
+  const out: Record<string, unknown> = { ...written };
+  let room = MAX_SPEC_KEYS - Object.keys(out).length;
+  for (const [k, v] of Object.entries(stored as Record<string, unknown>)) {
+    if (room <= 0) break;
+    if (declared.has(k)) continue;
+    out[k] = v;
+    room--;
+  }
+  return out;
 }
 
 /**

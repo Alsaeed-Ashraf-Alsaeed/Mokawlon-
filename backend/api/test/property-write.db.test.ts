@@ -23,6 +23,7 @@ import { describeRejection } from '../../core/src/errors.ts';
 // module running SQL be reached by a test with a real schema behind it.
 import { MAX_PENDING_PROPERTIES, PROPERTY_PENDING_CAP_SQL, createProperty, type PropertyDraft } from '../../core/src/property-write.ts';
 import { withActor } from '../../core/src/actor.ts';
+import { declaredSpecs, loadSpecCatalogue } from '../../core/src/property-detail.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -370,6 +371,55 @@ describe('editing an advertisement (G8)', () => {
       'SELECT count(*) FROM uploads WHERE id = ANY($1) AND detached_at IS NOT NULL', [pics])).rows[0];
     assert.equal(Number(gone.count), 3, 'the replaced photographs are stored for ever');
     await app.close();
+  });
+
+  test('an edit keeps the answers the server does not declare for the type and offer, and only those (pfields 3a; owner, 17 Sep 2026: erase nothing)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const made = await post(app, await draft(await three(app), { specs: { rooms: 4, pool: true } }));
+      assert.equal(made.statusCode, 200, made.body);
+      const { id } = made.json();
+      // Two answers a villa for sale does not declare, as a catalogue that took a question off a type, a switch from
+      // rent to sale, or the loader keeping old-app data as is would leave them: an apartment's «عدد أدوار المبنى»,
+      // and a rent's «مبلغ التأمين».
+      await owner!.query(
+        `UPDATE properties SET specs = specs || '{"buildingFloors": 3, "deposit": 5000}'::jsonb WHERE id = $1`, [id]);
+      // CONTROL: the server declares neither for a villa for sale, and does declare the two the form sends.
+      const declared = declaredSpecs(await loadSpecCatalogue(pool!), 'villa', 'sale')!;
+      assert.deepEqual(['buildingFloors', 'deposit', 'rooms', 'pool'].map((k) => declared.has(k)), [false, false, true, true]);
+
+      // The owner changes the rooms and clears the pool; the form never showed the other two.
+      const saved = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers,
+        payload: await draft(await three(app), { specs: { rooms: 5 } }) });
+      assert.equal(saved.statusCode, 200, saved.body);
+      assert.deepEqual((await owner!.query('SELECT specs FROM properties WHERE id = $1', [id])).rows[0].specs,
+        { rooms: 5, buildingFloors: 3, deposit: 5000 },
+        'the edit dropped an answer the form never showed, or kept the pool the owner cleared');
+
+      // KEPT IS NOT PUBLISHED: the page reads through the same declaration.
+      await approveInDb(id);
+      const page = await app.inject({ method: 'GET', url: `/api/v1/properties/${id}` });
+      assert.equal(page.statusCode, 200, page.body);
+      const shown = page.json().specs as Record<string, unknown>;
+      assert.equal(shown.rooms, 5, 'CONTROL: the page shows the declared answer, so the absences below are not of an empty map');
+      assert.deepEqual(['buildingFloors', 'deposit'].filter((k) => k in shown), [], 'a kept answer was published');
+
+      // THE CAP: a row already holding 40 answers, 38 of them undeclared, saves with three declared ones. The kept
+      // answers fill only the room left, so the 40-key CHECK (0080) never refuses an edit for answers nobody can see.
+      const legacy = Object.fromEntries(Array.from({ length: 38 }, (_, i) => [`legacyAnswer${String(i).padStart(2, '0')}`, i]));
+      await owner!.query('UPDATE properties SET specs = $2::jsonb WHERE id = $1',
+        [id, JSON.stringify({ rooms: 5, bathrooms: 3, ...legacy })]);
+      assert.equal(Number((await owner!.query(
+        'SELECT count(*) AS n FROM properties, jsonb_object_keys(specs) WHERE id = $1', [id])).rows[0].n), 40,
+        'CONTROL: the row holds the most answers the CHECK allows');
+      const full = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers,
+        payload: await draft(await three(app), { specs: { rooms: 6, bathrooms: 4, pool: true } }) });
+      assert.equal(full.statusCode, 200, full.body);
+      const after = (await owner!.query('SELECT specs FROM properties WHERE id = $1', [id])).rows[0].specs;
+      assert.equal(Object.keys(after).length, 40, 'the three declared answers and 37 of the 38 kept fill the cap exactly');
+      assert.deepEqual([after.rooms, after.bathrooms, after.pool], [6, 4, true], 'a declared answer lost its place to a kept one');
+    } finally { await app.close(); }
   });
 
   test('a photograph alone is an edit: changed, an approved advertisement goes back and off the board, and the owner is told; saved as it is, it keeps its approval (W-13c)', async (t) => {
