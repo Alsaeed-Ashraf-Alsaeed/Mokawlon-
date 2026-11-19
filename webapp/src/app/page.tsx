@@ -233,11 +233,11 @@ export default async function Home() {
           <p className="in-view mx-auto mb-9 max-w-2xl text-center text-lede text-pretty text-ink-muted">
             منصة سعودية تجمع العقارات المرخّصة والمقاولين الموثوقين في مكان واحد.
           </p>
-          <ul className="reveal-stagger grid auto-rows-[minmax(11.5rem,auto)] grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-5">
+          <ul className="reveal-stagger grid auto-rows-[minmax(9.5rem,auto)] grid-cols-2 gap-3 sm:auto-rows-[minmax(11.5rem,auto)] sm:gap-4 lg:grid-cols-4 lg:gap-5">
             {/* The board. */}
-            <li className="sm:col-span-2 lg:row-span-2">
+            <li className="col-span-2 lg:row-span-2">
               <TiltCard max={3} className="tile mesh h-full">
-                <div className="relative flex h-full flex-col p-7 sm:p-9">
+                <div className="relative flex h-full flex-col p-6 sm:p-9">
                   <Link href="/properties" spinner={false} className="absolute inset-0 z-10 rounded-[inherit]" aria-label="العقارات" />
                   <div aria-hidden="true" className="dot-grid absolute inset-0 -z-10 opacity-70" />
                   <p className="eyebrow">العقارات</p>
@@ -245,11 +245,11 @@ export default async function Home() {
                     كل العقارات
                   </h2>
                   <p className="mt-2 text-lede text-ink-muted">بيع وإيجار ومطلوب</p>
-                  <ul aria-hidden="true" className="my-8 grid max-w-sm grid-cols-4 gap-2.5">
+                  <ul aria-hidden="true" className="my-6 grid max-w-sm grid-cols-4 gap-2.5 sm:my-8">
                     {PROPERTY_GROUPS.slice(0, 8).map((g, i) => (
                       <li
                         key={g.key}
-                        className={`glass grid aspect-square place-items-center rounded-2xl text-accent ${i % 3 === 1 ? "animate-float-y" : ""}`}
+                        className={`glass grid aspect-square place-items-center rounded-2xl text-accent ${i % 3 === 1 ? "animate-float-y" : ""} ${i >= 4 ? "max-sm:hidden" : ""}`}
                         style={i % 3 === 1 ? { animationDelay: `${i * -900}ms` } : undefined}
                       >
                         <PropertyGroupIcon group={g.key} />
@@ -266,9 +266,9 @@ export default async function Home() {
             </li>
 
             {/* The map, on the deep ground: pins over a field of dots. */}
-            <li className="sm:col-span-2">
+            <li className="col-span-2">
               <TiltCard max={3} className="tile mesh-deep h-full border-white/10">
-                <Link href="/properties/map" spinner={false} className="relative flex h-full flex-col justify-between gap-6 p-7">
+                <Link href="/properties/map" spinner={false} className="relative flex h-full flex-col justify-between gap-6 p-6 sm:p-7">
                   <span aria-hidden="true" className="absolute inset-y-0 end-0 -z-10 w-3/5 [mask-image:linear-gradient(to_left,#000_30%,transparent)]">
                     <span className="dot-grid absolute inset-0 opacity-60 [background-image:radial-gradient(circle_at_1px_1px,rgb(187_222_192/0.35)_1px,transparent_0)]" />
                     {[["22%", "30%"], ["58%", "52%"], ["36%", "72%"]].map(([x, y], i) => (
@@ -298,8 +298,8 @@ export default async function Home() {
             {/* The contractors, with how many there are. */}
             <li>
               <TiltCard className="tile h-full bg-card">
-                <Link href="/contractors" spinner={false} className="flex h-full flex-col justify-between gap-5 p-6">
-                  <span aria-hidden="true" className="grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent">
+                <Link href="/contractors" spinner={false} className="flex h-full flex-col justify-between gap-4 p-5 sm:gap-5 sm:p-6">
+                  <span aria-hidden="true" className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent sm:size-12">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M3 18h18" />
                       <path d="M5 18v-3a7 7 0 0 1 14 0v3" />
@@ -309,14 +309,14 @@ export default async function Home() {
                   </span>
                   <span>
                     {stats && (
-                      <span className="block text-4xl font-extrabold tabular-nums leading-none text-accent">
+                      <span className="block text-3xl font-extrabold tabular-nums leading-none text-accent sm:text-4xl">
                         <CountUp value={stats.contractors} />
                         <span className="text-2xl">+</span>
                       </span>
                     )}
                     {stats && <span className="mt-1.5 block text-sm text-ink-muted">مقاول مسجّل</span>}
                     <span className="mt-3 block font-bold">دليل المقاولين</span>
-                    <span className="block text-sm text-ink-faint">بحسب المدينة والتخصص</span>
+                    <span className="block text-sm text-ink-faint max-sm:hidden">بحسب المدينة والتخصص</span>
                   </span>
                 </Link>
               </TiltCard>
@@ -325,16 +325,16 @@ export default async function Home() {
             {/* A request for quotes, on the brand's own green. */}
             <li>
               <TiltCard className="tile h-full border-transparent bg-[linear-gradient(150deg,var(--color-brand-splash),var(--color-accent)_55%,var(--color-accent-strong))] text-white shadow-glow">
-                <Link href="/request-quote" spinner={false} className="flex h-full flex-col justify-between gap-5 p-6">
-                  <span aria-hidden="true" className="grid size-12 place-items-center rounded-2xl bg-white/15 text-white ring-1 ring-white/20">
+                <Link href="/request-quote" spinner={false} className="flex h-full flex-col justify-between gap-4 p-5 sm:gap-5 sm:p-6">
+                  <span aria-hidden="true" className="grid size-11 place-items-center rounded-2xl bg-white/15 text-white ring-1 ring-white/20 sm:size-12">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M4 5h16v11H8l-4 4z" />
                       <path d="M8 9.5h8M8 12.5h5" />
                     </svg>
                   </span>
                   <span>
-                    <span className="block text-lg font-bold">اطلب عروض أسعار</span>
-                    <span className="mt-1.5 block text-sm leading-relaxed text-white/80">
+                    <span className="block text-base font-bold sm:text-lg">اطلب عروض أسعار</span>
+                    <span className="mt-1.5 block text-sm leading-relaxed text-white/80 max-sm:hidden">
                       اشرح مشروعك مرة واحدة، وتصلك عروض من مقاولين في مدينتك دون عمولة.
                     </span>
                   </span>
@@ -345,12 +345,12 @@ export default async function Home() {
             {/* The materials market, with how much is in it. */}
             <li className="sm:col-span-2">
               <TiltCard max={3} className="tile h-full bg-[linear-gradient(135deg,var(--color-accent-soft),var(--color-card)_70%)]">
-                <Link href="/marketplace" spinner={false} className="flex h-full items-end justify-between gap-6 p-7">
+                <Link href="/marketplace" spinner={false} className="flex h-full flex-col-reverse items-start justify-between gap-4 p-5 sm:flex-row sm:items-end sm:gap-6 sm:p-7">
                   <span>
-                    <span className="block text-h3 font-bold">سوق المواد</span>
+                    <span className="block text-base font-bold sm:text-h3">سوق المواد</span>
                     {goods !== null && (
                       <>
-                        <span className="mt-4 block text-4xl font-extrabold tabular-nums leading-none text-accent">
+                        <span className="mt-3 block text-3xl font-extrabold tabular-nums leading-none text-accent sm:mt-4 sm:text-4xl">
                           <CountUp value={goods} />
                           <span className="text-2xl">+</span>
                         </span>
@@ -358,8 +358,8 @@ export default async function Home() {
                       </>
                     )}
                   </span>
-                  <span aria-hidden="true" className="grid size-20 shrink-0 place-items-center rounded-[1.6rem] bg-surface text-accent shadow-raised">
-                    <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-2xl bg-surface text-accent shadow-raised sm:size-20 sm:rounded-[1.6rem]">
+                    <svg className="size-6 sm:size-[38px]" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M2.5 7.5h11v9h-11z" />
                       <path d="M13.5 10.5h4l3 3v3h-7z" />
                       <circle cx="6.5" cy="18.5" r="1.8" />
@@ -373,13 +373,13 @@ export default async function Home() {
             {/* The ideas gallery. */}
             <li className="sm:col-span-2">
               <TiltCard max={3} className="tile h-full bg-card">
-                <Link href="/ideas" spinner={false} className="flex h-full items-end justify-between gap-6 p-7">
+                <Link href="/ideas" spinner={false} className="flex h-full flex-col-reverse items-start justify-between gap-4 p-5 sm:flex-row sm:items-end sm:gap-6 sm:p-7">
                   <span>
-                    <span className="block text-h3 font-bold">أفكار وأعمال سابقة</span>
+                    <span className="block text-base font-bold sm:text-h3">أفكار وأعمال سابقة</span>
                     <span className="mt-1.5 block text-sm text-ink-muted">صور مشاريع منفّذة</span>
                   </span>
-                  <span aria-hidden="true" className="grid h-24 w-40 shrink-0 grid-cols-3 grid-rows-2 gap-1.5">
-                    <span className="col-span-2 row-span-2 rounded-2xl bg-[linear-gradient(160deg,var(--color-tint),var(--color-accent)_140%)]" />
+                  <span aria-hidden="true" className="grid h-14 w-24 shrink-0 grid-cols-3 grid-rows-2 gap-1 sm:h-24 sm:w-40 sm:gap-1.5">
+                    <span className="col-span-2 row-span-2 rounded-xl sm:rounded-2xl bg-[linear-gradient(160deg,var(--color-tint),var(--color-accent)_140%)]" />
                     <span className="rounded-xl bg-[linear-gradient(160deg,var(--color-accent-soft),var(--color-tint))]" />
                     <span className="rounded-xl bg-[linear-gradient(160deg,color-mix(in_srgb,var(--color-brand-splash)_40%,white),var(--color-accent))]" />
                   </span>
@@ -451,18 +451,18 @@ export default async function Home() {
         href="/properties"
         hrefLabel="لوحة العقارات"
       >
-        <ul className="reveal-stagger grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <ul className="reveal-stagger grid grid-cols-3 gap-2.5 sm:gap-4 lg:grid-cols-4">
           {PROPERTY_GROUPS.map((g) => (
             <li key={g.key}>
               <Link
                 href={`/properties?type=${encodeURIComponent(g.label)}`}
                 spinner={false}
-                className="panel lift edge-light group flex h-full flex-col gap-4 p-5"
+                className="panel lift edge-light group flex h-full flex-col items-center gap-2.5 p-3.5 text-center sm:items-start sm:gap-4 sm:p-5 sm:text-start"
               >
-                <span className="grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent transition-[background-color,color,transform] duration-medium ease-[var(--ease-spring)] group-hover:scale-110 group-hover:bg-accent group-hover:text-white group-hover:shadow-glow">
+                <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent sm:size-12 transition-[background-color,color,transform] duration-medium ease-[var(--ease-spring)] group-hover:scale-110 group-hover:bg-accent group-hover:text-white group-hover:shadow-glow">
                   <PropertyGroupIcon group={g.key} />
                 </span>
-                <span className="text-[15px] font-bold leading-snug">{g.label}</span>
+                <span className="text-[13px] font-bold leading-snug sm:text-[15px]">{g.label}</span>
               </Link>
             </li>
           ))}
@@ -471,16 +471,16 @@ export default async function Home() {
             <Link
               href="/properties"
               spinner={false}
-              className="lift group flex h-full flex-col justify-between gap-4 rounded-panel border border-dashed border-accent/40 bg-accent-soft/50 p-5 text-accent"
+              className="lift group flex h-full flex-col items-center gap-2.5 rounded-panel border border-dashed border-accent/40 bg-accent-soft/50 p-3.5 text-center text-accent sm:items-start sm:justify-between sm:gap-4 sm:p-5 sm:text-start"
             >
-              <span className="grid size-12 place-items-center rounded-2xl bg-white text-accent transition-transform duration-medium ease-[var(--ease-spring)] group-hover:scale-110">
+              <span className="grid size-11 place-items-center rounded-2xl bg-white text-accent sm:size-12 transition-transform duration-medium ease-[var(--ease-spring)] group-hover:scale-110">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="5" cy="12" r="1.4" />
                   <circle cx="12" cy="12" r="1.4" />
                   <circle cx="19" cy="12" r="1.4" />
                 </svg>
               </span>
-              <span className="text-[15px] font-bold leading-snug">كل الأنواع</span>
+              <span className="text-[13px] font-bold leading-snug sm:text-[15px]">كل الأنواع</span>
             </Link>
           </li>
         </ul>
@@ -499,7 +499,8 @@ export default async function Home() {
           <div aria-hidden="true" className="absolute inset-x-[16%] top-[2.1rem] hidden h-px bg-line md:block">
             <div className="draw-x h-full bg-[linear-gradient(to_left,var(--color-brand-splash),var(--color-tint))]" />
           </div>
-          <ol className="reveal-stagger relative grid gap-5 md:grid-cols-3">
+          {/* Below md each step is a row: its number at the start, its words beside it (a third of the column's length). */}
+          <ol className="reveal-stagger relative grid gap-3 sm:gap-5 md:grid-cols-3">
             {[
               {
                 n: "١",
@@ -518,15 +519,17 @@ export default async function Home() {
               },
             ].map((s) => (
               <li key={s.n} className="relative">
-                <div className="panel lift edge-light h-full p-7 text-center md:text-start">
+                <div className="panel lift edge-light flex h-full items-start gap-4 p-5 md:block md:p-7">
                   <span
                     aria-hidden="true"
-                    className="relative mx-auto grid size-14 place-items-center rounded-2xl bg-[linear-gradient(150deg,var(--color-brand-splash),var(--color-accent))] text-xl font-extrabold text-white shadow-glow md:mx-0"
+                    className="relative grid size-11 shrink-0 place-items-center rounded-xl bg-[linear-gradient(150deg,var(--color-brand-splash),var(--color-accent))] text-lg font-extrabold text-white shadow-glow md:size-14 md:rounded-2xl md:text-xl"
                   >
                     {s.n}
                   </span>
-                  <h3 className="mt-5 text-h3 font-bold">{s.t}</h3>
-                  <p className="mt-2.5 leading-relaxed text-ink-muted">{s.d}</p>
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold md:mt-5 md:text-h3">{s.t}</h3>
+                    <p className="mt-1.5 leading-relaxed text-ink-muted max-md:text-[15px] md:mt-2.5">{s.d}</p>
+                  </div>
                 </div>
               </li>
             ))}

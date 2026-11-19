@@ -26,6 +26,7 @@ vi.mock("@/lib/data/propertyCards", () => ({ livePropertyCards: async (n: number
 
 import Home from "@/app/page";
 import { TOP_TRADES } from "@/lib/generated/services";
+import { PROPERTY_GROUPS } from "@/lib/generated/propertySchema";
 
 const draw = async () => {
   data.reads = [];
@@ -59,7 +60,7 @@ describe("the pillars: the board first and largest, the figures in their tiles",
   it("the first tile is the board, two columns by two rows; then its map, the contractors, quotes, the market, ideas", async () => {
     const html = bento(await draw());
     // The first item of the grid, before any other: the board's tile, spanning two by two.
-    expect(html).toMatch(/^<ul class="reveal-stagger grid[^"]*"><li class="sm:col-span-2 lg:row-span-2">/);
+    expect(html).toMatch(/^<ul class="reveal-stagger grid[^"]*"><li class="col-span-2 lg:row-span-2">/);
     const doors = [...new Set([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]).filter((h) => !h.includes("?offer=")))];
     expect(doors).toEqual(["/properties", "/properties/map", "/contractors", "/request-quote", "/marketplace", "/ideas"]);
   });
@@ -95,5 +96,100 @@ describe("the trades drift past, from the data the page has", () => {
     expect(names(strips[1]).filter((n) => (TOP_TRADES as readonly string[]).includes(n))).toEqual([]);
     expect(strips[1]).toContain('data-reverse=""');
     expect(strips[0]).toMatch(/aria-hidden="true" inert="" data-copy=""/);
+  });
+});
+
+// The phone home's length (V11, 19 Nov: 11,528px at 390, now 10,457; 1440 unchanged at 9,916, harness sV9-public `home`): the
+// three blocks no app strip governs — the bento, the type tiles, the steps — fold on a phone, and keep their wide look from sm/md.
+describe("on a phone the home folds: the bento two columns, the types three to a row, each step a row", () => {
+  type Tag = { tag: string; cls: string[]; open: number };
+  /** Every opening tag of `html` with its classes, in order. */
+  const tags = (html: string): Tag[] =>
+    [...html.matchAll(/<([a-z][\w-]*)([^>]*)>/g)].map((m) => ({ tag: m[1], cls: (/ class="([^"]*)"/.exec(m[2])?.[1] ?? "").split(" ").filter(Boolean), open: m.index ?? 0 }));
+  /** The items directly inside the list that opens at `at` (React's markup is well formed). */
+  function items(html: string, at: number): string[] {
+    const out: string[] = [];
+    let depth = 0, from = -1;
+    for (const m of html.slice(at).matchAll(/<(\/?)(ul|ol|li)\b[^>]*>/g)) {
+      const close = m[1] === "/", tag = m[2];
+      if (!close && tag === "li" && depth === 1) from = at + (m.index ?? 0);
+      if (close && tag === "li" && depth === 1 && from >= 0) out.push(html.slice(from, at + (m.index ?? 0)));
+      depth += close ? -(tag === "li" ? 0 : 1) : tag === "li" ? 0 : 1;
+      if (depth === 0) break;
+    }
+    return out;
+  }
+  const classes = (fragment: string) => (/ class="([^"]*)"/.exec(fragment)?.[1] ?? "").split(" ");
+
+  it("the bento is two columns from the phone up; the board and the map span both, the four doors one each, as before from sm", async () => {
+    const html = await draw();
+    const at = html.indexOf('<ul class="reveal-stagger grid auto-rows');
+    const ul = classes(html.slice(at));
+    expect(ul).toEqual(expect.arrayContaining(["grid-cols-2", "gap-3", "sm:gap-4", "lg:grid-cols-4", "sm:auto-rows-[minmax(11.5rem,auto)]"]));
+    expect(ul).not.toContain("grid-cols-1");
+    const tiles = items(html, at);
+    expect(tiles).toHaveLength(6);
+    expect(tiles.map((li) => classes(li).filter((c) => /col-span|row-span/.test(c)).join(" "))).toEqual([
+      "col-span-2 lg:row-span-2", "col-span-2", "", "", "sm:col-span-2", "sm:col-span-2",
+    ]);
+  });
+
+  it("on a phone each tile says less: the board's first four icons (one row), no second line under the contractors or the request", async () => {
+    const html = await draw();
+    const tiles = items(html, html.indexOf('<ul class="reveal-stagger grid auto-rows'));
+    const icons = items(tiles[0], tiles[0].indexOf('<ul aria-hidden="true"'));
+    expect(icons).toHaveLength(Math.min(8, PROPERTY_GROUPS.length));
+    expect(icons.map((li) => classes(li).includes("max-sm:hidden"))).toEqual(icons.map((_, i) => i >= 4));
+    expect(icons.length).toBeGreaterThan(4);
+    expect(tiles[2]).toMatch(/<span class="[^"]*max-sm:hidden[^"]*">بحسب المدينة والتخصص<\/span>/);
+    expect(tiles[3]).toMatch(/<span class="[^"]*max-sm:hidden[^"]*">\s*اشرح مشروعك مرة واحدة/);
+    // CONTROL: the doors' names stay on every width.
+    for (const name of ["دليل المقاولين", "اطلب عروض أسعار", "سوق المواد", "أفكار وأعمال سابقة"]) {
+      expect(html).toMatch(new RegExp(`<span class="(?![^"]*max-sm:hidden)[^"]*">${name}</span>`));
+    }
+  });
+
+  it("the market and the ideas stand their picture on top on a phone, beside the words from sm, at the size they had", async () => {
+    const html = await draw();
+    const tiles = items(html, html.indexOf('<ul class="reveal-stagger grid auto-rows'));
+    for (const li of [tiles[4], tiles[5]]) {
+      const door = classes(li.slice(li.indexOf("<a ")));
+      expect(door).toEqual(expect.arrayContaining(["flex-col-reverse", "items-start", "justify-between", "p-5", "sm:flex-row", "sm:items-end", "sm:gap-6", "sm:p-7"]));
+    }
+    expect(tiles[4]).toContain("size-11 shrink-0 place-items-center rounded-2xl bg-surface text-accent shadow-raised sm:size-20 sm:rounded-[1.6rem]");
+    expect(tiles[4]).toMatch(/<svg class="size-6 sm:size-\[38px\]" width="38" height="38"/);
+    expect(tiles[5]).toContain("grid h-14 w-24 shrink-0 grid-cols-3 grid-rows-2 gap-1 sm:h-24 sm:w-40 sm:gap-1.5");
+  });
+
+  it("the types are three to a row on a phone (each group and «كل الأنواع»), four from lg, their icons the size they were from sm", async () => {
+    const html = await draw();
+    const at = html.search(/<ul class="reveal-stagger grid grid-cols-3/);
+    expect(at).toBeGreaterThan(0);
+    expect(classes(html.slice(at))).toEqual(["reveal-stagger", "grid", "grid-cols-3", "gap-2.5", "sm:gap-4", "lg:grid-cols-4"]);
+    const doors = items(html, at);
+    expect(doors).toHaveLength(PROPERTY_GROUPS.length + 1);
+    for (const li of doors) {
+      const t = tags(li);
+      expect(t.find((x) => x.tag === "a")!.cls).toEqual(expect.arrayContaining(["items-center", "text-center", "p-3.5", "sm:items-start", "sm:text-start", "sm:p-5"]));
+      expect(t.find((x) => x.tag === "span")!.cls).toEqual(expect.arrayContaining(["size-11", "sm:size-12"]));
+    }
+  });
+
+  it("each step is a row below md (its number at the start, its words beside it) and the card it was from md", async () => {
+    const html = await draw();
+    const at = html.indexOf('<ol class="reveal-stagger relative grid');
+    const steps = items(html, at);
+    expect(steps).toHaveLength(3);
+    for (const li of steps) {
+      const [, panel, badge, words, title, text] = tags(li);
+      expect(panel.cls).toEqual(expect.arrayContaining(["flex", "items-start", "gap-4", "p-5", "md:block", "md:p-7"]));
+      expect(panel.cls).not.toContain("text-center");
+      expect(badge.cls).toEqual(expect.arrayContaining(["size-11", "shrink-0", "md:size-14", "md:rounded-2xl", "md:text-xl"]));
+      expect(badge.cls).not.toContain("mx-auto");
+      expect(words.cls).toEqual(["min-w-0"]);
+      expect([title.tag, text.tag]).toEqual(["h3", "p"]);
+      expect(title.cls).toEqual(expect.arrayContaining(["text-lg", "md:mt-5", "md:text-h3"]));
+      expect(text.cls).toEqual(expect.arrayContaining(["max-md:text-[15px]", "md:mt-2.5"]));
+    }
   });
 });
