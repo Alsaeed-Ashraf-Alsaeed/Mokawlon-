@@ -55,6 +55,10 @@ export interface Property {
   adLicenseExpiry: string;
   falLicenseNumber: string;
   extraLicenseNumber: string;
+  /** 0484: the ad licence was checked at REGA; an edit keeps that check while the number, type and city are its own. */
+  adLicenceChecked: boolean;
+  /** 0484: a broker's FAL is current (the account's, checked once). */
+  falVerified: boolean;
   hasDisputes: boolean;
   rightsNotes: string;
   date: string;
@@ -125,6 +129,8 @@ export function propertyFromJson(
     adLicenseExpiry: asString(e.adLicenseExpiry),
     falLicenseNumber: asString(e.falLicenseNumber),
     extraLicenseNumber: asString(e.extraLicenseNumber),
+    adLicenceChecked: e.adLicenceChecked === true,
+    falVerified: e.falVerified === true,
     hasDisputes: asBool(e.hasDisputes),
     rightsNotes: asString(e.rightsNotes),
     date: asString(e.date),

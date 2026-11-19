@@ -14,7 +14,9 @@ import { UUID_PATTERN } from "../../../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../../../backend/core/src/me.ts";
 import { nafathGate } from "../../../../../../backend/core/src/nafath.ts";
 import { placeCatalogue, placeNamesOf } from "../../../../../../backend/core/src/places.ts";
-import { myProperty } from "../../../../../../backend/core/src/property-write.ts";
+import {
+  MAX_PENDING_PROPERTIES, myProperty, PROPERTY_PENDING_CAP_SQL,
+} from "../../../../../../backend/core/src/property-write.ts";
 import { MeShell } from "@/components/me/MeShell";
 import { PropertyForm } from "@/components/properties/PropertyForm";
 import type { PropertyOwner } from "@/components/properties/propertyEngine";
@@ -40,6 +42,8 @@ interface Composer {
   existing: Property | null;
   /** On the new backend, the upload behind each of the edited ad's photos, by its address. */
   existingUploads?: Record<string, string>;
+  /** A new ad, on the new backend: the visitor's ads waiting for review, so the form says the cap first (83ddc56a). */
+  pendingCount?: number;
   nafathVerified: boolean;
   nafathGate: NafathGate;
 }
@@ -89,8 +93,8 @@ async function firebaseComposer(edit: string | undefined): Promise<Composer | nu
 }
 
 /**
- * The same on the new backend (W-2i): the account and the نفاذ gate in one read as the signed-in visitor
- * (`currentMe`, W-2a). The API knows the advertiser by the sign-in, so nothing is snapshotted. With `?edit=` (W-2j),
+ * The same on the new backend (W-2i): the account, the نفاذ gate and, for a new ad, the count of the visitor's ads
+ * waiting for review (the cap, said first), in one read as the signed-in visitor (`currentMe`, W-2a). The API knows the advertiser by the sign-in, so nothing is snapshotted. With `?edit=` (W-2j),
  * the ad as its owner too, in the same transaction: an ad that is not the visitor's — someone else's, withdrawn, none
  * — reads as none, and the composer opens as a new one, as Firebase's page does.
  */
@@ -99,7 +103,12 @@ async function apiComposer(edit: string | undefined): Promise<Composer | null> {
   // the visitor's, and reads as none, as an ad that is another's does: the composer opens as a new one. Bound unchecked,
   // Postgres would refuse it inside the transaction and the page would fail (the W-2j review's F2).
   if (!edit || !AN_ID.test(edit)) {
-    const found = await currentMe();
+    // The cap's count as the server counts it at the send (core's PROPERTY_PENDING_CAP_SQL, bounded by the cap): one
+    // more read, beside the account's.
+    const found = await currentMe(async (tx) => {
+      const { rows: [waiting] } = await tx.query(PROPERTY_PENDING_CAP_SQL, [MAX_PENDING_PROPERTIES]);
+      return Number(waiting?.n ?? 0);
+    });
     if (!found) return null;
     return {
       // No number of the visitor's: the new backend's form shows none, and a prop of a client component is in the page.
@@ -108,6 +117,7 @@ async function apiComposer(edit: string | undefined): Promise<Composer | null> {
       existing: null,
       nafathVerified: found.me.nafathVerified,
       nafathGate: found.gate,
+      pendingCount: found.also,
     };
   }
   const found = await asVisitor(async (tx) => {
@@ -140,7 +150,7 @@ export default async function NewPropertyPage({
   const edit = typeof raw === "string" ? raw : undefined;
   const composer = signInFrom(process.env) === "api" ? await apiComposer(edit) : await firebaseComposer(edit);
   if (!composer) redirect("/login?next=%2Fme%2Fproperties%2Fnew");
-  const { phone, owner, existing, existingUploads, nafathVerified, nafathGate } = composer;
+  const { phone, owner, existing, existingUploads, nafathVerified, nafathGate, pendingCount } = composer;
 
   // Refused before the form is drawn, and refused again by `firestore.rules`
   // for anyone who skips the page. This check is courtesy; that one is the
@@ -174,6 +184,7 @@ export default async function NewPropertyPage({
           owner={owner}
           existing={existing ?? undefined}
           existingUploads={existingUploads}
+          pendingCount={pendingCount}
         />
         </>
         )}

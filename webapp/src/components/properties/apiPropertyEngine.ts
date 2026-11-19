@@ -16,6 +16,7 @@ import { uploadPhoto } from "@/lib/api/uploads";
 import { ladderPhoto } from "@/lib/photoLadder";
 import { UploadRefused } from "@/lib/uploadRefused";
 import type { PropertyEngine, PropertyFields, PropertySaveResult } from "./propertyEngine";
+import { TOO_MANY_PENDING_PROPERTIES } from "./propertyCap";
 
 /** The app's composer's line for a refusal its table does not name (property_form_page.dart). */
 export const SEND_FAILED = "تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى";
@@ -31,12 +32,8 @@ export function composerMessage(e: Pick<ApiError, "code" | "reason">): string {
   return Object.hasOwn(SIGN_IN_MESSAGES, key) ? SIGN_IN_MESSAGES[key] : SEND_FAILED;
 }
 
-/**
- * The server's cap of five waiting adverts (0388, core's MAX_PENDING_PROPERTIES), in the sentence the app's composer
- * says before it sends (property_form_page.dart: «لديك ${PropertiesCubit.maxPendingPerUser} إعلانات قيد المراجعة —
- * انتظر اعتمادها قبل إضافة المزيد»), word for word.
- */
-export const TOO_MANY_PENDING_PROPERTIES = "لديك 5 إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد";
+/** The cap of five waiting adverts, in the app's sentence (`./propertyCap`, which the form says it from). */
+export { TOO_MANY_PENDING_PROPERTIES };
 
 /**
  * The licence's day as the column holds it, `YYYY-MM-DD`, or null for none (the app's licenceDay): a shape that is

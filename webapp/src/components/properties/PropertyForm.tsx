@@ -19,7 +19,7 @@
  * licence lapsed starts the licence fields empty, because a REGA licence is
  * per-advertisement.
  */
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   fieldsFor,
@@ -55,9 +55,45 @@ import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
-import { CONTACT_HINT_PROPERTY_NEW_BACKEND } from "@/lib/contactHint";
+import { placeIdsFor } from "@/lib/api/placeIds";
+import {
+  adCheckKey, adLicenceAnswerText, adOkText, checkAdLicence, regaFailureText, REGA_WORDS, type FalView,
+} from "@/lib/rega";
 import { loadPropertyEngine } from "./propertyChoice";
+import { MAX_PENDING_PROPERTIES, TOO_MANY_PENDING_PROPERTIES } from "./propertyCap";
 import type { PropertyFields, PropertyOwner } from "./propertyEngine";
+import { FalCheckCard } from "./FalCheckCard";
+import { RegaCheckRow } from "./RegaCheckRow";
+
+/** A valid «تحقق الآن», with what it was for (`adCheckKey`) and when (the draft keeps it 24 h: AD_CHECK_KEPT_FOR_MS). */
+export interface AdCheck { checkId: string; expiresOn: string | null; key: string; at: number }
+
+/**
+ * 0484 (the owner, 18 Nov 2026), on a build for the new backend, as property_form_page.dart decides it: the ad licence is
+ * checked at REGA for the number, type and city the ad is sent with; the edited ad's own check stands while those are
+ * its own and its licence is live; a broker's FAL is asked once per account, when an ad BECOMES a broker's (a new one, or
+ * an owner's turned broker's), never on a «مطلوب»; «مفوّض عن المالك» is offered only on an ad that already has it.
+ */
+export function licenceState(a: {
+  existing?: Pick<Property, "adLicenceChecked" | "adLicenseNumber" | "propertyType" | "city" | "advertiserRole"
+    | "offerGroup" | "adLicenseExpiry">;
+  number: string; typeKey: string; city: string; role: AdvertiserRole; isWanted: boolean;
+  check: AdCheck | null; fal: FalView | null; now?: number;
+}) {
+  const key = adCheckKey(a.number, a.typeKey, a.city);
+  const e = a.existing;
+  const stands = Boolean(e && e.adLicenceChecked && !isLicenceExpired(e as Property, a.now)
+    && e.adLicenseNumber.trim() === a.number.trim() && e.propertyType === a.typeKey && e.city.trim() === a.city.trim());
+  const fits = a.check !== null && a.check.key === key;
+  const roles: AdvertiserRole[] = ["owner", "broker", ...(e?.advertiserRole === "agent" ? ["agent" as const] : [])];
+  return {
+    key, stands, fits, adOk: stands || fits, roles,
+    falNeeded: !a.isWanted && a.role === "broker" && e?.advertiserRole !== "broker",
+    falOk: a.fal?.current === true,
+    /** What the send names: null when the edited ad's own check stands, or for none that fits. */
+    checkId: a.isWanted || stands || !fits ? null : (a.check as AdCheck).checkId,
+  };
+}
 
 /** For `useSyncExternalStore` over a value that only changes with the day: nothing to subscribe to. */
 const noSubscription = () => () => {};
@@ -68,6 +104,7 @@ export function PropertyForm({
   owner,
   existing,
   existingUploads,
+  pendingCount = 0,
 }: {
   /**
    * The advertiser's own number. In a Firebase build, the contact field's placeholder, which an empty field stands for
@@ -83,8 +120,12 @@ export function PropertyForm({
    * by its upload, or keeps one the migration carried over by its address alone (W-2j). None in Firebase's.
    */
   existingUploads?: Readonly<Record<string, string>>;
+  /** The visitor's ads waiting for review, read with the page (a new ad, on the new backend): the cap is said first. */
+  pendingCount?: number;
 }) {
   const router = useRouter();
+  // The checks at الهيئة العامة للعقار are the new backend's (0484): a Firebase build keeps its date and its FAL field.
+  const api = builtSignIn === "api";
   const freshLicence = existing ? isLicenceExpired(existing) : false;
 
   const [group, setGroup] = useState(
@@ -132,6 +173,11 @@ export function PropertyForm({
   const licenceMax = useSyncExternalStore(noSubscription, () => licenceDayBounds().max, () => undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // «تحقق الآن» (0484): the check that came back valid, what REGA said otherwise, and the account's FAL as its card read it.
+  const [adCheck, setAdCheck] = useState<AdCheck | null>(null);
+  const [adAnswer, setAdAnswer] = useState<string | null>(null);
+  const [adChecking, setAdChecking] = useState(false);
+  const [fal, setFal] = useState<FalView | null>(null);
 
   const spec = typeKey ? typeSpec(typeKey) : undefined;
   const offerMeta = offer ? offerInfo(offer) : undefined;
@@ -140,6 +186,46 @@ export function PropertyForm({
     () => (spec && offer ? fieldsFor(spec, offer) : []),
     [spec, offer],
   );
+  const licence = licenceState({ existing, number: adLicense, typeKey, city, role, isWanted, check: adCheck, fal });
+  // The key the ad is sent with now, for an answer that lands after the number, type or city changed.
+  const keyNow = useRef(licence.key);
+  useEffect(() => { keyNow.current = licence.key; }, [licence.key]);
+
+  /** «تحقق الآن» on the ad licence: for the number, type and city id it is sent with; an edit names its ad. */
+  async function checkAd() {
+    const number = adLicense.trim();
+    if (!number || !typeKey) {
+      setAdAnswer(REGA_WORDS.adFirst);
+      return;
+    }
+    const key = licence.key;
+    setAdChecking(true);
+    setAdAnswer(null);
+    let answer: string | null = null;
+    let valid: AdCheck | null = null;
+    try {
+      const place = city.trim() ? await placeIdsFor(city, "") : null;
+      const r = await checkAdLicence({
+        number, propertyType: typeKey, cityId: place?.ok ? place.cityId : null, propertyId: existing?.id ?? null,
+      });
+      if (!r.ok) answer = adLicenceAnswerText(r.code);
+      else if (r.value.status !== "valid") answer = adLicenceAnswerText(r.value.status);
+      else valid = { checkId: r.value.checkId, expiresOn: r.value.expiresOn, key, at: Date.now() };
+    } catch {
+      answer = regaFailureText("unavailable");
+    }
+    setAdChecking(false);
+    // The answer is for the number it was asked about: one typed meanwhile asks again.
+    if (key !== keyNow.current) return;
+    setAdCheck(valid);
+    setAdAnswer(answer);
+    if (valid) setError(null);
+  }
+
+  function falNow(next: FalView | null) {
+    setFal(next);
+    if (next?.current) setError((e) => (e === REGA_WORDS.falUnchecked ? null : e));
+  }
 
   function setSpec(key: string, value: SpecValue | null) {
     setSpecs((prev) => {
@@ -228,6 +314,13 @@ export function PropertyForm({
       if (!adLicense.trim()) {
         return "رقم ترخيص الإعلان العقاري مطلوب نظامًا — أصدره مجانًا من منصة الهيئة العامة للعقار ثم أدخله هنا";
       }
+    }
+    if (api) {
+      if (!isWanted && !licence.adOk) return REGA_WORDS.adUnchecked;
+      if (!isWanted && licence.falNeeded && !licence.falOk) return REGA_WORDS.falUnchecked;
+      // An ad that already has «مفوّض» keeps its typed FAL number (0484 checks only a broker's).
+      if (role === "agent" && !falLicense.trim()) return "رقم رخصة فال مطلوب للمفوّض عن المالك";
+    } else if (!isWanted) {
       if (!adLicenseExpiry) return "حدد تاريخ انتهاء ترخيص الإعلان";
       // Noon-anchored, as the write below is. A bare `YYYY-MM-DD` parses as
       // UTC midnight, which for a Riyadh user (UTC+3) is 3 a.m. their time —
@@ -241,7 +334,7 @@ export function PropertyForm({
       const kept = existing !== undefined && adLicenseExpiry === licenceInputDay(existing.adLicenseExpiry);
       if (!kept && adLicenseExpiry > licenceDayBounds().max) return "حدد تاريخ انتهاء ترخيص الإعلان";
     }
-    if (role !== "owner" && !falLicense.trim()) {
+    if (!api && role !== "owner" && !falLicense.trim()) {
       return "رقم رخصة فال مطلوب للوسطاء والمفوضين";
     }
     if (offerMeta?.extraLicenceLabel && !extraLicense.trim()) {
@@ -262,6 +355,13 @@ export function PropertyForm({
     // landed when a fast double-tap's second event fires; two submits here
     // create two listings under two ids, both in the review queue.
     if (busy) return;
+    // The cap of five waiting ads FIRST, as the server asks it (83ddc56a): a publisher at the cap is told so before being
+    // sent to verify a licence at REGA for an ad that cannot go.
+    if (api && !existing && pendingCount >= MAX_PENDING_PROPERTIES) {
+      setError(TOO_MANY_PENDING_PROPERTIES);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     const problem = validate();
     if (problem) {
       setError(problem);
@@ -274,7 +374,16 @@ export function PropertyForm({
       const fields: PropertyFields = {
         typeKey, offer, city, district, locationUrl, lat, lng, specs, price, negotiable, area,
         photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
-        title, description, role, contactPhone, adLicense, adLicenseExpiry, adLicenceCheckId: null, falLicense,
+        title, description, role,
+        // No field asks for a number on the new backend (owner, 10 Nov 2026: contact through the app only): a new ad
+        // carries none, and an edit re-sends the stored one.
+        contactPhone: api ? existing?.contactPhone ?? "" : contactPhone,
+        adLicense,
+        // REGA's end date comes with the check, on the server: the new backend's form asks none.
+        adLicenseExpiry: api ? "" : adLicenseExpiry,
+        adLicenceCheckId: api ? licence.checkId : null,
+        // A broker's FAL is the account's, checked once; only an old «مفوّض» ad sends a typed one.
+        falLicense: api && role !== "agent" ? "" : falLicense,
         extraLicense, hasDisputes, rightsNotes,
       };
       const engine = await loadPropertyEngine();
@@ -601,7 +710,7 @@ export function PropertyForm({
         </div>
         <p className={`${label} mt-4`}>صفة المعلن</p>
         <div className="flex flex-wrap gap-2">
-          {(Object.keys(ADVERTISER_ROLE_LABEL) as AdvertiserRole[]).map((r) => (
+          {(api ? licence.roles : (Object.keys(ADVERTISER_ROLE_LABEL) as AdvertiserRole[])).map((r) => (
             <button
               key={r}
               type="button"
@@ -614,7 +723,40 @@ export function PropertyForm({
           ))}
         </div>
 
-        {!isWanted && (
+        {!isWanted && api && (
+          <div className="mt-4" data-field="adLicence">
+            <label className={label} htmlFor="prop-licence">
+              رقم ترخيص الإعلان العقاري
+            </label>
+            <p className="-mt-1 mb-2 text-xs leading-relaxed text-ink-faint">{REGA_WORDS.adLabelHint}</p>
+            <input
+              id="prop-licence"
+              className={input}
+              dir="ltr"
+              value={adLicense}
+              disabled={busy}
+              maxLength={PROPERTY_LIMITS.licence}
+              placeholder="مثال: 7200012345"
+              onChange={(e) => {
+                setAdLicense(e.target.value);
+                setAdAnswer(null);
+              }}
+            />
+            <RegaCheckRow
+              name="adLicence"
+              ok={licence.adOk}
+              okText={adOkText(licence.fits ? adCheck?.expiresOn : existing?.adLicenseExpiry)}
+              busy={adChecking}
+              answer={adAnswer}
+              disabled={busy}
+              onCheck={checkAd}
+            />
+          </div>
+        )}
+
+        {api && licence.falNeeded && <FalCheckCard enabled={!busy} onChanged={falNow} />}
+
+        {!isWanted && !api && (
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className={label} htmlFor="prop-licence">
@@ -654,7 +796,7 @@ export function PropertyForm({
           </div>
         )}
 
-        {role !== "owner" && (
+        {(api ? role === "agent" : role !== "owner") && (
           <div className="mt-3">
             <label className={label} htmlFor="prop-fal">
               رقم رخصة فال للوساطة العقارية
@@ -666,7 +808,7 @@ export function PropertyForm({
               value={falLicense}
               disabled={busy}
               maxLength={PROPERTY_LIMITS.licence}
-              placeholder="1100012345"
+              placeholder={api ? "مثال: 1100012345" : "1100012345"}
               onChange={(e) => setFalLicense(e.target.value)}
             />
           </div>
@@ -684,16 +826,20 @@ export function PropertyForm({
               value={extraLicense}
               disabled={busy}
               maxLength={PROPERTY_LIMITS.licence}
+              placeholder="رقم الترخيص"
               onChange={(e) => setExtraLicense(e.target.value)}
             />
           </div>
         )}
 
+        {/* The app's form asks no number (owner, 10 Nov 2026: contact is through the app only); a Firebase build
+            still does, its pages dialling it. */}
+        {!api && (
         <div className="mt-3">
           <label className={label} htmlFor="prop-contact">
             رقم التواصل{" "}
             <span className="font-normal text-ink-faint">
-              ({builtSignIn === "api" ? CONTACT_HINT_PROPERTY_NEW_BACKEND : "اختياري — اتركه فارغًا لاستخدام رقم حسابك"})
+              (اختياري — اتركه فارغًا لاستخدام رقم حسابك)
             </span>
           </label>
           <input
@@ -704,12 +850,13 @@ export function PropertyForm({
             value={contactPhone}
             disabled={busy}
             maxLength={PROPERTY_LIMITS.contact}
-            placeholder={builtSignIn === "api" ? undefined : phone}
+            placeholder={phone}
             onChange={(e) =>
               setContactPhone(e.target.value.replace(/[^0-9+]/g, ""))
             }
           />
         </div>
+        )}
 
         <label className="mt-4 flex items-start gap-2 text-sm">
           <input

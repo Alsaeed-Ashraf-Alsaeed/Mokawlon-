@@ -16,6 +16,8 @@ vi.mock("react", async (original) => ({
   useState: (initial: unknown) => [typeof initial === "function" ? (initial as () => unknown)() : initial, () => {}],
   useMemo: (f: () => unknown) => f(),
   useRef: (initial: unknown) => ({ current: initial }),
+  // Effects do not run when the form is called as a function.
+  useEffect: () => {},
   // As the server renders it: the server's snapshot (the property form's licence bounds, drawn once hydrated).
   useSyncExternalStore: (_subscribe: unknown, _client: unknown, server?: () => unknown) => server?.(),
 }));
@@ -54,13 +56,15 @@ async function built(as: string) {
   const property = PropertyForm({ phone: LOGIN, owner: as === "api" ? null : { phone: LOGIN, name: "مؤسسة", imageUrl: "" } } as never);
   const labels = all(property, (e) => e.type === "label" && e.props.htmlFor === "prop-contact");
   const inputs = all(property, (e) => e.type === "input" && e.props.id === "prop-contact");
-  expect([labels.length, inputs.length], "the property form's one contact field and its label").toEqual([1, 1]);
+  // The new backend's property form asks no number, as the app's (owner, 10 Nov 2026: contact through the app only);
+  // a Firebase build keeps its one field and its label.
+  expect([labels.length, inputs.length], "the property form's contact fields and labels").toEqual(as === "api" ? [0, 0] : [1, 1]);
   const ad = AdForm({ owner: null } as never);
   const field = all(ad, (e) => e.type === "label" && all(e.props.children, (c) => c.type === "input" && c.props.maxLength === AD_LIMITS.contactPhone).length === 1);
   expect(field, "the ad form's one contact field").toHaveLength(1);
   const caption = all(field[0].props.children, (e) => e.type === "span" && String(e.props.className).includes("font-medium"));
   expect(caption, "its caption").toHaveLength(1);
-  return { propertyLabel: text(labels[0]), placeholder: inputs[0].props.placeholder, adLabel: text(caption[0]) };
+  return { propertyLabel: labels[0] ? text(labels[0]) : null, placeholder: inputs[0]?.props.placeholder, adLabel: text(caption[0]) };
 }
 
 describe("the contact field says what an empty number does", () => {
@@ -75,16 +79,14 @@ describe("the contact field says what an empty number does", () => {
     // the site being paused until the app ships. Pinned as it stands, so the app's field coming back is seen.
     expect(readFileSync(join(APP, "sponsored_ad_form_page.dart"), "utf8"), "the app's ad form no longer asks").not.toContain(`'${AGREED}'`);
     // The app's property form stopped asking for the number (owner, 10 Nov 2026: contact is through the app only —
-    // no call, no WhatsApp between users). The site's property form still asks it: its half is parked, the site being
-    // paused until the app ships. Pinned as it stands, so the app's field coming back, or the site half landing, is seen.
+    // no call, no WhatsApp between users), and the site's, on the new backend, with it (phase 2): pinned, so the app's
+    // field coming back is seen.
     expect(readFileSync(join(APP, "property_form_page.dart"), "utf8"), "the app's property form no longer asks").not.toContain(`'${PROPERTY}'`);
   });
 
-  it("a build for the new backend: the ad form says no number means no contact buttons, the property form that «مراسلة» is then the one; the property form shows no number as its hint and promises none", async () => {
+  it("a build for the new backend: the ad form says no number means no contact buttons; the property form asks no number at all, as the app's", async () => {
     const f = await built("api");
-    expect(f.propertyLabel).toContain(`(${PROPERTY})`);
-    expect(f.propertyLabel).not.toContain(AGREED);
-    expect(f.propertyLabel).not.toContain("اتركه فارغًا");
+    expect(f.propertyLabel, "no contact field on the property form").toBeNull();
     expect(f.placeholder, "no account's number as the hint").toBeUndefined();
     expect(f.adLabel.replace(/\s+/g, " ").trim()).toBe(`رقم التواصل (${AGREED})`);
   });

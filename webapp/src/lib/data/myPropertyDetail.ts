@@ -36,6 +36,7 @@ export function propertyFromMine(
     images: photosOnce(m.photos).map((p) => p.url), specs: m.specs,
     adLicenseNumber: m.adLicenseNumber, adLicenseExpiry: m.adLicenseExpiry ? `${m.adLicenseExpiry}T00:00:00+03:00` : "",
     falLicenseNumber: m.falLicenseNumber, extraLicenseNumber: m.extraLicenseNumber, hasDisputes: m.hasDisputes,
+    adLicenceChecked: m.checks?.adLicenceChecked === true, falVerified: m.checks?.falVerified === true,
     rightsNotes: m.rightsNotes, date: m.postedAt, expiresAt: m.expiresAt ?? "", status: m.status,
     dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
   }, m.id);
