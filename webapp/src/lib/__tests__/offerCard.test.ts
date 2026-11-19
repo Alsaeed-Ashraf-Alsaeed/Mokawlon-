@@ -60,6 +60,11 @@ describe("the row of doors", () => {
     expect(hired).toContain("message");
     expect(rival).toContain("message");
     expect([...hired, ...rival]).not.toContain("reject");
+    // Nobody hired is a rule of its own, not the project's state: a read that still says open beside a hire draws none.
+    const raced = draw([offer(0, "approved"), offer(1, "pending")], { requestIsOpen: true, projectStatus: "open" });
+    expect(doors(raced).flat()).not.toContain("reject");
+    // CONTROL: the same open project with nobody hired draws «رفض» on the pending offer.
+    expect(doors(draw([offer(1, "pending")])).flat()).toContain("reject");
   });
 });
 
