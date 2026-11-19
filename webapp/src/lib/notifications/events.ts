@@ -308,20 +308,8 @@ export const planProposed = (a: {
   actorPhone: a.customerPhone,
 });
 
-/** The contractor accepted the plan. → the customer. */
-export const planAccepted = (a: {
-  contractorName: string;
-  contractorPhone: string;
-  customerPhone: string;
-  serviceDate: string;
-}): NotificationEvent => ({
-  type: "serviceRequested",
-  title: "تمت الموافقة على الخطة",
-  body: `${name(a.contractorName)} وافق على خطة المراحل والدفعات`,
-  targetId: composeTarget(a.customerPhone, a.serviceDate),
-  targetType: "request",
-  actorPhone: a.contractorPhone,
-});
+// The plan accepted («تمت الموافقة على الخطة», the app's `planAccepted` event, which has no caller): the database tells the customer
+// in the acceptance's own transaction (0267, once since 0465), as `serviceRequested` opening the project; nothing here composes it.
 
 /** The contractor finished a stage. → the customer, who has to sign it off. */
 export const stageSubmitted = (a: {

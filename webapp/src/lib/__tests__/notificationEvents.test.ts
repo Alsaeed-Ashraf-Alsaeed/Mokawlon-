@@ -115,12 +115,6 @@ const built: Record<string, NotificationEvent> = {
     customerPhone: OTHER,
     serviceDate: DATE,
   }),
-  planAccepted: events.planAccepted({
-    contractorName: NAME,
-    contractorPhone: PHONE,
-    customerPhone: OTHER,
-    serviceDate: DATE,
-  }),
   stageSubmitted: events.stageSubmitted({
     stageTitle: TITLE,
     contractorPhone: PHONE,
