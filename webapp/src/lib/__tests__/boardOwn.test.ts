@@ -324,6 +324,13 @@ describe("ONE read for the whole board", () => {
     expect(renderToStaticMarkup(createElement(BoardCardItem, { projectId: ID, details: "", index: 0, children: "x" }))).toBe('<li class="rise-in" style="--i:0">x</li>');
   });
 
+  it("the card goes through the doors' item only when the board asks, and only for a card with an id", () => {
+    expect((RequestCard({ request: CARD }) as El).type).toBe("li");
+    expect((RequestCard({ request: CARD, ownDoors: true }) as El).type).toBe(BoardCardItem);
+    expect((RequestCard({ request: CARD, ownDoors: true, compact: true }) as El).type).toBe("li");
+    expect((RequestCard({ request: { ...CARD, saveId: null }, ownDoors: true }) as El).type).toBe("li");
+  });
+
   it("only the board asks for the doors: the home's strip and «المحفوظات» draw the card alone", () => {
     const page = repo("webapp/src/app/requests/(board)/page.tsx");
     expect(page.match(/<RequestCard key=\{c\.href\} request=\{c\} index=\{i\} ownDoors \/>/g)).toHaveLength(2);
