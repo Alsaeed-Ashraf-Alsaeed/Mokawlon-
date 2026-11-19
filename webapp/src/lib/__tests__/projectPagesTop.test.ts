@@ -23,6 +23,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
 import { projectLabelOf } from "@/lib/models/chatOpen";
+import { OFFERS_PAGE } from "@/lib/models/projectOffers";
 
 const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a61";
 const DETAILS = "ترميم حمامين في شقة مسكونة مع تغيير البلاط والأدوات الصحية كاملة في حي الملقا";
@@ -108,6 +109,14 @@ describe("the top of a customer's project pages", () => {
     expect(list).toHaveLength(1);
     expect(list[0].props.hiredOnly).toBe(true);
     expect(list[0].props.budget).toEqual({ budgetMin: 10000, budgetMax: 20000 });
+  });
+
+  it("«العرض المقبول»'s «عرض كل العروض على هذا المشروع» answers a 44px finger: its 20px line's hit area runs 12px above and below it", async () => {
+    const all = walk(await AcceptedOfferPage(date)).filter((e) => e.type === AppLink && e.props.href === `/me/requests/${P}/offers`);
+    expect(all).toHaveLength(1);
+    expect(text(all[0].props.children).trim()).toBe(OFFERS_PAGE.allOffersButton);
+    const classes = String(all[0].props.className).split(/\s+/);
+    for (const c of ["relative", "before:absolute", "before:inset-x-0", "before:-inset-y-3", "before:content-['']"]) expect(classes, c).toContain(c);
   });
 
   it("the status written on the photo is the app's `statusLabel`, state by state: «مفتوح», never «مفتوح للعروض»", async () => {

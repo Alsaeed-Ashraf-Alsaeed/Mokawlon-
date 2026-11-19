@@ -55,7 +55,7 @@ export default async function AcceptedOfferPage({ params }: Params) {
         />
       </div>
       <div className="mt-6 text-center">
-        <Link href={`${project}/offers`} className="link-rule inline-flex items-center gap-2 text-sm font-semibold text-accent">
+        <Link href={`${project}/offers`} className="link-rule inline-flex items-center gap-2 text-sm font-semibold text-accent relative before:absolute before:inset-x-0 before:-inset-y-3 before:content-['']">
           {OFFERS_PAGE.allOffersButton}
         </Link>
       </div>
