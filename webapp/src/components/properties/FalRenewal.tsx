@@ -7,14 +7,15 @@
  * «تحقق من رخصة فال» inside a FAL-hidden ad's card (my_properties_page.dart's `_renewFal`, 650525ef): the FAL card in a
  * sheet. A valid check is the renewal (rega_check_record): the hidden ads come back by themselves and the server tells
  * the owner «عادت إعلاناتك»; the sheet closes on the FAL reading current, says «تم التحقق من رخصة فال — عادت إعلاناتك
- * المخفية», and the list reads again.
+ * المخفية» in the site's toast for the app's four seconds, and the list reads again.
  */
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FalView } from "@/lib/rega";
 import { MY_PROPERTY_WORDS as W } from "@/lib/models/myProperty";
+import { Sheet } from "@/components/ui/Sheet";
 import { FalCheckCard } from "./FalCheckCard";
-import { PropertySheet, PropertyToast } from "./PropertySheet";
+import { sayDone } from "./sayToast";
 
 /** Whether what the FAL card handed up ends the renewal: the account's FAL current. */
 export const falRenewed = (fal: FalView | null): boolean => fal?.current === true;
@@ -22,12 +23,11 @@ export const falRenewed = (fal: FalView | null): boolean => fal?.current === tru
 export function FalRenewal({ id }: { id: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
 
   const changed = useCallback((fal: FalView | null) => {
     if (!falRenewed(fal)) return;
     setOpen(false);
-    setToast(W.falRenewed);
+    sayDone(W.falRenewed);
     router.refresh();
   }, [router]);
 
@@ -41,10 +41,11 @@ export function FalRenewal({ id }: { id: string }) {
       >
         {W.falRenew}
       </button>
-      <PropertySheet open={open} onClose={() => setOpen(false)} label={W.falRenew}>
+      {/* The site's sheet: it rises from the foot of a phone, as the app's bottom sheet does, and slides in from the
+          side on a wide screen; named by the words that opened it. */}
+      <Sheet open={open} onClose={() => setOpen(false)} title={W.falRenew} size="sm">
         <FalCheckCard enabled onChanged={changed} />
-      </PropertySheet>
-      <PropertyToast message={toast} tone="done" onGone={() => setToast(null)} />
+      </Sheet>
     </>
   );
 }

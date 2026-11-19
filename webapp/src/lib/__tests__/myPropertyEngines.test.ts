@@ -144,8 +144,9 @@ describe("the controls", () => {
     expect(controls).toContain("export function MyPropertyActions({ property }: { property: MyPropertyRow }) {");
     expect(controls).toContain("const done = await (await loadMyPropertyEngine()).setFlags(property.id, flags);");
     expect(controls).toContain("const done = await (await loadMyPropertyEngine()).remove(property.id);");
-    expect(controls.match(/if \(done\.ok\) router\.refresh\(\);\s+else setError\(done\.message\);/g)).toHaveLength(1);
-    expect(controls).toMatch(/setFlags\(property\.id, flags\);\s+if \(done\.ok\) router\.refresh\(\);\s+else \{\s+setError\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
+    // A refusal is said in the site's toast (sayAlert: showAlertToast's four seconds), not kept on the card.
+    expect(controls.match(/if \(done\.ok\) router\.refresh\(\);\s+else sayAlert\(done\.message\);/g)).toHaveLength(1);
+    expect(controls).toMatch(/setFlags\(property\.id, flags\);\s+if \(done\.ok\) router\.refresh\(\);\s+else \{\s+sayAlert\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
     expect(webapp("src/components/properties/MyPropertyCard.tsx")).toContain("{view.views !== null && (");
     expect(controls).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|updateDoc|deleteDoc/);
   });

@@ -194,8 +194,10 @@ describe("the FAL's renewal from «عقاراتي»", () => {
 
   it("closes, says «عادت إعلاناتك المخفية» and reads the list again, as the app's `_renewFal`", () => {
     const src = repo("webapp/src/components/properties/FalRenewal.tsx");
-    expect(src).toMatch(/if \(!falRenewed\(fal\)\) return;\s+setOpen\(false\);\s+setToast\(W\.falRenewed\);\s+router\.refresh\(\);/);
+    expect(src).toMatch(/if \(!falRenewed\(fal\)\) return;\s+setOpen\(false\);\s+sayDone\(W\.falRenewed\);\s+router\.refresh\(\);/);
     expect(src).toContain("<FalCheckCard enabled onChanged={changed} />");
+    // In the site's own sheet, named by the button that opened it (the app's showModalBottomSheet).
+    expect(src).toMatch(/<Sheet open=\{open\} onClose=\{\(\) => setOpen\(false\)\} title=\{W\.falRenew\}/);
     const page = repo(PAGE);
     expect(page).toContain("if (fal?.current == true) Navigator.of(ctx).pop(true);");
     expect(page).toMatch(/showDoneToast\(MyPropertiesFalText\.renewed, context\);\s+await readAgain\(\);/);

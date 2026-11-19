@@ -9,7 +9,9 @@
  * owner makes without re-entering review. While one of them runs, the spinner stands where the menu was and «تعديل»
  * waits; a done write shows a ✓ there for a moment, and the page reads again. What each writes is the build's engine's
  * (`./myPropertyChoice`): Firebase's document, or the new backend's flags route and withdrawal (W-2f). Editing — which
- * DOES re-enter review — opens the /me/properties/new composer by `?edit=`.
+ * DOES re-enter review — opens the /me/properties/new composer by `?edit=`. The deal opens in the site's sheet (the app's
+ * bottom sheet), the delete asks in the site's dialog (the app's showConfirmDialog), and a write that did not land says
+ * why in the site's toast for the app's four seconds (showAlertToast).
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -20,23 +22,22 @@ import { actionsMenuOf, MY_PROPERTY_WORDS as W } from "@/lib/models/myProperty";
 import type { PropertyFlags } from "@/lib/api/properties";
 import { FAST, seconds } from "@/lib/motion";
 import { loadMyPropertyEngine } from "./myPropertyChoice";
+import { Dialog } from "@/components/ui/Dialog";
+import { Sheet } from "@/components/ui/Sheet";
 import { REMOVE_FAILED, UPDATE_FAILED, type MyPropertyRow } from "./myPropertyEngine";
-import { PropertySheet, PropertyToast } from "./PropertySheet";
+import { sayAlert } from "./sayToast";
 
-type Sheet = "deal" | "remove" | null;
+type Open = "deal" | "remove" | null;
 
 export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
   const router = useRouter();
   const reduce = useReducedMotion() ?? false;
   const [busy, setBusy] = useState(false);
   const [settled, setSettled] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
-  const [sheet, setSheet] = useState<Sheet>(null);
+  const [sheet, setSheet] = useState<Open>(null);
   const box = useRef<HTMLDivElement>(null);
   const menuId = useId();
-  const dealTitle = useId();
-  const removeTitle = useId();
 
   // The menu closes on a press outside it and on Escape, as every menu here does.
   useEffect(() => {
@@ -60,17 +61,16 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
 
   async function write(flags: PropertyFlags, otherwise: string = UPDATE_FAILED) {
     setBusy(true);
-    setError(null);
     try {
       const done = await (await loadMyPropertyEngine()).setFlags(property.id, flags);
       if (done.ok) router.refresh();
       else {
-        setError(done.message);
+        sayAlert(done.message);
         if (done.reload) router.refresh();
       }
       setSettled(done.ok);
     } catch {
-      setError(otherwise);
+      sayAlert(otherwise);
     } finally {
       setBusy(false);
     }
@@ -79,13 +79,12 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
   async function remove() {
     setSheet(null);
     setBusy(true);
-    setError(null);
     try {
       const done = await (await loadMyPropertyEngine()).remove(property.id);
       if (done.ok) router.refresh();
-      else setError(done.message);
+      else sayAlert(done.message);
     } catch {
-      setError(REMOVE_FAILED);
+      sayAlert(REMOVE_FAILED);
     } finally {
       setBusy(false);
     }
@@ -98,7 +97,6 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
 
   const swap = { initial: { opacity: 0, scale: reduce ? 1 : 0.6 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: reduce ? 1 : 0.6 }, transition: { duration: reduce ? 0 : seconds(FAST) } };
   const item = "flex w-full items-center rounded-xl px-3.5 py-2.5 text-start text-sm transition-colors duration-fast hover:bg-tint focus-visible:bg-tint focus-visible:outline-none";
-  const quiet = "btn w-full border border-line bg-surface text-ink-muted transition-colors duration-fast hover:border-accent/50 hover:text-accent";
 
   return (
     <div ref={box} className="relative flex min-w-0 items-center gap-1" data-actions={property.id}>
@@ -180,9 +178,8 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
         )}
       </AnimatePresence>
 
-      <PropertySheet open={sheet === "deal"} onClose={() => setSheet(null)} labelledBy={dealTitle}>
-        <h2 id={dealTitle} className="text-center text-h3 font-bold">{W.dealTitle}</h2>
-        <ul className="mt-4 flex flex-col gap-1.5">
+      <Sheet open={sheet === "deal"} onClose={() => setSheet(null)} title={W.dealTitle} size="sm">
+        <ul className="flex flex-col gap-1.5">
           {(Object.keys(DEAL_STATUS_LABEL) as PropertyDealStatus[]).map((s) => {
             const now = s === property.dealStatus;
             return (
@@ -203,21 +200,24 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
             );
           })}
         </ul>
-      </PropertySheet>
+      </Sheet>
 
-      <PropertySheet open={sheet === "remove"} onClose={() => setSheet(null)} labelledBy={removeTitle}>
-        <h2 id={removeTitle} className="text-h3 font-bold">{W.removeTitle}</h2>
-        <p className="mt-2 text-sm leading-relaxed text-ink-muted">{W.removeBody}</p>
-        <div className="mt-6 flex flex-col gap-2 sm:flex-row-reverse">
-          <button type="button" onClick={() => void remove()}
-            className="btn w-full bg-red-700 text-white transition-[background-color,transform] duration-fast hover:bg-red-800 active:scale-[0.98]">
-            {W.removeConfirm}
-          </button>
-          <button type="button" onClick={() => setSheet(null)} className={quiet}>{W.cancel}</button>
-        </div>
-      </PropertySheet>
-
-      <PropertyToast message={error} tone="alert" onGone={() => setError(null)} />
+      <Dialog
+        open={sheet === "remove"}
+        onClose={() => setSheet(null)}
+        title={W.removeTitle}
+        description={W.removeBody}
+        tone="danger"
+        actions={
+          <>
+            <button type="button" onClick={() => void remove()}
+              className="btn flex-1 bg-red-700 text-white transition-[background-color,transform] duration-fast hover:bg-red-800 active:scale-[0.98]">
+              {W.removeConfirm}
+            </button>
+            <button type="button" onClick={() => setSheet(null)} className="btn btn-outline flex-1">{W.cancel}</button>
+          </>
+        }
+      />
     </div>
   );
 }
