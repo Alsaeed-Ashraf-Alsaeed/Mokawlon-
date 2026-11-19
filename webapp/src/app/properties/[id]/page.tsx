@@ -39,10 +39,10 @@ import { StartChatApi } from "@/components/chat/StartChatApi";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
 import {
-  LiveAdLicence, LiveDealChips, LiveGallery, LiveLicenceBadges, LivePrice, PropertyLiveIsland, type LiveTarget,
+  LiveAdLicence, LiveDealChips, LiveGallery, LiveLicenceBadges, LiveOfferRega, LivePrice, PropertyLiveIsland, type LiveTarget,
 } from "@/components/properties/PropertyLive";
 import {
-  drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawPrice, Fact,
+  drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawOfferRega, drawPrice, Fact,
 } from "@/components/properties/PropertyLiveParts";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
@@ -287,6 +287,8 @@ export default async function PropertyPage({ params }: Params) {
                   {offer}
                 </span>
               )}
+              {/* REGA's mark to the offer's left, then «موثّق من الهيئة العامة للعقار» (a717ef3c): while the ad licence is live. */}
+              <LiveOfferRega>{drawOfferRega(live)}</LiveOfferRega>
               <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
                 {typeLabel(p)}
               </span>

@@ -74,12 +74,17 @@ export function OfficialBadge({
   mark,
   size = OFFICIAL_BADGE_SIDE,
   labelled = true,
+  text,
   className = "",
 }: {
   mark: OfficialMark;
   /** The seal's side in CSS pixels: 20 by default, 16 beside the publisher's name, 18 beside the licence number. */
   size?: number;
   labelled?: boolean;
+  /** The words beside the badge in place of the mark's word, where the place calls for a sentence: «موثّق من الهيئة العامة
+   *  للعقار» beside an advert's «للبيع» (the Dart's `text`, a717ef3c). A sentence wraps inside its line rather than run past
+   *  it (the Dart's `Flexible`); it is still read aloud as the mark's meaning. */
+  text?: string;
   className?: string;
 }) {
   const m = OFFICIAL_MARKS[mark];
@@ -91,7 +96,7 @@ export function OfficialBadge({
       role="img"
       aria-label={m.meaning}
       data-official-badge={mark}
-      className={`mk-official inline-flex shrink-0 items-center gap-1 align-middle ${className}`}
+      className={`mk-official inline-flex items-center gap-1 align-middle ${text ? "min-w-0" : "shrink-0"} ${className}`}
     >
       <OfficialBadgeMotion />
       <span
@@ -119,8 +124,11 @@ export function OfficialBadge({
         <span className="mk-official-sheen pointer-events-none absolute inset-0 bg-linear-to-r from-transparent via-white/55 to-transparent" />
       </span>
       {labelled && (
-        <span aria-hidden="true" className="mk-official-word text-[12px] font-bold leading-none text-accent">
-          {m.label}
+        <span
+          aria-hidden="true"
+          className={`mk-official-word text-[12px] font-bold text-accent ${text ? "min-w-0 leading-snug" : "leading-none"}`}
+        >
+          {text ?? m.label}
         </span>
       )}
     </span>

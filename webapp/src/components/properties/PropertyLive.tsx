@@ -31,7 +31,7 @@ import { askIfMine } from "@/lib/api/ownAdvert";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { withAdLicenceBadge } from "@/lib/models/propertyDetail";
 import { liveFromMine, liveFromPublic, sameLive, type PropertyLive } from "@/lib/models/propertyLive";
-import { drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawPrice } from "./PropertyLiveParts";
+import { drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawOfferRega, drawPrice } from "./PropertyLiveParts";
 
 /** Which advert the island reads again: its id, and whether only its owner can read it (their own page, off the board). */
 export interface LiveTarget {
@@ -143,6 +143,12 @@ export function LiveDealChips({ children }: { children: ReactNode }) {
 export function LivePrice({ unit, area = null, children }: { unit: string; area?: number | null; children: ReactNode }) {
   const s = useShown();
   return <>{s.own ? drawPrice(s.live, unit, area, s.drawn) : children}</>;
+}
+
+/** REGA's mark and «موثّق من الهيئة العامة للعقار» beside the offer's word, while the ad licence is live. */
+export function LiveOfferRega({ children }: { children: ReactNode }) {
+  const s = useShown();
+  return <>{s.own ? drawOfferRega(s.live) : children}</>;
 }
 
 /** «رقم ترخيص الإعلان», with REGA's seal. */

@@ -49,9 +49,9 @@ vi.mock("@/lib/api/client", async (original) => ({
 }));
 
 import {
-  LiveAdLicence, LiveDealChips, LiveGallery, LiveLicenceBadges, LivePrice, PropertyLiveIsland, readLiveAgain,
+  LiveAdLicence, LiveDealChips, LiveGallery, LiveLicenceBadges, LiveOfferRega, LivePrice, PropertyLiveIsland, readLiveAgain,
 } from "@/components/properties/PropertyLive";
-import { drawAdLicence, drawDealChips, drawPrice } from "@/components/properties/PropertyLiveParts";
+import { drawAdLicence, drawDealChips, drawOfferRega, drawPrice, VERIFIED_BY_REGA } from "@/components/properties/PropertyLiveParts";
 import { liveFromMine, liveFromPublic, liveOf, sameLive, type PropertyLive } from "@/lib/models/propertyLive";
 import { VERIFIED_AD } from "@/lib/models/licenceBadges";
 
@@ -185,6 +185,7 @@ describe("the island over the page", () => {
     chips: LiveDealChips({ children: CHILD } as never) as unknown as El,
     gallery: LiveGallery({ title: "فيلا", children: CHILD } as never) as unknown as El,
     licence: LiveAdLicence({ children: CHILD } as never) as unknown as El,
+    offerRega: LiveOfferRega({ children: CHILD } as never) as unknown as El,
     badges: LiveLicenceBadges({ others: [{ key: "extra", label: "مرخّص" }], children: CHILD } as never) as unknown as El,
   });
 
@@ -212,6 +213,8 @@ describe("the island over the page", () => {
     expect(text(price.props.children)).not.toContain("ريال/م²");
     expect(text(chips.props.children)).toContain("محجوز");
     expect(text(licence.props.children)).toContain("7200077777");
+    // REGA's mark beside the offer's word follows the licence: drawn by the part once a read changed the advert.
+    expect(JSON.stringify(parts().offerRega.props.children)).toContain(VERIFIED_BY_REGA);
     expect(text(badges.props.children)).toContain(VERIFIED_AD);
     expect(JSON.stringify(price.props.children)).toContain("rise-in");
   });
@@ -282,6 +285,7 @@ describe("the island over the page", () => {
       "<LiveGallery title={p.title}>{drawGallery(live.images, p.title)}</LiveGallery>",
       "<LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>",
       "<LiveAdLicence>{drawAdLicence(live)}</LiveAdLicence>",
+      "<LiveOfferRega>{drawOfferRega(live)}</LiveOfferRega>",
       "<LiveLicenceBadges others={otherLicenceBadges(p)}>{drawLicenceBadges(licenceBadgesOf(p))}</LiveLicenceBadges>",
       "<LivePrice unit={priceUnitLabel(p)} area={counts.area}>{drawPrice(live, priceUnitLabel(p), counts.area)}</LivePrice>",
     ]) expect(SITE_PAGE, part).toContain(part);
@@ -289,5 +293,7 @@ describe("the island over the page", () => {
     expect(SITE_PAGE.indexOf("</PropertyLiveIsland>")).toBeGreaterThan(SITE_PAGE.indexOf("<LivePrice"));
     expect(text(drawPrice(DRAWN, "ريال"))).toContain("1,500,000");
     expect(drawAdLicence({ ...DRAWN, adLicence: "" })).toBeNull();
+    expect(drawOfferRega({ ...DRAWN, adLicence: "" })).toBeNull();
+    expect(JSON.stringify(drawOfferRega(DRAWN))).toContain(VERIFIED_BY_REGA);
   });
 });

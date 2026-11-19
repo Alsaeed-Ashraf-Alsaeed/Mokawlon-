@@ -17,6 +17,8 @@ import {
   VERIFIED_AD,
 } from "@/lib/models/licenceBadges";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
+import { VERIFIED_BY_REGA } from "@/components/properties/PropertyLiveParts";
+import { cardOfferLabel } from "@/lib/models/property";
 import { adLicenceLive, detailFromCore, licenceBadgesOf, licenceSpecsOf } from "@/lib/models/propertyDetail";
 import type { PropertyDetail } from "../../../../backend/core/src/property-detail.ts";
 
@@ -27,8 +29,9 @@ describe("the words are the app's", () => {
   const card = dart("ui/widgets/properties/property_card.dart");
   const schema = dart("data/properties/property_schema.dart");
 
-  it("«إعلان موثّق», «مرخّص من فال», «مرخّص»", () => {
+  it("«إعلان موثّق», «مرخّص من فال», «مرخّص», «موثّق من الهيئة العامة للعقار»", () => {
     expect(card).toContain(`const String kVerifiedAd = '${VERIFIED_AD}';`);
+    expect(card).toContain(`const String kVerifiedByRega = '${VERIFIED_BY_REGA}';`);
     expect(card).toContain(`const String kFalLicensed = '${FAL_LICENSED}';`);
     expect(card).toContain(`const String kLicensed = '${LICENSED}';`);
   });
@@ -181,7 +184,45 @@ describe("the advert's page", () => {
     const tree = await page();
     expect(marksIn(tree, "المعلن")).toEqual([["nafath", 16, true], ["fal", 16, true]]);
     expect(marksIn(tree, "رقم ترخيص الإعلان")).toEqual([["rega", 18, false]]);
-    expect(allMarks(tree)).toEqual(["nafath", "fal", "rega"]);
+    // REGA's mark beside the offer's word first, in the header (a717ef3c), then the three of «بيانات المعلن والترخيص».
+    expect(allMarks(tree)).toEqual(["rega", "nafath", "fal", "rega"]);
+  });
+
+  /** The header's row of chips, in the order drawn: the offer's word, REGA's mark beside it, the type, the deal's chips. */
+  const headerRow = (tree: unknown) => {
+    const [row] = elements(tree, (e) => e.type === "header")
+      .flatMap((h) => elements(h.props.children, (e) => e.type === "div" && String(e.props.className).startsWith("flex flex-wrap items-center gap-2")));
+    return (row.props.children as unknown[]).filter(isEl);
+  };
+
+  it("REGA beside «للبيع» (a717ef3c): the word, the mark to its left, «موثّق من الهيئة العامة للعقار» to the mark's left", async () => {
+    // The app's rule and place: an offer whose ad licence is live, to anyone but a moderator; right after the offer's chip.
+    const app = dart("ui/pages/property_page.dart");
+    expect(app).toMatch(/bool get _adLicenceLive =>\s+!_moderating &&\s+property\.offerGroup != PropertyOfferGroup\.wanted &&\s+property\.adLicenseNumber\.trim\(\)\.isNotEmpty &&\s+!property\.isLicenceExpired;/);
+    expect(app).toMatch(/PropertyOfferChip\(offerType: property\.offerType\),\s+(?:\/\/[^\n]*\n\s+)*if \(_adLicenceLive\)\s+OfficialBadge\(OfficialMark\.rega,\s+key: const ValueKey<String>\('propertyOfferRega'\), size: 20\.r, text: kVerifiedByRega\),/);
+    const view = detailFromCore(core(), PLACE, null);
+    state.found = { kind: "page", view, similar: [] };
+    const row = headerRow(await page());
+    // In a right-to-left row the first drawn is the rightmost: the word, then the mark (its seal before its words).
+    const [word, rega] = row;
+    expect([word.type, word.props.children]).toEqual(["span", cardOfferLabel(view)]);
+    expect((rega.type as { name?: string }).name).toBe("LiveOfferRega");
+    const [badge] = elements(rega.props.children, (e) => e.type === OfficialBadge);
+    expect([badge.props.mark, badge.props.text, badge.props.size ?? 20, badge.props.labelled ?? true]).toEqual(["rega", VERIFIED_BY_REGA, 20, true]);
+    expect(strings(rega).join("\n")).not.toMatch(/\d/);
+  });
+
+  it("no REGA beside the word on a lapsed licence, on a wanted ad, or with no number", async () => {
+    for (const [why, over] of [
+      ["lapsed", { adLicenseExpiry: "2020-01-01" }],
+      ["wanted", { offerGroup: "wanted", offerType: "wantedBuy" }],
+      ["no number", { adLicenseNumber: "" }],
+      ["CONTROL: live", {}],
+    ] as const) {
+      state.found = { kind: "page", view: detailFromCore(core(over), PLACE, null), similar: [] };
+      const [rega] = headerRow(await page()).filter((e) => (e.type as { name?: string }).name === "LiveOfferRega");
+      expect(rega.props.children === null, why).toBe(why !== "CONTROL: live");
+    }
   });
 
   it("each mark from its own state: no Nafath without the profile's, no «فال» without the server's mark", async () => {

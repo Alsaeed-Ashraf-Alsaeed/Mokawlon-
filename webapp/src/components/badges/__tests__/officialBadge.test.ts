@@ -15,7 +15,7 @@ import {
 const ROOT = join(__dirname, "..", "..", "..", "..", "..");
 const DART = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/badges/official_badge.dart"), "utf8");
 const MARKS = Object.keys(OFFICIAL_MARKS) as OfficialMark[];
-const draw = (mark: OfficialMark, props: { size?: number; labelled?: boolean } = {}) =>
+const draw = (mark: OfficialMark, props: { size?: number; labelled?: boolean; text?: string } = {}) =>
   renderToStaticMarkup(createElement(OfficialBadge, { mark, ...props }));
 
 describe("the marks are the app's", () => {
@@ -55,6 +55,22 @@ describe("the badge as the server draws it", () => {
       // The logo is no picture of its own to a reader: the badge's label says it once.
       expect(html, mark).toContain('alt=""');
     }
+  });
+
+  it("a sentence in place of the word where the place calls for one, wrapping inside its line, still read aloud as the mark", () => {
+    expect(DART).toContain("final String? text;");
+    expect(DART).toContain("Flexible(child: Text(text ?? mark.label, style:");
+    const sentence = "موثّق من الهيئة العامة للعقار";
+    const html = draw("rega", { text: sentence });
+    expect(html).toContain(`>${sentence}</span>`);
+    expect(html).not.toContain(`>${OFFICIAL_MARKS.rega.label}</span>`);
+    expect(html).toContain(`role="img" aria-label="${OFFICIAL_MARKS.rega.meaning}"`);
+    // The badge may shrink and its words wrap; the one-word badge keeps its line and its width.
+    const [outer] = html.match(/<span role="img"[^>]*>/) ?? [""];
+    expect([outer.includes("min-w-0"), outer.includes("shrink-0")]).toEqual([true, false]);
+    expect(html).toMatch(/class="mk-official-word[^"]*min-w-0 leading-snug"/);
+    const word = draw("rega");
+    expect([word.match(/<span role="img"[^>]*>/)?.[0].includes("shrink-0"), /class="mk-official-word[^"]*leading-none"/.test(word)]).toEqual([true, true]);
   });
 
   it("unlabelled, the seal alone (REGA's beside the licence number), still read aloud", () => {

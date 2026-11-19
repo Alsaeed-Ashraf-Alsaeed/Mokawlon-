@@ -163,6 +163,21 @@ export function drawPrice(live: PropertyLive, unit: string, area: number | null 
   );
 }
 
+/** Beside «للبيع»/«للإيجار» on an advert whose ad licence is live, with REGA's mark: the app's `kVerifiedByRega`. */
+export const VERIFIED_BY_REGA = "موثّق من الهيئة العامة للعقار";
+
+/**
+ * REGA's mark beside the offer's word, under the photos: the word, the mark to its left, «موثّق من الهيئة العامة للعقار» to
+ * the mark's left (the owner, 19 Nov 2026: «the verification icon should be also beside the for sale or rent below the
+ * image, show the icon to the left of the word and to the left of the icon verified by REGA»; property_page.dart's
+ * `_headline`, a717ef3c), on the rule «إعلان موثّق» stands on: a live ad licence, never a «مطلوب». The mark, never a number.
+ * A mark a read brings pops in by the badge's own entrance.
+ */
+export function drawOfferRega(live: PropertyLive): ReactNode {
+  if (live.adLicence === "") return null;
+  return <OfficialBadge mark="rega" text={VERIFIED_BY_REGA} />;
+}
+
 /** «رقم ترخيص الإعلان» while the licence is live, REGA's seal alone beside the number (the owner, 19 Nov 2026). */
 export function drawAdLicence(live: PropertyLive, drawn: PropertyLive = live): ReactNode {
   if (live.adLicence === "") return null;
