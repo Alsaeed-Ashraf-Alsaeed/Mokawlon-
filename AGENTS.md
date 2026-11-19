@@ -150,7 +150,22 @@ what was true before the action, is not finished.
 
 ## A feature is not done until it is in both
 
-**Until phase 2, the app only. The owner's rule, 14 November 2026: "never touch
+**Phase 2 has begun for the site. The owner, 19 November 2026, first-hand:
+«completing the site by mirroring the app so the site should be the exact same
+as the app … completing the site full to be the exact same as the app», and
+«you have to focus on really modern ui with animations, you know 2026 UIs the
+fantastic ones».** The site lane is bringing `webapp/` level with every app
+change since the site froze on 14 November (45f00ea7): the same screens,
+fields, validation, Arabic copy and permissions, as a modern animated website
+inside the site's own chrome. Its plan, and which worker owns which site file,
+are in `.git/mokawlon-2a/site-phase2/PLAN.md`. While the port runs, only the
+site lane edits `webapp/`, and every other lane keeps to the app as the rule of
+14 November below says. The pre-push hook still skips the site's typecheck and
+tests until the site's suite is green again; turning that gate back on for
+every lane is the owner's call.
+
+**Until phase 2, the app only** (the rule from 14 to 19 November, kept as
+written for its reasons). **The owner's rule, 14 November 2026: "never touch
 the site all the agents should work on the app only the site we will do it
 phase 2".** No agent changes `webapp/` now: no site twin of an app feature, no
 site fix, no site builder. Every agent works on the app (`mobile-app/`) and the
