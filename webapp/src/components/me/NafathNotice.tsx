@@ -16,8 +16,13 @@
  * this module is the server's; the introduction is the client island.
  */
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { nafathCopy, type NafathGate } from "@/lib/nafath";
+import { NAFATH_COMING_SOON, NAFATH_SOON_WORD, nafathCopy, type NafathGate } from "@/lib/nafath";
 
+/**
+ * While Nafath is not open (`NAFATH_COMING_SOON`, the app's kNafathComingSoon) the banner says so — «قريبًا» beside its
+ * title and the owner's line under it — and offers no button into a start that cannot run (nafath_notice.dart's
+ * NafathBanner: `if (copy.soon) const NafathSoonPill()`, `if (!copy.soon) … nafathCta`).
+ */
 export function NafathBanner({
   verified,
   gate,
@@ -26,19 +31,33 @@ export function NafathBanner({
   gate: NafathGate;
 }) {
   if (verified) return null;
-  const copy = nafathCopy(gate);
+  const copy = nafathCopy(gate, NAFATH_COMING_SOON);
   return (
     <div className="card mb-6 border-warning/40 bg-warning/5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="font-semibold text-ink">{copy.title}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-semibold text-ink">{copy.title}</p>
+            {copy.soon && <NafathSoonPill />}
+          </div>
           <p className="mt-1 text-sm leading-7 text-ink-muted">{copy.body}</p>
         </div>
-        <Link href="/me/nafath" className="btn btn-primary shrink-0">
-          {copy.cta}
-        </Link>
+        {!copy.soon && (
+          <Link href="/me/nafath" className="btn btn-primary shrink-0">
+            {copy.cta}
+          </Link>
+        )}
       </div>
     </div>
+  );
+}
+
+/** «قريبًا»: the word that says Nafath is not open yet, on the account's card (nafath_notice.dart's NafathSoonPill). */
+export function NafathSoonPill() {
+  return (
+    <span data-nafath-soon className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-bold text-orange-900">
+      {NAFATH_SOON_WORD}
+    </span>
   );
 }
 

@@ -13,8 +13,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { nafathCopy, type NafathGate } from "@/lib/nafath";
+import { NAFATH_COMING_SOON, nafathCopy, type NafathGate } from "@/lib/nafath";
 import { MEDIUM, seconds } from "@/lib/motion";
+import { NafathSoonPill } from "@/components/me/NafathNotice";
 import { NafathSheet } from "./NafathSheet";
 
 /** The badge's words, as NafathPanel says them. */
@@ -26,9 +27,10 @@ export const NAFATH_VERIFIED_WORDS = {
 export function NafathAccount({ verified, gate }: { verified: boolean; gate: NafathGate }) {
   const router = useRouter();
   const reduce = useReducedMotion() ?? false;
-  // On arrival the sheet is up, as a press of the app's card raises it; closed, the card offers it again.
-  const [open, setOpen] = useState(!verified);
-  const copy = nafathCopy(gate);
+  const copy = nafathCopy(gate, NAFATH_COMING_SOON);
+  // On arrival the sheet is up, as a press of the app's card raises it; closed, the card offers it again. Not while Nafath
+  // is not open: the app's card then says «قريبًا» and has no button into a start that cannot run.
+  const [open, setOpen] = useState(!verified && !copy.soon);
   const fade = {
     initial: reduce ? false as const : { opacity: 0, y: 10 },
     animate: { opacity: 1, y: 0 },
@@ -49,18 +51,21 @@ export function NafathAccount({ verified, gate }: { verified: boolean; gate: Naf
           </motion.div>
         ) : (
           <motion.div key="unverified" {...fade} data-nafath="unverified" className="card border-orange-200 bg-orange-50/70 p-5">
-            <p className="flex items-center gap-2 font-semibold text-ink">
+            <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
               <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-orange-100 text-sm text-orange-800">!</span>
               {copy.title}
+              {copy.soon && <NafathSoonPill />}
             </p>
             <p className="mt-2 text-sm leading-7 text-ink-muted">{copy.body}</p>
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              className="btn btn-primary mt-5 transition-transform duration-fast active:scale-[0.98]"
-            >
-              {copy.cta}
-            </button>
+            {!copy.soon && (
+              <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="btn btn-primary mt-5 transition-transform duration-fast active:scale-[0.98]"
+              >
+                {copy.cta}
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

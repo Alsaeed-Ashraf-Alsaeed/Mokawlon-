@@ -61,13 +61,28 @@ export function badgeFrom(raw: unknown): boolean {
 // ------------------------------------------------------------------- copy
 
 /**
+ * Nafath is NOT OPEN YET (the app's `kNafathComingSoon`, nafath_gate.dart; the owner, 12 Nov 2026: «not open yet»). While it
+ * is true the account's card says so — «قريبًا» and the owner's line — and offers no button, so nobody is sent to a start the
+ * server answers with `not_configured`. False since the app's ff096127a opened Nafath; it changes with the app's.
+ */
+export const NAFATH_COMING_SOON = false;
+
+/** The word on the card while Nafath is not open (`kNafathSoonWord`). */
+export const NAFATH_SOON_WORD = "قريبًا";
+
+/** The line under the title while Nafath is not open: the owner's words (`kNafathSoonLine`). */
+export const NAFATH_SOON_LINE = "التوثيق عبر النفاذ الوطني سيتوفر قريبًا";
+
+/**
  * What the banner, the prompt and the publish gate say.
  *
  * Two states, because saying "you must verify to publish" while the gate is off
  * would be the product lying about itself — and the gate is off today and will
- * be until Elm/TCC issue credentials.
+ * be until Elm/TCC issue credentials. A third, `soon`, rides on the gate-off words only, as the app's NafathCopy.of: while
+ * Nafath is not open the card says so and has no button. A gate that is ON means the server has Nafath working, so its
+ * words are never replaced by it.
  */
-export function nafathCopy(gate: NafathGate) {
+export function nafathCopy(gate: NafathGate, soon: boolean = NAFATH_COMING_SOON) {
   return gate.requiredForPublishers
     ? {
         title: "التوثيق عبر النفاذ الوطني مطلوب",
@@ -77,17 +92,27 @@ export function nafathCopy(gate: NafathGate) {
         cta: "وثّق هويتك عبر النفاذ",
         blocked:
           "لا يمكن نشر إعلان عقاري قبل توثيق هويتك عبر النفاذ الوطني الموحد.",
+        soon: false,
       }
-    : {
-        title: "وثّق هويتك عبر النفاذ الوطني",
-        // The app's open words (NafathCopy.of with kNafathComingSoon false, ff096127): Nafath is open on the new
-        // backend, through تطبيق نفاذ.
-        body:
-          "وثّق هويتك مرة واحدة عبر تطبيق نفاذ، لتظهر علامة «موثّق عبر نفاذ» " +
-          "على حسابك وتتمكن من نشر الإعلانات العقارية.",
-        cta: "وثّق هويتك عبر النفاذ",
-        blocked: "",
-      };
+    : soon
+      ? {
+          title: "وثّق هويتك عبر النفاذ الوطني",
+          body: NAFATH_SOON_LINE,
+          cta: "وثّق هويتك عبر النفاذ",
+          blocked: "",
+          soon: true,
+        }
+      : {
+          title: "وثّق هويتك عبر النفاذ الوطني",
+          // The app's open words (NafathCopy.of with kNafathComingSoon false, ff096127): Nafath is open on the new
+          // backend, through تطبيق نفاذ.
+          body:
+            "وثّق هويتك مرة واحدة عبر تطبيق نفاذ، لتظهر علامة «موثّق عبر نفاذ» " +
+            "على حسابك وتتمكن من نشر الإعلانات العقارية.",
+          cta: "وثّق هويتك عبر النفاذ",
+          blocked: "",
+          soon: false,
+        };
 }
 
 /**

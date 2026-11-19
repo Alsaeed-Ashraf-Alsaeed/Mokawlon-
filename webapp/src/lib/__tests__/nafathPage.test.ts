@@ -259,7 +259,8 @@ describe("the page reads the build's sign-in", () => {
 
   it("the card's sheet: up on arrival straight to the national id, the account read again once verified, and kept on its «تم» until closed", () => {
     const src = readFileSync(join(__dirname, "..", "..", "components/me/nafath/NafathAccount.tsx"), "utf8");
-    expect(src).toContain("const [open, setOpen] = useState(!verified);");
+    // Not while Nafath is not open (the app's «قريبًا» card has no button): nafathSoon.test.ts.
+    expect(src).toContain("const [open, setOpen] = useState(!verified && !copy.soon);");
     expect(src).toMatch(/<NafathSheet[\s\S]*?open=\{open\}[\s\S]*?onVerified=\{\(\) => router\.refresh\(\)\}/);
     expect(src).toContain("onClick={() => setOpen(true)}");
     // The app's «حسابي» opens the sheet with no introduction (the intro is the home's alone, db4a9f2f).
