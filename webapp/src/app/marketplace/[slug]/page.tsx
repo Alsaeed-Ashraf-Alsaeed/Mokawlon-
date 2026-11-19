@@ -158,8 +158,8 @@ export default async function ListingPage({ params }: Params) {
   const spec = typeSpec(l.category);
   const family = groupInfo(spec?.group ?? "")?.family;
   // NO CALL AND NO WHATSAPP, on either build: the owner, 10 Nov 2026, «so that the contact should be through the app
-  // only». The app's listing page has «مراسلة» alone, and so has this page, as ads/[id] does: a Firestore page's
-  // `contactDigits` (the advertised number, never the login: `mokawlon-e6`) is no longer drawn by anything here.
+  // only». The app's listing page has «مراسلة» alone, and so has this page, as ads/[id] does: the view carries no number
+  // at all (listingDetail.ts), the advertised one or the login (`mokawlon-e6`).
 
   const jsonLd = {
     "@context": "https://schema.org",

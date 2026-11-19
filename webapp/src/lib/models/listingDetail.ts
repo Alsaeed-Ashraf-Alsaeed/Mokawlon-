@@ -60,8 +60,10 @@ export interface ListingDetailView extends Omit<ListingCardView, "href" | "poste
   priceNegotiable: boolean;
   vatIncluded: boolean;
   district: string | null;
-  /** The number the seller chose to publish, digits only; `""` is no call button. Never the login number. */
-  contactDigits: string;
+  // No number, on either build: the page draws no call or WhatsApp (the owner, 10 Nov 2026: «so that the contact should be
+  // through the app only»), and «مراسلة» opens by `advertKey`. The app's page never shows or dials the listing's number;
+  // its `contactPhone` names the chat party on its Firestore build alone, which the site's page has no «مراسلة» on. The
+  // seller's own number stays in the form's model (`Listing.contactPhone`, from core's myListing), as the app's form has it.
   /** Every spec answer, filtered by the catalogue on Postgres; the page walks the catalogue to show them. */
   specs: Record<string, unknown>;
   postedAt: Date | null;
@@ -127,8 +129,6 @@ export function detailFromListing(l: Listing): ListingDetailView {
     priceNegotiable: l.priceNegotiable,
     vatIncluded: l.vatIncluded,
     district: given(l.district),
-    // NO FALLBACK TO THE OWNER'S LOGIN NUMBER — see the page and `listing-detail.ts`.
-    contactDigits: l.contactPhone.replace(/\D/g, ""),
     specs: l.specs,
     postedAt: parseStamp(l.date),
     views: l.views,
@@ -163,9 +163,6 @@ export function listingDetailFromCore(
     // delivery was available — a contradiction the loader now resolves (6a). A consistent
     // Firestore listing that does not deliver printed no delivery line; so neither does this.
     deliveryScope: card.deliveryScope === "none" ? null : card.deliveryScope,
-    // No number from the new backend (owner, 10 Nov: contact through the app only): the page draws no call
-    // or WhatsApp button for an empty string, and core's H3 no longer sends `contactPhone`.
-    contactDigits: "",
     specs: d.specs,
     postedAt: posted && !Number.isNaN(posted.getTime()) ? posted : null,
     views: d.views,

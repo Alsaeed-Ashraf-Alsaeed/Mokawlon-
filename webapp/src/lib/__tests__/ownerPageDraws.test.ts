@@ -4,8 +4,10 @@
 // it as the build lets them: the seller alone on the new backend's sign-in, the seller or a moderator on Firebase's.
 // Each page is called with its loader stood in, and what it returns is walked unrendered: every string it carries, in a
 // prop or as text. On the property's page the control puts the number back and the walk finds the link. The listing's page
-// draws no call or WhatsApp to anyone since the owner's 10 Nov 2026 rule («contact through the app only»), so its arm puts
-// the number back and the walk STILL finds none: the control that shows the walk can find a link is the property's.
+// draws no call or WhatsApp to anyone since the owner's 10 Nov 2026 rule («contact through the app only»), and its view has
+// no field for a number at all: its arm builds the owner's view from a row that carries the seller's number, finds it
+// nowhere in the view, then rides it on the view under the name the page once drew, and the walk STILL finds none: the
+// control that shows the walk can find a link is the property's.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ found: null as unknown, signIn: "api" as "api" | "firebase" }));
@@ -57,9 +59,12 @@ describe("the owner's own page", () => {
     expect(LISTING.hidden?.status).toBe("paused");
     state.found = { kind: "page", view: LISTING };
     expect(links(await listingPage())).toEqual([]);
-    // The number put back, as a Firestore page carries it, on the owner's view and on everybody else's — a live listing
-    // with its id, so every door of the side card is drawn («مراسلة» among them): still no link.
+    // The owner's row carries the seller's number (for the form); the view built from it holds it nowhere.
     const digits = NUMBER.replace(/\D/g, "");
+    expect(JSON.stringify(LISTING)).not.toContain(digits.slice(3));
+    // The number ridden on the view under the name the page once drew (`contactDigits`, gone from its type), on the owner's
+    // view and on everybody else's — a live listing with its id, so every door of the side card is drawn («مراسلة» among
+    // them): still no link and no digits.
     const views = [{ ...LISTING, contactDigits: digits }, { ...LISTING, hidden: null, advertKey: "0b9d2c3e-5f61-4a7b-8c9d-0e1f2a3b4c5d", contactDigits: digits }];
     state.found = { kind: "page", view: views[1] };
     expect(strings(await listingPage())).toContain("مراسلة");

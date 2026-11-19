@@ -44,7 +44,7 @@ const view = (over: Partial<ListingDetailView> = {}): ListingDetailView => ({
   condition: "new", brand: "اليمامة", deliveryScope: "region", price: 22, priceUnit: "perUnit", priceText: null,
   city: "الرياض", canonicalPath: "/marketplace/asmant-riyadh-7h3k9q", description: "DESCRIPTION-SENTINEL",
   images: ["https://files.example/a.webp", "https://files.example/b.webp", "https://files.example/c.webp"],
-  model: "MODEL-SENTINEL", minOrder: 5, priceNegotiable: true, vatIncluded: false, district: "النرجس", contactDigits: "",
+  model: "MODEL-SENTINEL", minOrder: 5, priceNegotiable: true, vatIncluded: false, district: "النرجس",
   specs: { cementType: "مقاوم للأملاح (SRC)" }, postedAt: new Date(Date.now() - 3 * 86_400_000), views: 12, hidden: null,
   report: null, advertiserName: "مؤسسة البناء", advertiserRatings: null, advertiserImageUrl: "",
   advertKey: "0d7f9c1e-1111-4222-8333-944455556666", ...over,

@@ -24,7 +24,7 @@ const DETAIL_KEYS = [
   // advertiserRatings: the seller's stars under their name (the owner, 14 Nov 2026: «Show the publisher's stars on the property
   // page and the goods page»; listing_page.dart's PublisherRatingLine). advertiserImageUrl: the seller's photo beside «المعلن»
   // (listing_page.dart's _sellerLine: the detail's sellerImageUrl, S-C3), "" for none and from Firestore.
-  "advertKey", "advertiserImageUrl", "advertiserName", "advertiserRatings", "brand", "canonicalPath", "category", "city", "condition", "contactDigits", "dealStatus",
+  "advertKey", "advertiserImageUrl", "advertiserName", "advertiserRatings", "brand", "canonicalPath", "category", "city", "condition", "dealStatus",
   "deliveryScope", "description", "district", "hidden", "images", "minOrder", "model", "offerType", "postedAt",
   "price", "priceNegotiable", "priceText", "priceUnit", "quantity", "report", "specs", "title", "unit", "vatIncluded",
   "views",
@@ -87,9 +87,9 @@ describe("the page's shape, from either database", () => {
     expect(pg.advertKey).toBe(coreDetail().id);
     expect(detailFromListing(listing()).advertKey).toBeNull();
     expect(JSON.stringify(pg)).not.toMatch(/SENTINEL/);
-    // No number from the new backend (owner, 10 Nov), even from a body that still carried one.
-    expect(pg.contactDigits).toBe("");
-    expect(listingDetailFromCore({ ...coreDetail(), contactPhone: "+966500000000" } as never, { city: "الرياض", district: null }).contactDigits).toBe("");
+    // No number from the new backend (owner, 10 Nov), even from a body that still carried one: the view has no field for it.
+    const carried = listingDetailFromCore({ ...coreDetail(), contactPhone: "+966500000000" } as never, { city: "الرياض", district: null });
+    expect(JSON.stringify(carried)).not.toContain("500000000");
   });
 
   it("a Firestore page names its advertiser as posted; a blank name is no line", () => {
@@ -127,12 +127,15 @@ describe("the page's shape, from either database", () => {
     expect(detailFromListing(listing({ ownerImageUrl: "https://img.example/OWNER-PHOTO.webp" })).advertiserImageUrl).toBe("");
   });
 
-  it("the contact is the advertised number or nothing — never the Firestore owner's login", () => {
-    const blank = detailFromListing(listing({ contactPhone: "" }));
-    expect(blank.contactDigits).toBe("");
-    expect(JSON.stringify({ ...blank, report: null })).not.toContain("LOGIN");
-    // The Firestore page's report menu does carry it, as it always has: that is the one place.
-    expect(blank.report).toEqual({ reportedPhone: OWNER_LOGIN, contentId: "FsDocId0000000000001" });
+  it("a page carries no number on either build — not the advertised one, not the Firestore owner's login — as the app's page shows or dials none", () => {
+    // The app's listing page: «مراسلة» alone; the listing's number names the chat party on its Firestore build, and no link.
+    const app = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/pages/listing_page.dart"), "utf8");
+    expect(app).toContain("the listing's number is never shown");
+    expect(app).not.toMatch(/tel:|wa\.me|whatsapp:\/\//);
+    const fs = detailFromListing(listing({ contactPhone: "+966500000000" }));
+    expect(JSON.stringify({ ...fs, report: null })).not.toMatch(/500000000|LOGIN/);
+    // The Firestore page's report menu does carry the login, as it always has: that is the one place.
+    expect(fs.report).toEqual({ reportedPhone: OWNER_LOGIN, contentId: "FsDocId0000000000001" });
   });
 
   it("delivery: a Postgres «none» prints no delivery line, as a consistent Firestore listing did", () => {
