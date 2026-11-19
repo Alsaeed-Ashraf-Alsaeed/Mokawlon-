@@ -56,8 +56,12 @@ describe("the guest's list in this browser", () => {
     expect(dart("logic/favourites/saved_contractors.dart")).toContain("String get _base => '$_prefsKey.api';");
     expect(GUEST_SAVED_KEY).toBe("savedRequests.api");
     const store = memory();
-    writeGuestSaved([A, "966500000000", A, B], store);
+    writeGuestSaved([A, "+9665XXXXXXXX", A, B], store);
+    expect(store.getItem(GUEST_SAVED_KEY)).toBe(JSON.stringify([A, B]));
     expect(readGuestSaved(store)).toEqual([A, B]);
+    // Read as found, whoever wrote it: a Firebase-era phone dropped, a repeat taken once.
+    store.setItem(GUEST_SAVED_KEY, JSON.stringify([B, "+9665XXXXXXXX", B, 7, C]));
+    expect(readGuestSaved(store)).toEqual([B, C]);
     store.setItem(GUEST_SAVED_KEY, "{not json");
     expect(readGuestSaved(store)).toEqual([]);
     store.setItem(GUEST_SAVED_KEY, JSON.stringify({ ids: [A] }));
