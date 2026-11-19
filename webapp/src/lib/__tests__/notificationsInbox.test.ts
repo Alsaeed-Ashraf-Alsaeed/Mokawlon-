@@ -482,6 +482,28 @@ describe("the list asks only its engine (NotificationList)", () => {
     expect((await toastsOf()).at(-1)).toEqual([NO.message, "error"]);
   });
 
+  it("«تحديد الكل كمقروء» puts back by id only the rows it drew read when it fails, a row read before staying read; at rest, a press asks nothing (the page's `markAllAsRead`: `if (!notificationsCubit.hasUnread) return;`)", async () => {
+    const { NotificationList } = await import("@/components/me/NotificationList");
+    const unreadOf = (tree: unknown) => rowsDrawn(tree).map((r) => all(r, (e) => e.type === "span" && e.props["data-unread"] === true).length);
+    hooks.states = [];
+    const mixed = [{ ...views[0] }, { ...views[1], id: ID(3), read: true }];
+    const draw = () => { hooks.i = 0; return NotificationList({ initial: mixed }) as ReactElement; };
+    engine.landed = false;
+    await (markAllOf(draw()).props.onClick as () => Promise<void>)();
+    await settle();
+    expect(engine.markAllRead.mock.calls).toEqual([[[ID(1)]]]);
+    expect(unreadOf(draw())).toEqual([1, 0]);
+    // Nothing unread and no count: at rest, and a press the browser would not even send asks nothing.
+    hooks.states = [];
+    const read = [{ ...views[0], read: true }];
+    const drawRead = () => { hooks.i = 0; return NotificationList({ initial: read }) as ReactElement; };
+    expect(markAllOf(drawRead()).props.disabled).toBe(true);
+    await (markAllOf(drawRead()).props.onClick as () => Promise<void>)();
+    await settle();
+    expect(engine.markAllRead.mock.calls, "no second ask").toHaveLength(1);
+    expect(PAGE).toMatch(/Future<void> markAllAsRead\(\) async \{\s*if \(!notificationsCubit\.hasUnread\) return;/);
+  });
+
   // The delete's «تراجع» is the site's toast with an action (ui/toastStore), as the app's SnackBar is: its words, tone, time and label.
   const undoToasts = async () => (await import("@/components/ui/toastStore")).toasts.snapshot().filter((t) => t.action)
     .map((t) => ({ id: t.id, message: t.message, tone: t.tone, duration: t.duration, label: t.action?.label }));
