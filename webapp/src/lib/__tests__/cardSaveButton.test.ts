@@ -54,7 +54,7 @@ describe("the card's save button", () => {
     expect(api.reads).toBe(1);
   });
 
-  it("draws nothing for a guest, nor on a build that is not the new backend's, and reads nothing", () => {
+  it("draws nothing on a build that is not the new backend's, signed in or not, and reads nothing (a guest's, in the new backend's build: guestSaved.test.ts)", () => {
     expect(renderToStaticMarkup(createElement(CardSaveButton, { projectId: "p1" }))).toBe("");
     expect(api.reads).toBe(0);
   });

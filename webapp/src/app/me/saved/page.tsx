@@ -24,6 +24,7 @@ import { cardFromProperty } from "@/lib/models/propertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { cardFromUser } from "@/lib/models/contractorCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
+import { GuestSavedHandover } from "@/components/me/GuestSavedHandover";
 import { blockedAccounts, savedIds } from "../../../../../backend/core/src/social.ts";
 
 export const dynamic = "force-dynamic";
@@ -120,6 +121,8 @@ export default async function SavedPage() {
 
   return (
     <MeShell title="المحفوظات">
+      {/* What this browser saved as a guest joins the account first, once (the app's store at sign-in). */}
+      {signInFrom(process.env) === "api" && <GuestSavedHandover />}
       {nothing ? (
         <Empty
           text="لم تحفظ أي شيء بعد"
