@@ -4,7 +4,11 @@
 import '../models/property_model.dart';
 import '../properties/board_ranges.dart';
 import '../properties/property_schema.dart';
+import '../properties/type_filters.dart';
 import 'page.dart';
+
+// Every implementation of this seam names the type of [PropertiesReads.fetchBoard]'s `specs`; it comes with the seam.
+export '../properties/type_filters.dart' show TypeSpecFilters;
 
 /// The public reads of قسم العقارات as the cubit consumes them — the board,
 /// the home strip, one property by id, and the similar rail. `PropertiesApi`
@@ -36,6 +40,7 @@ abstract class PropertiesReads {
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     PageCursor? startAfter,
     int? limit,
   });
@@ -57,7 +62,7 @@ abstract class PropertiesReads {
   /// With an [offerGroup], the board's filters narrow the pins on the server exactly as they narrow [fetchBoard]
   /// (owner, 17 Nov 2026: the map's «الفلاتر» «does the exact same as the listings properties»); a place the
   /// catalogue does not know is no pins, without a request. No order and no cursor: the pins come newest first under
-  /// the cap.
+  /// the cap. [specs], the one type's own filters, go only beside that one type, as on [fetchBoard].
   Future<PinsResult> fetchPins({
     PropertyOfferGroup? offerGroup,
     String place = '',
@@ -65,6 +70,7 @@ abstract class PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     int limit = 500,
   });
 }

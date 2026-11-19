@@ -4,6 +4,7 @@
 import '../posted_since.dart';
 import 'board_ranges.dart';
 import 'property_schema.dart';
+import 'type_filters.dart';
 
 /// Everything that narrows or orders the public property board, as one value: what the drawer
 /// behind «الفلاتر» edits as a draft and hands back whole, and what the board's applied pills
@@ -21,6 +22,7 @@ class BoardFilters {
     this.since = kAnyTime,
     this.sort = PropertySort.newest,
     this.ranges = BoardRanges.none,
+    this.specs = TypeSpecFilters.none,
   });
 
   final PropertyOfferGroup offerGroup;
@@ -37,9 +39,22 @@ class BoardFilters {
   final PropertySort sort;
   final BoardRanges ranges;
 
+  /// The ONE type's own filters (owner, 19 Nov 2026: «the filters should show the filters that are linked to that type
+  /// only»): none unless [typeFilter] is one type. The floors count rides here too, and goes out as its own parameter
+  /// ([TypeSpecFilters.query]).
+  final TypeSpecFilters specs;
+
   /// Every filter off, the offer tab kept.
   BoardFilters cleared() => BoardFilters(offerGroup: offerGroup);
 
+  /// The filters with the named fields replaced, and always as the board can ask them under the tab:
+  ///   * a type with no offer under the tab goes with it, as a حي goes with its city: a bed space is never for sale,
+  ///     and a type the drawer does not show would narrow the board out of sight;
+  ///   * the type's own filters belong to the type, so a new type starts with none, and any set keeps only what the
+  ///     type is asked under the tab («الفئة» is a rent question: it goes when the tab turns to للبيع), so neither the
+  ///     drawer nor a tab tapped on the board can send what G1 refuses (400 `bad_spec_filter`);
+  ///   * rooms, bathrooms and the area go where the drawer does not offer them ([boardRangesFor]): each could only
+  ///     match nothing.
   BoardFilters copyWith({
     PropertyOfferGroup? offerGroup,
     String? city,
@@ -48,17 +63,24 @@ class BoardFilters {
     PostedSince? since,
     PropertySort? sort,
     BoardRanges? ranges,
+    TypeSpecFilters? specs,
   }) {
+    final PropertyOfferGroup nextOffer = offerGroup ?? this.offerGroup;
     final String nextCity = city ?? this.city;
+    final String wantedType = typeFilter ?? this.typeFilter;
+    final String nextType = typeFilterOfferedUnder(wantedType, nextOffer) ? wantedType : '';
+    final TypeSpecFilters nextSpecs =
+        (specs ?? (nextType == this.typeFilter ? this.specs : TypeSpecFilters.none)).keptFor(nextType, nextOffer);
     return BoardFilters(
-      offerGroup: offerGroup ?? this.offerGroup,
+      offerGroup: nextOffer,
       city: nextCity,
       // A حي belongs to the city above it: a new city drops it unless one is given with it.
       district: district ?? (nextCity == this.city ? this.district : ''),
-      typeFilter: typeFilter ?? this.typeFilter,
+      typeFilter: nextType,
       since: since ?? this.since,
       sort: sort ?? this.sort,
-      ranges: ranges ?? this.ranges,
+      ranges: boardRangesFor(nextType, nextOffer, ranges ?? this.ranges),
+      specs: nextSpecs,
     );
   }
 
@@ -71,13 +93,17 @@ class BoardFilters {
   bool get hasRooms => ranges.rooms != null;
   bool get hasBaths => ranges.baths != null;
 
-  /// What the «الفلاتر» badge shows: one for each thing that narrows or reorders the board.
-  int get activeCount => <bool>[hasPlace, hasType, hasSince, hasSort, hasPrice, hasArea, hasRooms, hasBaths]
-      .where((bool on) => on)
-      .length;
+  /// What the «الفلاتر» badge shows: one for each thing that narrows or reorders the board, each of the type's own
+  /// filters included (one pill each in [tags]).
+  int get activeCount =>
+      <bool>[hasPlace, hasType, hasSince, hasSort, hasPrice, hasArea, hasRooms, hasBaths]
+          .where((bool on) => on)
+          .length +
+      specs.values.length;
 
   /// Whether anything narrows the rows (the order alone narrows nothing): what tells an empty
-  /// board «no match for your filters» from «nothing here yet».
+  /// board «no match for your filters» from «nothing here yet». The type's own filters come only with a type
+  /// ([copyWith]), so [hasType] answers for them.
   bool get narrows => hasPlace || hasType || hasSince || ranges.any;
 
   /// The place as the board names it: the حي first, the rung the reader is checking.
@@ -113,6 +139,16 @@ class BoardFilters {
     if (hasBaths) {
       out.add(BoardFilterTag('baths', 'دورات المياه: ${ranges.baths} فأكثر', copyWith(ranges: _ranges(baths: null))));
     }
+    // The type's own filters, in the drawer's order.
+    for (final TypeFilter f in typeFiltersFor(typeFilter, offerGroup)) {
+      final Object? value = specs.values[f.key];
+      if (value == null) continue;
+      out.add(BoardFilterTag(
+        'spec-${f.key}',
+        typeFilterTagLabel(f, value),
+        copyWith(specs: specs.withValue(f.key, null)),
+      ));
+    }
     return out;
   }
 
@@ -145,14 +181,15 @@ class BoardFilters {
       other.typeFilter == typeFilter &&
       other.since == since &&
       other.sort == sort &&
-      other.ranges == ranges;
+      other.ranges == ranges &&
+      other.specs == specs;
 
   @override
-  int get hashCode => Object.hash(offerGroup, city, district, typeFilter, since, sort, ranges);
+  int get hashCode => Object.hash(offerGroup, city, district, typeFilter, since, sort, ranges, specs);
 
   @override
   String toString() =>
-      'BoardFilters(${offerGroup.name}, $city/$district, $typeFilter, ${since.days}d, ${sort.name}, $ranges)';
+      'BoardFilters(${offerGroup.name}, $city/$district, $typeFilter, ${since.days}d, ${sort.name}, $ranges, $specs)';
 }
 
 /// One applied filter as a pill on the board: its [label], and the filters with it removed.
@@ -191,6 +228,46 @@ PropertyGroup? boardTypeGroup(String filter) {
 bool boardTypeHasRooms(String filter) {
   final PropertyGroup? group = boardTypeGroup(filter);
   return group != PropertyGroup.land && group != PropertyGroup.space;
+}
+
+/// The steps the drawer's count chips offer for [param] — `rooms` («عدد الغرف») or `baths` («دورات المياه») — under
+/// [typeFilter] and [group]; none when the chips are not shown. ONE type reads its own list ([typeFiltersFor]): a
+/// workers' housing counts its rooms by the tens, a hotel its `roomsCount`, and a room, a studio or a bed space has
+/// no such chip at all. A group or every type keeps 1+ … 5+ wherever the group has rooms ([boardTypeHasRooms]).
+List<int> boardCountSteps(String typeFilter, PropertyOfferGroup group, String param) {
+  if (kPropertyTypes.containsKey(typeFilter)) {
+    for (final TypeFilter f in typeFiltersFor(typeFilter, group)) {
+      if (f.countParam == param) return f.spec.steps;
+    }
+    return const <int>[];
+  }
+  return boardTypeHasRooms(typeFilter) ? const <int>[1, 2, 3, 4, 5] : const <int>[];
+}
+
+/// Whether the board asks an area under [typeFilter]: a group and every type always do, and ONE type only when its form
+/// asks one. A bed, a parking bay and an advertising board have none, so the drawer hides its area block for them
+/// (titled in the drawer's own words, `boardAreaLabel` in board_filters_sheet.dart), and an area applied before goes,
+/// since it could match nothing.
+bool boardTypeHasArea(String typeFilter) {
+  final PropertyTypeSpec? type = kPropertyTypes[typeFilter];
+  return type == null || type.area != null;
+}
+
+/// [ranges] as the board can ask them under [typeFilter] and [group]: a count the drawer does not offer there
+/// ([boardCountSteps]) and an area the type is not asked ([boardTypeHasArea]) are dropped; the price is every type's.
+BoardRanges boardRangesFor(String typeFilter, PropertyOfferGroup group, BoardRanges ranges) {
+  final bool rooms = ranges.rooms == null || boardCountSteps(typeFilter, group, 'rooms').isNotEmpty;
+  final bool baths = ranges.baths == null || boardCountSteps(typeFilter, group, 'baths').isNotEmpty;
+  final bool area = (ranges.areaMin == null && ranges.areaMax == null) || boardTypeHasArea(typeFilter);
+  if (rooms && baths && area) return ranges;
+  return BoardRanges(
+    priceMin: ranges.priceMin,
+    priceMax: ranges.priceMax,
+    areaMin: area ? ranges.areaMin : null,
+    areaMax: area ? ranges.areaMax : null,
+    rooms: rooms ? ranges.rooms : null,
+    baths: baths ? ranges.baths : null,
+  );
 }
 
 /// «من 500,000 إلى 900,000», «من 500,000», «حتى 900,000». Words, not a dash: a dash between two

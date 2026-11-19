@@ -26,8 +26,8 @@ Property _pin(String id) => Property.fromJson(<String, dynamic>{
     }, id: id);
 
 class _Reads implements PropertiesReads {
-  final List<({PropertyOfferGroup? offer, String? after, BoardRanges ranges, List<String> types})> asked =
-      <({PropertyOfferGroup? offer, String? after, BoardRanges ranges, List<String> types})>[];
+  final List<({PropertyOfferGroup? offer, String? after, BoardRanges ranges, List<String> types, TypeSpecFilters specs})> asked =
+      <({PropertyOfferGroup? offer, String? after, BoardRanges ranges, List<String> types, TypeSpecFilters specs})>[];
   final List<Completer<void>> holds = <Completer<void>>[];
 
   @override
@@ -38,9 +38,10 @@ class _Reads implements PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     int limit = 500,
   }) async {
-    asked.add((offer: offerGroup, after: postedAfter, ranges: ranges, types: propertyTypes));
+    asked.add((offer: offerGroup, after: postedAfter, ranges: ranges, types: propertyTypes, specs: specs));
     final String id = 'read-${asked.length}';
     if (holds.isNotEmpty) await holds.removeAt(0).future;
     return PinsResult(pins: <Property>[_pin(id)], truncated: false);
@@ -55,6 +56,7 @@ class _Reads implements PropertiesReads {
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     PageCursor? startAfter,
     int? limit,
   }) async =>
@@ -94,6 +96,24 @@ void main() {
 
     await cubit.loadPins(reset: true);
     expect(s.asked.length, 4);
+  });
+
+  test("one type's own filters are part of the pins' question: changed, the pins are read again, with them", () async {
+    final _Reads s = _Reads();
+    final PropertiesCubit cubit = PropertiesCubit(propertiesReads: s)..bind('');
+    addTearDown(cubit.close);
+    await cubit.applyBoardFilters(cubit.boardFilters.copyWith(typeFilter: 'villa'));
+    await cubit.loadPins();
+    expect(s.asked.length, 1);
+    expect(s.asked.last.specs, TypeSpecFilters.none);
+    final TypeSpecFilters pool = TypeSpecFilters.none.withValue('pool', true);
+    await cubit.applyBoardFilters(cubit.boardFilters.copyWith(specs: pool));
+    await cubit.loadPins();
+    expect(s.asked.length, 2, reason: "another of the type's filters is another question");
+    expect(s.asked.last.specs, pool);
+    expect(s.asked.last.types, <String>['villa']);
+    await cubit.loadPins();
+    expect(s.asked.length, 2, reason: 'the same set is the pins in hand');
   });
 
   test('an answer that lands after the filters moved is never served for the new ones', () async {

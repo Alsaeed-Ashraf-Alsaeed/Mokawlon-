@@ -244,6 +244,43 @@ void main() {
     });
   });
 
+  group("one type's own filters (owner, 19 Nov 2026: «the filters should show the filters that are linked to that type only»)", () {
+    final TypeSpecFilters specs = TypeSpecFilters.none
+        .withValue('pool', true)
+        .withValue('floors', <String, int>{'min': 2})
+        .withValue('furnished', <String>['مفروشة بالكامل']);
+
+    test('beside ONE type: floors as its own parameter, the rest as one spec, on the board and on the map alike', () async {
+      final _Server s = _Server((http.Request req) => req.url.path.endsWith('/pins')
+          ? _ok(<String, dynamic>{'type': 'FeatureCollection', 'truncated': false, 'features': <dynamic>[]})
+          : _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final PropertiesApi api = s.api();
+      await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, propertyTypes: const <String>['villa'], specs: specs);
+      expect(s.requests.last.url.queryParameters, <String, String>{
+        'offerGroup': 'sale', 'type': 'villa', 'floors': '2', 'spec': '{"furnished":["مفروشة بالكامل"],"pool":true}',
+        'sort': 'newest', 'limit': '15',
+      });
+      await api.fetchPins(offerGroup: PropertyOfferGroup.sale, propertyTypes: const <String>['villa'], specs: specs);
+      expect(s.requests.last.url.path, '/api/v1/properties/pins');
+      expect(s.requests.last.url.queryParameters, <String, String>{
+        'offerGroup': 'sale', 'type': 'villa', 'floors': '2', 'spec': '{"furnished":["مفروشة بالكامل"],"pool":true}',
+        'limit': '500',
+      });
+    });
+
+    test('beside a group of types, nothing of them is sent: the server takes them beside one type only', () async {
+      final _Server s = _Server((http.Request req) => req.url.path.endsWith('/pins')
+          ? _ok(<String, dynamic>{'type': 'FeatureCollection', 'truncated': false, 'features': <dynamic>[]})
+          : _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      final PropertiesApi api = s.api();
+      await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, propertyTypes: const <String>['villa', 'duplex'], specs: specs);
+      expect(s.requests.last.url.queryParameters.containsKey('spec'), isFalse);
+      expect(s.requests.last.url.queryParameters.containsKey('floors'), isFalse);
+      await api.fetchPins(offerGroup: PropertyOfferGroup.sale, specs: specs);
+      expect(s.requests.last.url.queryParameters, <String, String>{'offerGroup': 'sale', 'limit': '500'});
+    });
+  });
+
   group("the pins take the board's filters (owner, 17 Nov 2026: the map's «الفلاتر» «does the exact same»)", () {
     test('the same question as the board, field for field, without the order, the cursor or the page size', () async {
       final _Server s = _Server((http.Request req) => req.url.path.endsWith('/pins')

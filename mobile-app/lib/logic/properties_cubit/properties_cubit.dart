@@ -121,6 +121,10 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// rule 4). See [BoardRanges].
   BoardRanges boardRanges = BoardRanges.none;
 
+  /// The ONE type's own filters (owner, 19 Nov 2026: «the filters should show the filters that are linked to that
+  /// type only»): none unless [boardTypeFilter] is one type. Sent to G1 and the map's pins beside that type alone.
+  TypeSpecFilters boardSpecs = TypeSpecFilters.none;
+
   /// The board's filters as one value: what the drawer behind «الفلاتر» opens on, on the list and on the map alike
   /// (owner, 17 Nov 2026: the map's «الفلاتر» «does the exact same as the listings properties»).
   BoardFilters get boardFilters => BoardFilters(
@@ -131,6 +135,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         since: boardSince,
         sort: boardSort,
         ranges: boardRanges,
+        specs: boardSpecs,
       );
 
   /// The whole set at once — the drawer's «عرض النتائج», a pill's «×», «مسح الكل» — from the list or the map: one
@@ -143,6 +148,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         since: next.since,
         sort: next.sort,
         ranges: next.ranges,
+        specs: next.specs,
       );
 
   /// The map's pins, held for [cacheTtl] so opening the map twice in a minute
@@ -170,6 +176,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       propertyTypes: _typeKeysOf(key.typeFilter),
       postedAfter: key.since.cutoff,
       ranges: key.ranges,
+      specs: key.specs,
     );
     // Kept under the filters it was ASKED for: an answer that lands after the
     // filters moved is never served as the new filters' pins.
@@ -393,6 +400,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     PostedSince? since,
     PropertySort? sort,
     BoardRanges? ranges,
+    TypeSpecFilters? specs,
     bool reset = false,
     bool more = false,
   }) async {
@@ -408,28 +416,34 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     // Now the choice always sticks, the chips repaint from it immediately, and
     // if a fetch is in flight the reload is remembered and run when that fetch
     // returns — see the `finally` below.
-    final bool filterChanged = (offerGroup != null && offerGroup != boardOfferGroup) ||
-        (city != null && city != boardCity) ||
-        (district != null && district != boardDistrict) ||
-        (typeFilter != null && typeFilter != boardTypeFilter) ||
-        (since != null && since != boardSince) ||
-        (sort != null && sort != boardSort) ||
-        (ranges != null && ranges != boardRanges);
-    if (offerGroup != null) boardOfferGroup = offerGroup;
-    if (city != null) {
-      final String next = city == 'الكل' ? '' : city;
-      // The district belongs to the city above it. Changing one without
-      // clearing the other is how a filter comes to name a place that does not
-      // exist — and the board would simply return nothing, silently.
-      if (next != boardCity) boardDistrict = '';
-      boardCity = next;
-    }
-    if (district != null) boardDistrict = district;
-    if (typeFilter != null) boardTypeFilter = typeFilter;
-    if (since != null) boardSince = since;
-    if (sort != null) boardSort = sort;
-    // The whole set, replaced: a range emptied in the sheet is gone, not kept from before.
-    if (ranges != null) boardRanges = ranges;
+    //
+    // The new set is made from the one in hand by BoardFilters.copyWith, the one place a set is made consistent: a
+    // new city drops its حي (a حي left under another city names a place that does not exist, and the board would
+    // return nothing, silently); a type with no offer under the tab goes with it (a tab tapped with a bed space
+    // picked); a new type drops the old one's own filters; those filters keep only what the type is asked under the
+    // tab («الفئة» goes when the tab turns to للبيع); and a count or an area the type has none of goes. So a tap can
+    // never send what G1 refuses (400 `bad_spec_filter`), nor a filter that could only match nothing. The ranges and
+    // the type's filters are whole sets, replaced: one emptied in the sheet is gone, not kept from before.
+    final BoardFilters before = boardFilters;
+    final BoardFilters asked = before.copyWith(
+      offerGroup: offerGroup,
+      city: city == null ? null : (city == 'الكل' ? '' : city),
+      district: district,
+      typeFilter: typeFilter,
+      since: since,
+      sort: sort,
+      ranges: ranges,
+      specs: specs,
+    );
+    final bool filterChanged = asked != before;
+    boardOfferGroup = asked.offerGroup;
+    boardCity = asked.city;
+    boardDistrict = asked.district;
+    boardTypeFilter = asked.typeFilter;
+    boardSince = asked.since;
+    boardSort = asked.sort;
+    boardRanges = asked.ranges;
+    boardSpecs = asked.specs;
 
     if (_loadingBoard) {
       if (filterChanged) {
@@ -471,6 +485,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         postedAfter: boardSince.cutoff,
         sort: boardSort,
         ranges: boardRanges,
+        specs: boardSpecs,
         startAfter: more ? _boardCursor : null,
       );
       if (!more) board = <Property>[];
@@ -529,6 +544,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
           postedAfter: boardSince.cutoff,
           sort: boardSort,
           ranges: boardRanges,
+          specs: boardSpecs,
           startAfter: cursor,
           limit: left < boardAgainChunk ? left : boardAgainChunk,
         );

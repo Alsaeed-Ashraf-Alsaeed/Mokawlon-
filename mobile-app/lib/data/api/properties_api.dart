@@ -42,13 +42,14 @@ class PropertiesApi implements PropertiesReads {
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     PageCursor? startAfter,
     int? limit,
   }) async {
     final PlaceNames names = await _places.catalogue();
     final Map<String, Object?>? filters = _boardQuery(names,
         offerGroup: offerGroup, place: place, district: district, propertyTypes: propertyTypes,
-        postedAfter: postedAfter, ranges: ranges);
+        postedAfter: postedAfter, ranges: ranges, specs: specs);
     // A place the catalogue does not know matches NOTHING, never the whole board.
     if (filters == null) return PropertiesPage.end;
     final Map<String, dynamic> json = await _client.getJson('/properties', authIfSignedIn: true, query: <String, Object?>{
@@ -77,6 +78,7 @@ class PropertiesApi implements PropertiesReads {
     required List<String> propertyTypes,
     required String? postedAfter,
     required BoardRanges ranges,
+    required TypeSpecFilters specs,
   }) {
     // The normalisation done first: the «الكل» sentinel and whitespace are "no place".
     final String wanted = AllCities.placeOrNull(place) ?? '';
@@ -96,6 +98,9 @@ class PropertiesApi implements PropertiesReads {
       // All six, under every order, as the site's board sends them (rule 4). No floor under a price
       // order any more: an advert with no price is the order's tail, as on the site, not left out.
       ...ranges.query,
+      // The ONE type's own filters (pfields batch 5): `floors` and `spec`, which G1 and G3 take only beside a single
+      // `type` and refuse beside a group (400 `bad_spec_filter`, migration 0490).
+      if (propertyTypes.length == 1) ...specs.query,
     };
   }
 
@@ -155,6 +160,7 @@ class PropertiesApi implements PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     int limit = 500,
   }) async {
     final PlaceNames names = await _places.catalogue();
@@ -164,7 +170,7 @@ class PropertiesApi implements PropertiesReads {
         ? const <String, Object?>{}
         : _boardQuery(names,
             offerGroup: offerGroup, place: place, district: district, propertyTypes: propertyTypes,
-            postedAfter: postedAfter, ranges: ranges);
+            postedAfter: postedAfter, ranges: ranges, specs: specs);
     if (filters == null) return const PinsResult(pins: <Property>[], truncated: false);
     final Map<String, dynamic> json = await _client.getJson('/properties/pins', query: <String, Object?>{
       ...filters,

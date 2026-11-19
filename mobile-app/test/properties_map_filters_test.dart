@@ -59,6 +59,7 @@ class _Reads implements PropertiesReads {
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     PageCursor? startAfter,
     int? limit,
   }) async {
@@ -75,6 +76,7 @@ class _Reads implements PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     int limit = 500,
   }) async {
     final _Ask ask = (offer: offerGroup, place: place, district: district, types: propertyTypes, after: postedAfter, ranges: ranges);

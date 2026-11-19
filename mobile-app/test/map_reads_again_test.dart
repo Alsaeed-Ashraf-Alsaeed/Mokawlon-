@@ -46,6 +46,7 @@ class _Pins implements PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     int limit = 500,
   }) async {
     asked.add('pins');
@@ -66,6 +67,7 @@ class _Pins implements PropertiesReads {
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     PageCursor? startAfter,
     int? limit,
   }) async =>

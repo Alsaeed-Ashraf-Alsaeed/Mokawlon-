@@ -33,6 +33,7 @@ typedef _Ask = ({
   String? after,
   PropertySort sort,
   BoardRanges ranges,
+  TypeSpecFilters specs,
 });
 
 Property _row(String id) => Property.fromJson(<String, dynamic>{
@@ -57,12 +58,13 @@ class _Reads implements PropertiesReads {
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
     BoardRanges ranges = BoardRanges.none,
+    TypeSpecFilters specs = TypeSpecFilters.none,
     PageCursor? startAfter,
     int? limit,
   }) async {
     asked.add((
       offer: offerGroup, place: place, district: district, types: propertyTypes,
-      after: postedAfter, sort: sort, ranges: ranges,
+      after: postedAfter, sort: sort, ranges: ranges, specs: specs,
     ));
     return PropertiesPage(
       properties: empty ? const <Property>[] : <Property>[_row('p-${asked.length}')],
@@ -455,6 +457,190 @@ void main() {
       await _apply(tester);
       final ChoiceChip other = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'أخرى'));
       expect(other.selected, isTrue);
+    });
+  });
+
+  // pfields batch 5 (owner, 19 Nov 2026, first-hand: «the filters should show the filters that are linked to that type
+  // only»). Expected values from the catalogue's own words, written out by hand.
+  group("one type's own filters in the drawer", () {
+    bool selected(WidgetTester tester, String k) => tester.widget<Semantics>(_key(k)).properties.selected ?? false;
+
+    testWidgets('an apartment for rent: «مواصفات شقة» follows the type, its filters reach the read, a pill for each',
+        (WidgetTester tester) async {
+      final (_Reads reads, PropertiesCubit cubit) = await _pump(tester);
+      await _openDrawer(tester);
+      expect(_key('boardTypeSpecs'), findsNothing, reason: 'every type: no type of its own');
+      await _tapIn(tester, 'offer-rent');
+      await _tapIn(tester, 'type-residential');
+      expect(_key('boardTypeSpecs'), findsNothing, reason: 'a group: no type of its own');
+      await _tapIn(tester, 'type-apartment');
+      await _reveal(tester, 'boardTypeSpecs');
+      expect(find.text('مواصفات شقة'), findsOneWidget);
+      for (final String title in <String>['المزايا', 'الدور', 'التأثيث', 'الفئة', 'حالة العقار']) {
+        expect(find.descendant(of: _key('boardTypeSpecs'), matching: find.text(title)), findsOneWidget, reason: title);
+      }
+      // The counts sit under «المزيد من الفلاتر», never in this block. Checked by key, not by words: an apartment's
+      // rooms are «عدد غرف النوم», and a check on «عدد الغرف» passed with them drawn here (b5mut M25). The floor's
+      // «الكل», found, shows the keys are this block's.
+      expect(_key('spec-floorNumber-any'), findsOneWidget);
+      expect(_key('spec-rooms-any'), findsNothing);
+      expect(_key('spec-bathrooms-any'), findsNothing);
+      expect(find.descendant(of: _key('spec-floorNumber-0'), matching: find.text('الأرضي')), findsOneWidget,
+          reason: 'at most the ground floor');
+      await _tapIn(tester, 'spec-elevator');
+      await _tapIn(tester, 'spec-floorNumber-3');
+      await _tapIn(tester, 'spec-allowedOccupants-عوائل');
+      // An option tapped twice is off again; a third tap takes it.
+      await _tapIn(tester, 'spec-furnished-مفروشة بالكامل');
+      expect(selected(tester, 'spec-furnished-مفروشة بالكامل'), isTrue);
+      await _tapIn(tester, 'spec-furnished-مفروشة بالكامل');
+      expect(selected(tester, 'spec-furnished-مفروشة بالكامل'), isFalse);
+      await _tapIn(tester, 'spec-furnished-مفروشة بالكامل');
+      expect(selected(tester, 'spec-elevator'), isTrue);
+      expect(find.descendant(of: _key('boardFiltersApplyCount'), matching: find.text('5')), findsOneWidget,
+          reason: 'the type and its four filters');
+      expect(reads.asked, hasLength(1), reason: 'nothing is read while the drawer is a draft');
+
+      await _apply(tester);
+      expect(reads.asked, hasLength(2));
+      expect(reads.asked.last.types, <String>['apartment']);
+      expect(reads.asked.last.specs.query, <String, String>{
+        'spec': '{"allowedOccupants":["عوائل"],"elevator":true,"floorNumber":{"max":3},"furnished":["مفروشة بالكامل"]}',
+      });
+      for (final String id in <String>['spec-floorNumber', 'spec-elevator', 'spec-furnished', 'spec-allowedOccupants']) {
+        expect(_key('applied-$id'), findsOneWidget, reason: id);
+      }
+      expect(find.text('الدور: حتى 3'), findsOneWidget);
+      expect(find.text('مصعد'), findsOneWidget);
+      expect(find.descendant(of: _key('boardFiltersButton'), matching: find.text('5')), findsOneWidget);
+
+      // Read again (a return to the tab, a push heard): the same question, the type's own filters in it.
+      final TypeSpecFilters applied = reads.asked.last.specs;
+      await cubit.readBoardAgain();
+      await tester.pumpAndSettle();
+      expect(reads.asked, hasLength(3));
+      expect(reads.asked.last.specs, applied);
+
+      await tester.ensureVisible(_key('remove-spec-elevator'));
+      await tester.tap(_key('remove-spec-elevator'));
+      await tester.pumpAndSettle();
+      expect(reads.asked.last.specs.values.keys.toSet(), <String>{'allowedOccupants', 'floorNumber', 'furnished'});
+      expect(reads.asked.last.types, <String>['apartment']);
+    });
+
+    testWidgets('the tab turned to للبيع drops «الفئة» and keeps the rest; a bed space is not offered there',
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'offer-rent');
+      await _tapIn(tester, 'type-residential');
+      expect(_key('type-bedSpace'), findsOneWidget);
+      await _tapIn(tester, 'type-apartment');
+      await _tapIn(tester, 'spec-elevator');
+      await _tapIn(tester, 'spec-allowedOccupants-عوائل');
+      await _tapIn(tester, 'offer-sale', up: true);
+      expect(_key('type-bedSpace'), findsNothing, reason: 'a bed space is never for sale');
+      expect(_key('type-apartment'), findsOneWidget);
+      await _reveal(tester, 'boardTypeSpecs');
+      expect(_key('spec-allowedOccupants-عوائل'), findsNothing, reason: '«الفئة» is a rent question');
+      expect(selected(tester, 'spec-elevator'), isTrue);
+      await _apply(tester);
+      expect(reads.asked.last.offer, PropertyOfferGroup.sale);
+      expect(reads.asked.last.specs.query, <String, String>{'spec': '{"elevator":true}'});
+    });
+
+    testWidgets('a bed space shows no area, no rooms and no bathrooms; its own filters do', (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'boardFiltersMore');
+      await _reveal(tester, 'area-min');
+      // An area «من» above its «إلى»: the error holds «عرض النتائج» shut while the area is shown.
+      await tester.enterText(_key('area-min'), '500');
+      await tester.enterText(_key('area-max'), '100');
+      await tester.pumpAndSettle();
+      expect(tester.widget<ElevatedButton>(_key('boardFiltersApply')).onPressed, isNull);
+      await _tapIn(tester, 'rooms-3');
+      await _tapIn(tester, 'offer-rent', up: true);
+      await _tapIn(tester, 'type-residential');
+      await _tapIn(tester, 'type-bedSpace');
+      expect(find.text('مواصفات سرير في سكن مشترك'), findsOneWidget);
+      expect(_key('area-min'), findsNothing);
+      expect(_key('rooms-any'), findsNothing);
+      expect(_key('baths-any'), findsNothing);
+      expect(tester.widget<ElevatedButton>(_key('boardFiltersApply')).onPressed, isNotNull,
+          reason: 'an error in a hidden block holds nothing shut');
+      await _tapIn(tester, 'spec-bedsInRoom-3');
+      await _tapIn(tester, 'spec-internet');
+      await _apply(tester);
+      expect(reads.asked.last.types, <String>['bedSpace']);
+      expect(reads.asked.last.ranges, BoardRanges.none, reason: 'an area and rooms typed before go: a bed has neither');
+      expect(reads.asked.last.specs.query, <String, String>{'spec': '{"bedsInRoom":{"max":3},"internet":true}'});
+      expect(find.text('عدد الأشخاص في الغرفة: حتى 3'), findsOneWidget);
+    });
+
+    testWidgets("a hotel counts its rooms in tens, sent as G1's rooms; a villa's floors are chips beside its rooms",
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'type-commercial');
+      await _tapIn(tester, 'type-hotel');
+      await _tapIn(tester, 'boardFiltersMore');
+      expect(_key('rooms-3'), findsNothing);
+      expect(_key('baths-any'), findsNothing, reason: 'a hotel lists no bathroom count');
+      await _tapIn(tester, 'rooms-20');
+      await _apply(tester);
+      expect(reads.asked.last.types, <String>['hotel']);
+      expect(reads.asked.last.ranges, const BoardRanges(rooms: 20));
+      expect(reads.asked.last.specs, TypeSpecFilters.none);
+
+      await _openDrawer(tester);
+      await _tapIn(tester, 'type-residential', up: true);
+      await _tapIn(tester, 'type-villa');
+      await _reveal(tester, 'floors-2');
+      expect(find.text('مساحة الأرض'), findsOneWidget, reason: "the area in the villa's own words");
+      await _tapIn(tester, 'floors-2');
+      await _apply(tester);
+      expect(reads.asked.last.types, <String>['villa']);
+      expect(reads.asked.last.specs.query, <String, String>{'floors': '2'});
+      expect(find.text('عدد الأدوار: 2 فأكثر'), findsOneWidget);
+    });
+
+    testWidgets('floors applied reopen «المزيد من الفلاتر» by themselves: a closed section never hides a filter',
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'type-residential');
+      await _tapIn(tester, 'type-villa');
+      await _tapIn(tester, 'boardFiltersMore');
+      await _tapIn(tester, 'floors-3');
+      await _apply(tester);
+      expect(reads.asked.last.specs.query, <String, String>{'floors': '3'});
+      expect(reads.asked.last.ranges, BoardRanges.none, reason: 'only the floors');
+      await _openDrawer(tester);
+      await _reveal(tester, 'floors-3');
+      expect(selected(tester, 'floors-3'), isTrue);
+    });
+
+    testWidgets("a tab tapped on the board with a bed space picked drops the type and its filters: never a 400",
+        (WidgetTester tester) async {
+      final (_Reads reads, PropertiesCubit cubit) = await _pump(tester);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'للإيجار'));
+      await tester.pumpAndSettle();
+      await _openDrawer(tester);
+      await _tapIn(tester, 'type-residential');
+      await _tapIn(tester, 'type-bedSpace');
+      await _tapIn(tester, 'spec-internet');
+      await _apply(tester);
+      expect(reads.asked.last.types, <String>['bedSpace']);
+      expect(reads.asked.last.specs.query, <String, String>{'spec': '{"internet":true}'});
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'للبيع'));
+      await tester.pumpAndSettle();
+      expect(reads.asked.last.offer, PropertyOfferGroup.sale);
+      expect(reads.asked.last.types, isEmpty);
+      expect(reads.asked.last.specs, TypeSpecFilters.none);
+      expect(cubit.boardTypeFilter, '');
+      expect(_key('applied-spec-internet'), findsNothing);
     });
   });
 }

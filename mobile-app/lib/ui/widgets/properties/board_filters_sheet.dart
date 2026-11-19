@@ -9,12 +9,26 @@ import '../../../data/posted_since.dart';
 import '../../../data/properties/board_filters.dart';
 import '../../../data/properties/board_ranges.dart';
 import '../../../data/properties/property_schema.dart';
+import '../../../data/properties/type_filters.dart';
 import '../../../styles/app_theme.dart';
 import '../place_picker.dart';
+
+/// The drawer's area block in the ONE type's own words («مساحة الأرض», «مساحة الشقة»), or null when the type is asked
+/// no area ([boardTypeHasArea]: a bed, a parking bay, an advertising board), and the block is hidden. A group, every
+/// type, and a «مطلوب» ad (whose area is what the seeker needs) read «المساحة». The drawer's words, so they live here.
+String? boardAreaLabel(String typeFilter, PropertyOfferGroup group) {
+  if (!boardTypeHasArea(typeFilter)) return null;
+  final AreaQuestion? area = kPropertyTypes[typeFilter]?.area;
+  return area == null || group == PropertyOfferGroup.wanted ? 'المساحة' : area.label;
+}
 
 /// Opens the board's one drawer of filters and orders (owner, 17 Nov 2026): «الفلترة» — the offer,
 /// the place, the type, the time — then «الترتيب» — by time, by price, and the price from–to — and
 /// «المزيد من الفلاتر» for the area, rooms and bathrooms.
+///
+/// Once ONE type is picked, its own questions follow the type as «مواصفات {النوع}», and the area, rooms, bathrooms
+/// and floors are the type's (owner, 19 Nov 2026: «the filters should show the filters that are linked to that type
+/// only»): a bed space shows no area and no rooms, and is not offered under للبيع at all ([typeFiltersFor]).
 ///
 /// Everything in it is a draft: nothing reaches the board until «عرض النتائج», which pops the
 /// whole set at once (one read, not one per tap). Closing it any other way pops null and changes
@@ -53,7 +67,10 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
 
   /// «المزيد من الفلاتر» opens by itself when something in it is applied: a closed section must
   /// never hide a filter that is narrowing the board.
-  late bool _moreOpen = widget.initial.hasArea || widget.initial.hasRooms || widget.initial.hasBaths;
+  late bool _moreOpen = widget.initial.hasArea ||
+      widget.initial.hasRooms ||
+      widget.initial.hasBaths ||
+      widget.initial.specs.values.containsKey('floors');
 
   TextEditingController _field(int? value) {
     final TextEditingController c = TextEditingController(text: value == null ? '' : groupDigits(value));
@@ -76,16 +93,32 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
 
   static int? _number(TextEditingController c, int max) => boardWholeNumber(asciiDigits(c.text), max);
 
-  bool get _hasRooms => boardTypeHasRooms(_draft.typeFilter);
+  /// The steps of «عدد الغرف» and «دورات المياه» under the type and the tab picked; none = the chips are not shown
+  /// ([boardCountSteps]).
+  List<int> get _roomSteps => boardCountSteps(_draft.typeFilter, _draft.offerGroup, 'rooms');
+  List<int> get _bathSteps => boardCountSteps(_draft.typeFilter, _draft.offerGroup, 'baths');
 
+  /// The area block's title in the type's words, or null when the type is asked no area ([boardAreaLabel]).
+  String? get _areaLabel => boardAreaLabel(_draft.typeFilter, _draft.offerGroup);
+
+  /// The picked type's filter that a count chip row reads ([TypeFilter.countParam] `rooms`, `baths` or `floors`), for
+  /// its own words and steps; null for a group, every type, or a type whose list has no such count.
+  TypeFilter? _countFilter(String param) {
+    for (final TypeFilter f in typeFiltersFor(_draft.typeFilter, _draft.offerGroup)) {
+      if (f.countParam == param) return f;
+    }
+    return null;
+  }
+
+  /// What the fields and chips hold. An area, rooms or bathrooms under a type that has none would match nothing:
+  /// [_result]'s copyWith drops them ([boardRangesFor]), the one rule the cubit's tab tap runs too.
   BoardRanges get _typedRanges => BoardRanges(
         priceMin: _number(_priceMin, BoardRanges.maxPrice),
         priceMax: _number(_priceMax, BoardRanges.maxPrice),
         areaMin: _number(_areaMin, BoardRanges.maxArea),
         areaMax: _number(_areaMax, BoardRanges.maxArea),
-        // Rooms under a land filter would match nothing: a type that has none drops them.
-        rooms: _hasRooms ? _rooms : null,
-        baths: _hasRooms ? _baths : null,
+        rooms: _rooms,
+        baths: _baths,
       );
 
   BoardFilters get _result => _draft.copyWith(ranges: _typedRanges);
@@ -97,8 +130,10 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
 
   String? get _priceError =>
       _spanError(_number(_priceMin, BoardRanges.maxPrice), _number(_priceMax, BoardRanges.maxPrice), 'للسعر');
-  String? get _areaError =>
-      _spanError(_number(_areaMin, BoardRanges.maxArea), _number(_areaMax, BoardRanges.maxArea), 'للمساحة');
+  /// Only while the area is shown: an error in a hidden block would hold «عرض النتائج» shut with nothing to fix.
+  String? get _areaError => _areaLabel == null
+      ? null
+      : _spanError(_number(_areaMin, BoardRanges.maxArea), _number(_areaMax, BoardRanges.maxArea), 'للمساحة');
 
   bool get _valid => _priceError == null && _areaError == null;
 
@@ -147,6 +182,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                   _block('نوع العرض', Icons.sell_outlined, _offerChoice()),
                   _block('الموقع', Icons.place_outlined, _placeField()),
                   _block('نوع العقار', Icons.category_outlined, _typeChoice()),
+                  _typeSpecsBlock(),
                   _block('تاريخ النشر', Icons.schedule_rounded, _sinceChoice()),
                   SizedBox(height: 6.h),
                   _sectionTitle('الترتيب', Icons.swap_vert_rounded),
@@ -432,9 +468,11 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     );
   }
 
-  // 3. the type: a group, then — inside the group chosen — one of its types.
+  // 3. the type: a group, then — inside the group chosen — one of its types. Only what the tab can hold: a bed space
+  //    is never for sale, an off-plan project never for rent, and a group with no type under the tab is not shown.
   Widget _typeChoice() {
     final PropertyGroup? group = boardTypeGroup(_draft.typeFilter);
+    final PropertyOfferGroup offer = _draft.offerGroup;
     void choose(String filter) => setState(() => _draft = _draft.copyWith(typeFilter: filter));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -442,7 +480,8 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
         _wrap(<Widget>[
           _pill('الكل', group == null, () => choose(''), key: const ValueKey<String>('type-all')),
           for (final PropertyGroup g in PropertyGroup.values)
-            _pill(g.label, group == g, () => choose(g.name), key: ValueKey<String>('type-${g.name}')),
+            if (typeFilterOfferedUnder(g.name, offer))
+              _pill(g.label, group == g, () => choose(g.name), key: ValueKey<String>('type-${g.name}')),
         ]),
         if (group != null) ...<Widget>[
           SizedBox(height: 10.h),
@@ -461,8 +500,9 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                   _pill('الكل', _draft.typeFilter == group.name, () => choose(group.name),
                       key: const ValueKey<String>('type-group-all')),
                   for (final PropertyTypeSpec type in typesInGroup(group))
-                    _pill(type.label, _draft.typeFilter == type.key, () => choose(type.key),
-                        key: ValueKey<String>('type-${type.key}')),
+                    if (typeFilterOfferedUnder(type.key, offer))
+                      _pill(type.label, _draft.typeFilter == type.key, () => choose(type.key),
+                          key: ValueKey<String>('type-${type.key}')),
                 ]),
               ],
             ),
@@ -603,12 +643,19 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     );
   }
 
-  // «المزيد من الفلاتر»: the area, and — where the type has them — rooms and bathrooms.
+  // «المزيد من الفلاتر»: the area, and — where the type has them — rooms, bathrooms and floors, each in the type's
+  // own words and steps once one type is picked.
   Widget _moreSection() {
+    final String? areaLabel = _areaLabel;
+    final List<int> roomSteps = _roomSteps;
+    final List<int> bathSteps = _bathSteps;
+    final TypeFilter? floors = _countFilter('floors');
     final int applied = <bool>[
-      _number(_areaMin, BoardRanges.maxArea) != null || _number(_areaMax, BoardRanges.maxArea) != null,
-      _hasRooms && _rooms != null,
-      _hasRooms && _baths != null,
+      areaLabel != null &&
+          (_number(_areaMin, BoardRanges.maxArea) != null || _number(_areaMax, BoardRanges.maxArea) != null),
+      roomSteps.isNotEmpty && _rooms != null,
+      bathSteps.isNotEmpty && _baths != null,
+      floors != null && _draft.specs.values.containsKey('floors'),
     ].where((bool on) => on).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -643,20 +690,30 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
         ),
         if (_moreOpen) ...<Widget>[
           SizedBox(height: 6.h),
-          _block('المساحة', Icons.square_foot_rounded,
-              _span(_areaMin, _areaMax, 'م²', 7, _areaError, 'area')),
-          if (_hasRooms) ...<Widget>[
-            _block('عدد الغرف', Icons.bed_outlined, _countChoice(_rooms, (int? v) => _rooms = v, 'rooms')),
-            _block('دورات المياه', Icons.bathtub_outlined, _countChoice(_baths, (int? v) => _baths = v, 'baths')),
-          ],
+          if (areaLabel != null)
+            _block(areaLabel, Icons.square_foot_rounded, _span(_areaMin, _areaMax, 'م²', 7, _areaError, 'area')),
+          if (roomSteps.isNotEmpty)
+            _block(_countFilter('rooms')?.field.label ?? 'عدد الغرف', Icons.bed_outlined,
+                _countChoice(_rooms, (int? v) => _rooms = v, 'rooms', roomSteps)),
+          if (bathSteps.isNotEmpty)
+            _block(_countFilter('baths')?.field.label ?? 'دورات المياه', Icons.bathtub_outlined,
+                _countChoice(_baths, (int? v) => _baths = v, 'baths', bathSteps)),
+          if (floors != null)
+            _block(floors.field.label, Icons.layers_outlined, _countChoice(
+              _draft.specs.numberOf('floors'),
+              (int? v) => _draft = _draft.copyWith(
+                  specs: _draft.specs.withValue('floors', v == null ? null : <String, int>{'min': v})),
+              'floors',
+              floors.spec.steps,
+            )),
         ],
       ],
     );
   }
 
-  /// «الكل», then 1+ … 5+: «at least», as G1 reads `rooms` and `baths`.
-  Widget _countChoice(int? value, void Function(int?) set, String id) {
-    const List<int> steps = <int>[1, 2, 3, 4, 5];
+  /// «الكل», then the steps — 1+ … 5+ unless the type counts otherwise: «at least», as G1 reads `rooms`, `baths` and
+  /// `floors`.
+  Widget _countChoice(int? value, void Function(int?) set, String id, List<int> steps) {
     return _wrap(<Widget>[
       _pill('الكل', value == null, () => setState(() => set(null)), key: ValueKey<String>('$id-any')),
       for (final int n in steps)
@@ -667,6 +724,105 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
         _pill('$value+', true, () => setState(() => set(null)),
             key: ValueKey<String>('$id-$value'), direction: TextDirection.ltr),
     ]);
+  }
+
+  // 3b. «مواصفات {النوع}»: the ONE type's own questions as filters, under the type picked (owner, 19 Nov 2026: «the
+  //     filters should show the filters that are linked to that type only»). The yes/no questions are one row of
+  //     toggles, a choice offers its options (any of those picked matches), a number its steps; the counts sit with
+  //     the area under «المزيد من الفلاتر». Only what the type is asked under the tab ([typeFiltersFor]).
+  Widget _typeSpecsBlock() {
+    final PropertyTypeSpec? type = kPropertyTypes[_draft.typeFilter];
+    if (type == null) return const SizedBox.shrink();
+    final List<TypeFilter> filters = <TypeFilter>[
+      for (final TypeFilter f in typeFiltersFor(_draft.typeFilter, _draft.offerGroup))
+        if (f.countParam == null) f,
+    ];
+    if (filters.isEmpty) return const SizedBox.shrink();
+    final List<TypeFilter> yesNo = <TypeFilter>[
+      for (final TypeFilter f in filters)
+        if (f.mode == TypeFilterMode.has) f,
+    ];
+    final List<Widget> groups = <Widget>[
+      if (yesNo.isNotEmpty) _specGroup('المزايا', _wrap(<Widget>[for (final TypeFilter f in yesNo) _yesPill(f)])),
+      for (final TypeFilter f in filters)
+        if (f.mode != TypeFilterMode.has) _specGroup(_specTitle(f), _specChoice(f)),
+    ];
+    return KeyedSubtree(
+      key: const ValueKey<String>('boardTypeSpecs'),
+      child: _block(
+        'مواصفات ${type.label}',
+        Icons.checklist_rounded,
+        Container(
+          padding: EdgeInsets.all(10.r),
+          decoration: BoxDecoration(
+            color: AppTheme.tint.withValues(alpha: .28),
+            borderRadius: BorderRadius.circular(14.r),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              for (int i = 0; i < groups.length; i++) ...<Widget>[
+                if (i > 0) SizedBox(height: 12.h),
+                groups[i],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _specGroup(String title, Widget child) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[_label(title), SizedBox(height: 6.h), child],
+    );
+  }
+
+  /// The question's words, and its unit where it has one: «عرض الشارع (م)».
+  static String _specTitle(TypeFilter f) => f.field.unit == null ? f.field.label : '${f.field.label} (${f.field.unit})';
+
+  void _setSpec(String key, Object? value) =>
+      setState(() => _draft = _draft.copyWith(specs: _draft.specs.withValue(key, value)));
+
+  /// A yes/no question: on = only the adverts that answered yes.
+  Widget _yesPill(TypeFilter f) {
+    final bool on = _draft.specs.values[f.key] == true;
+    return _pill(f.field.label, on, () => _setSpec(f.key, on ? null : true), key: ValueKey<String>('spec-${f.key}'));
+  }
+
+  Widget _specChoice(TypeFilter f) {
+    switch (f.mode) {
+      case TypeFilterMode.has:
+        return _yesPill(f);
+      case TypeFilterMode.anyOf:
+        // Any of the options picked; none picked = every answer. Kept in the question's own order.
+        final List<String> chosen = _draft.specs.optionsOf(f.key);
+        return _wrap(<Widget>[
+          for (final String o in f.options)
+            _pill(o, chosen.contains(o), () {
+              final Set<String> next = chosen.toSet();
+              if (!next.remove(o)) next.add(o);
+              _setSpec(f.key, <String>[for (final String x in f.options) if (next.contains(x)) x]);
+            }, key: ValueKey<String>('spec-${f.key}-$o')),
+        ]);
+      case TypeFilterMode.atLeast:
+      case TypeFilterMode.atMost:
+        final bool least = f.mode == TypeFilterMode.atLeast;
+        final int? value = _draft.specs.numberOf(f.key);
+        String label(int n) => least ? '$n+' : (f.key == 'floorNumber' && n == 0 ? 'الأرضي' : 'حتى $n');
+        void choose(int? n) => _setSpec(f.key, n == null ? null : <String, int>{least ? 'min' : 'max': n});
+        final TextDirection? direction = least ? TextDirection.ltr : null;
+        return _wrap(<Widget>[
+          _pill('الكل', value == null, () => choose(null), key: ValueKey<String>('spec-${f.key}-any')),
+          for (final int n in f.spec.steps)
+            _pill(label(n), value == n, () => choose(n), key: ValueKey<String>('spec-${f.key}-$n'), direction: direction),
+          // A number the steps do not hold, applied before: shown, so it can be seen and changed.
+          if (value != null && !f.spec.steps.contains(value))
+            _pill(label(value), true, () => choose(null),
+                key: ValueKey<String>('spec-${f.key}-$value'), direction: direction),
+        ]);
+    }
   }
 
   Widget _badge(int n) {
