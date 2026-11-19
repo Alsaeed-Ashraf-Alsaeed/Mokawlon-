@@ -10,19 +10,22 @@ import {
 } from "@/lib/models/chatOpen";
 import { openChat } from "@/lib/api/chat";
 import type { ApiResult } from "@/lib/api/client";
+import { createElement, type ReactNode } from "react";
+import { CHAT_LABEL, chatButtonFrame, labelText } from "@/components/chat/StartChatApi";
+import { MorphButton } from "@/components/ui/MorphButton";
+import { toasts } from "@/components/ui/toastStore";
 
-// The button's hooks, stood in: the mark as the test sets it, state as a cell the test reads, the router recorded.
-const ui = vi.hoisted(() => ({ marked: false, pushed: [] as string[], state: [] as unknown[] }));
+// The button's hooks, stood in: the mark as the test sets it, its one state as a cell the test reads (and every state
+// it was set to, in order), the router recorded.
+const ui = vi.hoisted(() => ({ marked: false, pushed: [] as string[], state: [] as unknown[], went: [] as unknown[] }));
 vi.mock("react", async (original) => {
   const real = await original<typeof import("react")>();
-  let i = 0;
   return {
     ...real,
     useSyncExternalStore: () => ui.marked,
     useState: (initial: unknown) => {
-      const at = i++ % 2;
-      if (ui.state.length <= at) ui.state[at] = initial;
-      return [ui.state[at], (v: unknown) => { ui.state[at] = v; }];
+      if (ui.state.length === 0) ui.state[0] = initial;
+      return [ui.state[0], (v: unknown) => { ui.state[0] = v; ui.went.push(v); }];
     },
   };
 });
@@ -175,16 +178,19 @@ describe("the request (J2)", () => {
 describe("the «مراسلة» button (StartChatApi)", () => {
   type El = { type: unknown; props: Record<string, unknown> };
   beforeEach(() => {
-    ui.marked = false; ui.pushed.length = 0; ui.state.length = 0;
+    ui.marked = false; ui.pushed.length = 0; ui.state.length = 0; ui.went.length = 0;
+    for (const t of toasts.snapshot()) toasts.dismiss(t.id);
     vi.stubGlobal("document", { cookie: "mk_in=1" });
   });
   afterEach(() => vi.unstubAllGlobals());
-  const render = async (to: ChatWith, summary = "") => {
+  const render = async (to: ChatWith, summary = "", label: ReactNode = "مراسلة", className = "btn") => {
     const { StartChatApi } = await import("@/components/chat/StartChatApi");
-    return StartChatApi({ to, projectSummary: summary, back: "/properties/villa-1", className: "btn", children: "مراسلة" }) as unknown as El;
+    return StartChatApi({ to, projectSummary: summary, back: "/properties/villa-1", className, children: label }) as unknown as El;
   };
+  const press = (el: El) => (el.props.onClick as () => Promise<void>)();
   const answer = (body: unknown, status = 200) => vi.stubGlobal("fetch", async () =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+  const lastToast = () => toasts.snapshot().at(-1);
 
   it("without the sign-in's mark: the same control, as a link to sign in that comes back to the page — nothing asked", async () => {
     const fetched = vi.fn();
@@ -195,47 +201,78 @@ describe("the «مراسلة» button (StartChatApi)", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
-  it("signed in: a button; pressed, J2 by the advert with its title, then the room", async () => {
+  it("signed in: V's morphing button in the app's words — the label, a spinner beside the same word, ✓ while the room comes", async () => {
     ui.marked = true;
     const asked: unknown[] = [];
     vi.stubGlobal("fetch", async (_u: string, init?: RequestInit) => {
       asked.push(JSON.parse(String(init?.body)));
       return new Response(JSON.stringify({ id: THREAD, created: true, otherId: OTHER }), { status: 200, headers: { "Content-Type": "application/json" } });
     });
-    const el = (await render(byProperty, "فيلا للبيع")) as unknown as { props: { children: El[] } };
-    const [button] = el.props.children;
-    expect(button.type).toBe("button");
-    await (button.props.onClick as () => Promise<void>)();
+    const el = await render(byProperty, "فيلا للبيع");
+    expect(el.type).toBe(MorphButton);
+    expect(el.props).toMatchObject({ state: "idle", children: "مراسلة", busyLabel: "مراسلة", showBusyLabel: true, doneLabel: "مراسلة", variant: "primary" });
+    await press(el);
     expect(asked).toEqual([{ propertyId: PROPERTY, projectSummary: "فيلا للبيع" }]);
+    expect(ui.went).toEqual(["busy", "done"]);
     expect(ui.pushed).toEqual([`/me/chats/${THREAD}`]);
+    expect(toasts.snapshot()).toEqual([]);
+    // The app's: the spinner takes the icon's place and the label stays (`icon: _openingChat ? … : Icon(…)`, `'مراسلة'`
+    // outside the condition); a refusal is its alert toast; the room follows with no word of its own.
+    for (const page of ["each_worker_page.dart", "property_page.dart", "listing_page.dart", "sponsored_ad_page.dart"]) {
+      const app = dart(`ui/pages/${page}`);
+      expect(app, page).toMatch(/onPressed: _openingChat \? null : [^\n]+\n\s+icon: _openingChat\n\s+\? SizedBox\(/);
+      expect(app, page).toMatch(/: Icon\(Icons\.forum_outlined,[\s\S]{0,160}label: Text\(\s*'مراسلة',/);
+      expect(app, page).toContain("showAlertToast(ChatCubit.openFailure(error), context);");
+    }
   });
 
-  it("a conversation a block has closed: the block's sentence, and the visitor stays on the page", async () => {
+  it("a conversation a block has closed: the block's sentence in the toast for the app's four seconds, the button at rest, the visitor on the page", async () => {
     ui.marked = true;
     answer({ id: THREAD, created: false, otherId: null });
-    const el = (await render(byAccount)) as unknown as { props: { children: El[] } };
-    await (el.props.children[0].props.onClick as () => Promise<void>)();
+    await press(await render(byAccount));
     expect(ui.pushed).toEqual([]);
-    expect(ui.state).toEqual([false, "لا يمكن التواصل مع هذا الحساب"]);
+    expect(ui.went).toEqual(["busy", "idle"]);
+    expect(lastToast()).toMatchObject({ message: "لا يمكن التواصل مع هذا الحساب", tone: "error", duration: 4000 });
   });
 
   it("the visitor's own advert: said as theirs", async () => {
     ui.marked = true;
     answer({ error: { code: "conflict", reason: "self" } }, 409);
-    const el = (await render(byListing)) as unknown as { props: { children: El[] } };
-    await (el.props.children[0].props.onClick as () => Promise<void>)();
+    await press(await render(byListing));
     expect(ui.pushed).toEqual([]);
-    expect(ui.state[1]).toBe(OWN_ADVERT);
+    expect(ui.went).toEqual(["busy", "idle"]);
+    expect(lastToast()).toMatchObject({ message: OWN_ADVERT, tone: "error", duration: 4000 });
   });
 
-  it("pressed while busy, it asks nothing more", async () => {
+  it("pressed while busy or on its way to the room, it asks nothing more", async () => {
     ui.marked = true;
-    ui.state[0] = true;
     const fetched = vi.fn();
     vi.stubGlobal("fetch", fetched);
-    const el = (await render(byAccount)) as unknown as { props: { children: El[] } };
-    await (el.props.children[0].props.onClick as () => Promise<void>)();
+    for (const at of ["busy", "done"]) {
+      ui.state[0] = at;
+      await press(await render(byAccount));
+    }
     expect(fetched).not.toHaveBeenCalled();
+    expect(ui.went).toEqual([]);
+  });
+
+  it("an offer's door keeps its own frame and its icon over its word; a page's button keeps its weight", async () => {
+    ui.marked = true;
+    const door = "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-bold text-accent";
+    const icon = createElement("svg", { "data-icon": "chat" });
+    const el = await render(byAccount, "", [icon, createElement("span", { key: "w" }, "مراسلة")], door);
+    expect(el.props).toMatchObject({ variant: "quiet", busyLabel: "مراسلة", doneLabel: "مراسلة", showBusyLabel: false });
+    expect(String(el.props.className).split(" ")).toEqual([...door.split(" "), "rounded-none", "border-0", "bg-transparent", "shadow-none"]);
+    const face = el.props.children as El;
+    expect(face.type).toBe("span");
+    expect(face.props.className).toBe("flex flex-col items-center gap-1");
+    expect(chatButtonFrame("btn btn-quiet w-full")).toEqual({ variant: "quiet", className: "w-full", ownFrame: false, stacked: false });
+    expect(chatButtonFrame("btn btn-primary mt-4 w-full justify-center gap-2 py-3 text-sm")).toMatchObject({ variant: "primary", className: "mt-4 w-full justify-center gap-2 py-3 text-sm" });
+    expect(chatButtonFrame("btn")).toMatchObject({ variant: "primary", className: "", ownFrame: false });
+    expect(chatButtonFrame("flex px-1")).toMatchObject({ variant: "quiet", ownFrame: true, stacked: false });
+    expect(labelText([icon, "مراسلة المقاول"])).toBe("مراسلة المقاول");
+    expect(labelText(createElement("span", null, " مراسلة "))).toBe("مراسلة");
+    expect(CHAT_LABEL).toBe("مراسلة");
   });
 });
 
