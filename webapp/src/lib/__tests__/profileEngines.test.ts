@@ -439,8 +439,8 @@ describe("the profile page, run on the new backend", () => {
   const ME: MeView = {
     id: "acc-1", phone: "+966590008006", name: "حساب تجربة", slug: "MARKER-slug", role: "contractor",
     city: { id: 11, name: "جدة" }, regionId: 2, imageUrl: "https://img.example/a.jpg", aboutMe: "نبذة", locale: "ar",
-    verificationStatus: "verified", verifiedAt: null, nafathVerified: false, emailVerified: false, isModerator: false,
-    createdAt: "2026-10-22T00:00:00.000Z",
+    verificationStatus: "verified", verifiedAt: null, nafathVerified: false, falVerified: false, emailVerified: false,
+    isModerator: false, createdAt: "2026-10-22T00:00:00.000Z",
     contractor: {
       isAvailable: false, hourlyRateMinor: 15000, hourlyRateText: "150 ريال", contactPhone: "MARKER-contact",
       contactPhoneProved: false, whatsappPhone: "MARKER-whatsapp", whatsappPhoneProved: false, website: "MARKER-site",
