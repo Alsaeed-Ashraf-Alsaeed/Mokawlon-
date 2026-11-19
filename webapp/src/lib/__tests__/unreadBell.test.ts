@@ -300,3 +300,12 @@ describe("where the bell is drawn", () => {
     expect(header.match(/<NotificationsBell\b/g)).toHaveLength(2);
   });
 });
+
+describe("where the bell is drawn, on «حسابي»", () => {
+  it("the hub: at the top, beside its call to action, on its white disc (profile_page.dart's bell above the account's card)", () => {
+    const hub = readFileSync(join(__dirname, "..", "..", "app", "me", "page.tsx"), "utf8");
+    expect(hub).toContain('import { NotificationsBell } from "@/components/me/notifications/NotificationsBell";');
+    expect(hub).toMatch(/action=\{\n\s*<div className="flex items-center gap-3">\n[^\n]*\n\s*<NotificationsBell look="panel" \/>\n\s*<Link href="\/me\/properties\/new"/);
+    expect(hub.match(/<NotificationsBell\b/g)).toHaveLength(1);
+  });
+});

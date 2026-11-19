@@ -11,6 +11,7 @@ import { isModerator } from "@/lib/auth/moderators";
 import { getContractor } from "@/lib/data/contractors";
 import { MeShell } from "@/components/me/MeShell";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
+import { NotificationsBell } from "@/components/me/notifications/NotificationsBell";
 import { MeNavIcon } from "@/components/me/MeNavIcon";
 import {
   HUB_GROUP_ORDER,
@@ -124,9 +125,13 @@ export default async function MePage() {
           : "كل ما يخص حسابك في مكان واحد."
       }
       action={
-        <Link href="/me/properties/new" className="btn btn-primary">
-          أضف عقارك
-        </Link>
+        <div className="flex items-center gap-3">
+          {/* The bell at the top of «حسابي», as profile_page.dart draws it. */}
+          <NotificationsBell look="panel" />
+          <Link href="/me/properties/new" className="btn btn-primary">
+            أضف عقارك
+          </Link>
+        </div>
       }
     >
       {/* `dir="ltr"` on the paragraph made the whole block left-aligned inside
