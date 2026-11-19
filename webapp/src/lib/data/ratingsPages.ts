@@ -14,6 +14,7 @@ import {
   PROFILE_DOORS, publicProfile, publicRatings, SIGNED_DOORS, type ProfileDoor, type PublicProfile,
 } from "../../../../backend/core/src/profiles.ts";
 import { myRatings, type RatingKind, type RatingsPage } from "../../../../backend/core/src/ratings.ts";
+import { readMe } from "../../../../backend/core/src/me.ts";
 import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { publicReadsFrom } from "@/lib/postgres/mode";
@@ -74,6 +75,21 @@ export async function myRatingsRead(q: { kind?: RatingKind; cursor?: string } = 
   try {
     const r = await asVisitor((tx) => myRatings(tx, q));
     return r ? { kind: "page", read: readOf(r.value) } : { kind: "signin" };
+  } catch (e) {
+    if (e instanceof BadCursorError && q.cursor) return { kind: "restart" };
+    throw e;
+  }
+}
+
+/** «تقييماتي»'s first page and the visitor's own photo, drawn beside each of their answers (the app: `replierImageUrl: me.imageUrl`),
+ *  in one transaction: core's myRatings (card and page) and readMe. */
+export async function myRatingsWithPhoto(
+  q: { kind?: RatingKind; cursor?: string } = {},
+): Promise<{ kind: "page"; read: RatingsRead; imageUrl: string } | { kind: "restart" } | { kind: "signin" }> {
+  if (signInFrom(process.env) !== "api") return { kind: "signin" };
+  try {
+    const r = await asVisitor(async (tx) => ({ page: await myRatings(tx, q), me: await readMe(tx) }));
+    return r ? { kind: "page", read: readOf(r.value.page), imageUrl: (r.value.me?.imageUrl ?? "").trim() } : { kind: "signin" };
   } catch (e) {
     if (e instanceof BadCursorError && q.cursor) return { kind: "restart" };
     throw e;

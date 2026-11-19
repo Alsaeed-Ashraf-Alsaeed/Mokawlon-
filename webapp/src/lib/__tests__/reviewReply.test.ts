@@ -151,7 +151,7 @@ describe("the new backend's engine: B1 tells the contractor, F3 answers", () => 
     expect(fb.told).toEqual([]);
   });
 
-  it("any refusal, as the app's page says every one; the sentence is each_worker_page.dart's", async () => {
+  it("any refusal, in the app's sentence for an answer that failed (my_ratings_api.dart's kRatingReplyFailed)", async () => {
     const { REPLY_NOT_SENT } = await import("@/components/reviewReply/apiReplyEngine");
     for (const a of [{ status: 409, body: { error: { code: "conflict", reason: "already_replied" } } }, { status: 403, body: { error: { code: "forbidden", reason: "not_the_subject" } } },
       { status: 404, body: { error: { code: "not_found" } } }, "no answer" as const]) {
@@ -160,8 +160,9 @@ describe("the new backend's engine: B1 tells the contractor, F3 answers", () => 
       const { apiReplyEngine } = await import("@/components/reviewReply/apiReplyEngine");
       expect(await apiReplyEngine.reply(API_SUBJECT, { id: REV, raterKey: null }, "رد"), JSON.stringify(a)).toEqual({ ok: false, message: REPLY_NOT_SENT });
     }
-    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
-    expect(app).toContain(`showAlertToast('${REPLY_NOT_SENT}', context);`);
+    // The contractor's page no longer answers (the app's 15 Nov header): every answer is given on «تقييماتي», whose words these are.
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/api/my_ratings_api.dart"), "utf8");
+    expect(app).toContain(`const String kRatingReplyFailed = '${REPLY_NOT_SENT}';`);
   });
 });
 
@@ -309,7 +310,7 @@ describe("the review list and the page hand the widget whom it answers for, by t
       for (const m of ["@/lib/auth/signInMode", "@/lib/data/contractorPage"]) vi.doUnmock(m);
     }
   }
-  it("the contractor page: the account on a Postgres page in a build for the new backend, the phone and name on a Firestore page in a Firebase build; none crosswise", async () => {
+  it("the contractor page hands no review list a subject in any build: answering moved to «تقييماتي» (/me/ratings)", async () => {
     const pg = async () => (await import("@/lib/models/contractorDetail")).contractorDetailFromCore({
       id: C, slug: "moassasat-albinaa-7h3k", matchedBy: "slug", name: "مؤسسة البناء", imageUrl: "", aboutMe: "", cityId: 1,
       regionId: 1, verified: false, nafathVerified: false, phone: "", whatsapp: "", joinedAt: "2025-01-02", isAvailable: true,
@@ -322,10 +323,12 @@ describe("the review list and the page hand the widget whom it answers for, by t
       const { userFromJson } = await import("@/lib/models/user");
       return detailFromUser(userFromJson({ name: "مؤسسة البناء", services: ["سباك"], location: "الرياض" }, HIM), []);
     };
-    expect(await replyAs("api", await pg())).toEqual([API_SUBJECT]);
-    expect(await replyAs("api", await fs())).toEqual([null]);
-    expect(await replyAs("firebase", await fs())).toEqual([FS_SUBJECT]);
-    expect(await replyAs("firebase", await pg())).toEqual([null]);
+    for (const [mode, view] of [["api", await pg()], ["api", await fs()], ["firebase", await fs()], ["firebase", await pg()]] as const) {
+      expect(await replyAs(mode, view), mode).toEqual([]);
+    }
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
+    expect(app).not.toContain("ReviewReplySheet");
+    expect(app).toContain("RatingsPage(seed: seed, replierImageUrl: eachWorker!.imageUrl)");
   });
 });
 
@@ -360,5 +363,62 @@ describe("the engine the build's, and what a build for the new backend downloads
     expect(files).toEqual(expect.arrayContaining(["components/ReviewReplyLive.tsx", "components/reviewReply/apiReplyEngine.ts"]));
     // And with its loader undeclared the same walk reaches Firestore, through the engine Firebase's build loads.
     expect([...staticReach(SRC, ["components/ReviewReply.tsx"]).packages.keys()].filter(isFirebase)).toContain("firebase/firestore");
+  });
+});
+
+// «تقييماتي» answers every kind of rating (S-R; ratings_page.dart's answerRating): the route by the rating's kind, the words trimmed,
+// counted as the server counts them; a send worth another try stays in the box with the words, a refusal closes it and is said by the
+// page, which reads the ratings again when the rating moved under it.
+describe("the answer from «تقييماتي», as my_ratings_api.dart sends it and ratings_cubit.dart reads what came back", () => {
+  const dart = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib", p), "utf8");
+
+  it("held to the Dart", () => {
+    const api = dart("data/api/my_ratings_api.dart");
+    for (const path of ["'/reviews/$id/reply'", "'/property-reviews/$id/reply'", "'/good-reviews/$id/reply'"]) expect(api).toContain(`path = ${path};`);
+    expect(api).toContain("final String id = Uri.encodeComponent(item.id);");
+    expect(api).toContain("<String, dynamic>{'reply': text.trim()}");
+    expect(dart("data/api/api_client.dart")).toContain(
+      "error is! ApiException || error.isNetwork || error.status >= 500 || error.code == 'rate_limited';");
+    const cubit = dart("logic/ratings_cubit/ratings_cubit.dart");
+    expect(cubit).toContain("final bool moved = e is ApiException && (e.code == 'conflict' || e.code == 'not_found');");
+    expect(cubit).toContain("if (max == null || clean.isEmpty || codePointCount(clean) > max) return (done: false, retry: null);");
+  });
+
+  it("the route by the kind, the id escaped, the words trimmed", async () => {
+    const sent = api(() => ({ status: 200, body: { repliedAt: "2026-11-19T10:00:00.000Z" } }));
+    const { replyToRating } = await import("@/lib/api/reviewReplies");
+    for (const kind of ["project", "property", "good"] as const) expect((await replyToRating(kind, "a/b c", "  شكرا  ")).ok).toBe(true);
+    expect(sent).toEqual([
+      `POST /api/v1/reviews/a%2Fb%20c/reply ${JSON.stringify({ reply: "شكرا" })}`,
+      `POST /api/v1/property-reviews/a%2Fb%20c/reply ${JSON.stringify({ reply: "شكرا" })}`,
+      `POST /api/v1/good-reviews/a%2Fb%20c/reply ${JSON.stringify({ reply: "شكرا" })}`,
+    ]);
+  });
+
+  it("what is sent: blank nothing, the kind's most in code points (a mark and an emoji are one each), and the field stops there", async () => {
+    const { replyToSend, cutTo, codePoints } = await import("@/components/ratings/replyBox");
+    expect(replyToSend("project", "   ")).toBeNull();
+    expect(replyToSend("project", " نعم ")).toBe("نعم");
+    const at300 = "م".repeat(298) + "😀" + "ً";
+    expect(codePoints(at300)).toBe(300);
+    expect(replyToSend("project", at300)).toBe(at300);
+    expect(replyToSend("project", `${at300}ز`)).toBeNull();
+    expect(replyToSend("property", `${at300}${"ز".repeat(100)}`)).not.toBeNull();
+    expect(replyToSend("good", `${at300}${"ز".repeat(101)}`)).toBeNull();
+    expect(cutTo(`${"م".repeat(299)}😀😀`, 300)).toBe(`${"م".repeat(299)}😀`);
+  });
+
+  it("what came back: taken; no answer, the server's fault or too many tries said in the box; a refusal said by the page", async () => {
+    const { replyOutcome } = await import("@/components/ratings/replyBox");
+    const failed = (status: number, code: string, reason?: string) => ({ ok: false as const, status, error: { code, ...(reason ? { reason } : {}) } });
+    expect(replyOutcome("شكرا", { ok: true, status: 200, data: { repliedAt: "2026-11-19T10:00:00.000Z" } }))
+      .toEqual({ kind: "done", text: "شكرا", at: "2026-11-19T10:00:00.000Z" });
+    expect(replyOutcome("x", failed(0, "network"))).toEqual({ kind: "retry", say: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
+    expect(replyOutcome("x", failed(503, "internal"))).toEqual({ kind: "retry", say: "تعذر نشر الرد، حاول مرة أخرى" });
+    expect(replyOutcome("x", failed(429, "rate_limited"))).toEqual({ kind: "retry", say: "تعذر نشر الرد، حاول مرة أخرى" });
+    expect(replyOutcome("x", failed(409, "conflict", "already_replied"))).toEqual({ kind: "refused", say: "سبق أن رددت على هذا التقييم", moved: true });
+    expect(replyOutcome("x", failed(404, "not_found"))).toEqual({ kind: "refused", say: "لم يعد هذا التقييم متاحًا", moved: true });
+    expect(replyOutcome("x", failed(403, "forbidden", "not_the_subject"))).toEqual({ kind: "refused", say: "تعذر نشر الرد، حاول مرة أخرى", moved: false });
+    expect(replyOutcome("x", failed(422, "invalid"))).toEqual({ kind: "refused", say: "تعذر نشر الرد، حاول مرة أخرى", moved: false });
   });
 });

@@ -7,6 +7,7 @@ import {
   criteriaAverages, isRated, KIND_WORDS, kindLine, oneDecimal, RATING_KINDS, RATINGS_WORDS, tabLabel,
   type RatingKind, type RatingSummary, type RatingView,
 } from "@/lib/models/ratings";
+import { AnswerableRatingTile } from "./AnswerableRatingTile";
 import { FocusRating } from "./FocusRating";
 import { RatingsMotion } from "./RatingsMotion";
 import { RatingsOverallCard } from "./RatingsOverallCard";
@@ -16,27 +17,41 @@ import { RatingTile } from "./RatingTile";
 /** The list the tiles stand in, on the first page and on every page «عرض المزيد» adds. */
 export const RATINGS_LIST = "space-y-3";
 
-/** How each tile is drawn on a page: who answers (and their photo), the rating a notice named, and the way to answer one. */
+/** How each tile is drawn on a page: who answers (and their photo), the rating a notice named, and whether the reader answers them
+ *  (their own page, «تقييماتي»; every other page is read only). Plain values, so a page's «عرض المزيد» action can hold them. */
 export interface TileOptions {
   replyLabel: string;
   replierImageUrl: string;
   focusId?: string | null;
-  actionFor?: (r: RatingView) => React.ReactNode;
+  answerable?: boolean;
 }
 
-/** The tiles of one page, numbered on from `from` so the stagger carries on under the ones already drawn. */
+/** The tiles of one page, numbered on from `from` so the stagger carries on under the ones already drawn. On the reader's own page
+ *  each is answerable, and the one a notice named opens its box. */
 export function ratingRows(items: readonly RatingView[], o: TileOptions, from = 0): React.ReactNode {
-  return items.map((r, i) => (
-    <RatingTile
-      key={`${r.kind}/${r.id}`}
-      r={r}
-      index={from + i}
-      replyLabel={o.replyLabel}
-      replierImageUrl={o.replierImageUrl}
-      focused={o.focusId === r.id}
-      action={o.actionFor?.(r)}
-    />
-  ));
+  return items.map((r, i) => {
+    const focused = o.focusId === r.id;
+    return o.answerable ? (
+      <AnswerableRatingTile
+        key={`${r.kind}/${r.id}`}
+        r={r}
+        index={from + i}
+        replyLabel={o.replyLabel}
+        replierImageUrl={o.replierImageUrl}
+        focused={focused}
+        openAtStart={focused}
+      />
+    ) : (
+      <RatingTile
+        key={`${r.kind}/${r.id}`}
+        r={r}
+        index={from + i}
+        replyLabel={o.replyLabel}
+        replierImageUrl={o.replierImageUrl}
+        focused={focused}
+      />
+    );
+  });
 }
 
 /** The address of a tab: «الكل» is the page itself, a kind is `?kind=`. */

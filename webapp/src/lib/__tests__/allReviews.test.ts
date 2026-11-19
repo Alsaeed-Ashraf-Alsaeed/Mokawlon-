@@ -78,6 +78,7 @@ import { RATINGS_LIST, RatingsBoard, moreHref, ratingRows, tabHref } from "@/com
 import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
 import { RatingsTabs } from "@/components/ratings/RatingsTabs";
 import { RatingTile } from "@/components/ratings/RatingTile";
+import { AnswerableRatingTile } from "@/components/ratings/AnswerableRatingTile";
 import { FocusRating } from "@/components/ratings/FocusRating";
 import { OwnRatingsLink } from "@/components/ratings/OwnRatingsLink";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
@@ -396,9 +397,14 @@ describe("the board", () => {
     expect(all(gone, (e) => e.props.role === "status").map(words)).toEqual([RATINGS_WORDS.gone]);
   });
 
-  it("the tiles: numbered on for the stagger, the way to answer where the page hands one", () => {
-    const rows = ratingRows([rating("a"), rating("b")], { replyLabel: "x", replierImageUrl: "", actionFor: (r) => `answer ${r.id}` }, 20);
-    expect(all(rows, (e) => e.type === RatingTile).map((t) => [t.props.index, t.props.action])).toEqual([[20, "answer a"], [21, "answer b"]]);
+  it("the tiles: numbered on for the stagger; read only on every page but the reader's own, where each answers and a notice's opens", () => {
+    const rows = ratingRows([rating("a"), rating("b")], { replyLabel: "x", replierImageUrl: "", focusId: "b" }, 20);
+    expect(all(rows, (e) => e.type === RatingTile).map((t) => [t.props.index, t.props.focused, t.props.action])).toEqual([[20, false, undefined], [21, true, undefined]]);
+    expect(all(rows, (e) => e.type === AnswerableRatingTile)).toEqual([]);
+    const mine = ratingRows([rating("a"), rating("b")], { replyLabel: "ردّك", replierImageUrl: PHOTO, focusId: "b", answerable: true });
+    expect(all(mine, (e) => e.type === RatingTile)).toEqual([]);
+    expect(all(mine, (e) => e.type === AnswerableRatingTile).map((t) => [(t.props.r as RatingView).id, t.props.focused, t.props.openAtStart, t.props.replyLabel]))
+      .toEqual([["a", false, false, "ردّك"], ["b", true, true, "ردّك"]]);
   });
 });
 
