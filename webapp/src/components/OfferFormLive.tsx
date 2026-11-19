@@ -47,7 +47,7 @@ import { QuoteSheet, SHEET_LOAD_FAILED, SHEET_RETRY, type QuoteSent } from "@/co
 import { QuoteIcon } from "@/components/quote/quoteIcons";
 import { BAR, myOfferHref, quoteStanding, type QuoteTone, type WithLostToHire } from "@/components/quote/myQuoteStanding";
 import { SHEET_PROBLEM, fieldsFor, type QuoteFields } from "@/components/quote/quoteSheetModel";
-import { ReadsAgainOnReturn } from "@/components/quote/ReadsAgainOnReturn";
+import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { SentNote } from "@/components/quote/SentNote";
 import type { QuoteDraft } from "@/lib/api/quotes";
 import { formatRiyals } from "@/lib/models/priceTalk";
@@ -188,7 +188,7 @@ export function OfferFormLive({
 
   return (
     <div className="w-full">
-      <ReadsAgainOnReturn onReturn={() => void read(false)} />
+      <ReadsQuoteAgain read={() => void read(false)} />
       <motion.div layout="position" className="flex flex-wrap items-center justify-end gap-3">
         {existing && standing ? (
           <>
@@ -238,4 +238,14 @@ export function OfferFormLive({
       )}
     </div>
   );
+}
+
+/**
+ * The quote read again when the page is shown again (D's `useReadsAgainWhenShown`: the tab back in view, the browser's or
+ * the router's back and forward, one read per return): a quote withdrawn or edited on «عرضي على هذا المشروع» shows on the
+ * bar, as the app's page bumps its section's read (`_sectionReads`). Its own mount, so the form's render stays hook-light.
+ */
+function ReadsQuoteAgain({ read }: { read: () => void }) {
+  useReadsAgainWhenShown(read);
+  return null;
 }

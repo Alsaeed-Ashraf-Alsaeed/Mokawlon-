@@ -7,6 +7,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { MyOffer } from "../../../../backend/core/src/application-read.ts";
 
 const ui = vi.hoisted(() => ({ refreshed: 0, pushed: [] as string[] }));
@@ -239,28 +241,35 @@ describe("a card", () => {
   });
 });
 
-describe("reading again on the way back", () => {
+describe("reading again on the way back (D's ReadsAgainWhenShown, which /me/offers mounts)", () => {
   it("a tab shown again asks again; a hidden one does not; the stop stops", async () => {
-    const { onReturn } = await import("@/components/me/myOffers/ReadsAgainOnReturn");
-    const listeners: Array<() => void> = [];
+    const { watchShown } = await import("@/components/nav/ReadsAgainWhenShown");
+    const listeners: Array<(e: Event) => void> = [];
     const tab = {
       visibilityState: "hidden" as DocumentVisibilityState,
-      addEventListener: (_: string, f: () => void) => { listeners.push(f); },
-      removeEventListener: (_: string, f: () => void) => { listeners.splice(listeners.indexOf(f), 1); },
+      addEventListener: (_: string, f: (e: Event) => void) => { listeners.push(f); },
+      removeEventListener: (_: string, f: (e: Event) => void) => { listeners.splice(listeners.indexOf(f), 1); },
     };
     let reads = 0;
-    const stop = onReturn(() => { reads++; }, tab as never);
-    listeners.forEach((f) => f());
+    const stop = watchShown(() => { reads++; }, tab, tab, { quietMs: 0 });
+    listeners.forEach((f) => f({ persisted: false } as unknown as Event));
+    expect(reads).toBe(0);
     tab.visibilityState = "visible";
-    listeners.forEach((f) => f());
+    listeners[0]({} as Event);
     expect(reads).toBe(1);
     stop();
     expect(listeners).toEqual([]);
   });
 
-  it("an answer shown the first time is fresh; the same answer shown again (the back button's copy) is read again", async () => {
-    const { seenBefore } = await import("@/components/me/myOffers/ReadsAgainOnReturn");
-    const seen = new Set<string>();
-    expect([seenBefore("a", seen), seenBefore("b", seen), seenBefore("a", seen), seenBefore("a", seen)]).toEqual([false, false, true, true]);
+  it("a page met the first time is fresh; the same page restored by the back button is read again; a fresh visit is not", async () => {
+    const { restoredFromCache } = await import("@/components/nav/ReadsAgainWhenShown");
+    const seen = new Map<string, string>();
+    expect([
+      restoredFromCache("/me/offers", "a", seen), restoredFromCache("/me/offers", "a", seen),
+      restoredFromCache("/me/offers", "b", seen), restoredFromCache("/me/offers", undefined, seen),
+    ]).toEqual([false, true, false, false]);
+    const page = readFileSync(join(__dirname, "..", "..", "app", "me", "offers", "page.tsx"), "utf8");
+    expect(page).toContain("<ReadsAgainWhenShown />");
   });
 });
+

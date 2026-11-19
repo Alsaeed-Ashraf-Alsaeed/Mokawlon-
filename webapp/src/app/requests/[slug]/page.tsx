@@ -22,6 +22,7 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ProjectGallery } from "@/components/project/ProjectGallery";
 import {
   DescriptionCard, HeroWords, PublisherBlock, ReadinessCard, ReferenceStrip, SpecsCard,
@@ -135,6 +136,10 @@ export default async function RequestPage({ params }: Params) {
           a build for the new backend the view counter, the save and the offer are the API's,
           by the project's id. `pageActions` is where that decision lives. */}
       {actions.countView && itemId && <BumpRequestViews requestKey={itemId} />}
+      {/* Shown again — the tab back in view, a back or forward — the page reads again, as the app's page reads its D2 row
+          again (`readAgain` → `_loadWhole`): a project closed or hired since shows its state. The page is one cached
+          render for everybody, so a return costs that render, not a database read, until it is stale. */}
+      <ReadsAgainWhenShown />
 
       <Container className="pt-5 sm:pt-8">
         <nav aria-label="مسار الصفحة" className="mb-4 flex flex-wrap items-center gap-1.5 text-sm text-ink-muted">

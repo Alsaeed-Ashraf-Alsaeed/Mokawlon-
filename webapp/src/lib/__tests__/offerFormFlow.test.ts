@@ -199,7 +199,8 @@ describe("the project page's quote bar asks only its engine (243870b0: the quote
     const draw = await form();
     expect(text(draw())).toContain("عرضك قيد المراجعة");
     engine.opened = { me: "", existing: QUOTE({ status: "withdrawn" }) };
-    (all(draw(), (e) => (e.type as { name?: string })?.name === "ReadsAgainOnReturn")[0].props.onReturn as () => void)();
+    // D's useReadsAgainWhenShown, in the form's own mount: its `read` is what a return calls.
+    (all(draw(), (e) => (e.type as { name?: string })?.name === "ReadsQuoteAgain")[0].props.read as () => void)();
     await settle(); await settle();
     expect(engine.open).toHaveBeenCalledTimes(2);
     expect(text(draw())).toContain("سحبت هذا العرض");
@@ -269,8 +270,8 @@ describe("a read that failed is said, with «إعادة المحاولة» (the 
     const draw = await form();
     expect(all(draw(), (e) => e.props["data-standing"] !== undefined)).toHaveLength(1);
     engine.open.mockRejectedValueOnce(new Error("D12 500 internal"));
-    const back = all(draw(), (e) => typeof e.props.onReturn === "function")[0];
-    (back.props.onReturn as () => void)();
+    const back = all(draw(), (e) => (e.type as { name?: string })?.name === "ReadsQuoteAgain")[0];
+    (back.props.read as () => void)();
     await settle(); await settle();
     const tree = draw();
     expect(text(tree)).toContain("تعذر تحميل الطلبات، حاول مرة أخرى");

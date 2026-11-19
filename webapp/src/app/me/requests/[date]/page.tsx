@@ -8,7 +8,7 @@ import { readMyProject } from "@/lib/data/myProjectOffers";
 import { MeShell } from "@/components/me/MeShell";
 import { CompleteProject } from "@/components/me/CompleteProject";
 import { CancelProject } from "@/components/me/CancelProject";
-import { ReadsAgain } from "@/components/project/ReadsAgain";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ProjectGallery } from "@/components/project/ProjectGallery";
 import { ProjectOwnerActions } from "@/components/project/ProjectOwnerActions";
 import {
@@ -80,7 +80,7 @@ export default async function MyRequestPage({ params }: Params) {
 
   return (
     <MeShell title={title}>
-      <ReadsAgain />
+      <ReadsAgainWhenShown />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-ink-muted">
         <Link href="/me/requests" className="text-accent">
           ← طلباتي

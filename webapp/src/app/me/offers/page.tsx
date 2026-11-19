@@ -1,7 +1,6 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
@@ -20,7 +19,7 @@ import { OfferCardsList } from "@/components/me/myOffers/OfferCardsList";
 import { EmptyOffers, OffersBoard } from "@/components/me/myOffers/OffersBoard";
 import { RemembersBids } from "@/components/me/myOffers/RemembersBids";
 import { OffersSkeleton } from "@/components/me/myOffers/OffersSkeleton";
-import { ReadsAgainOnReturn } from "@/components/me/myOffers/ReadsAgainOnReturn";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { myOffers as myOwnOffers } from "../../../../../backend/core/src/application-read.ts";
 import { BadCursorError } from "../../../../../backend/core/src/cursor.ts";
 
@@ -48,7 +47,7 @@ export default async function MyOffersPage({ searchParams }: { searchParams: Pro
   return (
     <MeShell title={MY_OFFERS_TITLE}>
       {/* Names this answer, so a copy of it shown again (the back button's) is read again. */}
-      <ReadsAgainOnReturn readAt={randomUUID()} />
+      <ReadsAgainWhenShown />
       <Suspense fallback={<OffersSkeleton />}>
         {signInFrom(process.env) === "api" ? <ApiOffers filter={filter} sort={sort} cursor={cursor} /> : <FirebaseOffers />}
       </Suspense>

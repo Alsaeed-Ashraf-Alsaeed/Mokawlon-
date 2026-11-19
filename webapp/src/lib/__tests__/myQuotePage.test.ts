@@ -73,7 +73,6 @@ import {
   visitShown, type ProjectRead, type Reader, type ShownStatus,
 } from "@/components/me/myQuote/myQuotePage";
 import { MyQuoteView, OPEN_CHAT } from "@/components/me/myQuote/MyQuoteView";
-import { onTabReturn } from "@/components/me/myQuote/RefreshWhenShown";
 import { NOT_PICKED_LOCK_LINE, type MyQuote } from "@/lib/models/quoteJourney";
 
 const SRC = join(__dirname, "..", "..");
@@ -460,24 +459,17 @@ describe("the page's reads: one transaction as the visitor, D2 then D12", () => 
     expect(page).toContain('if (read.kind === "signedOut") redirect(`/login?next=${encodeURIComponent(`/me/offers/${encodeURIComponent(id)}`)}`);');
     expect(page).toContain('if (read.kind === "missing") notFound();');
     expect(page).toContain("<Suspense fallback={<MyQuoteSkeleton />}>");
-    expect(page).toContain("<RefreshWhenShown />");
+    expect(page).toContain("<ReadsAgainWhenShown />");
     // The schedule beside it keeps its own page, its own reads.
     expect(site("app/me/offers/[id]/plan/page.tsx")).toContain("export default async function ContractorPlanPage");
   });
 
-  it("read again only when the tab comes back into view", () => {
-    let listener: (() => void) | null = null;
-    const tab = { visibilityState: "hidden" as DocumentVisibilityState,
-      addEventListener: (_: string, l: () => void) => { listener = l; }, removeEventListener: () => { listener = null; } };
-    let reads = 0;
-    const stop = onTabReturn(() => { reads += 1; }, tab as unknown as Document);
-    listener!();
-    expect(reads).toBe(0);
-    tab.visibilityState = "visible";
-    listener!();
-    expect(reads).toBe(1);
-    stop();
-    expect(listener).toBeNull();
-    expect(site("components/me/myQuote/RefreshWhenShown.tsx")).toContain("useEffect(() => onTabReturn(() => router.refresh()), [router]);");
+  it("read again when shown again, through D's ReadsAgainWhenShown — the app's page wears the mixin", () => {
+    expect(site("app/me/offers/[id]/page.tsx")).toContain('import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";');
+    expect(site("app/me/offers/[id]/page.tsx")).not.toContain("RefreshWhenShown");
+    // D's component refreshes the page (its own suite holds when: the tab back, the browser's or the router's back).
+    expect(site("components/nav/ReadsAgainWhenShown.tsx")).toContain("useReadsAgainWhenShown(() => router.refresh());");
+    expect(readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/my_quote_page.dart"), "utf8"))
+      .toContain("class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQuotePage> {");
   });
 });

@@ -303,14 +303,15 @@ describe("«عروضي» on the new backend", () => {
     await expect(run("api")).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Foffers");
   });
 
-  it("the page reads again when the tab comes back, and names each server answer so a copy shown again is read again", async () => {
+  it("the page reads again when it is shown again — the tab back, a back or forward — through D's ReadsAgainWhenShown, once", async () => {
     database([]);
-    const { ReadsAgainOnReturn } = await import("@/components/me/myOffers/ReadsAgainOnReturn");
-    const a = all((await run("api")).page, ReadsAgainOnReturn).map((e) => e.props.readAt);
-    const b = all((await run("api")).page, ReadsAgainOnReturn).map((e) => e.props.readAt);
-    expect([a.length, b.length]).toEqual([1, 1]);
-    expect(a[0]).not.toBe(b[0]);
-    expect(dart("ui/pages/my_offers_page.dart")).toContain("Future<void> readAgain() => _loadMore(reset: true);");
+    const { ReadsAgainWhenShown } = await import("@/components/nav/ReadsAgainWhenShown");
+    expect(all((await run("api")).page, ReadsAgainWhenShown).map((e) => e.props)).toEqual([{}]);
+    expect(read("app/me/offers/page.tsx")).not.toContain("ReadsAgainOnReturn");
+    // The app's page: the mixin, its read the first page again.
+    const page = dart("ui/pages/my_offers_page.dart");
+    expect(page).toContain("class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<MyOffersPage> {");
+    expect(page).toContain("Future<void> readAgain() => _loadMore(reset: true);");
   });
 });
 

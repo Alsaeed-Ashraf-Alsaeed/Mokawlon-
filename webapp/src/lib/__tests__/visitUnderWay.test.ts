@@ -281,6 +281,6 @@ describe("«عرضي على هذا المشروع»'s card (243870b0: the contra
     expect(card.props).toEqual({ offer, myPhone: "", customerPhone: "", serviceDate: P });
     const page = read("app/me/offers/[id]/page.tsx");
     expect(page).toContain('export const dynamic = "force-dynamic";');
-    expect(page).toContain("<RefreshWhenShown />");
+    expect(page).toContain("<ReadsAgainWhenShown />");
   });
 });

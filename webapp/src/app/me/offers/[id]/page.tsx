@@ -7,7 +7,7 @@ import { notFound, redirect } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { MeShell } from "@/components/me/MeShell";
 import { MyQuoteSkeleton } from "@/components/me/myQuote/MyQuoteSkeleton";
-import { RefreshWhenShown } from "@/components/me/myQuote/RefreshWhenShown";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { MY_QUOTE_TITLE } from "@/components/me/myQuote/myQuotePage";
 import { MyQuoteView } from "@/components/me/myQuote/MyQuoteView";
 import { readMyQuotePage } from "@/components/me/myQuote/readMyQuotePage";
@@ -46,7 +46,7 @@ export default async function MyQuotePage({ params }: Params) {
         </Link>
       }
     >
-      <RefreshWhenShown />
+      <ReadsAgainWhenShown />
       <Suspense fallback={<MyQuoteSkeleton />}>
         <MyQuote id={id} />
       </Suspense>

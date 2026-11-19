@@ -42,7 +42,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { loadOffersEngine } from "@/components/offers/offersChoice";
 import { StartChatApi } from "@/components/chat/StartChatApi";
-import { ReadsAgain } from "@/components/project/ReadsAgain";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
 import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
@@ -321,7 +321,7 @@ export function OffersList({
     if (!hired) {
       return (
         <>
-          <ReadsAgain />
+          <ReadsAgainWhenShown />
           <p className="rise-in py-10 text-center text-ink-muted">{OFFERS_PAGE.noAccepted}</p>
         </>
       );
@@ -329,7 +329,7 @@ export function OffersList({
     const chat = chatWith(hired);
     return (
       <MotionConfig reducedMotion="user">
-        <ReadsAgain />
+        <ReadsAgainWhenShown />
         <div className="flex flex-col gap-4">
           {said}
           <AcceptedBand
@@ -355,7 +355,7 @@ export function OffersList({
   if (offers.length === 0) {
     return (
       <div className="rise-in rounded-3xl border border-dashed border-line px-6 py-12 text-center">
-        <ReadsAgain />
+        <ReadsAgainWhenShown />
         <p className="font-semibold text-ink-muted">{OFFERS_PAGE.none}</p>
         {/* The app's hint, in every state its page is reachable in: past review (the door is hidden before), so never on
             a project an admin still holds or turned down (the W-2o review's N1). */}
@@ -368,7 +368,7 @@ export function OffersList({
 
   return (
     <MotionConfig reducedMotion="user">
-      <ReadsAgain />
+      <ReadsAgainWhenShown />
       <div className="flex flex-col gap-4">
         {/* Design C's top: the count and the one «ترتيب» menu, held under the header as the reader scrolls. */}
         <div className="sticky top-[calc(var(--header-h,4rem)+0.5rem)] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line/70 bg-card/80 px-4 py-2.5 shadow-soft backdrop-blur-md supports-[backdrop-filter]:bg-card/65">
