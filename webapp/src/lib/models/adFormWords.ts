@@ -26,7 +26,8 @@ export const AD_FIELD = {
   price: { label: "السعر أو الميزانية", hint: "اختياري" },
   photos: {
     label: "صور الإعلان",
-    hint: `اختياري — حتى ${AD_LIMITS.images} صور، ويمكن إضافة صور GIF متحركة (حتى 8 ميجا). الصور العريضة (بالعرض) تظهر أفضل في الغلاف`,
+    // No GIF (the owner, 19 Nov 2026: «no gifs for ads»): photoLadder.ts already refuses one, as the app's uploads do.
+    hint: `اختياري — حتى ${AD_LIMITS.images} صور. الصور العريضة (بالعرض) تظهر أفضل في الغلاف`,
   },
   preview: { label: "معاينة الإعلان", hint: "هكذا سيظهر إعلانك في الصفحة الرئيسية" },
 } as const;

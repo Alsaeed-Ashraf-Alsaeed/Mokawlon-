@@ -17,6 +17,8 @@ const ROOT = join(__dirname, "..", "..", "..", "..");
 const DART = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/sponsored_ad_form_page.dart"), "utf8");
 /** The Dart with its adjacent literals joined, as a sentence reads on screen. */
 const JOINED = DART.replace(/'\s*\n\s*'/g, "");
+/** JOINED without its whole-line comments: the app's 4d4f45039 put one inside the photos `_label(…)`, between its strings. */
+const CODE = JOINED.replace(/^[ \t]*\/\/.*\n/gm, "");
 const MODEL = readFileSync(join(ROOT, "mobile-app/lib/data/models/sponsored_ad_model.dart"), "utf8");
 const FORM = readFileSync(join(__dirname, "..", "..", "components/me/AdForm.tsx"), "utf8");
 
@@ -40,7 +42,7 @@ describe("the words are the Dart's", () => {
     for (const f of [w.AD_FIELD.title, w.AD_FIELD.price, w.AD_FIELD.preview]) {
       expect(JOINED, f.label).toMatch(new RegExp(`_label\\(\\s*'${f.label}',\\s*'${f.hint}',?\\s*\\)`));
     }
-    expect(JOINED.replace(/\s+/g, " ")).toContain(`_label( '${w.AD_FIELD.photos.label}', '${w.AD_FIELD.photos.hint.replace(" 4 ", " $kMaxAdImages ")}', )`);
+    expect(CODE.replace(/\s+/g, " ")).toContain(`_label( '${w.AD_FIELD.photos.label}', '${w.AD_FIELD.photos.hint.replace(" 4 ", " $kMaxAdImages ")}', )`);
     expect(MODEL).toContain("const int kMaxAdImages = 4;");
     expect(JOINED).toContain(`_label('${w.AD_FIELD.trades.label}', '${w.AD_FIELD.trades.hint.replace("3", "${_Limits.trades}")}')`);
     expect(DART).toContain("static const int trades = 3;");
