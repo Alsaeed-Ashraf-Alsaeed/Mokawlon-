@@ -105,6 +105,18 @@ describe("the app's words, read back from the Dart", () => {
   });
 });
 
+describe("the home mounts it where the app draws it", () => {
+  it("after the sponsored row (and the properties above it), before the contractors and the market", () => {
+    const home = readFileSync(join(REPO, "webapp/src/app/page.tsx"), "utf8");
+    const at = (s: string) => home.indexOf(s);
+    expect(home.match(/<HomeProjects \/>/g)).toHaveLength(1);
+    expect(at('title="عقارات معروضة الآن"')).toBeLessThan(at("<HomeProjects />"));
+    expect(at("<AdCard key={a.href} ad={a} index={i} />")).toBeLessThan(at("<HomeProjects />"));
+    expect(at("<HomeProjects />")).toBeLessThan(at("<ContractorCard key={w.href} worker={w} index={i} />"));
+    expect(at("<HomeProjects />")).toBeLessThan(at('title="سوق المواد والمعدات"'));
+  });
+});
+
 describe("who is shown it: a signed-in visitor by their own account's answer", () => {
   it("a contractor's account sees the board; a customer's never does", () => {
     expect(seesBoardFromAnswer(ok({ role: "contractor" }))).toBe(true);

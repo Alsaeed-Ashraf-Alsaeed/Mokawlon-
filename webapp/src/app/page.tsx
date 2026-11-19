@@ -13,6 +13,7 @@ import { livePropertyCards } from "@/lib/data/propertyCards";
 import { PropertyCard } from "@/components/PropertyCard";
 import { AdCard } from "@/components/AdCard";
 import { ContractorCard } from "@/components/ContractorCard";
+import { HomeProjects } from "@/components/home/HomeProjects";
 import { TradeIcon } from "@/components/TradeIcon";
 import { PropertySearch } from "@/components/properties/PropertySearch";
 import { PropertyFlyover } from "@/components/properties/PropertyFlyover";
@@ -572,6 +573,10 @@ export default async function Home() {
           </ul>
         </Section>
       )}
+
+      {/* PROJECTS — the app's «المشاريع المعروضة», where the app draws it: after the properties and the sponsored row,
+          before the market and the rated contractors. Its own read and its own gate (components/home/HomeProjects). */}
+      <HomeProjects />
 
       {/* ---------------------------------------------------------------
           CONTRACTORS — the other half of the product, and clearly the second
