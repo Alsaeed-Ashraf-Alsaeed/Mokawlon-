@@ -94,9 +94,33 @@ describe("the page's shape, from either database", () => {
     expect(fs.canonicalPath).toBe(`/requests/${encodeURIComponent(DATE)}`);
   });
 
+  it("a Postgres page's readiness is the app's card's, scored on D2's answers; the place only where D2 sends one", () => {
+    // The app scores the D2 row its page holds (full_asked_service_page.dart `RequestCompleteness.of(widget.askedService)`).
+    expect(repo("mobile-app/lib/ui/pages/full_asked_service_page.dart")).toContain("RequestCompleteness.of(widget.askedService)");
+    // A photo (18), a budget (12), a trade (8): 38, «مختصر» — read as nobody, D2 sends no place.
+    expect(requestDetailFromCore(core({ siteLocation: null }), names).readiness).toBe("thin");
+    // D2's pin, to the contractor with a live hire: the ten points, 48, «مفصّل»; its link alone does the same.
+    expect(requestDetailFromCore(core(), names).readiness).toBe("detailed");
+    expect(requestDetailFromCore(core({ siteLocation: { lat: null, lng: null, url: "https://maps.app.goo.gl/x" } }), names).readiness)
+      .toBe("detailed");
+    // One coordinate is not a place.
+    expect(requestDetailFromCore(core({ siteLocation: { lat: 24.7, lng: null, url: "" } }), names).readiness).toBe("thin");
+    // Fifteen words (7) make it 45, «مفصّل»; without the budget (12) or the trade (8) it falls back — the score reads core's
+    // own fields.
+    const words = Array(15).fill("كلمة").join(" ");
+    expect(requestDetailFromCore(core({ siteLocation: null, details: words }), names).readiness).toBe("detailed");
+    expect(requestDetailFromCore(core({ siteLocation: null, details: words, budgetMin: null, budgetMax: null }), names).readiness)
+      .toBe("thin");
+    expect(requestDetailFromCore(core({ siteLocation: null, details: words }), { trades: [], city: null }).readiness).toBe("thin");
+    expect(requestDetailFromCore(core({ siteLocation: null, details: words, sitePhotos: [] }), names).readiness).toBe("thin");
+    // The same answers as a Firestore document score the same bucket.
+    const same = detailFromRequest(request({ locationUrl: "", services: ["سباك"], images: ["https://x/a.webp"] }));
+    expect(same.readiness).toBe(requestDetailFromCore(core({ siteLocation: null }), names).readiness);
+  });
+
   it("A POSTGRES PAGE CARRIES NO WRITE KEY, NO CUSTOMER NAME, NO MAPS LINK, NO REVIEW NOTE", () => {
     const pg = requestDetailFromCore(core(), names);
-    expect([pg.writeKey, pg.customerName, pg.readiness]).toEqual([null, null, null]);
+    expect([pg.writeKey, pg.customerName]).toEqual([null, null]);
     // The project's id in one field alone (W-2s): what the offer form files against on the new backend — the id the
     // board's API answers to anybody, and the address the page redirects from. Nowhere else in the view.
     expect(pg.quoteKey).toBe("01890a5d-ac96-774b-bcce-b302099c0001");

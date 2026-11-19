@@ -146,6 +146,15 @@ export interface RequestCompleteness {
 
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 
+/**
+ * Whether the project says where it is — the app's `AskedService.hasSiteLocation` (00a0fd7f, the owner, 10 Nov 2026:
+ * «google map link remove it»): a pin, both coordinates, or a usable maps link. The form asks for the pin alone now, so
+ * a project placed on the map and given no link still earns the location's ten points. One coordinate is not a place.
+ * The link is already gated to known maps hosts on the way in, so a non-empty one is a usable one.
+ */
+export const hasSiteLocation = (r: Pick<AskedServiceModel, "lat" | "lng" | "locationUrl">): boolean =>
+  (r.lat != null && r.lng != null) || r.locationUrl !== "";
+
 export function requestCompleteness(r: AskedServiceModel): RequestCompleteness {
   const gaps: RequestGap[] = [];
   let score = 0;
@@ -193,9 +202,8 @@ export function requestCompleteness(r: AskedServiceModel): RequestCompleteness {
       weight: 12,
     });
 
-  // 10 — distance is half of pricing. Already gated to known maps hosts on the
-  // way in, so a non-empty value here is a usable one.
-  if (r.locationUrl) score += 10;
+  // 10 — distance is half of pricing: a pin or a link (`hasSiteLocation`).
+  if (hasSiteLocation(r)) score += 10;
   else
     gaps.push({
       label: "موقع المشروع على الخرائط",

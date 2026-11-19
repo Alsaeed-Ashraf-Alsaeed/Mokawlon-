@@ -2,9 +2,13 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { askedServiceFromJson } from "@/lib/models/askedService";
-import { requestCompleteness, READINESS_LABEL } from "@/lib/models/completeness";
+import { hasSiteLocation, requestCompleteness, READINESS_LABEL } from "@/lib/models/completeness";
 import { PROJECT_TYPES, fieldsFor } from "@/lib/generated/projectSchema";
+import { requestFromMine, requestRowFromMine } from "@/lib/data/myRequestDetail";
+import type { MyRequest } from "../../../../backend/core/src/request-write.ts";
 
 /**
  * The web half of the readiness score.
@@ -145,5 +149,59 @@ describe("requestCompleteness", () => {
         }),
       ).readiness,
     ).toBe("detailed");
+  });
+});
+
+describe("a pin is a place (00a0fd7f; the owner, 10 Nov 2026: «google map link remove it»)", () => {
+  const dart = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib", p), "utf8");
+
+  it("the app's rule, word for word: both coordinates, or a usable link; the score reads it", () => {
+    expect(dart("data/models/asked_service_model.dart")).toContain(
+      "bool get hasSiteLocation => (lat != null && lng != null) || mapsUrlOrEmpty(locationUrl).isNotEmpty;",
+    );
+    expect(dart("data/models/request_completeness.dart")).toMatch(/if \(request\.hasSiteLocation\) \{\s*score \+= 10;/);
+  });
+
+  it("a project with a pin and no link earns the ten points; one coordinate is not a place (the app's own cases)", () => {
+    const pinned = request({ lat: 24.7136, lng: 46.6753 });
+    expect(hasSiteLocation(pinned)).toBe(true);
+    expect(requestCompleteness(pinned).percent).toBe(10);
+    expect(requestCompleteness(pinned).gaps.map((g) => g.label)).not.toContain("موقع المشروع على الخرائط");
+    const half = request({ lat: 24.7136 });
+    expect(hasSiteLocation(half)).toBe(false);
+    expect(requestCompleteness(half).percent).toBe(0);
+    expect(hasSiteLocation(request({ lng: 46.6753 }))).toBe(false);
+    // A pin at 0 is still both coordinates.
+    expect(hasSiteLocation(request({ lat: 0, lng: 0 }))).toBe(true);
+    // The link alone still counts, and the two together are worth ten, not twenty.
+    expect(hasSiteLocation(request({ locationUrl: "https://maps.app.goo.gl/abc" }))).toBe(true);
+    expect(requestCompleteness(request({ lat: 24.7, lng: 46.6, locationUrl: "https://maps.app.goo.gl/abc" })).percent).toBe(10);
+  });
+
+  it("the model reads a coordinate only as a number, as the app's fromJson does (`e['lat'] is num`)", () => {
+    for (const bad of ["24.7", null, undefined, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+      const r = request({ lat: bad, lng: 46.6753 });
+      expect(r.lat, String(bad)).toBeNull();
+      expect(hasSiteLocation(r), String(bad)).toBe(false);
+    }
+    expect(request().lat).toBeNull();
+    expect(request().lng).toBeNull();
+  });
+
+  it("the customer's own project (D10/D9) carries its pin onto the model, and «مشاريعي»'s row scores it", () => {
+    const m = (lat: number | null, lng: number | null): MyRequest => ({
+      id: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b", slug: "s", details: "ترميم حمام", status: "open", reviewNote: "",
+      cityId: 1, districtId: null, projectTypeKey: null, contractScope: null, budgetMin: 5000, budgetMax: 0, isUrgent: false,
+      applicationsCount: 0, views: 0, tradeIds: [3], sitePhotos: [{ uploadId: null, url: "https://x/a.webp" }],
+      inspirationPhotos: [], locationUrl: "", lat, lng, specs: {}, postedAt: "2026-10-23T06:00:00.000Z",
+      publishedAt: null, completedAt: null, cancelledAt: null, takenDown: false,
+    });
+    const labels = new Map([[3, "سباك"]]);
+    const placed = requestFromMine(m(24.7136, 46.6753), "الرياض", labels, "");
+    expect([placed.request.lat, placed.request.lng]).toEqual([24.7136, 46.6753]);
+    // 18 (a photo) + 12 (a budget) + 8 (a trade) = 38, «مختصر»; the pin's ten make it 48, «مفصّل».
+    expect(requestRowFromMine(m(24.7136, 46.6753), "الرياض", labels, "").readiness).toBe("detailed");
+    expect(requestRowFromMine(m(null, null), "الرياض", labels, "").readiness).toBe("thin");
+    expect(requestRowFromMine(m(24.7136, null), "الرياض", labels, "").readiness).toBe("thin");
   });
 });

@@ -42,8 +42,8 @@ export function requestFromMine(
     isOpen: m.status === "open", status: m.status, completedAt: m.completedAt ?? "", reviewNote: m.reviewNote,
     applicationsCount: m.applicationsCount, views: m.views, services, budgetMin: m.budgetMin, budgetMax: m.budgetMax,
     images: site.map((p) => p.url), inspirationImages: inspiration.map((p) => p.url), isUrgent: m.isUrgent,
-    locationUrl: m.locationUrl, projectType: m.projectTypeKey ?? "", contractScope: m.contractScope ?? "",
-    specs: m.specs,
+    locationUrl: m.locationUrl, lat: m.lat, lng: m.lng, projectType: m.projectTypeKey ?? "",
+    contractScope: m.contractScope ?? "", specs: m.specs,
   }, { id: m.id, customerPhone: phone });
   return {
     request,

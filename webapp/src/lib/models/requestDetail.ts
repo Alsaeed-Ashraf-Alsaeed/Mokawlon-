@@ -38,7 +38,7 @@
  * out of this shape is what stops the next edit re-adding one from the Firestore document.
  */
 import {
-  budgetLabel, locationLabel, requestDate, requestSlugFor, requestTitle, scopeOf, shownStatus,
+  askedServiceFromJson, budgetLabel, locationLabel, requestDate, requestSlugFor, requestTitle, scopeOf, shownStatus,
   specOf, type AskedServiceModel, type AskedServiceStatus,
 } from "./askedService";
 import { requestCompleteness, type RequestReadiness } from "./completeness";
@@ -281,9 +281,14 @@ export function requestDetailFromCore(
     sitePhotos: d.sitePhotos,
     inspirationPhotos: d.inspirationPhotos,
     brief: briefOf(d.projectTypeKey, d.contractScope, d.specs),
-    // Computed from the whole Firestore document; core publishes the answers but not the
-    // scoring inputs the model reads, and a half-computed bucket would be worse than none.
-    readiness: null,
+    // The app's readiness card (full_asked_service_page.dart `_readinessCard`, «2-yes»), scored on the D2 row its page
+    // holds: the brief's answers, the site photos, the budget, the trades, the words, and the place where D2 sends one
+    // (`siteLocation`: to the contractor with a live hire alone, so never on this page, which is read as nobody).
+    readiness: requestCompleteness(askedServiceFromJson({
+      serviceDetails: d.details, services: names.trades, budgetMin: d.budgetMin ?? 0, budgetMax: d.budgetMax ?? 0,
+      images: d.sitePhotos, projectType: d.projectTypeKey ?? "", contractScope: d.contractScope ?? "", specs: d.specs,
+      locationUrl: d.siteLocation?.url ?? "", lat: d.siteLocation?.lat ?? null, lng: d.siteLocation?.lng ?? null,
+    })).readiness,
     writeKey: null,
     customerName: null,
     quoteKey: d.id,

@@ -135,6 +135,12 @@ export interface AskedServiceModel {
   /** Already gated to known maps hosts. Empty when the stored value was not
    *  one, so nothing downstream has to remember to check. */
   locationUrl: string;
+  /** The pin on the map, where the read carries one (the app's `lat`/`lng`): the customer's own row (D10's), and D2's
+   *  `siteLocation`, which the server sends to the contractor with a live hire alone. The form has asked for a pin and
+   *  no link since 10 Nov 2026 (00a0fd7f), so a project can have a place and no `locationUrl`. Null, or absent, where
+   *  the read has none. */
+  lat?: number | null;
+  lng?: number | null;
   /** A `kProjectTypes` key, or `""` on every request written before the
    *  catalogue existed. Top-level rather than inside `specs` because both front
    *  ends must know which questions were asked before they can render the
@@ -185,6 +191,8 @@ const cleanList = (v: unknown, cap: number): string[] =>
     .map((s) => s.trim())
     .slice(0, cap);
 
+const coordinate = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
 export function askedServiceFromJson(
   e: Record<string, unknown>,
   opts: { id?: string; customerPhone?: string } = {},
@@ -223,6 +231,9 @@ export function askedServiceFromJson(
     // maps host never enters the model. `safeMapsUrl` is the web's stricter
     // twin of `AskedService.mapsUrlOrEmpty` — it also rejects plain http.
     locationUrl: safeMapsUrl(asString(e.locationUrl)),
+    // A number or nothing, as the app's fromJson reads them (`e['lat'] is num`).
+    lat: coordinate(e.lat),
+    lng: coordinate(e.lng),
     // Kept as stored, unknown keys included: a request written by a newer build
     // must survive a round trip through an older one rather than losing the
     // answers this build could not render.
