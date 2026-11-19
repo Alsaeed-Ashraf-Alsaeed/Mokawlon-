@@ -155,8 +155,9 @@ describe("rounds", () => {
     // The rules bound this list's LENGTH and nothing else.
     const a = offer({ rounds: ["nonsense", 7, null, round()] });
     expect(a.rounds).toHaveLength(1);
-    const b = offer({ rounds: Array.from({ length: 20 }, () => round()) });
-    expect(b.rounds).toHaveLength(8);
+    // Twenty, the app's kMaxQuoteRounds since 0489 (price talks, owner 18 Nov 2026: «… and so on till one agrees»).
+    const b = offer({ rounds: Array.from({ length: 25 }, () => round()) });
+    expect(b.rounds).toHaveLength(20);
   });
 
   it("an unknown side and kind degrade rather than throwing", () => {
@@ -187,12 +188,14 @@ describe("rounds", () => {
     const side = (a: Application) => [canCounterAs(a, "customer"), canCounterAs(a, "contractor")];
     expect(side(offer({ rounds: [round()] }))).toEqual([true, false]);
     expect(side(offer({ rounds: [round(), round({ by: "customer" })] }))).toEqual([false, true]);
-    // Nobody owes a reply: no round yet, or the exchange ended with an acceptance or a decline.
+    // Nobody owes a reply: no round yet, or the exchange ended with a decline.
     for (const ended of [
       offer({}),
-      offer({ rounds: [round({ by: "customer" }), round({ kind: "accepted" })] }),
       offer({ rounds: [round({ by: "customer" }), round({ kind: "declined" })] }),
     ]) expect(side(ended)).toEqual([true, true]);
+    // An agreement ends the talk (price talks, owner 18 Nov 2026; 0489's round_agreed, the app's isAgreed): nobody files
+    // another round on an agreed price.
+    expect(side(offer({ rounds: [round({ by: "customer" }), round({ kind: "accepted" })] }))).toEqual([false, false]);
     // An approved or withdrawn quote with a counter last waits on nobody and takes no round: «بانتظار رد الطرف
     // الآخر» stayed on an approved quote.
     for (const status of ["approved", "withdrawn"]) {
@@ -214,10 +217,11 @@ describe("rounds", () => {
     // A pending quote is open on either build (CONTROL for the API arm above: the closing is the status's doing).
     expect(awaitingRoundFrom(offer({ rounds: [round()] }), "api")).toBe("customer");
     expect(canCounterAs(offer({ rounds: [round()] }), "customer", "api")).toBe(true);
-    // The cap holds for the side whose turn it is (CONTROL: seven rounds leave the turn open).
+    // The cap holds for the side whose turn it is — twenty since 0489 (price talks, owner 18 Nov 2026) — (CONTROL:
+    // nineteen rounds leave the turn open).
     const rounds = (n: number) => Array.from({ length: n }, (_, i) => round({ by: i % 2 ? "customer" : "contractor" }));
-    expect(canCounterAs(offer({ rounds: rounds(8) }), "contractor")).toBe(false);
-    expect(canCounterAs(offer({ rounds: rounds(7) }), "customer")).toBe(true);
+    expect(canCounterAs(offer({ rounds: rounds(20) }), "contractor")).toBe(false);
+    expect(canCounterAs(offer({ rounds: rounds(19) }), "customer")).toBe(true);
   });
 
   it("standingPrice is the last number named, not the first", () => {
