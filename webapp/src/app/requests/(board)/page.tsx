@@ -106,7 +106,7 @@ export default async function RequestsPage({
     });
     return {
       rows: page.cards.map((c, i) => (
-        <RequestCard key={c.href} request={c} index={i} />
+        <RequestCard key={c.href} request={c} index={i} ownDoors />
       )),
       next: page.nextCursor,
       href: page.nextCursor ? withCursor(baseHref, page.nextCursor) : null,
@@ -229,7 +229,7 @@ export default async function RequestsPage({
                     lists all of them at once. The date is already the unique
                     id. */}
                 {cards.map((c, i) => (
-                  <RequestCard key={c.href} request={c} index={i} />
+                  <RequestCard key={c.href} request={c} index={i} ownDoors />
                 ))}
               </AppendList>
             )}

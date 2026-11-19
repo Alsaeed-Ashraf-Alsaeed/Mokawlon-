@@ -4,6 +4,7 @@
 import Image from "next/image";
 import { CardLink } from "@/components/nav/CardLink";
 import { CardSaveButton } from "@/components/requests/CardSaveButton";
+import { BoardCardItem } from "@/components/requests/BoardOwnDoors";
 import { STATUS_LABEL, type AskedServiceStatus } from "@/lib/models/askedService";
 import { arabicRelativeTime } from "@/lib/models/time";
 import {
@@ -33,15 +34,22 @@ import { safeImageUrl } from "@/lib/safe";
  * `compact` is the app's carousel form (`ProjectCard(compact: true)`, the home's «المشاريع المعروضة»): the place on one
  * line, the description in two lines at most with a smaller photo beside it, two trades on one line, no views and no
  * save button («not on the carousel's narrow card»), a narrower price box.
+ *
+ * `ownDoors` is the board's (`AskedServicesPage._row`): under a card of the visitor's own project, «حذف» and then «تعديل»
+ * while it may be edited (`BoardCardItem`, which learns which are the visitor's from ONE read for the whole board). The
+ * card itself is drawn the same for everybody; a guest's board, and any other list, draws no door.
  */
 export function RequestCard({
   request,
   index = 0,
   compact = false,
+  ownDoors = false,
 }: {
   request: RequestCardView;
   index?: number;
   compact?: boolean;
+  /** The board's own doors under a card of the visitor's (Postgres cards alone carry the project's id). */
+  ownDoors?: boolean;
 }) {
   const open = request.status === "open";
   const posted = request.postedAt ? arabicRelativeTime(request.postedAt) : null;
@@ -50,10 +58,9 @@ export function RequestCard({
   // «مشاريعي», design D), so the app's `!_own` holds for every card drawn here.
   const invites = request.applicationsCount === 0 && open;
 
-  return (
-    <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
-      {/* The save button is a sibling of the link, never inside it (a button in a link is two targets in one), laid
-          over the strip's end; `group/req` lets the strip make room for it once it is drawn. */}
+  // The save button is a sibling of the link, never inside it (a button in a link is two targets in one), laid over the
+  // strip's end; `group/req` lets the strip make room for it once it is drawn.
+  const card = (
       <div className="group/req relative h-full">
         {/* The card's words are the poster's own, and a pasted link or any long unbroken run in them breaks to the
             card's width (<body>'s overflow-wrap: anywhere, WRAP-SET); `wrap-anywhere` repeats it here as a pin. A plain
@@ -127,6 +134,17 @@ export function RequestCard({
         </CardLink>
         {request.saveId && !compact && <CardSaveButton projectId={request.saveId} />}
       </div>
+  );
+  if (ownDoors && request.saveId && !compact) {
+    return (
+      <BoardCardItem projectId={request.saveId} details={request.details} index={index}>
+        {card}
+      </BoardCardItem>
+    );
+  }
+  return (
+    <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
+      {card}
     </li>
   );
 }

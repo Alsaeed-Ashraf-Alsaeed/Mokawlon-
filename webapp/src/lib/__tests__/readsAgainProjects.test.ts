@@ -33,6 +33,13 @@ describe("G's pages read again when shown, as the app's do", () => {
     });
   }
 
+  it("the board's copy of the visitor's own projects reads again by the same watch, never a listener of its own", () => {
+    const doors = site("components/requests/BoardOwnDoors.tsx");
+    expect(doors).toContain('import { watchShown } from "@/components/nav/ReadsAgainWhenShown";');
+    expect(doors).toContain("unwatch = watchShown(() => void load(), document, window);");
+    expect(doors).not.toContain("addEventListener(\"visibilitychange\"");
+  });
+
   it("the cards' saved copy reads again by the same watch, never a listener of its own", () => {
     const card = site("components/requests/CardSaveButton.tsx");
     expect(card).toContain('import { watchShown } from "@/components/nav/ReadsAgainWhenShown";');

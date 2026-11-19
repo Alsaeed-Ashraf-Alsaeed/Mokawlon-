@@ -42,3 +42,18 @@ export interface MyRequestRow {
 export function myRequests(limit: number, fetcher?: typeof fetch): Promise<ApiResult<{ items: MyRequestRow[] }>> {
   return apiGet<{ items: MyRequestRow[] }>(`/me/requests?limit=${limit}`, fetcher);
 }
+
+/** How many of the visitor's own the board's doors ask for: D9's one page, its most (`limit` maximum 50). */
+export const OWN_ON_BOARD_LIMIT = 50;
+
+/** GET /me/requests?limit=50 (D9), answered as it comes: the board's one read of which projects are the visitor's
+ *  (`ownProjectsFrom` reads it). */
+export function myRequestsOnBoard(fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
+  return apiGet<unknown>(`/me/requests?limit=${OWN_ON_BOARD_LIMIT}`, fetcher);
+}
+
+/** GET /me/requests/:id (D10): one of the customer's own projects, whole — what an edit sends back, D4 replacing the
+ *  row. A project that is not the visitor's is a 404, as a missing one is. */
+export function myRequestWhole<T>(id: string, fetcher?: typeof fetch): Promise<ApiResult<T>> {
+  return apiGet<T>(`/me/requests/${encodeURIComponent(id)}`, fetcher);
+}

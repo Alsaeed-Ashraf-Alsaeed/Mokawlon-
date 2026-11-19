@@ -4,8 +4,8 @@
 // E-a (the owner, 19 Nov 2026, first-hand: «E-a»): a project is not edited once an offer is accepted — the site's half of
 // the app's e1efee483 (edit_once_hired_test.dart). In progress, completed and cancelled are past it: D4 refuses the edit
 // `edit_hired`, and every door to the edit form asks ownerMayEdit: «تعديل» at the top of the project's page (its «أضف صور
-// الموقع» is projectPageOwner.test.ts's), and «تعديل» on «مشاريعي»'s card. The site's board card has no door to the edit
-// (the app's has «تعديل» under a card of the visitor's own), and is held to having none. A form opened before the hire and
+// الموقع» is projectPageOwner.test.ts's), «تعديل» on «مشاريعي»'s card, and «تعديل» under a board card of the visitor's own
+// (the app's asked_services_page.dart `_row`; the site's BoardOwnDoors, its states drawn in boardOwn.test.ts). A form opened before the hire and
 // sent after it is told why, in the app's sentence. Each rule with the fixture where the wrong answer exists: a project
 // closed by hand (no hire) beside a cancelled one, and «حذف» or «إجراءات» still drawn where «تعديل» is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -152,14 +152,19 @@ describe("«تعديل» on «مشاريعي»'s card", () => {
 });
 
 describe("«تعديل» under the board's card", () => {
-  it("the app's asks ownerMayEdit; the site's board card has no door to the edit to ask it", () => {
+  it("the app's asks ownerMayEdit, and so does the site's: the board's own doors (BoardOwnDoors.tsx, boardOwn.ts)", () => {
     const board = repo("mobile-app/lib/ui/pages/asked_services_page.dart");
     expect(board).toContain("final bool mayEdit = isMine && ownerMayEdit(askedService);");
     expect(board).toMatch(/if \(mayEdit\)\n\s+_cardAction\(\n\s+label: 'تعديل',/);
-    // The site's board names no customer (requestCard.ts), so its card cannot tell the visitor's own and draws none of the
-    // owner's doors. One added there asks ownerMayEdit, as the app's does.
-    const site = repo("webapp/src/components/RequestCard.tsx");
-    for (const door of ["/edit", "تعديل"]) expect(site, door).not.toContain(door);
+    // The card draws no door of its own: the board's doors are BoardOwnDoors' alone, and their «تعديل» asks the rule
+    // through boardDoors (boardOwn.test.ts draws each state).
+    const card = repo("webapp/src/components/RequestCard.tsx");
+    expect(card).not.toContain("/edit");
+    const rule = repo("webapp/src/lib/models/boardOwn.ts");
+    expect(rule).toContain("return { canDelete: true, mayEdit: ownerMayEdit(own.status, own.cancelled) };");
+    const doors = repo("webapp/src/components/requests/BoardOwnDoors.tsx");
+    expect(doors).toContain("const { canDelete, mayEdit } = boardDoors(own);");
+    expect(doors).toMatch(/\{mayEdit && \(\n\s+<button/);
   });
 });
 
