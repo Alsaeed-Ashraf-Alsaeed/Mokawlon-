@@ -6,14 +6,12 @@
 // arbitrary `transition-[…]` that does not name it, or under `transition-colors` / `-opacity` / `-shadow`, lands the move in one
 // frame: the press that was to shrink snaps, the card that was to lift jumps. `transition`, `transition-all` and
 // `transition-transform` cover all three (v4's `transition-transform` is `transform, translate, scale, rotate`). The inbox's own
-// files are held by inboxMotion.test.ts (N10), which they are left to.
+// files are scanned too, beside inboxMotion.test.ts (N10): once N10's pass landed, the integrator dropped their exclusion.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const SRC = join(__dirname, "..", "..");
-/** N10's files: inboxMotion.test.ts holds their transitions. */
-const LEFT_TO_N = /^(components\/me\/NotificationList\.tsx|components\/me\/notifications\/|app\/me\/notifications\/)/;
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -67,7 +65,6 @@ export function unplayedMoves(unit: string): string[] {
 describe("the site's transitions name what they move (worker V13, 19 Nov 2026)", () => {
   const all = sources(SRC)
     .map((path) => relative(SRC, path))
-    .filter((file) => !LEFT_TO_N.test(file))
     .flatMap((file) => units(readFileSync(join(SRC, file), "utf8")).map((unit) => ({ file, unit })));
 
   it("the scan finds the moving classes it holds: more than eighty that move under a transition of their own", () => {
