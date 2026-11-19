@@ -181,6 +181,14 @@ describe("the card as it renders", () => {
   const render = (card: ContractorCardView) =>
     renderToStaticMarkup(createElement("ul", null, createElement(ContractorCard, { worker: card, index: 0 })));
 
+  it("the name is drawn whole on up to two lines, never cut to one (three to a row leave it about 120px)", () => {
+    const html = render(contractorCardFromCore(core({ name: "مؤسسة ضحى القمة للمقاولات العامة" }), names));
+    const [, cls] = html.match(/<h3 data-card-name="true" class="([^"]*)"/) ?? [];
+    expect(cls?.split(" ")).toEqual(expect.arrayContaining(["line-clamp-2", "min-w-0"]));
+    expect(cls?.split(" ")).not.toContain("truncate");
+    expect(html).toContain("مؤسسة ضحى القمة للمقاولات العامة");
+  });
+
   it("a full card: its link, name, badge, city, three chips and a count, the response, the works and the join", () => {
     const html = render(contractorCardFromCore(core(), names));
     expect(html).toContain('href="/contractor/moassasat-albinaa-7h3k"');

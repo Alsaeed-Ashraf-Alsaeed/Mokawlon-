@@ -61,11 +61,17 @@ export function ContractorCard({
           />
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <h3 className="truncate text-[17px] font-bold leading-snug text-ink">
+            {/* The name whole on up to two lines, then cut: at three cards to a row the stars at the card's end leave the name
+                about 120px, and one cut line said «مؤسسة ضحـ…» (V6's look pass, 19 Nov 2026). The badge sits on its first line. */}
+            <div className="flex items-start gap-1.5">
+              <h3 data-card-name className="line-clamp-2 min-w-0 text-[17px] font-bold leading-snug text-ink">
                 {worker.name}
               </h3>
-              {worker.verified && <VerifiedBadge />}
+              {worker.verified && (
+                <span className="mt-[3px] flex shrink-0">
+                  <VerifiedBadge />
+                </span>
+              )}
             </div>
 
             {/* The city, and beside it the «busy» pill: under the name, where its words show whole (the app's 15 Nov 2026
