@@ -33,7 +33,7 @@
  *
  * ## What only a Firestore page carries, until the write flip
  *
- *  - `writeKey`: the phone the six widgets are keyed by. `null` on Postgres, and
+ *  - `writeKey`: the phone the page's Firestore-writing widgets are keyed by. `null` on Postgres, and
  *    `pageActions` below is where the page asks which widgets a view can support.
  *  - `verificationLine`'s in-between states, «قيد المراجعة» and «مرفوض». Core publishes only
  *    whether a contractor is verified: pending is between them and the platform.
@@ -42,7 +42,7 @@
  *
  *  - `saveKey`: the contractor's account id, what the save toggle saves while visitors sign in
  *    on the new backend (W-2u: L2 and L3 by the API's own id), who the review form reviews
- *    there (W-6a: B7 and F1), and whose reply widget it is (W-6b: B1 and F3). The directory's API answers it
+ *    there (W-6a: B7 and F1). The directory's API answers it
  *    to anybody, and the page's own address falls back to it when there is no slug. `null` on
  *    Firestore.
  *
@@ -103,7 +103,7 @@ export interface ContractorDetailView {
   jobsDone: number;
   /** The rate as the contractor wrote it, `''` when none. */
   hourlyRate: string;
-  /** Firestore only: the phone the page's six Firestore-writing widgets are keyed by. */
+  /** Firestore only: the phone the page's Firestore-writing widgets are keyed by. */
   writeKey: { phone: string } | null;
   /** Postgres only: the contractor's account id, what the save toggle saves on the new backend (W-2u). */
   saveKey: string | null;
@@ -123,9 +123,8 @@ export interface PortfolioView {
 
 /** Which of the page's Firestore-writing widgets a view can support. */
 export interface PageActions {
-  /** The review form, the reply under each review, the lead counter, chat, save, report, the invitation to quote. */
+  /** The review form, the lead counter, chat, save, report, the invitation to quote. */
   review: boolean;
-  reply: boolean;
   leadCounter: boolean;
   chat: boolean;
   save: boolean;
@@ -134,11 +133,11 @@ export interface PageActions {
 }
 
 /**
- * The page decides its widgets here, where a test reaches the decision. All six write
- * Firestore keyed by the contractor's phone, so all six stand or fall with the write key.
+ * The page decides its widgets here, where a test reaches the decision. Those that write
+ * Firestore are keyed by the contractor's phone, so they stand or fall with the write key.
  * The call and WhatsApp LINKS are not widgets: they are the number itself, and stay. In a
- * build for the new backend (`signIn` "api") the save is the API's instead (W-2u), and so are
- * the review form (W-6a, B7 and F1) and the reply (W-6b, F3), each by the contractor's id, so they stand with
+ * build for the new backend (`signIn` "api") the save is the API's instead (W-2u), and so is
+ * the review form (W-6a, B7 and F1), each by the contractor's id, so they stand with
  * `saveKey`: a Firestore page there has no id to address, and a Postgres page in a Firebase
  * build no document. So does the lead counter (W-8k): the API's C9 tells the contractor, by their id. And the
  * invitation to quote (W-8l), which exists on the new backend only: the site never had it on Firebase, and no new
@@ -148,7 +147,7 @@ export interface PageActions {
 export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase"): PageActions {
   const writable = v.writeKey !== null;
   return {
-    review: signIn === "api" ? v.saveKey !== null : writable, reply: signIn === "api" ? v.saveKey !== null : writable,
+    review: signIn === "api" ? v.saveKey !== null : writable,
     leadCounter: signIn === "api" ? v.saveKey !== null : writable,
     chat: signIn === "api" ? v.saveKey !== null : writable, save: signIn === "api" ? v.saveKey !== null : writable,
     report: signIn === "api" ? v.saveKey !== null : writable,

@@ -50,7 +50,7 @@ import { Section as SiteSection } from "@/components/layout/Section";
  * It reads a `ContractorDetailView` and cards, from whichever database public pages read
  * (8c), and nothing else. The address is the phone on Firestore and the name slug on
  * Postgres, where no address carries a number (owner, 18 September 2026) and every other
- * address is a permanent redirect to the slug. The six widgets that write Firestore keyed
+ * address is a permanent redirect to the slug. The widgets that write Firestore keyed
  * by the phone render only where `pageActions` says the view can support them.
  */
 export const revalidate = 3600;

@@ -71,12 +71,12 @@ describe("a Firestore contractor's page says what the live page said", () => {
     expect(v.writeKey).toEqual({ phone: PHONE });
     expect([v.jobsDone, v.portfolioTotal, v.hourlyRate]).toEqual([2, 1, "200 ريال"]);
     expect(v.saveKey).toBeNull();
-    expect(pageActions(v, "firebase")).toEqual({ review: true, reply: true, leadCounter: true, chat: true, save: true, report: true, invite: false });
+    expect(pageActions(v, "firebase")).toEqual({ review: true, leadCounter: true, chat: true, save: true, report: true, invite: false });
   });
 
   it("in a build for the new backend it has no id to save by, so no save (W-2u)", () => {
     const fsInApi = pageActions(detailFromUser(user({})), "api");
-    expect([fsInApi.save, fsInApi.review, fsInApi.reply, fsInApi.invite]).toEqual([false, false, false, false]);
+    expect([fsInApi.save, fsInApi.review, fsInApi.invite]).toEqual([false, false, false]);
   });
 });
 
@@ -116,21 +116,21 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
     expect(v.whatsapp).toBe("");
     expect(v.writeKey).toBeNull();
     expect(JSON.stringify(v)).not.toContain("552170006");
-    expect(pageActions(v, "firebase")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false, invite: false });
+    expect(pageActions(v, "firebase")).toEqual({ review: false, leadCounter: false, chat: false, save: false, report: false, invite: false });
   });
 
-  it("the account id, which the directory's API answers to anybody, keys the save, the review form and the reply, and nothing else (W-2u, W-6a, W-6b)", () => {
+  it("the account id, which the directory's API answers to anybody, keys the save and the review form, and nothing else (W-2u, W-6a)", () => {
     expect(v.saveKey).toBe("01890a5d-ac96-774b-bcce-b302099d0001");
     // Beside saveKey, only the address carries it, and only for a row with no slug.
     const { saveKey: _saveKey, ...rest } = v;
     expect(JSON.stringify(rest)).not.toContain("01890a5d-ac96-774b-bcce-b302099d0001");
-    // The save, the review form, the reply and the lead counter stand in a build for the new backend, by that id (B7, F1,
-    // B1, F3, and W-8k: C9). The lead counter was false here until W-8k, which makes that untrue by design; the
+    // The save, the review form and the lead counter stand in a build for the new backend, by that id (B7, F1,
+    // and W-8k: C9). The lead counter was false here until W-8k, which makes that untrue by design; the
     // invitation (W-8l) is the new backend's alone; the report menu, false here until W-10a, by the same id (O1 and M2
     // by account); and «مراسلة», false here until W-14c, by the same id (J2 by account).
-    expect(pageActions(v, "api")).toEqual({ review: true, reply: true, leadCounter: true, chat: true, save: true, report: true, invite: true });
+    expect(pageActions(v, "api")).toEqual({ review: true, leadCounter: true, chat: true, save: true, report: true, invite: true });
     // With no id to address, none of them on the new backend.
-    expect(pageActions({ ...v, saveKey: null }, "api")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false, invite: false });
+    expect(pageActions({ ...v, saveKey: null }, "api")).toEqual({ review: false, leadCounter: false, chat: false, save: false, report: false, invite: false });
   });
 
   it("a body that STILL carries numbers (an older server) is not read: the page gets none", () => {
