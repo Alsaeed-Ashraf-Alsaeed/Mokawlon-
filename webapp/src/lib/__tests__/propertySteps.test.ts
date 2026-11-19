@@ -202,6 +202,8 @@ describe("the form walks them", () => {
     const [el] = all(tree, (e) => e.type === "form");
     await (el.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
     // The problem, then the move (`goTo`): forward (travel 1) to step 1, the problem said on it.
-    expect(sets.calls).toEqual(["اختر المدينة من القائمة", 1, 1, "اختر المدينة من القائمة"]);
+    // The photo wait is asked first (the app's _submit: uploads, then the cap, then every step): its own state update.
+    expect(typeof sets.calls[0]).toBe("function");
+    expect(sets.calls.slice(1)).toEqual(["اختر المدينة من القائمة", 1, 1, "اختر المدينة من القائمة"]);
   });
 });

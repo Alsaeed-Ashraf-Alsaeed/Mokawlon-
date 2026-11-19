@@ -50,6 +50,8 @@ import {
 } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { ImagePicker } from "@/components/ImagePicker";
+import { UploadWaitLine } from "@/components/UploadWaitLine";
+import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { keepDigits } from "@/lib/digits";
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
@@ -252,6 +254,8 @@ export function PropertyForm({
   // The five steps (`_step`), and which way the last move went: a panel slides in from the side the visitor travels to.
   const [step, setStep] = useState(0);
   const [travel, setTravel] = useState<1 | -1>(1);
+  /** Photos still uploading (the app's 10875792): the send reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
+  const wait = useUploadWait();
 
   const spec = typeKey ? typeSpec(typeKey) : undefined;
   const offerMeta = offer ? offerInfo(offer) : undefined;
@@ -515,6 +519,9 @@ export function PropertyForm({
     // landed when a fast double-tap's second event fires; two submits here
     // create two listings under two ids, both in the review queue.
     if (busy) return;
+    // A photo joins the list only once its upload is done, so a send now would go without it (property_form_page.dart's
+    // _submit asks it first, before the cap).
+    if (wait.holds()) return;
     // The cap of five waiting ads FIRST, as the server asks it (83ddc56a): a publisher at the cap is told so before being
     // sent to verify a licence at REGA for an ad that cannot go.
     if (api && !existing && pendingCount >= MAX_PENDING_PROPERTIES) {
@@ -866,6 +873,7 @@ export function PropertyForm({
               hint={`${MIN_PROPERTY_IMAGES} صور على الأقل وحتى ${MAX_PROPERTY_IMAGES} — صور واضحة من الداخل والخارج تسرّع اعتماد الإعلان`}
               disabled={busy}
               upload={pickPhoto}
+              onUploadingChanged={wait.reporter("photos")}
             />
           </div>
         )}
@@ -1112,10 +1120,13 @@ export function PropertyForm({
           }}
         />
       )}
+      <div className="mt-3">
+        <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.property}</UploadWaitLine>
+      </div>
       <StepNav
         step={step}
         busy={busy}
-        sendLabel={busy ? "جارٍ الإرسال…" : existing ? "إعادة الإرسال للمراجعة" : "إرسال للمراجعة"}
+        sendLabel={busy ? "جارٍ الإرسال…" : wait.label(existing ? "إعادة الإرسال للمراجعة" : "إرسال للمراجعة")}
         onBack={() => goTo(step - 1)}
         onNext={next}
       />

@@ -245,3 +245,14 @@ describe("«إضافة مشروع سابق» waits for its pictures (profile_she
     expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.portfolio}</UploadWaitLine>");
   });
 });
+
+describe("the property form waits for its photos (property_form_page.dart, 10875792)", () => {
+  const form = site("components/properties/PropertyForm.tsx");
+
+  it("asks the wait first at the send, before the cap (as _submit), hears its picker, reads «جارٍ رفع الصور…» and says its own line", () => {
+    expect(form).toMatch(/if \(busy\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(wait\.holds\(\)\) return;\n(?:\s*\/\/[^\n]*\n)*\s*if \(api && !existing && pendingCount >= MAX_PENDING_PROPERTIES\)/);
+    expect(form).toContain('onUploadingChanged={wait.reporter("photos")}');
+    expect(form).toMatch(/: wait\.label\(existing\s+\? "إعادة الإرسال للمراجعة"\s+: "إرسال للمراجعة"\)\}/);
+    expect(form).toContain("<UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.property}</UploadWaitLine>");
+  });
+});
