@@ -95,7 +95,7 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   verified: false, nafathVerified: false, joinedAt: "2025-01-02", isAvailable: true,
   ratingCount: 39, ratingAvg: 4.5, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
   trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
-  portfolio: [], portfolioTotal: 0, jobsDoneCount: 0, ...over,
+  portfolio: [], portfolioTotal: 0, jobsDoneCount: 0, overall: { count: 39, avg: 4.5 }, ...over,
 });
 const coreReview = (i: number): CoreReview => ({
   id: `r${i}`, rate: 5, body: `نص ${i}`, reply: null, repliedAt: null, writtenAt: "2026-01-02T07:00:00.000Z",

@@ -81,7 +81,8 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   verified: false, nafathVerified: false, joinedAt: "2025-01-02", isAvailable: true,
   ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
   trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
-  portfolio: Array.from({ length: 12 }, (_, i) => work(i + 1)), portfolioTotal: 23, jobsDoneCount: 0, ...over,
+  portfolio: Array.from({ length: 12 }, (_, i) => work(i + 1)), portfolioTotal: 23, jobsDoneCount: 0,
+  overall: { count: 0, avg: null }, ...over,
 });
 const names = { trades: ["سباكة"], city: "الرياض" };
 

@@ -57,7 +57,7 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   portfolio: [{ id: "p1", ordinal: 1, title: "فيلا", note: "تشطيب", imageUrl: "https://x/p.webp",
     photos: ["https://x/p.webp", "https://x/p2.webp", "https://x/p3.webp"],
     tradeIds: [7], cityId: 1, completedOn: "2025-03-04" }],
-  portfolioTotal: 14, jobsDoneCount: 2, ...over,
+  portfolioTotal: 14, jobsDoneCount: 2, overall: { count: 0, avg: null }, ...over,
 });
 const coreReview: CoreReview = {
   id: "r1", rate: 5, body: "ممتاز", reply: null, repliedAt: null, writtenAt: "2025-02-02T07:00:00.000Z",
