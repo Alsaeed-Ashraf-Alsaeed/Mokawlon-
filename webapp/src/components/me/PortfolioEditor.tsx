@@ -4,11 +4,13 @@
 "use client";
 
 import { projectPhotosLabel } from "@/lib/projectPhotos";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BusyLabel } from "@/components/Busy";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
+import { SendButton, sendPhase } from "./SendButton";
+import { MORPH_HOLD } from "@/components/ui/MorphButton";
 import { ACCEPTED } from "@/lib/imageAccept";
 import { apiMessage, photoMessage } from "@/lib/api/messages";
 import { addProject, PROJECT_PHOTOS_MAX, removeProject } from "@/lib/api/portfolio";
@@ -80,6 +82,13 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
   const wait = useUploadWait();
   const uploadingNow = wait.reporter("photos");
   const [busy, setBusy] = useState(false);
+  /** Just added: «أضف المشروع» shows its ✓ «تم إضافة المشروع» for the shared button's hold, then reads as before. */
+  const [added, setAdded] = useState(false);
+  useEffect(() => {
+    if (!added) return;
+    const settle = setTimeout(() => setAdded(false), MORPH_HOLD);
+    return () => clearTimeout(settle);
+  }, [added]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -160,6 +169,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
       setTitle("");
       setNote("");
       setPhotos([]);
+      setAdded(true);
       setNotice(PORTFOLIO_COPY.added);
       router.refresh();
     } finally {
@@ -313,14 +323,16 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
           </label>
         </div>
 
-        <button
+        {/* Never held for a picture on its way: the press is what says to wait. */}
+        <SendButton
           type="button"
           onClick={add}
-          disabled={busy}
-          className="btn btn-primary mt-6 disabled:opacity-60"
-        >
-          <BusyLabel busy={busy} busyText="جارٍ الإضافة…">{wait.label("أضف المشروع")}</BusyLabel>
-        </button>
+          phase={sendPhase({ sent: added, busy, uploading: wait.uploading > 0 })}
+          label="أضف المشروع"
+          busyLabel="جارٍ الإضافة…"
+          doneLabel={PORTFOLIO_COPY.added}
+          className="mt-6"
+        />
         <div className="mt-3">
           <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.portfolio}</UploadWaitLine>
         </div>
