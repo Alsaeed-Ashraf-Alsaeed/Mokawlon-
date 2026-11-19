@@ -1,10 +1,10 @@
 // منصة مقاولون — «توثيق الهوية عبر النفاذ» on the new backend (W-3d): the page drawn from the account's own read (B1) and
-// the gate core serves, as /me and /me/profile read them; the button starting through T1, through the door; the
-// callable moved out of the panel word for word; the panel asking only its engine; T2's every word one the page can
+// the gate core serves, as /me and /me/profile read them; no redirect engine on that build (it verifies through the
+// Nafath sheet and never draws the panel); the callable moved out of the panel word for word; the panel asking only its engine; T2's every word one the page can
 // say; and what a build for the new backend downloads with the panel. The component runs as a function, its state held
 // by stand-ins for React's hooks, so a press is the handler the browser calls.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { specifiers, staticReach, staticSpecifiers } from "./codeScan";
 
@@ -58,20 +58,6 @@ const text = (node: unknown): string =>
   Array.isArray(node) ? node.map(text).join("") : typeof node === "string" || typeof node === "number" ? String(node)
     : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
 
-/** A stand-in for the API: each request recorded as "METHOD path body", answered by `answer`. */
-function api(answer: (method: string, path: string) => { status: number; body?: unknown } | "unreachable") {
-  const sent: string[] = [];
-  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
-    const method = init?.method ?? "GET";
-    sent.push(`${method} ${url}${init?.body ? ` ${init.body as string}` : ""}`);
-    const out = answer(method, url);
-    if (out === "unreachable") throw new TypeError("Failed to fetch");
-    return new Response(JSON.stringify(out.body ?? {}), { status: out.status, headers: { "Content-Type": "application/json" } });
-  });
-  vi.stubGlobal("fetch", fetcher);
-  return sent;
-}
-
 beforeEach(() => { hooks.states = []; hooks.effects.clear(); fb.answer = { authorizeUrl: "https://nafath.invalid/authorize?x=1" }; fb.calls = 0; });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
@@ -85,67 +71,10 @@ function routes() {
   return { t1, t2 };
 }
 
-describe("the new backend's engine: T1", () => {
-  const engine = async () => (await import("@/components/me/nafath/apiNafathEngine")).apiNafathEngine;
-  // The browser of a signed-in visitor holds the sign-in's mark (mk_in), which a signed-only request reads first.
-  const jar = { cookie: "mk_in=1" };
-  beforeEach(() => { jar.cookie = "mk_in=1"; vi.stubGlobal("document", jar); });
-
-  it("T1 on the session's cookies, the provider's address back", async () => {
-    const sent = api(() => ({ status: 200, body: { authorizeUrl: "https://nafath.invalid/authorize?state=s" } }));
-    expect(await (await engine()).start()).toEqual({ ok: true, authorizeUrl: "https://nafath.invalid/authorize?state=s" });
-    expect(sent).toEqual(["POST /api/v1/nafath/start {}"]);
-    const init = (fetch as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls[0][1];
-    expect(init.credentials).toBe("same-origin");
-  });
-
-  it("T1's two refusals by the panel's own names, as the route answers them; everything else a start that did not happen", async () => {
-    const { t1 } = routes();
-    // The route's own refusals, besides the sign-in's: read from it, not from the engine.
-    const refusals = [...t1.matchAll(/fail\(reply, (\d+), '([a-z_]+)'/g)].map((m) => `${m[1]} ${m[2]}`);
-    expect(refusals).toEqual(["503 not_configured", "429 too_many_attempts"]);
-    const { NAFATH_MESSAGE } = await import("@/lib/nafath");
-    const e = await engine();
-    for (const r of refusals) {
-      const [status, code] = r.split(" ");
-      api(() => ({ status: Number(status), body: { error: { code, ...(code === "not_configured" ? { reason: "nafath" } : {}) } } }));
-      expect(await e.start(), r).toEqual({ ok: false, code });
-      expect(NAFATH_MESSAGE[code], code).toBeTruthy();
-    }
-    for (const answer of [{ status: 500, body: { error: { code: "internal" } } }, { status: 200, body: {} }, "unreachable"] as const) {
-      api(() => answer);
-      expect(await e.start(), JSON.stringify(answer)).toEqual({ ok: false, code: "start_failed" });
-    }
-  });
-
-  it("a sign-in whose access token lapsed: the door refreshes once and T1 answers (W-2z)", async () => {
-    let renewed = false;
-    const sent = api((_method, url) => {
-      if (url === "/api/v1/auth/refresh") { renewed = true; return { status: 200, body: { accountId: "a-1" } }; }
-      return renewed ? { status: 200, body: { authorizeUrl: "https://nafath.invalid/a" } } : { status: 401, body: { error: { code: "unauthenticated" } } };
-    });
-    expect(await (await engine()).start()).toEqual({ ok: true, authorizeUrl: "https://nafath.invalid/a" });
-    expect(sent).toEqual(["POST /api/v1/nafath/start {}", "POST /api/v1/auth/refresh {}", "POST /api/v1/nafath/start {}"]);
-  });
-
-  it("a sign-in that is over is said in the sign-in's own words, once, and never asked again as a guest (the W-3d review's F2)", async () => {
-    const { SIGN_IN_MESSAGES } = await import("@/lib/api/messages");
-    const { NAFATH_MESSAGE } = await import("@/lib/nafath");
-    // T1 takes a sign-in and nothing else: its first act is the guard, so a guest's request can only be refused again.
-    expect(routes().t1).toMatch(/async \(req, reply\) => \{\n\s+const r = await signedIn\(req, reply\); if \(!r\) return reply;/);
-    // Ended in another tab: T1 refused, the refresh refused (which clears the cookies), and nothing sent after it.
-    const sent = api((_method, url) => ({ status: 401, body: { error: { code: "session_revoked", ...(url.endsWith("/refresh") ? { reason: "revoked" } : {}) } } }));
-    const out = await (await engine()).start();
-    expect(out).toEqual({ ok: false, code: "session_revoked", message: SIGN_IN_MESSAGES.session_revoked });
-    expect(sent).toEqual(["POST /api/v1/nafath/start {}", "POST /api/v1/auth/refresh {}"]);
-    expect((out as { message: string }).message).not.toBe(NAFATH_MESSAGE.start_failed);
-    // The next press, the mark gone with the cookies: nothing sent at all, and the sign-in's sentence.
-    jar.cookie = "";
-    const again = api(() => ({ status: 500 }));
-    expect(await (await engine()).start()).toEqual({ ok: false, code: "unauthenticated", message: SIGN_IN_MESSAGES.unauthenticated });
-    expect(again).toEqual([]);
-  });
-
+// The new backend's redirect flow is started by nothing on either build now (the site's T1 engine, apiNafathEngine, is
+// gone: its build draws NafathAccount and the Nafath sheet, never the panel). The words T2 sends back are NAFATH_MESSAGE's,
+// which the Firebase build's panel says too, so they stay held here.
+describe("T2's words, which the page says", () => {
   it("every word T2 sends the browser back with is one the page says, and the page is where it sends it", async () => {
     const { t2 } = routes();
     const literal = [...new Set([...t2.matchAll(/back\('([a-z_]+)'\)/g)].map((m) => m[1]))];
@@ -416,30 +345,38 @@ describe("the stand-in consent screen (/nafath/mock) follows the server the buil
 });
 
 describe("the engine the build's, and what a build for the new backend downloads with the panel", () => {
-  it("the API's in a build for the new backend, Firebase's otherwise", async () => {
-    for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"]] as const) {
+  it("Firebase's in a Firebase build; none in a build for the new backend, which never draws the panel", async () => {
+    for (const built of ["", undefined] as const) {
       vi.resetModules();
       vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
       const { loadNafathEngine } = await import("@/components/me/nafath/nafathChoice");
-      const { apiNafathEngine } = await import("@/components/me/nafath/apiNafathEngine");
       const { firebaseNafathEngine } = await import("@/components/me/nafath/firebaseNafathEngine");
-      expect(await loadNafathEngine(), String(built)).toBe(want === "api" ? apiNafathEngine : firebaseNafathEngine);
+      expect(await loadNafathEngine(), String(built)).toBe(firebaseNafathEngine);
     }
+    vi.resetModules();
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    const { loadNafathEngine, NO_REDIRECT_ENGINE } = await import("@/components/me/nafath/nafathChoice");
+    await expect(loadNafathEngine()).rejects.toThrow(NO_REDIRECT_ENGINE);
+    // The reason: the new backend's page draws the account's card and its sheet, the panel only on Firebase.
+    expect(read("app/me/nafath/page.tsx")).toMatch(/\{api \? \(\s+<NafathAccount verified=\{standing\.verified\} gate=\{standing\.gate\} \/>\s+\) : \(\s+<NafathPanel/);
   });
 
-  it("reached by import() alone: both engines named, neither loaded with the chooser but by its loader", () => {
+  it("the redirect flow's engine for the new backend is gone, and nothing names it", () => {
+    expect(existsSync(join(SRC, "components/me/nafath/apiNafathEngine.ts"))).toBe(false);
     const f = join(SRC, "components/me/nafath/nafathChoice.ts");
-    const both = ["./apiNafathEngine", "./firebaseNafathEngine"];
-    expect(specifiers(f)).toEqual(expect.arrayContaining(both));
-    for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/me/nafath/nafathChoice.ts"])), engine).not.toContain(engine);
+    expect(specifiers(f)).not.toContain("./apiNafathEngine");
+    // CONTROL: the scan reads the chooser's import(): Firebase's engine, named, and not loaded with the chooser.
+    expect(specifiers(f)).toContain("./firebaseNafathEngine");
+    expect(staticSpecifiers(f, new Set(ON_DEMAND["components/me/nafath/nafathChoice.ts"]))).not.toContain("./firebaseNafathEngine");
   });
 
   it("the panel asks only the engine, and reaches no Firebase package in a build for the new backend", () => {
     expect(read("components/me/NafathPanel.tsx")).not.toMatch(/firebase\/|@\/lib\/firebase\/client|httpsCallable/);
     const { packages, files } = staticReach(SRC, ["components/me/NafathPanel.tsx"], ON_DEMAND, "api");
     expect([...packages.keys()].filter(isFirebase)).toEqual([]);
-    // CONTROL: the walk went through the panel to its engine.
-    expect(files).toEqual(expect.arrayContaining(["components/me/nafath/apiNafathEngine.ts"]));
+    // CONTROL: the walk went through the panel to its chooser, and left Firebase's engine on its side of the build's test.
+    expect(files).toEqual(expect.arrayContaining(["components/me/nafath/nafathChoice.ts"]));
+    expect(files).not.toContain("components/me/nafath/firebaseNafathEngine.ts");
     // And with its loader undeclared the same walk reaches Firebase Functions, through the engine Firebase's build loads.
     expect([...staticReach(SRC, ["components/me/NafathPanel.tsx"]).packages.keys()].filter(isFirebase)).toContain("firebase/functions");
   });

@@ -53,7 +53,7 @@ export function NafathPanel({
     if (busy) return;
     setBusy(true);
     setError("");
-    // The build's engine (W-3d, `nafath/nafathChoice.ts`): nafathStart on Firebase, T1 on the new backend.
+    // The build's engine (W-3d, `nafath/nafathChoice.ts`): nafathStart, in the Firebase build that draws this panel.
     const out: Started = await loadNafathEngine().then(
       (engine) => engine.start(),
       () => ({ ok: false, code: "start_failed" }),

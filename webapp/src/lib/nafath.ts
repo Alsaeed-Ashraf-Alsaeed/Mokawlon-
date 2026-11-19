@@ -107,12 +107,10 @@ export const NAFATH_MESSAGE: Record<string, string> = {
     "خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.",
   too_many_attempts: "حاولت كثيراً. انتظر قليلاً ثم أعد المحاولة.",
 
-  // `nafathStart` could not open a transaction — Firestore blinked; on the new
-  // backend, T1 failed or did not answer. The one refusal on this list where
-  // trying again IS the right advice, so it says so rather than borrowing the
-  // "we have not finished the integration" wording. An ENDED sign-in is not
-  // this: trying again cannot mend it, and the new backend's engine says it in
-  // the sign-in's own words (apiNafathEngine, the W-3d review's F2).
+  // `nafathStart` could not open a transaction — Firestore blinked — or the
+  // panel's engine did not load. The one refusal on this list where trying
+  // again IS the right advice, so it says so rather than borrowing the "we have
+  // not finished the integration" wording.
   start_failed: "تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.",
 
   // The user pressed «إلغاء» on the consent screen. NOT an error, and showing
