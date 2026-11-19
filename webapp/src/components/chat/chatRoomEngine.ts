@@ -404,11 +404,23 @@ export interface StepsView {
   menu: MilestonesPage | null;
   /** The add sheet is open. */
   adding: boolean;
-  /** A refusal or a wait said in a line, and a count, so the same sentence twice is said twice. */
-  said: { text: string; n: number } | null;
+  /** A refusal or a wait said, and a count, so the same sentence twice is said twice: a toast that goes by itself (`freshSaid`),
+   *  as the app's SnackBar does. `tone`: a refusal or a failed read is an error, whose close waits is news; none reads as error. */
+  said: { text: string; n: number; tone?: "error" | "info" } | null;
 }
 
 export const NO_STEPS: StepsView = { busy: null, endedHere: {}, confirm: null, refusing: null, menu: null, adding: false, said: null };
+
+/** A SnackBar's four seconds (the app's default duration), for what a step says. */
+export const STEP_SAID_MS = 4000;
+
+/** What a step said that the room has not said yet: the new view's line when its count moved, else null. The room says it once,
+ *  in the site's toast (chat_room_page.dart's SnackBars at a refused step, «whose close waits», and a failed read of the page). */
+export function freshSaid(seen: StepsView, next: StepsView): { text: string; tone: "error" | "info" } | null {
+  const said = next.said;
+  if (said === null || said.n === seen.said?.n) return null;
+  return { text: said.text, tone: said.tone ?? "error" };
+}
 
 /**
  * E6 «only while the room is the page on top» (chat_room_page.dart `_askIfAsked`: `ModalRoute.of(context)?.isCurrent != true`, before
@@ -445,8 +457,8 @@ export const reportFormOpen = (at: { querySelector(selectors: string): unknown }
 
 /**
  * ONE STEP AT A TIME: while one is out, every card's buttons and the «+» wait, and a second is not sent. Each step is one call that
- * answers the hire's page; then J3 once, so the top card says what it left. A refusal is said in a line and the conversation is
- * asked again (`nudge`). The close is answered only after a second question («تأكيد الإغلاق», confirmCloseWords), and asked only
+ * answers the hire's page; then J3 once, so the top card says what it left. A refusal is said (a toast, `freshSaid`) and the
+ * conversation is asked again (`nudge`). The close is answered only after a second question («تأكيد الإغلاق», confirmCloseWords), and asked only
  * after C1; each names one milestone not done from the hire's page read just now — by the «+» before C1, by «قبول» before the
  * second question (C-a). While a close is asked the «+» opens nothing and says whose
  * close waits. A «لا» is sent from the reason sheet, which says its own refusal; a refused one reads J3 and the stream again behind
@@ -470,7 +482,7 @@ export class RoomSteps {
 
   /** «قبول» on the other side's request; a close asks once more, as on the page: it is final. The hire's page is read first (C-a,
    *  the owner, 19 Nov 2026), as the «+» reads it before the asker's warning, so the milestone not done that the question names is
-   *  the one not done now; a read that failed is said in a line, and nothing is answered. While it is out, the pressed button
+   *  the one not done now; a read that failed is said, and nothing is answered. While it is out, the pressed button
    *  waits, and every other with it. */
   async accept(ask: MessageAsk): Promise<void> {
     if (this.v.busy) return;
@@ -522,7 +534,7 @@ export class RoomSteps {
     const r = await settled(this.doors.page());
     this.set({ busy: null });
     if (!r.ok) return this.say(milestoneFailureText(r.error));
-    if (r.data.closing) return this.say(closeWaitsLine(r.data.closing, otherName));
+    if (r.data.closing) return this.say(closeWaitsLine(r.data.closing, otherName), "info");
     this.set({ menu: r.data });
   }
 
@@ -574,8 +586,8 @@ export class RoomSteps {
     this.doors.readAgain();
   }
 
-  private say(text: string): void {
-    this.set({ said: { text, n: ++this.count } });
+  private say(text: string, tone: "error" | "info" = "error"): void {
+    this.set({ said: { text, n: ++this.count, tone } });
   }
 
   private set(change: Partial<StepsView>): void {

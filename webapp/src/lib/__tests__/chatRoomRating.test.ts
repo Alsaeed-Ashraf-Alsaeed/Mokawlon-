@@ -128,6 +128,7 @@ import {
 } from "@/lib/models/chatAbout";
 import { milestonesPage, type MessageAsk, type MilestonesPage } from "@/lib/models/projectMilestones";
 import { personAvatar } from "@/lib/models/chatCard";
+import { toasts } from "@/components/ui/toastStore";
 
 const REPO = join(__dirname, "..", "..", "..", "..");
 const dart = (p: string) => readFileSync(join(REPO, "mobile-app/lib", p), "utf8");
@@ -881,6 +882,35 @@ describe("«تم إلغاء هذا المشروع» over a cancelled project's c
     expect(api.calls).toContain("J3");
     await j3(cancelledWire());
     expect(band(draw())).toBe(true);
+  });
+});
+
+describe("what a step says is the site's toast, gone by itself, as the app's SnackBar is: nothing stays on the page", () => {
+  afterEach(() => { for (const t of toasts.snapshot()) toasts.dismiss(t.id); });
+
+  it("the «+»'s read of the page fails: the failure as an error toast for four seconds, and no line left in the room", async () => {
+    open({ hire: "hired" });
+    const plus = all(draw(), named("MilestoneMenu"))[0];
+    (plus.props.onPlus as () => void)();
+    expect(api.calls).toContain("page");
+    await pageIs({ ok: false, status: 0, error: { code: "network" } });
+    const said = apiMessage({ code: "network" });
+    expect(toasts.snapshot().map((t) => ({ message: t.message, tone: t.tone, duration: t.duration })))
+      .toEqual([{ message: said, tone: "error", duration: 4000 }]);
+    expect(textOf(draw())).not.toContain(said);
+    // Drawn again, nothing new is said: once per step.
+    draw();
+    expect(toasts.snapshot()).toHaveLength(1);
+  });
+
+  it("whose close waits: news, not an error", async () => {
+    open({ hire: "hired" });
+    (all(draw(), named("MilestoneMenu"))[0].props.onPlus as () => void)();
+    await pageIs(ok(milestonesPage({ requestId: "req-1", role: "customer", hire: "hired", otherGone: false, canReview: false, milestones: [],
+      closing: { id: "c", kind: "close", mine: false, askedAt: "", revision: 1 } })!));
+    const [t] = toasts.snapshot();
+    expect(t).toMatchObject({ tone: "info", duration: 4000 });
+    expect(t.message).toContain("إغلاق المشروع");
   });
 });
 

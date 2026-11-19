@@ -56,6 +56,7 @@ import { MilestoneSheet } from "@/components/milestones/MilestoneSheet";
 import { ReasonSheet } from "@/components/milestones/ReasonSheet";
 import { ChatAboutBand } from "./ChatAboutBand";
 import { PersonAvatar } from "./PersonAvatar";
+import { toast } from "@/components/ui/toastStore";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { profileHref } from "@/lib/models/publicProfile";
 import { DealBands, DealDialogs } from "./DealStrip";
@@ -63,7 +64,8 @@ import { refreshDealTasks, sayDealToast } from "@/components/deals/DealTasksBann
 import { chatDealDoors } from "@/lib/api/chatDeal";
 import { NO_DEAL, RoomDeal, dealBandsOf, dealName, type DealView } from "@/lib/models/chatDeal";
 import {
-  LiveRoom, NO_STEPS, OLDER_FAILED, OLDER_RETRY, RoomSteps, messageTime, olderEnd, overTheRoom, reportFormOpen, roomMessages, sleepFor,
+  LiveRoom, NO_STEPS, OLDER_FAILED, OLDER_RETRY, RoomSteps, STEP_SAID_MS, freshSaid, messageTime, olderEnd, overTheRoom, reportFormOpen,
+  roomMessages, sleepFor,
   type RoomMessage, type RoomView, type StepsView,
 } from "./chatRoomEngine";
 import { RateBox, RateInChat, sendCustomerRating } from "./RateInChat";
@@ -268,9 +270,12 @@ export function ChatRoomApi({
       nudge: () => room.current?.again(),
     }, (next) => {
       const done = landedStep(stepsSeen.current, next);
+      // A refused step, whose close waits, or a failed read of the page: said once, in the site's toast, and gone by itself.
+      const said = freshSaid(stepsSeen.current, next);
       stepsSeen.current = next;
       setSteps(next);
       if (done) setLanded(done);
+      if (said) toast(said.text, { tone: said.tone, duration: STEP_SAID_MS });
     });
   }
   useEffect(() => {
@@ -618,13 +623,6 @@ export function ChatRoomApi({
           )}
           <div ref={bottom} />
         </ol>
-
-        {steps.said && (
-          // A refused step, or whose close waits (the app's snack bar).
-          <p key={steps.said.n} role="status" data-milestone-said="" className="mx-5 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
-            {steps.said.text}
-          </p>
-        )}
 
         {said && (
           <p role="alert" className="mx-5 mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">

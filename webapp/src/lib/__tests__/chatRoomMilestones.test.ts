@@ -13,7 +13,7 @@ import {
   milestoneCardHeading, milestoneEndLine, milestoneRefuseHeading, offerHref, planAddSub, planCloseSub, plansLive, rateStart, roomAboutOf,
   roomCards, type RateView, type RoomAbout,
 } from "@/lib/models/chatAbout";
-import { NO_STEPS, RoomSteps, roomMessage, type StepsView } from "@/components/chat/chatRoomEngine";
+import { NO_STEPS, RoomSteps, STEP_SAID_MS, freshSaid, roomMessage, type StepsView } from "@/components/chat/chatRoomEngine";
 import { RateBoxBody, RateInChat } from "@/components/chat/RateInChat";
 import { closingPlan } from "@/components/chat/roomClosure";
 import { MilestoneAskCard } from "@/components/milestones/MilestoneChatCard";
@@ -377,7 +377,7 @@ describe("the room's steps: one at a time, each read again after", () => {
     t.s.answered(true);
     t.release();
     await new Promise((r) => setTimeout(r, 0));
-    expect(t.last().said?.text).toBe("تغيّر هذا الطلب بعد أن فتحته، راجعه ثم ردّ");
+    expect(t.last().said).toMatchObject({ text: "تغيّر هذا الطلب بعد أن فتحته، راجعه ثم ردّ", tone: "error" });
     expect(t.calls).toEqual(["page", "answer k1 true  r1", "nudge", "J3"]);
     // Every milestone done: the first sentence alone.
     const done = milestonesPage({
@@ -392,7 +392,7 @@ describe("the room's steps: one at a time, each read again after", () => {
   it("a close whose page read fails is answered nothing: the failure said in a line, no question, every button free again", async () => {
     const t = steps(PAGE, true, false);
     await t.s.accept(ask({ kind: "close", values: null, milestoneId: "" }));
-    expect(t.last().said?.text).toBe("تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت");
+    expect(t.last().said).toMatchObject({ text: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت", tone: "error" });
     expect(t.last().confirm).toBeNull();
     expect(t.last().busy).toBeNull();
     expect(t.calls).toEqual(["page"]);
@@ -406,7 +406,7 @@ describe("the room's steps: one at a time, each read again after", () => {
     const closing = milestonesPage({ ...PAGE, closing: { id: "c", kind: "close", mine: false, askedAt: "", revision: 1 } })!;
     const t = steps(closing);
     await t.s.plus("سلطان");
-    expect(t.last().said?.text).toBe("طلب سلطان إغلاق المشروع، ردّ على طلبه أولًا");
+    expect(t.last().said).toMatchObject({ text: "طلب سلطان إغلاق المشروع، ردّ على طلبه أولًا", tone: "info" });
     expect(t.last().menu).toBeNull();
     const u = steps();
     await u.s.plus("سلطان");
@@ -415,5 +415,23 @@ describe("the room's steps: one at a time, each read again after", () => {
     expect(u.last().confirm?.body).toBe("انتبه: بعد موافقة سلطان يُغلق المشروع نهائيًا، ولا يمكن التراجع. ما زالت مرحلة «التبليط» لم تكتمل.");
     u.s.answered(false);
     expect(u.calls).toEqual(["page"]);
+  });
+});
+
+describe("what a step says goes out once, as the app's SnackBar does (freshSaid)", () => {
+  const said = (text: string, n: number, tone?: "error" | "info"): StepsView => ({ ...NO_STEPS, said: { text, n, ...(tone ? { tone } : {}) } });
+  it("the app's three SnackBars in the room, gone by themselves: a refused step, whose close waits, a failed read of the page", () => {
+    const room = dart("ui/pages/chat_room_page.dart");
+    expect(room.match(/showSnackBar\(SnackBar\(content: Text\(milestoneFailureText\(error\)\)\)\)/g)?.length).toBe(2);
+    expect(room).toContain("showSnackBar(SnackBar(content: Text(closeWaitsLine(closing, otherName: _otherName))))");
+    expect(STEP_SAID_MS).toBe(4000);
+  });
+  it("said once per count: a new line, the same sentence again, and nothing when the count did not move", () => {
+    expect(freshSaid(NO_STEPS, said("تعذر", 1))).toEqual({ text: "تعذر", tone: "error" });
+    expect(freshSaid(said("تعذر", 1), said("تعذر", 1))).toBeNull();
+    expect(freshSaid(said("تعذر", 1), said("تعذر", 2))).toEqual({ text: "تعذر", tone: "error" });
+    expect(freshSaid(said("x", 1), { ...said("x", 1), busy: { key: "+", kind: "plus" } })).toBeNull();
+    expect(freshSaid(said("x", 1), NO_STEPS)).toBeNull();
+    expect(freshSaid(NO_STEPS, said("طلب سلطان إغلاق المشروع، ردّ على طلبه أولًا", 1, "info"))).toMatchObject({ tone: "info" });
   });
 });
