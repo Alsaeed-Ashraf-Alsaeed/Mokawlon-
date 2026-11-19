@@ -904,7 +904,7 @@ export function PropertyForm({
         <div>
           <label className={label} htmlFor="prop-title">
             عنوان الإعلان{" "}
-            <span className="font-normal text-ink-faint">— سطر واحد يظهر على البطاقة</span>
+            <span className="font-normal text-ink-faint">— سطر واحد يظهر على البطاقة: النوع، أهم ميزة، الحي</span>
           </label>
           <input
             id="prop-title"
