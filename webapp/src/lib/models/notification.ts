@@ -249,11 +249,13 @@ export function apiNotificationHref(
 ): string | null {
   // TAP GAP (owner, 7 Nov, first-hand, app and site: "pressing any notification … should redirect the user to the
   // linked page"): a notice about no one row names a place (core's NOTIFICATION_PLACES, 0374) and no id. A queue opens
-  // for a listed moderator, and for anyone else nothing, as phone's toast; the welcome opens the reader's own profile.
+  // for a listed moderator, and for anyone else nothing, as phone's toast. `account` (the welcome, a decision on the reader's
+  // account, Nafath, a publisher's licences) opens «حسابي», the site's /me, as the app's tap opens ProfilePage under «حسابي»:
+  // who you are, the banners that ask for something, then the activity — «ملفي» (/me/profile) is a row inside it, as the app's.
   // `complaint` is one case, by its id: its page answers a party to it and nobody else (TAP GAP part 2).
   if (n.targetType !== null && Object.hasOwn(PLACE_QUEUES, n.targetType)) return at.moderator ? PLACE_QUEUES[n.targetType] : null;
   if (n.targetType !== null && Object.hasOwn(PLACE_MINE, n.targetType)) return PLACE_MINE[n.targetType];
-  if (n.targetType === "account") return "/me/profile";
+  if (n.targetType === "account") return "/me";
   // `ratings` (0409/0410): the reader's own ratings page; on the rating a notice of one names (0458, the app's f423c1d9), its
   // answer box open when it is unanswered. One written before 0458 has no id and opens the page alone.
   if (n.targetType === "ratings") return namesARating(n) ? `/me/ratings?rating=${encodeURIComponent(n.targetId as string)}` : "/me/ratings";

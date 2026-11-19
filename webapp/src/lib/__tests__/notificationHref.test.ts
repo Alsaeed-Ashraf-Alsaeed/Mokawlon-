@@ -298,8 +298,13 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
     expect(apiNotificationHref({ targetType: place, targetId: null })).toBeNull();
   });
 
-  it("the welcome opens the reader's own profile; a case opens its page (a party's, by id); a prototype key is no place", () => {
-    expect(apiNotificationHref({ targetType: "account", targetId: null })).toBe("/me/profile");
+  it("the welcome opens «حسابي»; a case opens its page (a party's, by id); a prototype key is no place", () => {
+    // `account` is «حسابي»: the app's tap opens ProfilePage under that title (who you are, the banners, the activity, then
+    // «ملفي الشخصي» as a row), the site's «حسابي» is /me (AccountMenu), and «ملفي» its own page inside it.
+    expect(apiNotificationHref({ targetType: "account", targetId: null })).toBe("/me");
+    const app = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/pages/notifications_page.dart"), "utf8");
+    expect(app).toMatch(/case NotificationTarget\.account:[^]*?appBar: AppTheme\.appBar\(context, 'حسابي'\),\s*body: ProfilePage\(phone: phone\),/);
+    expect(readFileSync(join(__dirname, "..", "..", "components/auth/AccountMenu.tsx"), "utf8")).toMatch(/href="\/me"[^>]*>\s*حسابي/);
     // A rating's notice written before 0458 names no rating: the ratings page alone (f423c1d9).
     expect(apiNotificationHref({ targetType: "ratings", targetId: null })).toBe("/me/ratings");
     expect(apiNotificationHref({ targetType: "complaint", targetId: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b" }))
