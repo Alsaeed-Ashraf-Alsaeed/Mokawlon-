@@ -82,7 +82,7 @@ export default async function Home() {
   // rated yet. Asked as its own question (8b), not read off an empty rating page:
   // Postgres's rating order puts the unrated LAST rather than leaving them out, so
   // a rating page is never empty there and would have headlined the newest
-  // contractors «الأعلى تقييماً». Cards, from whichever database public pages read.
+  // contractors «الأفضل تَقْيِيمَا». Cards, from whichever database public pages read.
   const showingRated = await directoryHasRatings();
   const { cards: workers } = await listContractorCards(
     showingRated ? { byRating: true, limit: 6 } : { limit: 6 });
@@ -585,8 +585,12 @@ export default async function Home() {
       {workers.length > 0 && (
         <Section
           eyebrow="وإذا كنت تبني"
-          title={showingRated ? "المقاولون الأعلى تقييماً" : "أحدث المقاولين المسجّلين"}
-          subtitle="اطّلع على الأعمال السابقة والتقييمات، وتواصل مباشرة — دون وسيط ودون رسوم."
+          // Rated: the app's own heading for this section, word for word (rated_workers_carousel.dart's
+          // RatedWorkersSection). The newest is the site's alone: the app hides the section while nobody is rated.
+          title={showingRated ? "الأفضل تَقْيِيمَا" : "أحدث المقاولين المسجّلين"}
+          subtitle={showingRated
+            ? "مقاولون حصلوا على أعلى التقييمات"
+            : "اطّلع على الأعمال السابقة والتقييمات، وتواصل مباشرة — دون وسيط ودون رسوم."}
           href={showingRated ? "/contractors?sort=rating" : "/contractors"}
         >
           <ul
