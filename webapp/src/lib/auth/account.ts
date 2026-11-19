@@ -75,9 +75,11 @@ export async function currentMe<T = never>(
  * A read of the caller's own records on the new backend (W-2e): `read` runs in one transaction as the signed-in
  * visitor, after core's readMe has answered the account, by `currentAccount()`'s rules (`signedInRead`) — the app role,
  * under row security, as the API's routes read them. Null when nobody is signed in, or the sign-in has ended; the read's
- * own answer, whatever it is, comes back as `value`.
+ * own answer, whatever it is, comes back as `value`, and the account the transaction was read as — readMe's id, which
+ * the sign-in's rules hold to the token's — as `accountId`, so a page that keeps something per account asks no statement
+ * of its own for it.
  */
-export async function asVisitor<T>(read: (tx: Queryer) => Promise<T>): Promise<{ value: T } | null> {
+export async function asVisitor<T>(read: (tx: Queryer) => Promise<T>): Promise<{ value: T; accountId: string } | null> {
   if (signInFrom(process.env) !== "api") {
     throw new Error("asVisitor() was called while visitors sign in through Firebase — check signInFrom() first");
   }
@@ -93,5 +95,5 @@ export async function asVisitor<T>(read: (tx: Queryer) => Promise<T>): Promise<{
     }),
     isSessionEnded,
   );
-  return found && { value: found.row.value };
+  return found && { value: found.row.value, accountId: found.row.id };
 }

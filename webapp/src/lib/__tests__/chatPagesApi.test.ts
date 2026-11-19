@@ -40,12 +40,11 @@ vi.mock("@/lib/auth/account", () => ({
           return { rows: server.threads.slice(0, Number(values?.[values.length - 1])) };
         }
         if (text.includes("FROM messages m")) return { rows: server.messages.slice(0, Number(values?.[2])) };
-        // Whose chats these are: the session's own account (the contract dialog's box is kept under it).
-        if (text === "SELECT app_account_id()::text AS me") return { rows: [{ me: ME }] };
         return { rows: [] };
       },
     };
-    return { value: await read(tx) };
+    // And the account the transaction is read as, as asVisitor hands it back (the contract dialog's box is kept under it).
+    return { value: await read(tx), accountId: ME };
   },
 }));
 vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), "+966590008011") }));
@@ -183,9 +182,9 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
   it("reads the tab's page, then every tab's count, in the visitor's one transaction, and nothing from Firebase", async () => {
     await inbox();
     expect(server.asked).toEqual(["asVisitor"]);
-    // J1, J8, then whose chats they are (the contract dialog's account, 440069ff): a function call that reads no table.
-    expect(server.tx).toHaveLength(3);
-    expect(server.tx[2].text).toBe("SELECT app_account_id()::text AS me");
+    // J1 and J8, and nothing else: whose chats they are (the contract dialog's account, 440069ff) is the account the
+    // transaction was read as, which asVisitor hands back, so the page runs no statement of its own for it.
+    expect(server.tx).toHaveLength(2);
     // J1, «نشطة» «الكل»: the open chats, no kind, a page of 20 asked as 21 (the app's page).
     expect(server.tx[0].text).toContain("FROM chat_threads_open t");
     expect(server.tx[0].text).toContain("t.closed_at IS NULL");
@@ -561,8 +560,10 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
         expect(html).not.toContain(CHATS_CONTRACT_NEVER);
       }
     }
-    // The account is asked in the visitor's own transaction, reading no table.
-    expect(server.tx.some((q) => q.text === "SELECT app_account_id()::text AS me")).toBe(true);
+    // The account is the one the visitor's own transaction was read as (asVisitor's): no statement asks it, and every
+    // statement the page ran is J1's or J8's.
+    expect(server.tx.length).toBeGreaterThan(0);
+    expect(server.tx.filter((q) => !q.text.includes("FROM chat_threads_open t") && !q.text.includes('AS "open_all"'))).toEqual([]);
   });
 
   it("nobody signed in goes to the sign-in page, and back to the tab after", async () => {

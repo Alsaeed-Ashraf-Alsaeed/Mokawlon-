@@ -61,7 +61,7 @@ interface Listed {
   counts: UnreadTabs["tabs"];
   cards: ChatCardView[];
   next: string | null;
-  /** The visitor's account, as their own transaction names it: what the contract dialog's box is kept under. */
+  /** The visitor's account, the one their own transaction was read as: what the contract dialog's box is kept under. */
   account: string;
 }
 
@@ -82,17 +82,19 @@ async function apiThreads(tab: ChatsTab, cursor: string | null): Promise<Listed 
       throw error;
     }
     const counts = await chatUnreadTabs(tx);
-    // Whose chats these are, for the contract dialog's box (kept per account, as the app keeps it): the session's own
-    // account, a function call in this transaction that reads no table.
-    const { rows: [me] } = await tx.query("SELECT app_account_id()::text AS me");
-    return { page, counts, account: typeof me?.me === "string" ? me.me : "" };
+    return { page, counts };
   });
   if (!found) return null;
   if (!found.value) return "again";
-  const { counts, page, account } = found.value;
+  const { counts, page } = found.value;
   const names = await namesFor(page.items);
   const now = new Date();
-  return { counts: counts.tabs, cards: page.items.map((t, i) => chatCardView(t, names[i], now)), next: page.nextCursor, account };
+  // Whose chats these are, for the contract dialog's box (kept per account, as the app keeps it): the account this
+  // transaction was read as (asVisitor's, held to the sign-in's token), with no statement of the page's own.
+  return {
+    counts: counts.tabs, cards: page.items.map((t, i) => chatCardView(t, names[i], now)), next: page.nextCursor,
+    account: found.accountId,
+  };
 }
 
 /**

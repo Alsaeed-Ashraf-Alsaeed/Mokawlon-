@@ -188,7 +188,8 @@ describe("the visitor's own read on the new backend (asVisitor)", () => {
     expect(body).toContain('if (signInFrom(process.env) !== "api") {');
     expect(body).toMatch(/signedInRead\(\s+token,\s+await verifier,\s+\(who\) => withActor\(pool, \{ role: "user", \.\.\.who \}, async \(tx\) => \{\s+const me = await readMe\(tx\);\s+return me && \{ id: me\.id, value: await read\(tx\) \};/);
     expect(body).toContain("isSessionEnded,");
-    expect(body).toContain("return found && { value: found.row.value };");
+    // The read's answer, and the account it was read as: readMe's id, which signedInRead holds to the token's.
+    expect(body).toContain("return found && { value: found.row.value, accountId: found.row.id };");
   });
 });
 
