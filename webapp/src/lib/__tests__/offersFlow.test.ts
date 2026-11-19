@@ -257,7 +257,11 @@ describe("the project's page, run with its server reads stood in", () => {
     const offered = all(offers, OffersList).map((e) => e.props as { offers: Array<Record<string, unknown>>; projectSummary: string });
     expect(offered[0].offers.map((o) => o.contractorId)).toEqual([CONTRACTOR, CONTRACTOR]);
     expect(JSON.stringify(offered[0].offers.map(({ contractorId: _id, ...o }) => o))).not.toContain(CONTRACTOR);
-    expect(JSON.stringify(all(page, CompleteProject).map((e) => e.props))).not.toContain(CONTRACTOR);
+    // The completion card (A-a): the contractor's account only as `hire.contractorId`, and only while the hire has no chat —
+    // J2 opens the pair's chat about the project by it, as the app's _chatParty does — and this fixture's hire has none.
+    const cards = all(page, CompleteProject).map((e) => e.props as { hire: { contractorId: string | null } });
+    expect(cards.map((c) => c.hire.contractorId)).toEqual([CONTRACTOR]);
+    expect(JSON.stringify(cards.map(({ hire: { contractorId: _cid, ...hire }, ...rest }) => ({ ...rest, hire })))).not.toContain(CONTRACTOR);
     expect(offered[0].projectSummary).toBe("ترميم حمامين في شقة مسكونة مع تغيير السباكة");
     // A conversation's «عرض المقاول» opens the page on that contractor's offer (`?contractor=`); with none, on nobody's.
     const focus = (p: unknown) => all(p, OffersList).map((e) => (e.props as { focusContractorId: string }).focusContractorId);
@@ -282,6 +286,65 @@ describe("the project's page, run with its server reads stood in", () => {
     expect(hrefs.filter((h) => /^\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/.test(h))).toEqual([]);
     expect(hrefs).toContain(`/me/requests/${P}/accepted`);
     expect(hrefs).not.toContain(`/me/requests/${P}/offers`);
+  });
+
+  it("A-a: «إنجاز المشروع» reads the hire's page from the chat its close is asked in, with the project, only in progress with a chat", async () => {
+    const { CompleteProject } = await import("@/components/me/CompleteProject");
+    const { CancelProject } = await import("@/components/me/CancelProject");
+    const CHAT = "01a16899-cccc-7e4f-8a9b-0c1d2e3f4a5b";
+    const HIRE = "01a168aa-dddd-7e4f-8a9b-0c1d2e3f4a5b";
+    const ASK = "01a168bb-eeee-7e4f-8a9b-0c1d2e3f4a5b";
+    type Card = { hire: { chatId: string | null; contractorId: string | null; page: { role: string; closing: unknown } | null } };
+    const hiredWith = (chat: string | null, status = "inProgress") => {
+      database(true, undefined, status);
+      const stood = server.answer;
+      server.answer = (t, v) => {
+        if (t.includes("FROM requests r")) return (stood(t, v) as Array<Record<string, unknown>>).map((r) => ({ ...r, hire_chat_id: chat }));
+        if (t.includes("FROM chat_threads_open t")) return [{ id: HIRE }];
+        if (t.includes("can_review(app_account_id(), o.id, e.request_id)")) {
+          return [{ request_id: P, contractor: false, hire: "hired", other_live: true, can_review: false }];
+        }
+        if (t.includes("FROM project_asks k")) {
+          return [{ id: ASK, kind: "close", milestone_id: null, by_contractor: true, asked_at: "2026-11-19T08:00:00Z", revision: 2,
+            title: null, details: null, starts_on: null, ends_on: null, amount: null }];
+        }
+        return stood(t, v);
+      };
+      server.statements.length = 0;
+    };
+    // In progress, its chat known (D10's hireChatId): the chat's page, read by that chat, in the project's one transaction.
+    hiredWith(CHAT);
+    const page = await run("api", P);
+    expect(server.asked).toEqual(["asVisitor"]);
+    expect(server.statements.filter((q) => q.text.includes("FROM chat_threads_open t")).map((q) => q.values)).toEqual([[CHAT]]);
+    const [card] = all(page, CompleteProject).map((e) => e.props as Card);
+    expect(card.hire.chatId).toBe(CHAT);
+    expect(card.hire.page).toMatchObject({ role: "customer", hire: "hired", otherGone: false, closing: { id: ASK, kind: "close", mine: false, revision: 2 } });
+    // With the chat known, no account crosses into the card at all.
+    expect(card.hire.contractorId).toBeNull();
+    expect(JSON.stringify(all(page, CompleteProject).map((e) => e.props))).not.toContain(CONTRACTOR);
+    // «إلغاء المشروع» inside the card, beside each state.
+    expect(all(page, CancelProject).map((e) => e.props)).toEqual([{ projectId: P, contractorName: "مؤسسة السباكة" }]);
+    // In progress with no chat yet: nothing to read the page from; the card opens one by the contractor's account on the tap.
+    hiredWith(null);
+    const unread = await run("api", P);
+    expect(server.statements.filter((q) => q.text.includes("FROM chat_threads_open t"))).toEqual([]);
+    expect(all(unread, CompleteProject).map((e) => (e.props as Card).hire)).toMatchObject([{ chatId: null, page: null, contractorId: CONTRACTOR }]);
+    // Not under way: no card, and the hire's page is never read, its chat known or not.
+    for (const status of ["open", "completed", "closed"]) {
+      hiredWith(CHAT, status);
+      const ended = await run("api", P);
+      expect(server.statements.filter((q) => q.text.includes("FROM chat_threads_open t")), status).toEqual([]);
+      expect(all(ended, CompleteProject), status).toHaveLength(0);
+    }
+    // No accepted quote while in progress: the app draws no card; the cancel stands alone.
+    hiredWith(CHAT);
+    const stood = server.answer;
+    server.answer = (t, v) => (t.includes("FROM applications a") ? [] : stood(t, v));
+    const unhired = await run("api", P);
+    expect(all(unhired, CompleteProject)).toHaveLength(0);
+    expect(all(unhired, CancelProject).map((e) => e.props)).toEqual([{ projectId: P, contractorName: "" }]);
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("if (hired != null) _completionCard(hired),");
   });
 
   it("D1 of D's notes: the id a conversation's «عرض المقاول» carries in ?contractor= is the very id OffersList compares", async () => {

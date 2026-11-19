@@ -20,6 +20,7 @@ import {
 } from "@/lib/models/projectPage";
 import { MY_PROJECTS_TITLE, ownerMayEdit } from "@/lib/models/myProject";
 import { briefOf } from "@/lib/models/requestDetail";
+import { projectLabelOf } from "@/lib/models/chatOpen";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { projectOwnerHref } from "@/lib/models/publicProfile";
 import { decodeSegment, safeImageUrl } from "@/lib/safe";
@@ -40,7 +41,9 @@ export const dynamic = "force-dynamic";
  * door. No «خطة الدفعات»: the project's milestones replace the plan, agreed in its chat (the owner, 18 Nov 2026; 55877fb5).
  *
  * Everything is scoped to the visitor, never to a value from the URL (`readMyProject`). Read cost: one transaction —
- * readMe, myRequestById, approvedQuote, the place and trade catalogues; no quote list. Read again when the tab comes back.
+ * readMe, myRequestById, approvedQuote, the place and trade catalogues; no quote list; and while the work is under way with a
+ * chat for its hire, that chat's page (core's threadMilestones: four statements), for «إنجاز المشروع» (A-a). Read again when
+ * the tab comes back.
  */
 type Params = { params: Promise<{ date: string }> };
 
@@ -162,8 +165,8 @@ export default async function MyRequestPage({ params }: Params) {
           ever wrote `completed` — so a project hired through the browser stayed
           «قيد التنفيذ» permanently and never reached the contractor's completed
           work. Shown only in that state, and only to the customer whose subtree
-          this is. */}
-      {request.status === "inProgress" && (
+          this is. Firebase's card, as it was; the new backend's is the app's below. */}
+      {!onNewBackend && request.status === "inProgress" && (
         <CompleteProject
           customerPhone={phone}
           // Off the winning offer, where it is already denormalised —
@@ -176,13 +179,35 @@ export default async function MyRequestPage({ params }: Params) {
           contractorPhone={approved?.contractorPhone ?? ""}
         />
       )}
-      {/* «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16): the customer's other exit from `inProgress`, and the way
-          to a delete — a hired project's is refused until it is cancelled. The new backend's door alone. Its first warning
-          names the hired contractor, as the app's `confirmCancelProject(contractorName: approved.contractorName)` does —
-          from the accepted quote this page already reads («المقاول» for one that names nobody). */}
-      {onNewBackend && request.status === "inProgress" && (
-        <CancelProject projectId={serviceDate} contractorName={approved?.contractorName ?? ""} />
-      )}
+      {/* «إنجاز المشروع» (A-a; the app's 231f6dbcf `_completionCard`, drawn for the hire): where the hire's close stands, from its
+          chat's page, read with the project. «تم إنجاز المشروع» asks the contractor to close; the project is finished alone
+          only once they can no longer answer. The contractor's account is handed on only while the hire has no chat, for J2
+          to open it (the app's `_chatParty`). «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16), the customer's other exit
+          from `inProgress` and the way to a delete (a hired project's is refused until it is cancelled), stays beside each
+          state, inside the card as the app's is. The new backend's doors alone. Its first warning names the hired
+          contractor, as the app's `confirmCancelProject(contractorName: approved.contractorName)` does — from the accepted
+          quote this page already reads («المقاول» for one that names nobody); with no accepted quote there is no card, as
+          the app draws none, and the cancel stands alone. */}
+      {onNewBackend && request.status === "inProgress" && (approved ? (
+        <CompleteProject
+          customerPhone={phone}
+          customerName={approved.customerName ?? ""}
+          serviceDate={serviceDate}
+          serviceDetails={request.serviceDetails}
+          contractorPhone={approved.contractorPhone ?? ""}
+          hire={{
+            contractorName: approved.contractorName,
+            contractorId: found.hire?.chatId ? null : approved.contractorId || null,
+            chatId: found.hire?.chatId ?? null,
+            page: found.hire?.page ?? null,
+            projectSummary: projectLabelOf(request.serviceDetails),
+          }}
+        >
+          <CancelProject projectId={serviceDate} contractorName={approved.contractorName} />
+        </CompleteProject>
+      ) : (
+        <CancelProject projectId={serviceDate} contractorName="" />
+      ))}
     </MeShell>
   );
 }

@@ -13,7 +13,10 @@
  * Each page reads only what it draws (core calls per page, besides readMe and myRequestById):
  * - `project`: approvedQuote (the hire's completion card needs its contractor) and the place and trade catalogues (the
  *   city, the trades by name). No quotes: the project page draws none (the owner, 17 Nov 2026: «show the user all the
- *   offers» on «a new page for the offers»).
+ *   offers» on «a new page for the offers»). And while the work is under way, where the hire's close stands (A-a; the
+ *   owner, 19 Nov 2026; the app's 231f6dbcf): the page of the chat its close is asked in, D10's hireChatId — core's
+ *   threadMilestones (the hire by its chat, its row, at most 50 milestones, at most 50 open asks), only for a project in
+ *   progress whose hire has a chat, as the app's section reads it on opening and on every read again.
  * - `offers`: listQuotes (D11: fifty a page, newest first, by D11's own cursor: D11-PAGE, rev11's FR14-a) and
  *   approvedQuote (the accepted one wherever it sits). No catalogue: design C draws no project card.
  * - `hired`: approvedQuote alone — the app's `hiredOnly` reads the hired quote and nothing else of the list.
@@ -31,6 +34,8 @@ import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../backen
 import { myRequestById, type MyRequest } from "../../../../backend/core/src/request-write.ts";
 import { approvedQuote, listQuotes, QUOTES_PAGE } from "../../../../backend/core/src/application-read.ts";
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
+import { threadMilestones } from "../../../../backend/core/src/milestones.ts";
+import { milestonesPage, type MilestonesPage } from "@/lib/models/projectMilestones";
 
 /** A project's id as the API takes one (core's UUID_PATTERN, which D10 and D11 check before their query). */
 const AN_ID = new RegExp(UUID_PATTERN);
@@ -59,6 +64,10 @@ export interface MyProject {
   picture: string;
   /** The project's district by the catalogue's name (the place line); null where none, and off the project page. */
   district: string | null;
+  /** Where the hire's close stands, for «إنجاز المشروع» (A-a): the chat its close is asked in (D10's hireChatId, null while the
+   *  pair has none) and that chat's page as the visitor reads it (null with no chat, or none there for them: a block closed
+   *  it). On the new backend's project page alone, for a project in progress; absent everywhere else. */
+  hire?: { chatId: string | null; page: MilestonesPage | null };
 }
 
 /** null for nobody signed in, "none" for no such project of the visitor's, "again" for a cursor that is not D11's or is
@@ -95,7 +104,10 @@ async function apiProject(id: string, page: ProjectPage, cursor: string | null):
     if (page !== "project") return { me, mine, quotes, won, city: null, district: null, labels: new Map<number, string>() };
     const { city, district } = placeNamesOf(await placeCatalogue(tx), { cityId: mine.cityId, districtId: mine.districtId });
     const labels = new Map((await tradeCatalogue(tx)).map((t) => [t.id, t.label] as const));
-    return { me, mine, quotes, won, city, district, labels };
+    // A-a: the hire's page, from the chat its close is asked in, only while the work is under way and that chat is known.
+    const hireChatId = mine.status === "inProgress" ? mine.hireChatId : null;
+    const hirePage = hireChatId ? await threadMilestones(tx, hireChatId) : null;
+    return { me, mine, quotes, won, city, district, labels, hire: { chatId: hireChatId, page: hirePage } };
   });
   if (!found?.value.me) return null;
   const v = found.value;
@@ -109,6 +121,7 @@ async function apiProject(id: string, page: ProjectPage, cursor: string | null):
     approved: v.won ? applicationFromQuote(v.won) : null, total: v.mine.applicationsCount,
     budget: { budgetMin: v.mine.budgetMin, budgetMax: v.mine.budgetMax }, hasTrades: v.mine.tradeIds.length > 0,
     picture: v.me.imageUrl, district: v.district,
+    ...("hire" in v && v.hire ? { hire: { chatId: v.hire.chatId, page: v.hire.page ? milestonesPage(v.hire.page) : null } } : {}),
   };
 }
 
