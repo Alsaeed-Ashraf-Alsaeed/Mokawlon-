@@ -40,7 +40,8 @@ import { safeImageUrl } from "@/lib/safe";
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
 import { places } from "./placeCatalogue";
-import { heldPins, pinsFor } from "./propertySurfacesPostgres";
+import { heldPins, pinsFor, type PinsPage } from "./propertySurfacesPostgres";
+import type { BoardFilters } from "@/lib/models/boardFilters";
 
 export const PIN_LIMIT = 500;
 
@@ -51,7 +52,10 @@ export interface PropertyPin {
   lat: number;
   lng: number;
   title: string;
+  /** The price as the card prints it: grouped digits, or «على السوم». */
   price: string;
+  /** The same price as a number, `null` when none is stated: what the map's list orders by under a price order. */
+  amount: number | null;
   priceUnit: string;
   offer: string;
   type: string;
@@ -71,6 +75,7 @@ export function toPin(p: Property): PropertyPin | null {
     lng: p.lng as number,
     title: p.title,
     price: priceLabel(p),
+    amount: p.price > 0 ? p.price : null,
     priceUnit: p.price > 0 ? priceUnitLabel(p) : "",
     offer: offerLabel(p),
     type: typeLabel(p),
@@ -103,8 +108,8 @@ export const livePinsCached = cachedListing<Record<string, never>, PropertyPin[]
   300,
 );
 
-/** The pins as the GeoJSON FeatureCollection Mapbox GL clusters natively. */
-export function pinsToGeoJson(pins: PropertyPin[]) {
+/** The pins as the GeoJSON FeatureCollection Mapbox GL clusters natively, and whether the cap was reached. */
+export function pinsToGeoJson(pins: PropertyPin[], truncated = false) {
   return {
     type: "FeatureCollection" as const,
     features: pins.map((p) => ({
@@ -113,16 +118,26 @@ export function pinsToGeoJson(pins: PropertyPin[]) {
       geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
       properties: { ...p },
     })),
+    truncated,
   };
 }
 
 /**
- * The map's pins from the database public pages read (5f). Which database, and that the
- * Postgres pins are HELD, is decided in `propertySurfacesPostgres.ts`; this file only
- * wires it, and its two lines are pinned by text there.
+ * Firestore's pins for the board's filters: the five-minute set above, narrowed to the board's offer — what the
+ * Firestore map always asked. Its other filters are Postgres's (core G3): phase 2 does not extend the Firebase side,
+ * and the pins Firestore holds carry neither a type key nor an area to narrow by.
+ */
+async function firestorePins(f: BoardFilters): Promise<PinsPage> {
+  return { pins: (await livePinsCached()).filter((p) => p.offerGroup === f.offerGroup), truncated: false };
+}
+
+/**
+ * The map's pins from the database public pages read (5f), for the board's filters (3eb0ef22). Which database, and
+ * that the Postgres pins are HELD under the filters, is decided in `propertySurfacesPostgres.ts`; this file only
+ * wires it, and its lines are pinned by text there.
  */
 const postgresPins = heldPins(publicReader, places);
 
-export function livePropertyPins(): Promise<PropertyPin[]> {
-  return pinsFor(process.env, postgresPins, () => livePinsCached());
+export function livePropertyPins(f: BoardFilters): Promise<PinsPage> {
+  return pinsFor(process.env, postgresPins, firestorePins, f);
 }

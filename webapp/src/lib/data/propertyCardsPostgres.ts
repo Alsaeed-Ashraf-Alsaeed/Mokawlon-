@@ -54,14 +54,16 @@ export interface PropertyCardsPage {
 
 const orUndefined = (v: number | null | undefined): number | undefined => (v === null ? undefined : v);
 
-/** The Postgres board, from a reader and a place catalogue — both handed in, so a test needs neither. */
-export async function cardsFromPostgres(
-  db: Queryer, pl: Places, opts: PropertiesOptions = {},
-): Promise<PropertyCardsPage> {
+/**
+ * The board's options as core's G1 query, or `null` for a place the catalogue does not know (an EMPTY board, and no
+ * query). The one translation of the board's filters: the map's pins ask G3 the same query, its order and its page
+ * aside (`pinQueryFor` in `propertySurfacesPostgres.ts`), so the list and the map cannot disagree on a filter.
+ */
+export async function boardQueryFor(pl: Places, opts: PropertiesOptions = {}): Promise<PropertyQuery | null> {
   const where = await pl.boardPlaceFilter(opts.place, opts.district);
-  if (where === NO_PLACE) return { cards: [], nextCursor: null };
+  if (where === NO_PLACE) return null;
   const keys = typeKeys(opts.type);
-  const q: PropertyQuery = {
+  return {
     offerGroup: opts.offerGroup ?? "sale",
     ...where,
     // One key as `type`: equality reaches properties_board_type, and ANY does not
@@ -78,6 +80,14 @@ export async function cardsFromPostgres(
     limit: opts.limit ?? PAGE_SIZE,
     ...(opts.cursor ? { cursor: opts.cursor } : {}),
   };
+}
+
+/** The Postgres board, from a reader and a place catalogue — both handed in, so a test needs neither. */
+export async function cardsFromPostgres(
+  db: Queryer, pl: Places, opts: PropertiesOptions = {},
+): Promise<PropertyCardsPage> {
+  const q = await boardQueryFor(pl, opts);
+  if (q === null) return { cards: [], nextCursor: null };
   let page;
   try {
     page = await listProperties(db, q);
