@@ -20,6 +20,7 @@ import {
 import { adminDb } from "@/lib/firebase/admin";
 import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
 import { NafathBanner } from "@/components/me/NafathNotice";
+import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { roleLabel } from "@/lib/signupRoles";
 import { ProfileRatingCard, type ProfileRatings } from "@/components/ratings/ProfileRatingCard";
 
@@ -39,6 +40,8 @@ interface Hub {
   name: string;
   location: string;
   nafathVerified: boolean;
+  /** «فال»: a broker's FAL licence verified and current (MeView.falVerified, 0484). A badge, never the number. */
+  falVerified: boolean;
   nafathGate: NafathGate;
   moderator: boolean;
   /** Which account this is, as the app's profile header names it (`roleLabel`); null where the build cannot say. */
@@ -68,6 +71,8 @@ async function firebaseHub(): Promise<Hub | null> {
       (userSnap.data() as Record<string, unknown> | undefined)?.nafathVerified,
     ),
     nafathGate: gateSnap?.exists ? gateFrom(gateSnap.data()) : GATE_OFF,
+    // FAL is checked on the new backend alone (0484): the Firebase document holds no licence.
+    falVerified: false,
     // The control is drawn from the list; the rules decide whether it lands.
     // Never the other way round — see moderators.ts.
     moderator: isModerator(phone),
@@ -94,6 +99,7 @@ async function apiHub(): Promise<Hub | null> {
     name: me.name,
     location: me.city?.name ?? "",
     nafathVerified: me.nafathVerified,
+    falVerified: me.falVerified,
     nafathGate: gate,
     moderator: standing === "listed" || standing === "elevated",
     // The account's type, as the app reads it (me_api.dart: `wasCustomer` is `role == 'customer'`).
@@ -126,6 +132,16 @@ export default async function MePage() {
       {/* `dir="ltr"` on the paragraph made the whole block left-aligned inside
           an RTL page, so the number floated away from the heading above it. The
           direction belongs on the digits alone. */}
+      {/* The marks the state gave the account, under its name and above its type, as everyone else sees them on its public
+          profile (the app's ProfileHeaderCard, e17d9ec3; the owner, 19 Nov 2026: «verification badges should appear in the
+          user profile page»): «نفاذ» once verified through النفاذ الوطني, «فال» while a broker's FAL is current. Badges,
+          never a number. */}
+      {(nafathVerified || hub.falVerified) && (
+        <div data-profile-marks="" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {nafathVerified && <OfficialBadge mark="nafath" />}
+          {hub.falVerified && <OfficialBadge mark="fal" />}
+        </div>
+      )}
       <p className="flex flex-wrap items-center gap-2 text-sm text-ink-faint">
         <span dir="ltr">{phone}</span>
         {/* The app's pill on its profile header (SIGNUP-ROLES' name for the account, 6 Nov). */}
