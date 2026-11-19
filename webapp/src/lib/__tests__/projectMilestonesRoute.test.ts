@@ -156,4 +156,16 @@ describe("/me/chats/[id]/milestones", () => {
     expect(html).toContain('aria-busy="true"');
     expect(html.match(/<li\b/g)?.length).toBe(3);
   });
+
+  it("from the press, the route's own loading draws that same skeleton, not /me's list rows: one skeleton until the page lands", async () => {
+    const { default: Page } = await import("@/app/me/chats/[id]/milestones/page");
+    const { default: Loading } = await import("@/app/me/chats/[id]/milestones/loading");
+    const { default: MeLoading } = await import("@/app/me/loading");
+    const suspense = (await Page({ params: Promise.resolve({ id: CHAT }) })) as ReactElement<{ fallback: ReactElement }>;
+    const pressed = renderToStaticMarkup(createElement(Loading));
+    expect(pressed).toBe(renderToStaticMarkup(suspense.props.fallback));
+    expect(pressed).toContain('data-title="مراحل المشروع"');
+    // CONTROL: what /me's loading would have drawn here first is another skeleton.
+    expect(renderToStaticMarkup(createElement(MeLoading))).not.toBe(pressed);
+  });
 });

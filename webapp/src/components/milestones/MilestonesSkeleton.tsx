@@ -6,7 +6,16 @@
  * on the line and a card per milestone, its title, its chip, its days and its buttons — beside the side panel on a wide screen, so
  * nothing moves when the page lands. A server component: no script, the stylesheet's pulse (stilled under reduced motion).
  */
+import { MeShell } from "@/components/me/MeShell";
+import { MILESTONES_PAGE_TITLE } from "@/lib/models/projectMilestones";
+
 const bar = "animate-pulse rounded-full bg-tint/60";
+
+/** The page's skeleton in the page's shell: what the route's loading.tsx draws from the press, and what the page's Suspense draws
+ *  while its read runs — the same, so the one gives way to the other with nothing moving. */
+export function MilestonesPageFallback() {
+  return <MeShell title={MILESTONES_PAGE_TITLE}><MilestonesSkeleton /></MeShell>;
+}
 
 export function MilestonesSkeleton({ rows = 3 }: { rows?: number }) {
   return (

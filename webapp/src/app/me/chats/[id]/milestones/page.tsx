@@ -13,7 +13,8 @@
  * per page: two (threadMilestones: the hire by its chat, its row, at most 50 milestones, at most 50 open asks; threadWithMessages:
  * the chat's row with its card, and one message). No session: the sign-in, back to this page.
  *
- * The shell is sent at once and the timeline's skeleton stands in while the read runs (Suspense). Every step after that goes
+ * From the press, the route's loading.tsx draws the page's shell with the timeline's skeleton; the page's Suspense draws the same
+ * while the read runs (MilestonesPageFallback), so one skeleton stands in until the page lands. Every step after that goes
  * through the API, in the browser (MilestonesPageView), and the page reads itself again when it is shown again.
  */
 import { Suspense } from "react";
@@ -25,7 +26,7 @@ import { MeShell } from "@/components/me/MeShell";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { roomName } from "@/components/chat/roomClosure";
 import { MilestonesPageView } from "@/components/milestones/MilestonesPageView";
-import { MilestonesSkeleton } from "@/components/milestones/MilestonesSkeleton";
+import { MilestonesPageFallback } from "@/components/milestones/MilestonesSkeleton";
 import { MILESTONES_PAGE_TITLE, milestonesAbout, milestonesPage } from "@/lib/models/projectMilestones";
 import { threadWithMessages } from "../../../../../../../backend/core/src/chat.ts";
 import { threadMilestones } from "../../../../../../../backend/core/src/milestones.ts";
@@ -44,7 +45,7 @@ export default async function ProjectMilestonesPage({ params }: Params) {
   // Milestones exist on the new backend only; a chat's id is a uuid there, and any other is no chat.
   if (signInFrom(process.env) !== "api" || !UUID.test(chatId)) notFound();
   return (
-    <Suspense fallback={<MeShell title={MILESTONES_PAGE_TITLE}><MilestonesSkeleton /></MeShell>}>
+    <Suspense fallback={<MilestonesPageFallback />}>
       <Milestones chatId={chatId} />
     </Suspense>
   );
