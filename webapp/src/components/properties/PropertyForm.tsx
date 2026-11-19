@@ -26,7 +26,6 @@ import {
   offerInfo,
   typeSpec,
   MAX_PROPERTY_IMAGES,
-  MAX_SPEC_ENTRIES,
   MIN_PROPERTY_IMAGES,
   OFFER_TYPES,
   PROPERTY_GROUPS,
@@ -56,6 +55,7 @@ import { keepDigits } from "@/lib/digits";
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
+import { validatePropertySpecs } from "@/lib/models/propertySpecs";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { placeIdsFor } from "@/lib/api/placeIds";
 import {
@@ -427,27 +427,10 @@ export function PropertyForm({
     return null;
   }
 
+  /** Step 3 (`_validateStep`'s case 2): the app's `validateSpecs`, «أخرى» answers included. */
   function specProblem(): string | null {
     if (!spec || !offer) return "اختر نوع العقار أولًا";
-    for (const f of fields) {
-      const v = specs[f.key];
-      const missing =
-        v === undefined ||
-        v === "" ||
-        (Array.isArray(v) && v.length === 0);
-      if (missing) {
-        if (f.required) return `أدخل ${f.label}`;
-        continue;
-      }
-      if ((f.kind === "integer" || f.kind === "decimal") && typeof v === "number") {
-        if (f.min !== undefined && v < f.min) return `${f.label}: أقل قيمة ${f.min}`;
-        if (f.max !== undefined && v > f.max) return `${f.label}: أعلى قيمة ${f.max}`;
-      }
-    }
-    if (Object.keys(specs).length > MAX_SPEC_ENTRIES) {
-      return "عدد المواصفات أكبر من المسموح";
-    }
-    return null;
+    return validatePropertySpecs(spec, offer, specs);
   }
 
   function pricePhotoProblem(): string | null {
@@ -808,6 +791,7 @@ export function PropertyForm({
                 value={specs[f.key]}
                 disabled={busy}
                 onChange={(v) => setSpec(f.key, v)}
+                allowOther
               />
             ))}
           </div>

@@ -25,7 +25,7 @@ import {
 } from "@/components/properties/propertyDraft";
 import { LAST_STEP, STEP_TITLES, stepLine } from "@/components/properties/PropertySteps";
 import { AD_CHECK_KEPT_FOR_MS, adCheckKey } from "@/lib/rega";
-import { MAX_PROPERTY_IMAGES } from "@/lib/generated/propertySchema";
+import { fieldsFor, MAX_PROPERTY_IMAGES, typeSpec } from "@/lib/generated/propertySchema";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const FORM = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_form_page.dart"), "utf8");
@@ -196,6 +196,13 @@ describe("the form walks them", () => {
     // «التالي» on a first step with nothing picked: its own problem, and no move.
     (nav.props.onNext as () => void)();
     expect(sets.calls).toEqual(["اختر نوع العقار"]);
+  });
+
+  it("the specs step asks every question of the type under the offer, each ending with «أخرى» (`allowOther: true`)", async () => {
+    const tree = await form({ existing: edited });
+    const inputs = all(tree, (e) => name(e.type) === "SpecInput");
+    expect(inputs.map((i) => (i.props.field as { key: string }).key)).toEqual(fieldsFor(typeSpec("villa")!, "sale").map((f) => f.key));
+    expect(inputs.filter((i) => i.props.allowOther !== true)).toEqual([]);
   });
 
   it("the send checks every step and goes back to the first wrong one, saying why", async () => {
