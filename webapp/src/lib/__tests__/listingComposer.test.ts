@@ -211,6 +211,27 @@ describe("the new backend's draft, as the app's API build makes it", () => {
   });
 });
 
+describe("no tax is asked, and vatIncluded is sent as the app sends it (36c9ebfd; the owner, 18 Nov 2026)", () => {
+  it("the app's form files a new advert's as false and an edit's as the advert held it, and its body always carries it", () => {
+    // Read from the Dart at HEAD: the field is never dropped from the body, and the form no longer asks it.
+    expect(repo("mobile-app/lib/ui/pages/listing_form_page.dart")).toContain("vatIncluded: existing?.vatIncluded ?? false,");
+    expect(repo("mobile-app/lib/data/api/listings_writes.dart")).toContain("'vatIncluded': l.vatIncluded,");
+    // The site's form: the same default, the same edit, nothing asked.
+    const form = read("components/me/ListingForm.tsx");
+    expect(form).toContain("deliveryScope, vatIncluded: existing?.vatIncluded ?? false,");
+    expect(form).not.toMatch(/setVatIncluded|vatIncluded: specs\./);
+  });
+
+  it("H4's body carries the value the form filed, false or true, never dropped", async () => {
+    api({ "GET /api/v1/places": [200, CATALOGUE] });
+    const { draftListingBody } = await import("@/components/me/apiListingEngine");
+    for (const vatIncluded of [false, true]) {
+      const drafted = await draftListingBody({ ...FIELDS, vatIncluded });
+      expect(drafted.ok && Object.hasOwn(drafted.body, "vatIncluded") && drafted.body.vatIncluded).toBe(vatIncluded);
+    }
+  });
+});
+
 describe("a refusal, as the app's form reads it", () => {
   it("by its reason, else its code, in the app's words; anything else the form's own line, which is the app's", async () => {
     const { composerMessage, SEND_FAILED } = await import("@/components/me/apiListingEngine");
