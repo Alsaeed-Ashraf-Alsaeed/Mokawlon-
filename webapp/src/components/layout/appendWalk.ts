@@ -35,6 +35,14 @@ export type LoadMore = (cursor: string) => Promise<MorePage>;
 /** The most pages a read again walks, the first page included: the app's `RatingsCubit.kReadAgainPages` (c681900d). */
 export const READ_AGAIN_PAGES = 10;
 
+/**
+ * How near its end a list that grows by itself (`AppendList`'s `auto`) asks for its next page: the end within one screen
+ * below the window's bottom, as an IntersectionObserver's `rootMargin` (a percentage of the window's height). The app's
+ * my_offers_page.dart `_onScroll` asks once the scroll is within one viewport of its end
+ * (`position.maxScrollExtent - position.viewportDimension`).
+ */
+export const NEAR_END_MARGIN = "0px 0px 100% 0px";
+
 /** Where a list stands under its first page. */
 export interface AppendState {
   /** The pages added under the first, in order. */

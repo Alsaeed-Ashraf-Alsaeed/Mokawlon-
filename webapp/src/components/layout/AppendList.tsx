@@ -7,7 +7,7 @@ import { Fragment, useEffect, useState, useTransition, type ReactNode } from "re
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Spinner } from "@/components/Busy";
 import { beginNav, endNav } from "@/lib/navProgress";
-import { AppendWalk, type LoadMore } from "./appendWalk";
+import { AppendWalk, NEAR_END_MARGIN, type LoadMore } from "./appendWalk";
 
 export type { MorePage } from "./appendWalk";
 
@@ -52,6 +52,20 @@ export type { MorePage } from "./appendWalk";
  * after the old cursor, and a row that came in at the top pushed the first
  * page's last row out of every page. Cost: one page read per page added, per
  * read again of the page; none for a list nobody went down.
+ *
+ * ## A list that grows by itself (`auto`)
+ *
+ * The app grows some lists as the reader scrolls (my_offers_page.dart
+ * `_onScroll`), and keeps «عرض المزيد» under them. With `auto`, the control's
+ * row is watched: when it comes within a screen of the window's bottom
+ * (`NEAR_END_MARGIN`), the next page is read, as a press would read it. The
+ * same guards as the press — never while a page is on its way, never past the
+ * last page — and, as the app holds its scroll listener after a failure, never
+ * again after one until «عرض المزيد» is pressed. Each landing arms a new watch,
+ * which reports where the row already is, so a page that leaves the end in
+ * sight is followed by the next. The button stays: a keyboard's way down, and
+ * the whole of it in a browser with no IntersectionObserver. Cost: the pages a
+ * reader scrolls to, as if pressed.
  */
 
 export function AppendList({
@@ -63,6 +77,7 @@ export function AppendList({
   label = "عرض المزيد",
   endLabel,
   failedLabel = "تعذر تحميل المزيد — حدّث الصفحة وحاول مرة أخرى.",
+  auto = false,
 }: {
   /** The first page, server-rendered. Stays exactly as it is. */
   children: ReactNode;
@@ -79,6 +94,8 @@ export function AppendList({
   endLabel?: string;
   /** Said when a page did not come. A list that mirrors one of the app's says it in the app's words. */
   failedLabel?: string;
+  /** The next page is read by itself as the list's end comes near (above, «A list that grows by itself»). */
+  auto?: boolean;
 }) {
   // The walk is this list's alone and outlives its renders; each change it makes draws the list again, read as it stands.
   const [walk] = useState(() => new AppendWalk({ next: initialNext, href: initialHref }, children));
@@ -99,6 +116,20 @@ export function AppendList({
   useEffect(() => {
     void walk.firstPage(children, { next: initialNext, href: initialHref }, load);
   }, [walk, children, initialNext, initialHref, load]);
+
+  // `auto`: the control's row, once drawn (its ref is a state's setter: this list keeps to state, transitions and effects).
+  const [end, sawEnd] = useState<Element | null>(null);
+  // Watched while a press could read: a next page, none on its way, and the last one did not fail.
+  const armed = Boolean(cursor) && !pending && !failed;
+  useEffect(() => {
+    if (!armed || !end || typeof IntersectionObserver === "undefined") return;
+    // A new watch reports where the row already is: a page that landed with the end still near reads the next at once.
+    const watch = new IntersectionObserver((seen) => {
+      if (seen.some((entry) => entry.isIntersecting)) startTransition(() => walk.more(load, failedLabel));
+    }, { rootMargin: NEAR_END_MARGIN });
+    watch.observe(end);
+    return () => watch.disconnect();
+  }, [armed, end, walk, load, failedLabel]);
 
   function more(e: React.MouseEvent) {
     // Modified clicks belong to the browser: ⌘-click opens the next page in a
@@ -122,7 +153,7 @@ export function AppendList({
       </ul>
 
       {cursor && (
-        <div className="mt-12 flex items-center gap-5">
+        <div ref={auto ? sawEnd : undefined} data-append-end="" className="mt-12 flex items-center gap-5">
           <span aria-hidden="true" className="h-px flex-1 bg-line/70" />
           {href ? (
             <Link
