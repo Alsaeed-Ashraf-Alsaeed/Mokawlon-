@@ -17,6 +17,7 @@ import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/my_style.dart';
 import 'full_asked_service_page.dart';
+import '../widgets/asked_service_status.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../../data/posted_since.dart';
 
@@ -322,6 +323,8 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
     final bool isMine = me != null && askedService.customerPhone == me;
     // Its customer's alone: a moderator's takedown is the queue's (D21).
     final bool canDelete = isMine;
+    // E-a: not once an offer is accepted (in progress, completed, cancelled); D4 refuses it `edit_hired`.
+    final bool mayEdit = isMine && ownerMayEdit(askedService);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -341,7 +344,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
             );
           },
         ),
-        if (isMine || canDelete)
+        if (mayEdit || canDelete)
           Padding(
             padding: EdgeInsets.only(top: 6.h),
             child: Row(
@@ -353,8 +356,8 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
                     color: Colors.red.shade700,
                     onTap: () => _confirmDelete(askedService),
                   ),
-                if (canDelete && isMine) SizedBox(width: 8.w),
-                if (isMine)
+                if (canDelete && mayEdit) SizedBox(width: 8.w),
+                if (mayEdit)
                   _cardAction(
                     label: 'تعديل',
                     icon: Icons.edit_outlined,
@@ -487,6 +490,9 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
       showDoneToast('تم تعديل الطلب', context);
     } else {
       showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر تعديل الطلب، حاول مرة أخرى'), context);
+      // E-a: an offer was accepted after this card was drawn. The board is read again, so the card stops offering
+      // «تعديل» (a hired project leaves the board); a dialog is not a page, so closing it read nothing.
+      if (usersCubit.lastRequestFailure == 'edit_hired') await readAgain();
     }
   }
 

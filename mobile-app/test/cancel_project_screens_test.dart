@@ -15,6 +15,8 @@
 // الطلب»), theirs waiting («تأكيد الإغلاق», C-a's warning, the answer naming the close's revision; «فتح المحادثة») — and only a
 // contractor who can no longer answer (left or suspended) lets it finish alone (D6), after its own warning. Part 2 (0491): the
 // server refuses that finish while the contractor can answer (close_by_both): the card says so and reads the page again.
+// E-a (the owner, 19 Nov 2026, first-hand: «E-a»): the page offers its owner «تعديل» and «أضف صورًا» only while no offer is
+// accepted (ownerMayEdit); D4 refuses an edit after that `edit_hired`.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966552160053, +966552160052).
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -518,6 +520,47 @@ void main() {
     await open(_project('closed'));
     expect(find.text('مغلق'), findsOneWidget, reason: 'CONTROL: a closed project is still «مغلق»');
     expect(find.text('ملغي'), findsNothing);
+  });
+
+  testWidgets('E-a (owner 19 Nov 2026): NOT ONCE HIRED — the project page offers its owner «تعديل» and «أضف صورًا» only while '
+      'no offer is accepted: open, closed by hand, waiting and refused draw both; in progress, completed and cancelled '
+      'draw neither, and «حذف» keeps its own rule', (WidgetTester tester) async {
+    Future<void> open(AskedService project) async {
+      tester.view.physicalSize = const Size(400, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: BlocProvider<UsersCubit>.value(
+              value: _PageCubit(),
+              child: BlocProvider<ChatCubit>(create: (_) => ChatCubit(), child: FullAskedServcePoge(askedService: project)),
+            ),
+          ),
+        ),
+      ));
+      await _settle(tester);
+    }
+
+    final Map<String, (AskedService, bool)> states = <String, (AskedService, bool)>{
+      'open': (_project('open'), true),
+      'closed by hand': (_project('closed'), true),
+      'waiting for review': (_project('pending'), true),
+      'refused': (_project('rejected'), true),
+      'in progress': (_project('inProgress'), false),
+      'completed': (_project('completed'), false),
+      'cancelled': (_project('closed', cancelledAt: _stamp), false),
+    };
+    for (final MapEntry<String, (AskedService, bool)> e in states.entries) {
+      final (AskedService project, bool mayEdit) = e.value;
+      await open(project);
+      expect(find.byTooltip('تعديل'), mayEdit ? findsOneWidget : findsNothing, reason: '${e.key}: the top bar\'s «تعديل»');
+      expect(find.text('أضف صورًا'), mayEdit ? findsOneWidget : findsNothing, reason: '${e.key}: the «أضف صورًا» card');
+      expect(find.byTooltip('حذف'), findsOneWidget, reason: '${e.key}: CONTROL, the owner\'s bar is drawn');
+    }
   });
 
   test('THE WARNING names the contractor, trimmed, and «المقاول» for a quote that names nobody', () {

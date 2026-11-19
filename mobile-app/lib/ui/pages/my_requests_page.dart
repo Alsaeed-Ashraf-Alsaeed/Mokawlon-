@@ -731,29 +731,31 @@ class _RequestCardState extends State<_RequestCard> {
   }
 
   /// The end of the card's bottom row, as «عقاراتي»'s: «تعديل» in sight, the rest under «إجراءات» — closing or
-  /// reopening ([ownerMayToggleOpen] says when) and «حذف».
+  /// reopening ([ownerMayToggleOpen] says when) and «حذف». «تعديل» only while [ownerMayEdit] (E-a): not once an offer is
+  /// accepted.
   Widget _actions() {
     final bool toggles = ownerMayToggleOpen(askedService);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Flexible(
-          child: TextButton.icon(
-            key: const ValueKey<String>('myProjectEdit'),
-            onPressed: _busy ? null : _edit,
-            style: TextButton.styleFrom(
-              foregroundColor: AppTheme.accent,
-              padding: EdgeInsets.symmetric(horizontal: 10.w),
-            ),
-            icon: Icon(Icons.edit_outlined, size: 15.r),
-            label: Text(
-              askedService.status.awaitingReview ? 'تعديل وإعادة الإرسال' : 'تعديل',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
+        if (ownerMayEdit(askedService))
+          Flexible(
+            child: TextButton.icon(
+              key: const ValueKey<String>('myProjectEdit'),
+              onPressed: _busy ? null : _edit,
+              style: TextButton.styleFrom(
+                foregroundColor: AppTheme.accent,
+                padding: EdgeInsets.symmetric(horizontal: 10.w),
+              ),
+              icon: Icon(Icons.edit_outlined, size: 15.r),
+              label: Text(
+                askedService.status.awaitingReview ? 'تعديل وإعادة الإرسال' : 'تعديل',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
+              ),
             ),
           ),
-        ),
         if (_busy)
           Padding(
             key: const ValueKey<String>('myProjectBusy'),

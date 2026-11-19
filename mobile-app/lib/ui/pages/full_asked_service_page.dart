@@ -349,7 +349,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
             // Bookmarking your own request is nonsense — you already have "طلباتي"; for everyone else this is how the
             // job gets kept for tomorrow's quoting session.
             if (!_isOwner) SaveRequestButton(askedService: widget.askedService, size: 21.r),
-            if (_isOwner)
+            // E-a: no edit once an offer is accepted (in progress, completed, cancelled); D4 refuses it `edit_hired`.
+            if (_isOwner && ownerMayEdit(widget.askedService))
               IconButton(
                 tooltip: 'تعديل',
                 onPressed: _openEditSheet,
@@ -827,9 +828,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   /// and a customer who is not at the site cannot act on it right now.
   ///
   /// Never shown to a contractor, and never on a request that already has
-  /// photos.
+  /// photos. Nor once an offer is accepted (E-a, [ownerMayEdit]): adding a
+  /// photograph is an edit, which D4 refuses then.
   Widget _addPhotosPrompt() {
-    if (!_isOwner || widget.askedService.hasImages) {
+    if (!_isOwner || widget.askedService.hasImages || !ownerMayEdit(widget.askedService)) {
       return const SizedBox.shrink();
     }
 

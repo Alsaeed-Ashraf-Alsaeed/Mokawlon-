@@ -39,6 +39,7 @@ final Map<String, Map<String, dynamic>> _all = <String, Map<String, dynamic>>{
   'pending': <String, dynamic>{'status': 'pending', 'isOpen': false},
   'rejected': <String, dynamic>{'status': 'rejected', 'isOpen': false, 'reviewNote': 'الصور لا تخص الموقع'},
   'hired': <String, dynamic>{'status': 'inProgress', 'isOpen': false, 'applicationsCount': 6},
+  'completed': <String, dynamic>{'status': 'completed', 'isOpen': false, 'applicationsCount': 3},
   'closed': <String, dynamic>{'status': 'closed', 'isOpen': false, 'applicationsCount': 2},
   'cancelled': <String, dynamic>{'status': 'closed', 'isOpen': false, 'cancelledAt': '2026-11-10T10:00:00Z'},
 };
@@ -169,14 +170,21 @@ void main() {
     expect(find.textContaining('بانتظار قرارك'), findsOneWidget, reason: 'closed and hired projects have offers too, and wait on nobody');
   });
 
-  testWidgets('«تعديل» says «وإعادة الإرسال» where an edit goes back for review; «إجراءات» offers closing, reopening '
-      'and «حذف» exactly where each can succeed', (WidgetTester tester) async {
-    await _pump(tester, <String>['offers', 'pending', 'rejected', 'hired', 'closed', 'cancelled']);
+  testWidgets('«تعديل» says «وإعادة الإرسال» where an edit goes back for review, and is not drawn once an offer is accepted '
+      '(E-a); «إجراءات» offers closing, reopening and «حذف» exactly where each can succeed', (WidgetTester tester) async {
+    await _pump(tester, <String>['offers', 'pending', 'rejected', 'hired', 'completed', 'closed', 'cancelled']);
     for (final String id in <String>['pending', 'rejected']) {
       expect(_in(id, find.text('تعديل وإعادة الإرسال')), findsOneWidget, reason: id);
     }
-    for (final String id in <String>['offers', 'hired', 'closed']) {
+    // E-a (owner 19 Nov): «تعديل» only while no offer is accepted — open, and closed by hand (no hire).
+    for (final String id in <String>['offers', 'closed']) {
       expect(_in(id, find.text('تعديل')), findsOneWidget, reason: id);
+    }
+    // E-a (owner 19 Nov): none once an offer is accepted — in progress, completed or cancelled; D4 refuses it `edit_hired`.
+    for (final String id in <String>['hired', 'completed', 'cancelled']) {
+      expect(_in(id, find.byKey(const ValueKey<String>('myProjectEdit'))), findsNothing, reason: id);
+      expect(_in(id, find.byKey(const ValueKey<String>('myProjectMenu'))), findsOneWidget,
+          reason: '$id: CONTROL, the card\'s row is drawn');
     }
     final Map<String, List<String>> want = <String, List<String>>{
       'offers': <String>['إغلاق المشروع', 'حذف'],

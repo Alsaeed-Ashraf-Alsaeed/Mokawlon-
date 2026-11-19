@@ -114,6 +114,13 @@ class AskedServiceStatusBadge extends StatelessWidget {
 bool ownerMayToggleOpen(AskedService s) =>
     !(s.isInProgress || s.isCompleted || s.isCancelled || s.status.awaitingReview);
 
+/// Whether the owner may edit [s] (E-a; the owner, 19 Nov 2026, first-hand: «E-a»): not once an offer is accepted. In
+/// progress, completed and cancelled are past it — the contractor was hired on the project as it then stood, and D4
+/// refuses the edit as `edit_hired`. Open, closed by hand, and waiting for review or refused (an edit sends a refused one
+/// back, 0486) are edited as before. Every door to the edit form asks this: «تعديل» on the project page's top bar and
+/// its «أضف صورًا» card, «تعديل» on «مشاريعي»'s card, and «تعديل» under the board's card.
+bool ownerMayEdit(AskedService s) => !(s.isInProgress || s.isCompleted || s.isCancelled);
+
 /// Closes [s] (after «إغلاق المشروع؟») or reopens it, and says how it went in a toast. True when the write
 /// landed; false when the owner said «لا» or the write failed. [onWriting] runs once the owner has said «نعم», just
 /// before the write: a spinner belongs to the write, not to the question. Closing asks first because it takes the

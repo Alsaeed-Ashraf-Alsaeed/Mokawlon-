@@ -39,6 +39,8 @@ const List<String> _wireCodes = <String>[
   'not_toggleable', 'not_in_progress', 'plan_unpaid', 'plan_unaccepted', 'toggle_limit',
   // 0491 (A-a, owner 19 Nov): D6's refusal while the contractor can still answer a close request.
   'close_by_both',
+  // E-a (owner 19 Nov): D4's refusal of an edit once the project is hired.
+  'edit_hired',
   'unsupported_type', 'upload_too_large', 'store_unavailable',
   // H4i (0302): an edit keeping a migrated photograph. Conflict reasons, and in BOTH tables.
   'photo_gone', 'photo_has_upload',
