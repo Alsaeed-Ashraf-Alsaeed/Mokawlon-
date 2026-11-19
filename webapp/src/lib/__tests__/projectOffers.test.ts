@@ -1,0 +1,217 @@
+// منصة مقاولون — «العروض على هذا المشروع» and «العرض المقبول»'s rules (the app's 01541695, 22b6aef7, 6ebdb435, publisher
+// side): the order «ترتيب» puts the offers in, the marks, each offer's word, the stars, the budget's verdict, the doors,
+// and every word held to the Dart line it was copied from.
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { applicationFromJson } from "@/lib/models/application";
+import {
+  EMPTY_SUMMARY, OFFERS_PAGE, OFFER_DOOR, OFFER_MARK_LABEL, OFFER_WORD, QUOTE_SORTS, QUOTE_SORT_LABEL, acceptConfirm,
+  acceptedHint, budgetVerdict, canAccept, canReject, canSort, offerLive, offerMarks, offerStandingWord, offerStars,
+  offersCountLabel, projectHasHire, quoteSummary, sortOffers, visitsOpen, type ProjectOffer,
+} from "@/lib/models/projectOffers";
+
+const dart = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib", p), "utf8");
+
+/** An offer as the page reads it; filed `day` days into November, so newest-first is by day. */
+const offer = (n: number, extra: Partial<ProjectOffer> & Record<string, unknown> = {}): ProjectOffer => ({
+  ...applicationFromJson({ contractorPhone: "", contractorName: `مقاول ${n}`, message: "عرض", status: "pending",
+    date: `2026-11-${String(10 + n).padStart(2, "0")}T08:00:00.000Z`, ...extra }),
+  apiId: `q${n}`, contractorRating: null, contractorRatingCount: 0, contractorFair: null, lostToHire: false, ...extra,
+} as ProjectOffer);
+const ids = (list: ProjectOffer[]) => list.map((o) => o.apiId);
+
+describe("an offer never expires (6ebdb435)", () => {
+  it("pending and accepted are live however old; withdrawn and rejected are history", () => {
+    const old = offer(1, { validDays: 7, date: "2025-01-01T08:00:00.000Z" });
+    expect(offerLive(old)).toBe(true);
+    expect(canAccept(old, false)).toBe(true);
+    expect(offerLive(offer(2, { status: "approved" }))).toBe(true);
+    for (const status of ["rejected", "withdrawn"] as const) expect(offerLive(offer(3, { status })), status).toBe(false);
+    expect(dart("data/models/service_application_model.dart")).toContain("bool isActionableAt(DateTime now) => isLive;");
+  });
+});
+
+describe("«ترتيب»", () => {
+  it("the four orders, in the app's order and words", () => {
+    expect(QUOTE_SORTS.map((s) => QUOTE_SORT_LABEL[s])).toEqual(["الأحدث", "الأقل سعرًا", "الأسرع تنفيذًا", "الأفضل تقييماً"]);
+    const src = dart("data/models/quote_comparison.dart");
+    for (const word of Object.values(QUOTE_SORT_LABEL)) expect(src).toContain(`return '${word}';`);
+    const parts = dart("ui/widgets/quotes/offer_card_parts.dart");
+    expect(parts).toContain("'ترتيب: ${sort.label}'");
+    expect(parts).toContain("tooltip: 'ترتيب العروض',");
+    expect(`${OFFERS_PAGE.sortPrefix}x`).toBe("ترتيب: x");
+  });
+
+  it("the accepted offer first, the live before history, the field's carriers first, ties newest first", () => {
+    const list = [
+      offer(1, { price: 9000, durationDays: 30 }),
+      offer(2, { price: 0, durationDays: 0 }),
+      offer(3, { price: 7000, durationDays: 0, status: "withdrawn" }),
+      offer(4, { price: 8000, durationDays: 10, contractorRating: 4.9, contractorRatingCount: 20, contractorFair: 4.7 }),
+      offer(5, { price: 9000, durationDays: 20, contractorRating: 5, contractorRatingCount: 2, contractorFair: 4.2 }),
+      offer(6, { price: 12000, status: "approved" }),
+    ];
+    expect(ids(sortOffers(list, "newest"))).toEqual(["q6", "q5", "q4", "q2", "q1", "q3"]);
+    // 9000 twice: the newer first. No price after every price; the withdrawn last however cheap.
+    expect(ids(sortOffers(list, "cheapest"))).toEqual(["q6", "q4", "q5", "q1", "q2", "q3"]);
+    expect(ids(sortOffers(list, "fastest"))).toEqual(["q6", "q4", "q5", "q1", "q2", "q3"]);
+    // The fair score, not the stars: twenty at 4.9 before two at 5.0; unrated after the rated.
+    expect(ids(sortOffers(list, "bestRated"))).toEqual(["q6", "q4", "q5", "q2", "q1", "q3"]);
+    expect(ids(list)).toEqual(["q1", "q2", "q3", "q4", "q5", "q6"]);
+  });
+
+  it("drawn only where it changes something: two priced, timed or rated live offers", () => {
+    expect(canSort(quoteSummary([offer(1, { price: 1 }), offer(2)]))).toBe(false);
+    expect(canSort(quoteSummary([offer(1, { price: 1 }), offer(2, { price: 2 })]))).toBe(true);
+    expect(canSort(quoteSummary([offer(1, { durationDays: 1 }), offer(2, { durationDays: 2 })]))).toBe(true);
+    const rated = (n: number) => offer(n, { contractorRating: 4, contractorRatingCount: 3, contractorFair: 3.9 });
+    expect(canSort(quoteSummary([rated(1), rated(2)]))).toBe(true);
+    expect(canSort(quoteSummary([rated(1), { ...rated(2), status: "withdrawn" }]))).toBe(false);
+    expect(dart("data/models/quote_comparison.dart")).toContain("bool get canSort => quotedCount >= 2 || timedCount >= 2 || ratedCount >= 2;");
+  });
+});
+
+describe("the marks", () => {
+  it("«الأقل سعرًا», «الأسرع», «الأفضل تقييماً» on live offers against the whole list; none on a page of more", () => {
+    const a = offer(1, { price: 8000, durationDays: 10, contractorRating: 4.9, contractorRatingCount: 20, contractorFair: 4.7 });
+    const b = offer(2, { price: 9000, durationDays: 20, contractorRating: 5, contractorRatingCount: 2, contractorFair: 4.2 });
+    const gone = offer(3, { price: 100, durationDays: 1, status: "withdrawn" });
+    const s = quoteSummary([a, b, gone]);
+    expect(offerMarks(a, s).map((m) => OFFER_MARK_LABEL[m])).toEqual(["الأقل سعرًا", "الأسرع", "الأفضل تقييماً"]);
+    expect(offerMarks(b, s)).toEqual([]);
+    expect(offerMarks(gone, s)).toEqual([]);
+    // Withdrawn at the floor's own price: history, never marked beside the live one.
+    expect(offerMarks(offer(5, { price: 8000, durationDays: 10, status: "withdrawn" }), s)).toEqual([]);
+    expect(offerMarks(a, EMPTY_SUMMARY)).toEqual([]);
+    // One priced offer is a price, not a comparison.
+    expect(offerMarks(a, quoteSummary([a, offer(4)]))).toEqual([]);
+    const line = dart("ui/widgets/quotes/quote_widgets.dart");
+    for (const w of Object.values(OFFER_MARK_LABEL)) expect(line).toContain(`_badge('${w}'`);
+  });
+});
+
+describe("each offer's word", () => {
+  const p = (status: string, cancelled = false) => ({ status, cancelled });
+  it("the hire by its project's state, a hire's rival «لم يُختر», one refused alone «مرفوض», a withdrawal said, a wait none", () => {
+    const hired = offer(1, { status: "approved" });
+    expect(offerStandingWord(hired, p("inProgress"))).toBe("مقبول - جارٍ");
+    expect(offerStandingWord(hired, p("completed"))).toBe("مقبول - مكتمل");
+    expect(offerStandingWord(hired, p("closed", true))).toBe("ملغي");
+    expect(offerStandingWord(hired, p("open"))).toBe("مقبول");
+    expect(offerStandingWord(offer(2, { status: "rejected", lostToHire: true }), p("inProgress"))).toBe("لم يُختر");
+    expect(offerStandingWord(offer(3, { status: "rejected" }), p("open"))).toBe("مرفوض");
+    expect(offerStandingWord(offer(4, { status: "withdrawn" }), p("open"))).toBe("سحب المقاول عرضه");
+    expect(offerStandingWord(offer(5), p("open"))).toBeNull();
+    const filters = dart("data/models/my_offer.dart");
+    for (const w of Object.values(OFFER_WORD)) expect(filters).toContain(`=> '${w}',`);
+    expect(dart("ui/widgets/applications_section.dart")).toContain("if (application.isWithdrawn) return 'سحب المقاول عرضه';");
+  });
+});
+
+describe("the contractor's stars", () => {
+  it("«4.9 (20)» from the overall and its count, «جديد» with none — never 0.0", () => {
+    expect(offerStars(offer(1, { contractorRating: 4.86, contractorRatingCount: 20 }))).toEqual({
+      label: "4.9 (20)", spoken: "التقييم العام 4.9 من 5، 20 تقييمًا", rated: true,
+    });
+    expect(offerStars(offer(2, { contractorRating: 4, contractorRatingCount: 0 })).label).toBe("جديد");
+    expect(offerStars(offer(3)).spoken).toBe("جديد، لا تقييم بعد");
+    const parts = dart("ui/widgets/quotes/offer_card_parts.dart");
+    expect(parts).toContain("label: 'جديد، لا تقييم بعد',");
+    expect(parts).toContain("label: '$number ($count)',");
+    expect(dart("data/models/ratings_summary_model.dart")).toContain("const String kOverallRatingWord = 'التقييم العام';");
+  });
+});
+
+describe("the count, the budget and the doors", () => {
+  it("«عرض واحد», «عرضان», «3 عروض» — the project card's words", () => {
+    expect([1, 2, 3].map(offersCountLabel)).toEqual(["عرض واحد", "عرضان", "3 عروض"]);
+    expect(dart("ui/widgets/project_card.dart")).toContain("arabicCounted(n, const <String>['عرض واحد', 'عرضان', 'عروض', 'عرضًا'])");
+  });
+
+  it("the budget's verdict: within, over by how much, under the floor; nothing without a budget or a price", () => {
+    const b = { budgetMin: 10000, budgetMax: 20000 };
+    expect(budgetVerdict(b, { price: 15000 })?.label).toBe("ضمن الميزانية");
+    expect(budgetVerdict(b, { price: 26500 })?.label).toBe("أعلى من الميزانية بـ 6,500 ريال");
+    expect(budgetVerdict(b, { price: 5000 })?.label).toBe("أقل من الميزانية المحددة");
+    expect(budgetVerdict({ budgetMin: 0, budgetMax: 0 }, { price: 5000 })).toBeNull();
+    expect(budgetVerdict(b, { price: 0 })).toBeNull();
+    expect(budgetVerdict({ budgetMin: 0, budgetMax: 20000 }, { price: 20000 })?.tone).toBe("within");
+    const chip = dart("ui/widgets/request/budget_chip.dart");
+    for (const w of ["'ضمن الميزانية'", "'أعلى من الميزانية بـ ${formatRiyals(over)}'", "'أقل من الميزانية المحددة'"]) expect(chip).toContain(w);
+  });
+
+  it("«قبول» while nobody is hired; «رفض» on an open project's undecided, addressed offer", () => {
+    expect(canAccept(offer(1), true)).toBe(false);
+    expect(canAccept(offer(1, { status: "withdrawn" }), false)).toBe(false);
+    expect(canReject(offer(1), true, false)).toBe(true);
+    expect(canReject(offer(1), false, false)).toBe(false);
+    expect(canReject(offer(1), true, true)).toBe(false);
+    expect(canReject(offer(1, { status: "rejected" }), true, false)).toBe(false);
+    expect(canReject({ ...offer(1), apiId: "" }, true, false)).toBe(false);
+    expect(dart("ui/widgets/applications_section.dart")).toContain(
+      "widget.askedService.isOpen && _approvedApplication == null && application.isPending && application.apiId.isNotEmpty;");
+  });
+
+  it("a visit while the offer is live and the work not ended", () => {
+    expect(visitsOpen(offer(1), "open")).toBe(true);
+    expect(visitsOpen(offer(1, { status: "approved" }), "inProgress")).toBe(true);
+    expect(visitsOpen(offer(1, { status: "approved" }), "closed")).toBe(false);
+    expect(visitsOpen(offer(1), "completed")).toBe(false);
+    expect(visitsOpen(offer(1, { status: "withdrawn" }), "open")).toBe(false);
+  });
+
+  it("the doors' words, the confirmation's sentences and the pages' words are the Dart's", () => {
+    const section = dart("ui/widgets/applications_section.dart");
+    for (const w of Object.values(OFFER_DOOR)) expect(section, w).toContain(`'${w}'`);
+    expect(acceptConfirm(offer(1, { price: 15000 }), { rivals: true, opensChat: true })).toBe(
+      "سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال، وفتح محادثة بينكما. سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة. هل تريد المتابعة؟");
+    expect(acceptConfirm(offer(1), { rivals: false, opensChat: false })).toBe("سيتم قبول عرض مقاول 1. هل تريد المتابعة؟");
+    for (const s of ["'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}.'",
+      "'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة.'", "'هل تريد المتابعة؟'"]) expect(section).toContain(s);
+    const pages = dart("ui/pages/project_offers_page.dart") + dart("ui/pages/accepted_offer_page.dart") +
+      dart("ui/widgets/quotes/accepted_offer_band.dart") + section;
+    for (const w of [OFFERS_PAGE.allOffersButton, OFFERS_PAGE.title, OFFERS_PAGE.acceptedButton, OFFERS_PAGE.acceptedHint,
+      OFFERS_PAGE.acceptedDoneHint, OFFERS_PAGE.acceptedCancelledHint, OFFERS_PAGE.acceptedMessage, OFFERS_PAGE.noAccepted,
+      OFFERS_PAGE.none, OFFERS_PAGE.older, OFFERS_PAGE.olderFailed]) expect(pages, w).toContain(`'${w}'`);
+    expect(section).toContain("'أضف تخصصات لطلبك ليصل للمقاولين المناسبين، أو تصفح '\n");
+    expect(section).toContain("'تصفح المقاولين في تخصصك وادعُ من يناسبك لتقديم عرض.'");
+  });
+
+  it("the accepted offer's hint and the project's hire by its state", () => {
+    expect(acceptedHint({ status: "inProgress", cancelled: false })).toBe("ابدأ مراسلة المقاول لترتيب بدء العمل");
+    expect(acceptedHint({ status: "completed", cancelled: false })).toBe("اكتمل المشروع، ويمكنك مراسلة المقاول متى احتجت");
+    expect(acceptedHint({ status: "closed", cancelled: true })).toBe("ألغيت هذا المشروع بعد قبول العرض");
+    expect(["open", "inProgress", "completed", "closed"].map((status) => projectHasHire({ status, cancelled: false }))).toEqual([false, true, true, false]);
+    expect(projectHasHire({ status: "closed", cancelled: true })).toBe(true);
+    expect(dart("ui/pages/accepted_offer_page.dart")).toContain(
+      "bool projectHasHire(AskedService project) => project.isInProgress || project.isCompleted || project.isCancelled;");
+  });
+});
+
+describe("design C's fields, read off D11's quote as the app reads them (applicationFromQuote)", () => {
+  const quote = (contractor: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    id: "q1", requestId: "p1", message: "عرض", price: 15000, durationDays: 10, validDays: 0, materials: "included", vat: "unspecified",
+    vatRate: 0, status: "rejected", negotiation: "none", rounds: 0, filedAt: "2026-11-10T08:00:00.000Z", decidedAt: null,
+    visit: { at: null, status: "none", proposedBy: null, proposedByMe: false }, proposedStages: [], thread: [],
+    costLabour: 0, costMaterials: 0, costEquipment: 0, costOther: 0, lostToHire: false,
+    contractor: { id: "c1", name: "مقاول", slug: "m", imageUrl: "", ratingScore: null, ratingCount: 0, ...contractor }, ...extra,
+  }) as never;
+
+  it("the stars and the fair score from the overall, none below one rating or out of range; a hire's rival by its flag", async () => {
+    const { applicationFromQuote } = await import("@/lib/data/myQuotes");
+    expect(applicationFromQuote(quote({ overall: { count: 20, avg: 4.86 }, fair: 4.7 }, { lostToHire: true }))).toMatchObject({
+      contractorRating: 4.86, contractorRatingCount: 20, contractorFair: 4.7, lostToHire: true,
+    });
+    for (const overall of [{ count: 0, avg: 4 }, { count: 3, avg: null }, { count: 3, avg: 0 }, { count: 3, avg: 7 }]) {
+      expect(applicationFromQuote(quote({ overall, fair: 4.1 })), JSON.stringify(overall)).toMatchObject({
+        contractorRating: null, contractorRatingCount: 0, contractorFair: null, lostToHire: false,
+      });
+    }
+    const api = dart("data/api/quotes_api.dart");
+    for (const s of ["'contractorRating': overall?['avg'],", "'contractorFair': contractor?['fair'],", "'lostToHire': q['lostToHire'] == true,"]) {
+      expect(api).toContain(s);
+    }
+    expect(dart("data/models/service_application_model.dart")).toContain("if (rating is! num || count is! num || count < 1) return null;");
+  });
+});

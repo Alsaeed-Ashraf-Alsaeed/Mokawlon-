@@ -1,0 +1,281 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * «العروض على هذا المشروع» and «العرض المقبول», the customer's two offer pages (the app's 01541695, 22b6aef7 and 6ebdb435,
+ * publisher side): what an offer is called, how the offers are ordered and marked, and the words both pages say.
+ *
+ * Ported from `mobile-app/lib/data/models/quote_comparison.dart` (QuoteSort, QuoteSummary, sortApplications),
+ * `applications_section.dart` (offerStandingWord, the offer card's doors), `quotes/offer_card_parts.dart` (OfferStars,
+ * the count), `quotes/quote_widgets.dart` (the marks), `request/budget_chip.dart` (BudgetVerdict),
+ * `quotes/accepted_offer_band.dart` and the two pages' own constants. The words are the Dart's, word for word, and
+ * `projectOffers.test.ts` holds each to its Dart line.
+ *
+ * AN OFFER NEVER EXPIRES (6ebdb435; the owner, 16 Nov 2026, first-hand: «the offer should never expire»): the app's
+ * `isActionableAt(now) => isLive`. `application.ts`'s `isActionableAt` still reads the validity window an older form
+ * asked; these pages judge by {@link offerLive} instead, so «قبول» stays on every pending offer however old.
+ */
+import { arabicCount } from "@/lib/arabicCount";
+import { hasBreakdown, hasPrice, type Application } from "./application";
+
+/** An offer on the customer's own project, with what design C draws beside the quote (0456, 0479). */
+export interface ProjectOffer extends Application {
+  /** The contractor's overall stars, one to five with one decimal, or null with none yet (0456's `overall`). */
+  contractorRating: number | null;
+  /** How many ratings it is made of; 0 with none. */
+  contractorRatingCount: number;
+  /** The board's fair score «الأفضل تقييماً» orders by (0456 `rating_fair`); never drawn. Null with no rating. */
+  contractorFair: number | null;
+  /** Turned out by the customer's hire of another quote (0479's `lost_to_hire_at`): «لم يُختر», not «مرفوض». */
+  lostToHire: boolean;
+}
+
+/** Whether the customer can still act on the offer: pending or accepted, however old (the app's isActionableAt). */
+export const offerLive = (a: Pick<Application, "status">): boolean => a.status === "pending" || a.status === "approved";
+
+/** A quote a hire of another turned out (the app's `notPicked`): rejected, and by the hire. */
+export const notPicked = (a: Pick<ProjectOffer, "status" | "lostToHire">): boolean => a.status === "rejected" && a.lostToHire;
+
+/** Whether the contractor has a rating to draw and to rank by (the app's `contractorRated`). */
+export const contractorRated = (a: Pick<ProjectOffer, "contractorRating" | "contractorRatingCount">): boolean =>
+  a.contractorRating !== null && a.contractorRatingCount > 0;
+
+/** The app's QuoteSort, in its order: the menu lists them so. */
+export type QuoteSort = "newest" | "cheapest" | "fastest" | "bestRated";
+export const QUOTE_SORTS: readonly QuoteSort[] = ["newest", "cheapest", "fastest", "bestRated"];
+export const QUOTE_SORT_LABEL: Record<QuoteSort, string> = {
+  newest: "الأحدث",
+  cheapest: "الأقل سعرًا",
+  fastest: "الأسرع تنفيذًا",
+  bestRated: "الأفضل تقييماً",
+};
+
+/** What the live offers add up to (the app's QuoteSummary): only offers that carry a value count toward it. */
+export interface QuoteSummary {
+  total: number;
+  quotedCount: number;
+  lowestPrice: number;
+  highestPrice: number;
+  shortestDurationDays: number;
+  breakdownCount: number;
+  ratedCount: number;
+  bestFair: number | null;
+  timedCount: number;
+}
+
+export const EMPTY_SUMMARY: QuoteSummary = {
+  total: 0, quotedCount: 0, lowestPrice: 0, highestPrice: 0, shortestDurationDays: 0, breakdownCount: 0, ratedCount: 0,
+  bestFair: null, timedCount: 0,
+};
+
+/** Folds the offers into one summary (the app's QuoteSummary.of): a withdrawn or rejected offer is history, not a bid. */
+export function quoteSummary(offers: readonly ProjectOffer[]): QuoteSummary {
+  const s = { ...EMPTY_SUMMARY };
+  for (const a of offers) {
+    if (!offerLive(a)) continue;
+    s.total++;
+    if (hasPrice(a)) {
+      if (s.quotedCount === 0 || a.price < s.lowestPrice) s.lowestPrice = a.price;
+      if (a.price > s.highestPrice) s.highestPrice = a.price;
+      s.quotedCount++;
+    }
+    if (hasBreakdown(a)) s.breakdownCount++;
+    if (a.durationDays > 0) {
+      s.timedCount++;
+      if (s.shortestDurationDays === 0 || a.durationDays < s.shortestDurationDays) s.shortestDurationDays = a.durationDays;
+    }
+    if (contractorRated(a) && a.contractorFair !== null) {
+      s.ratedCount++;
+      if (s.bestFair === null || a.contractorFair > s.bestFair) s.bestFair = a.contractorFair;
+    }
+  }
+  return s;
+}
+
+/** Whether «ترتيب» changes anything: two live offers to rank by at least one order (the app's `canSort`). */
+export const canSort = (s: QuoteSummary): boolean => s.quotedCount >= 2 || s.timedCount >= 2 || s.ratedCount >= 2;
+
+/** Whether the price marks mean something: two priced live offers (the app's `isComparable`). */
+export const isComparable = (s: QuoteSummary): boolean => s.quotedCount >= 2;
+
+/**
+ * The offers in `sort`'s order, the caller's list untouched (the app's sortApplications): the accepted offer first; an
+ * offer the customer can no longer act on under every live one; one missing the field sorted on after those that carry
+ * it, never dropped; ties newest first, so the order is total and stable.
+ */
+export function sortOffers<T extends ProjectOffer>(offers: readonly T[], sort: QuoteSort): T[] {
+  return [...offers].sort((a, b) => {
+    if ((a.status === "approved") !== (b.status === "approved")) return a.status === "approved" ? -1 : 1;
+    if (offerLive(a) !== offerLive(b)) return offerLive(a) ? -1 : 1;
+    if (sort === "cheapest") {
+      if (hasPrice(a) !== hasPrice(b)) return hasPrice(a) ? -1 : 1;
+      if (hasPrice(a) && a.price !== b.price) return a.price - b.price;
+    } else if (sort === "fastest") {
+      const ta = a.durationDays > 0;
+      const tb = b.durationDays > 0;
+      if (ta !== tb) return ta ? -1 : 1;
+      if (ta && a.durationDays !== b.durationDays) return a.durationDays - b.durationDays;
+    } else if (sort === "bestRated") {
+      const fa = contractorRated(a) ? a.contractorFair : null;
+      const fb = contractorRated(b) ? b.contractorFair : null;
+      if ((fa !== null) !== (fb !== null)) return fa !== null ? -1 : 1;
+      if (fa !== null && fb !== null && fa !== fb) return fb - fa;
+    }
+    return b.date < a.date ? -1 : b.date > a.date ? 1 : 0;
+  });
+}
+
+/** One mark an offer has earned, in the order the sort names them (the app's QuoteLine `_marks`). */
+export type OfferMark = "cheapest" | "fastest" | "bestRated";
+export const OFFER_MARK_LABEL: Record<OfferMark, string> = {
+  cheapest: "الأقل سعرًا",
+  fastest: "الأسرع",
+  bestRated: "الأفضل تقييماً",
+};
+
+/** The marks of `a` against the whole list's `summary` (EMPTY_SUMMARY for a page of more: no mark). */
+export function offerMarks(a: ProjectOffer, s: QuoteSummary): OfferMark[] {
+  if (!offerLive(a)) return [];
+  const marks: OfferMark[] = [];
+  if (isComparable(s) && hasPrice(a) && a.price === s.lowestPrice) marks.push("cheapest");
+  if (isComparable(s) && a.durationDays > 0 && a.durationDays === s.shortestDurationDays) marks.push("fastest");
+  if (s.ratedCount >= 2 && contractorRated(a) && a.contractorFair !== null && a.contractorFair === s.bestFair) {
+    marks.push("bestRated");
+  }
+  return marks;
+}
+
+/** Where the project stands, as an offer's word reads it: its status, and whether its customer cancelled it (0390). */
+export interface ProjectStanding {
+  status: string;
+  cancelled: boolean;
+}
+
+/** «عروضي»'s words (my_offer.dart's OfferFilter), which the customer's offer card says too. */
+export const OFFER_WORD = {
+  accepted: "مقبول - جارٍ",
+  done: "مقبول - مكتمل",
+  cancelled: "ملغي",
+  notPicked: "لم يُختر",
+  notAccepted: "مرفوض",
+} as const;
+
+/**
+ * The word on an offer's own card, to the customer (the app's offerStandingWord): the hired offer by its project's state,
+ * another «لم يُختر» when the hire turned it out, «مرفوض» when refused on its own, «سحب المقاول عرضه» once withdrawn; null
+ * while it waits.
+ */
+export function offerStandingWord(a: ProjectOffer, project: ProjectStanding): string | null {
+  if (a.status === "approved") {
+    if (project.cancelled) return OFFER_WORD.cancelled;
+    if (project.status === "completed") return OFFER_WORD.done;
+    if (project.status === "inProgress") return OFFER_WORD.accepted;
+    return "مقبول";
+  }
+  if (notPicked(a)) return OFFER_WORD.notPicked;
+  if (a.status === "rejected") return OFFER_WORD.notAccepted;
+  if (a.status === "withdrawn") return "سحب المقاول عرضه";
+  return null;
+}
+
+/** «4.9 (20)», or «جديد» with no rating, never 0.0 (the app's OfferStars), and the sentence a screen reader says. */
+export function offerStars(a: ProjectOffer): { label: string; spoken: string; rated: boolean } {
+  if (!contractorRated(a)) return { label: "جديد", spoken: "جديد، لا تقييم بعد", rated: false };
+  const n = Math.min(5, Math.max(1, a.contractorRating as number)).toFixed(1);
+  return {
+    label: `${n} (${a.contractorRatingCount})`,
+    spoken: `التقييم العام ${n} من 5، ${arabicCount(a.contractorRatingCount, RATING_COUNT_FORMS)}`,
+    rated: true,
+  };
+}
+
+/** reputation_badge.dart's kRatingCountForms. */
+export const RATING_COUNT_FORMS = { one: "تقييم واحد", two: "تقييمان", few: "تقييمات", many: "تقييمًا" } as const;
+
+/** project_card.dart's offersCountLabel: «عرض واحد», «عرضان», «3 عروض», «11 عرضًا». */
+export const OFFER_COUNT_FORMS = { one: "عرض واحد", two: "عرضان", few: "عروض", many: "عرضًا" } as const;
+export const offersCountLabel = (n: number): string => arabicCount(n, OFFER_COUNT_FORMS);
+
+/** plan_widgets.dart's formatRiyals: the amount rounded, grouped by commas, then «ريال». */
+export const formatRiyals = (n: number): string => `${Math.round(n).toLocaleString("en-US")} ريال`;
+
+/** The customer's budget, as BudgetVerdict reads it: 0 for a bound not stated. */
+export interface Budget {
+  budgetMin: number;
+  budgetMax: number;
+}
+
+/**
+ * The budget's verdict on a price (the app's BudgetVerdict), on the customer's own pages only: nothing without both a
+ * budget and a price; «ضمن الميزانية» inside it; over a ceiling by how much; else under the floor.
+ */
+export function budgetVerdict(b: Budget, a: Pick<Application, "price">): { label: string; tone: "within" | "over" | "under" } | null {
+  const has = b.budgetMin > 0 || b.budgetMax > 0;
+  if (!has || !(a.price > 0)) return null;
+  const within = !(b.budgetMin > 0 && a.price < b.budgetMin) && !(b.budgetMax > 0 && a.price > b.budgetMax);
+  if (within) return { label: "ضمن الميزانية", tone: "within" };
+  if (b.budgetMax > 0 && a.price > b.budgetMax) {
+    return { label: `أعلى من الميزانية بـ ${formatRiyals(a.price - b.budgetMax)}`, tone: "over" };
+  }
+  return { label: "أقل من الميزانية المحددة", tone: "under" };
+}
+
+/** Whether «قبول» is drawn beside the price: nobody hired yet, and the offer live (the app's `canAccept`). */
+export const canAccept = (a: ProjectOffer, hired: boolean): boolean => !hired && offerLive(a);
+
+/** Whether «رفض» is drawn: the project open, nobody hired, this offer still undecided, and addressed (`_canReject`). */
+export const canReject = (a: ProjectOffer, projectOpen: boolean, hired: boolean): boolean =>
+  projectOpen && !hired && a.status === "pending" && (a.apiId ?? "") !== "";
+
+/** Whether a visit may still be arranged on this offer: live, and the project's work not ended (`_visitsOver`). */
+export const visitsOpen = (a: ProjectOffer, project: string): boolean =>
+  offerLive(a) && !(project === "completed" || (a.status === "approved" && project === "closed"));
+
+/** The confirmation «قبول» asks (the app's `_approve`): the price named, the chat promised where one opens, the rivals'
+ *  fate said where any are left. */
+export function acceptConfirm(a: ProjectOffer, o: { rivals: boolean; opensChat: boolean }): string {
+  const first = hasPrice(a)
+    ? `سيتم قبول عرض ${a.contractorName} بمبلغ ${formatRiyals(a.price)}${o.opensChat ? "، وفتح محادثة بينكما" : ""}.`
+    : `سيتم قبول عرض ${a.contractorName}${o.opensChat ? " وفتح محادثة بينكما" : ""}.`;
+  return [first, ...(o.rivals ? ["سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة."] : []), "هل تريد المتابعة؟"].join(" ");
+}
+
+/** Whether the customer's project has somebody hired on it: at work, finished, or cancelled after the hire. */
+export const projectHasHire = (p: ProjectStanding): boolean =>
+  p.status === "inProgress" || p.status === "completed" || p.cancelled;
+
+/** The two pages' words (project_offers_page.dart, accepted_offer_page.dart, accepted_offer_band.dart). */
+export const OFFERS_PAGE = {
+  /** The project page's door, and the offers page's link back to it from «العرض المقبول». */
+  allOffersButton: "عرض كل العروض على هذا المشروع",
+  title: "العروض على هذا المشروع",
+  /** The project page's door once somebody is hired, and that page's title. */
+  acceptedButton: "العرض المقبول",
+  acceptedHint: "ابدأ مراسلة المقاول لترتيب بدء العمل",
+  acceptedDoneHint: "اكتمل المشروع، ويمكنك مراسلة المقاول متى احتجت",
+  acceptedCancelledHint: "ألغيت هذا المشروع بعد قبول العرض",
+  acceptedMessage: "مراسلة المقاول",
+  noAccepted: "لا يوجد عرض مقبول على هذا المشروع الآن",
+  none: "لا توجد عروض بعد",
+  noneNoTrades: "أضف تخصصات لطلبك ليصل للمقاولين المناسبين، أو تصفح المقاولين وادعُ من يناسبك للتقديم.",
+  noneWithTrades: "تصفح المقاولين في تخصصك وادعُ من يناسبك لتقديم عرض.",
+  older: "عروض أقدم",
+  olderFailed: "تعذر تحميل المزيد من العروض",
+  sortTooltip: "ترتيب العروض",
+  sortPrefix: "ترتيب: ",
+} as const;
+
+/** The hint under the accepted offer's state, by the project's state. */
+export const acceptedHint = (p: ProjectStanding): string =>
+  p.cancelled ? OFFERS_PAGE.acceptedCancelledHint : p.status === "completed" ? OFFERS_PAGE.acceptedDoneHint : OFFERS_PAGE.acceptedHint;
+
+/** The icons that end an offer (design C), each its word. */
+export const OFFER_DOOR = {
+  profile: "الملف",
+  message: "مراسلة",
+  counter: "سعر مقابل",
+  answer: "ردّ على السعر",
+  visit: "معاينة",
+  reject: "رفض",
+  accept: "قبول",
+} as const;

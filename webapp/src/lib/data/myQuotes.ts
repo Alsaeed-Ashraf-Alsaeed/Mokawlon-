@@ -1,7 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { applicationFromJson, type Application } from "@/lib/models/application";
+import { applicationFromJson } from "@/lib/models/application";
+import type { ProjectOffer } from "@/lib/models/projectOffers";
 import type { ListedQuote } from "../../../../backend/core/src/application-read.ts";
 
 /**
@@ -19,8 +20,13 @@ import type { ListedQuote } from "../../../../backend/core/src/application-read.
  * WHAT IT KEEPS: the contractor's account (`contractor.id`), which the API's QUOTE_ROW answers the customer too, and
  * which «مراسلة» on the offer opens a conversation by (J2 by account, W-14c), as the app's API build opens one
  * (applications_section.dart's _chatParty).
+ *
+ * AND WHAT DESIGN C DRAWS BESIDE IT (01541695, 22b6aef7): the contractor's stars, the overall and its count (0456), the
+ * fair score «الأفضل تقييماً» orders by, and whether a hire of another quote turned this one out (0479) — read as the
+ * app's quoteRowJsonFromApi and `_stars` read them: no stars unless one to five from at least one rating, and no fair
+ * score without stars.
  */
-export function applicationFromQuote(q: ListedQuote): Application {
+export function applicationFromQuote(q: ListedQuote): ProjectOffer {
   return {
     ...applicationFromJson({
       contractorPhone: "", contractorName: q.contractor.name, contractorImageUrl: q.contractor.imageUrl,
@@ -35,5 +41,18 @@ export function applicationFromQuote(q: ListedQuote): Application {
     apiId: q.id,
     contractorId: q.contractor.id,
     visitProposedByMe: q.visit.proposedByMe,
+    ...starsOf(q.contractor.overall, q.contractor.fair),
+    lostToHire: q.lostToHire === true,
   };
+}
+
+/** The app's `_stars` and `_finite` (service_application_model.dart). */
+function starsOf(overall: { count: number; avg: number | null } | undefined, fair: number | null | undefined):
+  Pick<ProjectOffer, "contractorRating" | "contractorRatingCount" | "contractorFair"> {
+  const avg = overall?.avg;
+  const count = overall?.count ?? 0;
+  const rated = typeof avg === "number" && Number.isFinite(avg) && avg >= 1 && avg <= 5 && count >= 1;
+  return rated
+    ? { contractorRating: avg, contractorRatingCount: Math.trunc(count), contractorFair: typeof fair === "number" && Number.isFinite(fair) ? fair : null }
+    : { contractorRating: null, contractorRatingCount: 0, contractorFair: null };
 }
