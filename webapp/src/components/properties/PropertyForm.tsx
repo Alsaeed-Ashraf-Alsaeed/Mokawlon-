@@ -68,6 +68,8 @@ import { FalCheckCard } from "./FalCheckCard";
 import { RegaCheckRow } from "./RegaCheckRow";
 import { clearDraft, DRAFT_SAVE_AFTER_MS, draftOf, readDraft, writeDraft, type DraftFields } from "./propertyDraft";
 import { LAST_STEP, StepNav, StepPanel, StepProgress } from "./PropertySteps";
+import { PropertyPreview } from "./PropertyPreview";
+import { previewCardOf } from "./previewCard";
 import { NafathSheet } from "@/components/me/nafath/NafathSheet";
 import { currentAttempt, NAFATH_SHEET_WORDS } from "@/lib/nafathMfa";
 import type { NafathGate } from "@/lib/nafath";
@@ -1108,6 +1110,18 @@ export function PropertyForm({
             onChange={(e) => setRightsNotes(e.target.value)}
           />
         )}
+        {/* «معاينة الإعلان» (`_preview()`): the board's card of the draft; the number and «إعلان موثّق» once checked. */}
+        <PropertyPreview
+          labelClass={label}
+          card={previewCardOf({
+            title, typeKey, offer, city, district, price, area, images, specs,
+            licence: {
+              checked: licence.adOk,
+              number: adLicense,
+              expiry: licence.fits ? adCheck?.expiresOn ?? "" : existing?.adLicenseExpiry ?? "",
+            },
+          })}
+        />
       </StepPanel>
 
       {nafathAsked && (
