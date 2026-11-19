@@ -801,6 +801,39 @@ html {
       0 6px 16px rgba(48, 101, 67, 0.22);
   }
 
+  /* The snap row: a strip of cards that scrolls sideways on a phone, as the
+     app's home strips do (property_strip.dart, sponsored_strip.dart's PageView,
+     rated_workers_carousel.dart). Below sm the list is one row that snaps card
+     by card, run to the screen's edges with the gutter kept as the snap margin
+     and the next card peeking at the far edge, so the row says it scrolls. Each
+     card is a link: Tab walks the row and the browser brings the focused card
+     into view. From sm it is the grid its own classes draw (sm:grid-cols-…) and
+     nothing here applies; the list takes no grid-cols-1, which as a utility
+     would win over this. --snap-item is a card's width (80% of the row unless
+     the list says otherwise). The block padding keeps a card's shadow and its
+     hover/focus lift inside the row, which clips both axes once it scrolls one. */
+  @media (width < 40rem) {
+    .snap-row {
+      grid-auto-flow: column;
+      grid-auto-columns: var(--snap-item, 80%);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scroll-padding-inline: 1.25rem;
+      margin-inline: -1.25rem;
+      padding: 0.5rem 1.25rem 1.25rem;
+      scrollbar-width: none;
+    }
+
+    .snap-row::-webkit-scrollbar {
+      display: none;
+    }
+
+    .snap-row > * {
+      scroll-snap-align: start;
+    }
+  }
+
   /* A link that reads as one on a page full of cards: the rule grows from the
      reading edge, which in an RTL document is the right. */
   .link-rule {

@@ -402,7 +402,9 @@ export default async function Home() {
         href={properties.length > 0 ? "/properties" : undefined}
       >
         {properties.length > 0 ? (
-          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="snap-row grid gap-6 max-sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {/* On a phone one row that scrolls sideways card by card, as the app's property strip does
+                (property_strip.dart; globals.css `.snap-row`); from sm the grid. */}
             {propertyCards.map((card, i) => (
               <PropertyCard key={card.href} property={card} index={i} />
             ))}
@@ -553,7 +555,12 @@ export default async function Home() {
           title="عروض من معلنين على المنصة"
           tight
         >
-          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <ul
+            className="snap-row grid gap-6 max-sm:gap-4 sm:grid-cols-2 lg:grid-cols-4"
+            style={{ "--snap-item": "88%" } as React.CSSProperties}
+          >
+            {/* On a phone the app's sponsored strip: one advert to a screen, swiped (sponsored_strip.dart's PageView), the
+                next one peeking; from sm the grid. */}
             {ads.map((a, i) => (
               <AdCard key={a.href} ad={a} index={i} />
             ))}
@@ -573,6 +580,10 @@ export default async function Home() {
           href={showingRated ? "/contractors?sort=rating" : "/contractors"}
         >
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {/* Still a column on a phone, where the app scrolls its rated contractors sideways (rated_workers_carousel.dart):
+                in a snap row's card (88% of the row) ContractorCard leaves the name about 60px beside the avatar and the
+                stars, «مؤس…». The row waits for the card to draw its stars under the name; then this list takes
+                `snap-row` as the two strips above do. */}
             {workers.map((w, i) => (
               <ContractorCard key={w.href} worker={w} index={i} />
             ))}
