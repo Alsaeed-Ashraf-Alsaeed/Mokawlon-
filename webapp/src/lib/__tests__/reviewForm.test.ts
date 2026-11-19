@@ -37,6 +37,9 @@ vi.mock("next/navigation", async (original) => ({
   permanentRedirect: (to: string) => { throw new Error(`NEXT_REDIRECT ${to}`); },
 }));
 vi.mock("server-only", () => ({}));
+// The page shown again (D's useReadsAgainWhenShown), driven by hand: the form's latest read is kept, a return calls it.
+const shown = vi.hoisted(() => ({ read: (() => {}) as () => void }));
+vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ useReadsAgainWhenShown: (read: () => void) => { shown.read = read; } }));
 
 // Firebase's engine, against stand-ins for every SDK call it makes.
 const fb = vi.hoisted(() => ({
@@ -398,6 +401,94 @@ describe("the form asks only its engine (ReviewFormLive)", () => {
     expect(order.map((e) => (e.props.role === "alert" ? "failure" : "button"))).toEqual(["failure", "button"]);
     expect([button().props.disabled, face(button()).props.sending]).toEqual([false, false]);
     form.filed = { ok: true };
+  });
+
+  it("reads which jobs may be reviewed again when the page is shown again, quietly (each_worker_page.dart, 5fbe383d)", async () => {
+    const s = await mount();
+    expect(s.draw(), "no job yet").toBeNull();
+    // A job ended while the visitor was away: drawn on the return.
+    form.projects = [{ id: R(1), label: "ترميم دورة مياه" }, { id: R(2), label: "مشروع 2026-10-21" }];
+    shown.read(); await settle();
+    expect(form.calls).toEqual(["open api", "open api"]);
+    expect(all(s.draw(), (e) => e.type === "option").map((o) => o.props.value)).toEqual([R(1), R(2)]);
+    // What the visitor picked and wrote stays while the job is still open.
+    s.pick(R(2)); s.type("عمل متقن");
+    form.projects = [{ id: R(3), label: "مشروع 2026-11-02" }, { id: R(2), label: "مشروع 2026-10-21" }];
+    shown.read(); await settle();
+    expect(all(s.draw(), (e) => e.type === "select")[0].props.value).toBe(R(2));
+    expect(all(s.draw(), (e) => e.type === "textarea")[0].props.value).toBe("عمل متقن");
+    // The picked job gone: the first one, as the first read picks.
+    form.projects = [{ id: R(3), label: "مشروع 2026-11-02" }, { id: R(4), label: "مشروع 2026-11-03" }];
+    shown.read(); await settle();
+    expect(all(s.draw(), (e) => e.type === "select")[0].props.value).toBe(R(3));
+    // A read again that fails keeps what is drawn.
+    form.broken = true;
+    shown.read(); await settle();
+    expect(all(s.draw(), (e) => e.type === "form"), "a failed read again").toHaveLength(1);
+    // Reviewed from its chat while away: the form goes.
+    form.broken = false; form.projects = [];
+    shown.read(); await settle();
+    expect(s.draw()).toBeNull();
+  });
+
+  it("an older read's answer that lands after a newer one is dropped", async () => {
+    let late: (v: unknown) => void = () => {};
+    form.projects = new Promise((r) => { late = r; }) as never;
+    const s = await mount();
+    form.projects = [{ id: R(2), label: "مشروع 2026-10-21" }];
+    shown.read(); await settle();
+    late([{ id: R(1), label: "ترميم دورة مياه" }, { id: R(3), label: "مشروع 2026-11-02" }]); await settle();
+    expect(form.calls).toEqual(["open api", "open api"]);
+    expect(all(s.draw(), (e) => e.type === "form")).toHaveLength(1);
+    expect(all(s.draw(), (e) => e.type === "select"), "one job: the newer read's").toEqual([]);
+  });
+
+  it("reads nothing again when handed its job, while a send is out, or after the thanks", async () => {
+    const box = await mount(API_SUBJECT, { projectId: R(7) });
+    shown.read(); await settle();
+    expect(form.calls, "a box that knows its job asks nothing").toEqual([]);
+    box.draw();
+    fresh();
+    form.projects = [{ id: R(1), label: "ترميم دورة مياه" }];
+    const s = await mount();
+    s.star(5); s.swear();
+    let release: (v: unknown) => void = () => {};
+    form.filed = new Promise((r) => { release = r; });
+    const sending = s.submit(); await settle();
+    s.draw();
+    form.calls = [];
+    shown.read(); await settle();
+    expect(form.calls, "a send is out").toEqual([]);
+    release({ ok: true }); await sending;
+    expect(s.status()).toHaveLength(1);
+    shown.read(); await settle();
+    expect(form.calls.filter((c) => c.startsWith("open")), "the thanks are drawn").toEqual([]);
+  });
+
+  it("tells its opener a send has started, with what settles once it is answered, whatever it came to (RatingBoxOutcome)", async () => {
+    form.projects = [{ id: R(1), label: "ترميم دورة مياه" }];
+    const told: Array<Promise<void>> = [];
+    const s = await mount(API_SUBJECT, { onSending: (settled: Promise<void>) => { told.push(settled); } });
+    await s.submit();
+    expect(told, "a tap with no star sends nothing").toHaveLength(0);
+    s.star(4); s.swear();
+    let release: (v: unknown) => void = () => {};
+    form.filed = new Promise((r) => { release = r; });
+    const sending = s.submit(); await settle();
+    expect(told).toHaveLength(1);
+    let over = false;
+    void told[0].then(() => { over = true; });
+    await settle();
+    expect(over, "still out").toBe(false);
+    // A failure worth another try is the form's to say, and the opener's wait still ends.
+    release({ ok: false, message: "تعذر إضافة التقييم، حاول مرة أخرى" });
+    await sending; await settle();
+    expect(over).toBe(true);
+    // An engine that does not load ends it too.
+    form.broken = true;
+    await s.submit();
+    expect(told).toHaveLength(2);
+    await expect(told[1]).resolves.toBeUndefined();
   });
 });
 

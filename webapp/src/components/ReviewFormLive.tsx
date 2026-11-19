@@ -39,11 +39,22 @@
  * came to once the box is closed (RatingBoxOutcome). So an opener may hand the form `projectId` — then nothing is read, no picker
  * is drawn and the form is there at once — and `onSent` / `onRefused`: filed, the opener takes it from here (the page is not read
  * again under it); refused by name («سبق أن قيّمت هذا المقاول على هذا المشروع», or the API's sentence), the opener is told, as the
- * room says it. A failure worth another try stays the form's own to say, with everything written kept for the next try.
+ * room says it. A failure worth another try stays the form's own to say, with everything written kept for the next try. And
+ * `onSending`: a send has started, with what settles once it is answered, whatever it came to (the app's RatingBoxOutcome's
+ * `settled`): the room's card waits on it, as the app's `_rating` does, when the box is closed while the send is out.
+ *
+ * ## Read again when shown
+ *
+ * On a contractor's page the form reads which jobs may be reviewed again each time the page is shown again (the app's profile
+ * reads itself again when shown, the profile and the hire: 5fbe383d): a job ended, or reviewed from its chat, while the visitor
+ * was away is drawn as it now is. The page is one cached render, so the read is the form's own, quietly: the job picked stays
+ * picked while it is still open, a read that fails keeps what is drawn, and nothing is read while a send is out or after the
+ * thanks. A form handed its job reads nothing.
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SendFace, SentMark } from "@/components/ratings/SendFace";
+import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { loadReviewFormEngine } from "./reviewForm/reviewFormChoice";
 import { MAX_BODY, type ReviewProject, type ReviewSubject } from "./reviewForm/reviewFormEngine";
 import {
@@ -72,6 +83,7 @@ export function ReviewFormLive({
   projectId,
   onSent,
   onRefused,
+  onSending,
 }: {
   subject: ReviewSubject;
   subjectName: string;
@@ -81,6 +93,8 @@ export function ReviewFormLive({
   onSent?: () => void;
   /** Refused by name: the opener is told, to say it as the app's room does once the box is closed. */
   onRefused?: (refused: ReviewRefused) => void;
+  /** A send has started: `settled` is done once it is answered, whatever it came to, and never fails (RatingBoxOutcome's). */
+  onSending?: (settled: Promise<void>) => void;
 }) {
   const router = useRouter();
   const given = projectId?.trim() ?? "";
@@ -97,28 +111,43 @@ export function ReviewFormLive({
   // Why a tap sent nothing, said inside the box above the button, and gone once the star or the pledge is given (47b71445).
   const [hint, setHint] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // Which read is the latest: an answer to an older one is dropped, and none lands after the form is gone.
+  const [reads] = useState(() => ({ n: 0 }));
 
   // Which of the visitor's jobs with this contractor may be reviewed, by the build's engine. Nothing is drawn until it
   // answers, and nothing when it names none — nobody signed in, one's own profile, no hire, a read that failed.
   const key = subject.from === "api" ? subject.account : subject.phone;
+  function readOpen(again: boolean) {
+    const n = ++reads.n;
+    loadReviewFormEngine()
+      .then((engine) => engine.open(subject))
+      .then(
+        (open) => {
+          if (n !== reads.n) return;
+          setProjects(open);
+          // The job picked stays picked while it is still open; else the first, as the first read picks.
+          setProjectDate((was) => (open.some((p) => p.id === was) ? was : open[0]?.id ?? ""));
+        },
+        () => {
+          // A read again that fails keeps what is drawn; the first one draws nothing.
+          if (n === reads.n && !again) setProjects([]);
+        },
+      );
+  }
   useEffect(() => {
     // The opener named the job: there is nothing to ask.
     if (given) return;
-    let live = true;
-    loadReviewFormEngine()
-      .then((engine) => engine.open(subject))
-      .catch(() => [])
-      .then((open) => {
-        if (!live) return;
-        setProjects(open);
-        setProjectDate(open[0]?.id ?? "");
-      });
+    readOpen(false);
     return () => {
-      live = false;
+      reads.n++;
     };
     // The subject is a fresh object each render; what it names is the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subject.from, key, given]);
+  // Shown again: read again, quietly, unless the form was handed its job, a send is out, or the thanks are drawn.
+  useReadsAgainWhenShown(() => {
+    if (!given && !busy && !done) readOpen(true);
+  });
 
   if (projects === null || projects.length === 0) return null;
 
@@ -135,6 +164,11 @@ export function ReviewFormLive({
     // here, above the button, with the stars and the words still in place for another try.
     setBusy(true);
     setError(null);
+    let answered = () => {};
+    const settled = new Promise<void>((resolve) => {
+      answered = resolve;
+    });
+    if (onSending) onSending(settled);
     try {
       const engine = await loadReviewFormEngine();
       const filed = await engine.file(subject, projectDate, rate, body, criteria);
@@ -152,6 +186,7 @@ export function ReviewFormLive({
       setError(NOT_FILED);
     } finally {
       setBusy(false);
+      answered();
     }
   }
 
