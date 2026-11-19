@@ -22,8 +22,9 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 /** THE PAGE'S PUBLIC SURFACE, written out: editing this list changes what a listing page publishes. */
 const DETAIL_KEYS = [
   // advertiserRatings: the seller's stars under their name (the owner, 14 Nov 2026: «Show the publisher's stars on the property
-  // page and the goods page»; listing_page.dart's PublisherRatingLine).
-  "advertKey", "advertiserName", "advertiserRatings", "brand", "canonicalPath", "category", "city", "condition", "contactDigits", "dealStatus",
+  // page and the goods page»; listing_page.dart's PublisherRatingLine). advertiserImageUrl: the seller's photo beside «المعلن»
+  // (listing_page.dart's _sellerLine: the detail's sellerImageUrl, S-C3), "" for none and from Firestore.
+  "advertKey", "advertiserImageUrl", "advertiserName", "advertiserRatings", "brand", "canonicalPath", "category", "city", "condition", "contactDigits", "dealStatus",
   "deliveryScope", "description", "district", "hidden", "images", "minOrder", "model", "offerType", "postedAt",
   "price", "priceNegotiable", "priceText", "priceUnit", "quantity", "report", "specs", "title", "unit", "vatIncluded",
   "views",
@@ -115,6 +116,15 @@ describe("the page's shape, from either database", () => {
       overall: { count: 2, avg: 4.5 }, project: { count: 0, avg: null }, property: { count: 0, avg: null }, good: { count: 2, avg: 4.5 },
     });
     expect(detailFromListing(listing()).advertiserRatings).toBeNull();
+  });
+
+  it("the seller's photo: core's sellerImageUrl, trimmed, \"\" for none; never from Firestore, whose page did not publish it", () => {
+    const at = (sellerImageUrl: string | null) =>
+      listingDetailFromCore(coreDetail({ sellerImageUrl }), { city: null, district: null }).advertiserImageUrl;
+    expect(at(" https://img.example/seller.webp ")).toBe("https://img.example/seller.webp");
+    expect(at(null)).toBe("");
+    expect(at("  ")).toBe("");
+    expect(detailFromListing(listing({ ownerImageUrl: "https://img.example/OWNER-PHOTO.webp" })).advertiserImageUrl).toBe("");
   });
 
   it("the contact is the advertised number or nothing — never the Firestore owner's login", () => {

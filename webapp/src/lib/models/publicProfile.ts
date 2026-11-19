@@ -59,6 +59,14 @@ export const raterProfileHref = (ratingId: string): string => profileHref("revie
 /** A project's owner, through the project (full_asked_service_page.dart: «صاحب المشروع · عرض الملف», the door `by-request`). */
 export const projectOwnerHref = (requestId: string): string => profileHref("request", requestId);
 
+/** An ad's publisher, through the ad (listing_page.dart's _sellerLine, the door `by-listing`; property_page.dart's «المعلن» row,
+ *  `by-property`): only while the ad is live, since the door answers live ads alone (0427's profile_subject) — so not on its
+ *  owner's own page while it waits, is paused or has ended — and only by the new backend's id (none on a Firestore page). */
+export function adPublisherHref(door: "property" | "listing", id: string | null, live: boolean): string | null {
+  const key = id?.trim() ?? "";
+  return live && key !== "" ? profileHref(door, key) : null;
+}
+
 /** The notice of a reply to a rating the reader GAVE (0460, `ratingGiven`): the rated person's ratings, on that rating. */
 export const ratingGivenHref = (ratingId: string): string =>
   `${profileRatingsHref("rated", ratingId)}?rating=${encodeURIComponent(ratingId)}`;

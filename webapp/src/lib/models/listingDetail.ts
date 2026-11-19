@@ -38,6 +38,9 @@
  *    `_sellerLine` draws it; a blank name is no line.
  *  - `advertiserRatings`: the seller's stars under that line (core's `sellerRatings`; the
  *    owner, 14 Nov 2026); null from Firestore, where none come with the listing.
+ *  - `advertiserImageUrl`: the seller's photo beside that line, the detail's own copy of it
+ *    (core's `sellerImageUrl`, S-C3), `""` for none — and from Firestore, whose page never
+ *    published the seller's photo (the property page's rule, propertyDetail.test.ts).
  *
  * ## Absence is `null`, as on the card
  */
@@ -70,6 +73,8 @@ export interface ListingDetailView extends Omit<ListingCardView, "href" | "poste
   report: { reportedPhone: string; contentId: string } | null;
   advertiserName: string | null;
   advertiserRatings: RatingSummary | null;
+  /** The seller's photo beside «المعلن», `""` for none (listing_page.dart's _sellerLine: the shop's mark then). */
+  advertiserImageUrl: string;
   /** Postgres only: the listing's id, what «مراسلة» opens a conversation by (J2 by advert). */
   advertKey: string | null;
 }
@@ -131,6 +136,7 @@ export function detailFromListing(l: Listing): ListingDetailView {
     report: { reportedPhone: l.ownerPhone, contentId: l.id },
     advertiserName: given(l.ownerName),
     advertiserRatings: null,
+    advertiserImageUrl: "",
     advertKey: null,
   };
 }
@@ -167,6 +173,7 @@ export function listingDetailFromCore(
     report: null,
     advertiserName: given(d.sellerName?.trim()),
     advertiserRatings: d.sellerRatings ? summaryOf(d.sellerRatings) : null,
+    advertiserImageUrl: d.sellerImageUrl?.trim() ?? "",
     advertKey: d.id,
   };
 }
