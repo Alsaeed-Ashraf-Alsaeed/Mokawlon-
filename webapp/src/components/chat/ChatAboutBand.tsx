@@ -11,8 +11,10 @@
  * from the thread the room already reads (`bandView`): no read of its own.
  *
  * A calm glassy card pinned above the conversation (backdrop-blur), its rows cross-fading in place when their words change
- * (opacity only; none under reduced motion). `deal` is the place under the first row, in the same card, where the property and
- * good deal strip goes (deal_strip.dart; not built here).
+ * (opacity only; none under reduced motion). The app's card (deal_strip.dart `_Card`) holds three things, a hairline between
+ * them: what the conversation is about (`band`; none for the pair's general chat), what became of the advert (`children`: the
+ * room's closed line, 0447), and the property or good deal (`deal`: `DealBands`), which slides in when its first read lands and
+ * out when it has nothing to say. The card draws nothing at all when it has none of the three.
  */
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -86,16 +88,19 @@ function Row({ href, label, children }: { href: string | null; label: string; ch
   );
 }
 
-export function ChatAboutBand({ band, deal }: { band: BandView; deal?: ReactNode }) {
+export function ChatAboutBand({ band, deal = null, children = null }: { band: BandView | null; deal?: ReactNode; children?: ReactNode }) {
   const [goneSaid, setGoneSaid] = useState(false);
-  const { about, second } = band;
+  const reduced = useReducedMotion() ?? false;
+  if (band === null && !children && !deal) return null;
+  const about = band?.about ?? null;
+  const second = band?.second ?? null;
   return (
     <section
-      aria-label={about.line}
+      aria-label={about?.line}
       data-chat-about=""
       className="sticky top-0 z-10 mx-3 mt-3 overflow-hidden rounded-2xl border border-white/60 bg-surface/75 shadow-[0_1px_2px_rgba(16,40,27,0.06),0_8px_24px_rgba(16,40,27,0.07)] backdrop-blur-md supports-[backdrop-filter]:bg-surface/60"
     >
-      {about.gone ? (
+      {about === null ? null : about.gone ? (
         // Gone: the tap says so, as the app's snack bar does, and opens nothing.
         <button type="button" onClick={() => setGoneSaid(true)} className={`${ROW} hover:bg-accent-soft/40`}>
           <span className="flex items-center gap-2.5">
@@ -113,7 +118,6 @@ export function ChatAboutBand({ band, deal }: { band: BandView; deal?: ReactNode
           </span>
         </Row>
       )}
-      {deal}
       {second && <div aria-hidden="true" className="mx-4 h-px bg-accent/15" />}
       {second?.row === "milestones" && (
         <Row href={second.href} label={`${second.title}: ${second.line}`}>
@@ -158,6 +162,27 @@ export function ChatAboutBand({ band, deal }: { band: BandView; deal?: ReactNode
           )}
         </Row>
       )}
+      {children && (
+        <>
+          {band !== null && <div aria-hidden="true" className="mx-4 h-px bg-accent/15" />}
+          {children}
+        </>
+      )}
+      <AnimatePresence initial={false}>
+        {deal && (
+          <motion.div
+            key="deal"
+            data-chat-deal=""
+            initial={reduced ? false : { opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -6 }}
+            transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
+          >
+            {(band !== null || !!children) && <div aria-hidden="true" className="mx-4 h-px bg-accent/15" />}
+            {deal}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

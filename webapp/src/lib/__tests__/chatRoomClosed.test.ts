@@ -98,6 +98,17 @@ vi.mock("@/components/me/MeShell", () => ({
 }));
 vi.mock("@/components/nav/AppLink", () => ({ AppLink: function AppLink(p: { children?: unknown }) { return p.children ?? null; } }));
 vi.mock("@/components/chat/ChatRoom", () => ({ ChatRoom: function ChatRoom() { return null; } }));
+// The deal's doors (`RoomDeal`): what GET /chats/:id/deal answers, as the test sets it; every read counted.
+const dealApi = vi.hoisted(() => ({ answer: { deal: null, candidates: [] } as unknown, reads: 0 }));
+vi.mock("@/lib/api/chatDeal", () => ({
+  chatDealDoors: () => ({
+    read: async () => (dealApi.reads++, { ok: true, status: 200, data: dealApi.answer }),
+    propose: async () => ({ ok: false, status: 0, error: { code: "network" } }),
+    answer: async () => ({ ok: false, status: 0, error: { code: "network" } }),
+    withdraw: async () => ({ ok: false, status: 0, error: { code: "network" } }),
+    review: async () => ({ ok: false, status: 0, error: { code: "network" } }),
+  }),
+}));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<object>()),
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT ${to}`); },
@@ -811,5 +822,57 @@ describe("the words are the app's, read from its Dart", () => {
     expect(dart).toContain(`'advert_closed': '${SIGN_IN_CONFLICTS.advert_closed}',`);
     const routes = repo("backend/api/src/chat-routes.ts");
     expect(routes).toContain("case 'advert_closed': return fail(reply, 409, 'conflict', { reason: 'advert_closed' });");
+  });
+});
+
+describe("the room: the deal in its top card (deal_strip.dart)", () => {
+  const confirmed = { id: "d1", kind: "property", propertyId: "p1", propertyTitle: "فيلا", state: "confirmed", mine: "taker", canRate: true, review: null };
+  const card = () => all(draw(), named("ChatAboutBand"))[0];
+  const bandsDrawn = () => {
+    const deal = card()?.props.deal as { props: { bands: { kind: string }[] } } | null;
+    return deal ? deal.props.bands.map((b) => b.kind) : [];
+  };
+  beforeEach(() => {
+    dealApi.answer = { deal: confirmed, candidates: [] };
+    dealApi.reads = 0;
+  });
+
+  it("read on opening: a confirmed deal is a row of the card, and the agreed line it says already is not drawn over it", async () => {
+    open(closure({ closedAs: "agreed" }));
+    await settle();
+    expect(dealApi.reads).toBe(1);
+    expect(bandsDrawn()).toEqual(["confirmed"]);
+    expect(line()).toBeUndefined();
+  });
+
+  it("CONTROL: with no deal read, the agreed line is drawn, in the card, and no deal row", async () => {
+    dealApi.answer = { deal: null, candidates: [] };
+    open(closure({ closedAs: "agreed" }));
+    await settle();
+    expect(bandsDrawn()).toEqual([]);
+    expect(textOf(line())).toBe(AGREED_LINE);
+    expect(all(card(), (e) => e.type === "p" && e.props["data-closed-line"] !== undefined)).toHaveLength(1);
+  });
+
+  it("a read-only chat offers no deal and keeps its closed line; a gone account is offered none", async () => {
+    open(closure({ closedAs: "readOnly" }));
+    await settle();
+    expect(bandsDrawn()).toEqual([]);
+    expect(textOf(line())).toBe(CLOSED_LINE);
+    leave();
+    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.queued = [];
+    open(closure({ gone: true }));
+    await settle();
+    expect(dealApi.reads).toBe(2);
+    expect(bandsDrawn()).toEqual([]);
+  });
+
+  it("the tab shown again reads the deal again, with the thread", async () => {
+    open(closure());
+    await settle();
+    tabIs("hidden");
+    tabIs("visible");
+    await settle();
+    expect(dealApi.reads).toBe(2);
   });
 });

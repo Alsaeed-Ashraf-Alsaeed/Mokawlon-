@@ -53,6 +53,10 @@ import { MilestoneMenu } from "@/components/milestones/MilestoneMenu";
 import { MilestoneSheet } from "@/components/milestones/MilestoneSheet";
 import { ReasonSheet } from "@/components/milestones/ReasonSheet";
 import { ChatAboutBand } from "./ChatAboutBand";
+import { DealBands, DealDialogs } from "./DealStrip";
+import { sayDealToast } from "@/components/deals/DealTasksBanner";
+import { chatDealDoors } from "@/lib/api/chatDeal";
+import { NO_DEAL, RoomDeal, dealBandsOf, dealName, type DealView } from "@/lib/models/chatDeal";
 import {
   LiveRoom, NO_STEPS, RoomSteps, messageTime, roomMessages, sleepFor, type RoomMessage, type RoomView, type StepsView,
 } from "./chatRoomEngine";
@@ -201,6 +205,24 @@ export function ChatRoomApi({
     });
   }
 
+  // The property or good deal (`RoomDeal`, the app's DealCubit): read on opening, after each of its own steps, when the room is
+  // shown again, and — at most every twenty seconds — when the other side writes. Its question is asked in a dialog too (E6),
+  // never to an account that is gone or in a chat the advert's closing made read-only, where the card offers no deal.
+  const [deal, setDeal] = useState<DealView>(NO_DEAL);
+  const dealGate = useRef(true);
+  dealGate.current = !closing.closure.gone && closing.closure.closedAs !== "readOnly";
+  const dealer = useRef<RoomDeal | null>(null);
+  if (dealer.current === null) {
+    dealer.current = new RoomDeal(chatDealDoors(chatId), setDeal, { say: sayDealToast, mayAsk: () => dealGate.current });
+  }
+  useEffect(() => {
+    const d = dealer.current;
+    if (!d) return;
+    d.open();
+    void d.load();
+    return () => d.close();
+  }, []);
+
   // A project's milestones, from the room (`RoomSteps`): a card's answer, a request taken back, the «+». One step at a time; each
   // reads J3 again after it, so the top card says what it left, and a refused one asks the conversation again.
   const [steps, setSteps] = useState<StepsView>(NO_STEPS);
@@ -242,6 +264,8 @@ export function ChatRoomApi({
     if (!newest || newest.id === newestSeen.current) return;
     newestSeen.current = newest.id;
     if (!newest.mine && newest.ask) void closer.current?.readAgain();
+    // The other party is writing: they may have answered, or proposed, since the strip was read.
+    if (!newest.mine) void dealer.current?.refresh();
   }, [newest]);
 
   // Back on the tab: J3 once, so a chat that closed (or opened again) while the visitor looked away says so. One read per
@@ -250,7 +274,9 @@ export function ChatRoomApi({
     const c = closer.current;
     if (!c) return;
     const back = () => {
-      if (document.visibilityState === "visible") void c.readAgain();
+      if (document.visibilityState !== "visible") return;
+      void c.readAgain();
+      void dealer.current?.load();
     };
     document.addEventListener("visibilitychange", back);
     return () => {
@@ -390,6 +416,11 @@ export function ChatRoomApi({
   const cards = roomCards(view.messages, { endedHere: steps.endedHere, live, hireEnded: hireEndedOf(about) });
   const thisYear = Number(today.slice(0, 4));
   const band = about ? bandView(about, { chatId, otherId, today }) : null;
+  // The deal's rows (deal_strip.dart: `hidden` for a gone account, `deals: false` for a read-only chat); the closed line is not
+  // drawn over a confirmed deal's band when it says the two agreed (`saidByBand`).
+  const dealBands = closing.closure.gone || closing.closure.closedAs === "readOnly" ? [] : dealBandsOf(deal.data);
+  const closedLine = plan.line && !(plan.line.agreed && dealBands.some((b) => b.kind === "confirmed")) ? plan.line : null;
+  const dealWho = dealName(otherName);
 
   return (
     <>
@@ -398,23 +429,42 @@ export function ChatRoomApi({
           <span className="truncate text-sm font-semibold">{name}</span>
         </div>
 
-        {/* The top card: what the chat is about, and a project's offer or milestones row (chatAbout.ts). */}
-        {band && <ChatAboutBand band={band} />}
-
-        {/* What became of the advert, a line of its own under the header (the app draws it in its top card, which the
-            site's room does not have): the quiet ink and a lock when it closed, the confirmed green and a check for the two
-            who agreed. */}
-        {plan.line && (
-          <p
-            data-closed-line={plan.line.agreed ? "agreed" : "readOnly"}
-            className={`flex items-center gap-2 border-b border-black/5 px-5 py-2.5 text-[13px] font-semibold leading-relaxed ${
-              plan.line.agreed ? "text-[#2F8F5B]" : "text-ink-muted"
-            }`}
-          >
-            <RoomMark name={plan.line.agreed ? "taskAlt" : "lock"} size={16} />
-            {plan.line.text}
-          </p>
-        )}
+        {/* ONE card at the top (the app's DealStrip `_Card`; the owner, 13 Nov 2026): what the chat is about, and a project's
+            offer or milestones row (chatAbout.ts); what became of the advert — the quiet ink and a lock when it closed, the
+            confirmed green and a check for the two who agreed, but not over a confirmed deal's band, which says the same; and
+            the deal (`DealBands`), none while the other account is gone or the chat is read-only. */}
+        <ChatAboutBand
+          band={band}
+          deal={
+            dealBands.length > 0 ? (
+              <DealBands
+                bands={dealBands}
+                busy={deal.busy}
+                name={dealWho}
+                headed={band !== null}
+                aboutAdvertId={about?.advertId ?? null}
+                on={{
+                  onPick: () => dealer.current?.pick(),
+                  onWithdraw: () => void dealer.current?.withdraw(),
+                  onAnswer: (accept) => void dealer.current?.answer(accept),
+                  onRate: (d) => dealer.current?.rate(d),
+                }}
+              />
+            ) : null
+          }
+        >
+          {closedLine && (
+            <p
+              data-closed-line={closedLine.agreed ? "agreed" : "readOnly"}
+              className={`flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold leading-relaxed ${
+                closedLine.agreed ? "text-[#2F8F5B]" : "text-ink-muted"
+              }`}
+            >
+              <RoomMark name={closedLine.agreed ? "taskAlt" : "lock"} size={16} />
+              {closedLine.text}
+            </p>
+          )}
+        </ChatAboutBand>
 
         {/* `polite` so an arriving message is announced without interrupting; `additions` so the whole
             conversation is not re-read when the list re-renders. */}
@@ -634,7 +684,17 @@ export function ChatRoomApi({
         onClose={() => void r.closed()}
         onRate={(stars, body) => void r.rate(stars, body)}
       />
-      <ReadsAgainOnReturn read={() => void closer.current?.readAgain()} />
+      <ReadsAgainOnReturn read={() => (void closer.current?.readAgain(), void dealer.current?.load())} />
+      <DealDialogs
+        view={deal}
+        name={dealWho}
+        onPick={(pick) => void dealer.current?.propose(pick)}
+        onBack={() => dealer.current?.back()}
+        onAnswer={(accept, dealId) => void dealer.current?.answer(accept, dealId)}
+        onLater={() => dealer.current?.later()}
+        onCloseRating={() => dealer.current?.closeRating()}
+        onSendRating={(stars, words) => dealer.current?.sendRating(stars, words) ?? Promise.resolve(null)}
+      />
       {otherId && (
         <ReportOrBlock
           subject={{ account: otherId }}
