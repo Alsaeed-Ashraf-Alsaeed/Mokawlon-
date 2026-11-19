@@ -7,7 +7,7 @@ import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myNotifications } from "@/lib/data/me";
 import { viewFromCore, viewFromFirestoreRow, type NotificationView } from "@/lib/models/notification";
-import type { NoticePage } from "@/lib/models/noticePages";
+import { NOTICE_PAGE_SIZE, type NoticePage } from "@/lib/models/noticePages";
 import { NotificationList } from "@/components/me/NotificationList";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { InboxMessage } from "@/components/me/notifications/InboxMessage";
@@ -16,9 +16,6 @@ import { BadCursorError, myNotifications as inbox, standingOf, targetStandings }
 import { moderatorStanding } from "../../../../../../backend/core/src/me.ts";
 
 export const dynamic = "force-dynamic";
-
-/** How many each page of the inbox draws, the first and every older one: the Firebase read's limit, and K1's largest page. */
-const SHOWN = 50;
 
 /** A page of the inbox, and the cursor for the next; null after the last, and always on Firebase, which pages none. */
 type Listed = { rows: NotificationView[]; next: string | null };
@@ -39,7 +36,8 @@ async function firebaseNotifications(): Promise<Listed | null> {
 async function apiNotifications(cursor: string | null): Promise<Listed | "bad_cursor" | null> {
   const found = await asVisitor(async (tx) => {
     try {
-      const page = await inbox(tx, { cursor, limit: SHOWN });
+      // The app's page, the first and every older one alike (NOTICE_PAGE_SIZE: NotificationsInbox.pageSize).
+      const page = await inbox(tx, { cursor, limit: NOTICE_PAGE_SIZE });
       // Where each row's target stands for this visitor, in one more read for the page (NOTIFICATION TAPS), and whether
       // they are a listed moderator, whose queue opens a target they cannot read here.
       return { ...page, standings: await targetStandings(tx, page.items), moderator: (await moderatorStanding(tx)) !== "none" };

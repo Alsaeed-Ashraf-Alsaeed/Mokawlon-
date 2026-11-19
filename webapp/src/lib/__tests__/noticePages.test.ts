@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { NEAR_END_PX, appendOlder, withMarks, type NoticePage } from "@/lib/models/noticePages";
+import { NEAR_END_PX, NOTICE_PAGE_SIZE, appendOlder, withMarks, type NoticePage } from "@/lib/models/noticePages";
 import { NOTICE_COPY } from "@/lib/models/noticeActions";
 import { askOlder } from "@/components/me/notifications/olderNotices";
 import { NoticesEnd, watchEnd, type ObserverClass } from "@/components/me/notifications/NoticesEnd";
@@ -29,6 +29,23 @@ describe("the app's words and numbers", () => {
     expect(PAGE).toMatch(/onRetry: \(\) => notificationsCubit\.loadMore\(\)/);
     // One page out at a time, none once the list is complete.
     expect(CUBIT).toMatch(/if \(phone\.isEmpty \|\| completed \|\| _loadingMore \|\| _loadingFirstPage\) return;/);
+  });
+
+  it("each page is the app's twenty, the first and every older one: NotificationsInbox.pageSize, sent as K1's limit for both", () => {
+    const inbox = readFileSync(join(ROOT, "mobile-app/lib/data/api/notifications_inbox.dart"), "utf8");
+    const size = /abstract class NotificationsInbox \{[^}]*?static const int pageSize = (\d+);/.exec(inbox);
+    expect(size, "the app's inbox names its page size").not.toBeNull();
+    expect(NOTICE_PAGE_SIZE).toBe(Number(size![1]));
+    // One count for both pages: the API's inbox sends it as the limit, with the cursor only for an older page.
+    expect(inbox).toContain("static const int pageSize = NotificationsInbox.pageSize;");
+    expect(inbox).toMatch(/'limit': '\$pageSize',\s*if \(after is String && after\.isNotEmpty\) 'cursor': after,/);
+    // The cubit reads the first page and each older one through that same fetch.
+    expect(CUBIT).toContain("await _inbox.fetchPage(phone: phone);");
+    expect(CUBIT).toContain("await _inbox.fetchPage(phone: phone, startAfter: cursor);");
+    // The site's page asks K1 for that count for both (its read is held to K1's values in notificationsInbox.test.ts).
+    const site = readFileSync(join(ROOT, "webapp/src/app/me/notifications/(inbox)/page.tsx"), "utf8");
+    expect(site.match(/limit: NOTICE_PAGE_SIZE/g)).toHaveLength(1);
+    expect(site).not.toMatch(/limit: \d/);
   });
 });
 

@@ -135,7 +135,7 @@ async function page(asked: Record<string, string> = {}) {
 const listOf = (tree: unknown) => all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "NotificationList");
 
 describe("the new backend: the visitor's own inbox, read in their transaction", () => {
-  it("K1 as the visitor: fifty, newest first, and no Firebase", async () => {
+  it("K1 as the visitor: the app's page of twenty, newest first, and no Firebase", async () => {
     server.rows = [coreRow(2, ["property", ID(90)]), coreRow(1, null, true)];
     const tree = await page();
     expect(server.asked).toEqual(["asVisitor"]);
@@ -144,7 +144,7 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     // A blocked person's rows are left out by core, inside the page (0337): the site has no actor to hide them by.
     expect(k1?.text).toContain("AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)");
     // core's page asks one past its limit to know whether there is another.
-    expect(k1?.values).toEqual([null, 51]);
+    expect(k1?.values).toEqual([null, 21]);
     const [list] = listOf(tree);
     expect((list.props.initial as Array<{ id: string; read: boolean; href: string | null }>).map((v) => [v.id, v.read, v.href]))
       .toEqual([[ID(2), false, `/properties/${ID(90)}`], [ID(1), true, null]]);
@@ -194,15 +194,15 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     expect(PAGE).toMatch(/icon: Icons\.notifications_off_outlined,\s*message: pageError == null\s*\? 'لا توجد إشعارات'\s*: arabicNotificationsError\(pageError\),\s*onRetry: pageError == null \? null : onRefresh,/);
   });
 
-  it("MINE-SET, the app's way: the first fifty, K1's cursor handed to the list as `next` and the page's own read as `more`; no link to another page, and no cursor read from the address", async () => {
+  it("MINE-SET, the app's way: the first twenty, K1's cursor handed to the list as `next` and the page's own read as `more`; no link to another page, and no cursor read from the address", async () => {
     const k1 = () => server.tx.filter((q) => q.text.includes("FROM notifications"));
-    // Fifty-one rows as the database answers: fifty drawn, and the one that says there is another page.
-    server.rows = Array.from({ length: 51 }, (_, n) => coreRow(n, null));
+    // Twenty-one rows as the database answers: twenty drawn, and the one that says there is another page.
+    server.rows = Array.from({ length: 21 }, (_, n) => coreRow(n, null));
     const tree = await page({ cursor: ID(20) });
-    expect(k1().map((q) => q.values), "the first page, whatever the address carries").toEqual([[null, 51]]);
+    expect(k1().map((q) => q.values), "the first page, whatever the address carries").toEqual([[null, 21]]);
     const [list] = listOf(tree);
-    expect((list.props.initial as unknown[]).length).toBe(50);
-    expect(list.props.next).toBe(ID(49));
+    expect((list.props.initial as unknown[]).length).toBe(20);
+    expect(list.props.next).toBe(ID(19));
     expect(typeof list.props.more).toBe("function");
     const { AppLink } = await import("@/components/nav/AppLink");
     expect(all(tree, (e) => e.type === AppLink)).toEqual([]);
@@ -214,8 +214,8 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     expect(listOf(await page())[0].props.next).toBeNull();
   });
 
-  it("an older page by `more` (the app's loadMore): K1 below the cursor, its rows pointed by the standings as the first page's are, in the visitor's transaction", async () => {
-    server.rows = Array.from({ length: 51 }, (_, n) => coreRow(n, null));
+  it("an older page by `more` (the app's loadMore): K1 below the cursor for the same twenty, its rows pointed by the standings as the first page's are, in the visitor's transaction", async () => {
+    server.rows = Array.from({ length: 21 }, (_, n) => coreRow(n, null));
     const more = listOf(await page())[0].props.more as (cursor: unknown) => Promise<unknown>;
     server.tx.length = 0; server.asked.length = 0;
     server.rows = [coreRow(48, ["request", ID(91)]), coreRow(47, ["sponsoredAd", ID(94)])];
@@ -224,11 +224,11 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     expect(got.rows.map((v) => [v.id, v.href])).toEqual([[ID(48), `/me/requests/${ID(91)}/offers`], [ID(47), `/ads/${ID(94)}`]]);
     expect(got.next).toBeNull();
     expect(server.asked).toEqual(["asVisitor"]);
-    expect(server.tx.filter((q) => q.text.includes("FROM notifications")).map((q) => q.values)).toEqual([[ID(49), 51]]);
+    expect(server.tx.filter((q) => q.text.includes("FROM notifications")).map((q) => q.values)).toEqual([[ID(49), 21]]);
     expect(server.tx.filter((q) => q.text.includes(" AS shown"))).toHaveLength(1);
-    // A whole page has the next one's cursor.
-    server.rows = Array.from({ length: 51 }, (_, n) => coreRow(n, null));
-    expect(((await more(ID(60))) as { next: string | null }).next).toBe(ID(49));
+    // A whole page has the next one's cursor: its twentieth row's.
+    server.rows = Array.from({ length: 21 }, (_, n) => coreRow(n, null));
+    expect(((await more(ID(60))) as { next: string | null }).next).toBe(ID(19));
   });
 
   it("an older page that cannot be read comes back as the code the footer words: signed out, a cursor not K1's, the read failing; nothing read for a cursor that is not a string, nor on Firebase", async () => {

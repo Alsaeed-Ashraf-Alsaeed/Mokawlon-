@@ -18,6 +18,13 @@ export type NoticePage = { rows: NotificationView[]; next: string | null } | { f
 export const NEAR_END_PX = 200;
 
 /**
+ * How many notices each page of the inbox reads, the first and every older one: the app's `NotificationsInbox.pageSize`, which
+ * its NotificationsApi sends as K1's `limit` for both (mobile-app/lib/data/api/notifications_inbox.dart). Core asks one past it
+ * to know whether another page follows.
+ */
+export const NOTICE_PAGE_SIZE = 20;
+
+/**
  * The cubit's `_withMarks` (a8e0c971): each row marked read here, whose mark has not failed, drawn read whatever a page says
  * of it — a page read while the mark was out can be served before the server took it, and nothing makes a notice unread
  * again on the server.
