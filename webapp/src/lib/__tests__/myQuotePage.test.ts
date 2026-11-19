@@ -355,6 +355,37 @@ describe("the order of the cards (the owner, 16-17 Nov 2026; design C)", () => {
   });
 });
 
+describe("the path as drawn: its line filled down to where the offer stands", () => {
+  const drawn = (q: MyQuote, p: Partial<ProjectRead> = {}) =>
+    renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(p), q, CONTRACTOR), now: NOW }));
+  const fills = (html: string) => html.split("origin-top").length - 1;
+  const ask = { byRole: "customer", kind: "counter", price: 35000, durationDays: 0, note: "أقل؟", at: "2026-11-15T09:00:00.000Z" };
+
+  it("every segment before the current step fills; the current step is marked, and pulses only while it waits", () => {
+    // Sent, the customer's price (waiting on the contractor), the visit, the decision: one segment filled, the price's
+    // step current and pulsing.
+    const waiting = drawn(quote({ thread: [ask] }));
+    expect(fills(waiting)).toBe(1);
+    expect(waiting).toMatch(/data-step="1" data-now="" data-current=""/);
+    expect(waiting.split("animate-ping").length - 1).toBe(1);
+    expect(waiting).toContain("بانتظار ردك");
+    // Nothing waits: the line stops at the step before the decision — here the visit's, still to arrange — no pulse.
+    const quiet = drawn(quote());
+    expect(fills(quiet)).toBe(1);
+    expect(quiet).toMatch(/data-step="1" data-current=""/);
+    expect(quiet).not.toContain("animate-ping");
+    // A finished project holds no visit: sent, then the decision, and the line has not started.
+    const none = drawn(quote(), { status: "completed" });
+    expect(fills(none)).toBe(0);
+    expect(none).toMatch(/data-step="0" data-current=""/);
+    // Decided: the whole line, down to the outcome (sent, the price, the visit, accepted).
+    const won = drawn(quote({ status: "approved", thread: [ask] }), { status: "inProgress" });
+    expect(fills(won)).toBe(3);
+    expect(won).toMatch(/data-step="3" data-now="" data-current=""/);
+    expect(won).toContain("عمولة مقاولون ١٪ على هذا الاتفاق: 400 ريال");
+  });
+});
+
 describe("the page's reads: one transaction as the visitor, D2 then D12", () => {
   it("a quote of the caller's: the project, then the quote, and nothing more", async () => {
     const read = await readMyQuotePage(P);
