@@ -15,7 +15,9 @@ import { focusOrphaned, isToastKey, toastKeyTarget } from "./logic";
  *
  * Bottom of the window on a phone, raised clear of the Saudi Business Center's
  * seal in the bottom-left corner (`SBC_SEAL_CLEARANCE`); the reading-start
- * corner (bottom right) on a desktop, away from it. Each toast springs up on
+ * corner (bottom right) on a desktop, away from it. The deep glass at 90%, not
+ * the glass's own 60%: a toast floats over a white page, where 60% of the deep
+ * green is a grey that white text reads on at 4.3:1. Each toast springs up on
  * `SPRING.soft` and the stack makes room by layout (a transform), or fades
  * under reduced motion. A polite live region announces each; a refusal is
  * `role="alert"`. A toast can be closed, and leaves on its own.
@@ -121,7 +123,7 @@ export function Toaster() {
               e.stopPropagation();
               toasts.dismiss(t.id);
             }}
-            className="glass-deep pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-2xl py-3 pe-2 ps-3.5 text-sm font-semibold"
+            className="glass-deep pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-2xl bg-deep/90 py-3 pe-2 ps-3.5 text-sm font-semibold"
           >
             <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full ${TONE[t.tone].ring}`}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
