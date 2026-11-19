@@ -10,7 +10,6 @@ import { MotionConfig, motion } from "motion/react";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { validateCity } from "@/lib/phone";
-import { toLatinDigits } from "@/lib/digits";
 import { TRADES } from "@/lib/generated/services";
 import {
   AD_LIMITS,
@@ -25,8 +24,6 @@ import { SEND_TERMS, SENT_FACE, SENT_TOAST, editToast } from "@/lib/models/sendW
 import { toast } from "@/components/ui/toastStore";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
-import { builtSignIn } from "@/lib/auth/builtSignIn";
-import { CONTACT_HINT_NEW_BACKEND } from "@/lib/contactHint";
 import { loadAdFormEngine } from "./adFormChoice";
 import { AdErrorBanner, AdIntro, AdPreview, CoverPicker } from "./AdFormParts";
 import {
@@ -71,15 +68,10 @@ import { PUBLISH_FAILED, UPLOAD_FAILED, type AdFields, type AdOwner } from "./ad
  *
  * ## The contact number
  *
- * The field starts as the app's does (`_contact` in
- * `sponsored_ad_form_page.dart`): the ad's own number on an edit, empty
- * otherwise, never the publisher's login number. On the new backend an advert
- * with none shows no call button (0100's note, the owner's decision BC), so a
- * field filled with the login number would publish it by a save that typed
- * nothing (the W-5b review's F1). On Firebase the app's ad page dials the
- * publisher for an empty number (callablePhone); the site's own /ads/[id] draws
- * no call button for it, as it already does for the ads the app posts with the
- * field empty.
+ * No field asks for it, as the app's form asks none since the owner's rule of 10 Nov 2026 (contact is through the
+ * app only; a1a4eb79): a new advert carries no number, and an edit sends the stored one back, as the app's `_contact`
+ * starts from `existing?.contactPhone ?? ''` and is sent untouched — never the publisher's login number. The advert's
+ * page offers «مراسلة» alone.
  */
 /** Every box of the form, one look (the site's field). */
 const FIELD =
@@ -104,7 +96,8 @@ export function AdForm({
   const [details, setDetails] = useState(existing?.details ?? "");
   const [price, setPrice] = useState(existing?.price ?? "");
   const [location, setLocation] = useState(existing?.location ?? "");
-  const [contactPhone, setContactPhone] = useState(existing?.contactPhone ?? "");
+  /** Sent back as it is stored, never shown or edited: no field asks for it (above). */
+  const contactPhone = existing?.contactPhone ?? "";
   const [services, setServices] = useState<string[]>(existing?.services ?? []);
   const [photos, setPhotos] = useState<AdFields["photos"]>(
     (existing?.images ?? []).map((url) => ({ url, uploadId: existingUploads?.[url] ?? null })),
@@ -365,23 +358,6 @@ export function AdForm({
           </div>
         </div>
 
-        <label className="mt-5 block">
-          <span className="mb-1.5 block font-medium">
-            رقم التواصل
-            {builtSignIn === "api" && (
-              <span className="text-sm font-normal text-ink-faint"> ({CONTACT_HINT_NEW_BACKEND})</span>
-            )}
-          </span>
-          <input
-            value={contactPhone}
-            // The app's `[0-9+]` formatter, Arabic-Indic digits folded first.
-            onChange={(e) => setContactPhone(toLatinDigits(e.target.value).replace(/[^0-9+]/g, ""))}
-            inputMode="tel"
-            maxLength={AD_LIMITS.contactPhone}
-            dir="ltr"
-            className={`${FIELD} tabular-nums`}
-          />
-        </label>
       </section>
 
       <section className="card p-6">

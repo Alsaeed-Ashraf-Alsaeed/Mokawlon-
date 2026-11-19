@@ -59,12 +59,12 @@ async function built(as: string) {
   // The new backend's property form asks no number, as the app's (owner, 10 Nov 2026: contact through the app only);
   // a Firebase build keeps its one field and its label.
   expect([labels.length, inputs.length], "the property form's contact fields and labels").toEqual(as === "api" ? [0, 0] : [1, 1]);
+  // The ad form asks no number on either build, as the app's since a1a4eb79 (owner, 10 Nov 2026: contact through the
+  // app only): an edit sends the stored one back (adFormContact.test.ts).
   const ad = AdForm({ owner: null } as never);
-  const field = all(ad, (e) => e.type === "label" && all(e.props.children, (c) => c.type === "input" && c.props.maxLength === AD_LIMITS.contactPhone).length === 1);
-  expect(field, "the ad form's one contact field").toHaveLength(1);
-  const caption = all(field[0].props.children, (e) => e.type === "span" && String(e.props.className).includes("font-medium"));
-  expect(caption, "its caption").toHaveLength(1);
-  return { propertyLabel: labels[0] ? text(labels[0]) : null, placeholder: inputs[0]?.props.placeholder, adLabel: text(caption[0]) };
+  const field = all(ad, (e) => e.type === "input" && e.props.maxLength === AD_LIMITS.contactPhone);
+  expect(field, "the ad form's contact fields").toHaveLength(0);
+  return { propertyLabel: labels[0] ? text(labels[0]) : null, placeholder: inputs[0]?.props.placeholder, adText: text(ad) };
 }
 
 describe("the contact field says what an empty number does", () => {
@@ -75,8 +75,8 @@ describe("the contact field says what an empty number does", () => {
     expect(CONTACT_HINT_NEW_BACKEND).toBe(AGREED);
     expect(CONTACT_HINT_PROPERTY_NEW_BACKEND).toBe(PROPERTY);
     // The app's ad form stopped asking for the number too (owner, 10 Nov 2026: contact is through the app only; the
-    // sponsored advert's page opens «مراسلة» by the advert now). The site's ad form still asks it: its half is parked,
-    // the site being paused until the app ships. Pinned as it stands, so the app's field coming back is seen.
+    // sponsored advert's page opens «مراسلة» by the advert now), and the site's with it (phase 2). Pinned, so the app's
+    // field coming back is seen.
     expect(readFileSync(join(APP, "sponsored_ad_form_page.dart"), "utf8"), "the app's ad form no longer asks").not.toContain(`'${AGREED}'`);
     // The app's property form stopped asking for the number (owner, 10 Nov 2026: contact is through the app only —
     // no call, no WhatsApp between users), and the site's, on the new backend, with it (phase 2): pinned, so the app's
@@ -84,11 +84,11 @@ describe("the contact field says what an empty number does", () => {
     expect(readFileSync(join(APP, "property_form_page.dart"), "utf8"), "the app's property form no longer asks").not.toContain(`'${PROPERTY}'`);
   });
 
-  it("a build for the new backend: the ad form says no number means no contact buttons; the property form asks no number at all, as the app's", async () => {
+  it("a build for the new backend: neither the ad form nor the property form asks a number, as the app's", async () => {
     const f = await built("api");
     expect(f.propertyLabel, "no contact field on the property form").toBeNull();
     expect(f.placeholder, "no account's number as the hint").toBeUndefined();
-    expect(f.adLabel.replace(/\s+/g, " ").trim()).toBe(`رقم التواصل (${AGREED})`);
+    expect(f.adText, "no contact caption or hint on the ad form").not.toMatch(new RegExp(`رقم التواصل|${AGREED}`));
   });
 
   // The review of W-5d, W1: with the hint gone the new backend's composer had no use for the visitor's number, and a prop
@@ -106,14 +106,14 @@ describe("the contact field says what an empty number does", () => {
     expect(firebase, "control: Firebase's composer hands the account's number, as its placeholder there").toMatch(/\n\s+phone,\n/);
   });
 
-  it("CONTROL, a Firebase build: the property form keeps its promise and the account's number as its hint, the ad form its bare label", async () => {
+  it("CONTROL, a Firebase build: the property form keeps its promise and the account's number as its hint; the ad form asks none there either", async () => {
     for (const as of ["firebase", ""]) {
       const f = await built(as);
       expect(f.propertyLabel, as).toContain(`(${FIREBASE_PROMISE})`);
       expect(f.propertyLabel, as).not.toContain(AGREED);
       expect(f.propertyLabel, as).not.toContain(PROPERTY);
       expect(f.placeholder, as).toBe(LOGIN);
-      expect(f.adLabel.trim(), as).toBe("رقم التواصل");
+      expect(f.adText, as).not.toContain("رقم التواصل");
     }
   });
 });
