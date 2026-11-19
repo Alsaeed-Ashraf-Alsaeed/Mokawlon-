@@ -6,6 +6,10 @@
 // components run as functions, their state held by stand-ins for React's hooks, so a press is the handler the browser
 // calls.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
 
 const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, effects: new Set<number>(), e: 0 }));
 vi.mock("react", async (original) => ({
@@ -232,6 +236,47 @@ describe("it tells the project page's bar what its one read found (barStanding)"
     expect(all(open(), (e) => e.type !== "a" && e.props.onClick !== undefined && text(e.props.children).includes("تقديم عرض سعر"))).toHaveLength(1);
     // One read per mount: the bar reads nothing of its own.
     expect(engine.open).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("a read that failed is said, with «إعادة المحاولة» (the app's section), never taken for «no quote»", () => {
+  it("the first read: the app's sentence and its retry, no door, and the bar told; the retry reads again and draws the door", async () => {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    engine.open.mockReset().mockRejectedValueOnce(new Error("D12 503 unavailable")).mockImplementation(async () => engine.opened);
+    engine.opened = { me: "", existing: null };
+    const draw = await form();
+    const bar = await import("@/components/project/barStanding");
+    const key = bar.standingKey(PROPS);
+    const failed = draw();
+    expect(text(failed)).toContain("تعذر تحميل الطلبات، حاول مرة أخرى");
+    expect(text(failed)).not.toContain("تقديم عرض سعر");
+    expect(bar.standingOf(key)).toBe("failed");
+    const section = repo("mobile-app/lib/ui/widgets/applications_section.dart");
+    expect(section).toContain("_error = 'تعذر تحميل الطلبات، حاول مرة أخرى';");
+    expect(section).toContain("child: Text('إعادة المحاولة',");
+    const retry = all(failed, (e) => e.type === "button" && text(e.props.children) === "إعادة المحاولة");
+    expect(retry).toHaveLength(1);
+    (retry[0].props.onClick as () => void)();
+    await settle(); await settle();
+    expect(engine.open).toHaveBeenCalledTimes(2);
+    expect(bar.standingOf(key)).toBe("none");
+    expect(text(draw())).toContain("تقديم عرض سعر");
+  });
+
+  it("a read again on return that fails: the same, over a quote that was drawn", async () => {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    engine.opened = { me: "", existing: QUOTE() };
+    const draw = await form();
+    expect(all(draw(), (e) => e.props["data-standing"] !== undefined)).toHaveLength(1);
+    engine.open.mockRejectedValueOnce(new Error("D12 500 internal"));
+    const back = all(draw(), (e) => typeof e.props.onReturn === "function")[0];
+    (back.props.onReturn as () => void)();
+    await settle(); await settle();
+    const tree = draw();
+    expect(text(tree)).toContain("تعذر تحميل الطلبات، حاول مرة أخرى");
+    expect(all(tree, (e) => e.props["data-standing"] !== undefined)).toHaveLength(0);
+    const bar = await import("@/components/project/barStanding");
+    expect(bar.standingOf(bar.standingKey(PROPS))).toBe("failed");
   });
 });
 

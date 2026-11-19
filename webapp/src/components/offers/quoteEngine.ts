@@ -34,7 +34,9 @@ export interface QuoteRound {
 
 export interface QuoteEngine {
   /** Who is signed in and their quote on the project. Null for nobody; `me` is the number on Firebase and "" on the new
-   *  backend, which knows the caller; `existing` null for no quote, or for a read that failed — an empty form still works. */
+   *  backend, which knows the caller; `existing` null for no quote. A read that failed THROWS: it is not «no quote» (the
+   *  app's section says «تعذر تحميل الطلبات، حاول مرة أخرى» with «إعادة المحاولة»), and an empty form drawn over a quote
+   *  the read lost would overwrite it. */
   open(project: QuoteProject): Promise<{ me: string; existing: Application | null } | null>;
   /** Files the quote, or re-files the one there, and says which; `quote` is the quote as it now stands. */
   file(project: QuoteProject, me: string, draft: QuoteDraft, existing: Application | null):

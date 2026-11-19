@@ -121,7 +121,7 @@ describe("D12's quote as the site's offer (applicationFromMine)", () => {
 });
 
 describe("the new backend's engine, as the app's API build sends each", () => {
-  it("opens with D12 on the session's cookies: a quote, none (404), nobody (401), a failure left as an empty form", async () => {
+  it("opens with D12 on the session's cookies: a quote, none (404), nobody (401), and a failure thrown — not «no quote» (the app's fetchMyQuote rethrows)", async () => {
     const { apiQuoteEngine } = await import("@/components/offers/apiQuoteEngine");
     // Nobody: D12's 401, the door's one refresh refused (W-2z), D12 asked once more and refused again.
     api.answers.push({ status: 200, body: MINE() }, refusal(404, "not_found"),
@@ -129,7 +129,8 @@ describe("the new backend's engine, as the app's API build sends each", () => {
     expect((await apiQuoteEngine.open(PROJECT))?.existing).toMatchObject({ apiId: Q, message: "نستطيع البدء خلال أسبوع" });
     expect(await apiQuoteEngine.open(PROJECT)).toEqual({ me: "", existing: null });
     expect(await apiQuoteEngine.open(PROJECT)).toBeNull();
-    expect(await apiQuoteEngine.open(PROJECT)).toEqual({ me: "", existing: null });
+    await expect(apiQuoteEngine.open(PROJECT)).rejects.toThrow("D12 500 internal");
+    expect(repo("mobile-app/lib/data/api/quotes_api.dart")).toContain("      if (e.status == 404) return null;\n      rethrow;");
     const d12 = `GET /api/v1/requests/${P}/applications/me same-origin`;
     expect(api.sent.map((r) => `${r.method} ${r.url} ${String(r.credentials)}`)).toEqual(
       [d12, d12, d12, "POST /api/v1/auth/refresh same-origin", d12, d12]);

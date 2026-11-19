@@ -15,12 +15,13 @@ const NO_ADDRESS: QuoteStep = { ok: false, message: "لم يعد هذا العر
 
 export const apiQuoteEngine: QuoteEngine = {
   // D12. Nobody signed in is a 401; no quote of the caller's, or no such project, one 404 (the app's fetchMyQuote reads
-  // it as none); any other failure leaves an empty form, as Firebase's failed read does.
+  // it as none); any other failure is thrown, as fetchMyQuote rethrows it: the caller says the read failed.
   async open(project) {
     const read = await myQuote(project.id);
     if (read.ok) return { me: "", existing: applicationFromMine(read.data) };
     if (read.status === 401) return null;
-    return { me: "", existing: null };
+    if (read.status === 404) return { me: "", existing: null };
+    throw new Error(`D12 ${read.status} ${read.error.code}`);
   },
 
   // D13, then D12 again: the quote as the server now holds it — its address, its standing, and the visit and the

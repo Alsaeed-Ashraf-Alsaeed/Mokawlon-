@@ -43,7 +43,7 @@ import { motion } from "motion/react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { loadQuoteEngine } from "@/components/offers/quoteChoice";
 import type { QuoteProject } from "@/components/offers/quoteEngine";
-import { QuoteSheet, type QuoteSent } from "@/components/quote/QuoteSheet";
+import { QuoteSheet, SHEET_LOAD_FAILED, SHEET_RETRY, type QuoteSent } from "@/components/quote/QuoteSheet";
 import { QuoteIcon } from "@/components/quote/quoteIcons";
 import { BAR, myOfferHref, quoteStanding, type QuoteTone, type WithLostToHire } from "@/components/quote/myQuoteStanding";
 import { SHEET_PROBLEM, fieldsFor, type QuoteFields } from "@/components/quote/quoteSheetModel";
@@ -92,6 +92,7 @@ export function OfferFormLive({
   const [opening, setOpening] = useState(0);
   const [initial, setInitial] = useState<QuoteFields | null>(null);
   const [told, setTold] = useState(false);
+  const [failed, setFailed] = useState(false);
   const project: QuoteProject = { customerPhone, id: serviceDate, customerName, projectSummary, projectLocation };
   const key = standingKey({ customerPhone, serviceDate });
 
@@ -103,13 +104,13 @@ export function OfferFormLive({
       });
       if (first) setMe(opened ? opened.me : null);
       if (opened) setExisting(opened.existing);
+      setFailed(false);
       tellStanding(key, opened?.existing ? "mine" : "none");
     } catch {
-      // A refused or failed read leaves the bar as it was; the first one offers the form, which still works.
-      if (first) {
-        setMe((m) => (m === undefined ? null : m));
-        tellStanding(key, "none");
-      }
+      // A read that failed, the first or one after it: not «no quote» — the app's section says it failed and offers
+      // «إعادة المحاولة», and draws no door until a read comes back.
+      setFailed(true);
+      tellStanding(key, "failed");
     } finally {
       if (first) setReady(true);
     }
@@ -134,6 +135,27 @@ export function OfferFormLive({
     return (
       <div aria-busy="true" className="flex justify-end">
         <Skeleton shape="pill" className="h-12 w-40" />
+      </div>
+    );
+  }
+
+  if (failed) {
+    return (
+      <div role="alert" className="flex w-full items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5">
+        <svg aria-hidden viewBox="0 0 24 24" className="size-[19px] shrink-0 text-red-700" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+          <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 8v5M12 16h.01" />
+        </svg>
+        <p className="min-w-0 flex-1 text-[13px] text-red-800">{SHEET_LOAD_FAILED}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setReady(false);
+            void read(true);
+          }}
+          className="shrink-0 rounded-full px-3 py-1.5 text-xs font-bold text-red-800 transition-colors duration-fast hover:bg-red-100 active:scale-[0.97]"
+        >
+          {SHEET_RETRY}
+        </button>
       </div>
     );
   }
