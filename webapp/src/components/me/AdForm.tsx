@@ -20,7 +20,7 @@ import {
 import { ACCEPTED } from "@/lib/imageAccept";
 import { UploadRefused } from "@/lib/uploadRefused";
 import { SendButton, sendPhase } from "./SendButton";
-import { SEND_TERMS, SENT_FACE, SENT_TOAST, editToast } from "@/lib/models/sendWords";
+import { SEND_TERMS, SENT_FACE, SENT_TOAST, editToast, sentFace } from "@/lib/models/sendWords";
 import { toast } from "@/components/ui/toastStore";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
@@ -105,7 +105,8 @@ export function AdForm({
 
   const [busy, setBusy] = useState(false);
   /** In: the ✓ stays while «إعلاناتي الممولة» opens, and the form takes no second send. */
-  const [sent, setSent] = useState(false);
+  // Once the save is in, the ✓ face it earned (`sentFace`): null until then.
+  const [sent, setSent] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** How many times a send was refused: each says its sentence in the banner at the top again (`_say`). */
@@ -185,7 +186,7 @@ export function AdForm({
         // What became of it, in the site's toast as the app's showDoneToast (sponsored_ad_form_page.dart): a new ad's own
         // line; an edit's the cubit's — back into review, or, nothing changed, kept as it was (R22-W13-1).
         toast(existing ? editToast("advert", done) : SENT_TOAST.advert);
-        setSent(true);
+        setSent(sentFace(Boolean(existing), done));
         router.replace("/me/ads");
       } else say(done.message);
     } catch {
@@ -434,10 +435,10 @@ export function AdForm({
 
       {/* Never held for a photo on its way: the press is what says to wait. */}
       <SendButton
-        phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}
+        phase={sendPhase({ sent: sent !== null, busy, uploading: wait.uploading > 0 })}
         label={existing ? "إعادة الإرسال للمراجعة" : "إرسال للمراجعة"}
         busyLabel="جارٍ الإرسال…"
-        doneLabel={SENT_FACE.sent}
+        doneLabel={sent ?? SENT_FACE.sent}
       />
       <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.advert}</UploadWaitLine>
       {/* Under the send, small, faint and centred, as the app's form ends (sponsored_ad_form_page.dart). */}

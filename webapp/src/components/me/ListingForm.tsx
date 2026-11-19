@@ -11,7 +11,7 @@ import { ImagePicker } from "@/components/ImagePicker";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { SendButton, sendPhase } from "./SendButton";
-import { SENT_FACE, SENT_TOAST, editToast } from "@/lib/models/sendWords";
+import { SENT_FACE, SENT_TOAST, editToast, sentFace } from "@/lib/models/sendWords";
 import { toast } from "@/components/ui/toastStore";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isDistrictOf, isPlace } from "@/lib/cities";
@@ -113,7 +113,8 @@ export function ListingForm({
   const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));
   const [busy, setBusy] = useState(false);
   /** In: the ✓ stays while the page moves on, and the form takes no second send. */
-  const [sent, setSent] = useState(false);
+  // Once the save is in, the ✓ face it earned (`sentFace`): null until then.
+  const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState("");
   /** Photos still uploading (the app's 10875792): the send reads «جارٍ رفع الصور…», and a tap meanwhile is held. */
   const wait = useUploadWait();
@@ -278,7 +279,7 @@ export function ListingForm({
         // What became of it, in the site's toast as the app's showDoneToast (listing_form_page.dart): a new advert's own
         // line; an edit's the cubit's — back into review, or, nothing changed, kept as it was (R22-W13-1).
         toast(existing ? editToast("listing", done) : SENT_TOAST.listing);
-        setSent(true);
+        setSent(sentFace(Boolean(existing), done));
         router.push("/me/goods");
         router.refresh();
         return;
@@ -602,10 +603,10 @@ export function ListingForm({
             </p>
 
             <SendButton
-              phase={sendPhase({ sent, busy, uploading: wait.uploading > 0 })}
+              phase={sendPhase({ sent: sent !== null, busy, uploading: wait.uploading > 0 })}
               label={existing ? "إعادة الإرسال للمراجعة" : "إرسال للمراجعة"}
               busyLabel="جارٍ الإرسال…"
-              doneLabel={SENT_FACE.sent}
+              doneLabel={sent ?? SENT_FACE.sent}
             />
             <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.listing}</UploadWaitLine>
           </div>

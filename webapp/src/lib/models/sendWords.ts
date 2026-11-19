@@ -53,6 +53,15 @@ export function editToast(kind: keyof typeof EDIT_TOAST.unchanged, done: { uncha
   return done.unchanged ? EDIT_TOAST.unchanged[kind] : EDIT_TOAST.sentBack;
 }
 
+/**
+ * The ✓ face once a goods advert's or a sponsored ad's save is in, following what the save did: an edit that changed
+ * nothing was sent nowhere — the store kept it as it was, and the toast says so (`editToast`) — so its face is «تم
+ * الحفظ»; a new one, and an edit sent back to review, «تم الإرسال».
+ */
+export function sentFace(existing: boolean, done: { unchanged?: true }): string {
+  return existing && done.unchanged ? SENT_FACE.saved : SENT_FACE.sent;
+}
+
 /** The line under a form's send, word for word: what sending it agrees to. Only the sponsored-ad form has one
  *  (sponsored_ad_form_page.dart, the Text under its ProfileActionButton; the property form's is C's). */
 export const SEND_TERMS = {

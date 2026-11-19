@@ -252,7 +252,7 @@ describe("the form", () => {
     expect(form).toContain("setPhotoError(e instanceof UploadRefused ? e.message : UPLOAD_FAILED);");
     expect(form).toContain("const fields: AdFields = { kind, title, details, price, location, contactPhone, services, photos };");
     expect(form).toMatch(/const done = existing\s+\? await engine\.resubmit\(existing, fields, owner\)\s+: await engine\.publish\(fields, owner\);/);
-    expect(form).toMatch(/if \(done\.ok\) \{(?:\s*\/\/[^\n]*)*\s+toast\(existing \? editToast\("advert", done\) : SENT_TOAST\.advert\);\s+setSent\(true\);\s+router\.replace\("\/me\/ads"\);\s+\} else say\(done\.message\);/);
+    expect(form).toMatch(/if \(done\.ok\) \{(?:\s*\/\/[^\n]*)*\s+toast\(existing \? editToast\("advert", done\) : SENT_TOAST\.advert\);\s+setSent\(sentFace\(Boolean\(existing\), done\)\);\s+router\.replace\("\/me\/ads"\);\s+\} else say\(done\.message\);/);
     expect(form).toContain("(existing?.images ?? []).map((url) => ({ url, uploadId: existingUploads?.[url] ?? null })),");
     expect(form).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|setDoc|notifyMany|uploadPublicImage/);
   });

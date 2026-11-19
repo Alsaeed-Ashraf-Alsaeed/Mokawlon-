@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EDIT_TOAST, SEND_TERMS, SENT_FACE, SENT_TOAST, editSentBack, editToast } from "@/lib/models/sendWords";
+import { EDIT_TOAST, SEND_TERMS, SENT_FACE, SENT_TOAST, editSentBack, editToast, sentFace } from "@/lib/models/sendWords";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const dart = (path: string) => readFileSync(join(ROOT, "mobile-app/lib", path), "utf8");
@@ -59,6 +59,15 @@ describe("an edit's toast is the cubit's, by what the edit's answer says (R22-W1
     expect(editToast("listing", {})).toBe(EDIT_TOAST.sentBack);
     expect(editToast("advert", {})).toBe(EDIT_TOAST.sentBack);
   });
+
+  it("the ✓ face follows the save: «تم الحفظ» for an edit that changed nothing, «تم الإرسال» for a new one or one sent back", () => {
+    expect(SENT_FACE).toEqual({ sent: "تم الإرسال", saved: "تم الحفظ" });
+    expect(sentFace(true, { unchanged: true })).toBe(SENT_FACE.saved);
+    expect(sentFace(true, {})).toBe(SENT_FACE.sent);
+    expect(sentFace(false, {})).toBe(SENT_FACE.sent);
+    // A new one is sent whatever its answer carries: only an edit can be kept as it was.
+    expect(sentFace(false, { unchanged: true })).toBe(SENT_FACE.sent);
+  });
 });
 
 describe("the sponsored-ad form (sponsored_ad_form_page.dart)", () => {
@@ -68,9 +77,11 @@ describe("the sponsored-ad form (sponsored_ad_form_page.dart)", () => {
     expect(dart("ui/pages/sponsored_ad_form_page.dart")).toContain(
       `(_isEditing && done is SponsoredActionSuccessState ? done.message : null) ?? '${SENT_TOAST.advert}',`,
     );
-    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*toast\(existing \? editToast\("advert", done\) : SENT_TOAST\.advert\);\n\s*setSent\(true\);\n\s*router\.replace\("\/me\/ads"\);/);
+    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*toast\(existing \? editToast\("advert", done\) : SENT_TOAST\.advert\);\n\s*setSent\(sentFace\(Boolean\(existing\), done\)\);\n\s*router\.replace\("\/me\/ads"\);/);
     expect(form.match(/toast\(/g)).toHaveLength(1);
-    expect(form).toContain("doneLabel={SENT_FACE.sent}");
+    // The ✓ is the face the save earned: «تم الحفظ» for an edit that changed nothing (sentFace, below).
+    expect(form).toContain("phase={sendPhase({ sent: sent !== null, busy, uploading: wait.uploading > 0 })}");
+    expect(form).toContain("doneLabel={sent ?? SENT_FACE.sent}");
   });
 
   it("ends on the app's line under its send, word for word, and no longer on the site's own", () => {
@@ -90,9 +101,10 @@ describe("the goods form (listing_form_page.dart)", () => {
   const form = site("components/me/ListingForm.tsx");
 
   it("says the toast after a new advert lands, then holds its ✓ while «بضائعي» opens", () => {
-    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*toast\(existing \? editToast\("listing", done\) : SENT_TOAST\.listing\);\n\s*setSent\(true\);\n\s*router\.push\("\/me\/goods"\);/);
+    expect(form).toMatch(/if \(done\.ok\) \{\n(?:\s*\/\/[^\n]*\n)*\s*toast\(existing \? editToast\("listing", done\) : SENT_TOAST\.listing\);\n\s*setSent\(sentFace\(Boolean\(existing\), done\)\);\n\s*router\.push\("\/me\/goods"\);/);
     expect(form.match(/toast\(/g)).toHaveLength(1);
-    expect(form).toContain("doneLabel={SENT_FACE.sent}");
+    expect(form).toContain("phase={sendPhase({ sent: sent !== null, busy, uploading: wait.uploading > 0 })}");
+    expect(form).toContain("doneLabel={sent ?? SENT_FACE.sent}");
   });
 });
 
