@@ -8,7 +8,7 @@
  * pill slides to the chip chosen; the first-deal tip (A-1), once, until «فهمت»; and the page reading again when the
  * visitor comes back to the tab (the owner's rule of 12 Nov 2026: «update any page you navigate to it»).
  */
-import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { DEAL_TIP_SEEN_KEY, MINE_DEAL_CHIPS, MY_PROPERTY_WORDS as W, type MineDeal } from "@/lib/models/myProperty";
@@ -108,15 +108,4 @@ export function DealFirstTip() {
       )}
     </AnimatePresence>
   );
-}
-
-/** Back on the tab: the list read again, quietly (the app's ReadsAgainWhenShown on «عقاراتي»). */
-export function ReadsAgainOnReturn() {
-  const router = useRouter();
-  useEffect(() => {
-    const back = () => { if (document.visibilityState === "visible") router.refresh(); };
-    document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, [router]);
-  return null;
 }

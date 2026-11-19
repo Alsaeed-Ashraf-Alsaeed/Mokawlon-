@@ -11,7 +11,8 @@ import { BadCursorError, myProperties as myPropertiesOnTheNewBackend } from "../
 import { cardFromProperty } from "@/lib/models/propertyCard";
 import { MeShell } from "@/components/me/MeShell";
 import { MyPropertyCard } from "@/components/properties/MyPropertyCard";
-import { DealFirstTip, MineDealChips, ReadsAgainOnReturn } from "@/components/properties/MyPropertiesChrome";
+import { DealFirstTip, MineDealChips } from "@/components/properties/MyPropertiesChrome";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { isLicenceExpired, isLive, isRunEnded, propertyFromJson, type Property } from "@/lib/models/property";
 import {
   editLabelOf, MY_PROPERTY_WORDS as W, mineDealFrom, mineEmptyText, myPropertyCardOf, myPropertyNotices, showsDealHint,
@@ -129,7 +130,7 @@ export default async function MyPropertiesPage({ searchParams }: { searchParams:
         </Link>
       }
     >
-      <ReadsAgainOnReturn />
+      <ReadsAgainWhenShown />
       {chips && <MineDealChips deal={deal} />}
       {tip && <DealFirstTip />}
 

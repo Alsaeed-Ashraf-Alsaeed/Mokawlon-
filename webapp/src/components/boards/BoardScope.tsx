@@ -3,8 +3,9 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { beginNav, endNav } from "@/lib/navProgress";
 
 /**
@@ -52,7 +53,6 @@ export function BoardScope({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [query, setQuery] = useState("");
-  const reading = useRef(false);
 
   // A filter change IS a navigation: the site's progress bar says so, as a tapped link's does.
   useEffect(() => {
@@ -66,22 +66,10 @@ export function BoardScope({ children }: { children: React.ReactNode }) {
     [router],
   );
 
-  useEffect(() => {
-    const onShown = () => {
-      if (document.visibilityState !== "visible" || reading.current) return;
-      reading.current = true;
-      // A plain transition, not the board's: the answer replaces what is on screen without dimming it.
-      startTransition(() => {
-        router.refresh();
-      });
-      // `refresh` gives no promise; a second return inside the next second is the same read.
-      window.setTimeout(() => {
-        reading.current = false;
-      }, 1000);
-    };
-    document.addEventListener("visibilitychange", onShown);
-    return () => document.removeEventListener("visibilitychange", onShown);
-  }, [router]);
+  // Shown again — the tab back in view, a back-forward restore, a return inside the site — the board reads again
+  // (D's ReadsAgainWhenShown, at most once per QUIET_MS). A plain transition, not the board's: the answer replaces what
+  // is on screen without dimming it.
+  useReadsAgainWhenShown(() => startTransition(() => router.refresh()));
 
   const value = useMemo(() => ({ navigate, pending, query, setQuery }), [navigate, pending, query]);
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
