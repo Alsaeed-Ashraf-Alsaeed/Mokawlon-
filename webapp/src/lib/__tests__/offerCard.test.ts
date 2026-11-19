@@ -55,12 +55,26 @@ describe("the row of doors", () => {
     expect(draw([one])).toContain('href="/contractor/sabaka"');
   });
 
+  it("«الملف» on every offer, by the contractor's account where it has no slug yet (the app's `_openContractorProfile`, unconditional)", () => {
+    const section = dart("ui/widgets/applications_section.dart");
+    const cells = section.slice(section.indexOf("final List<Widget> cells = <Widget>["));
+    expect(cells).toMatch(/^final List<Widget> cells = <Widget>\[\n\s+OfferFooterCell\(\n\s+key: ValueKey<String>\('offerProfile-\$key'\),\n\s+icon: Icons.person_outline,\n\s+label: 'الملف',\n\s+onTap: \(\) => _openContractorProfile\(application\),/);
+    // No slug: the page by the account's own id, which the contractor page answers (and sends on to a slug once there is one).
+    const html = draw([offer(0, "pending"), offer(1, "approved", { contractorSlug: "sabaka" } as Partial<Application>)],
+      { requestIsOpen: false, projectStatus: "inProgress" });
+    expect(doors(html).map((row) => row[0])).toEqual(["profile", "profile"]);
+    expect(html).toContain('href="/contractor/01a1aaaa-c0c0-7000-8000-000000000000"');
+    expect(html).toContain('href="/contractor/sabaka"');
+    // An offer that names no account and no slug (Firebase's) has nobody to open.
+    expect(doors(draw([offer(2, "pending", { contractorId: undefined })])).flat()).not.toContain("profile");
+  });
+
   it("«سعر مقابل» leaves the row while somebody's price waits: the contractor's is answered in the talk (0489)", () => {
     const round = (by: string) => ({ rounds: [{ by, kind: "counter" as const, price: 14000, durationDays: 0, note: "", at }] });
     const theirs = draw([offer(0, "pending", round("contractor") as Partial<Application>)]);
-    expect(doors(theirs)).toEqual([["message", "visit", "reject"]]);
+    expect(doors(theirs)).toEqual([["profile", "message", "visit", "reject"]]);
     expect(theirs).toContain("قبول السعر 14,000 ريال");
-    expect(doors(draw([offer(0, "pending", round("customer") as Partial<Application>)]))).toEqual([["message", "visit", "reject"]]);
+    expect(doors(draw([offer(0, "pending", round("customer") as Partial<Application>)]))).toEqual([["profile", "message", "visit", "reject"]]);
     // CONTROL: nobody's price waiting, the door is there.
     expect(doors(draw([offer(0, "pending")])).flat()).toContain("counter");
   });

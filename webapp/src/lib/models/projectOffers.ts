@@ -38,8 +38,14 @@ export const asProjectOffer = (a: Application): ProjectOffer =>
   ({ contractorRating: null, contractorRatingCount: 0, contractorFair: null, lostToHire: false, contractorSlug: "", ...a });
 
 /** «الملف»: the contractor's public page (the app's EachWorkerPage), or null with no address to open it by. */
-export const contractorHref = (a: Pick<ProjectOffer, "contractorSlug">): string | null =>
-  a.contractorSlug.trim() === "" ? null : `/contractor/${encodeURIComponent(a.contractorSlug.trim())}`;
+export const contractorHref = (a: Pick<ProjectOffer, "contractorSlug" | "contractorId">): string | null => {
+  const slug = a.contractorSlug.trim();
+  if (slug !== "") return `/contractor/${encodeURIComponent(slug)}`;
+  // By the account itself where it has no slug yet (accounts.slug may be null): the contractor page answers an account's
+  // id, and sends it on to the slug once there is one (contractorPagePostgres.ts, `matchedBy`).
+  const account = (a.contractorId ?? "").trim();
+  return account === "" ? null : `/contractor/${encodeURIComponent(account)}`;
+};
 
 /** Whether the customer can still act on the offer: pending or accepted, however old (the app's isActionableAt). */
 export const offerLive = (a: Pick<Application, "status">): boolean => a.status === "pending" || a.status === "approved";
