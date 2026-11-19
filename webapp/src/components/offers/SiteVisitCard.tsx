@@ -94,7 +94,7 @@ const DONE: Record<Status, string> = { proposed: SITE_VISIT.sent, confirmed: SIT
 const PILL = "min-h-10 rounded-full px-5 text-sm font-bold transition-[background-color,transform] duration-fast active:scale-[0.97] disabled:opacity-60";
 const FILLED = `${PILL} bg-accent text-white hover:brightness-110`;
 const OUTLINED = `${PILL} border border-line bg-surface text-ink hover:bg-tint/60`;
-const FIELD = "min-h-11 w-full rounded-2xl border border-line bg-surface px-4 text-sm font-semibold text-ink shadow-soft outline-none transition-[border-color,box-shadow] duration-fast focus:border-accent focus:shadow-glow sm:w-auto";
+const FIELD = "min-h-11 w-full rounded-2xl border border-line bg-surface px-4 text-sm font-semibold text-ink shadow-soft outline-none transition-[border-color,box-shadow] duration-fast focus:border-accent focus:shadow-glow sm:w-auto sm:min-w-60 sm:self-start";
 
 export function SiteVisitCard({
   offer,
@@ -264,9 +264,12 @@ export function SiteVisitCard({
                   <input type="time" value={time} onChange={(e) => setTime(e.target.value)} disabled={busy} className={FIELD} />
                 </label>
                 <div className="flex flex-wrap gap-2">
+                  {/* Label, then spinner; never a ✓ face: a sent time closes the pick and the toast says «تم إرسال موعد
+                      المعاينة». MorphButton is as wide as its widest face, so that sentence there kept «تأكيد» twice
+                      the width of «التالي» on the step before, and pushed «إلغاء» under it on a phone. */}
                   <MorphButton
                     state={busy ? "busy" : "idle"}
-                    doneLabel={SITE_VISIT.sent}
+                    doneLabel=""
                     disabled={time === ""}
                     onClick={() => void propose()}
                     className="min-h-10 rounded-full px-5 text-sm"
