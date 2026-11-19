@@ -22,6 +22,8 @@ interface Customer {
   contractor?: boolean;
   /** Firebase's snapshot of the customer, written into the project; none on the new backend. */
   owner: RequestOwner | null;
+  /** The account's type for the rail (me_api.dart's `role == 'customer'`), from this same read; unknown on Firebase. */
+  wasCustomer?: boolean | null;
 }
 
 async function firebaseCustomer(): Promise<Customer | null> {
@@ -47,7 +49,12 @@ async function apiCustomer(): Promise<Customer | null> {
   const found = await currentMe();
   if (!found) return null;
   // An account need not hold a number (readMe's phone may be none): the draft is then kept under none.
-  return { phone: found.me.phone ?? "", owner: null, contractor: found.me.contractor !== null };
+  return {
+    phone: found.me.phone ?? "",
+    owner: null,
+    contractor: found.me.contractor !== null,
+    wasCustomer: found.me.role === "customer",
+  };
 }
 
 /**
@@ -63,7 +70,7 @@ export default async function NewRequestPage() {
   if (!customer) redirect("/login?next=%2Fme%2Frequests%2Fnew");
   if (customer.contractor) {
     return (
-      <MeShell title="مشروع جديد">
+      <MeShell title="مشروع جديد" wasCustomer={customer.wasCustomer ?? null}>
         <Empty text={NOT_A_CUSTOMER} />
         <p className="mt-4 text-center">
           <Link href={CONTRACTOR_INSTEAD.href} className="font-semibold text-accent">{CONTRACTOR_INSTEAD.label}</Link>
@@ -75,6 +82,7 @@ export default async function NewRequestPage() {
   return (
     <MeShell
       title="مشروع جديد"
+      wasCustomer={customer.wasCustomer ?? null}
       lede="كل سؤال هنا سؤال يسأله المقاول قبل أن يسعّر. الإجابة عنها الآن تعني عروضاً بأرقام بدل «السعر بعد المعاينة»."
     >
       <RequestForm phone={customer.phone} owner={customer.owner} />

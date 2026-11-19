@@ -13,14 +13,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ADVERTISE_SECTION, ASK_SECTION, ME_GROUP_LABEL, ME_SECTIONS, MY_OFFERS_HINT, hubSections } from "@/components/me/sections";
 
-const server = vi.hoisted(() => ({ contractor: null as Record<string, unknown> | null }));
+const server = vi.hoisted(() => ({ contractor: null as Record<string, unknown> | null, role: "customer" }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => "api" }));
 vi.mock("@/lib/auth/account", async () => {
   const { GATE_OFF } = await import("@/lib/nafath");
   return {
     currentMe: async () => ({
-      me: { phone: null, name: "حساب للاختبار", city: { id: 1, name: "جدة" }, nafathVerified: false, contractor: server.contractor },
+      me: { phone: null, name: "حساب للاختبار", city: { id: 1, name: "جدة" }, nafathVerified: false, contractor: server.contractor, role: server.role },
       gate: GATE_OFF,
       also: "none",
     }),
@@ -53,6 +53,7 @@ const CONTRACTOR_ROWS = ["/me/offers", ...EVERYONE];
 /** The hub as the HTML a browser gets, for an account that is a customer or has a contractor profile. */
 async function hub(as: "customer" | "contractor"): Promise<string> {
   server.contractor = as === "customer" ? null : { trades: [] };
+  server.role = as;
   const { default: MePage } = await import("@/app/me/page");
   return renderToStaticMarkup((await MePage()) as ReactElement);
 }
@@ -135,19 +136,52 @@ describe("«أعلن» is the app's section of its own", () => {
   });
 });
 
-describe("the rail lists places, not the ask", () => {
-  it("«نشاطي» in the rail: both roles' places, the ads, the properties, the goods, the saved, the books; no action on any page", async () => {
+describe("the rail lists places, not the ask, for whom the app draws them (the lead's decision, 19 Nov 2026)", () => {
+  /** The rail's links in the order drawn, on a wide screen: the desktop rail's, up to the account's group. */
+  async function rail(wasCustomer: boolean | null): Promise<string[]> {
     const { MeNav } = await import("@/components/me/MeNav");
-    const html = renderToStaticMarkup(createElement(MeNav));
+    const html = renderToStaticMarkup(createElement(MeNav, { wasCustomer }));
     expect(html).not.toContain("/me/requests/new");
     expect(html).not.toContain("/me/ads/new");
     expect(html).toContain("نشاطي");
     expect(html).not.toContain(">أعلن<");
     const links = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-    const desktop = links.slice(0, links.indexOf("/me/profile"));
-    expect(desktop).toEqual(["/me", "/me/offers", "/me/requests", ...EVERYONE]);
+    return links.slice(0, links.indexOf("/me/profile"));
+  }
+
+  it("a customer's «نشاطي»: «مشاريعي», the ads, the properties, the goods, the saved, the books; no «عروضي»", async () => {
+    expect(await rail(true)).toEqual(["/me", "/me/requests", ...EVERYONE]);
+  });
+
+  it("a contractor's: «عروضي», then the same; no «مشاريعي»", async () => {
+    expect(await rail(false)).toEqual(["/me", "/me/offers", ...EVERYONE]);
+  });
+
+  it("a build that cannot say which the account is lists both roles' places, so neither is out of reach", async () => {
+    expect(await rail(null)).toEqual(["/me", "/me/offers", "/me/requests", ...EVERYONE]);
     expect(ME_SECTIONS.map((s) => s.href)).not.toContain(ASK_SECTION.href);
     expect(ME_SECTIONS.map((s) => s.href)).not.toContain(ADVERTISE_SECTION.href);
+  });
+
+  it("the phone's strip holds the same places as the rail, for the same account", async () => {
+    const { MeNav } = await import("@/components/me/MeNav");
+    for (const wasCustomer of [true, false, null]) {
+      const html = renderToStaticMarkup(createElement(MeNav, { wasCustomer }));
+      const links = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+      const half = links.length / 2;
+      expect(links.slice(half), String(wasCustomer)).toEqual(links.slice(0, half));
+    }
+  });
+
+  it("the hub hands the rail the role it read, and MeShell reads it only when no page did, as the app reads it", () => {
+    const page = readFileSync(join(__dirname, "..", "..", "app/me/page.tsx"), "utf8");
+    expect(page).toContain("wasCustomer={hub.wasCustomer}");
+    expect(page).toContain('wasCustomer: me.role === "customer",');
+    const shell = readFileSync(join(__dirname, "..", "..", "components/me/MeShell.tsx"), "utf8");
+    expect(shell).toContain("const customer = wasCustomer !== undefined ? wasCustomer : await railRole();");
+    expect(shell).toContain('return account ? account.role === "customer" : null;');
+    expect(shell).toContain("<MeNav wasCustomer={customer} />");
+    expect(repo("mobile-app/lib/data/api/me_api.dart")).toContain("'wasCustomer': m['role'] == 'customer',");
   });
 });
 

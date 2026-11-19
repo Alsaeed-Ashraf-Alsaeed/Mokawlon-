@@ -92,8 +92,8 @@ async function apiHub(): Promise<Hub | null> {
     nafathVerified: me.nafathVerified,
     nafathGate: gate,
     moderator: standing === "listed" || standing === "elevated",
-    // A contractor is an account with a contractor profile, as /me/profile and B2 read it.
-    wasCustomer: me.contractor === null,
+    // The account's type, as the app reads it (me_api.dart: `wasCustomer` is `role == 'customer'`).
+    wasCustomer: me.role === "customer",
   };
 }
 
@@ -105,6 +105,8 @@ export default async function MePage() {
   return (
     <MeShell
       title="لوحة الحساب"
+      // The rail is role-exact too, from this same read: no second read of the account for it.
+      wasCustomer={hub.wasCustomer}
       lede={
         hub.name
           ? `${hub.name}${hub.location ? ` — ${hub.location}` : ""}`

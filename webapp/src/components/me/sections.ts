@@ -114,3 +114,14 @@ export function hubSections(group: MeSection["group"], wasCustomer: boolean | nu
     s.role === undefined || wasCustomer === null || (s.role === "customer") === wasCustomer);
   return wasCustomer === true ? [ASK_SECTION, ...mine] : mine;
 }
+
+/**
+ * One group's places in the rail, for whom the app draws them (the lead's decision of 19 Nov 2026, the owner's «the
+ * features are exactly the app's»): a contractor's rail holds «عروضي» and no «مشاريعي», a customer's «مشاريعي» and no
+ * «عروضي», as «حسابي» draws them (`hubSections`). Places only: the ask and «أضف إعلانًا ممولًا» are actions, the hub's
+ * alone. A build that cannot say which the account is (`null`) lists both roles' places, so neither is out of reach.
+ */
+export function railSections(group: MeSection["group"], wasCustomer: boolean | null): MeSection[] {
+  return ME_SECTIONS.filter((s) =>
+    s.group === group && (s.role === undefined || wasCustomer === null || (s.role === "customer") === wasCustomer));
+}
