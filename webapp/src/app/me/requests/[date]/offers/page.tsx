@@ -43,9 +43,10 @@ export default async function ProjectOffersPage({ params, searchParams }: Params
   const { phone, request, offers, next, total, budget, hasTrades } = found;
 
   return (
-    <MeShell title={OFFERS_PAGE.title} lede={request.serviceDetails || undefined}>
+    // No lede: the back link names the project already (the app's page has its title alone, design C).
+    <MeShell title={OFFERS_PAGE.title}>
       <Link href={project} className="link-rule text-sm text-accent">
-        ← {projectLabelOf(request.serviceDetails) || OFFERS_PAGE.title}
+        → {projectLabelOf(request.serviceDetails) || OFFERS_PAGE.title}
       </Link>
       <div className="mt-6">
         {/* Keyed by the page: the list holds its own state, which a client navigation to the next page would keep. */}

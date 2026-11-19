@@ -18,6 +18,7 @@ import { OFFERS_PAGE, projectHasHire } from "@/lib/models/projectOffers";
 import {
   PROJECT_PAGE, heroPhotos, offersMeta, placeLine, priceSentence, scopeLabelOf, startOf,
 } from "@/lib/models/projectPage";
+import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
 import { briefOf } from "@/lib/models/requestDetail";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { projectOwnerHref } from "@/lib/models/publicProfile";
@@ -82,8 +83,9 @@ export default async function MyRequestPage({ params }: Params) {
     <MeShell title={title}>
       <ReadsAgainWhenShown />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-ink-muted">
+        {/* Back to the list, by the title the list wears; «→» is back in a right-to-left page. */}
         <Link href="/me/requests" className="text-accent">
-          ← طلباتي
+          → {MY_PROJECTS_TITLE}
         </Link>
         <span
           className={`rounded-full px-3 py-1 text-xs font-semibold ${

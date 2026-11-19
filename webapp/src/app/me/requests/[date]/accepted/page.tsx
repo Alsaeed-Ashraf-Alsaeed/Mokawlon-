@@ -34,9 +34,10 @@ export default async function AcceptedOfferPage({ params }: Params) {
   const { phone, request, approved } = found;
 
   return (
-    <MeShell title={OFFERS_PAGE.acceptedButton} lede={request.serviceDetails || undefined}>
+    // No lede: the back link names the project already (the app's page has its title alone).
+    <MeShell title={OFFERS_PAGE.acceptedButton}>
       <Link href={project} className="link-rule text-sm text-accent">
-        ← {projectLabelOf(request.serviceDetails) || OFFERS_PAGE.acceptedButton}
+        → {projectLabelOf(request.serviceDetails) || OFFERS_PAGE.acceptedButton}
       </Link>
       <div className="mt-6">
         <OffersList
