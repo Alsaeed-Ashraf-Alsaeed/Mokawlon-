@@ -264,6 +264,17 @@ describe("the motion", () => {
     expect(bellMotion(false, 5, 2)).toEqual({ countUp: true, ring: false, pop: true });
     expect(bellMotion(true, 2, 5)).toEqual({ countUp: false, ring: false, pop: false });
   });
+
+  // No renderer here runs an animation, so the drawing is held to its source: the ring and the figure's pop are spans keyed by
+  // the beat, mounted afresh at each change, and a fresh span with `initial={false}` starts at its last keyframe (in a browser,
+  // N9: the ring never turned). Each starts where its motion starts.
+  it("the ring and the pop start from rest on each beat (a keyed span with initial={false} would never move)", () => {
+    const bell = readFileSync(join(__dirname, "..", "..", "components/me/notifications/NotificationsBell.tsx"), "utf8");
+    const opening = (key: string) => bell.slice(bell.indexOf(`key={\`${key}-\${beat}\`}`)).split("\n>")[0].split(">\n")[0];
+    expect(opening("ring")).toContain("initial={{ rotate: 0 }}");
+    expect(opening("ring")).not.toContain("initial={false}");
+    expect(opening("pop")).toContain("initial={reduced || beat === 0 ? false : { scale: 1.35 }}");
+  });
 });
 
 describe("the inbox's own marks ask the bell again, once the server took them", () => {

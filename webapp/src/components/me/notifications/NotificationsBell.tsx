@@ -122,11 +122,13 @@ export function NotificationsBellView({ badge, look = "bar" }: { badge: UnreadBa
       data-bell={look}
       className={`focus-ring relative grid shrink-0 place-items-center rounded-full transition-colors duration-fast ${LOOK[look]}`}
     >
+      {/* Keyed by the beat, so each change mounts a new span: `initial={false}` would start it at its last keyframe and the bell
+          would never ring (seen in a browser, N9). From upright, the ring plays once per beat that asks for it. */}
       <motion.span
         key={`ring-${beat}`}
         aria-hidden="true"
         className="grid origin-top place-items-center"
-        initial={false}
+        initial={{ rotate: 0 }}
         animate={ring && beat > 0 ? { rotate: [0, -16, 13, -8, 4, 0] } : { rotate: 0 }}
         transition={{ duration: seconds(DELIBERATE), ease: EASE.enter }}
       >
