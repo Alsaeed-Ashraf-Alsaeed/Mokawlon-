@@ -333,6 +333,49 @@ describe("what the banner draws (deal_tasks_banner.dart)", () => {
     expect(source).not.toMatch(/visibilitychange|NoticesReadAgain/);
   });
 
+  it("refreshDealTasks: the banner's tasks read again now, as a deal strip's call has them in the app; signed in, a build for the new backend, never a failure", async () => {
+    // The exported one reads the banner's own list (its doors' GET /me/deal-tasks), with the sign-in the banner's gate last
+    // heard, and takes nothing from a caller that hands it something (`moved(deal)`).
+    vi.resetModules();
+    const read = vi.fn(async (): Promise<ApiResult<unknown>> => ({ ok: true, status: 200, data: { toAnswer: [], toRate: [] } }));
+    vi.doMock("@/lib/api/dealTasks", () => ({ dealTasksDoors: { read, answer: vi.fn(), review: vi.fn() } }));
+    vi.doMock("@/lib/auth/builtSignIn", () => ({ builtSignIn: "api" }));
+    try {
+      const { refreshDealTasks, refreshTasksNow, heardSignIn } = await import("@/components/deals/DealTasksBanner");
+      const store = { refresh: vi.fn(async () => {}) };
+      refreshTasksNow(store, () => false);
+      expect(store.refresh, "nobody signed in reads nothing").toHaveBeenCalledTimes(0);
+      refreshTasksNow(store, () => true);
+      expect(store.refresh).toHaveBeenCalledTimes(1);
+      expect(() => refreshTasksNow({ refresh: () => { throw new Error("no API address"); } }, () => true), "never its caller's failure").not.toThrow();
+      expect(refreshDealTasks.length).toBe(0);
+      refreshDealTasks();
+      expect(read, "before the gate heard a sign-in: nothing").toHaveBeenCalledTimes(0);
+      heardSignIn(true);
+      (refreshDealTasks as (x?: unknown) => void)({ dealId: "d1" });
+      expect(read).toHaveBeenCalledTimes(1);
+      heardSignIn(false);
+      refreshDealTasks();
+      expect(read, "signed out: nothing").toHaveBeenCalledTimes(1);
+      vi.resetModules();
+      vi.doMock("@/lib/auth/builtSignIn", () => ({ builtSignIn: "firebase" }));
+      const firebase = await import("@/components/deals/DealTasksBanner");
+      firebase.heardSignIn(true);
+      firebase.refreshDealTasks();
+      expect(read, "a build for Firebase: nothing").toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock("@/lib/api/dealTasks");
+      vi.doUnmock("@/lib/auth/builtSignIn");
+      vi.resetModules();
+    }
+    // The banner tells it what its listening gate hears, each time it hears it.
+    const source = readFileSync(join(ROOT, "webapp/src/components/deals/DealTasksBanner.tsx"), "utf8");
+    expect(source).toMatch(/held\.current = followSignIn\(store, held\.current, signedIn\);\n\s*heardSignIn\(signedIn\);\n\s*\}, \[signedIn, store\]\);/);
+    expect(source.match(/\bholdsSignIn\(/g), "the mark read in the gate alone").toHaveLength(1);
+    const app = dart("logic/deal_cubit/deal_cubit.dart");
+    expect(app.match(/DealTasks\.refreshShared\(\);/g), "after a strip call, landed or refused").toHaveLength(2);
+  });
+
   it("nothing when nothing waits, or when it was closed", async () => {
     expect(await draw(snap({ toAnswer: [], toRate: [] }))).toBe("");
     expect(await draw(snap({ toAnswer: [row("q1")], toRate: [] }, { dismissed: true }))).toBe("");

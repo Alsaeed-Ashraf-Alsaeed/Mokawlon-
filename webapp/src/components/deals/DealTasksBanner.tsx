@@ -58,6 +58,37 @@ export function readTasksWhenShown(store: Pick<DealTasksStore, "refresh">, signe
   }, doc, win);
 }
 
+/**
+ * The list read again now, as the banner's own read again does: on a build for the new backend, while someone is signed in, and
+ * never a failure for its caller (the app's `DealTasks.refreshShared`: «for the places that must never fail … the banner simply
+ * stays as it was»).
+ */
+export function refreshTasksNow(store: Pick<DealTasksStore, "refresh">, signedIn: () => boolean): void {
+  if (builtSignIn !== "api") return;
+  try {
+    if (signedIn()) void store.refresh();
+  } catch {
+    // Nothing for the caller to handle: the banner stays as it was and reads again at its next return.
+  }
+}
+
+/**
+ * The banner's tasks read again now — the app's `DealTasks.refreshShared()`, which the chat room's deal strip runs after each of
+ * its calls, landed or refused (deal_cubit.dart `_call`: «what waits on this account moved … the shell's banner reads it again,
+ * whether or not this room is still open»), so a deal answered in the room leaves the banner at once, not at its next read. For
+ * the site's room (ChatRoomApi's `moved`). It takes nothing, whatever its caller hands it.
+ */
+export const refreshDealTasks = (): void => refreshTasksNow(shared, () => gateSignedIn);
+
+/** What the banner's listening gate last heard of the sign-in, which `refreshDealTasks` asks: the mark is read in that gate
+ *  alone, which hears a sign-in ended or refused (apiDoor.test.ts: every read of the mark is a gate that listens). */
+let gateSignedIn = false;
+
+/** Told by the banner each time its gate hears the sign-in. */
+export function heardSignIn(now: boolean): void {
+  gateSignedIn = now;
+}
+
 /** Where the row's words open: its chat, as the app's `PushService.openChatFor`. */
 export const dealTaskChatHref = (task: DealTask): string => `/me/chats/${encodeURIComponent(task.threadId)}`;
 
@@ -78,6 +109,7 @@ export function DealTasksBanner({ store = shared }: { store?: DealTasksStore }) 
   useEffect(() => {
     if (builtSignIn !== "api") return;
     held.current = followSignIn(store, held.current, signedIn);
+    heardSignIn(signedIn);
   }, [signedIn, store]);
 
   // The app reads the list again when it comes back to the front; the site, when the page is shown again.
