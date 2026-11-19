@@ -169,6 +169,25 @@ describe("the room's deal (RoomDeal, deal_cubit.dart)", () => {
     expect(said).toEqual([]);
   });
 
+  it("a read that lands while a call is out is dropped: it never draws over the deal the call is making", async () => {
+    const d = doors();
+    const { r } = room(d);
+    await r.load();
+    let landRead: (v: ApiResult<unknown>) => void = () => {};
+    let landCall: (v: ApiResult<unknown>) => void = () => {};
+    d.read.mockImplementationOnce(() => new Promise((res) => (landRead = res)));
+    d.propose.mockImplementationOnce(() => new Promise((res) => (landCall = res)));
+    const slow = r.load();
+    const going = r.propose(r.view.data!.candidates[0]);
+    landRead(ok(wire(wireDeal({ state: "declined", mine: "owner" }), [])));
+    await slow;
+    expect(r.view.busy).toBe("propose");
+    expect(r.view.data?.deal).toBeNull();
+    expect(r.view.data?.candidates).toHaveLength(2);
+    landCall(ok({ deal: wireDeal({ mine: "owner" }) }));
+    expect(await going).toBe(true);
+  });
+
   it("«تم الاتفاق»: drawn at once as the wait; the ad proposed leaves the list, the other kind's same id stays; then read again", async () => {
     const d = doors();
     const { r } = room(d);
