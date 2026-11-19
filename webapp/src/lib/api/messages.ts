@@ -78,6 +78,10 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   not_in_progress: "لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزاً",
   plan_unpaid: "ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة",
   plan_unaccepted: "لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية",
+  // 0491 (A-a, the owner, 19 Nov 2026): while the contractor can answer, the customer does not finish
+  // the project alone — it closes when both agree, and the close request is sent from the card. Only a
+  // card drawn before the contractor came back (a suspension lifted), or a build before A-a, reaches it.
+  close_by_both: "يُغلق المشروع بموافقة المقاول: أرسل له طلب الإغلاق أولًا",
   // A staged bid's milestones (H5-1a, 0303): one milestone twice, or more than twelve.
   duplicate_stage: "تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى",
   too_many_stages: "يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى",
