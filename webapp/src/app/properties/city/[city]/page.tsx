@@ -206,11 +206,13 @@ export default async function PropertyCityPage({ params, searchParams }: Params)
         </nav>
 
         {cards.length ? (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {cards.map((card) => (
-              <PropertyCard key={card.href} property={card} />
+          // A list, as every board's is: each PropertyCard is its own <li> (in a <div> it drew its list marker beside
+          // the card), staggered from the first like the board's.
+          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {cards.map((card, i) => (
+              <PropertyCard key={card.href} property={card} index={i} />
             ))}
-          </div>
+          </ul>
         ) : (
           <EmptyState
             title={`لا يوجد ${NOUN[offer]} في ${city} حالياً`}
