@@ -470,7 +470,7 @@ function SortMenu({ sort, onChange }: { sort: QuoteSort; onChange: (s: QuoteSort
         aria-expanded={open}
         title={OFFERS_PAGE.sortTooltip}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-sm font-bold text-accent transition-[transform,scale,background-color] duration-fast hover:bg-tint active:scale-[0.97]"
+        className="flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-sm font-bold text-accent transition-[transform,scale,background-color] duration-fast hover:bg-tint active:scale-[0.97]"
       >
         <Icon name="sort" />
         <span>{OFFERS_PAGE.sortPrefix}{QUOTE_SORT_LABEL[sort]}</span>
@@ -495,7 +495,7 @@ function SortMenu({ sort, onChange }: { sort: QuoteSort; onChange: (s: QuoteSort
                   role="menuitemradio"
                   aria-checked={option === sort}
                   onClick={() => { onChange(option); setOpen(false); }}
-                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start text-sm transition-colors duration-fast hover:bg-tint ${option === sort ? "font-bold text-accent" : "text-ink"}`}
+                  className={`flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-start text-sm transition-colors duration-fast hover:bg-tint ${option === sort ? "font-bold text-accent" : "text-ink"}`}
                 >
                   <span className="w-4 text-accent" aria-hidden>{option === sort ? "✓" : ""}</span>
                   {QUOTE_SORT_LABEL[option]}
@@ -746,7 +746,7 @@ const DOOR =
 /** The cell «سعر مقابل» sits in: E2's PriceTalk draws the button (and owns its sheet, drawn in a portal); the cell lays
  *  that button out as the row's other doors are — full height, no frame of its own, the icon over the word. */
 const COUNTER_DOOR =
-  "flex min-h-14 flex-1 [&>div]:flex [&>div]:flex-1 [&_button]:min-h-14 [&_button]:w-full [&_button]:rounded-none [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-1 [&_button]:py-2 [&_button]:text-xs [&_button]:shadow-none [&_button:hover]:translate-y-0 [&_button:hover]:bg-tint/70 [&_button>span>span]:flex-col [&_button>span>span]:gap-1";
+  "flex min-h-14 flex-1 [&>div]:flex [&>div]:flex-1 [&_button]:min-h-14 [&_button]:w-full [&_button]:whitespace-nowrap [&_button]:rounded-none [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-1 [&_button]:py-2 [&_button]:text-xs [&_button]:shadow-none [&_button:hover]:translate-y-0 [&_button:hover]:bg-tint/70 [&_button>span>span]:flex-col [&_button>span>span]:gap-1";
 
 /** One icon of the row that ends an offer; `door` names it as the app's key does (`offerVisit-…`, `offerReject-…`). A
  *  door with a `state` is V's MorphButton (the icon over the word → a turning circle → ✓ and `doneLabel`), laid out as

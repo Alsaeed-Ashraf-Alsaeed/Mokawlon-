@@ -91,7 +91,7 @@ export const proposeLabel = (hasMoment: boolean, confirmed: boolean): string =>
 type Status = "proposed" | "confirmed" | "declined";
 const DONE: Record<Status, string> = { proposed: SITE_VISIT.sent, confirmed: SITE_VISIT.agreed, declined: SITE_VISIT.told };
 
-const PILL = "min-h-10 rounded-full px-5 text-sm font-bold transition-[background-color,transform,scale] duration-fast active:scale-[0.97] disabled:opacity-60";
+const PILL = "min-h-11 rounded-full px-5 text-sm font-bold transition-[background-color,transform,scale] duration-fast active:scale-[0.97] disabled:opacity-60";
 const FILLED = `${PILL} bg-accent text-white hover:brightness-110`;
 const OUTLINED = `${PILL} border border-line bg-surface text-ink hover:bg-tint/60`;
 const FIELD = "min-h-11 w-full rounded-2xl border border-line bg-surface px-4 text-sm font-semibold text-ink shadow-soft outline-none transition-[border-color,box-shadow] duration-fast focus:border-accent focus:shadow-glow sm:w-auto sm:min-w-60 sm:self-start";
