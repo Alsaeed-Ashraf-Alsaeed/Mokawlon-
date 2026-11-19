@@ -2,7 +2,8 @@
 // under their quote whatever the project's state (applications_section.dart: `_mine!.isActionableAt(DateTime.now()) &&
 // !_visitsOver(_mine!)`). The site drew its card only inside the offer form, and the form only while the project is
 // open, so a contractor hired on a project under way could not propose a visit, or answer the customer's, in a browser,
-// though the server takes one on any live quote (D17, 0262's application_visit).
+// though the server takes one on any live quote (D17, 0262's application_visit). And `MyQuoteVisit`, the same card in
+// «عرضي على هذا المشروع»'s path, where the app moved the contractor's quote (243870b0), drawn from the page's own read.
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -68,4 +69,15 @@ function Asked({ requestId, status }: { requestId: string; status: AfterOffers }
 export function MyOfferVisit({ requestId, status }: { requestId: string; status: AfterOffers }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   return marked ? <Asked key={requestId} requestId={requestId} status={status} /> : null;
+}
+
+/**
+ * The visit's card in «عرضي على هذا المشروع»'s path (the app's quote_journey.dart: the card in the visit's step), for a
+ * quote the page has already read on the server (D12) — nothing asked in the browser. Drawn where the page's rule says
+ * (`visitShown`: a live quote — an offer never expires, 16 Nov 2026 — until the project's work has ended); a write
+ * answered, taken or refused, draws the page again from the server (the card's own router.refresh()).
+ */
+export function MyQuoteVisit({ requestId, offer }: { requestId: string; offer: Application }) {
+  // The new backend knows the caller: no number in hand, and whose proposal it is comes with the quote.
+  return <SiteVisitCard offer={offer} myPhone="" customerPhone="" serviceDate={requestId} />;
 }

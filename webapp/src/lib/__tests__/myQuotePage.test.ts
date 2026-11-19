@@ -1,0 +1,430 @@
+// منصة مقاولون — «عرضي على هذا المشروع» (/me/offers/[id]), the app's my_quote_page.dart and the contractor side of
+// applications_section.dart (74970d0a): the project's card, «فتح المحادثة» second once hired, the quote, the lock line,
+// «قيّم العميل» once the hire ended and «موقع المشروع» last — and to whom; the bar's two doors by the quote's state; the
+// offer another was picked over, closed for good; the page's reads (one transaction as the visitor, D2 then D12); and the
+// page itself: dynamic, the new backend's alone, sign-in first, a skeleton, read again on return. Core's functions and
+// the browser's pieces are stood in; every rule is the page's own, run.
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// ---- the server's reads, stood in: each core call recorded, in order -----------------------------------------------
+const db = vi.hoisted(() => ({
+  signedIn: true,
+  calls: [] as string[],
+  detail: null as Record<string, unknown> | null,
+  quote: null as Record<string, unknown> | null,
+  role: "contractor" as "contractor" | "customer",
+  own: false,
+}));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    db.calls.push("asVisitor");
+    if (!db.signedIn) return null;
+    return { value: await read({ query: async () => ({ rows: [] }) }) };
+  },
+}));
+vi.mock("../../../../backend/core/src/request-detail.ts", () => ({
+  requestById: async (_tx: unknown, id: string) => (db.calls.push(`D2 ${id}`), db.detail),
+}));
+vi.mock("../../../../backend/core/src/application-write.ts", () => ({
+  myQuote: async (_tx: unknown, id: string) => (db.calls.push(`D12 ${id}`), db.quote),
+}));
+vi.mock("../../../../backend/core/src/me.ts", () => ({
+  readMe: async () => (db.calls.push("B1"), { id: "01a1aaaa-c0c0-7000-8000-000000000001", role: db.role }),
+}));
+vi.mock("../../../../backend/core/src/request-write.ts", () => ({
+  myRequestById: async (_tx: unknown, id: string) => (db.calls.push(`D10 ${id}`), db.own ? { id } : null),
+}));
+vi.mock("@/lib/data/placeCatalogue", () => ({
+  places: () => ({ cardPlaceNames: async () => ({ city: "الرياض", district: "الملقا" }) }),
+}));
+vi.mock("@/lib/data/tradeCatalogue", () => ({ trades: () => ({ tradeNames: async () => ["سباكة", "كهرباء"] }) }));
+
+// ---- the browser's pieces, stood in: each draws its name and its props ----------------------------------------------
+type React = typeof import("react");
+const h = vi.hoisted(() => ({
+  stand: (r: React, name: string) => (p: Record<string, unknown>) =>
+    r.createElement("div", { "data-mock": name, "data-props": JSON.stringify(p, (k, v) => (k === "children" ? undefined : v)) },
+      (p.children as ReactNode) ?? null),
+}));
+vi.mock("@/components/nav/CardLink", async () => {
+  const r = await import("react");
+  return { CardLink: (p: Record<string, unknown>) => r.createElement("a", { href: p.href, "data-card": p["data-card"], className: p.className }, p.children as ReactNode) };
+});
+vi.mock("next/image", async () => {
+  const r = await import("react");
+  return { default: (p: Record<string, unknown>) => r.createElement("img", { src: p.src, alt: p.alt }) };
+});
+vi.mock("@/components/me/myOffers/MessageCustomer", async () => ({ MessageCustomer: h.stand(await import("react"), "MessageCustomer") }));
+vi.mock("@/components/quote/EditMyOffer", async () => ({ EditMyOffer: h.stand(await import("react"), "EditMyOffer") }));
+vi.mock("@/components/me/WithdrawMyOffer", async () => ({ WithdrawMyOffer: h.stand(await import("react"), "WithdrawMyOffer") }));
+vi.mock("@/components/RateCustomerCard", async () => ({ RateCustomerCard: h.stand(await import("react"), "RateCustomerCard") }));
+vi.mock("@/components/MyOfferVisit", async () => ({ MyQuoteVisit: h.stand(await import("react"), "MyQuoteVisit") }));
+vi.mock("@/components/me/myQuote/SiteMap", async () => ({ SiteMap: h.stand(await import("react"), "SiteMap") }));
+vi.mock("@/lib/maps", async (original) => ({ ...(await original<object>()), mapsConfigured: () => true }));
+
+import { readMyQuotePage, quoteFromCore } from "@/components/me/myQuote/readMyQuotePage";
+import {
+  MY_QUOTE_TITLE, barDoors, lockLine, myQuotePageOf, projectPriceSentence, projectStripOf, ratingDue, siteCardOf, siteMapsUrl,
+  visitShown, type ProjectRead, type Reader, type ShownStatus,
+} from "@/components/me/myQuote/myQuotePage";
+import { MyQuoteView, OPEN_CHAT } from "@/components/me/myQuote/MyQuoteView";
+import { onTabReturn } from "@/components/me/myQuote/RefreshWhenShown";
+import { NOT_PICKED_LOCK_LINE, type MyQuote } from "@/lib/models/quoteJourney";
+
+const SRC = join(__dirname, "..", "..");
+const ROOT = join(SRC, "..", "..");
+const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
+const site = (p: string) => readFileSync(join(SRC, p), "utf8");
+
+const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+const Q = "01a16810-aaaa-7e4f-8a9b-0c1d2e3f4a5b";
+const NOW = new Date("2026-11-16T09:00:00Z");
+const CONTRACTOR: Reader = { contractor: true, own: false };
+
+/** Core's D12 row, as myQuote answers it. */
+const row = (over: Record<string, unknown> = {}) => ({
+  id: Q, requestId: P, message: "عرضي", price: 40000, durationDays: 30, validDays: 0, materials: "included", vat: "unspecified",
+  vatRate: 0, costLabour: 0, costMaterials: 0, costEquipment: 0, costOther: 0, status: "pending", negotiation: "none",
+  visitAt: null, visitStatus: "none", visitProposedByMe: false, thread: [], filedAt: "2026-11-14T09:00:00.000Z",
+  decidedAt: null, lostToHire: false, proposedStages: [], ...over,
+});
+const quote = (over: Record<string, unknown> = {}): MyQuote => quoteFromCore(row(over));
+
+/** Core's D2 body, narrowed. */
+const detail = (over: Record<string, unknown> = {}) => ({
+  id: P, slug: "سباكة-الرياض-1a2b", details: "ترميم مطبخ كامل\nمع تغيير السباكة", cityId: 1, regionId: 1, districtId: 7,
+  projectTypeKey: null, contractScope: "supplyAndInstall", budgetMin: 20000, budgetMax: 40000, isUrgent: false,
+  status: "open", applicationsCount: 4, views: 9, publishedAt: "2026-11-10T09:00:00.000Z", specs: {}, trades: [3, 4],
+  sitePhotos: ["https://files.mokawlon.com/public/images/t2_a.webp"], inspirationPhotos: [], posterFirstName: "خالد",
+  posterImageUrl: null, customerBlockedByCaller: false, posterRating: { average: null, count: 0 },
+  posterReviews: { items: [], nextCursor: null }, cancelledAt: null, siteLocation: null, ...over,
+});
+const project = (over: Partial<ProjectRead> = {}): ProjectRead => ({
+  id: P, slug: "سباكة-الرياض-1a2b", details: "ترميم مطبخ كامل", status: "open", applicationsCount: 4, budgetMin: 20000,
+  budgetMax: 40000, projectTypeKey: null, contractScope: "supplyAndInstall", sitePhotos: [], specs: {}, siteLocation: null,
+  city: "الرياض", district: "الملقا", trades: ["سباكة"], ...over,
+});
+const PIN = { lat: 24.7136, lng: 46.6753, url: "" };
+
+beforeEach(() => {
+  db.signedIn = true; db.calls = []; db.detail = detail(); db.quote = row(); db.role = "contractor"; db.own = false;
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe("the project's card at the top", () => {
+  it("the type's label, else the trades, else «طلب مشروع»; the contract and the place; the customer's budget; the public page", () => {
+    expect(projectStripOf(project())).toEqual({
+      href: `/requests/${encodeURIComponent("سباكة-الرياض-1a2b")}`, photo: "", title: "سباكة",
+      place: "توريد وتنفيذ · الرياض، الملقا", budget: "ميزانية العميل: من 20,000 إلى 40,000 ريال",
+    });
+    expect(projectStripOf(project({ projectTypeKey: "structure" })).title).toBe("بناء عظم");
+    expect(projectStripOf(project({ trades: ["سباكة", "كهرباء"] })).title).toBe("سباكة · كهرباء");
+    expect(projectStripOf(project({ trades: [] })).title).toBe("طلب مشروع");
+    // A scope this build does not know is not printed; nor is a district that is not there; a city that is not, says so.
+    expect(projectStripOf(project({ contractScope: "toString" })).place).toBe("الرياض، الملقا");
+    expect(projectStripOf(project({ contractScope: null, district: null, city: null })).place).toBe("مدينة غير محددة");
+    expect(projectStripOf(project({ slug: null, sitePhotos: ["a.webp", "b.webp"] }))).toMatchObject({ href: `/requests/${P}`, photo: "a.webp" });
+  });
+
+  it("the budget in the card's words: a range, one amount, at most, at least, none", () => {
+    expect(projectPriceSentence(20000, 40000)).toBe("من 20,000 إلى 40,000 ريال");
+    expect(projectPriceSentence(40000, 40000)).toBe("40,000 ريال");
+    expect(projectPriceSentence(null, 15000)).toBe("حتى 15,000 ريال");
+    expect(projectPriceSentence(80000, 0)).toBe("من 80,000 ريال");
+    expect(projectPriceSentence(null, null)).toBeNull();
+    expect(projectStripOf(project({ budgetMin: null, budgetMax: null })).budget).toBe("ميزانية العميل: بدون ميزانية");
+  });
+
+  it("the app's words: the strip's budget line, «ميزانية العميل», «عرض المشروع», the card's price words", () => {
+    const strip = dart("ui/widgets/project_strip.dart");
+    expect(strip).toContain("Text('$budgetLabel: ${projectPriceSentence(s) ?? 'بدون ميزانية'}',");
+    expect(strip).toContain("Text('عرض المشروع',");
+    expect(strip).toContain("final String photo = s.images.isNotEmpty ? s.images.first : s.coverPhoto;");
+    expect(dart("ui/pages/my_quote_page.dart")).toContain("budgetLabel: 'ميزانية العميل',");
+    const card = dart("ui/widgets/project_card.dart");
+    expect(card).toContain("String projectCardTitle(AskedService s) => s.spec?.label ?? s.publicHeading;");
+    expect(card).toContain("return scope.isEmpty ? place : '$scope · $place';");
+    for (const w of ["(word: 'من', figure: formatAmount(s.budgetMin)), (word: 'إلى', figure: formatAmount(s.budgetMax))",
+      "(word: 'حتى', figure: formatAmount(s.budgetMax))",
+      "return '${lines.map((ProjectPriceLine l) => l.word.isEmpty ? l.figure : '${l.word} ${l.figure}').join(' ')} ريال';"]) expect(card, w).toContain(w);
+    expect(dart("data/models/asked_service_model.dart")).toContain("String get publicHeading => services.isNotEmpty ? services.join(' · ') : 'طلب مشروع';");
+    expect(MY_QUOTE_TITLE).toBe("عرضي على هذا المشروع");
+    expect(dart("ui/pages/my_quote_page.dart")).toContain("AppTheme.appBar(context, 'عرضي على هذا المشروع')");
+  });
+});
+
+describe("the bar's two doors, by the quote's state", () => {
+  type Row = [string, MyQuote | null, ShownStatus, ReturnType<typeof barDoors>];
+  it("«تقديم عرض سعر» before a quote, «تعديل عرضك» on one, «سحب العرض» beside it while it waits — on an open project only", () => {
+    const table: Row[] = [
+      ["no quote, open", null, "open", { apply: true, filed: false, withdraw: false }],
+      ["pending, open", quote(), "open", { apply: true, filed: true, withdraw: true }],
+      ["refused on its own, open: edited and sent again", quote({ status: "rejected" }), "open", { apply: true, filed: true, withdraw: false }],
+      ["withdrawn, open", quote({ status: "withdrawn" }), "open", { apply: true, filed: true, withdraw: false }],
+      ["another picked, on a project read open", quote({ status: "rejected", lostToHire: true }), "open", null],
+      ["hired", quote({ status: "approved" }), "inProgress", null],
+      ["hired, read open", quote({ status: "approved" }), "open", null],
+      ["pending, project closed", quote(), "closed", null],
+      ["no quote, project under way", null, "inProgress", null],
+      ["no quote, finished", null, "completed", null],
+    ];
+    for (const [name, q, status, want] of table) expect(barDoors(CONTRACTOR, q, status), name).toEqual(want);
+  });
+
+  it("nothing for a reader who is no contractor, and nothing on the reader's own project", () => {
+    expect(barDoors({ contractor: false, own: false }, null, "open")).toBeNull();
+    expect(barDoors({ contractor: true, own: true }, null, "open")).toBeNull();
+  });
+
+  it("the app's door, word for word", () => {
+    const section = dart("ui/widgets/applications_section.dart");
+    expect(section).toContain("apply: open && !(mine?.isApproved ?? false) && !(mine?.notPicked ?? false) ? _openApplySheet : null,");
+    expect(section).toContain("withdraw: widget.withdrawHere && !_withdrawing && (mine?.canWithdraw ?? false) && open ? _withdrawMine : null,");
+    expect(section).toContain("if (isGuestUser || _loading || _error != null || _isOwner || !_isContractor) return null;");
+    expect(dart("ui/pages/my_quote_page.dart")).toContain("if (door == null || (door.apply == null && door.withdraw == null)) return const SizedBox.shrink();");
+  });
+});
+
+describe("the closed states: the lock where the edit would be", () => {
+  it("another offer picked: closed for good, whatever the project; a project off the market takes no offers; none when hired", () => {
+    expect(lockLine(CONTRACTOR, quote({ status: "rejected", lostToHire: true }), "open")).toBe(NOT_PICKED_LOCK_LINE);
+    expect(lockLine(CONTRACTOR, quote({ status: "rejected", lostToHire: true }), "inProgress")).toBe(NOT_PICKED_LOCK_LINE);
+    expect(lockLine(CONTRACTOR, quote(), "open")).toBeNull();
+    expect(lockLine(CONTRACTOR, quote({ status: "rejected" }), "open")).toBeNull();
+    expect(lockLine(CONTRACTOR, quote(), "completed")).toBe("اكتمل هذا المشروع ولم يعد يستقبل عروضًا");
+    expect(lockLine(CONTRACTOR, quote(), "closed")).toBe("لم يعد هذا الطلب يستقبل عروضًا");
+    expect(lockLine(CONTRACTOR, null, "inProgress")).toBe("لم يعد هذا الطلب يستقبل عروضًا");
+    expect(lockLine(CONTRACTOR, quote({ status: "approved" }), "completed")).toBeNull();
+    expect(lockLine({ contractor: false, own: false }, null, "closed")).toBeNull();
+    expect(lockLine({ contractor: true, own: true }, null, "closed")).toBeNull();
+  });
+
+  it("the app's words and their order", () => {
+    const section = dart("ui/widgets/applications_section.dart");
+    expect(section).toContain("if (!widget.askedService.isOpen || (_mine?.notPicked ?? false))");
+    expect(section).toContain("? kNotPickedLockLine\n                            : widget.askedService.isCompleted\n"
+      + "                                ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا'\n"
+      + "                                : 'لم يعد هذا الطلب يستقبل عروضًا',");
+  });
+
+  it("on the page: the closing step, the lock, and no edit and no withdrawal in a bar", () => {
+    const view = myQuotePageOf(project({ status: "open" }), quote({ status: "rejected", lostToHire: true }), CONTRACTOR);
+    expect(view.cards).toEqual(["project", "journey", "lock"]);
+    expect(view.bar).toBeNull();
+    const html = renderToStaticMarkup(createElement(MyQuoteView, { view, now: NOW }));
+    expect(html).toContain("اختار العميل عرضًا آخر");
+    expect(html).toContain("شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله");
+    expect(html).toContain(NOT_PICKED_LOCK_LINE);
+    expect(html).not.toContain('data-mock="EditMyOffer"');
+    expect(html).not.toContain('data-mock="WithdrawMyOffer"');
+  });
+});
+
+describe("«موقع المشروع»: only to the contractor whose offer was accepted", () => {
+  it("drawn under the hired quote where D2 told the pin or a maps link; nothing for anyone else, not even the heading", () => {
+    const told = project({ siteLocation: PIN, specs: { accessNotes: " البوابة الشمالية " } });
+    expect(siteCardOf(told, quote({ status: "approved" }))).toEqual({
+      pin: { lat: 24.7136, lng: 46.6753 }, mapsUrl: "https://www.google.com/maps/search/?api=1&query=24.7136%2C46.6753",
+      city: "الرياض", district: "الملقا", access: "البوابة الشمالية",
+    });
+    // The quote not accepted: nothing, whatever the read says.
+    for (const status of ["pending", "rejected", "withdrawn"]) expect(siteCardOf(told, quote({ status })), status).toBeNull();
+    expect(siteCardOf(told, null)).toBeNull();
+    // D2 told nothing: nothing.
+    expect(siteCardOf(project(), quote({ status: "approved" }))).toBeNull();
+    // Told an empty pin and a link that is no maps link: nothing to show.
+    expect(siteCardOf(project({ siteLocation: { lat: null, lng: null, url: "https://evil.example/x" } }), quote({ status: "approved" }))).toBeNull();
+    // A reader who is no contractor of this page sees none, even where a quote and the pin were read.
+    expect(myQuotePageOf(told, quote({ status: "approved" }), { contractor: false, own: false }).site).toBeNull();
+  });
+
+  it("a link with no pin: the details and the button, no map; a pin outside the Kingdom: no map, the pin's link", () => {
+    const link = "https://maps.google.com/?q=24.7136,46.6753";
+    expect(siteCardOf(project({ siteLocation: { lat: null, lng: null, url: link } }), quote({ status: "approved" }))).toMatchObject({ pin: null, mapsUrl: link });
+    const abroad = siteCardOf(project({ siteLocation: { lat: 51.5, lng: -0.12, url: "" } }), quote({ status: "approved" }))!;
+    expect(abroad.pin).toBeNull();
+    expect(abroad.mapsUrl).toBe("https://www.google.com/maps/search/?api=1&query=51.5%2C-0.12");
+    // The customer's link wins over the pin — where the browser may open it (https, a maps host); else the pin's.
+    expect(siteMapsUrl({ ...PIN, url: link })).toBe(link);
+    expect(siteMapsUrl({ ...PIN, url: "http://maps.google.com/?q=1,2" })).toBe("https://www.google.com/maps/search/?api=1&query=24.7136%2C46.6753");
+    expect(siteMapsUrl({ lat: null, lng: null, url: "javascript:alert(1)" })).toBe("");
+  });
+
+  it("the server decides who is told: D2's siteLocation, to a live hire's contractor alone; the card's words are the app's", () => {
+    const core = readFileSync(join(ROOT, "backend/core/src/request-detail.ts"), "utf8");
+    expect(core).toContain("WHERE e.request_id = r.id AND e.contractor_id = app_account_id() AND e.cancelled_at IS NULL)");
+    expect(site("components/me/myQuote/readMyQuotePage.ts")).toContain("siteLocation: d.siteLocation,");
+    const card = dart("ui/widgets/request/project_site_map_card.dart");
+    for (const w of ["Text('موقع المشروع',", "Text('يظهر لك لأن العميل قبل عرضك',", "_line(Icons.location_city_outlined, 'المدينة', s.locationLabel)",
+      "_line(Icons.signpost_outlined, 'الحي', s.districtName.trim())", "_line(Icons.directions_outlined, 'ملاحظات الوصول', access)",
+      "label: Text('افتح في الخرائط',", "final Object? notes = s.specs['accessNotes'];",
+      "final bool drawsMap = MapsConfig.configured && MapsConfig.insideKingdom(s.lat, s.lng);"]) expect(card, w).toContain(w);
+    const ours = site("components/me/myQuote/SiteCard.tsx");
+    for (const w of ["موقع المشروع", "يظهر لك لأن العميل قبل عرضك", "المدينة", "الحي", "ملاحظات الوصول", "افتح في الخرائط"]) expect(ours, w).toContain(`"${w}"`);
+  });
+
+  it("drawn last, the map lazy behind it: never on the first paint, only once in view and idle, not on Save-Data", () => {
+    const view = myQuotePageOf(project({ status: "inProgress", siteLocation: PIN }), quote({ status: "approved" }), CONTRACTOR);
+    expect(view.cards.at(-1)).toBe("site");
+    const html = renderToStaticMarkup(createElement(MyQuoteView, { view, now: NOW }));
+    expect(html.indexOf('data-card="site"')).toBeGreaterThan(html.indexOf('data-section="quote-path"'));
+    expect(html).toContain('data-mock="SiteMap"');
+    const map = site("components/me/myQuote/SiteMap.tsx");
+    expect(map).toContain("new IntersectionObserver(");
+    expect(map).toContain("requestIdleCallback");
+    expect(map).toContain("savesData()");
+    expect(map).toContain("void loadMapboxGL().then(");
+    // Mapbox GL itself only through the loader's dynamic import: a value import here would put it in the page's bundle.
+    expect(map).toContain('import type { Map as GLMap } from "mapbox-gl";');
+    expect(map).not.toMatch(/^import (?!type )[^;\n]*from "mapbox-gl";/m);
+  });
+});
+
+describe("the order of the cards (the owner, 16-17 Nov 2026; design C)", () => {
+  it("the project; «فتح المحادثة» second once hired; the quote; the lock; «قيّم العميل» once the hire ended; «موقع المشروع» last", () => {
+    const cards = (p: Partial<ProjectRead>, q: MyQuote | null, reader: Reader = CONTRACTOR) => myQuotePageOf(project(p), q, reader).cards;
+    expect(cards({ status: "inProgress", siteLocation: PIN }, quote({ status: "approved" }))).toEqual(["project", "chat", "journey", "site"]);
+    expect(cards({ status: "completed", siteLocation: PIN }, quote({ status: "approved" }))).toEqual(["project", "chat", "journey", "rating", "site"]);
+    // Cancelled: closed under the hired quote; the hire is over, D2 tells no pin any more.
+    expect(cards({ status: "closed" }, quote({ status: "approved" }))).toEqual(["project", "chat", "journey", "rating"]);
+    expect(cards({}, quote())).toEqual(["project", "journey"]);
+    expect(cards({ status: "closed" }, quote())).toEqual(["project", "journey", "lock"]);
+    expect(cards({}, null)).toEqual(["project"]);
+    expect(cards({ status: "inProgress" }, null)).toEqual(["project", "lock"]);
+    expect(cards({}, null, { contractor: false, own: false })).toEqual(["project"]);
+  });
+
+  it("drawn in that order, with the hired chat's button «فتح المحادثة» by the hire, and no payment plan's card", () => {
+    const view = myQuotePageOf(project({ status: "completed", siteLocation: PIN }), quote({ status: "approved" }), CONTRACTOR);
+    const html = renderToStaticMarkup(createElement(MyQuoteView, { view, now: NOW }));
+    const at = (needle: string) => html.indexOf(needle);
+    const order = ['data-card="project"', 'data-card="chat"', 'data-section="quote-path"', 'data-section="quote-sent"',
+      'data-section="quote-message"', 'data-card="rating"', 'data-card="site"'].map(at);
+    expect(order.every((n) => n >= 0), String(order)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toContain(`&quot;label&quot;:&quot;${OPEN_CHAT}&quot;`);
+    expect(html).toContain(`&quot;requestId&quot;:&quot;${P}&quot;`);
+    expect(html).not.toContain("مراحل المشروع والدفعات");
+    expect(html).not.toContain("/plan");
+    const page = dart("ui/pages/my_quote_page.dart");
+    expect(page.indexOf("ProjectStrip(")).toBeLessThan(page.indexOf("ApplicationsSection("));
+    expect(page.indexOf("ApplicationsSection(")).toBeLessThan(page.indexOf("ProjectSiteMapCard(askedService: widget.askedService)"));
+    const section = dart("ui/widgets/applications_section.dart");
+    expect(section).toContain("if (hired && BlocProvider.of<ChatCubit>(context).canOpen(_customerParty)) ...<Widget>[");
+    expect(section).toContain("'فتح المحادثة',");
+    expect(section).toContain("// No payment plan's door: the project's milestones replace it, agreed in its chat (the owner, 18 Nov 2026)");
+  });
+
+  it("a hire that ended: «قيّم العميل» by the card that asks F5 itself, with how it ended; the visit only while it can be arranged", () => {
+    expect(ratingDue(quote({ status: "approved" }), "completed")).toBe(true);
+    expect(ratingDue(quote({ status: "approved" }), "closed")).toBe(true);
+    expect(ratingDue(quote({ status: "approved" }), "inProgress")).toBe(false);
+    expect(ratingDue(quote(), "closed")).toBe(false);
+    const view = myQuotePageOf(project({ status: "closed" }), quote({ status: "approved" }), CONTRACTOR);
+    const html = renderToStaticMarkup(createElement(MyQuoteView, { view, now: NOW }));
+    expect(html).toContain(`data-mock="RateCustomerCard" data-props="{&quot;requestId&quot;:&quot;${P}&quot;,&quot;status&quot;:&quot;closed&quot;}"`);
+    // The visit: a live quote (pending or hired; an offer never expires) until the work has ended.
+    expect(visitShown(quote(), "open")).toBe(true);
+    expect(visitShown(quote({ filedAt: "2026-01-01T00:00:00.000Z", validDays: 14 }), "open")).toBe(true);
+    expect(visitShown(quote({ status: "approved" }), "inProgress")).toBe(true);
+    expect(visitShown(quote({ status: "approved" }), "closed")).toBe(false);
+    expect(visitShown(quote(), "closed")).toBe(true);
+    expect(visitShown(quote({ status: "approved" }), "completed")).toBe(false);
+    for (const status of ["rejected", "withdrawn"]) expect(visitShown(quote({ status }), "open"), status).toBe(false);
+    expect(dart("ui/widgets/applications_section.dart")).toContain("visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)");
+    expect(dart("data/models/service_application_model.dart")).toContain("bool isActionableAt(DateTime now) => isLive;");
+  });
+
+  it("the bar under the cards: «تعديل عرضك» by the project's id, «سحب العرض» beside it while the quote waits, as long as it has something to say", () => {
+    const open = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), quote(), CONTRACTOR), now: NOW }));
+    expect(open).toContain(`data-mock="EditMyOffer" data-props="{&quot;requestId&quot;:&quot;${P}&quot;,&quot;filed&quot;:true}"`);
+    expect(open).toContain(`data-mock="WithdrawMyOffer" data-props="{&quot;requestId&quot;:&quot;${P}&quot;,&quot;status&quot;:&quot;pending&quot;,&quot;open&quot;:true,&quot;look&quot;:&quot;bar&quot;}"`);
+    expect(open.indexOf('data-bar=""')).toBeGreaterThan(open.indexOf('data-section="quote-sent"'));
+    const first = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), null, CONTRACTOR), now: NOW }));
+    expect(first).toContain("&quot;filed&quot;:false");
+    expect(first).not.toContain("WithdrawMyOffer");
+    // Withdrawn a moment ago: the edit stays, and «سحب العرض» stays mounted to keep saying «تم سحب عرضك».
+    const after = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), quote({ status: "withdrawn" }), CONTRACTOR), now: NOW }));
+    expect(after).toContain("&quot;status&quot;:&quot;withdrawn&quot;");
+    const hired = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project({ status: "inProgress" }), quote({ status: "approved" }), CONTRACTOR), now: NOW }));
+    expect(hired).not.toContain('data-bar=""');
+  });
+});
+
+describe("the page's reads: one transaction as the visitor, D2 then D12", () => {
+  it("a quote of the caller's: the project, then the quote, and nothing more", async () => {
+    const read = await readMyQuotePage(P);
+    expect(db.calls).toEqual(["asVisitor", `D2 ${P}`, `D12 ${P}`]);
+    expect(read.kind).toBe("page");
+    if (read.kind !== "page") return;
+    expect(read.view.quote).toMatchObject({ apiId: Q, status: "pending", price: 40000, lostToHire: false });
+    expect(read.view.strip).toMatchObject({ title: "سباكة · كهرباء", place: "توريد وتنفيذ · الرياض، الملقا" });
+    expect(read.view.projectSummary).toBe("ترميم مطبخ كامل مع تغيير السباكة");
+    // The rounds' movers' accounts never reach the page.
+    db.quote = row({ thread: [{ ordinal: 1, byId: "01a1bbbb-c0c0-7000-8000-000000000002", byRole: "customer", kind: "counter", price: 35000, durationDays: 0, note: "أقل؟", at: "2026-11-15T09:00:00.000Z" }], lostToHire: true, status: "rejected" });
+    const again = await readMyQuotePage(P);
+    if (again.kind !== "page") throw new Error(again.kind);
+    expect(JSON.stringify(again.view)).not.toContain("01a1bbbb-c0c0-7000-8000-000000000002");
+    expect(again.view.quote).toMatchObject({ lostToHire: true, rounds: [{ by: "customer", kind: "counter", price: 35000, note: "أقل؟" }] });
+  });
+
+  it("no quote of the caller's: who they are; on an open project, whether it is their own", async () => {
+    db.quote = null;
+    let read = await readMyQuotePage(P);
+    expect(db.calls).toEqual(["asVisitor", `D2 ${P}`, `D12 ${P}`, "B1", `D10 ${P}`]);
+    expect(read.kind === "page" && read.view.bar).toEqual({ apply: true, filed: false, withdraw: false });
+    db.calls = []; db.own = true;
+    read = await readMyQuotePage(P);
+    expect(read.kind === "page" && read.view.bar).toBeNull();
+    db.calls = []; db.own = false; db.role = "customer";
+    read = await readMyQuotePage(P);
+    expect(db.calls).toEqual(["asVisitor", `D2 ${P}`, `D12 ${P}`, "B1"]);
+    expect(read.kind === "page" && [read.view.cards, read.view.bar]).toEqual([["project"], null]);
+    db.calls = []; db.role = "contractor"; db.detail = detail({ status: "inProgress" });
+    read = await readMyQuotePage(P);
+    expect(db.calls).toEqual(["asVisitor", `D2 ${P}`, `D12 ${P}`, "B1"]);
+  });
+
+  it("not signed in: told so; a project the caller may not open, or no id at all: missing, the quote never asked", async () => {
+    db.signedIn = false;
+    expect(await readMyQuotePage(P)).toEqual({ kind: "signedOut" });
+    db.signedIn = true; db.calls = []; db.detail = null;
+    expect(await readMyQuotePage(P)).toEqual({ kind: "missing" });
+    expect(db.calls).toEqual(["asVisitor", `D2 ${P}`]);
+    db.calls = [];
+    expect(await readMyQuotePage("2026-10-23 09:00:00.000000")).toEqual({ kind: "missing" });
+    expect(db.calls).toEqual([]);
+  });
+
+  it("the page: dynamic; the new backend's alone; sign in and back; a skeleton shaped like it; read again on return", () => {
+    const page = site("app/me/offers/[id]/page.tsx");
+    expect(page).toContain('export const dynamic = "force-dynamic";');
+    expect(page).toContain('if (signInFrom(process.env) !== "api") notFound();');
+    expect(page).toContain('if (read.kind === "signedOut") redirect(`/login?next=${encodeURIComponent(`/me/offers/${encodeURIComponent(id)}`)}`);');
+    expect(page).toContain('if (read.kind === "missing") notFound();');
+    expect(page).toContain("<Suspense fallback={<MyQuoteSkeleton />}>");
+    expect(page).toContain("<RefreshWhenShown />");
+    // The schedule beside it keeps its own page, its own reads.
+    expect(site("app/me/offers/[id]/plan/page.tsx")).toContain("export default async function ContractorPlanPage");
+  });
+
+  it("read again only when the tab comes back into view", () => {
+    let listener: (() => void) | null = null;
+    const tab = { visibilityState: "hidden" as DocumentVisibilityState,
+      addEventListener: (_: string, l: () => void) => { listener = l; }, removeEventListener: () => { listener = null; } };
+    let reads = 0;
+    const stop = onTabReturn(() => { reads += 1; }, tab as unknown as Document);
+    listener!();
+    expect(reads).toBe(0);
+    tab.visibilityState = "visible";
+    listener!();
+    expect(reads).toBe(1);
+    stop();
+    expect(listener).toBeNull();
+    expect(site("components/me/myQuote/RefreshWhenShown.tsx")).toContain("useEffect(() => onTabReturn(() => router.refresh()), [router]);");
+  });
+});
