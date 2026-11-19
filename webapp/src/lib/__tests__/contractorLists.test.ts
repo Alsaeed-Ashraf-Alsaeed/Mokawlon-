@@ -23,6 +23,10 @@ import { firstProfileList, PROFILE_LISTS, type ProfileList } from "@/lib/models/
 import { CONTRACTOR_LISTS_TITLE, ContractorLists, contractorListPage } from "@/components/ratings/ContractorLists";
 import { ProfileListsLive } from "@/components/ratings/ProfileListsLive";
 import { LIST_AGAIN_MAX_ROWS, LIST_PAGE_SIZE, ListsEngine, type LivePage } from "@/components/ratings/listsEngine";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RatingsTabs } from "@/components/ratings/RatingsTabs";
+import { LiveBody } from "@/components/ratings/ProfileListsLive";
 import { PropertyCard } from "@/components/PropertyCard";
 import { RequestCard } from "@/components/RequestCard";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
@@ -102,6 +106,35 @@ describe("the page mounts the lists for a contractor with a slug, under the work
     expect(find(section, (e) => e.type === "h2").map((e) => e.props.children)).toEqual(["إعلانات المقاول"]);
     const [island] = find(section, (e) => e.type === ProfileListsLive);
     expect([island.props.first, island.props.grid, typeof island.props.read]).toEqual(["properties", "grid grid-cols-1 gap-6 sm:grid-cols-2", "function"]);
+  });
+});
+
+describe("the island's face: tabs that go nowhere, and what stands under the rows", () => {
+  const tabs = [{ key: "properties", label: "العقارات" }, { key: "listings", label: "إعلانات السوق" }];
+  it("given onSelect, the tabs are buttons saying which is pressed, in a labelled group, with no address and no landmark", () => {
+    const html = renderToStaticMarkup(createElement(RatingsTabs, { tabs, selected: "listings", onSelect: () => {}, ariaLabel: "إعلانات المقاول" }));
+    expect(html).toContain('role="group" aria-label="إعلانات المقاول"');
+    expect(html.match(/aria-pressed="(true|false)"/g)).toEqual(['aria-pressed="false"', 'aria-pressed="true"']);
+    expect([html.includes("<a "), html.includes("<nav")]).toEqual([false, false]);
+  });
+
+  it("the rows, then «عرض المزيد», a spinner while it is read, «إعادة المحاولة» after one did not come, nothing at the end", () => {
+    const body = (more: "more" | "retry" | "reading" | null) =>
+      renderToStaticMarkup(createElement(LiveBody, {
+        face: { kind: "rows", pages: [createElement("li", { key: "a" }, "A")], more }, list: "properties", grid: "g", again: () => {},
+      }));
+    expect(body("more")).toContain(">عرض المزيد</button>");
+    expect(body("retry")).toContain(">إعادة المحاولة</button>");
+    expect(body("reading")).toContain('aria-busy="true"');
+    expect(body("reading")).not.toContain("عرض المزيد");
+    expect(body(null)).not.toContain("<button");
+    expect(body(null)).toContain('<ul class="mt-6 g"><li>A</li></ul>');
+    const line = (face: { kind: "failed" } | { kind: "empty" }, list: ProfileList) =>
+      renderToStaticMarkup(createElement(LiveBody, { face, list, grid: "g", again: () => {} }));
+    expect(line({ kind: "failed" }, "projects")).toContain("تعذر التحميل</p><button");
+    expect(line({ kind: "empty" }, "projects")).toContain(">لا توجد مشاريع منشورة</p></div>");
+    expect(renderToStaticMarkup(createElement(LiveBody, { face: { kind: "reading" }, list: "listings", grid: "g", again: () => {} })))
+      .toContain('data-list-skeleton="true" class="mt-6 g"');
   });
 });
 
