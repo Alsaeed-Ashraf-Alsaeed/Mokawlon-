@@ -3,6 +3,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { OFFER_CARD } from "@/lib/models/projectOffers";
+import { OFFER_REJECT_COPY } from "@/lib/models/offerReject";
+import { morphPhase } from "@/components/me/OffersList";
 import {
   PROJECT_PAGE, QUOTE_BAR, heroPhotos, myQuoteHref, myQuoteStatus, offersCountLabel, offersMeta, photoCount, placeLine,
   priceSentence, quoteBarState, referenceTitle, scopeLabelOf, startLine, startOf,
@@ -98,5 +101,14 @@ describe("the rules are the app's", () => {
     expect(PAGE).toContain("} else if (apply != null) {");
     expect(SECTION).toContain("apply: open && !(mine?.isApproved ?? false) && !(mine?.notPicked ?? false) ? _openApplySheet : null,");
     expect(myQuoteHref("01a1-x")).toBe("/me/offers/01a1-x");
+  });
+});
+
+describe("«قبول» and «رفض» morph: label, then a turning circle, then a ✓ with the app's toast words", () => {
+  it("the phase: done over busy over idle; the done words are the app's toasts", () => {
+    expect([morphPhase(false, false), morphPhase(true, false), morphPhase(false, true), morphPhase(true, true)])
+      .toEqual(["idle", "busy", "done", "done"]);
+    expect(SECTION).toContain(`const SnackBar(content: Text('${OFFER_CARD.acceptDone}')),`);
+    expect(SECTION).toContain(`said = '${OFFER_REJECT_COPY.done}';`);
   });
 });

@@ -138,6 +138,8 @@ export function OffersList({
   // component below, the sort menu and each card theirs).
   const offers = handed.map(asProjectOffer);
   const [busy, setBusy] = useState<string | null>(null);
+  // The offer whose «قبول» or «رفض» has just landed: its button turns into a ✓ until the page moves on.
+  const [landed, setLanded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // What landed, said as the app's toast says it («تم رفض العرض»): a status, not an alert.
   const [notice, setNotice] = useState<string | null>(null);
@@ -180,6 +182,7 @@ export function OffersList({
         router.refresh();
         return;
       }
+      setLanded(offerKey(chosen));
       // On to the conversation with the contractor hired, as the app's API build goes on to it after a hire. The hire
       // has landed whatever this answers, so a failure says both.
       const chat = chatWith(chosen);
@@ -215,6 +218,7 @@ export function OffersList({
         router.refresh();
         return;
       }
+      setLanded(offerKey(offer));
       setNotice(OFFER_REJECT_COPY.done);
       router.refresh();
     } catch {
@@ -250,6 +254,7 @@ export function OffersList({
       rejectable={canReject(o, requestIsOpen, hired !== null)}
       visits={visitsOpen(o, projectStatus)}
       working={busy === offerKey(o)}
+      landed={landed === offerKey(o)}
       focused={focusContractorId !== "" && o.contractorId === focusContractorId}
       chat={messageInBand ? null : chatWith(o)}
       back={back}
@@ -423,7 +428,7 @@ const VERDICT_TONE = { within: "bg-accent-soft text-accent", over: "bg-red-50 te
 
 /** One offer as design C draws it (the app's `_applicationTile`). Exported for the suites that walk its doors. */
 export function OfferCard({
-  offer: o, index, summary, word, verdict, acceptable, rejectable, visits, working, focused, chat, back, projectSummary,
+  offer: o, index, summary, word, verdict, acceptable, rejectable, visits, working, landed = false, focused, chat, back, projectSummary,
   customerPhone, serviceDate, onAccept, onReject, onWritten,
 }: {
   offer: ProjectOffer;
@@ -435,6 +440,8 @@ export function OfferCard({
   rejectable: boolean;
   visits: boolean;
   working: boolean;
+  /** Its «قبول» or «رفض» has landed: that button shows a ✓ with the app's toast words until the page moves on. */
+  landed?: boolean;
   focused: boolean;
   chat: ReturnType<typeof offerChatWith>;
   back: string;
@@ -504,15 +511,17 @@ export function OfferCard({
             <p className="flex items-center gap-1.5 text-sm text-ink-muted"><Icon name="pin" />{OFFER_CARD.noPrice}</p>
           )}
           {acceptable && (
-            <button
+            <motion.button
+              layout
               type="button"
-              disabled={working}
+              data-phase={morphPhase(working, landed)}
+              disabled={working || landed}
               onClick={onAccept}
-              className="btn btn-primary min-h-11 gap-1.5 rounded-full px-5 text-sm font-extrabold transition-transform duration-fast active:scale-95 disabled:opacity-60"
+              className="btn btn-primary min-h-11 gap-1.5 overflow-hidden rounded-full px-5 text-sm font-extrabold transition-transform duration-fast active:scale-95 disabled:opacity-60 data-[phase=done]:opacity-100"
             >
-              {working ? <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden /> : <Icon name="check" />}
-              {OFFER_DOOR.accept}
-            </button>
+              <MorphMark phase={morphPhase(working, landed)} icon={<Icon name="check" />} spinner="size-4 border-white/40 border-t-white" />
+              {landed ? OFFER_CARD.acceptDone : OFFER_DOOR.accept}
+            </motion.button>
           )}
         </div>
 
@@ -611,9 +620,40 @@ export function OfferCard({
         {visits && !visitInPlay && (
           <Door door="visit" icon="calendar" label={OFFER_DOOR.visit} pressed={drawer === "visit"} onClick={() => toggle("visit")} />
         )}
-        {rejectable && <Door door="reject" icon="reject" label={OFFER_DOOR.reject} danger busy={working} onClick={onReject} />}
+        {rejectable && <Door door="reject" icon="reject" label={OFFER_DOOR.reject} doneLabel={OFFER_REJECT_COPY.done} danger busy={working} done={landed} onClick={onReject} />}
       </footer>
     </article>
+  );
+}
+
+/** A button's face as its action goes: its icon, then a turning circle while the write is out, then a ✓ drawn once it
+ *  has landed (label → spinner → ✓). */
+export type MorphPhase = "idle" | "busy" | "done";
+export const morphPhase = (busy: boolean, done: boolean): MorphPhase => (done ? "done" : busy ? "busy" : "idle");
+
+function MorphMark({ phase, icon, spinner }: { phase: MorphPhase; icon: React.ReactNode; spinner: string }) {
+  return (
+    <AnimatePresence initial={false} mode="popLayout">
+      <motion.span
+        key={phase}
+        className="grid place-items-center"
+        initial={{ scale: 0.4, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.4, opacity: 0 }}
+        transition={{ duration: seconds(MEDIUM), ease: EASE.pop }}
+        aria-hidden
+      >
+        {phase === "busy" ? (
+          <span className={`block animate-spin rounded-full border-2 ${spinner}`} />
+        ) : phase === "done" ? (
+          <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+            <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: seconds(SLOW), ease: EASE.enter }} />
+          </svg>
+        ) : (
+          icon
+        )}
+      </motion.span>
+    </AnimatePresence>
   );
 }
 
@@ -621,15 +661,16 @@ const DOOR =
   "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-bold text-accent transition-[background-color,transform] duration-fast hover:bg-tint/70 active:scale-95";
 
 /** One icon of the row that ends an offer; `door` names it as the app's key does (`offerVisit-…`, `offerReject-…`). */
-function Door({ door, icon, label, href, onClick, danger = false, busy = false, pressed }: {
+function Door({ door, icon, label, doneLabel, href, onClick, danger = false, busy = false, done = false, pressed }: {
   door: "profile" | "counter" | "visit" | "reject";
-  icon: IconName; label: string; href?: string; onClick?: () => void; danger?: boolean; busy?: boolean; pressed?: boolean;
+  icon: IconName; label: string; doneLabel?: string; href?: string; onClick?: () => void; danger?: boolean; busy?: boolean;
+  done?: boolean; pressed?: boolean;
 }) {
   const ink = danger ? "text-[#B3261E] hover:bg-red-50" : "";
   const face = (
     <>
-      {busy ? <span className="size-5 animate-spin rounded-full border-2 border-current/30 border-t-current" aria-hidden /> : <Icon name={icon} />}
-      <span className="whitespace-nowrap">{label}</span>
+      <MorphMark phase={morphPhase(busy, done)} icon={<Icon name={icon} />} spinner="size-5 border-current/30 border-t-current" />
+      <span className="whitespace-nowrap">{done && doneLabel ? doneLabel : label}</span>
     </>
   );
   if (href) return <a href={href} data-door={door} className={`${DOOR} ${ink}`}>{face}</a>;
@@ -638,7 +679,7 @@ function Door({ door, icon, label, href, onClick, danger = false, busy = false, 
       type="button"
       data-door={door}
       onClick={onClick}
-      disabled={busy}
+      disabled={busy || done}
       aria-pressed={pressed}
       className={`${DOOR} ${ink} disabled:opacity-60 ${pressed ? "bg-tint/80" : ""}`}
     >

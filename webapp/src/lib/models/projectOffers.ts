@@ -289,6 +289,8 @@ export const OFFER_CARD = {
   linesDiffer: (total: number) => `مجموع البنود ${formatRiyals(total)} ويختلف عن المبلغ المعلن`,
   commission: (amount: number) => `عمولة مقاولون ١٪ على هذا الاتفاق: ${formatRiyals(amount)}`,
   acceptTitle: "قبول المقاول",
+  /** What «قبول» says once the hire has landed, as the app's toast says it. */
+  acceptDone: "تم قبول العرض",
   alreadyHired: "سبق أن قبلت عرضًا على هذا الطلب",
 } as const;
 
