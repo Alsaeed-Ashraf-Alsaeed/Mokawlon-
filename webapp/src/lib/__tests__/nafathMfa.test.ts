@@ -45,7 +45,7 @@ describe("the words are the app's", () => {
 
   it("the sheet's words (21980554), the form's card and its refusal, word for word", () => {
     const W = NAFATH_SHEET_WORDS;
-    for (const w of [W.idTitle, W.idBody, W.idLabel, W.sending, W.send, W.cancel, W.numberTitle, W.binding, W.openApp,
+    for (const w of [W.introCta, W.later, W.idTitle, W.idBody, W.idLabel, W.sending, W.send, W.cancel, W.numberTitle, W.binding, W.openApp,
       W.openAppHint, W.close, W.doneTitle, W.doneBody, W.finish, W.retry]) {
       expect(SHEET, w).toContain(`'${w}'`);
     }

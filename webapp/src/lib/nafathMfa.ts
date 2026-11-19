@@ -147,8 +147,20 @@ export function landing(next: NafathAttempt, now: number):
 /** Whether «حاول مرة أخرى» is offered after a failure: never for an identity held by another account, or not this one's. */
 export const retryOffered = (failure: string) => failure !== "identity_taken" && failure !== "identity_mismatch";
 
+/**
+ * Where the sheet opens (`initState`): on a live attempt handed in (`resume`, the browser was closed while its number was
+ * up), its number; else on the introduction when asked for (`intro`, the home's); else on the national id. An attempt
+ * handed in that is no longer open is no attempt.
+ */
+export function openingPhase(intro: boolean, resume: NafathAttempt | null | undefined): "intro" | "id" | "number" {
+  if (resume && attemptOpen(resume)) return "number";
+  return intro ? "intro" : "id";
+}
+
 /** The sheet's words (nafath_verify_sheet.dart at 21980554) and the form's Nafath card (property_form_page.dart's `_nafathCard`). */
 export const NAFATH_SHEET_WORDS = {
+  introCta: "توثيق الآن",
+  later: "لاحقًا",
   idTitle: "التوثيق عبر النفاذ الوطني",
   idBody: "اكتب رقم الهوية الوطنية أو الإقامة، وسيصلك طلب في تطبيق نفاذ لتختار فيه الرقم الذي يظهر هنا.",
   idLabel: "رقم الهوية أو الإقامة",
