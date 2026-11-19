@@ -102,29 +102,34 @@ export default async function IdeaPhotoPage({ params }: Params) {
             everything about it — who made it, in which trade, where — sits
             beside it on a wide viewport rather than stacked underneath, which
             is where the phone had to put it. */}
-        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
           <div>
-            <Image
-              src={safeImageUrl(photo.imageUrl)}
-              alt={photo.title || "صورة عمل"}
-              width={1400}
-              height={1050}
-              className="w-full rounded-panel bg-tint object-cover shadow-lift"
-              priority
-            />
+            {/* The photograph in a frame with the overlay shadow, arriving with the page. The single column on a
+                phone is minmax(0, 1fr) (grid-cols-1), so the maker's one-line name truncates inside the card rather
+                than widening the column past the gutter. */}
+            <div className="rise-in overflow-hidden rounded-[var(--radius-hero)] bg-tint shadow-overlay">
+              <Image
+                src={safeImageUrl(photo.imageUrl)}
+                alt={photo.title || "صورة عمل"}
+                width={1400}
+                height={1050}
+                className="w-full object-cover"
+                priority
+              />
+            </div>
             {/* The project's other pictures, in the order the contractor sent them (PORTFOLIO-GALLERY, 0365): the
                 album is the page, so they are drawn under the cover, each opening at its full size. */}
             {photo.photos.length > 1 && (
-              <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="صور المشروع">
+              <ul className="reveal-stagger mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="صور المشروع">
                 {photo.photos.slice(1).map((url, i) => (
                   <li key={`${url}-${i}`}>
-                    <a href={safeImageUrl(url)} target="_blank" rel="noopener noreferrer">
+                    <a href={safeImageUrl(url)} target="_blank" rel="noopener noreferrer" className="group block overflow-hidden rounded-2xl bg-tint shadow-[var(--shadow-inset-light),var(--shadow-soft)]">
                       <Image
                         src={safeImageUrl(url)}
                         alt={`${photo.title || "صورة عمل"} — ${i + 2}`}
                         width={480}
                         height={360}
-                        className="aspect-[4/3] w-full rounded-xl bg-tint object-cover"
+                        className="aspect-[4/3] w-full object-cover transition-transform duration-slow ease-[var(--ease-emphasized)] group-hover:scale-[1.06]"
                       />
                     </a>
                   </li>
@@ -133,7 +138,8 @@ export default async function IdeaPhotoPage({ params }: Params) {
             )}
           </div>
 
-          <div className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+          {/* A lit card, not glass: a blur would make it the containing block of the save and report menus. */}
+          <div className="rise-in rounded-[var(--radius-hero)] border border-card-edge bg-card p-6 shadow-[var(--shadow-inset-light),var(--shadow-raised)] [--i:1] sm:p-7 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             {photo.title && (
               <h1 className="text-balance text-h2 font-extrabold">{photo.title}</h1>
             )}
@@ -146,14 +152,14 @@ export default async function IdeaPhotoPage({ params }: Params) {
             <Link
               href={photo.maker.href}
               spinner={false}
-              className="panel lift mt-7 flex items-center gap-4 p-4"
+              className="lift group mt-6 flex items-center gap-4 rounded-2xl border border-card-edge bg-ground p-4"
             >
               <Image
                 src={safeImageUrl(photo.maker.imageUrl)}
                 alt=""
                 width={64}
                 height={64}
-                className="size-14 shrink-0 rounded-2xl bg-tint object-cover"
+                className="size-14 shrink-0 rounded-2xl bg-tint object-cover ring-2 ring-surface shadow-raised"
               />
               <div className="min-w-0 flex-1">
                 <p className="text-xs text-ink-faint">نفّذها</p>

@@ -9,6 +9,7 @@ import { PageHero } from "@/components/layout/PageHero";
 import { Container } from "@/components/layout/Container";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { CtaBand } from "@/components/layout/CtaBand";
+import { Magnetic } from "@/components/ui/Magnetic";
 
 /** Revalidated, never dynamic: on Firestore building this sweeps hundreds of
  *  contractor documents, because `projects` is an array inside a user and cannot
@@ -44,15 +45,17 @@ export default async function IdeasPage() {
         lede="صور مشاريع نفّذها مقاولون على المنصة — تشطيبات وواجهات وديكورات ومشاريع بناء. اضغط أي صورة للوصول إلى منفّذها."
         meta={
           photos.length > 0 ? (
-            <span className="inline-flex items-center gap-2 rounded-full bg-card px-3.5 py-1.5 font-semibold text-accent shadow-soft">
+            <span className="glass inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-semibold text-accent">
               <span className="tabular-nums">{photos.length}</span> صورة
             </span>
           ) : undefined
         }
         action={
-          <Link href="/request-quote" className="btn btn-primary">
-            اطلب عملاً مشابهاً
-          </Link>
+          <Magnetic>
+            <Link href="/request-quote" className="btn btn-primary">
+              اطلب عملاً مشابهاً
+            </Link>
+          </Magnetic>
         }
       />
 
