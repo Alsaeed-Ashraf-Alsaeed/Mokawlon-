@@ -54,7 +54,7 @@ import { MilestoneSheet } from "@/components/milestones/MilestoneSheet";
 import { ReasonSheet } from "@/components/milestones/ReasonSheet";
 import { ChatAboutBand } from "./ChatAboutBand";
 import { DealBands, DealDialogs } from "./DealStrip";
-import { sayDealToast } from "@/components/deals/DealTasksBanner";
+import { refreshDealTasks, sayDealToast } from "@/components/deals/DealTasksBanner";
 import { chatDealDoors } from "@/lib/api/chatDeal";
 import { NO_DEAL, RoomDeal, dealBandsOf, dealName, type DealView } from "@/lib/models/chatDeal";
 import {
@@ -213,7 +213,7 @@ export function ChatRoomApi({
   dealGate.current = !closing.closure.gone && closing.closure.closedAs !== "readOnly";
   const dealer = useRef<RoomDeal | null>(null);
   if (dealer.current === null) {
-    dealer.current = new RoomDeal(chatDealDoors(chatId), setDeal, { say: sayDealToast, mayAsk: () => dealGate.current });
+    dealer.current = new RoomDeal(chatDealDoors(chatId), setDeal, { say: sayDealToast, mayAsk: () => dealGate.current, moved: refreshDealTasks });
   }
   useEffect(() => {
     const d = dealer.current;
