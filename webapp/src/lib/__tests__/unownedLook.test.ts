@@ -26,6 +26,11 @@ vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => "api" }));
 vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => null }));
 const shelf = vi.hoisted(() => ({ rows: [] as Array<{ id: string; title: string; coverUrl: string | null; photos: number }> }));
 vi.mock("@/lib/auth/account", () => ({ asVisitor: async () => ({ value: shelf.rows }) }));
+// The /me rail (72feacfa) reads the account's role while it draws, an async component a sync render cannot wait for. It is
+// the chrome, not the page under test, so it stands in as its children, as ideabookPages.test.ts and mySavedList.test.ts do.
+vi.mock("@/components/me/MeShell", () => ({
+  MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; },
+}));
 
 import { Toolbar } from "@/components/layout/Toolbar";
 import { AuthShell } from "@/components/auth/AuthShell";
