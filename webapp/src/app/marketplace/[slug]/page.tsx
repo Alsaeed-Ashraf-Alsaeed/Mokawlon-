@@ -9,7 +9,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { loadListingPage } from "@/lib/data/listingPage";
 import { CONDITION_LABEL, DEAL_STATUS_LABEL, deliveryLabel } from "@/lib/models/listing";
 import { cardMetaLine, cardOfferLabel, cardPriceLabel, cardTypeLabel } from "@/lib/models/listingCard";
-import { HIDDEN_NOTICE, type ListingDetailView } from "@/lib/models/listingDetail";
+import { HIDDEN_NOTICE, ownerPillOf, type ListingDetailView, type OwnerPillTone } from "@/lib/models/listingDetail";
 import { PublisherLine } from "@/components/ratings/PublisherLine";
 import { adPublisherHref } from "@/lib/models/publicProfile";
 import {
@@ -33,6 +33,7 @@ import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ListingGallery } from "@/components/marketplace/ListingGallery";
 import { ListingShare } from "@/components/marketplace/ListingShare";
 import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
+import { DealOrOwnerChip } from "@/components/marketplace/DealOrOwnerChip";
 import { advertAgeLine } from "@/lib/models/advertAge";
 import { arabicRelativeTime } from "@/lib/models/time";
 
@@ -50,6 +51,14 @@ import { arabicRelativeTime } from "@/lib/models/time";
 export const revalidate = 900;
 
 type Params = { params: Promise<{ slug: string }> };
+
+/** The seller's own pill in the app's inks (ListingStatusPill: the ink at .1 behind the ink), in the site's tokens. */
+const OWNER_PILL_CLASS: Record<OwnerPillTone, string> = {
+  accent: "bg-accent/10 text-accent",
+  amber: "bg-amber-500/12 text-amber-700",
+  red: "bg-red-50 text-red-700",
+  muted: "bg-tint text-ink-muted",
+};
 
 const load = cache(async (slug: string) => loadListingPage(slug, currentPhone));
 
@@ -188,6 +197,25 @@ export default async function ListingPage({ params }: Params) {
   // «السعر عند الطلب» is not a price: dimmed, as the app's `_priceRow` and the card draw it.
   const onRequest = l.price === null && !(l.priceText ?? "").trim();
   const meta = cardMetaLine(l);
+  // The headline's second chip (the app's `_headline`): to the seller their own pill, to everyone else the deal's word.
+  // On the new backend a page of a listing the board does not show reaches its seller alone (`ownListingPage`), so its
+  // pill is drawn here; on one the board shows, the browser asks whose it is (DealOrOwnerChip, the read «إعلانك» asks).
+  const api = signInFrom(process.env) === "api";
+  const ownersView = api && l.hidden !== null;
+  const dealChip = l.dealStatus === "reserved" || l.dealStatus === "sold" ? (
+    <span data-deal-chip className="rounded-full bg-amber-500/12 px-3 py-1 text-xs font-bold text-amber-700">
+      {DEAL_STATUS_LABEL[l.dealStatus]}
+    </span>
+  ) : null;
+  const pill = ownerPillOf(l.hidden?.status ?? null);
+  const ownerPill = (
+    <span data-owner-pill className={`rise-in rounded-full px-3 py-1 text-xs font-bold ${OWNER_PILL_CLASS[pill.tone]}`}>
+      {pill.label}
+    </span>
+  );
+  const asked = api && l.hidden === null && l.advertKey
+    ? <DealOrOwnerChip owned={{ listingId: l.advertKey }} deal={dealChip} owner={ownerPill} />
+    : null;
   const pending = l.hidden?.status === "pending";
   const age = advertAgeLine({
     approved: !pending && l.hidden?.status !== "rejected",
@@ -256,8 +284,9 @@ export default async function ListingPage({ params }: Params) {
           {/* The side card first: below lg the title, the price and «مراسلة» come before every photo, as the app keeps its
               «مراسلة» in view below every scroll; at lg it takes the second column of the first row and stays in view. */}
           <div className="rise-in min-w-0 rounded-[var(--radius-hero)] border border-card-edge bg-card p-6 shadow-[var(--shadow-inset-light),var(--shadow-raised)] [--i:1] sm:p-7 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:col-start-2 lg:row-start-1 lg:self-start">
-            {/* The app's headline: the offer, then where the deal stands when it is not open. */}
-            {(offer || l.dealStatus === "reserved" || l.dealStatus === "sold") && (
+            {/* The app's headline: the offer, then the seller's own pill to the seller, and to everyone else where the deal
+                stands when it is not open. */}
+            {(offer || dealChip || ownersView || asked) && (
               <div className="flex flex-wrap items-center gap-2">
                 {offer && (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-deep px-3 py-1 text-xs font-bold text-white shadow-soft">
@@ -265,11 +294,7 @@ export default async function ListingPage({ params }: Params) {
                     {offer}
                   </span>
                 )}
-                {(l.dealStatus === "reserved" || l.dealStatus === "sold") && (
-                  <span className="rounded-full bg-amber-500/12 px-3 py-1 text-xs font-bold text-amber-700">
-                    {DEAL_STATUS_LABEL[l.dealStatus]}
-                  </span>
-                )}
+                {ownersView ? ownerPill : (asked ?? dealChip)}
               </div>
             )}
 

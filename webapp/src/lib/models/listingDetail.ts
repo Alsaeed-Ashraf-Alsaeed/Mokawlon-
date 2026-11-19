@@ -45,7 +45,9 @@
  * ## Absence is `null`, as on the card
  */
 import { parseStamp } from "@/lib/models/askedService";
-import { isLive, isRunEnded, RUN_ENDED_NOTICE, type Listing } from "@/lib/models/listing";
+import {
+  DEAL_STATUS_LABEL, isLive, isRunEnded, LISTING_STATUS_LABEL, PAUSED_LABEL, RUN_ENDED_LABEL, RUN_ENDED_NOTICE, type Listing,
+} from "@/lib/models/listing";
 import { cardFromListing, listingCardFromCore, type ListingCardView } from "./listingCard";
 import { summaryOf, type RatingSummary } from "@/lib/models/ratings";
 import type { ListingDetail as CoreDetail } from "../../../../backend/core/src/listing-detail.ts";
@@ -97,6 +99,28 @@ export function whyHidden(l: Listing, now = Date.now()): Exclude<HiddenStatus, "
   if (isRunEnded(l, now)) return "ended";
   if (!l.isActive) return "paused";
   return "held";
+}
+
+/** The seller's pill's ink, the app's (ListingStatusPill): accent, #B8860B, #B3261E, and the secondary text colour. */
+export type OwnerPillTone = "accent" | "amber" | "red" | "muted";
+
+/**
+ * The seller's own pill on their listing's page — the app's ListingStatusPill (listing_card.dart), which the app's
+ * headline draws to the seller in the deal chip's place (listing_page.dart `_headline`: `if (_isMine)
+ * ListingStatusPill(listing: listing)`, and «محجوز» / «تم البيع» only `!_isMine`). Read from why the board does not show
+ * the listing, whose order is the pill's (`whyHidden`, as `sellerStatusOf`): the review, the sale, a run that has ended,
+ * the seller's pause. A listing the board shows — `null`, or held off it for none of those (`held`, `notMoved`) — is
+ * «منشور», as the app's pill says of an approved listing, reserved or not.
+ */
+export function ownerPillOf(hidden: HiddenStatus | null): { label: string; tone: OwnerPillTone } {
+  switch (hidden) {
+    case "rejected": return { label: LISTING_STATUS_LABEL.rejected, tone: "red" };
+    case "pending": return { label: LISTING_STATUS_LABEL.pending, tone: "amber" };
+    case "sold": return { label: DEAL_STATUS_LABEL.sold, tone: "muted" };
+    case "ended": return { label: RUN_ENDED_LABEL, tone: "red" };
+    case "paused": return { label: PAUSED_LABEL, tone: "muted" };
+    default: return { label: LISTING_STATUS_LABEL.approved, tone: "accent" };
+  }
 }
 
 /**

@@ -399,6 +399,10 @@ export const RUN_ENDED_NOTICE = "انتهت مدة عرض هذا الإعلان 
  * Switching it back on cannot bring a listing whose run is over back; an edit sent for review can, so the run is the
  * cause to name. The app's ListingStatusPill reads the same order (PILL-SIBLINGS, the app's half).
  */
+/** The seller's pill for a run that has ended, and for their own pause: the app's ListingStatusPill (listing_card.dart). */
+export const RUN_ENDED_LABEL = "منتهي الصلاحية";
+export const PAUSED_LABEL = "متوقف مؤقتاً";
+
 export interface SellerStatus {
   label: string;
   tone: "live" | "rejected" | "other";
@@ -415,9 +419,9 @@ export function sellerStatusOf(l: Listing, now = Date.now()): SellerStatus {
       : l.dealStatus === "sold"
         ? DEAL_STATUS_LABEL.sold
         : runEnded
-          ? "منتهي الصلاحية"
+          ? RUN_ENDED_LABEL
           : !l.isActive
-            ? "متوقف مؤقتاً"
+            ? PAUSED_LABEL
             : LISTING_STATUS_LABEL.approved;
   const tone =
     l.status === "approved" && label === LISTING_STATUS_LABEL.approved
