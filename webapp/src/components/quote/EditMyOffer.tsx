@@ -1,0 +1,108 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+/**
+ * The primary button of «عرضي على هذا المشروع»'s bar (`/me/offers/<requestId>`): «تعديل عرضك» over a quote already
+ * filed, «تقديم عرض سعر» before one (my_quote_page.dart's `_editBar`, its words and icons). It opens the quote sheet on
+ * the contractor's quote as it stands now — read once, when pressed (D12, as the project page's form reads it), so the
+ * sheet never opens on a quote older than the server's — files it (D13), shows the button's morph, and reads the page
+ * again (router.refresh()) the moment the write went.
+ *
+ * The page mounts it only while the quote may still be edited (not hired, not passed over for another, the project still
+ * taking offers): the app's `apply`, null otherwise. A filed quote the read could not bring back opens no empty form —
+ * an empty form sent would overwrite the offer — but the failure and «إعادة المحاولة».
+ */
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { motion } from "motion/react";
+import { loadQuoteEngine } from "@/components/offers/quoteChoice";
+import type { QuoteProject } from "@/components/offers/quoteEngine";
+import type { QuoteDraft } from "@/lib/api/quotes";
+import type { Application } from "@/lib/models/application";
+import { readBidDefaults } from "@/lib/prefs";
+import { QuoteSheet, type QuoteSent } from "./QuoteSheet";
+import { QuoteIcon } from "./quoteIcons";
+import { BAR } from "./myQuoteStanding";
+import { SHEET_PROBLEM, fieldsFor, type QuoteFields } from "./quoteSheetModel";
+import { SentNote } from "./SentNote";
+
+export function EditMyOffer({ requestId, filed }: { requestId: string; filed: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [opening, setOpening] = useState(0);
+  const [mine, setMine] = useState<Application | null>(null);
+  const [initial, setInitial] = useState<QuoteFields | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [told, setTold] = useState(false);
+  // On the new backend the project is addressed by its id and the API knows the contractor from the session.
+  const project: QuoteProject = { customerPhone: "", id: requestId, customerName: "", projectSummary: "", projectLocation: "" };
+
+  /** The quote as it stands now, and the sheet's fields from it (a new quote's from the standing answers). */
+  async function read() {
+    setFailed(false);
+    setInitial(null);
+    try {
+      const opened = await (await loadQuoteEngine()).open(project);
+      // Nobody signed in, or a filed quote that did not come back: no form that could overwrite it.
+      if (!opened || (filed && !opened.existing)) {
+        setFailed(true);
+        return;
+      }
+      setMine(opened.existing);
+      setInitial(fieldsFor(opened.existing, readBidDefaults()));
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  function press() {
+    setOpening((n) => n + 1);
+    setTold(false);
+    setOpen(true);
+    void read();
+  }
+
+  async function send(draft: QuoteDraft): Promise<QuoteSent> {
+    try {
+      const out = await (await loadQuoteEngine()).file(project, "", draft, mine);
+      if (!out.ok) return { ok: false, message: out.message };
+      setMine(out.quote);
+      return { ok: true };
+    } catch {
+      return { ok: false, message: SHEET_PROBLEM.failed };
+    }
+  }
+
+  return (
+    <>
+      <motion.button
+        type="button"
+        onClick={press}
+        whileHover={{ y: -1.5 }}
+        whileTap={{ scale: 0.97 }}
+        className="btn btn-primary w-full gap-2 whitespace-nowrap px-5 text-[15px] font-bold"
+      >
+        <QuoteIcon name={filed ? "edit" : "send"} className={`h-[17px] w-[17px] ${filed ? "" : "-scale-x-100"}`} strokeWidth={2} />
+        {filed ? BAR.edit : BAR.apply}
+      </motion.button>
+      {told && !open && <SentNote onDone={() => setTold(false)} className="mt-2" />}
+      <QuoteSheet
+        open={open}
+        opening={opening}
+        editing={filed}
+        mine={mine}
+        initial={initial}
+        loadFailed={failed}
+        onRetry={() => void read()}
+        send={send}
+        onSent={() => {
+          setTold(true);
+          router.refresh();
+        }}
+        onClose={() => setOpen(false)}
+      />
+    </>
+  );
+}
