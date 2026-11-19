@@ -2,7 +2,8 @@
 // customer asked first, the contractor named, in the app's words; declined, nothing sent; accepted, the engine's
 // refusal, the list read again and «تم رفض العرض» said; a refusal by name is the API's sentence and the list read
 // again; a failure the app's «تعذر رفض العرض». OffersList runs as a function, its state held by stand-ins for React's
-// hooks, so a tap is the handler the browser calls.
+// hooks, so a tap is the handler the browser calls. «رفض» is a door of the offer's own card (design C's row of icons that
+// ends it, the app's `offerReject-…` cell): the walk draws OfferCard and its Door by calling them, as React would.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,19 +32,26 @@ vi.mock("@/components/offers/offersChoice", () => ({
   }),
 }));
 
-import { OffersList } from "@/components/me/OffersList";
+import { OfferCard, OffersList } from "@/components/me/OffersList";
 import { applicationFromJson } from "@/lib/models/application";
 
 type El = { type: unknown; props: Record<string, unknown> };
+/** The card and its doors are the list's own components: drawn here by calling them, nothing else of React's is. */
+const drawn = (el: El) => el.type === OfferCard || (typeof el.type === "function" && el.type.name === "Door");
 function all(node: unknown, type: unknown, out: El[] = []): El[] {
   if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
   if (!node || typeof node !== "object" || !("props" in node)) return out;
   const el = node as El;
+  if (drawn(el)) return all((el.type as (p: unknown) => unknown)(el.props), type, out);
   if (el.type === type) out.push(el);
   all(el.props.children, type, out);
   return out;
 }
-const text = (el: El) => [el.props.children].flat().filter((c) => typeof c === "string").join("");
+const text = (node: unknown): string => {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(text).join("");
+  return node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
+};
 const settle = async () => { for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0)); };
 function confirmer(yes: boolean) {
   const asked: string[] = [];
@@ -51,13 +59,18 @@ function confirmer(yes: boolean) {
   return asked;
 }
 
-const OFFER = applicationFromJson({ contractorName: "مؤسسة السباكة", status: "pending", price: 9000 }, "+966590008011");
+// Addressed by the API's quote id: «رفض» is drawn only on a quote the API can name (the app's `_canReject`,
+// `application.apiId.isNotEmpty`).
+const OFFER = {
+  ...applicationFromJson({ contractorName: "مؤسسة السباكة", status: "pending", price: 9000 }, "+966590008011"),
+  apiId: "01a16810-aaaa-7e4f-8a9b-0c1d2e3f4a11",
+};
 const draw = () => {
   hooks.i = 0;
   return OffersList({ offers: [OFFER], customerPhone: "+966590008020", serviceDate: "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a09", requestIsOpen: true, projectStatus: "open" }) as unknown;
 };
 const tapReject = async () => {
-  const b = all(draw(), "button").find((x) => text(x) === "رفض");
+  const b = all(draw(), "button").find((x) => text(x) === "رفض" && x.props["data-door"] === "reject");
   expect(b, "«رفض»").toBeDefined();
   (b!.props.onClick as () => void)();
   await settle();
@@ -97,6 +110,9 @@ describe("«رفض» on one offer, as the app's", () => {
     expect(app).toContain("title: Text('رفض العرض',");
     expect(app).toContain("'سيتم رفض عرض ${application.contractorName} وإبلاغه بذلك، ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟',");
     expect(app).toContain("child: const Text('رفض'),");
+    // The door that asks it: the card's own cell, only while there is something to decide.
+    expect(app).toContain("key: ValueKey<String>('offerReject-$key'),");
+    expect(app).toContain("application.isPending && application.apiId.isNotEmpty;");
     expect(app).toContain("said = 'تم رفض العرض';");
     expect(app).toContain("said = 'تعذر رفض العرض';");
   });

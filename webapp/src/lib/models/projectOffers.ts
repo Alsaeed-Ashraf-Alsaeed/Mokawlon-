@@ -16,7 +16,7 @@
  * asked; these pages judge by {@link offerLive} instead, so «قبول» stays on every pending offer however old.
  */
 import { arabicCount } from "@/lib/arabicCount";
-import { hasBreakdown, hasPrice, type Application } from "./application";
+import { hasBreakdown, hasPrice, visitsOver, type Application } from "./application";
 
 /** An offer on the customer's own project, with what design C draws beside the quote (0456, 0479). */
 export interface ProjectOffer extends Application {
@@ -237,9 +237,10 @@ export const canAccept = (a: ProjectOffer, hired: boolean): boolean => !hired &&
 export const canReject = (a: ProjectOffer, projectOpen: boolean, hired: boolean): boolean =>
   projectOpen && !hired && a.status === "pending" && (a.apiId ?? "") !== "";
 
-/** Whether a visit may still be arranged on this offer: live, and the project's work not ended (`_visitsOver`). */
-export const visitsOpen = (a: ProjectOffer, project: string): boolean =>
-  offerLive(a) && !(project === "completed" || (a.status === "approved" && project === "closed"));
+/** Whether a visit may still be arranged on this offer: live, and the project's work not ended (the app's
+ *  `final bool visits = actionable && !_visitsOver(application);`). In play, the card draws SiteVisitCard; with none yet,
+ *  the «معاينة» door. */
+export const visitsOpen = (a: ProjectOffer, project: string): boolean => offerLive(a) && !visitsOver(a, project);
 
 /** The confirmation «قبول» asks (the app's `_approve`): the price named, the chat promised where one opens, the rivals'
  *  fate said where any are left. */

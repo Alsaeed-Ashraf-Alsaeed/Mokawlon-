@@ -554,15 +554,36 @@ describe("the offers' engine is the build's", () => {
 });
 
 describe("the offers' components, after the W-2o review", () => {
-  it("no offer yet: the sentence that the project is shown to contractors only for an open project (N1)", async () => {
+  it("no offer yet: «لا توجد عروض بعد» and the app's hint by the project's trades, never on a project not yet out (N1)", async () => {
     const { OffersList } = await vi.importActual<typeof import("@/components/me/OffersList")>("@/components/me/OffersList");
-    const draw = (requestIsOpen: boolean) => renderToStaticMarkup(createElement(OffersList, { offers: [], customerPhone: "+966590008020", serviceDate: P, requestIsOpen, projectStatus: requestIsOpen ? "open" : "closed" }));
-    expect(draw(true)).toContain("لم يصلك أي عرض بعد. المشروع يظهر للمقاولين في تخصصه ومدينته.");
-    expect(draw(false)).toContain("لم يصلك أي عرض بعد.");
-    expect(draw(false)).not.toContain("يظهر للمقاولين");
+    const draw = (projectStatus: string, hasTrades?: boolean) => renderToStaticMarkup(createElement(OffersList, {
+      offers: [], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: projectStatus === "open", projectStatus,
+      ...(hasTrades === undefined ? {} : { hasTrades }),
+    }));
+    const NONE = "لا توجد عروض بعد";
+    const WITH = "تصفح المقاولين في تخصصك وادعُ من يناسبك لتقديم عرض.";
+    const WITHOUT = "أضف تخصصات لطلبك ليصل للمقاولين المناسبين، أو تصفح المقاولين وادعُ من يناسبك للتقديم.";
+    for (const html of [draw("open"), draw("open", true), draw("closed", true)]) {
+      expect(html).toContain(NONE);
+      expect(html).toContain(WITH);
+      expect(html).not.toContain(WITHOUT);
+    }
+    expect(draw("open", false)).toContain(WITHOUT);
+    expect(draw("open", false)).not.toContain(WITH);
+    // Past review only: a project an admin still holds, or turned down, has reached no contractor to invite (N1).
+    for (const held of ["pending", "rejected"]) {
+      expect(draw(held), held).toContain(NONE);
+      for (const hint of [WITH, WITHOUT]) expect(draw(held, false), held).not.toContain(hint);
+    }
+    // No offer: nothing to count or to order (the app draws its top band only over offers).
+    expect(draw("open")).not.toContain("data-offers-count");
+    const app = repo("mobile-app/lib/ui/widgets/applications_section.dart");
+    expect(app).toContain("Text('لا توجد عروض بعد',");
+    expect(app).toContain("widget.askedService.services.isEmpty\n                            ? 'أضف تخصصات لطلبك ليصل للمقاولين المناسبين، أو تصفح '\n                                'المقاولين وادعُ من يناسبك للتقديم.'\n                            : 'تصفح المقاولين في تخصصك وادعُ من يناسبك لتقديم عرض.',");
+    expect(app).toContain("if (offers && _applications.isNotEmpty)\n          OffersTopBand(");
   });
 
-  it("«الأقل سعراً» and the VAT note judge the whole list or nothing: a page of a longer one draws neither (rev11's D11P-a)", async () => {
+  it("«الأقل سعرًا» and «ترتيب» judge the whole list or nothing: a page of a longer one draws neither, and no VAT note (rev11's D11P-a)", async () => {
     const { OffersList } = await vi.importActual<typeof import("@/components/me/OffersList")>("@/components/me/OffersList");
     const { applicationFromJson } = await vi.importActual<typeof import("@/lib/models/application")>("@/lib/models/application");
     const at = new Date(Date.now() - 3_600_000).toISOString().replace("T", " ").replace("Z", "000");
@@ -577,16 +598,24 @@ describe("the offers' components, after the W-2o review", () => {
     const draw = (wholeList?: boolean) => renderToStaticMarkup(createElement(OffersList, {
       offers, customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, projectStatus: "open", ...(wholeList === undefined ? {} : { wholeList }),
     }));
+    // Design C's card carries no VAT note (6ebdb435: the app's QuoteLine has none), on a page or the whole list.
     const NOTE = "بعض العروض شاملة الضريبة وبعضها غير شاملة";
-    const badges = (html: string) => html.split("الأقل سعراً").length - 1;
+    // The mark is the card's pill; «ترتيب»'s menu, closed, names only the order it is on («الأحدث»).
+    const badges = (html: string) => html.split(">الأقل سعرًا</li>").length - 1;
+    const SORT = "ترتيب: الأحدث";
     const paged = draw(false);
     expect(badges(paged)).toBe(0);
+    expect(paged).not.toContain(SORT);
     expect(paged).not.toContain(NOTE);
-    // CONTROL: the same offers as the whole list draw the badge, once, and the note (which names the badge once more).
+    // CONTROL: the same offers as the whole list mark the cheapest, once, and offer «ترتيب».
     for (const whole of [draw(true), draw()]) {
-      expect(whole).toContain(NOTE);
-      expect(badges(whole)).toBe(2);
+      expect(badges(whole)).toBe(1);
+      expect(whole).toContain(SORT);
+      expect(whole).not.toContain(NOTE);
     }
+    const app = repo("mobile-app/lib/ui/widgets/quotes/quote_widgets.dart");
+    expect(app).toContain("_badge('الأقل سعرًا', Icons.trending_down, AppTheme.accent),");
+    expect(app).not.toContain("الضريبة");
   });
 
   it("a rejected quote waits on nobody and offers no counter on the new backend's build; a Firebase build's still waits, in turn (rev11's FR17 T-a)", async () => {
@@ -678,7 +707,8 @@ describe("the offers' components", () => {
     for (const f of files) expect(read(f), f).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|@\/lib\/notifications\/send|writeBatch|setDoc/);
     expect(read("components/me/OffersList.tsx")).toContain("const done = await (await loadOffersEngine()).approve(project, chosen, offers);");
     expect(read("components/me/OffersList.tsx")).toContain("const done = await (await loadOffersEngine()).reject(project, offer);");
-    expect(read("components/me/OffersList.tsx")).toContain("<li key={offerKey(o)} className=\"card p-6\">");
+    // Each offer is held by its quote's key, so a re-order moves the card rather than redrawing another in its place.
+    expect(read("components/me/OffersList.tsx")).toContain("            <motion.li\n              key={offerKey(o)}\n");
     expect(read("components/offers/SiteVisitCard.tsx")).toContain("const iProposed = visitIsMine(offer, myPhone);");
   });
 

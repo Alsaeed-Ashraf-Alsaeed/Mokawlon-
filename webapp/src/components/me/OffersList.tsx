@@ -411,8 +411,8 @@ const MARK_TONE: Record<OfferMark, string> = {
 };
 const VERDICT_TONE = { within: "bg-accent-soft text-accent", over: "bg-red-50 text-red-700", under: "bg-amber-50 text-amber-800" };
 
-/** One offer as design C draws it (the app's `_applicationTile`). */
-function OfferCard({
+/** One offer as design C draws it (the app's `_applicationTile`). Exported for the suites that walk its doors. */
+export function OfferCard({
   offer: o, index, summary, word, verdict, acceptable, rejectable, visits, working, focused, chat, back, projectSummary,
   customerPhone, serviceDate, onAccept, onReject, onWritten,
 }: {
@@ -590,16 +590,18 @@ function OfferCard({
 
       {/* The row of icons that ends the offer, each only where it can be done. */}
       <footer className="flex border-t border-line/70" data-offer-doors>
-        {profile && <Door href={profile} icon="person" label={OFFER_DOOR.profile} />}
+        {profile && <Door door="profile" href={profile} icon="person" label={OFFER_DOOR.profile} />}
         {chat && (
           <StartChatApi to={chat} projectSummary={projectSummary} back={back} className={DOOR}>
             <Icon name="chat" />
             <span>{OFFER_DOOR.message}</span>
           </StartChatApi>
         )}
-        {counter && <Door icon="swap" label={counter} pressed={drawer === "counter"} onClick={() => toggle("counter")} />}
-        {visits && !visitInPlay && <Door icon="calendar" label={OFFER_DOOR.visit} pressed={drawer === "visit"} onClick={() => toggle("visit")} />}
-        {rejectable && <Door icon="reject" label={OFFER_DOOR.reject} danger busy={working} onClick={onReject} />}
+        {counter && <Door door="counter" icon="swap" label={counter} pressed={drawer === "counter"} onClick={() => toggle("counter")} />}
+        {visits && !visitInPlay && (
+          <Door door="visit" icon="calendar" label={OFFER_DOOR.visit} pressed={drawer === "visit"} onClick={() => toggle("visit")} />
+        )}
+        {rejectable && <Door door="reject" icon="reject" label={OFFER_DOOR.reject} danger busy={working} onClick={onReject} />}
       </footer>
     </article>
   );
@@ -608,7 +610,9 @@ function OfferCard({
 const DOOR =
   "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-bold text-accent transition-[background-color,transform] duration-fast hover:bg-tint/70 active:scale-95";
 
-function Door({ icon, label, href, onClick, danger = false, busy = false, pressed }: {
+/** One icon of the row that ends an offer; `door` names it as the app's key does (`offerVisit-…`, `offerReject-…`). */
+function Door({ door, icon, label, href, onClick, danger = false, busy = false, pressed }: {
+  door: "profile" | "counter" | "visit" | "reject";
   icon: IconName; label: string; href?: string; onClick?: () => void; danger?: boolean; busy?: boolean; pressed?: boolean;
 }) {
   const ink = danger ? "text-[#B3261E] hover:bg-red-50" : "";
@@ -618,9 +622,16 @@ function Door({ icon, label, href, onClick, danger = false, busy = false, presse
       <span className="whitespace-nowrap">{label}</span>
     </>
   );
-  if (href) return <a href={href} className={`${DOOR} ${ink}`}>{face}</a>;
+  if (href) return <a href={href} data-door={door} className={`${DOOR} ${ink}`}>{face}</a>;
   return (
-    <button type="button" onClick={onClick} disabled={busy} aria-pressed={pressed} className={`${DOOR} ${ink} disabled:opacity-60 ${pressed ? "bg-tint/80" : ""}`}>
+    <button
+      type="button"
+      data-door={door}
+      onClick={onClick}
+      disabled={busy}
+      aria-pressed={pressed}
+      className={`${DOOR} ${ink} disabled:opacity-60 ${pressed ? "bg-tint/80" : ""}`}
+    >
       {face}
     </button>
   );

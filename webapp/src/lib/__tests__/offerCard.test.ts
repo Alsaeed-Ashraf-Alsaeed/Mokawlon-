@@ -1,0 +1,91 @@
+// منصة مقاولون — design C's offer card on the customer's two offer pages, drawn as the browser gets it (the app's
+// 01541695, 22b6aef7, 6ebdb435, publisher side; applications_section.dart's `_applicationTile` and `_hiredView`):
+// «قبول» beside the price only while nobody is hired and the offer is live; «مراسلة» a door of every card the chat can
+// address, the hired one's too; on «العرض المقبول» the hired card alone, under the band whose «مراسلة المقاول» replaces
+// the card's own; «رفض» on an open project's undecided offers, never once somebody is hired.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+}));
+// The new backend's build: the chat opens by the contractor's account (J2), so «مراسلة» has someone to address.
+vi.mock("@/lib/auth/builtSignIn", () => ({ builtSignIn: "api" }));
+import { OffersList } from "@/components/me/OffersList";
+import { applicationFromJson, type Application } from "@/lib/models/application";
+
+const dart = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib", p), "utf8");
+const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77";
+const at = new Date(Date.now() - 3_600_000).toISOString().replace("T", " ").replace("Z", "000");
+// Declared numbers (backend/etl/fixtures/known-numbers.txt), written whole.
+const PHONES = ["+966590008001", "+966590008002", "+966590008003"];
+const offer = (n: number, status: string, extra: Partial<Application> = {}): Application => ({
+  ...applicationFromJson({ contractorPhone: PHONES[n], contractorName: `مقاول ${n}`, message: `عرض ${n}`, date: at, status, price: 15000 + n }),
+  apiId: `01a16810-0000-7e4f-8a9b-0c1d2e3f4a0${n}`,
+  contractorId: `01a1aaaa-c0c0-7000-8000-00000000000${n}`,
+  ...extra,
+});
+const draw = (offers: Application[], more: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(OffersList, {
+  offers, customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, projectStatus: "open", ...more,
+}));
+/** Each card's doors, by name, in the row's order (`data-door`; the chat's door by its word). */
+const doors = (html: string) => html.split("<article").slice(1).map((card) =>
+  [...card.matchAll(/data-door="(\w+)"|<span>(مراسلة)<\/span>/g)].map((m) => m[1] ?? "message"));
+const ACCEPT = /<button[^>]*>(?:(?!<\/button>).)*قبول<\/button>/g;
+
+describe("«قبول» beside the price", () => {
+  it("on every live offer while nobody is hired; on none once somebody is", () => {
+    expect(draw([offer(0, "pending"), offer(1, "pending")]).match(ACCEPT)).toHaveLength(2);
+    // A withdrawn offer keeps its card, not «قبول»: there is nothing left to accept at that price.
+    expect(draw([offer(0, "pending"), offer(1, "withdrawn")]).match(ACCEPT)).toHaveLength(1);
+    const hired = draw([offer(0, "approved"), offer(1, "pending")], { requestIsOpen: false, projectStatus: "inProgress" });
+    expect(hired.match(ACCEPT)).toBeNull();
+    expect(dart("ui/widgets/applications_section.dart")).toContain("final bool canAccept = _approvedApplication == null && actionable;");
+  });
+});
+
+describe("the row of doors", () => {
+  it("«الملف», «مراسلة», «سعر مقابل», «معاينة», «رفض» on an open project's pending offer, in the app's order", () => {
+    const one = offer(0, "pending", { contractorSlug: "sabaka" } as Partial<Application>);
+    expect(doors(draw([one]))).toEqual([["profile", "message", "counter", "visit", "reject"]]);
+    expect(draw([one])).toContain('href="/contractor/sabaka"');
+  });
+
+  it("the hired offer keeps «مراسلة» on the offers page; «رفض» goes from every card once somebody is hired", () => {
+    const html = draw([offer(0, "approved"), offer(1, "pending")], { requestIsOpen: false, projectStatus: "inProgress" });
+    const [hired, rival] = doors(html);
+    expect(hired).toContain("message");
+    expect(rival).toContain("message");
+    expect([...hired, ...rival]).not.toContain("reject");
+  });
+});
+
+describe("«العرض المقبول» (hiredOnly)", () => {
+  it("the band with «مراسلة المقاول» over the hired card alone, whose row has no «مراسلة»", () => {
+    const html = draw([offer(0, "approved"), offer(1, "rejected")], { requestIsOpen: false, projectStatus: "inProgress", hiredOnly: true });
+    expect(html).toContain("مقبول - جارٍ");
+    expect(html).toContain("ابدأ مراسلة المقاول لترتيب بدء العمل");
+    expect(html.match(/مراسلة المقاول</g)).toHaveLength(1);
+    expect(doors(html)).toHaveLength(1);
+    expect(doors(html)[0]).not.toContain("message");
+    expect(html).toContain("مقاول 0");
+    expect(html).not.toContain("مقاول 1");
+    // CONTROL: the same hire on the offers page draws its «مراسلة» in its own row.
+    expect(doors(draw([offer(0, "approved")], { requestIsOpen: false, projectStatus: "inProgress" }))[0]).toContain("message");
+  });
+
+  it("with nobody hired, the page says so and draws no card", () => {
+    const html = draw([offer(0, "pending")], { hiredOnly: true });
+    expect(html).toContain("لا يوجد عرض مقبول على هذا المشروع الآن");
+    expect(html).not.toContain("<article");
+  });
+
+  it("held to the app's `_hiredView`: the band's message where the chat opens, the card with `messageInBand`", () => {
+    const app = dart("ui/widgets/applications_section.dart");
+    expect(app).toContain("onMessage: _opensChat(hired) ? () => _message(hired) : null,");
+    expect(app).toContain("child: _applicationTile(hired, QuoteSummary.empty, messageInBand: true),");
+  });
+});

@@ -288,17 +288,27 @@ describe("where the pages open one, as the app's API build does", () => {
     expect(dart("ui/pages/listing_page.dart")).toContain("projectSummary: listing.title,");
   });
 
-  it("an offer: «مراسلة» before a hire, «فتح المحادثة» on the hired one, about the project; a hire goes on to it", () => {
+  it("an offer: «مراسلة» on every card the chat can address, «مراسلة المقاول» over the hired one, about the project; a hire goes on to it", () => {
     const list = read("components/me/OffersList.tsx");
     expect(list).toContain("offerChatWith(o.contractorId, serviceDate, builtSignIn)");
-    expect(list).toContain('{o.status === "approved" ? "فتح المحادثة" : "مراسلة"}');
+    // Design C (01541695): «مراسلة» is a door of each card, the hired one's too, wherever the chat can address the
+    // contractor; on «العرض المقبول» it is the band's «مراسلة المقاول», so the card's row has none.
+    expect(list).toContain("      chat={messageInBand ? null : chatWith(o)}\n");
+    expect(list).toContain("        {chat && (\n          <StartChatApi to={chat} projectSummary={projectSummary} back={back} className={DOOR}>\n            <Icon name=\"chat\" />\n            <span>{OFFER_DOOR.message}</span>");
+    expect(list).toContain("            message={chat && (\n              <StartChatApi to={chat} projectSummary={projectSummary}");
+    expect(list).toContain("{OFFERS_PAGE.acceptedMessage}");
+    // The customer's card no longer says «فتح المحادثة» (the contractor's own card on «عرضي» still does).
+    expect(list).not.toContain("فتح المحادثة\"");
     expect(list).toContain("const out = openedTo(await openChat(chat, projectSummary), chat);");
     expect(list).toContain('setError("تم قبول العرض، وتعذر فتح المحادثة — جرب من تبويب المحادثات");');
     expect(read("app/me/requests/[date]/page.tsx")).toContain("projectSummary={projectLabelOf(request.serviceDetails)}");
     const app = dart("ui/widgets/applications_section.dart");
-    for (const s of ["'فتح المحادثة'", "'مراسلة'", "'تم قبول العرض، وتعذر فتح المحادثة — جرب من تبويب المحادثات'",
-      "projectSummary: _projectLabel,", "requestId: widget.askedService.apiId,"]) {
+    for (const s of ["if (_opensChat(application) && !messageInBand)\n        OfferFooterCell(\n          key: ValueKey<String>('offerMessage-$key'),",
+      "          label: 'مراسلة',", "onMessage: _opensChat(hired) ? () => _message(hired) : null,",
+      "'تم قبول العرض، وتعذر فتح المحادثة — جرب من تبويب المحادثات'", "projectSummary: _projectLabel,",
+      "requestId: widget.askedService.apiId,"]) {
       expect(app, s).toContain(s);
     }
+    expect(dart("ui/widgets/quotes/accepted_offer_band.dart")).toContain("const String kAcceptedOfferMessage = 'مراسلة المقاول';");
   });
 });
