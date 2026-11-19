@@ -34,3 +34,24 @@ export const RENEW_FAILED = "تعذر إعادة النشر، حاول مرة أ
 export const RENEW_GONE = "لم يعد هذا الإعلان موجودًا";
 export const RENEW_SENT = "أُرسل إعلانك للمراجعة، وسيُعرض بعد اعتماده";
 export const RENEW_CONFIRM = "سيُرسل إعلانك للمراجعة من جديد، وبعد اعتماده يُعرض 30 يومًا أخرى.";
+
+/** «إعلاناتي»'s question before a deletion, and its toast once done: my_sponsored_ads_page.dart's `_delete`
+ *  (showConfirmDialog, its cancelText the default «إلغاء»; showDoneToast). The ad's own page asks in its own words
+ *  (adDetail's OWN_AD_DELETE, sponsored_ad_page.dart's). */
+export const MY_AD_DELETE = {
+  title: "حذف الإعلان",
+  body: "سيتم حذف هذا الإعلان نهائيًا.",
+  confirm: "حذف",
+  cancel: "إلغاء",
+  done: "تم حذف الإعلان",
+} as const;
+
+/** «إعلاناتي»'s question before a renewal, and its toast once sent: `_renew`, its message the app's with
+ *  kSponsoredAdDurationDays (sponsored_ad_model.dart: 30). */
+export const MY_AD_RENEW = {
+  title: "إعادة نشر الإعلان",
+  body: RENEW_CONFIRM,
+  confirm: "إعادة النشر",
+  cancel: "إلغاء",
+  done: RENEW_SENT,
+} as const;

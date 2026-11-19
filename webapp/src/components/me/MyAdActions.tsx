@@ -33,20 +33,29 @@
  * its new thirty days start at the approval). A renewal the server refuses
  * because the ad moved under the page — renewed or withdrawn elsewhere — says
  * so and reads the list again.
+ *
+ * A deletion and a renewal are asked first, as the app's `_delete` and `_renew` ask (showConfirmDialog), in its words
+ * (MY_AD_DELETE, MY_AD_RENEW) and V's Dialog, never the browser's own box; «إلغاء» sends nothing. What they answer is
+ * the app's toasts: «تم حذف الإعلان» or «أُرسل إعلانك للمراجعة، وسيُعرض بعد اعتماده» once done (the list read
+ * again), the engine's sentence for a refusal, the app's «تعذر …» for a failure.
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { askFirst } from "@/components/askFirst";
+import { sayAlert, sayDone } from "@/components/properties/sayToast";
 import { loadMyAdEngine } from "./myAdChoice";
 import {
-  DELETE_FAILED, RENEW_CONFIRM, RENEW_FAILED, RENEW_SENT, UPDATE_FAILED, type MyAdRow,
+  DELETE_FAILED, MY_AD_DELETE, MY_AD_RENEW, RENEW_FAILED, UPDATE_FAILED, type MyAdRow,
 } from "./myAdEngine";
 
 export function MyAdActions({ ad }: { ad: MyAdRow }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  /** Which question is open: «حذف»'s, «إعادة النشر»'s, or none. */
+  const [asking, setAsking] = useState<"delete" | "renew" | null>(null);
+  const close = () => setAsking(null);
 
   async function setActive(isActive: boolean) {
     setBusy(true);
@@ -66,38 +75,36 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
   }
 
   async function renew() {
-    if (!window.confirm(RENEW_CONFIRM)) return;
     setBusy(true);
     setError(null);
     try {
       const engine = await loadMyAdEngine();
       const done = engine.renew ? await engine.renew(ad.id) : { ok: false as const, message: RENEW_FAILED };
       if (done.ok) {
-        setSent(true);
+        sayDone(MY_AD_RENEW.done);
         router.refresh();
       } else {
-        setError(done.message);
+        sayAlert(done.message);
         if (done.reload) router.refresh();
       }
     } catch {
-      setError(RENEW_FAILED);
+      sayAlert(RENEW_FAILED);
     } finally {
       setBusy(false);
     }
   }
 
   async function remove() {
-    if (!window.confirm("سيتم حذف الإعلان نهائياً ولا يمكن التراجع. متابعة؟")) {
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
       const done = await (await loadMyAdEngine()).remove(ad.id);
-      if (done.ok) router.refresh();
-      else setError(done.message);
+      if (done.ok) {
+        sayDone(MY_AD_DELETE.done);
+        router.refresh();
+      } else sayAlert(done.message);
     } catch {
-      setError(DELETE_FAILED);
+      sayAlert(DELETE_FAILED);
     } finally {
       setBusy(false);
     }
@@ -116,7 +123,7 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
       </Link>
 
       {ad.approved && ad.ended && ad.renewable && (
-        <button type="button" disabled={busy} onClick={renew} className={`${action} text-accent`}>
+        <button type="button" disabled={busy} onClick={() => setAsking("renew")} className={`${action} text-accent`}>
           إعادة النشر
         </button>
       )}
@@ -135,7 +142,7 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
       <button
         type="button"
         disabled={busy}
-        onClick={remove}
+        onClick={() => setAsking("delete")}
         className={`${action} text-red-700`}
       >
         حذف
@@ -147,11 +154,9 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
         </span>
       )}
 
-      {sent && !error && (
-        <span role="status" className="text-sm text-ink-muted">
-          {RENEW_SENT}
-        </span>
-      )}
+      {askFirst({ open: asking === "delete", words: MY_AD_DELETE, onConfirm: () => void remove(), onClose: close })}
+      {ad.approved && ad.ended && ad.renewable &&
+        askFirst({ open: asking === "renew", words: MY_AD_RENEW, tone: "default", onConfirm: () => void renew(), onClose: close })}
     </div>
   );
 }

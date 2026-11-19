@@ -6,7 +6,7 @@
 /**
  * «حذف» on an advert's page, to its owner alone: sponsored_ad_page.dart's `_canDelete`, its publisher, in whatever state
  * the advert is in (waiting, refused, live, paused, past its run). As the app's `_delete`: the question first, in its
- * words and V's Dialog (the app's showConfirmDialog: «حذف» in red, then «إلغاء»), never the browser's own box. «إلغاء»
+ * words and V's Dialog (the app's showConfirmDialog, `askFirst`: «حذف» in red, then «إلغاء»), never the browser's own box. «إلغاء»
  * sends nothing. «حذف» sends the withdrawal «إعلاناتي» sends (MyAdActions' engine, `loadMyAdEngine().remove`: the new
  * backend's DELETE /ads/:id). Done: «تم حذف الإعلان», and the owner is on «إعلاناتي», read afresh, in the withdrawn
  * advert's place in the history. The app pops the page, and the page they were on now shows an advert nobody can open
@@ -16,7 +16,7 @@
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Dialog } from "@/components/ui/Dialog";
+import { askFirst } from "@/components/askFirst";
 import { MorphButton } from "@/components/ui/MorphButton";
 import type { MorphState } from "@/components/ui/logic";
 import { sayAlert, sayDone } from "@/components/properties/sayToast";
@@ -65,30 +65,7 @@ export function AdOwnerDelete({ adId, className = "" }: { adId: string; classNam
         </svg>
         {W.label}
       </MorphButton>
-      <Dialog
-        open={asking}
-        onClose={close}
-        title={W.title}
-        description={W.body}
-        tone="danger"
-        actions={
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                close();
-                void remove();
-              }}
-              className="btn min-h-11 flex-1 rounded-full bg-danger px-6 text-sm font-extrabold text-white transition-[filter,transform] duration-fast hover:brightness-110 active:scale-[0.97]"
-            >
-              {W.confirm}
-            </button>
-            <button type="button" onClick={close} className="btn btn-outline min-h-11 flex-1 rounded-full px-6 text-sm font-bold">
-              {W.cancel}
-            </button>
-          </>
-        }
-      />
+      {askFirst({ open: asking, words: W, onConfirm: () => void remove(), onClose: close })}
     </div>
   );
 }

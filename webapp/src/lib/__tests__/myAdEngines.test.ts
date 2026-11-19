@@ -205,24 +205,26 @@ describe("the controls' engine is the build's", () => {
 describe("the controls", () => {
   const controls = webapp("src/components/me/MyAdActions.tsx");
 
-  it("ask only their engine, by the ad's id, and refresh the page only when it is done; each failure in its own line", () => {
+  it("ask only their engine, by the ad's id, and refresh the page only when it is done; the switch's failure in its line, a deletion's in the app's toast", () => {
     expect(controls).toContain("export function MyAdActions({ ad }: { ad: MyAdRow }) {");
     expect(controls).toContain("const done = await (await loadMyAdEngine()).setActive(ad.id, isActive);");
     expect(controls).toContain("const done = await (await loadMyAdEngine()).remove(ad.id);");
-    expect(controls.match(/if \(done\.ok\) router\.refresh\(\);\s+else setError\(done\.message\);/g)).toHaveLength(1);
+    expect(controls).toMatch(/remove\(ad\.id\);\s+if \(done\.ok\) \{\s+sayDone\(MY_AD_DELETE\.done\);\s+router\.refresh\(\);\s+\} else sayAlert\(done\.message\);/);
     // The switch's refusal reads the list again when its engine says the ad moved (its run ended under the page).
     expect(controls).toMatch(/setActive\(ad\.id, isActive\);\s+if \(done\.ok\) router\.refresh\(\);\s+else \{\s+setError\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
     expect(controls).toMatch(/catch \{\s+setError\(UPDATE_FAILED\);/);
-    expect(controls).toMatch(/catch \{\s+setError\(DELETE_FAILED\);/);
+    expect(controls).toMatch(/catch \{\s+sayAlert\(DELETE_FAILED\);/);
     expect(controls).toContain("onClick={() => setActive(!ad.isActive)}");
     expect(controls).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|updateDoc|deleteDoc/);
   });
 
-  it("renew after the app's confirmation, by the ad's id; the sent line and the page read again when done; a refusal's line, and the list read again only when the ad moved", () => {
-    expect(controls).toContain("if (!window.confirm(RENEW_CONFIRM)) return;");
+  it("renew after the app's question, by the ad's id; the sent toast and the page read again when done; a refusal's toast, and the list read again only when the ad moved", () => {
+    expect(controls).not.toMatch(/\bconfirm\(/);
+    expect(controls).toContain('onClick={() => setAsking("renew")}');
+    expect(controls).toContain('askFirst({ open: asking === "renew", words: MY_AD_RENEW, tone: "default", onConfirm: () => void renew(), onClose: close })');
     expect(controls).toContain("const done = engine.renew ? await engine.renew(ad.id) : { ok: false as const, message: RENEW_FAILED };");
-    expect(controls).toMatch(/if \(done\.ok\) \{\s+setSent\(true\);\s+router\.refresh\(\);\s+\} else \{\s+setError\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
-    expect(controls).toMatch(/catch \{\s+setError\(RENEW_FAILED\);/);
+    expect(controls).toMatch(/if \(done\.ok\) \{\s+sayDone\(MY_AD_RENEW\.done\);\s+router\.refresh\(\);\s+\} else \{\s+sayAlert\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
+    expect(controls).toMatch(/catch \{\s+sayAlert\(RENEW_FAILED\);/);
   });
 
   it("drawn by the ad's run, as the app's «إعلاناتي» draws them: a switch only on a run that is going, «إعادة النشر» only on an approved one that has ended, where the build renews", async () => {
