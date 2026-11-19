@@ -44,13 +44,14 @@ export function NoticeSkeletons({ count, className = "" }: { count: number; clas
 /**
  * The first page's own loading state (notifications_page.dart: NotificationsLoadingState is `SkeletonList(count: 7,
  * itemHeight: 76.h)`, «shaped like the rows that replace it»), laid out as the list it gives way to, so nothing moves when the
- * rows land: «تحديد الكل كمقروء»'s place at the end of the bar, the first day's pill, then the seven rows.
+ * rows land: «تحديد الكل كمقروء»'s place at the end of the bar (its icon and words: 163 pixels by 32), the first day's pill,
+ * then the seven rows.
  */
 export function InboxSkeleton() {
   return (
     <div data-inbox-skeleton="" aria-busy="true">
       <div aria-hidden="true" className="mb-3 flex justify-end">
-        <Skeleton shape="pill" className="h-8 w-36" />
+        <Skeleton shape="pill" className="h-8 w-40" />
       </div>
       <div aria-hidden="true" className="flex justify-center pb-3">
         <Skeleton shape="pill" className="h-6 w-16" />

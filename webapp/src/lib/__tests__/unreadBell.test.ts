@@ -331,8 +331,13 @@ describe("the inbox's «تحديد الكل كمقروء» wakes on the bell's c
     expect(inboxHasUnread(null, [{ read: false }])).toBe(true);
     expect(inboxHasUnread({ count: 0, capped: false }, [{ read: true }])).toBe(false);
     expect(inboxHasUnread(null, [])).toBe(false);
-    const list = readFileSync(join(__dirname, "..", "..", "components", "me", "NotificationList.tsx"), "utf8");
-    expect(list).toContain("const bell = useSyncExternalStore(sharedBell.subscribe, sharedBell.getSnapshot, () => null);");
-    expect(list).toContain("const hasUnread = inboxHasUnread(bell, visible);");
+    // One button for every state of the inbox (MarkAllButton): the bell's count with the rows it is given.
+    const me = (...p: string[]) => readFileSync(join(__dirname, "..", "..", ...p), "utf8");
+    const button = me("components", "me", "notifications", "MarkAllButton.tsx");
+    expect(button).toContain("const bell = useSyncExternalStore(sharedBell.subscribe, sharedBell.getSnapshot, () => null);");
+    expect(button).toContain("const hasUnread = inboxHasUnread(bell, shown);");
+    // The list gives it the rows the reader is shown (no muted one); the boundary none, so the count alone wakes it there.
+    expect(me("components", "me", "NotificationList.tsx")).toContain("<MarkAllButton shown={visible} unread={rows} flip={flipAll} />");
+    expect(me("app", "me", "notifications", "(inbox)", "error.tsx")).toContain("<MarkAllButton />");
   });
 });

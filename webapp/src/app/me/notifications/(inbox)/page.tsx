@@ -10,8 +10,6 @@ import { viewFromCore, viewFromFirestoreRow, type NotificationView } from "@/lib
 import { NOTICE_PAGE_SIZE, type NoticePage } from "@/lib/models/noticePages";
 import { NotificationList } from "@/components/me/NotificationList";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
-import { InboxMessage } from "@/components/me/notifications/InboxMessage";
-import { NOTICE_COPY } from "@/lib/models/noticeActions";
 import { BadCursorError, myNotifications as inbox, standingOf, targetStandings } from "../../../../../../backend/core/src/notifications.ts";
 import { moderatorStanding } from "../../../../../../backend/core/src/me.ts";
 
@@ -94,13 +92,11 @@ export default async function NotificationsPage({ searchParams }: { searchParams
           site (the app's notifications page is ReadsAgainWhenShown). Its server read runs again, and the list takes its rows
           and pages on from its cursor. */}
       <ReadsAgainWhenShown />
-      {rows.length === 0 ? (
-        // notifications_page.dart: nothing received is `_NotificationsMessage(icon: Icons.notifications_off_outlined,
-        // message: 'لا توجد إشعارات')`, with no retry: the placeholder's neutral tone.
-        <InboxMessage glyph="notifications_off_outlined" message={NOTICE_COPY.empty} />
-      ) : (
-        <NotificationList initial={rows} gone={gone} next={next} {...(api ? { more: olderNotices } : {})} />
-      )}
+      {/* The rows, or, nothing received, the list's own empty inbox (notifications_page.dart: `_NotificationsMessage(icon:
+          Icons.notifications_off_outlined, message: 'لا توجد إشعارات')`, no retry, the neutral tone): under «تحديد الكل كمقروء»
+          either way, as the app's page keeps its bar's action over both, and the same whether the server found nothing or the
+          last row went in the browser. */}
+      <NotificationList initial={rows} gone={gone} next={next} {...(api ? { more: olderNotices } : {})} />
     </>
   );
 }

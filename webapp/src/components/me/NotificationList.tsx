@@ -12,8 +12,7 @@ import { NoticeIcon, NoticeMotion } from "./notifications/NoticeIcon";
 import { NoticesEnd } from "./notifications/NoticesEnd";
 import { InboxMessage } from "./notifications/InboxMessage";
 import { askOlder, type MoreNotices } from "./notifications/olderNotices";
-import { sharedBell } from "./notifications/unreadBellShared";
-import { inboxHasUnread } from "@/lib/models/unreadBell";
+import { MARK_ALL_BAR, MarkAllButton } from "./notifications/MarkAllButton";
 import { toast } from "@/components/ui/toastStore";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { withDayHeaders } from "@/lib/models/noticeDays";
@@ -162,26 +161,12 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   // toast (the layout's <Toaster />), as the app's `showDoneToast`, its SnackBar and its refusals; the status line keeps only a
   // project door's «لم يعد هذا العنصر متاحا» for a row not on this page.
   const [said, setSaid] = useState<string | null>(() => (gone !== null && !initial.some((n) => n.id === gone) ? NOTICE_GONE : null));
-  // Whether «تحديد الكل كمقروء» has anything to do (the cubit's `hasUnread`): the bell's count, or an unread row the reader is
-  // shown. The count is K2's with the muted types left out (`_tellMuted`; the header's bell reads it for this page, no read of
-  // its own here), so it covers an unread row on a page not drawn yet; the app's list holds no muted row (`_visible`), so a
-  // muted row never wakes it. A press marks the muted ones read with the rest. On Firebase no bell reads: the rows alone.
-  const bell = useSyncExternalStore(sharedBell.subscribe, sharedBell.getSnapshot, () => null);
-  const hasUnread = inboxHasUnread(bell, visible);
-
-  async function markAll() {
-    if (!hasUnread) return;
-    const unread = rows.filter((n) => !n.read).map((n) => n.id);
-    setSaid(null);
-    setRows((r) => r.map((n) => (n.read ? n : { ...n, read: true })));
-    const done = await loadNotificationEngine().then((engine) => engine.markAllRead(unread), engineFailed);
-    if (done.ok) toast(NOTICE_COPY.markedAll);
-    else {
-      // Put back by id the rows it drew read, and only those: an older page added meanwhile stays.
-      const flipped = new Set(unread);
-      setRows((r) => r.map((n) => (flipped.has(n.id) ? { ...n, read: false } : n)));
-      toast(done.message, { tone: "error" });
-    }
+  /** «تحديد الكل كمقروء» (MarkAllButton, which reads whether it has anything to do and says what it came to): the rows it
+   *  marks drawn read as it goes out, and put back by id, only those, when it did not land: an older page added meanwhile stays. */
+  function flipAll(read: boolean, ids: readonly string[]) {
+    if (read) setSaid(null);
+    const marked = new Set(ids);
+    setRows((r) => r.map((n) => (marked.has(n.id) ? { ...n, read } : n)));
   }
 
   function putBack(row: NotificationView, index: number) {
@@ -239,25 +224,17 @@ export function NotificationList({ initial, gone = null, next = null, more }: {
   return (
     <>
     <NoticeMotion />
-    <div className="mb-3 flex flex-wrap items-center justify-end gap-3">
+    <div className={MARK_ALL_BAR}>
       {said && (
         <p role="status" className="me-auto text-sm text-ink-muted">
           {said}
         </p>
       )}
-      {/* The app's action (notifications_page.dart `_MarkAllAction`): Material's done_all before the words, the whole at 45%
-          while there is nothing to mark. Pressed, it gives a little; hovered, it takes the brand's tint, only while it can act. */}
-      <button
-        type="button"
-        onClick={() => void markAll()}
-        disabled={!hasUnread}
-        className="inline-flex items-center gap-1.5 rounded-pill px-3 py-1.5 text-sm font-bold text-accent transition-[opacity,background-color,scale] duration-fast enabled:hover:bg-tint enabled:active:scale-95 disabled:opacity-45"
-      >
-        <svg data-glyph="done_all" viewBox="0 0 24 24" aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M2 12.5 6.5 17M12 11.5l5-5M7 12.5l4.5 4.5L22 6.5" />
-        </svg>
-        {NOTICE_COPY.markAll}
-      </button>
+      {/* The app's action in its page's bar, over the rows and over the empty inbox alike. Whether it has anything to do is the
+          cubit's `hasUnread`: the bell's count (K2 with the muted types left out; no read of its own here) or an unread row the
+          reader is shown — the app's list holds no muted row (`_visible`), so a muted row never wakes it, and a press marks the
+          muted ones read with the rest. */}
+      <MarkAllButton shown={visible} unread={rows} flip={flipAll} />
     </div>
     {empty ? (
       <InboxMessage glyph="notifications_off_outlined" message={NOTICE_COPY.empty} />

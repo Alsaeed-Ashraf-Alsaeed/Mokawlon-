@@ -13,6 +13,7 @@ const SRC = join(__dirname, "..", "..");
 const FILES = [
   "components/me/NotificationList.tsx",
   "components/me/notifications/NoticesEnd.tsx",
+  "components/me/notifications/MarkAllButton.tsx",
   "components/me/notifications/InboxMessage.tsx",
   "components/me/notifications/NoticeIcon.tsx",
   "components/me/notifications/NoticeSkeletons.tsx",

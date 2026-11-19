@@ -114,6 +114,12 @@ function wordsOf(node: unknown): string {
   return wordsOf((node as El).props.children);
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
+/** «تحديد الكل كمقروء» as a draw holds it: the MarkAllButton in the tree (by name: the module a draw imported, after any
+ *  doMock), drawn with its props — the bell's count is the server snapshot here, none — and its one button. */
+const markAllIn = (tree: unknown): El | undefined => {
+  const [bar] = all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "MarkAllButton");
+  return bar && (bar.type as (p: unknown) => El)(bar.props);
+};
 
 const ID = (n: number) => `01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a${String(n).padStart(2, "0")}`;
 /** Core's row as `notifications` answers K1: newest first. */
@@ -185,12 +191,19 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     expect(server.tx).toEqual([]);
   });
 
-  it("nothing received draws the empty state: the app's placeholder, its bell silenced, «لا توجد إشعارات», and no retry", async () => {
+  it("nothing received draws the list's own empty inbox under «تحديد الكل كمقروء»: the app's placeholder, its bell silenced, «لا توجد إشعارات», no retry, and the action at rest", async () => {
     const tree = await page();
     const { InboxMessage } = await import("@/components/me/notifications/InboxMessage");
-    const shown = all(tree, (e) => e.type === InboxMessage);
-    expect(shown.map((e) => e.props)).toEqual([{ glyph: "notifications_off_outlined", message: "لا توجد إشعارات" }]);
-    expect(listOf(tree)).toEqual([]);
+    expect(all(tree, (e) => e.type === InboxMessage), "the page draws no placeholder of its own beside the list").toEqual([]);
+    const [list] = listOf(tree);
+    expect(list.props).toMatchObject({ initial: [], next: null });
+    hooks.states = []; hooks.i = 0;
+    const drawn = (list.type as (p: unknown) => El)(list.props);
+    expect(all(drawn, (e) => e.type === InboxMessage).map((e) => e.props)).toEqual([{ glyph: "notifications_off_outlined", message: "لا توجد إشعارات" }]);
+    // The same empty inbox the browser draws when the last row goes: the bar's action over it, with nothing to do.
+    expect(markAllIn(drawn)!.props.disabled).toBe(true);
+    // The app keeps «تحديد الكل كمقروء» in its page's bar over every state (the pushed page's AppBar actions).
+    expect(PAGE).toMatch(/actions: <Widget>\[_MarkAllAction\(onMarkAll: markAllAsRead\)\]/);
     // notifications_page.dart: an empty first page with no failure is this, word for word, with no `onRetry`.
     expect(PAGE).toMatch(/icon: Icons\.notifications_off_outlined,\s*message: pageError == null\s*\? 'لا توجد إشعارات'\s*: arabicNotificationsError\(pageError\),\s*onRetry: pageError == null \? null : onRefresh,/);
   });
@@ -373,7 +386,9 @@ describe("the list asks only its engine (NotificationList)", () => {
 
   it("«تحديد الكل كمقروء» wears the app's done_all before its words (notifications_page.dart `_MarkAllAction`)", async () => {
     const draw = await list();
-    const [button] = all(draw(), (e) => e.type === "button" && wordsOf(e.props.children) === "تحديد الكل كمقروء");
+    const button = markAllIn(draw())!;
+    expect(button.type).toBe("button");
+    expect(wordsOf(button.props.children)).toBe("تحديد الكل كمقروء");
     const [first] = [button.props.children].flat() as El[];
     expect(first.type).toBe("svg");
     expect(first.props["data-glyph"]).toBe("done_all");
@@ -447,7 +462,7 @@ describe("the list asks only its engine (NotificationList)", () => {
   const saidOf = (tree: unknown) => all(tree, (e) => e.props.role === "status").map((e) => wordsOf(e.props.children));
   // What an action came to goes out as the site's toast (ui/toastStore, drawn by the layout's <Toaster />), as the app's.
   const toastsOf = async () => (await import("@/components/ui/toastStore")).toasts.snapshot().map((t) => [t.message, t.tone]);
-  const markAllOf = (tree: unknown) => all(tree, (e) => e.type === "button" && wordsOf(e.props.children) === "تحديد الكل كمقروء")[0];
+  const markAllOf = (tree: unknown) => markAllIn(tree)!;
   const deletesOf = (tree: unknown) => all(tree, (e) => e.type === "button" && e.props["aria-label"] === "حذف الإشعار");
 
   it("«تحديد الكل كمقروء» marks every row read through the engine and says so; a failure puts them back and says why", async () => {
@@ -769,7 +784,7 @@ describe("a muted channel, as the app's cubit drops its rows before the page dra
   });
 
   it("«تحديد الكل كمقروء» has nothing to do while every unread row is of a muted channel, as the cubit's `hasUnread`; a press still marks them with the rest", async () => {
-    const markAll = (tree: unknown) => all(tree, (e) => e.type === "button" && wordsOf(e.props.children) === "تحديد الكل كمقروء")[0];
+    const markAll = (tree: unknown) => markAllIn(tree)!;
     muting(["myWork"]);
     const { draw } = await drawer([view(1, "applicationUpdate"), view(2, "newMessage", true)]);
     expect(markAll(draw()).props.disabled, "the one unread row is muted").toBe(true);
@@ -819,12 +834,12 @@ describe("the engine the build's, and what a build for the new backend downloads
     expect(specifiers(f)).toEqual(expect.arrayContaining(both));
     for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/me/notifications/notificationChoice.ts"])), engine).not.toContain(engine);
     expect(filesWhere(SRC, (path) => names(path).includes("loadNotificationEngine")))
-      .toEqual(["components/me/NotificationList.tsx", "components/me/notifications/notificationChoice.ts"]);
+      .toEqual(["components/me/NotificationList.tsx", "components/me/notifications/MarkAllButton.tsx", "components/me/notifications/notificationChoice.ts"]);
   });
 
-  it("the list reaches no Firebase package in a build for the new backend", () => {
+  it("the list, and the boundary's «تحديد الكل كمقروء», reach no Firebase package in a build for the new backend", () => {
     expect(read("components/me/NotificationList.tsx")).not.toMatch(/firebase\/|@\/lib\/firebase\/client|updateDoc\(/);
-    const { packages, files } = staticReach(SRC, ["components/me/NotificationList.tsx"], ON_DEMAND, "api");
+    const { packages, files } = staticReach(SRC, ["components/me/NotificationList.tsx", "app/me/notifications/(inbox)/error.tsx"], ON_DEMAND, "api");
     expect([...packages.keys()].filter(isFirebase)).toEqual([]);
     // CONTROL: the walk went through the list to its engine.
     expect(files).toEqual(expect.arrayContaining(["components/me/notifications/apiNotificationEngine.ts"]));

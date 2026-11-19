@@ -22,6 +22,7 @@ import Loading from "@/app/me/notifications/(inbox)/loading";
 import InboxError from "@/app/me/notifications/(inbox)/error";
 import InboxLayout from "@/app/me/notifications/(inbox)/layout";
 import { MeShell } from "@/components/me/MeShell";
+import { MarkAllButton } from "@/components/me/notifications/MarkAllButton";
 import { INBOX_MESSAGE_CSS, InboxMessage } from "@/components/me/notifications/InboxMessage";
 import { FIRST_PAGE_SKELETONS } from "@/components/me/notifications/NoticeSkeletons";
 import { FIRST_PAGE_FAILED, NOTICE_COPY, noticeErrorText } from "@/lib/models/noticeActions";
@@ -62,7 +63,7 @@ describe("while the first page loads", () => {
     expect(count(html, 'role="status"')).toBe(1);
     expect(words(html)).toBe("جارٍ التحميل…");
     // The list's own layout ahead of the rows, so nothing moves when they land: the mark-all's place, the first day's pill.
-    expect(count(html, "h-8 w-36")).toBe(1);
+    expect(count(html, "h-8 w-40")).toBe(1);
     expect(count(html, "h-6 w-16")).toBe(1);
   });
 });
@@ -74,7 +75,9 @@ describe("a first page that failed", () => {
     expect(PAGE).toMatch(/default:\s*return 'حدث خطأ، حاول مرة أخرى';/);
     expect(noticeErrorText(FIRST_PAGE_FAILED)).toBe("حدث خطأ، حاول مرة أخرى");
     const html = renderToStaticMarkup(createElement(InboxError, { error: Object.assign(new Error("x"), { digest: "d1" }), retry: () => {} }));
-    expect(words(html)).toBe("حدث خطأ، حاول مرة أخرى" + "إعادة المحاولة");
+    // «تحديد الكل كمقروء» first, in the bar the app keeps over this state too; at rest until the bell counts something.
+    expect(words(html)).toBe("تحديد الكل كمقروء" + "حدث خطأ، حاول مرة أخرى" + "إعادة المحاولة");
+    expect(count(html, 'disabled=""')).toBe(1);
     expect(html).toContain('data-inbox-message="error"');
     expect(html).toContain('data-glyph="wifi_off_rounded"');
     expect(count(html, 'role="alert"')).toBe(1);
@@ -84,8 +87,15 @@ describe("a first page that failed", () => {
   it("«إعادة المحاولة» reads the first page again (the app's onRefresh): the boundary hands the router's `retry`, and logs the digest", () => {
     const retry = vi.fn();
     const drawn = InboxError({ error: Object.assign(new Error("the read failed"), { digest: "d2" }), retry }) as unknown as El;
-    expect(drawn.type).toBe(InboxMessage);
-    expect(drawn.props).toEqual({ glyph: "wifi_off_rounded", message: "حدث خطأ، حاول مرة أخرى", onRetry: retry });
+    const [message] = find(drawn, (e) => e.type === InboxMessage);
+    expect(message.props).toEqual({ glyph: "wifi_off_rounded", message: "حدث خطأ، حاول مرة أخرى", onRetry: retry });
+    // Above it the bar's «تحديد الكل كمقروء» with no row: it wakes on the bell's count alone (K5 marks them all).
+    const [bar] = find(drawn, (e) => e.type === MarkAllButton);
+    expect(bar.props).toEqual({});
+    const order = (drawn.props.children as El[]).map((c) => (find(c, (e) => e.type === MarkAllButton).length ? "bar" : c.type === InboxMessage ? "message" : "?"));
+    expect(order).toEqual(["bar", "message"]);
+    // The app: the pushed page's AppBar keeps the action over its error state, as over every other.
+    expect(PAGE).toMatch(/actions: <Widget>\[_MarkAllAction\(onMarkAll: markAllAsRead\)\]/);
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     for (const effect of effects.run) effect();
     expect(logged).toHaveBeenCalledWith("inbox: the first page failed", "d2");
