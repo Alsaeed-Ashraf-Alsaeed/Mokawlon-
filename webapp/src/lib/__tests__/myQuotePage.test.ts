@@ -63,6 +63,7 @@ vi.mock("@/components/quote/EditMyOffer", async () => ({ EditMyOffer: h.stand(aw
 vi.mock("@/components/me/WithdrawMyOffer", async () => ({ WithdrawMyOffer: h.stand(await import("react"), "WithdrawMyOffer") }));
 vi.mock("@/components/RateCustomerCard", async () => ({ RateCustomerCard: h.stand(await import("react"), "RateCustomerCard") }));
 vi.mock("@/components/MyOfferVisit", async () => ({ MyQuoteVisit: h.stand(await import("react"), "MyQuoteVisit") }));
+vi.mock("@/components/offers/PriceTalkActions", async () => ({ PriceTalkActions: h.stand(await import("react"), "PriceTalkActions") }));
 vi.mock("@/components/me/myQuote/SiteMap", async () => ({ SiteMap: h.stand(await import("react"), "SiteMap") }));
 vi.mock("@/lib/maps", async (original) => ({ ...(await original<object>()), mapsConfigured: () => true }));
 
@@ -383,6 +384,27 @@ describe("the path as drawn: its line filled down to where the offer stands", ()
     expect(fills(won)).toBe(3);
     expect(won).toMatch(/data-step="3" data-now="" data-current=""/);
     expect(won).toContain("عمولة مقاولون ١٪ على هذا الاتفاق: 400 ريال");
+  });
+});
+
+describe("the price talk's answers, in the step that waits on them", () => {
+  const ask = { byRole: "customer", kind: "counter", price: 35000, durationDays: 0, note: "أقل؟", at: "2026-11-15T09:00:00.000Z" };
+  const drawn = (q: MyQuote) => renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), q, CONTRACTOR), now: NOW }));
+
+  it("the contractor's side, by the project's id, inside the waiting step; «سعر جديد» after a refusal; nothing otherwise", () => {
+    const waiting = drawn(quote({ thread: [ask] }));
+    const at = waiting.indexOf('data-mock="PriceTalkActions"');
+    expect(at).toBeGreaterThan(waiting.indexOf('data-step="1"'));
+    expect(at).toBeLessThan(waiting.indexOf('data-step="2"'));
+    expect(waiting).toContain(`&quot;side&quot;:&quot;contractor&quot;,&quot;requestId&quot;:&quot;${P}&quot;`);
+    expect(waiting).toContain(`&quot;apiId&quot;:&quot;${Q}&quot;`);
+    const refused = drawn(quote({ thread: [ask, { ...ask, byRole: "contractor", kind: "declined", price: 0 }] }));
+    expect(refused.indexOf('data-mock="PriceTalkActions"')).toBeGreaterThan(refused.indexOf('data-step="2"'));
+    for (const q of [quote(), quote({ thread: [ask, { ...ask, byRole: "contractor", price: 38000 }] }), quote({ status: "approved", thread: [ask] })]) {
+      expect(drawn(q)).not.toContain("PriceTalkActions");
+    }
+    // No thread of its own on this page: the app draws the talk here as the path's steps.
+    expect(site("components/me/myQuote/MyQuoteView.tsx")).not.toContain("NegotiationThread");
   });
 });
 

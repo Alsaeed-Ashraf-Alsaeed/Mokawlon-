@@ -12,6 +12,7 @@ import { RateCustomerCard, type EndedStatus } from "@/components/RateCustomerCar
 import { WithdrawMyOffer } from "@/components/me/WithdrawMyOffer";
 import { MessageCustomer } from "@/components/me/myOffers/MessageCustomer";
 import { EditMyOffer } from "@/components/quote/EditMyOffer";
+import { PriceTalkActions } from "@/components/offers/PriceTalkActions";
 import { MyQuoteBar } from "./MyQuoteBar";
 import { ProjectStrip } from "./ProjectStrip";
 import { QuoteJourney } from "./QuoteJourney";
@@ -48,6 +49,9 @@ export function MyQuoteView({ view, now }: { view: MyQuotePageView; now: Date })
             quote={q}
             project={{ applicationsCount: view.applicationsCount, isOpen: view.isOpen }}
             pieces={view.pieces}
+            // The contractor's answers to the customer's price, or «سعر جديد» after a refusal, in the step that waits on them
+            // (E2-R's PriceTalkActions, which files each round and reads the page again).
+            answers={view.pieces.answers ? <PriceTalkActions side="contractor" requestId={view.requestId} offer={q} /> : null}
             visit={view.pieces.visit ? <MyQuoteVisit requestId={view.requestId} offer={q} /> : null}
             outcome={view.commission ? <Commission line={view.commission} /> : null}
             now={now}
