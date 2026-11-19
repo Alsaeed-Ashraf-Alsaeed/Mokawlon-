@@ -101,6 +101,10 @@ describe("the gallery", () => {
     expect(text(drawGallery(photos(4), "فيلا"))).not.toContain("صورة");
     const tree = drawGallery(photos(7), "فيلا");
     expect(text(tree)).toContain("+3 صورة");
+    // Once, on the last tile.
+    const [mosaic] = all(tree, (el) => el.props["data-mosaic"] !== undefined);
+    const tiles = all(mosaic, (el) => el.type === "li");
+    expect(tiles.map((li) => text(li).includes("+3 صورة"))).toEqual([false, false, true]);
     const lists = all(tree, (el) => el.type === "ul");
     const below = all(lists[lists.length - 1], (el) => el.type === "li");
     expect(below).toHaveLength(3);
