@@ -15,6 +15,7 @@ import { MyIdeabookActions } from "@/components/me/MyIdeabookActions";
 import { safeImageUrl } from "@/lib/safe";
 import { Reveal } from "@/components/motion/Reveal";
 import { myIdeabooks as shelf } from "../../../../../backend/core/src/ideabooks.ts";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,8 @@ export default async function IdeabooksPage() {
 
   return (
     <MeShell title="دفاتر الأفكار">
+      {/* Reads again when the visitor comes back to the tab, as the app's page does (ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
       {books.length === 0 ? (
         <Empty
           // A book is created by saving a photo into it, so the empty state

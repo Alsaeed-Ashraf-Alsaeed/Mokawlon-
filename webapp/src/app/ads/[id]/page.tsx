@@ -20,6 +20,7 @@ import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 export const revalidate = 900;
 
@@ -87,6 +88,8 @@ export default async function AdPage({ params }: Params) {
 
   return (
     <main>
+      {/* Reads again when the visitor comes back to the tab, as the app's page does (ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }} />
 
       <Container className="pb-[var(--section-y)] pt-7">

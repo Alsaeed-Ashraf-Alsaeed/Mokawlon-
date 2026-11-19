@@ -10,6 +10,7 @@ import { Container } from "@/components/layout/Container";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { Magnetic } from "@/components/ui/Magnetic";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 /** Revalidated, never dynamic: on Firestore building this sweeps hundreds of
  *  contractor documents, because `projects` is an array inside a user and cannot
@@ -37,6 +38,8 @@ export default async function IdeasPage() {
 
   return (
     <main>
+      {/* Reads again when the visitor comes back to the tab, as the app's page does (ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
       <PageHero
         width="wide"
         crumbs={[{ label: "الرئيسية", href: "/" }, { label: "أفكار وأعمال" }]}

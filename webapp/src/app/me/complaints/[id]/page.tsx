@@ -8,6 +8,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { MeShell } from "@/components/me/MeShell";
 import { MY_COMPLAINT_COPY, caseFacts } from "@/lib/models/myComplaintCase";
 import { myComplaintCase } from "../../../../../../backend/core/src/complaints.ts";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,8 @@ export default async function MyComplaintPage({ params }: { params: Promise<{ id
 
   return (
     <MeShell title={MY_COMPLAINT_COPY.title}>
+      {/* Reads again when the visitor comes back to the tab, as the app's page does (ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
       <dl className="stagger-in grid gap-3 sm:grid-cols-2">
         {caseFacts(c).map((f) => (
           <div key={f.label} className="rounded-2xl border border-card-edge bg-card p-5 shadow-[var(--shadow-inset-light),var(--shadow-soft)]">

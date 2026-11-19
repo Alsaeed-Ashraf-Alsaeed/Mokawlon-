@@ -15,6 +15,7 @@ import { RequestFromBook } from "@/components/requests/RequestLikeThis";
 import { decodeSegment } from "@/lib/safe";
 import { ideabook } from "../../../../../../backend/core/src/ideabooks.ts";
 import { UUID_PATTERN } from "../../../../../../backend/core/src/ids.ts";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,8 @@ export default async function IdeabookPage({ params }: Params) {
 
   return (
     <MeShell title={book.title || "دفتر أفكار"}>
+      {/* Reads again when the visitor comes back to the tab, as the app's page does (ReadsAgainWhenShown). */}
+      <ReadsAgainWhenShown />
       {/* Rename and delete, which the app has carried in this screen's
           overflow menu since it shipped and the site had nowhere at all. */}
       <MyIdeabookActions owner={owner} bookId={book.id} title={book.title} count={book.photos.length} compact />
