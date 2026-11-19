@@ -17,11 +17,18 @@
  * while a step of this card is out, as every exit of the app's card waits for the other. Each step morphs its button (spinner,
  * then ✓), says its line at the top (V's toast, as the app's SnackBar), and the project is read again where its state moved.
  *
+ * Once the hire has ended (`hire.ended`), the same card says how: «اكتمل المشروع» or «تم إلغاء المشروع», and with whom, or thanks
+ * for a review written, or asks «كيف كان أداء X؟» while one may be. And whenever the store says a review of the contractor may be
+ * written (`hire.review`, F2, read with the project), the card offers «قيّم المقاول»: the box the project's chat opens (RateInChat's
+ * RateBox: the contractor page's review form, ReviewFormLive, handed THIS project), fetched the first time it opens. Filed, the card
+ * thanks, for good; refused by name, it says why, and after «already» the page is read again (the app's `_openReviewComposer`).
+ *
  * On Firebase it stays the card it was: the status, the job credit and the notice (`offers/offersChoice.ts`, W-2o), ported from
  * `completeAskedServiceFromCubit` in `user_cubit.dart`, in the order that function commits things and for the same reasons.
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { loadOffersEngine } from "@/components/offers/offersChoice";
@@ -34,14 +41,21 @@ import { toast } from "@/components/ui/toastStore";
 import type { MorphState } from "@/components/ui/logic";
 import { openChat } from "@/lib/api/chat";
 import { answerProjectAsk, askProjectClose, readMilestones, withdrawProjectAsk } from "@/lib/api/milestones";
-import { STEP_DONE_MS } from "@/lib/models/chatAbout";
+import { RATE_THANKS, STEP_DONE_MS, rateStart } from "@/lib/models/chatAbout";
 import type { ChatWith } from "@/lib/models/chatOpen";
-import { FINISH_ALONE_WORDS, HIRE_CLOSE_LABELS, HIRE_CLOSE_TITLE, hireCloseLine, hireCloseOf } from "@/lib/models/hireClose";
+import {
+  FINISH_ALONE_WORDS, HIRE_CLOSE_LABELS, HIRE_CLOSE_TITLE, HIRE_ENDED_TITLE, RATE_CONTRACTOR, hireCloseLine, hireCloseOf,
+  hireEndedLine, mayReview, reviewDoorAfter, type HireEnded, type ReviewDoor, type ReviewEvent, type ReviewOnCard,
+} from "@/lib/models/hireClose";
 import type { MilestonesPage } from "@/lib/models/projectMilestones";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import {
   acceptCloseSteps, askCloseSteps, withdrawCloseSteps, type AskOutcome, type HireCloseDoors, type HireCloseHands,
 } from "./hireCloseSteps";
+import type { RateBoxProps } from "@/components/chat/RateInChat";
+
+/** The review's box, the chat's own: fetched the first time it opens, never on the page's first paint. */
+const RateBox = dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat").then((m) => m.RateBox), { ssr: false });
 
 /** What the server read of the hire for the card (the new backend's alone). */
 export interface HireOnCard {
@@ -54,8 +68,12 @@ export interface HireOnCard {
   chatId: string | null;
   /** That chat's page as the server read it; null with no chat, or none there for the visitor (a block closed it). */
   page: MilestonesPage | null;
-  /** The project's line in a conversation about it (projectLabelOf), for a chat opened here. */
+  /** The project's line in a conversation about it (projectLabelOf), for a chat opened here, and at the top of the review's box. */
   projectSummary: string;
+  /** How the project ended, once it has: the card then says so, and offers no step. Absent or null while the work is under way. */
+  ended?: HireEnded | null;
+  /** Where the visitor stands on reviewing the contractor (F2), with their account while the review may be written. */
+  review?: ReviewOnCard;
 }
 
 /** How long a line at the top stays: the app's SnackBar and showDoneToast, four seconds. */
@@ -93,10 +111,131 @@ export function CompleteProject({
       />
     );
   }
+  if (hire.ended) return <HireEndedCard ended={hire.ended} projectId={serviceDate} hire={hire} />;
   return (
     <HireCloseCard project={{ customerPhone, id: serviceDate, customerName }} details={serviceDetails} contractorPhone={contractorPhone} hire={hire}>
       {children}
     </HireCloseCard>
+  );
+}
+
+/** The card once the hire has ended (the app's `_completionCard` for a completed or cancelled project): how it ended and with
+ *  whom, or the review's thanks or question, and «قيّم المقاول» while the review may be written. No step, and no cancel. */
+function HireEndedCard({ ended, projectId, hire }: { ended: HireEnded; projectId: string; hire: HireOnCard }) {
+  const reduced = useReducedMotion() ?? false;
+  const titleId = useId();
+  const [door, act] = useReviewDoor(hire.review ?? null);
+  const line = hireEndedLine(ended, hire.contractorName, door.standing);
+  return (
+    <section
+      data-hire-ended={ended}
+      aria-labelledby={titleId}
+      className="rise-in relative mt-6 overflow-hidden rounded-3xl border border-card-edge bg-card p-5 shadow-soft sm:p-6"
+    >
+      <span aria-hidden="true" className="pointer-events-none absolute -end-20 -top-24 size-60 rounded-full bg-accent/12 opacity-60 blur-3xl" />
+      <h2 id={titleId} className="relative flex items-center gap-2.5 text-base font-bold text-ink">
+        <motion.span
+          className="grid size-8 place-items-center rounded-xl bg-tint text-accent"
+          initial={reduced ? false : { scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: "spring", stiffness: 420, damping: 22 }}
+        >
+          {ended === "completed" ? <VerifiedIcon /> : <EndedIcon />}
+        </motion.span>
+        {HIRE_ENDED_TITLE[ended]}
+      </h2>
+      <LineSwap line={line} reduced={reduced} />
+      <ReviewDoorView door={door} act={act} review={hire.review ?? null} name={hire.contractorName} projectId={projectId} projectTitle={hire.projectSummary} />
+    </section>
+  );
+}
+
+/** The card's line, cross-faded when it changes (a review filed turns the question into the thanks). */
+function LineSwap({ line, reduced }: { line: string; reduced: boolean }) {
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.p
+        key={line}
+        data-hire-close-line
+        className="relative mt-3 text-[15px] leading-relaxed text-ink-muted"
+        initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: seconds(MEDIUM), ease: EASE.glide }}
+      >
+        {line}
+      </motion.p>
+    </AnimatePresence>
+  );
+}
+
+/** The review's door, kept by the card: the server's standing (a read again of the page replaces it), the box, a send out. */
+function useReviewDoor(review: ReviewOnCard): [ReviewDoor, (event: ReviewEvent) => void] {
+  const [served, setServed] = useState<ReviewOnCard>(review);
+  const [door, setDoor] = useState<ReviewDoor>({ standing: review, open: false, sending: false });
+  if (review !== served) {
+    setServed(review);
+    setDoor((d) => ({ ...d, standing: review }));
+  }
+  return [door, (event) => setDoor((d) => reviewDoorAfter(d, event))];
+}
+
+/** «قيّم المقاول» while the review may be written, and its box (the app's `_openReviewComposer`). */
+function ReviewDoorView({ door, act, review, name, projectId, projectTitle }: {
+  door: ReviewDoor;
+  act: (event: ReviewEvent) => void;
+  review: ReviewOnCard;
+  name: string;
+  projectId: string;
+  projectTitle: string;
+}) {
+  const router = useRouter();
+  // The box's code is fetched once it is first opened, and kept so it can close with its own exit.
+  const [wanted, setWanted] = useState(false);
+  if (door.open && !wanted) setWanted(true);
+  const account = review?.account ?? null;
+  return (
+    <>
+      {mayReview(door.standing) && account !== null && (
+        <div className="relative mt-4">
+          <MorphButton
+            data-hire-step="review"
+            state={door.sending ? "busy" : "idle"}
+            doneLabel=""
+            variant="outline"
+            onClick={() => act("open")}
+            className="min-h-11 w-full justify-center rounded-2xl px-5 text-sm font-bold sm:w-auto sm:min-w-44"
+          >
+            <RateIcon />
+            {RATE_CONTRACTOR}
+          </MorphButton>
+        </div>
+      )}
+      {wanted && account !== null && (
+        <RateBox
+          view={{ ...rateStart(null), box: door.open ? { requestId: projectId, role: "customer" } : null, sending: door.sending }}
+          otherId={account}
+          otherName={name}
+          projectTitle={projectTitle}
+          onClose={() => act("close")}
+          onRate={() => {}}
+          onReviewed={() => {
+            act("reviewed");
+            toast(RATE_THANKS, { duration: SAID_MS });
+          }}
+          onReviewRefused={(refused) => {
+            act("refused");
+            toast(refused.message, { tone: "error", duration: SAID_MS });
+            // «already»: the store says what that review is now (shown, or taken down), never «written» on the refusal's word.
+            if (refused.already) router.refresh();
+          }}
+          onReviewSending={(settled) => {
+            act("sending");
+            void settled.then(() => act("settled"));
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -139,6 +278,7 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
 
   const name = hire.contractorName;
   const close = hireCloseOf(page);
+  const [door, act] = useReviewDoor(hire.review ?? null);
   const to: ChatWith | null = hire.contractorId ? { otherUserId: hire.contractorId, requestId: project.id } : null;
   const doors: HireCloseDoors = {
     page: (id) => readMilestones(id),
@@ -251,7 +391,7 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
           exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
           transition={{ duration: seconds(MEDIUM), ease: EASE.glide }}
         >
-          <p data-hire-close-line className="mt-3 text-[15px] leading-relaxed text-ink-muted">{hireCloseLine(close, name)}</p>
+          <p data-hire-close-line className="mt-3 text-[15px] leading-relaxed text-ink-muted">{hireCloseLine(close, name, door.standing)}</p>
           <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
             {close.stands === "none" && button("ask", HIRE_CLOSE_LABELS.done, <CheckIcon />, () => void ask())}
             {close.stands === "mine" && button("withdraw", HIRE_CLOSE_LABELS.withdraw, <UndoIcon />, () => {
@@ -286,6 +426,7 @@ function HireCloseCard({ project, details, contractorPhone, hire, children }: {
           {children}
         </fieldset>
       )}
+      <ReviewDoorView door={door} act={act} review={hire.review ?? null} name={name} projectId={project.id} projectTitle={hire.projectSummary} />
       {question}
       <Dialog
         open={alone}
@@ -323,6 +464,36 @@ function FlagIcon() {
   return (
     <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M5 21V4m0 0h11l-1.6 4L16 12H5" />
+    </svg>
+  );
+}
+
+/** The app's verified_outlined: a project done. */
+function VerifiedIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3l2.2 1.6 2.7-.2.9 2.6 2.3 1.5-.8 2.6.8 2.6-2.3 1.5-.9 2.6-2.7-.2L12 21l-2.2-1.6-2.7.2-.9-2.6-2.3-1.5.8-2.6-.8-2.6 2.3-1.5.9-2.6 2.7.2z" />
+      <path d="m8.8 12.2 2.2 2.2 4.3-4.6" />
+    </svg>
+  );
+}
+
+/** The app's cancel_outlined: a project cancelled. */
+function EndedIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="m9 9 6 6M15 9l-6 6" />
+    </svg>
+  );
+}
+
+/** The app's rate_review_outlined: «قيّم المقاول». */
+function RateIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className={ICON} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z" />
+      <path d="m12 7 .9 1.9 2.1.3-1.5 1.4.4 2.1-1.9-1-1.9 1 .4-2.1-1.5-1.4 2.1-.3z" />
     </svg>
   );
 }

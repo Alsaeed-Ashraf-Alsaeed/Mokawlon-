@@ -16,7 +16,9 @@
  *   offers» on «a new page for the offers»). And while the work is under way, where the hire's close stands (A-a; the
  *   owner, 19 Nov 2026; the app's 231f6dbcf): the page of the chat its close is asked in, D10's hireChatId — core's
  *   threadMilestones (the hire by its chat, its row, at most 50 milestones, at most 50 open asks), only for a project in
- *   progress whose hire has a chat, as the app's section reads it on opening and on every read again.
+ *   progress whose hire has a chat, as the app's section reads it on opening and on every read again. And, for a project with
+ *   an accepted offer, where the customer stands on reviewing its contractor (core's myReview, F2: their review, and
+ *   can_review), in progress or ended, as the app's `_askReviewStanding` asks on every read: +2 statements, a hire's alone.
  * - `offers`: listQuotes (D11: fifty a page, newest first, by D11's own cursor: D11-PAGE, rev11's FR14-a) and
  *   approvedQuote (the accepted one wherever it sits). No catalogue: design C draws no project card.
  * - `hired`: approvedQuote alone — the app's `hiredOnly` reads the hired quote and nothing else of the list.
@@ -35,6 +37,8 @@ import { myRequestById, type MyRequest } from "../../../../backend/core/src/requ
 import { approvedQuote, listQuotes, QUOTES_PAGE } from "../../../../backend/core/src/application-read.ts";
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
 import { threadMilestones } from "../../../../backend/core/src/milestones.ts";
+import { myReview } from "../../../../backend/core/src/reviews-write.ts";
+import type { ReviewStanding } from "@/lib/models/hireClose";
 import { milestonesPage, type MilestonesPage } from "@/lib/models/projectMilestones";
 
 /** A project's id as the API takes one (core's UUID_PATTERN, which D10 and D11 check before their query). */
@@ -68,6 +72,9 @@ export interface MyProject {
    *  pair has none) and that chat's page as the visitor reads it (null with no chat, or none there for them: a block closed
    *  it). On the new backend's project page alone, for a project in progress; absent everywhere else. */
   hire?: { chatId: string | null; page: MilestonesPage | null };
+  /** Where the visitor stands on reviewing the accepted offer's contractor for this project (F2): on the new backend's project
+   *  page alone, for a project with an accepted offer whose contractor has an account; absent everywhere else. */
+  review?: ReviewStanding;
 }
 
 /** null for nobody signed in, "none" for no such project of the visitor's, "again" for a cursor that is not D11's or is
@@ -107,7 +114,9 @@ async function apiProject(id: string, page: ProjectPage, cursor: string | null):
     // A-a: the hire's page, from the chat its close is asked in, only while the work is under way and that chat is known.
     const hireChatId = mine.status === "inProgress" ? mine.hireChatId : null;
     const hirePage = hireChatId ? await threadMilestones(tx, hireChatId) : null;
-    return { me, mine, quotes, won, city, district, labels, hire: { chatId: hireChatId, page: hirePage } };
+    // The review of the hired contractor (F2), asked for a hire whatever its state: the store says when it opens.
+    const review = won?.contractor.id ? await myReview(tx, won.contractor.id, id) : null;
+    return { me, mine, quotes, won, city, district, labels, hire: { chatId: hireChatId, page: hirePage }, review };
   });
   if (!found?.value.me) return null;
   const v = found.value;
@@ -122,6 +131,7 @@ async function apiProject(id: string, page: ProjectPage, cursor: string | null):
     budget: { budgetMin: v.mine.budgetMin, budgetMax: v.mine.budgetMax }, hasTrades: v.mine.tradeIds.length > 0,
     picture: v.me.imageUrl, district: v.district,
     ...("hire" in v && v.hire ? { hire: { chatId: v.hire.chatId, page: v.hire.page ? milestonesPage(v.hire.page) : null } } : {}),
+    ...("review" in v && v.review ? { review: { written: v.review.review !== null, mayWrite: v.review.canReview } } : {}),
   };
 }
 

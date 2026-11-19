@@ -69,9 +69,12 @@ const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
 const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
 // The price talk's answers (PriceTalkActions, 7ae3a4f6) file the customer's rounds through the offers' engine and the
 // contractor's through their quote's, each loaded only when a round is sent.
+// «قيّم المقاول» opens the chat's box (RateInChat's RateBox), whose review form loads the build's engine when it opens
+// (reviewForm.test.ts declares the same loader).
 const ON_DEMAND: Record<string, string[]> = {
   "components/offers/offersChoice.ts": ["loadOffersEngine"],
   "components/offers/quoteChoice.ts": ["loadQuoteEngine"],
+  "components/reviewForm/reviewFormChoice.ts": ["loadReviewFormEngine"],
 };
 
 const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
@@ -330,12 +333,15 @@ describe("the project's page, run with its server reads stood in", () => {
     const unread = await run("api", P);
     expect(server.statements.filter((q) => q.text.includes("FROM chat_threads_open t"))).toEqual([]);
     expect(all(unread, CompleteProject).map((e) => (e.props as Card).hire)).toMatchObject([{ chatId: null, page: null, contractorId: CONTRACTOR }]);
-    // Not under way: no card, and the hire's page is never read, its chat known or not.
+    // Not under way: the hire's page is never read, its chat known or not. Done, the card stays and says so, with no step and no
+    // cancel (the app draws it for the hire, ended or not); open, or closed with no cancel on it, nothing.
     for (const status of ["open", "completed", "closed"]) {
       hiredWith(CHAT, status);
       const ended = await run("api", P);
       expect(server.statements.filter((q) => q.text.includes("FROM chat_threads_open t")), status).toEqual([]);
-      expect(all(ended, CompleteProject), status).toHaveLength(0);
+      const drawn = all(ended, CompleteProject).map((e) => (e.props as { hire: { ended: string | null; contractorId: string | null } }).hire);
+      expect(drawn.map((h) => [h.ended, h.contractorId]), status).toEqual(status === "completed" ? [["completed", null]] : []);
+      expect(all(ended, CancelProject), status).toHaveLength(0);
     }
     // No accepted quote while in progress: the app draws no card; the cancel stands alone.
     hiredWith(CHAT);
@@ -577,8 +583,48 @@ describe("the project's page, run with its server reads stood in", () => {
       expect(texts(page), label).toContain(label);
       expect(texts(page), label).not.toContain(not);
       expect(all(page, CancelProject)).toHaveLength(0);
-      expect(all(page, CompleteProject)).toHaveLength(0);
+      // Cancelled, the card stays and says so («تم إلغاء المشروع»), as the app's does for the hire; merely closed, none.
+      expect(all(page, CompleteProject).map((e) => (e.props as { hire: { ended: string | null } }).hire.ended), label)
+        .toEqual(cancelledAt ? ["cancelled"] : []);
     }
+  });
+
+  it("the review of the hired contractor (F2): read with the project for a hire, in progress or ended, by its contractor and the project; its account handed on only while a review may be written", async () => {
+    const { CompleteProject } = await import("@/components/me/CompleteProject");
+    type Card = { hire: { ended: string | null; review: { written: boolean; mayWrite: boolean; account: string | null } | null } };
+    const F2 = "SELECT can_review(app_account_id(), $1, $2) AS v";
+    const read = async (status: string, canReview: boolean, written = false) => {
+      database(true, undefined, status);
+      const stood = server.answer;
+      server.answer = (t, v) => {
+        if (t.includes(F2)) return [{ v: canReview }];
+        if (t.includes("r.rater_id = app_account_id() AND r.subject_id = $1")) return written ? [{ id: "rv-1", rate: 5, body: "", written_at: "2026-11-19T08:00:00Z", rater_name: "", criteria: {} }] : [];
+        return stood(t, v);
+      };
+      server.statements.length = 0;
+      const page = await run("api", P);
+      return { page, cards: all(page, CompleteProject).map((e) => (e.props as Card).hire), asked: server.statements.filter((q) => q.text.includes(F2)) };
+    };
+    // Done, a review may be written: asked in the project's one transaction, by the hired contractor's account and the project.
+    const done = await read("completed", true);
+    expect(server.asked).toEqual(["asVisitor"]);
+    expect(done.asked.map((q) => q.values)).toEqual([[CONTRACTOR, P]]);
+    expect(done.cards).toMatchObject([{ ended: "completed", review: { written: false, mayWrite: true, account: CONTRACTOR } }]);
+    // Written, or not open (a takedown included): the standing alone, and no account crosses into the card.
+    for (const [status, may, written] of [["completed", false, true], ["inProgress", false, false]] as const) {
+      const r = await read(status, may, written);
+      expect(r.asked, status).toHaveLength(1);
+      expect(r.cards.map((c) => c.review), status).toEqual([{ written, mayWrite: may, account: null }]);
+      // (While the work is under way with no chat, `hire.contractorId` carries it for J2, as before: A-a's pin above.)
+      const props = all(r.page, CompleteProject).map((e) => e.props as { hire: Record<string, unknown> });
+      expect(JSON.stringify(props.map(({ hire: { contractorId: _c, ...hire }, ...rest }) => ({ ...rest, hire }))), status).not.toContain(CONTRACTOR);
+    }
+    // No accepted offer: nothing to ask the store about.
+    database(true, [], "inProgress");
+    server.statements.length = 0;
+    await run("api", P);
+    expect(server.statements.filter((q) => q.text.includes(F2))).toEqual([]);
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("if (hired != null && _canReview(hired)) {\n          await _askReviewStanding(hired);");
   });
   it("«إلغاء المشروع»: the Firebase build draws no cancel on a project in progress — it has no such door — and its completion as ever", async () => {
     const { CancelProject } = await import("@/components/me/CancelProject");

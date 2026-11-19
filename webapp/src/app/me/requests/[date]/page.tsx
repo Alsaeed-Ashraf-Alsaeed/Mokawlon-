@@ -21,6 +21,7 @@ import {
 import { MY_PROJECTS_TITLE, ownerMayEdit } from "@/lib/models/myProject";
 import { briefOf } from "@/lib/models/requestDetail";
 import { projectLabelOf } from "@/lib/models/chatOpen";
+import { projectEndedOf, reviewOnCard } from "@/lib/models/hireClose";
 import { arabicRelativeTime } from "@/lib/models/time";
 import { projectOwnerHref } from "@/lib/models/publicProfile";
 import { decodeSegment, safeImageUrl } from "@/lib/safe";
@@ -70,6 +71,7 @@ export default async function MyRequestPage({ params }: Params) {
   }
   if (found === "none" || found === "again") notFound();
   const { phone, request, approved, mine } = found;
+  const ended = projectEndedOf(request);
   const hired = projectHasHire({ status: request.status, cancelled: request.cancelled ?? false });
   // The app's `_isOwner && !s.status.awaitingReview`: a project an admin still holds, or turned down, has no offers.
   const awaitingReview = request.status === "pending" || request.status === "rejected";
@@ -187,8 +189,9 @@ export default async function MyRequestPage({ params }: Params) {
           state, inside the card as the app's is. The new backend's doors alone. Its first warning names the hired
           contractor, as the app's `confirmCancelProject(contractorName: approved.contractorName)` does — from the accepted
           quote this page already reads («المقاول» for one that names nobody); with no accepted quote there is no card, as
-          the app draws none, and the cancel stands alone. */}
-      {onNewBackend && request.status === "inProgress" && (approved ? (
+          the app draws none, and the cancel stands alone. Once the hire has ended (done, or cancelled) the card stays, as the
+          app's does, saying how and with whom, with «قيّم المقاول» while the review may be written; no step, no cancel. */}
+      {onNewBackend && (request.status === "inProgress" || (ended && approved)) && (approved ? (
         <CompleteProject
           customerPhone={phone}
           customerName={approved.customerName ?? ""}
@@ -197,13 +200,15 @@ export default async function MyRequestPage({ params }: Params) {
           contractorPhone={approved.contractorPhone ?? ""}
           hire={{
             contractorName: approved.contractorName,
-            contractorId: found.hire?.chatId ? null : approved.contractorId || null,
+            contractorId: ended || found.hire?.chatId ? null : approved.contractorId || null,
             chatId: found.hire?.chatId ?? null,
             page: found.hire?.page ?? null,
             projectSummary: projectLabelOf(request.serviceDetails),
+            ended,
+            review: reviewOnCard(found.review, approved.contractorId ?? ""),
           }}
         >
-          <CancelProject projectId={serviceDate} contractorName={approved.contractorName} />
+          {!ended && <CancelProject projectId={serviceDate} contractorName={approved.contractorName} />}
         </CompleteProject>
       ) : (
         <CancelProject projectId={serviceDate} contractorName="" />

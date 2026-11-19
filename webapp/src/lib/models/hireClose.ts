@@ -72,17 +72,93 @@ export function hireCloseOf(page: MilestonesPage | null): HireClose {
 }
 
 /**
- * The card's line under its title, naming the hired contractor (the app's `_completionCard` while the hire is not over). The app
- * adds its review line after states 1 and 4 (`$review`); this page offers no review, so it adds none. State 2 is the chat's own
- * line for the close that waits (closeWaitsLine).
+ * The card's line under its title, naming the hired contractor (the app's `_completionCard` while the hire is not over), with the
+ * app's review line after states 1 and 4 (`$review`, reviewSuffix). State 2 is the chat's own line for the close that waits
+ * (closeWaitsLine).
  */
-export function hireCloseLine(close: HireClose, name: string): string {
+export function hireCloseLine(close: HireClose, name: string, review: ReviewStanding | null = null): string {
   switch (close.stands) {
     // A-a: the close is the contractor's to accept.
-    case "none": return `عندما ينتهي ${name} من العمل، اضغط «تم إنجاز المشروع» ليصله طلب الإغلاق. يُغلق المشروع بعد موافقته ويُضاف إلى أعماله المنجزة.`;
+    case "none": return `عندما ينتهي ${name} من العمل، اضغط «تم إنجاز المشروع» ليصله طلب الإغلاق. يُغلق المشروع بعد موافقته ويُضاف إلى أعماله المنجزة.${reviewSuffix(review)}`;
     case "mine": return closeWaitsLine(close.closing, name);
     case "theirs": return `طلب ${name} إغلاق المشروع`;
     // Nothing can be asked of them: the customer confirms alone, as before A-a.
-    case "gone": return `عندما ينتهي ${name} من العمل، أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.`;
+    case "gone": return `عندما ينتهي ${name} من العمل، أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.${reviewSuffix(review)}`;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Once the hire has ended, and the review of the contractor (the app's `_completionCard` for a completed or cancelled project,
+// `_askReviewStanding`, `_mayReview`, `_openReviewComposer`).
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** Where the customer stands on reviewing the hired contractor for this project (the app's ReviewStanding: F2's two answers, each
+ *  the store's own): their review is written (and shown), and one may be written now. After a moderator took a review down,
+ *  neither: the card then says neither «thank you» nor «rate them». */
+export interface ReviewStanding { written: boolean; mayWrite: boolean }
+
+/** The standing as it reaches the card: with the contractor's account to file the review by, handed on only while the composer is
+ *  offered (null otherwise). null where the store was not asked: no accepted offer, or one whose contractor has no address. */
+export type ReviewOnCard = (ReviewStanding & { account: string | null }) | null;
+
+/** The composer is offered (the app's `_mayReview`): the store was asked, nothing is written, and the store says one may be. */
+export const mayReview = (review: ReviewStanding | null): boolean => review !== null && !review.written && review.mayWrite;
+
+/** What the page hands the card: the standing, and the account only while the composer is offered. */
+export function reviewOnCard(review: ReviewStanding | null | undefined, account: string): ReviewOnCard {
+  if (!review) return null;
+  return { written: review.written, mayWrite: review.mayWrite, account: mayReview(review) && account !== "" ? account : null };
+}
+
+/** What states 1 and 4 add after their line (the app's `review`): thanks for a review written, the invitation while one may be
+ *  written, else nothing. */
+export function reviewSuffix(review: ReviewStanding | null): string {
+  if (review?.written) return " شكرًا، تم تسجيل تقييمك له.";
+  return mayReview(review) ? " ويمكنك تقييمه الآن." : "";
+}
+
+/** How the project ended, once it has (the app's isCompleted, and isCancelled: closed with a cancel stamped on it); null while it
+ *  has not. */
+export type HireEnded = "completed" | "cancelled";
+export function projectEndedOf(request: { status: string; cancelled?: boolean }): HireEnded | null {
+  if (request.status === "completed") return "completed";
+  return request.status === "closed" && request.cancelled === true ? "cancelled" : null;
+}
+
+/** The card's title once the hire has ended (the app's `_completionCard`; «تم إلغاء المشروع» is its kCancelProjectDone). */
+export const HIRE_ENDED_TITLE: Record<HireEnded, string> = { completed: "اكتمل المشروع", cancelled: "تم إلغاء المشروع" };
+
+/** The card's line once the hire has ended: thanks for a review written; the question while one may be written; else where the
+ *  project stands, with whom. */
+export function hireEndedLine(ended: HireEnded, name: string, review: ReviewStanding | null): string {
+  if (review?.written) return `شكرًا، تم تسجيل تقييمك لـ ${name}.`;
+  if (mayReview(review)) return `كيف كان أداء ${name}؟ تقييمك يساعد غيرك على الاختيار.`;
+  return ended === "completed" ? `تم تسجيل إنجاز المشروع مع ${name}.` : `أُلغي المشروع مع ${name}.`;
+}
+
+/** The card's button to the review composer, while it is offered, the hire ended or not. */
+export const RATE_CONTRACTOR = "قيّم المقاول";
+
+/** The card's review door as it stands: the standing (the server's, and what the box said after it), the box open, a send out. */
+export interface ReviewDoor { standing: ReviewStanding | null; open: boolean; sending: boolean }
+
+/** What happens at the door: «قيّم المقاول» pressed; the box closed; a send started, and answered (whatever it came to); the
+ *  review filed; refused by name («already», or another refusal). */
+export type ReviewEvent = "open" | "close" | "sending" | "settled" | "reviewed" | "refused";
+
+/**
+ * The door after each event (the app's `_openReviewComposer`): the box opens only while the composer is offered and no send is
+ * out (a box closed while its send was out waits for its answer, as the app waits for `outcome.settled`); filed, the review is
+ * written and none may be written again (the app's setState, no read); refused by name, the box closes and the standing stays
+ * until the page is read again (after «already», the opener reads it, as the app asks the store again).
+ */
+export function reviewDoorAfter(door: ReviewDoor, event: ReviewEvent): ReviewDoor {
+  switch (event) {
+    case "open": return mayReview(door.standing) && !door.sending ? { ...door, open: true } : door;
+    case "close": return { ...door, open: false };
+    case "sending": return { ...door, sending: true };
+    case "settled": return { ...door, sending: false };
+    case "reviewed": return { standing: { written: true, mayWrite: false }, open: false, sending: door.sending };
+    case "refused": return { ...door, open: false };
   }
 }

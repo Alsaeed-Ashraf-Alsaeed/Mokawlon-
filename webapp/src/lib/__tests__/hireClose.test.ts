@@ -26,7 +26,7 @@ function literalAfter(src: string, marker: string): string {
 }
 
 const NAME = "مؤسسة السباكة";
-/** The Dart's words for the card's line, with the contractor named and the review line the site's page never offers. */
+/** The Dart's words for the card's line, with the contractor named and no review line (the store was not asked, or says none). */
 const said = (marker: string) => literalAfter(SECTION, marker).replaceAll("$name", NAME).replace("$review", "");
 
 const ask = (over: Partial<OpenAsk> = {}): OpenAsk =>
@@ -50,8 +50,19 @@ describe("the card's words, the app's word for word", () => {
     expect(SECTION).toContain("HireCloseStands.mine => closeWaitsLine(closing!, otherName: name),");
     expect(m.hireCloseLine({ stands: "mine", closing: ask({ mine: true }) }, NAME)).toBe(closeWaitsLine(ask({ mine: true }), NAME));
     expect(m.hireCloseLine({ stands: "mine", closing: ask({ mine: true }) }, NAME)).toBe(`طلبت إغلاق المشروع، وهو بانتظار رد ${NAME}`);
-    // The review line the app appends after states 1 and 4 is not this page's: it offers no review.
+    // The review line the app appends after states 1 and 4 (`$review`), and only there.
     expect(SECTION).toMatch(/HireCloseStands\.none => '[^']*'\s*\n\s*'[^']*\$review',/);
+    expect(SECTION).toMatch(/HireCloseStands\.gone => '[^']*\$review',/);
+    const may = { written: false, mayWrite: true };
+    const written = { written: true, mayWrite: false };
+    const review = (r: { written: boolean; mayWrite: boolean } | null) => (r?.written ? " شكرًا، تم تسجيل تقييمك له." : r?.mayWrite ? " ويمكنك تقييمه الآن." : "");
+    expect(SECTION).toContain(`(_review?.written ?? false) ? '${review(written)}' : _mayReview(approved) ? '${review(may)}' : '';`);
+    for (const r of [null, may, written, { written: false, mayWrite: false }]) {
+      expect(m.hireCloseLine({ stands: "none" }, NAME, r)).toBe(said("HireCloseStands.none =>") + review(r));
+      expect(m.hireCloseLine({ stands: "gone" }, NAME, r)).toBe(said("HireCloseStands.gone =>") + review(r));
+      expect(m.hireCloseLine({ stands: "theirs", closing: ask() }, NAME, r)).toBe(said("HireCloseStands.theirs =>"));
+      expect(m.hireCloseLine({ stands: "mine", closing: ask({ mine: true }) }, NAME, r)).toBe(closeWaitsLine(ask({ mine: true }), NAME));
+    }
     expect(m.HIRE_CLOSE_TITLE).toBe(literalAfter(SECTION, ": cancelled\n                          ? kCancelProjectDone\n                          :"));
     expect(m.HIRE_CLOSE_LABELS.done).toBe(literalAfter(SECTION, "_hireButton('hireCloseAsk',"));
     expect(m.HIRE_CLOSE_LABELS.done).toBe(literalAfter(SECTION, "_hireButton('hireFinishAlone',"));
@@ -309,5 +320,91 @@ describe("the card, drawn in each state", () => {
     const firebase = await draw(null);
     expect(firebase).toContain("تأكيد إنجاز المشروع");
     expect(firebase).not.toContain("data-hire-close");
+  });
+});
+
+describe("once the hire has ended, and the review of the contractor (the app's _completionCard, _mayReview, _openReviewComposer)", () => {
+  const may = { written: false, mayWrite: true };
+  const written = { written: true, mayWrite: false };
+  const takenDown = { written: false, mayWrite: false };
+
+  it("the titles, the lines and the button, the app's word for word", async () => {
+    const m = await import("@/lib/models/hireClose");
+    const { RATE_THANKS } = await import("@/lib/models/chatAbout");
+    const { CANCEL_PROJECT_DONE } = await import("@/components/me/CancelProject");
+    expect(m.HIRE_ENDED_TITLE.completed).toBe(literalAfter(SECTION, "completed\n                      ?"));
+    expect(SECTION).toContain("const String kCancelProjectDone = 'تم إلغاء المشروع';");
+    expect(m.HIRE_ENDED_TITLE.cancelled).toBe(literalAfter(SECTION, "const String kCancelProjectDone ="));
+    expect(m.HIRE_ENDED_TITLE.cancelled).toBe(CANCEL_PROJECT_DONE);
+    const ended = SECTION.slice(SECTION.indexOf("            ended\n                ? (_review?.written ?? false)"));
+    const line = (marker: string) => literalAfter(ended, marker).replaceAll("$name", NAME);
+    expect(m.hireEndedLine("completed", NAME, written)).toBe(line("? (_review?.written ?? false)\n                    ?"));
+    expect(m.hireEndedLine("cancelled", NAME, written)).toBe(line("? (_review?.written ?? false)\n                    ?"));
+    expect(m.hireEndedLine("completed", NAME, may)).toBe(line(": _mayReview(approved)\n                        ?"));
+    expect(m.hireEndedLine("cancelled", NAME, may)).toBe(`كيف كان أداء ${NAME}؟ تقييمك يساعد غيرك على الاختيار.`);
+    for (const r of [null, takenDown]) {
+      expect(m.hireEndedLine("completed", NAME, r)).toBe(line(": completed\n                            ?"));
+      expect(m.hireEndedLine("cancelled", NAME, r)).toBe(line(": completed\n                            ? 'تم تسجيل إنجاز المشروع مع $name.'\n                            :"));
+    }
+    expect(m.RATE_CONTRACTOR).toBe(literalAfter(SECTION, "icon: Icon(Icons.rate_review_outlined, size: 17.r),\n                label: Text("));
+    expect(SECTION).toContain(`content: Text('${RATE_THANKS}')`);
+  });
+
+  it("the rules: the composer offered only while nothing is written and the store says one may be; ended only done, or closed with a cancel; the account handed on only while offered", async () => {
+    const m = await import("@/lib/models/hireClose");
+    expect([null, may, written, takenDown, { written: true, mayWrite: true }].map(m.mayReview)).toEqual([false, true, false, false, false]);
+    expect(SECTION).toContain("_canReview(approved) && !(_review?.written ?? false) && (_review?.mayWrite ?? false);");
+    expect([
+      { status: "completed" }, { status: "closed", cancelled: true }, { status: "closed", cancelled: false }, { status: "closed" },
+      { status: "inProgress", cancelled: true }, { status: "open" },
+    ].map(m.projectEndedOf)).toEqual(["completed", "cancelled", null, null, null, null]);
+    expect(dart("data/models/asked_service_model.dart")).toContain("bool get isCancelled => status == AskedServiceStatus.closed && cancelledAt.isNotEmpty;");
+    expect(m.reviewOnCard(may, "acc-1")).toEqual({ ...may, account: "acc-1" });
+    expect(m.reviewOnCard(may, "")).toEqual({ ...may, account: null });
+    expect([written, takenDown].map((r) => m.reviewOnCard(r, "acc-1"))).toEqual([{ ...written, account: null }, { ...takenDown, account: null }]);
+    expect([m.reviewOnCard(null, "acc-1"), m.reviewOnCard(undefined, "acc-1")]).toEqual([null, null]);
+  });
+
+  it("the door: opens only while offered and no send is out; filed, written for good; refused, closed with the standing kept", async () => {
+    const { reviewDoorAfter: after } = await import("@/lib/models/hireClose");
+    const door = (standing: { written: boolean; mayWrite: boolean } | null, open = false, sending = false) => ({ standing, open, sending });
+    expect(after(door(may), "open")).toEqual(door(may, true));
+    expect([after(door(written), "open"), after(door(null), "open"), after(door(may, false, true), "open")])
+      .toEqual([door(written), door(null), door(may, false, true)]);
+    expect(after(door(may, true), "close")).toEqual(door(may));
+    expect(after(door(may, true), "sending")).toEqual(door(may, true, true));
+    expect(after(door(may, false, true), "settled")).toEqual(door(may));
+    expect(after(door(may, true, true), "reviewed")).toEqual(door(written, false, true));
+    expect(after(door(may, true), "refused")).toEqual(door(may));
+  });
+
+  it("the card once ended: its title and line, «قيّم المقاول» only while offered, and no step and no cancel", async () => {
+    const { CompleteProject } = await import("@/components/me/CompleteProject");
+    const m = await import("@/lib/models/hireClose");
+    const draw = (ended: "completed" | "cancelled" | null, review: unknown, children?: unknown) => renderToStaticMarkup(createElement(CompleteProject, {
+      customerPhone: "", customerName: "", serviceDate: "p-1", serviceDetails: "ترميم", contractorPhone: "",
+      hire: { contractorName: NAME, contractorId: null, chatId: null, page: null, projectSummary: "ترميم", ended, review: review as never },
+    }, children as never));
+    const steps = (html: string) => [...html.matchAll(/data-hire-step="([a-z]+)"/g)].map((x) => x[1]);
+    for (const ended of ["completed", "cancelled"] as const) {
+      const offered = draw(ended, { ...may, account: "acc-1" }, createElement("button", { "data-cancel": "" }, "إلغاء المشروع"));
+      expect(offered).toContain(`data-hire-ended="${ended}"`);
+      expect(offered).toContain(m.HIRE_ENDED_TITLE[ended]);
+      expect(offered).toContain(m.hireEndedLine(ended, NAME, may));
+      expect(steps(offered)).toEqual(["review"]);
+      expect(offered).toContain(m.RATE_CONTRACTOR);
+      expect(offered).not.toContain("data-cancel");
+      for (const r of [{ ...written, account: null }, { ...takenDown, account: null }, null]) {
+        const html = draw(ended, r);
+        expect(steps(html), JSON.stringify(r)).toEqual([]);
+        expect(html).toContain(m.hireEndedLine(ended, NAME, r));
+      }
+    }
+    // While the work is under way: state 1's line carries the invitation, and «قيّم المقاول» follows the cancel.
+    const under = draw(null, { ...may, account: "acc-1" }, createElement("button", { "data-cancel": "" }, "إلغاء المشروع"));
+    expect(under).toContain(m.hireCloseLine({ stands: "none" }, NAME, may));
+    expect(steps(under)).toEqual(["ask", "review"]);
+    expect(under.indexOf("data-cancel")).toBeLessThan(under.indexOf('data-hire-step="review"'));
+    expect(SECTION.indexOf("kCancelProjectButton,")).toBeLessThan(SECTION.indexOf("onPressed: () => _openReviewComposer(approved),"));
   });
 });
