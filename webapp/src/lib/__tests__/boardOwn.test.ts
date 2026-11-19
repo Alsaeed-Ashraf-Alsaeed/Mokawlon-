@@ -351,6 +351,15 @@ describe("ONE read for the whole board", () => {
     stores.marked = false;
   });
 
+  it("a card the visitor withdrew here is drawn no more, whatever an older page still lists", () => {
+    hooks.i = 0;
+    expect(BoardCardItem({ projectId: ID, details: "", index: 0, children: "x" })).not.toBeNull();
+    ownProjects.forget(ID);
+    hooks.slots.clear();
+    hooks.i = 0;
+    expect(BoardCardItem({ projectId: ID, details: "", index: 0, children: "x" })).toBeNull();
+  });
+
   it("the card goes through the doors' item only when the board asks, and only for a card with an id", () => {
     expect((RequestCard({ request: CARD }) as El).type).toBe("li");
     expect((RequestCard({ request: CARD, ownDoors: true }) as El).type).toBe(BoardCardItem);
