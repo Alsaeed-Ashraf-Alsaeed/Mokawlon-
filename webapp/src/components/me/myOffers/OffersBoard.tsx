@@ -7,28 +7,37 @@
  * «عروضي» on the new backend, as the app's page lays it out (my_offers_page.dart): the nine chips first — the first thing
  * under the title since «ملخص عروضك» went (17 Nov 2026) — in a glassy bar that stays under the header while the list
  * scrolls; under them, what the chosen chip holds and the order the list is in; then the offers, or the chip's own empty
- * line; then «عرض المزيد» while there are more, «لا توجد عروض أخرى» at the end.
+ * line; then the list's foot: «عرض المزيد» while there are more, «لا توجد عروض أخرى» at the end.
  *
- * Everything that changes the list is a LINK the server answers (`?chip=` `?sort=` `?cursor=`): the page works with no
- * script, a chip opens in a tab of its own, and the address says what is shown. With the script, a press is a navigation
- * in a transition: the chip, the line under it and the order change at once (optimistic), the list dims until the server
- * answers, then the cards that stay glide into place and the new ones rise in; the list goes back to its top as the
- * app's does, if it was scrolled past.
+ * ONE list that grows, fifteen at a time, as the app's does (my_offers_page.dart: `_onScroll` asks for the next page once
+ * the list's end is within a screen, and its ListEndFooter keeps «عرض المزيد» for a list too short to scroll): V's
+ * `AppendList` with `auto`, its next page read by the page's own Server Function under the same chip and order
+ * (`load`), and added under the rest. A page that does not come says «تعذر تحميل المزيد من العروض», and the list asks
+ * no more by itself until «عرض المزيد» is pressed (the app's `_error`). Under the control is a real `?cursor=` link, so a
+ * reader with no script, and a crawler, still reach the next page as a page of its own.
+ *
+ * A chip or an order is a LINK the server answers (`?chip=` `?sort=`): the page works with no script, a chip opens in a
+ * tab of its own, and the address says what is shown. With the script, a press is a navigation in a transition: the
+ * chip, the line under it and the order change at once (optimistic), the list dims until the server answers, then the
+ * new chip's first page rises in, its own list (the app's `_reloadFromTop`: the first page again, never as deep as the
+ * last chip went); the list goes back to its top as the app's does, if it was scrolled past. A read again of the same
+ * chip (the tab shown again, the visitor's own action) keeps the list as deep as it went (AppendList).
  *
  * The counts are the first page's (D19 sends them with no cursor), kept while the visitor pages on, as the app keeps
  * them; a page reached with no first page before it shows the chips without numbers, as the app does when none came.
  */
-import Link from "next/link";
-import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE, FAST, seconds } from "@/lib/motion";
+import { AppendList } from "@/components/layout/AppendList";
+import type { LoadMore } from "@/components/layout/appendWalk";
 import {
-  MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_VIEW_COOKIE, filterWords, myOffersHref, myOffersViewValue,
-  type OfferCounts, type OfferFilter, type OfferSort,
+  MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_MORE_FAILED, MY_OFFERS_VIEW_COOKIE, filterWords,
+  myOffersHref, myOffersViewValue, type OfferCounts, type OfferFilter, type OfferSort,
 } from "@/lib/models/myOffers";
 import { OfferChips, type GoTo } from "./OfferChips";
-import { OfferCardsList } from "./OfferCardsList";
+import { OFFER_GRID, OfferRow } from "./OfferRow";
 import { OfferSortMenu } from "./OfferSortMenu";
 import { OfferIcon } from "./icons";
 import { useCalm } from "./TweenCount";
@@ -41,16 +50,22 @@ export function OffersBoard({
   sort,
   counts,
   items,
+  cursor,
   more,
+  load,
 }: {
   filter: OfferFilter;
   sort: OfferSort;
   /** The first page's counts; null on a later page. */
   counts: OfferCounts | null;
-  /** The cards, drawn on the server, each by its offer's key. */
+  /** The page's cards, drawn on the server, each by its offer's key. */
   items: { key: string; card: React.ReactNode }[];
-  /** The next page's address, or null after the last. */
+  /** Where the list goes on from after them (D19's cursor), or null after the last. */
+  cursor: string | null;
+  /** The next page's own address (`?cursor=`), the link under «عرض المزيد»; null after the last. */
   more: string | null;
+  /** Reads the page after a cursor, under this chip and order: the page's Server Function. */
+  load: LoadMore;
 }) {
   const router = useRouter();
   const calm = useCalm();
@@ -60,6 +75,21 @@ export function OffersBoard({
   // The last counts a first page sent, kept while the visitor pages on (UsersCubit.myOffersCounts).
   const [kept, keep] = useState<OfferCounts | null>(counts);
   if (counts !== null && counts !== kept) keep(counts);
+  // The first page's rows, the same nodes until the server draws the page again: AppendList reads a new first page as a
+  // read again, and reads the pages under it again from its cursor (appendWalk.ts), so a draw of this board alone (a
+  // chip pressed, its answer pending) must hand it the same ones.
+  const firstPage = useMemo(
+    () => (
+      <AnimatePresence mode="popLayout" initial={false}>
+        {items.map((item, i) => (
+          <OfferRow key={item.key} index={i}>
+            {item.card}
+          </OfferRow>
+        ))}
+      </AnimatePresence>
+    ),
+    [items],
+  );
 
   // The chip and the order kept for the session (the app's UsersCubit), and the address made to say them when the page
   // opened on them with none of its own («عروضي» from the menu).
@@ -74,18 +104,17 @@ export function OffersBoard({
     // A new tab, a window, a download: the browser's own.
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    const paging = next.filter === undefined && next.sort === undefined;
     // The chip or the order already shown: nothing to ask (the app's _changeFilter and _changeSort).
-    if (!paging && (next.filter ?? asked.filter) === asked.filter && (next.sort ?? asked.sort) === asked.sort) return;
+    if ((next.filter ?? asked.filter) === asked.filter && (next.sort ?? asked.sort) === asked.sort) return;
     // The list back at its top, if it was scrolled past (the app jumps its list to the top on a chip or an order).
-    if (!paging && top.current && top.current.getBoundingClientRect().top < 0) {
+    if (top.current && top.current.getBoundingClientRect().top < 0) {
       top.current.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
     }
     // Kept before the server is asked: «الكل» and «الأحدث» are the bare address, which the page reads by the session's.
-    if (!paging) keepView(next.filter ?? asked.filter, next.sort ?? asked.sort);
+    keepView(next.filter ?? asked.filter, next.sort ?? asked.sort);
     startTransition(() => {
-      if (!paging) ask(next);
-      router.push(href, { scroll: paging });
+      ask(next);
+      router.push(href, { scroll: false });
     });
   };
 
@@ -121,24 +150,37 @@ export function OffersBoard({
               <EmptyOffers key={filter} filter={filter} />
             </motion.div>
           ) : (
-            <OfferCardsList items={items} dim={pending} />
+            <motion.div
+              data-offer-list=""
+              aria-busy={pending || undefined}
+              animate={{ opacity: pending ? 0.55 : 1 }}
+              transition={{ duration: seconds(FAST), ease: EASE.enter }}
+            >
+              {/* A list of its own per chip and order: a new one starts at its first page, as the app's does. */}
+              <AppendList
+                key={`${filter}.${sort}`}
+                auto
+                listClassName={OFFER_GRID}
+                initialNext={cursor}
+                initialHref={more}
+                load={load}
+                label={MY_OFFERS_MORE}
+                // Said by the list when it runs out under the reader; a first page that is the last says it below.
+                endLabel={cursor ? MY_OFFERS_END : undefined}
+                failedLabel={MY_OFFERS_MORE_FAILED}
+              >
+                {firstPage}
+              </AppendList>
+            </motion.div>
           )}
         </div>
 
-        {items.length > 0 &&
-          (more ? (
-            <div className="mt-8 flex justify-center">
-              <Link href={more} prefetch={false} data-offer-more="" onClick={(e) => go(e, more, {})} className="btn btn-quiet text-sm">
-                {MY_OFFERS_MORE}
-              </Link>
-            </div>
-          ) : (
-            <p data-offer-end="" className="mt-8 flex items-center justify-center gap-2.5 text-xs text-accent/75">
-              <span aria-hidden="true" className="h-px w-6 bg-accent/30" />
-              {MY_OFFERS_END}
-              <span aria-hidden="true" className="h-px w-6 bg-accent/30" />
-            </p>
-          ))}
+        {/* The app's foot under a list that ended on its first page («لا توجد عروض أخرى»), in the look of AppendList's own. */}
+        {items.length > 0 && !cursor && (
+          <p data-offer-end="" className="mt-10 text-center text-sm text-ink-faint">
+            {MY_OFFERS_END}
+          </p>
+        )}
       </section>
     </MotionConfig>
   );

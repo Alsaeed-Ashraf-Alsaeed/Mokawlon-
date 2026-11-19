@@ -82,8 +82,8 @@ describe("«عروضي» opened again", () => {
     expect(doc.cookie).not.toMatch(/max-age|expires/i);
     const board = readFileSync(join(__dirname, "..", "..", "components/me/myOffers/OffersBoard.tsx"), "utf8");
     const go = board.slice(board.indexOf("const go: GoTo = (event, href, next) => {"));
-    expect(go.indexOf("if (!paging) keepView(next.filter ?? asked.filter, next.sort ?? asked.sort);")).toBeGreaterThan(0);
-    expect(go.indexOf("if (!paging) keepView(")).toBeLessThan(go.indexOf("router.push(href, { scroll: paging });"));
+    expect(go.indexOf("    keepView(next.filter ?? asked.filter, next.sort ?? asked.sort);")).toBeGreaterThan(0);
+    expect(go.indexOf("    keepView(next.filter ?? asked.filter, next.sort ?? asked.sort);")).toBeLessThan(go.indexOf("router.push(href, { scroll: false });"));
     // Shown on a chip and an order with none in its address, the address is made to say them.
     expect(board).toContain('if (window.location.search === "" && (filter !== "all" || sort !== "latest")) {\n      window.history.replaceState(null, "", myOffersHref(filter, sort));');
   });

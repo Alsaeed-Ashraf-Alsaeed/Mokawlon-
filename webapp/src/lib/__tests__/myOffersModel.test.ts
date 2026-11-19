@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applicationFromJson, type QuoteRound } from "@/lib/models/application";
 import {
-  BREAKDOWN_LINES, MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_TITLE, OFFER_FILTERS, OFFER_SORTS,
+  BREAKDOWN_LINES, MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_MORE_FAILED, MY_OFFERS_PAGE, MY_OFFERS_TITLE,
+  OFFER_FILTERS, OFFER_SORTS,
   OFFER_SORT_TOOLTIP, QUOTE_NO_PRICE, breakdownMismatch, cardEdge, chipFromStatus, chipFromWire, filterWords, formatVisitMoment,
   isWorkWon, matchesFilter, messagesCustomer, myOffersHref, offerCountsFrom, offerFilterFrom, offerFilterFromWire, offerSortFrom,
   offerTitle, offerUpdatesFor, pillTone, quoteDuration, riyadhDay, sortLabel, stageDays, stagesHeading, stagesMismatch,
@@ -158,6 +159,11 @@ describe("the card: its pill, its edge, its title, «مراسلة العميل»
     expect(page).toContain(`'${MY_OFFERS_EMPTY_CAPTION}',`);
     expect(page).toContain(`endLabel: '${MY_OFFERS_END}',`);
     expect(dart("ui/widgets/list_footer.dart")).toContain(`this.loadMoreLabel = '${MY_OFFERS_MORE}',`);
+    // A page that did not come, in the foot's own words, and the page the list grows by: fifteen a fetch.
+    expect(MY_OFFERS_MORE_FAILED).toBe("تعذر تحميل المزيد من العروض");
+    expect(page).toContain(`: '${MY_OFFERS_MORE_FAILED}',`);
+    expect(MY_OFFERS_PAGE).toBe(15);
+    expect(dart("data/api/quotes_api.dart")).toContain(`static const int pageSize = ${MY_OFFERS_PAGE};`);
   });
 
   it("the offer line's words (QuoteLine): no price, the duration, the four lines, the milestones and the notes that they do not add up", () => {

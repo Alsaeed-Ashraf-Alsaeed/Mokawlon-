@@ -172,6 +172,12 @@ export const MY_OFFERS_TITLE = "عروضي";
 export const MY_OFFERS_EMPTY_CAPTION = "تصفح المشاريع المعروضة وقدّم عرض سعر، وستجد كل عروضك هنا.";
 export const MY_OFFERS_MORE = "عرض المزيد";
 export const MY_OFFERS_END = "لا توجد عروض أخرى";
+/** The foot's words when the next page did not come (my_offers_page.dart's ListEndFooter `error`). */
+export const MY_OFFERS_MORE_FAILED = "تعذر تحميل المزيد من العروض";
+
+/** How many offers one read of «عروضي» asks for, the first page and each one added under it: the app's
+ *  `QuotesApi.pageSize` (quotes_api.dart), the page the app's list grows by as it is scrolled. */
+export const MY_OFFERS_PAGE = 15;
 
 /** my_offers_page.dart's `_open`: an offer whose project is no longer shown (the customer deleted it, or it left the
  *  board) is said so in the app's alert toast, and the contractor stays on «عروضي» — «an ordinary outcome», never a

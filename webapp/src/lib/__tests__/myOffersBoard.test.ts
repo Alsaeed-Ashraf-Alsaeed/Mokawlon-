@@ -51,10 +51,11 @@ function marked(html: string, tag: string, attr: string): Map<string, string> {
 }
 const hrefOf = (tagHtml: string) => /href="([^"]*)"/.exec(tagHtml)?.[1]?.replace(/&amp;/g, "&") ?? null;
 
-async function board(props: Partial<{ filter: string; sort: string; counts: unknown; items: { key: string; card: unknown }[]; more: string | null }> = {}) {
+async function board(props: Partial<{ filter: string; sort: string; counts: unknown; items: { key: string; card: unknown }[]; cursor: string | null; more: string | null }> = {}) {
   const { OffersBoard } = await import("@/components/me/myOffers/OffersBoard");
   return renderToStaticMarkup(createElement(OffersBoard, {
-    filter: "all", sort: "latest", counts: null, items: [], more: null, ...props,
+    filter: "all", sort: "latest", counts: null, items: [], cursor: null, more: null,
+    load: async () => ({ rows: null, next: null, href: null }), ...props,
   } as Parameters<typeof OffersBoard>[0]));
 }
 async function card(o: MyOffer, city: string | null = "الرياض") {
@@ -127,7 +128,7 @@ describe("the list's states", () => {
       const at = html.indexOf(`data-offer-empty="${filter}"`);
       said.push(at < 0 ? "" : text(html.slice(html.indexOf(">", at) + 1)));
       expect(html).not.toContain("data-offer-end");
-      expect(html).not.toContain("data-offer-more");
+      expect(html).not.toContain("data-append-end");
     }
     const caption = "تصفح المشاريع المعروضة وقدّم عرض سعر، وستجد كل عروضك هنا.";
     expect(said).toEqual([
@@ -136,17 +137,25 @@ describe("the list's states", () => {
     ].map((l) => `${l} ${caption}`));
   });
 
-  it("the cards in the order given, each by its key; «عرض المزيد» to the next page while there is one, «لا توجد عروض أخرى» after the last", async () => {
+  it("the cards in the order given, each by its key, each a row of the list; «عرض المزيد» while there is a next page — a link to its own address — and «لا توجد عروض أخرى» under a first page that is the last", async () => {
     const items = [1, 2, 3].map((n) => ({ key: Q(n), card: createElement("p", { "data-card": n }, `بطاقة ${n}`) }));
     const more = "/me/offers?chip=open&cursor=abc";
-    const paged = await board({ filter: "open", items, more });
+    const paged = await board({ filter: "open", items, cursor: "abc", more });
     expect([...paged.matchAll(/data-card="(\d)"/g)].map((m) => m[1])).toEqual(["1", "2", "3"]);
-    const link = marked(paged, "a", "data-offer-more").get("") ?? "";
-    expect([hrefOf(link), text(link)]).toEqual([more, "عرض المزيد"]);
+    // Each card in its own row of one list, the rows in the order given.
+    const list = /<ul class="relative grid grid-cols-1 gap-5 xl:grid-cols-2">([\s\S]*?)<\/ul>/.exec(paged)?.[1] ?? "";
+    expect([...list.matchAll(/<li data-offer-row="" class="min-w-0"[^>]*><div class="rise-in h-full" style="--i:(\d)"><p data-card="(\d)"/g)].map((m) => [m[1], m[2]]))
+      .toEqual([["0", "1"], ["1", "2"], ["2", "3"]]);
+    // The list's control: «عرض المزيد», a real link to the next page's address, the one link in its row.
+    const control = marked(paged, "div", "data-append-end").get("") ?? "";
+    expect([...control.matchAll(/<a\b[^>]*>/g)].map((a) => hrefOf(a[0]))).toEqual([more]);
+    expect(text(control)).toBe("عرض المزيد");
     expect(paged).not.toContain("data-offer-end");
+    expect(text(paged)).not.toContain("لا توجد عروض أخرى");
     const last = await board({ filter: "open", items });
     expect(text(marked(last, "p", "data-offer-end").get("") ?? "")).toBe("لا توجد عروض أخرى");
-    expect(last).not.toContain("data-offer-more");
+    expect(last).not.toContain("data-append-end");
+    expect(text(last).split("لا توجد عروض أخرى")).toHaveLength(2);
   });
 });
 

@@ -1,9 +1,10 @@
 // منصة مقاولون — the contractor's «عروضي» (/me/offers) as the app's current my_offers_page.dart reads it: on the new backend
 // ONE transaction as the visitor — core's myOffers (D19) under the chip and the order the address asks (`?chip=`
-// `?sort=`), from its cursor (`?cursor=`), fifty at most, with every chip's count on the first page and each offer's talk
-// inline — every offer a card opening «عرضي على هذا المشروع» by its project's id, keyset pages with «عرض المزيد», and
-// nothing of core's account ids handed to the page; on Firebase, its fifty newest documents, unpaged. Run with its server
-// reads stood in; the offers' SQL is core's own, against a stood-in database.
+// `?sort=`), from its cursor (`?cursor=`), fifteen at most (the app's page), with every chip's count on the first page and
+// each offer's talk inline — every offer a card opening «عرضي على هذا المشروع» by its project's id, keyset pages the list
+// grows by (the page's Server Function, fifteen more under the same chip and order), and nothing of core's account ids
+// handed to the page; on Firebase, its fifty newest documents, unpaged. Run with its server reads stood in; the offers'
+// SQL is core's own, against a stood-in database.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { isValidElement, cloneElement, type ReactElement } from "react";
 import { readFileSync } from "node:fs";
@@ -136,18 +137,20 @@ async function run(mode: "api" | "firebase", params: Record<string, string> = {}
 }
 
 describe("«عروضي» on the new backend", () => {
-  it("ONE transaction as the visitor: core's myOffers, fifty at most, «الكل» and «الأحدث» from the top; the counts asked on the first page", async () => {
+  it("ONE transaction as the visitor: core's myOffers, fifteen at most (the app's page), «الكل» and «الأحدث» from the top; the counts asked on the first page", async () => {
     database([ROW(1, "open"), ROW(2, "pending"), ROW(3, null)], { all: 3, open: 1, closed: 2, active: 1 });
     const { board, cards } = await run("api");
     expect(server.asked.filter((a) => a === "asVisitor")).toEqual(["asVisitor"]);
-    expect(server.core).toEqual([{ filter: "all", sort: "latest", cursor: null, limit: 50 }]);
-    expect(listing().map((s) => s.values)).toEqual([[null, 51]]);
+    expect(server.core).toEqual([{ filter: "all", sort: "latest", cursor: null, limit: 15 }]);
+    // Fifteen asked, and the one past them that says whether another page follows.
+    expect(listing().map((s) => s.values)).toEqual([[null, 16]]);
     expect(server.statements.filter((s) => isCounts(s.text))).toHaveLength(1);
-    // Fifty asked, as Firebase's list reads fifty: core clamps any ask to fifty, so the statement alone cannot tell.
-    expect(read("app/me/offers/page.tsx")).toContain("await myOwnOffers(tx, { filter, sort, cursor, limit: SHOWN });");
-    expect(read("app/me/offers/page.tsx")).toContain("const SHOWN = 50;");
+    // The app's page: fifteen a fetch, through the API's `limit`.
+    const api = dart("data/api/quotes_api.dart");
+    expect(api).toContain("static const int pageSize = 15;");
+    expect(api).toContain("'limit': '$pageSize',");
     // The counts drawn, each chip by its name (an older build's `active` read nowhere), the chip and order asked.
-    expect(board.props).toMatchObject({ filter: "all", sort: "latest", more: null, counts: { all: 3, open: 1, closed: 2 } });
+    expect(board.props).toMatchObject({ filter: "all", sort: "latest", cursor: null, more: null, counts: { all: 3, open: 1, closed: 2 } });
     expect(board.props.counts).not.toHaveProperty("active");
     expect(cards.map((c) => c.key)).toEqual([Q(1), Q(2), Q(3)]);
   });
@@ -155,7 +158,7 @@ describe("«عروضي» on the new backend", () => {
   it("THE CHIP AND THE ORDER THE ADDRESS ASKS reach core, and core asks them: «مقبول - جارٍ» by «الأعلى سعرًا»", async () => {
     database([ROW(1, "inProgress", { status: "approved", chip: "accepted", price: "90000" })]);
     const { board } = await run("api", { chip: "accepted", sort: "priceHigh" });
-    expect(server.core).toEqual([{ filter: "accepted", sort: "priceHigh", cursor: null, limit: 50 }]);
+    expect(server.core).toEqual([{ filter: "accepted", sort: "priceHigh", cursor: null, limit: 15 }]);
     const [list] = listing();
     expect(list.text).toContain("AND (a.status = 'approved' AND r.id IS NOT NULL AND r.status NOT IN ('completed', 'closed'))");
     expect(list.text).toContain("ORDER BY nullif(a.price, 0) DESC NULLS LAST, a.id DESC");
@@ -164,7 +167,7 @@ describe("«عروضي» on the new backend", () => {
     server.core.length = 0;
     database([]);
     await run("api", { chip: "active", sort: "cheapest" });
-    expect(server.core).toEqual([{ filter: "all", sort: "latest", cursor: null, limit: 50 }]);
+    expect(server.core).toEqual([{ filter: "all", sort: "latest", cursor: null, limit: 15 }]);
   });
 
   it("A CARD PER OFFER, each under the chip the server put it under: its word, its title, its city, and the app's fallback with no chip", async () => {
@@ -252,26 +255,28 @@ describe("«عروضي» on the new backend", () => {
     expect(rendered.flatMap((r) => all(r, MessageCustomer)).map((e) => e.props)).toEqual([{ requestId: P(2), projectSummary: "ترميم رقم 2" }]);
   });
 
-  it("PAGES BY D19'S OWN CURSOR: «عرض المزيد» to the next under the same chip and order while core hands one back, none on the last; the counts on the first page only", async () => {
+  it("PAGES BY D19'S OWN CURSOR: the next page's cursor and its address under the same chip and order while core hands one back, none on the last; the counts on the first page only", async () => {
     const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
     const at = "2026-10-21 08:00:00.123456+00";
     const id = (n: number) => `01a16${String(n).padStart(3, "0")}-aaaa-7e4f-8a9b-0c1d2e3f4a5b`;
-    // Fifty-one rows as the database answers, all at one instant: fifty drawn, and the one that says there is another page.
-    database(Array.from({ length: 51 }, (_, n) => ROW(1, "open", { id: id(n), sort_key: at })));
+    // Sixteen rows as the database answers, all at one instant: fifteen drawn, and the one that says there is another page.
+    database(Array.from({ length: 16 }, (_, n) => ROW(1, "open", { id: id(n), sort_key: at })));
     const first = await run("api", { chip: "open" });
-    expect(listing().map((q) => q.values)).toEqual([[null, 51]]);
-    expect(first.items).toHaveLength(50);
-    expect(first.board.props.more).toBe(`/me/offers?chip=open&cursor=${encodeURIComponent(encodeCursor("filed", at, id(49)))}`);
+    expect(listing().map((q) => q.values)).toEqual([[null, 16]]);
+    expect(first.items).toHaveLength(15);
+    expect(first.board.props.cursor).toBe(encodeCursor("filed", at, id(14)));
+    expect(first.board.props.more).toBe(`/me/offers?chip=open&cursor=${encodeURIComponent(encodeCursor("filed", at, id(14)))}`);
     expect(server.statements.filter((s) => isCounts(s.text))).toHaveLength(1);
-    // The next page: the cursor reaches core as its key and id, no counts are asked, and the last page has no «عرض المزيد».
+    // The next page by its address (a reader with no script): the cursor reaches core as its key and id, no counts are
+    // asked, and the last page has no next.
     server.statements.length = 0; server.core.length = 0;
     database([ROW(1, "open", { id: id(60), sort_key: at })]);
-    const last = await run("api", { chip: "open", cursor: encodeCursor("filed", at, id(49)) });
-    expect(server.core).toEqual([{ filter: "open", sort: "latest", cursor: encodeCursor("filed", at, id(49)), limit: 50 }]);
-    expect(listing().map((q) => q.values)).toEqual([[null, 51, at, id(49)]]);
+    const last = await run("api", { chip: "open", cursor: encodeCursor("filed", at, id(14)) });
+    expect(server.core).toEqual([{ filter: "open", sort: "latest", cursor: encodeCursor("filed", at, id(14)), limit: 15 }]);
+    expect(listing().map((q) => q.values)).toEqual([[null, 16, at, id(14)]]);
     expect(listing()[0].text).toContain("AND (a.filed_at, a.id) < ($3::timestamptz, $4::uuid)");
     expect(server.statements.filter((s) => isCounts(s.text))).toEqual([]);
-    expect([last.items.length, last.board.props.more, last.board.props.counts]).toEqual([1, null, null]);
+    expect([last.items.length, last.board.props.cursor, last.board.props.more, last.board.props.counts]).toEqual([1, null, null, null]);
     // «الأقدم» pages forwards, by its own cursor.
     server.statements.length = 0;
     database([ROW(1, "open", { id: id(61), sort_key: at })]);
@@ -314,6 +319,68 @@ describe("«عروضي» on the new backend", () => {
     const page = dart("ui/pages/my_offers_page.dart");
     expect(page).toContain("class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<MyOffersPage> {");
     expect(page).toContain("Future<void> readAgain() => _loadMore(reset: true);");
+  });
+});
+
+describe("the list grows by the page's own Server Function (the app's _onScroll and «عرض المزيد»: fifteen more a fetch)", () => {
+  const at = "2026-10-21 08:00:00.123456+00";
+  const id = (n: number) => `01a16${String(n).padStart(3, "0")}-aaaa-7e4f-8a9b-0c1d2e3f4a5b`;
+  const FAILED = "تعذر تحميل المزيد من العروض";
+  type Load = (cursor: string) => Promise<import("@/components/layout/appendWalk").MorePage>;
+  /** «عروضي» drawn under a chip and an order with a page after its first; then the database as the next read finds it. */
+  async function drawn(params: Record<string, string>) {
+    database(Array.from({ length: 16 }, (_, n) => ROW(1, "open", { id: id(n), sort_key: at })));
+    const { board } = await run("api", params);
+    server.statements.length = 0; server.core.length = 0; server.asked.length = 0;
+    return { load: board.props.load as Load, next: board.props.cursor as string };
+  }
+
+  it("reads the NEXT FIFTEEN under the chip and the order the page was drawn under, from the cursor handed, in ONE transaction as the visitor: no counts; the quote sheet fed (not a first page), then a row per card in order; none after the last", async () => {
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const { load, next } = await drawn({ chip: "open", sort: "oldest" });
+    expect(next).toBe(encodeCursor("filedAsc", at, id(14)));
+    // The next read finds three: one the server put under another chip, which is not drawn under «نشط».
+    database([ROW(2, "open", { id: id(20), sort_key: at }), ROW(3, "closed", { id: id(21), chip: "closed", sort_key: at }), ROW(4, "open", { id: id(22), sort_key: at, price: "0" })]);
+    const page = await load(next);
+    expect(server.asked.filter((a) => a === "asVisitor")).toEqual(["asVisitor"]);
+    expect(server.core).toEqual([{ filter: "open", sort: "oldest", cursor: next, limit: 15 }]);
+    expect(listing().map((q) => q.values)).toEqual([[null, 16, at, id(14)]]);
+    expect(listing()[0].text).toContain("AND (a.filed_at, a.id) > ($3::timestamptz, $4::uuid)");
+    // Three statements' worth in the transaction: the list and its rounds (the visitor's own is asVisitor's); no counts.
+    expect(server.statements.map((q) => (isList(q.text) ? "list" : isCounts(q.text) ? "counts" : "other"))).toEqual(["list", "other"]);
+    const { RemembersBids } = await import("@/components/me/myOffers/RemembersBids");
+    const { OfferRow } = await import("@/components/me/myOffers/OfferRow");
+    const { OfferCard } = await import("@/components/me/myOffers/OfferCard");
+    const rows = page.rows as El[];
+    expect(rows[0].type).toBe(RemembersBids);
+    expect(rows[0].props).toEqual({ first: false, offers: [{ key: id(20), price: 15000, approved: false }, { key: id(22), price: 0, approved: false }] });
+    expect(rows.slice(1).map((r) => [r.type === OfferRow, r.key, r.props.index])).toEqual([[true, id(20), 0], [true, id(22), 1]]);
+    const cards = rows.slice(1).map((r) => all(r, OfferCard)[0]?.props.card as import("@/lib/data/myOffers").MyOfferCard);
+    expect(cards.map((c) => [c.key, c.standing, c.href])).toEqual([[id(20), "open", `/me/offers/${P(2)}`], [id(22), "open", `/me/offers/${P(4)}`]]);
+    expect([page.next, page.href, page.failed]).toEqual([null, null, undefined]);
+  });
+
+  it("a page with another after it hands back that page's cursor and its own address, under the same chip and order", async () => {
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const { load, next } = await drawn({ chip: "open", sort: "oldest" });
+    database(Array.from({ length: 16 }, (_, n) => ROW(1, "open", { id: id(n + 20), sort_key: at })));
+    const page = await load(next);
+    expect((page.rows as El[]).slice(1)).toHaveLength(15);
+    expect(page.next).toBe(encodeCursor("filedAsc", at, id(34)));
+    expect(page.href).toBe(`/me/offers?chip=open&sort=oldest&cursor=${encodeURIComponent(encodeCursor("filedAsc", at, id(34)))}`);
+  });
+
+  it("a cursor that is not this list's, or a visitor signed out since: nothing added, in the app's words, and nobody sent anywhere", async () => {
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const { load, next } = await drawn({ chip: "open", sort: "oldest" });
+    database([ROW(2, "open", { id: id(20), sort_key: at })]);
+    // Another order's cursor: core refuses it before any list is read.
+    expect(await load(encodeCursor("filed", at, id(14)))).toEqual({ rows: null, next: null, href: null, failed: FAILED });
+    expect(listing()).toEqual([]);
+    server.visitor = false;
+    expect(await load(next)).toEqual({ rows: null, next: null, href: null, failed: FAILED });
+    expect(server.asked.filter((a) => a.startsWith("redirect"))).toEqual([]);
+    expect(dart("ui/pages/my_offers_page.dart")).toContain(`: '${FAILED}',`);
   });
 });
 
