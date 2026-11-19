@@ -1,11 +1,11 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Section } from "@/components/layout/Section";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { RequestCard } from "@/components/RequestCard";
-import { listRequestCards } from "@/lib/data/requestCards";
 import {
   HOME_PROJECTS, HOME_PROJECTS_BOARD, HOME_PROJECTS_LIMIT, HOME_PROJECTS_POST,
 } from "@/lib/models/homeProjects";
@@ -22,7 +22,21 @@ import { SeesProjectsBoard } from "./SeesProjectsBoard";
  * names come from the catalogues the home already holds. A signed-in visitor's browser asks its own account (GET /me)
  * once per view and per return to the tab; a guest's asks nothing.
  */
-export async function HomeProjects() {
+export function HomeProjects() {
+  return (
+    <Suspense fallback={null}>
+      <ProjectsSection />
+    </Suspense>
+  );
+}
+
+/**
+ * The section: its one read, then the strip. Its data module is loaded when it renders, not when the home is imported,
+ * so a test that imports the page (homeLook, homeSnapRows) loads no database reader; inside the boundary above, such a
+ * render draws the page without the strip. The page is static (its `revalidate`), so a visitor never sees the boundary.
+ */
+export async function ProjectsSection() {
+  const { listRequestCards } = await import("@/lib/data/requestCards");
   const { cards } = await listRequestCards({ limit: HOME_PROJECTS_LIMIT });
 
   return (

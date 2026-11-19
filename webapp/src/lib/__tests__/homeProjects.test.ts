@@ -34,7 +34,7 @@ vi.mock("@/lib/data/requestCards", () => ({
   },
 }));
 
-import { HomeProjects } from "@/components/home/HomeProjects";
+import { HomeProjects, ProjectsSection } from "@/components/home/HomeProjects";
 import { SignedInBoard } from "@/components/home/SeesProjectsBoard";
 import { RequestCard } from "@/components/RequestCard";
 import {
@@ -106,6 +106,14 @@ describe("the app's words, read back from the Dart", () => {
 });
 
 describe("the home mounts it where the app draws it", () => {
+  it("the mount is a boundary around the section, which reads when it renders", () => {
+    const strip = readFileSync(join(REPO, "webapp/src/components/home/HomeProjects.tsx"), "utf8");
+    expect(strip).toMatch(/<Suspense fallback=\{null\}>\s*<ProjectsSection \/>\s*<\/Suspense>/);
+    expect(strip).toContain('const { listRequestCards } = await import("@/lib/data/requestCards");');
+    expect(strip).not.toMatch(/^import .*@\/lib\/data\//m);
+    expect(renderToStaticMarkup(createElement(HomeProjects))).toBe("");
+  });
+
   it("after the sponsored row (and the properties above it), before the contractors and the market", () => {
     const home = readFileSync(join(REPO, "webapp/src/app/page.tsx"), "utf8");
     const at = (s: string) => home.indexOf(s);
@@ -139,7 +147,7 @@ describe("the strip", () => {
   it("reads the board once, with the app's limit, and draws each project as the carousel's card", async () => {
     asked.length = 0;
     state.cards = Array.from({ length: HOME_PROJECTS_LIMIT }, (_, i) => card(i));
-    const html = renderToStaticMarkup(await HomeProjects());
+    const html = renderToStaticMarkup(await ProjectsSection());
     expect(asked).toEqual([{ limit: 15 }]);
     expect(html.match(/<li class="rise-in"/g)).toHaveLength(15);
     expect(html).toContain(`>${HOME_PROJECTS.title}</span></h2>`);
@@ -156,7 +164,7 @@ describe("the strip", () => {
 
   it("empty: the app's sentence, and «أنشر طلبك» to the project form, a guest's alone", async () => {
     state.cards = [];
-    const html = renderToStaticMarkup(await HomeProjects());
+    const html = renderToStaticMarkup(await ProjectsSection());
     expect(html).toContain(HOME_PROJECTS.empty);
     expect(html).toMatch(
       new RegExp(`<span class="group-data-\\[board-viewer=contractor\\]/board:hidden"><a [^>]*href="${HOME_PROJECTS_POST}"[^>]*>${HOME_PROJECTS.post}</a>`),

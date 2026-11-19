@@ -12,17 +12,18 @@
  * The home is one cached page for every visitor, so who is looking is asked here, after hydration, as `ContractorsOnly`
  * asks it: a guest (no sign-in mark) is asked nothing and keeps what the page draws for one. A signed-in visitor's
  * browser reads its own account (B1, GET /me, shared with any other read of it in flight), once and again each time
- * the tab comes back into view (`askAndReadOnReturn`), and the strip waits for that answer. A contractor's strip then
+ * the tab comes back into view (`askAndReadOnReturn`), and the strip waits for that answer. The mark is heard as every
+ * gate but HiddenFromOwner's hears it (`subscribeToMark`, apiDoor.test.ts). A contractor's strip then
  * drops what only a guest is offered (`data-board-viewer`: «أنشر طلبك»). A build for Firebase draws it as before.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
-import { holdsSignIn } from "@/lib/auth/signedInMark";
+import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { seesBoardFromAnswer } from "@/lib/models/homeProjects";
-import { askAndReadOnReturn, subscribeHere } from "@/components/HiddenFromOwner";
+import { askAndReadOnReturn } from "@/components/HiddenFromOwner";
 
 export function SeesProjectsBoard({ children }: { children: React.ReactNode }) {
-  const marked = useSyncExternalStore(subscribeHere, () => holdsSignIn(document.cookie), () => false);
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   if (builtSignIn !== "api" || !marked) return <div className="group/board">{children}</div>;
   return <SignedInBoard>{children}</SignedInBoard>;
 }
