@@ -5,7 +5,8 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { loadPropertyPage } from "@/lib/data/propertyPage";
-import { agoLabel } from "@/lib/models/time";
+import { arabicRelativeTime } from "@/lib/models/time";
+import { advertAgeLine } from "@/lib/models/advertAge";
 import {
   ADVERTISER_ROLE_LABEL,
   cardOfferLabel,
@@ -35,6 +36,7 @@ import { adPublisherHref } from "@/lib/models/publicProfile";
 import { SaveToggle } from "@/components/SaveToggle";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import { OwnAdvertBanner } from "@/components/marketplace/OwnAdvertBanner";
 import {
   LiveAdLicence, LiveDealChips, LiveGallery, LiveLicenceBadges, LivePrice, PropertyLiveIsland, type LiveTarget,
 } from "@/components/properties/PropertyLive";
@@ -131,7 +133,6 @@ export default async function PropertyPage({ params }: Params) {
   // Firebase's document id otherwise.
   const itemId = signIn === "api" ? p.saveKey : p.writeId;
 
-  const posted = agoLabel(p.postedAt);
   const specs = answeredSpecs(p);
   const maps = mapsHrefOf(p);
   const mapImage = staticMapUrl({ lat: p.lat, lng: p.lng });
@@ -150,6 +151,14 @@ export default async function PropertyPage({ params }: Params) {
         : null;
   // advert_age.dart's advertResponsibilityNote: an ad still waiting or refused has not been reviewed into publication.
   const reviewed = p.hidden === null || (p.hidden.status !== "pending" && p.hidden.status !== "rejected");
+  // The app's footer line (property_page.dart's `_footerLine`, advert_age.dart): «نُشر منذ …» only of an approved advert,
+  // «بانتظار المراجعة — أُرسل منذ …» while it waits, «أُرسل منذ …» once refused; its fallback, the Dart call's.
+  const age = advertAgeLine({
+    approved: reviewed,
+    pending: p.hidden?.status === "pending",
+    ago: p.postedAt ? arabicRelativeTime(p.postedAt) : null,
+    fallback: "إعلان عقاري",
+  });
   const offer = cardOfferLabel(p);
   const meta = formatMetaLine(roomCountsOf({ propertyType: p.propertyType ?? "", specs: p.specs, area: p.area ?? 0 }));
   // The board filtered to this listing's offer and city, for the breadcrumb and the rail.
@@ -213,6 +222,10 @@ export default async function PropertyPage({ params }: Params) {
           ]}
         />
 
+        {/* «إعلانك», to its publisher only (the app's OwnContentBanner.advert(), first on the page), by the same owner read
+            «مراسلة» is hidden by: the board's advert by its id, the owner's own page off the board by its address. */}
+        <OwnAdvertBanner owned={target ? { propertyId: target.id } : null} className="mt-6" />
+
         <PropertyLiveIsland key={p.canonicalPath} initial={live} target={target} mine={p.hidden !== null}>
         {/* The gallery first: a property is decided on its pictures (PropertyLiveParts' drawGallery). */}
         <LiveGallery title={p.title}>{drawGallery(live.images, p.title)}</LiveGallery>
@@ -232,7 +245,6 @@ export default async function PropertyPage({ params }: Params) {
                 {typeLabel(p)}
               </span>
               <LiveDealChips>{drawDealChips(live, p.hidden !== null)}</LiveDealChips>
-              {posted && <span className="text-xs text-ink-faint">{posted}</span>}
             </div>
 
             <h1 className="mt-4 text-balance text-h1 font-extrabold">{p.title}</h1>
@@ -311,11 +323,17 @@ export default async function PropertyPage({ params }: Params) {
                 </div>
               </div>
 
-              {p.views !== null && (
-                <p className="mt-5 border-t border-line/60 pt-4 text-center text-xs text-ink-faint">
-                  {p.views} مشاهدة
-                </p>
-              )}
+              {/* The app's footer line: how old the advert is, and how many opened it. */}
+              <p className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-line/60 pt-4 text-xs text-ink-faint">
+                <span data-advert-age className="inline-flex items-center gap-1.5">
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                  {age}
+                </span>
+                {p.views !== null && <span className="tabular-nums">{p.views} مشاهدة</span>}
+              </p>
             </div>
           </aside>
 
