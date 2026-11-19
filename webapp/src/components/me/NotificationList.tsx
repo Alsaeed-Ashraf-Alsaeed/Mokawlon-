@@ -8,6 +8,8 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { NOTICE_GONE, NOTICE_OPENS, NOTICE_REPLY, noticeTone, type NotificationView } from "@/lib/models/notification";
 import { loadNotificationEngine } from "./notifications/notificationChoice";
 import { Reveal } from "@/components/motion/Reveal";
+import { arabicRelativeTime } from "@/lib/models/time";
+import { withDayHeaders } from "@/lib/models/noticeDays";
 import { NOTICE_COPY, UNDO_MS, noticeErrorText, type NoticeStep } from "@/lib/models/noticeActions";
 import {
   allowsType,
@@ -170,7 +172,20 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
           كل الإشعارات مخفية بإعدادات القنوات الحالية.
         </li>
       )}
-      {visible.map((n, i) => {
+      {withDayHeaders(visible, (n) => n.createdAtMs ?? null).map((row, i) => {
+        // notifications_page.dart `_buildList`: a header above each calendar day, «اليوم», «أمس», a weekday, then the date.
+        // It sticks softly under the site's header while its day scrolls by.
+        if (row.kind === "day")
+          return (
+            <li key={`day-${row.key}`} data-day-header="" className="sticky top-[calc(var(--header-h)+0.5rem)] z-10 flex justify-center pt-1 first:pt-0">
+              <Reveal index={i % 6}>
+                <span suppressHydrationWarning className="inline-block rounded-pill border border-line/70 bg-surface/80 px-3.5 py-1 text-xs font-bold text-ink-muted shadow-sm backdrop-blur-md">
+                  {row.label}
+                </span>
+              </Reveal>
+            </li>
+          );
+        const n = row.item;
         const to = n.href;
         const tone = noticeTone(n.type);
         const body = (
@@ -200,8 +215,13 @@ export function NotificationList({ initial, gone = null }: { initial: Notificati
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                   {n.createdAtMs && (
-                    <time dateTime={new Date(n.createdAtMs).toISOString()} className="block text-xs text-ink-faint">
-                      {NOTIFICATION_TIME.format(new Date(n.createdAtMs))}
+                    <time
+                      dateTime={new Date(n.createdAtMs).toISOString()}
+                      title={NOTIFICATION_TIME.format(new Date(n.createdAtMs))}
+                      suppressHydrationWarning
+                      className="block text-xs text-ink-faint"
+                    >
+                      {arabicRelativeTime(new Date(n.createdAtMs))}
                     </time>
                   )}
                   {/* A notice of one rating offers its answer (0458): «رد», the same place the row opens, the rating with its
