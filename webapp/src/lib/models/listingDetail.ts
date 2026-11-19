@@ -32,17 +32,19 @@
  *    shows no report menu: `null`.
  *  - `advertKey` is the other way round: the listing's id on the new backend, what «مراسلة» opens a conversation by
  *    (J2 by advert, W-14c: the server finds the seller from it), `null` on Firestore. A listing's id, never a person's.
- *  - `advertiserName`: Firestore stored the seller's name on the listing. Postgres has it
- *    only on the account, which `accounts_read` does not open to the public for a seller
- *    who is not a contractor; the property page needed a definer for REGA's rule that an
- *    advert name its advertiser, and goods carry no such rule. So `null` on Postgres, and
- *    the «المعلن» line is not shown.
+ *  - `advertiserName`: Firestore stored the seller's name on the listing. Postgres serves it
+ *    with the detail since S-C3 (core's `sellerName`, the name the seller's public profile
+ *    shows; gen4 a8ee3e11), so the «المعلن» line is drawn on both, as the app's
+ *    `_sellerLine` draws it; a blank name is no line.
+ *  - `advertiserRatings`: the seller's stars under that line (core's `sellerRatings`; the
+ *    owner, 14 Nov 2026); null from Firestore, where none come with the listing.
  *
  * ## Absence is `null`, as on the card
  */
 import { parseStamp } from "@/lib/models/askedService";
 import { isLive, isRunEnded, RUN_ENDED_NOTICE, type Listing } from "@/lib/models/listing";
 import { cardFromListing, listingCardFromCore, type ListingCardView } from "./listingCard";
+import { summaryOf, type RatingSummary } from "@/lib/models/ratings";
 import type { ListingDetail as CoreDetail } from "../../../../backend/core/src/listing-detail.ts";
 
 export interface ListingDetailView extends Omit<ListingCardView, "href" | "postedAt" | "coverImage"> {
@@ -67,6 +69,7 @@ export interface ListingDetailView extends Omit<ListingCardView, "href" | "poste
   /** Firestore only: what the report menu needs. */
   report: { reportedPhone: string; contentId: string } | null;
   advertiserName: string | null;
+  advertiserRatings: RatingSummary | null;
   /** Postgres only: the listing's id, what «مراسلة» opens a conversation by (J2 by advert). */
   advertKey: string | null;
 }
@@ -127,6 +130,7 @@ export function detailFromListing(l: Listing): ListingDetailView {
     hidden: isLive(l) ? null : { status: whyHidden(l), reviewNote: l.reviewNote },
     report: { reportedPhone: l.ownerPhone, contentId: l.id },
     advertiserName: given(l.ownerName),
+    advertiserRatings: null,
     advertKey: null,
   };
 }
@@ -161,7 +165,8 @@ export function listingDetailFromCore(
     views: d.views,
     hidden: null,
     report: null,
-    advertiserName: null,
+    advertiserName: given(d.sellerName?.trim()),
+    advertiserRatings: d.sellerRatings ? summaryOf(d.sellerRatings) : null,
     advertKey: d.id,
   };
 }

@@ -117,4 +117,43 @@ describe("the pages draw it under the advertiser's name", () => {
     const { propertyFromJson } = await import("@/lib/models/property");
     expect(detailFromProperty(propertyFromJson({ title: "فيلا" }, "prop-1")).advertiserRatings).toBeNull();
   });
+
+  const listing = async (sellerName: string, sellerRatings: unknown) => (await import("@/lib/models/listingDetail")).listingDetailFromCore({
+    id: ID, slug: "asmant-riyadh-7h3k9q", title: "أسمنت مقاوم", description: "وصف", categoryKey: "cement", offerType: "sale",
+    offerGroup: "sale", condition: "used", brand: "", model: "", quantity: 50, minOrder: 5, unitKey: "طن", unitRaw: null, price: 22,
+    priceText: "", priceUnit: "perUnit", priceNegotiable: false, vatIncluded: false, cityId: 1, regionId: 1, districtId: null,
+    districtRaw: "", deliveryScope: "city", deliveryAvailable: true, dealStatus: "available", contactPhone: "", locationUrl: "",
+    specs: {}, images: [], postedAt: "2026-03-04T09:00:00.000Z", views: 0, sellerName, sellerImageUrl: null, sellerRatings,
+  } as never, { city: "الرياض", district: null });
+  const listingTree = async (view: unknown) => {
+    page.found = { kind: "page", view, similar: [] };
+    return (await import("@/app/marketplace/[slug]/page")).default(params);
+  };
+  /** The «المعلن» line's text, then the summaries drawn right after it, in the same parent. */
+  const isNameLine = (c: unknown) => !!c && typeof c === "object" && "props" in c &&
+    Array.isArray((c as El).props.children) && ((c as El).props.children as unknown[]).includes("المعلن: ");
+  const sellerBlock = (tree: unknown) => {
+    const [parent] = all(tree, (e) => Array.isArray(e.props.children) && (e.props.children as unknown[]).some(isNameLine));
+    if (!parent) return null;
+    const kids = (parent.props.children as unknown[]).filter((c) => !!c && typeof c === "object");
+    const at = kids.findIndex(isNameLine);
+    return { name: JSON.stringify((kids[at] as El).props.children), next: lines(kids[at + 1]) };
+  };
+
+  it("the goods page: «المعلن: {name}» from core's sellerName, the seller's stars right under it", async () => {
+    const block = sellerBlock(await listingTree(await listing("مؤسسة البناء", RATED)));
+    expect(block?.name).toContain("مؤسسة البناء");
+    expect(block?.next).toEqual([RATED]);
+  });
+  it("a seller never rated: the line says so; a seller with no name: neither line, as the app's _sellerLine draws nothing", async () => {
+    expect(sellerBlock(await listingTree(await listing("مؤسسة البناء", NEVER)))?.next).toEqual([NEVER]);
+    const nameless = await listingTree(await listing("", RATED));
+    expect(sellerBlock(nameless)).toBeNull();
+    expect(lines(nameless)).toEqual([]);
+  });
+  it("the goods page draws the app's line: under the seller's name, from the listing's own copy", () => {
+    const app = dart("ui/pages/listing_page.dart");
+    expect(app).toContain("if (listing.ownerRatings case final RatingsSummary stars)");
+    expect(app.indexOf("'المعلن: ${listing.ownerName}',")).toBeLessThan(app.indexOf("PublisherRatingLine(key: const ValueKey<String>('listingPublisherStars')"));
+  });
 });

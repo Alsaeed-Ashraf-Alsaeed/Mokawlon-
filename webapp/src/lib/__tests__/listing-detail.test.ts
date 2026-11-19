@@ -21,7 +21,9 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE PAGE'S PUBLIC SURFACE, written out: editing this list changes what a listing page publishes. */
 const DETAIL_KEYS = [
-  "advertKey", "advertiserName", "brand", "canonicalPath", "category", "city", "condition", "contactDigits", "dealStatus",
+  // advertiserRatings: the seller's stars under their name (the owner, 14 Nov 2026: «Show the publisher's stars on the property
+  // page and the goods page»; listing_page.dart's PublisherRatingLine).
+  "advertKey", "advertiserName", "advertiserRatings", "brand", "canonicalPath", "category", "city", "condition", "contactDigits", "dealStatus",
   "deliveryScope", "description", "district", "hidden", "images", "minOrder", "model", "offerType", "postedAt",
   "price", "priceNegotiable", "priceText", "priceUnit", "quantity", "report", "specs", "title", "unit", "vatIncluded",
   "views",
@@ -78,6 +80,7 @@ describe("the page's shape, from either database", () => {
   });
   it("A POSTGRES PAGE CARRIES NO LOGIN NUMBER, NO REPORT MENU, NO HIDDEN STATE, NO MAPS LINK OR RAW DISTRICT", () => {
     const pg = listingDetailFromCore(coreDetail(), { city: "الرياض", district: null });
+    // The fixture's seller has no name: no «المعلن» line (the seller named, below).
     expect([pg.report, pg.hidden, pg.advertiserName]).toEqual([null, null, null]);
     // The one key only a Postgres page carries: the listing's own id, what «مراسلة» opens by (W-14c); none on Firestore.
     expect(pg.advertKey).toBe(coreDetail().id);
@@ -91,6 +94,27 @@ describe("the page's shape, from either database", () => {
   it("a Firestore page names its advertiser as posted; a blank name is no line", () => {
     expect(detailFromListing(listing()).advertiserName).toBe("مؤسسة البناء");
     expect(detailFromListing(listing({ ownerName: "" })).advertiserName).toBeNull();
+  });
+
+  it("a Postgres page names its seller as core serves the name since S-C3 (listing_page.dart's _sellerLine); a blank one is no line", () => {
+    const at = (over: Partial<ListingDetail>) => listingDetailFromCore(coreDetail(over), { city: null, district: null }).advertiserName;
+    expect(at({ sellerName: "مؤسسة البناء" })).toBe("مؤسسة البناء");
+    expect(at({ sellerName: "  مؤسسة البناء " })).toBe("مؤسسة البناء");
+    expect(at({ sellerName: "" })).toBeNull();
+    expect(at({ sellerName: "   " })).toBeNull();
+    const app = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/pages/listing_page.dart"), "utf8");
+    expect(app).toContain("if (listing.ownerName.trim().isEmpty) return const SizedBox.shrink();");
+    expect(app).toContain("'المعلن: ${listing.ownerName}',");
+  });
+
+  it("the seller's stars: core's sellerRatings read by tally on Postgres, none from Firestore", () => {
+    const pg = listingDetailFromCore(coreDetail({
+      sellerRatings: { overall: { count: 2, avg: 4.5 }, project: { count: 0, avg: null }, property: { count: 0, avg: 7 }, good: { count: 2, avg: 4.5 } },
+    }), { city: null, district: null });
+    expect(pg.advertiserRatings).toEqual({
+      overall: { count: 2, avg: 4.5 }, project: { count: 0, avg: null }, property: { count: 0, avg: null }, good: { count: 2, avg: 4.5 },
+    });
+    expect(detailFromListing(listing()).advertiserRatings).toBeNull();
   });
 
   it("the contact is the advertised number or nothing — never the Firestore owner's login", () => {

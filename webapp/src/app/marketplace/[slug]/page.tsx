@@ -11,6 +11,7 @@ import { loadListingPage } from "@/lib/data/listingPage";
 import { CONDITION_LABEL, deliveryLabel } from "@/lib/models/listing";
 import { cardMetaLine, cardOfferLabel, cardPriceLabel, cardTypeLabel } from "@/lib/models/listingCard";
 import { HIDDEN_NOTICE, type ListingDetailView } from "@/lib/models/listingDetail";
+import { PublisherRatingLine } from "@/components/ratings/PublisherRatingLine";
 import {
   type SpecField,
   fieldsFor,
@@ -383,6 +384,8 @@ export default async function ListingPage({ params }: Params) {
                 المعلن: {l.advertiserName}
               </p>
             )}
+            {/* Their stars, under their name (the owner, 14 Nov 2026; listing_page.dart's _sellerLine). */}
+            {l.advertiserName !== null && l.advertiserRatings && <PublisherRatingLine summary={l.advertiserRatings} />}
             {l.views > 0 && <p className="mt-2 text-xs text-ink-faint tabular-nums">{l.views} مشاهدة</p>}
           </div>
         </div>
