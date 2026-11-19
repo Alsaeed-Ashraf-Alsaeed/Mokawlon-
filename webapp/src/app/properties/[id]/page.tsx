@@ -20,7 +20,8 @@ import {
 } from "@/lib/models/propertyDetail";
 import { liveOf } from "@/lib/models/propertyLive";
 import { signInFrom } from "@/lib/auth/signInMode";
-import { fieldsFor, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
+import { typeSpec, type SpecField } from "@/lib/generated/propertySchema";
+import { askedFields } from "@/lib/models/propertyAsked";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
 import { staticMapUrl } from "@/lib/maps";
 import { ogImages } from "@/lib/og";
@@ -86,13 +87,15 @@ function mapsHrefOf(p: PropertyDetailView): string {
   return "";
 }
 
-/** The answered questions, in the catalogue's own order. Booleans render
- *  only when true — "لا" rows are noise the absence already carries. */
+/** The answered questions, in the catalogue's own order — only what the form asks this type under this offer
+ *  (property_page.dart's `_answeredSpecs`, `askedFields`): an answer the advert still holds from an offer it no longer
+ *  has, or under a «نعم» since turned «لا», is not drawn. Booleans render only when true — "لا" rows are noise the
+ *  absence already carries. */
 function answeredSpecs(p: PropertyDetailView): { field: SpecField; value: string }[] {
   const spec = p.propertyType ? typeSpec(p.propertyType) : undefined;
   if (!spec) return [];
   const rows: { field: SpecField; value: string }[] = [];
-  for (const field of fieldsFor(spec, p.offerType ?? "")) {
+  for (const field of askedFields(spec, p.offerType ?? "", p.specs)) {
     const raw = p.specs[field.key];
     if (raw === null || raw === undefined) continue;
     if (typeof raw === "boolean") {
