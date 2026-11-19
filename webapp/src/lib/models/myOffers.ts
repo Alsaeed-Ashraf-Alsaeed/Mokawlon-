@@ -130,6 +130,33 @@ export function offerCountsFrom(json: unknown): OfferCounts | null {
 
 /** «عروضي»'s address for a chip, an order and a page: «الكل» and «الأحدث», the defaults, asked by asking nothing, as the
  *  app asks D19. */
+/** «عروضي»'s chip and order for the rest of the browser's session — the app's UsersCubit keeps `myOffersFilter` and
+ *  `myOffersSort` while the app runs, and «عروضي» opens again on them from the menu or the quote page
+ *  (my_offers_page.dart's initState). A session cookie (no expiry: gone with the browser's session), written by the board
+ *  as the contractor asks for a chip or an order, read by the page when its address names neither. */
+export const MY_OFFERS_VIEW_COOKIE = "mk_my_offers_view";
+
+/** The cookie's value: «accepted.oldest». */
+export const myOffersViewValue = (filter: OfferFilter, sort: OfferSort): string => `${filter}.${sort}`;
+
+/** The chip and the order the cookie keeps, when it names a chip and an order this build knows; null for anything else. */
+export function myOffersViewFrom(value: string | null | undefined): { filter: OfferFilter; sort: OfferSort } | null {
+  const parts = (value ?? "").split(".");
+  if (parts.length !== 2) return null;
+  const filter = offerFilterFromWire(parts[0]);
+  const sort = OFFER_SORTS.find((s) => s.wire === parts[1])?.wire ?? null;
+  return filter === null || sort === null ? null : { filter, sort };
+}
+
+/** What «عروضي» opens on: the address's own chip and order when it names either, else the session's (null when none). */
+export function myOffersAsked(
+  params: { chip?: unknown; sort?: unknown; cursor?: unknown }, kept: string | null | undefined,
+): { filter: OfferFilter; sort: OfferSort } {
+  const named = params.chip !== undefined || params.sort !== undefined || params.cursor !== undefined;
+  const session = named ? null : myOffersViewFrom(kept);
+  return session ?? { filter: offerFilterFrom(params.chip), sort: offerSortFrom(params.sort) };
+}
+
 export function myOffersHref(filter: OfferFilter, sort: OfferSort, cursor: string | null = null): string {
   const q = new URLSearchParams();
   if (filter !== "all") q.set("chip", filter);

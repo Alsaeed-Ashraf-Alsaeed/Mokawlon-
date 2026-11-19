@@ -19,12 +19,12 @@
  * them; a page reached with no first page before it shows the chips without numbers, as the app does when none came.
  */
 import Link from "next/link";
-import { useOptimistic, useRef, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE, FAST, seconds } from "@/lib/motion";
 import {
-  MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, filterWords,
+  MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_VIEW_COOKIE, filterWords, myOffersHref, myOffersViewValue,
   type OfferCounts, type OfferFilter, type OfferSort,
 } from "@/lib/models/myOffers";
 import { OfferChips, type GoTo } from "./OfferChips";
@@ -61,6 +61,15 @@ export function OffersBoard({
   const [kept, keep] = useState<OfferCounts | null>(counts);
   if (counts !== null && counts !== kept) keep(counts);
 
+  // The chip and the order kept for the session (the app's UsersCubit), and the address made to say them when the page
+  // opened on them with none of its own («عروضي» from the menu).
+  useEffect(() => {
+    keepView(filter, sort);
+    if (window.location.search === "" && (filter !== "all" || sort !== "latest")) {
+      window.history.replaceState(null, "", myOffersHref(filter, sort));
+    }
+  }, [filter, sort]);
+
   const go: GoTo = (event, href, next) => {
     // A new tab, a window, a download: the browser's own.
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -72,6 +81,8 @@ export function OffersBoard({
     if (!paging && top.current && top.current.getBoundingClientRect().top < 0) {
       top.current.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
     }
+    // Kept before the server is asked: «الكل» and «الأحدث» are the bare address, which the page reads by the session's.
+    if (!paging) keepView(next.filter ?? asked.filter, next.sort ?? asked.sort);
     startTransition(() => {
       if (!paging) ask(next);
       router.push(href, { scroll: paging });
@@ -131,6 +142,15 @@ export function OffersBoard({
       </section>
     </MotionConfig>
   );
+}
+
+/** The session's chip and order, as a cookie with no expiry (gone with the browser's session). */
+export function keepView(filter: OfferFilter, sort: OfferSort): void {
+  try {
+    document.cookie = `${MY_OFFERS_VIEW_COOKIE}=${myOffersViewValue(filter, sort)}; path=/me/offers; samesite=lax`;
+  } catch {
+    /* a browser that keeps no cookie opens «عروضي» on «الكل», as before */
+  }
 }
 
 /** A chip that holds nothing names itself — «لم تقدم أي عرض» under another chip would be false about a contractor who has

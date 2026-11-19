@@ -17,6 +17,8 @@ const server = vi.hoisted(() => ({
   core: [] as unknown[],
 }));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
+// The session's chip and order (myOffersView.test.ts): none kept here, so the address's own are the ones asked.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/auth/account", () => ({
   asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
     server.asked.push("asVisitor");

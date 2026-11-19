@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { currentPhone } from "@/lib/auth/server";
 import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
@@ -10,7 +11,7 @@ import { myOffers } from "@/lib/data/me";
 import { places } from "@/lib/data/placeCatalogue";
 import { offerCardFromFirebase, offerCardFromMine, type MyOfferCard } from "@/lib/data/myOffers";
 import {
-  MY_OFFERS_TITLE, matchesFilter, myOffersHref, offerCountsFrom, offerFilterFrom, offerSortFrom,
+  MY_OFFERS_TITLE, MY_OFFERS_VIEW_COOKIE, matchesFilter, myOffersAsked, myOffersHref, offerCountsFrom,
   type OfferFilter, type OfferSort,
 } from "@/lib/models/myOffers";
 import { MeShell } from "@/components/me/MeShell";
@@ -34,15 +35,16 @@ type Params = { chip?: string | string[]; sort?: string | string[]; cursor?: str
 
 /**
  * «عروضي» (/me/offers), the signed-in contractor's own offers, as the app's my_offers_page.dart draws them: the chip and
- * the order the address asks for (`?chip=` `?sort=`, «الكل» and «الأحدث» by default), a page at a time (`?cursor=`).
+ * the order the address asks for (`?chip=` `?sort=`), else the ones the contractor last asked for in this browser's
+ * session (the app's UsersCubit keeps them while it runs: `MY_OFFERS_VIEW_COOKIE`), else «الكل» and «الأحدث»; a page at a
+ * time (`?cursor=`).
  *
  * The page answers at once with its frame and a skeleton shaped like the chips and the cards, and the offers stream in
  * behind it (the Suspense below); a press on a chip keeps the list on screen until the next one is there.
  */
 export default async function MyOffersPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const filter = offerFilterFrom(params.chip);
-  const sort = offerSortFrom(params.sort);
+  const { filter, sort } = myOffersAsked(params, (await cookies()).get(MY_OFFERS_VIEW_COOKIE)?.value);
   const cursor = typeof params.cursor === "string" && params.cursor !== "" ? params.cursor : null;
   return (
     <MeShell title={MY_OFFERS_TITLE}>
