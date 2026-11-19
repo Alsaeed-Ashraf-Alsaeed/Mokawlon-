@@ -102,12 +102,13 @@ export function ProjectGallery({ photos, alt, children }: { photos: string[]; al
               />
             ))}
           </div>
+          {/* At the page's end corner (left, in Arabic), clear of the price written at the start: the number alone reads
+              left to right, never the box, whose `end` a `dir="ltr"` turned to the right, under the price. */}
           <span
             data-photo-count
-            dir="ltr"
             className="absolute bottom-4 end-4 rounded-full bg-black/45 px-3 py-1 text-xs font-bold tabular-nums text-white backdrop-blur-sm"
           >
-            {photoCount(i, n)}
+            <bdi dir="ltr">{photoCount(i, n)}</bdi>
           </span>
         </>
       )}

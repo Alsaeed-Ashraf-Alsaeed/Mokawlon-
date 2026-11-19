@@ -375,7 +375,11 @@ describe("the project's page, run with its server reads stood in", () => {
     const words = (node: unknown, out: string[] = []): string[] => {
       if (typeof node === "string" || typeof node === "number") out.push(String(node));
       else if (Array.isArray(node)) for (const n of node) words(n, out);
-      else if (node && typeof node === "object" && "props" in node) words((node as El).props.children, out);
+      // The status is written on the photo (design F): HeroWords' `status`, a prop of its own rather than a child.
+      else if (node && typeof node === "object" && "props" in node) {
+        words((node as El).props.children, out);
+        words((node as El).props.status, out);
+      }
       return out;
     };
     for (const [status, label] of [["pending", "قيد المراجعة"], ["rejected", "مرفوض"], ["closed", "مغلق"], ["completed", "مكتمل"]]) {
@@ -468,7 +472,11 @@ describe("the project's page, run with its server reads stood in", () => {
   const texts = (node: unknown, out: string[] = []): string[] => {
     if (typeof node === "string") out.push(node);
     else if (Array.isArray(node)) for (const n of node) texts(n, out);
-    else if (node && typeof node === "object" && "props" in node) texts((node as El).props.children, out);
+    // The status is written on the photo (design F): HeroWords' `status`, a prop of its own rather than a child.
+    else if (node && typeof node === "object" && "props" in node) {
+      texts((node as El).props.children, out);
+      texts((node as El).props.status, out);
+    }
     return out;
   };
   it("«إلغاء المشروع»: on the new backend a project in progress offers the cancel, by its id, beside the completion", async () => {

@@ -83,20 +83,13 @@ export default async function MyRequestPage({ params }: Params) {
   return (
     <MeShell title={title}>
       <ReadsAgainWhenShown />
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-ink-muted">
+      {/* The way back and the public page. The status, the place and the views are design F's own, on the photo and
+          under the publisher, so this row does not say them a second time. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm">
         {/* Back to the list, by the title the list wears; «→» is back in a right-to-left page. */}
         <Link href="/me/requests" className="text-accent">
           → {MY_PROJECTS_TITLE}
         </Link>
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-semibold ${
-            request.isOpen ? "bg-accent-soft text-accent" : "bg-black/5 text-ink-faint"
-          }`}
-        >
-          {status}
-        </span>
-        {request.location && <span>{request.location}</span>}
-        {request.views !== null && <span className="tabular-nums">{request.views} مشاهدة</span>}
         {/* By its canonical address, and only where the public page shows the project (the row's publicPath): by an id
             the new backend's page answers a redirect, and a prefetched redirect looped (the W-2n review's F1). */}
         {request.publicPath && (

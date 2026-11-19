@@ -18,6 +18,9 @@ import { MeShell } from "@/components/me/MeShell";
 import { OffersList } from "@/components/me/OffersList";
 import { AppLink } from "@/components/nav/AppLink";
 import { HeroWords } from "@/components/project/ProjectSections";
+import { ProjectGallery } from "@/components/project/ProjectGallery";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
 import { projectLabelOf } from "@/lib/models/chatOpen";
 
@@ -121,5 +124,24 @@ describe("the top of a customer's project pages", () => {
     };
     for (const [status, label] of labels) expect(await onPhoto(status), status).toBe(label);
     expect(await onPhoto("inProgress", true)).toBe("ملغي");
+  });
+
+  it("the project page's top row is the way back and the public page alone: the status, the place and the views are said once, on the photo and under the publisher", async () => {
+    const tree = await MyRequestPage(date);
+    const said = text(tree);
+    expect(said).toContain(`→ ${MY_PROJECTS_TITLE}`);
+    expect(said).toContain("الصفحة العامة");
+    expect(said).not.toContain("مشاهدة");
+    expect(said.includes("مفتوح"), said).toBe(false);
+    expect(text(walk(tree).filter((e) => e.type === HeroWords)[0].props.status)).toBe("مفتوح");
+  });
+
+  it("the photo's counter sits at the page's end corner, clear of the price at the start: only its number reads left to right", () => {
+    const html = renderToStaticMarkup(createElement(ProjectGallery, { photos: ["/a.webp", "/b.webp", "/c.webp"], alt: "ترميم" }));
+    const counter = html.match(/<span data-photo-count="true"([^>]*)>(.*?)<\/span>/);
+    expect(counter, html.slice(html.indexOf("photo-count") - 30, html.indexOf("photo-count") + 330)).not.toBeNull();
+    expect(counter![1]).toContain("end-4");
+    expect(counter![1]).not.toContain("dir=");
+    expect(counter![2]).toMatch(/^<bdi dir="ltr">[^<]+<\/bdi>$/);
   });
 });
