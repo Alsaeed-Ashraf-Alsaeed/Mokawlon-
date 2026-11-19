@@ -28,7 +28,7 @@ import type { ContractorCard as CoreCard } from "../../../../backend/core/src/co
 
 /** THE DIRECTORY CARD'S PUBLIC SURFACE (8a), written out: editing it changes what the directory publishes. */
 const CARD_KEYS = [
-  "city", "href", "imageUrl", "joinedAt", "name", "portfolioCount", "rating", "respondsFast",
+  "available", "city", "href", "imageUrl", "joinedAt", "name", "portfolioCount", "rating", "respondsFast",
   "response", "trades", "verified",
 ];
 
@@ -44,8 +44,8 @@ const user = (over: Record<string, unknown> = {}): UserModel => userFromJson({
 const core = (over: Partial<CoreCard> = {}): CoreCard => ({
   id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "moassasat-albinaa-7h3k", name: "مؤسسة البناء",
   imageUrl: "", aboutMe: "ABOUT-SENTINEL", cityId: 1, regionId: 1, verified: true, isAvailable: true,
-  ratingCount: 4, ratingAvg: 4.5, trades: [7, 9, 3, 5], portfolioCount: 3, responseMinutes: 42.5,
-  joinedAt: "2025-01-02", ...over,
+  ratingCount: 4, ratingAvg: 4.5, overall: { count: 4, avg: 4.5 }, trades: [7, 9, 3, 5], portfolioCount: 3,
+  responseMinutes: 42.5, joinedAt: "2025-01-02", ...over,
 });
 const names = { trades: ["سباك", "كهربائي", "دهان", "نجار"], city: "الرياض" };
 
@@ -62,7 +62,10 @@ describe("a Firestore contractor as a card says what the live card said", () => 
     it(name, () => {
       const u = user(over);
       const c = cardFromUser(u);
-      expect(c.rating).toEqual(earnedRating(u));
+      // No overall is served on Firestore: the project rating, as the app's card draws a server with none.
+      const earned = earnedRating(u);
+      expect(c.rating).toEqual(earned ? { ...earned, overall: false } : null);
+      expect(c.available).toBe(u.isAvailable);
       expect(c.response).toBe(responseLabel(u));
       expect(c.respondsFast).toBe(respondsFast(u));
       expect(c.verified).toBe(isVerified(u.verificationStatus));
@@ -95,9 +98,12 @@ describe("the card carries its pinned keys, and a Postgres card no phone at all"
   it("the Postgres card reads the same contractor the same way", () => {
     const pg = contractorCardFromCore(core(), names);
     const fs = cardFromUser(user());
-    for (const k of ["name", "verified", "city", "rating", "trades", "portfolioCount", "response", "respondsFast"] as const) {
+    for (const k of ["name", "verified", "city", "trades", "portfolioCount", "response", "respondsFast", "available"] as const) {
       expect(pg[k], k).toEqual(fs[k]);
     }
+    // The stars: the overall on Postgres, with every rating in it; the project rating on Firestore, which serves none.
+    expect(pg.rating).toEqual({ value: 4.5, count: 4, overall: true });
+    expect(fs.rating).toEqual({ value: 4.5, count: 4, overall: false });
     expect(pg.response).toBe("خلال ساعة");
   });
 
@@ -153,10 +159,19 @@ describe("the card carries its pinned keys, and a Postgres card no phone at all"
   });
 
   it("a rating needs a review and a positive average; absence is null", () => {
-    expect(contractorCardFromCore(core({ ratingCount: 0, ratingAvg: null }), names).rating).toBeNull();
+    expect(contractorCardFromCore(core({ overall: { count: 0, avg: null } }), names).rating).toBeNull();
     // An average with no count behind it is not a rating anybody earned.
-    expect(contractorCardFromCore(core({ ratingCount: 0, ratingAvg: 4 }), names).rating).toBeNull();
-    expect(contractorCardFromCore(core({ ratingCount: 2, ratingAvg: 0 }), names).rating).toBeNull();
+    expect(contractorCardFromCore(core({ overall: { count: 0, avg: 4 } }), names).rating).toBeNull();
+    expect(contractorCardFromCore(core({ overall: { count: 2, avg: 0 } }), names).rating).toBeNull();
+    // The card's stars are the OVERALL (0456; the owner, 15 Nov 2026): a contractor whose only ratings are as a seller of
+    // goods has stars on the card though no project was ever rated, and one rated on projects alone shows that overall.
+    expect(contractorCardFromCore(core({ ratingCount: 0, ratingAvg: null, overall: { count: 3, avg: 4.7 } }), names).rating)
+      .toEqual({ value: 4.7, count: 3, overall: true });
+    expect(contractorCardFromCore(core({ ratingCount: 20, ratingAvg: 4.9, overall: { count: 23, avg: 4.2 } }), names).rating)
+      .toEqual({ value: 4.2, count: 23, overall: true });
+    // A card no overall is served on keeps the project rating, with no count drawn.
+    const { overall: _o, ...older } = core();
+    expect(contractorCardFromCore(older as CoreCard, names).rating).toEqual({ value: 4.5, count: 4, overall: false });
     const none = contractorCardFromCore(core({ joinedAt: "" }), { trades: [], city: null });
     expect([none.joinedAt, none.city, none.trades]).toEqual([null, null, []]);
   });
@@ -178,16 +193,57 @@ describe("the card as it renders", () => {
     expect(html).toContain("يرد خلال ساعة");
     expect(html).toContain("3 أعمال سابقة");
     expect(html).toContain("انضم");
+    // «★ 4.5 (4)» under «التقييم العام», read out as the app's Semantics label says it.
+    expect(html).toContain(">4.5 (4)<");
+    expect(html).toContain(">التقييم العام<");
+    expect(html).toContain('aria-label="التقييم العام 4.5 من 5، 4 تقييمات"');
+    expect(html).not.toContain("غير متاح حاليًا");
+  });
+
+  it("the overall's words past a hundred, the project rating where none is served, and the app's words held to the Dart", () => {
+    const many = render(contractorCardFromCore(core({ overall: { count: 112, avg: 4.84 } }), names));
+    expect(many).toContain(">4.8 (112)<");
+    expect(many).toContain('aria-label="التقييم العام 4.8 من 5، 112 تقييمًا"');
+    const { overall: _o, ...older } = core();
+    const project = render(contractorCardFromCore(older as CoreCard, names));
+    expect(project).toContain(">4.5<");
+    expect(project).toContain(">تقييم المشاريع<");
+    expect(project).not.toContain("(4)");
+    expect(project).not.toContain("التقييم العام");
+    const card = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/widgets/contractor_card.dart"), "utf8");
+    expect(card).toContain("_pillAndWords('$number (${stars.count})', kOverallRatingWord)");
+    expect(card).toContain("return _pillAndWords(number, RatingKind.project.ratingOf);");
+    expect(card).toContain("label: 'جديد',");
+    expect(card).toContain("'غير متاح حاليًا'");
+    expect(card).toContain("label: '$kOverallRatingWord $number من 5، ${arabicCounted(stars.count, kRatingCountForms)}'");
+    const words = readFileSync(join(__dirname, "../../../../mobile-app/lib/data/models/ratings_summary_model.dart"), "utf8");
+    expect(words).toContain("const String kOverallRatingWord = 'التقييم العام';");
+    expect(words).toContain("String get ratingOf => 'تقييم $plural';");
+    expect(words).toContain("return 'المشاريع';");
+  });
+
+  it("a busy contractor: «غير متاح حاليًا» under the name beside the city; with no city, the pill and no lone pin", () => {
+    const busy = render(contractorCardFromCore(core({ isAvailable: false }), names));
+    expect(busy).toContain("غير متاح حاليًا");
+    expect(busy.indexOf("مؤسسة البناء")).toBeLessThan(busy.indexOf("غير متاح حاليًا"));
+    expect(busy.indexOf("الرياض")).toBeLessThan(busy.indexOf("غير متاح حاليًا"));
+    const nowhere = render(contractorCardFromCore(core({ isAvailable: false }), { ...names, city: null }));
+    expect(nowhere).toContain("غير متاح حاليًا");
+    expect(nowhere).not.toContain("M12 21s7-5.4 7-11");
+    const placeless = render(contractorCardFromCore(core(), { ...names, city: null }));
+    expect(placeless).not.toContain("M12 21s7-5.4 7-11");
   });
 
   it("an empty card prints no 'null', no NaN and no phone", () => {
     const empty: ContractorCardView = {
-      href: "/contractor/x", name: "مقاول", imageUrl: "", verified: false, city: null, rating: null,
+      href: "/contractor/x", name: "مقاول", imageUrl: "", verified: false, city: null, rating: null, available: true,
       trades: [], portfolioCount: 0, response: null, respondsFast: false, joinedAt: null,
     };
     const html = render(empty);
     expect(html).not.toMatch(/null|NaN|undefined|9665/);
-    expect(html).toContain("لا توجد تقييمات بعد");
+    // No rating yet is «جديد», never «0.0» (contractor_card.dart's _ratingPill).
+    expect(html).toContain(">جديد<");
+    expect(html).not.toContain("0.0");
   });
 });
 
@@ -222,7 +278,7 @@ describe("the landing pages' JSON-LD is built from the cards (8b)", () => {
 
   it("an unrated card and one with no city leave those properties out, not empty", () => {
     const item = contractorsItemList(
-      [contractorCardFromCore(core({ ratingCount: 0, ratingAvg: null, trades: [] }),
+      [contractorCardFromCore(core({ ratingCount: 0, ratingAvg: null, overall: { count: 0, avg: null }, trades: [] }),
         { trades: [], city: null })], "x").itemListElement[0].item;
     // What is PUBLISHED is the serialised markup, where an undefined property is absent.
     expect(Object.keys(JSON.parse(JSON.stringify(item))).sort()).toEqual(["@type", "name", "url"]);

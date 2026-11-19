@@ -3,10 +3,12 @@
 // المؤلف: السيد بدير
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
-import { Stars } from "./Stars";
+import { STAR_PATH } from "./Stars";
 import { safeImageUrl } from "@/lib/safe";
 import { agoLabel } from "@/lib/models/time";
-import type { ContractorCardView } from "@/lib/models/contractorCard";
+import {
+  BUSY_NOW, NEW_CONTRACTOR, cardStarsWords, type CardStars, type ContractorCardView,
+} from "@/lib/models/contractorCard";
 
 /**
  * One contractor in a list.
@@ -34,7 +36,6 @@ export function ContractorCard({
   worker: ContractorCardView;
   index?: number;
 }) {
-  const rating = worker.rating;
   const response = worker.response;
   const joined = agoLabel(worker.joinedAt);
   const works = worker.portfolioCount;
@@ -43,15 +44,20 @@ export function ContractorCard({
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
       <CardLink
         href={worker.href}
-        className="panel lift flex h-full flex-col p-5"
+        className="group panel lift relative flex h-full flex-col overflow-hidden p-5"
       >
-        <div className="flex gap-4">
+        {/* A wash of the brand tint that rises behind the card on hover: opacity only, so it costs no layout. */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-accent-soft/70 to-transparent opacity-0 transition-opacity duration-medium group-hover:opacity-100"
+        />
+        <div className="relative flex gap-4">
           <Image
             src={safeImageUrl(worker.imageUrl)}
             alt=""
             width={96}
             height={96}
-            className="size-20 shrink-0 rounded-2xl bg-tint object-cover"
+            className="size-20 shrink-0 rounded-2xl bg-tint object-cover ring-2 ring-transparent transition-[transform,box-shadow] duration-medium ease-out group-hover:scale-[1.04] group-hover:ring-accent/30 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
           />
 
           <div className="min-w-0 flex-1">
@@ -62,28 +68,26 @@ export function ContractorCard({
               {worker.verified && <VerifiedBadge />}
             </div>
 
-            {worker.city && (
-              <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-ink-muted">
-                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-70">
-                  <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
-                  <circle cx="12" cy="10" r="2.4" />
-                </svg>
-                {worker.city}
-              </p>
-            )}
-
-            {rating ? (
-              <div className="mt-2">
-                <Stars value={rating.value} count={rating.count} />
+            {/* The city, and beside it the «busy» pill: under the name, where its words show whole (the app's 15 Nov 2026
+                move); no city, no pin. */}
+            {(worker.city || !worker.available) && (
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                {worker.city && (
+                  <p className="flex min-w-0 items-center gap-1.5 truncate text-sm text-ink-muted">
+                    <PinIcon />
+                    {worker.city}
+                  </p>
+                )}
+                {!worker.available && <BusyPill />}
               </div>
-            ) : (
-              <p className="mt-2 text-xs text-ink-faint">لا توجد تقييمات بعد</p>
             )}
           </div>
+
+          <RatingPill stars={worker.rating} />
         </div>
 
         {worker.trades.length > 0 && (
-          <ul className="mt-4 flex flex-wrap gap-1.5">
+          <ul className="relative mt-4 flex flex-wrap gap-1.5">
             {worker.trades.slice(0, 3).map((s) => (
               <li
                 key={s}
@@ -101,7 +105,7 @@ export function ContractorCard({
         )}
 
         {(response || works > 0 || joined) && (
-          <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/60 pt-3.5 text-xs text-ink-faint">
+          <div className="relative mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/60 pt-3.5 text-xs text-ink-faint">
             {response && (
               <span
                 className={
@@ -126,6 +130,67 @@ export function ContractorCard({
         )}
       </CardLink>
     </li>
+  );
+}
+
+/**
+ * The card's stars, at its end: «★ 4.8 (12)» over «التقييم العام» (the overall and every rating in it, the owner's 15 Nov 2026
+ * word), «★ 4.6» over «تقييم المشاريع» where no overall is served, and «جديد» before the first rating, never «0.0» (the app's
+ * _ratingPill). The star turns a little as the card is hovered.
+ */
+export function RatingPill({ stars }: { stars: CardStars | null }) {
+  if (!stars) {
+    return (
+      <span className="h-fit shrink-0 rounded-full bg-accent-soft px-3 py-1 text-xs font-bold text-accent">
+        {NEW_CONTRACTOR}
+      </span>
+    );
+  }
+  const words = cardStarsWords(stars);
+  return (
+    <span
+      className="flex h-fit shrink-0 flex-col items-center gap-1"
+      {...(words.spoken ? { role: "img", "aria-label": words.spoken } : {})}
+    >
+      <span
+        aria-hidden={words.spoken ? true : undefined}
+        className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold tabular-nums text-amber-800 ring-1 ring-amber-200/70 transition-transform duration-medium group-hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0"
+      >
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+          className="text-amber-500 transition-transform duration-slow ease-out group-hover:rotate-[72deg] motion-reduce:transition-none motion-reduce:group-hover:rotate-0"
+        >
+          <path d={STAR_PATH} />
+        </svg>
+        <span dir="ltr">{words.pill}</span>
+      </span>
+      <span aria-hidden={words.spoken ? true : undefined} className="text-[10px] leading-none text-ink-faint">
+        {words.under}
+      </span>
+    </span>
+  );
+}
+
+/** «غير متاح حاليًا»: only ever bad news, so only ever drawn for a contractor who is busy. */
+function BusyPill() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/70">
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-amber-500" />
+      {BUSY_NOW}
+    </span>
+  );
+}
+
+function PinIcon() {
+  return (
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-70">
+      <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
+      <circle cx="12" cy="10" r="2.4" />
+    </svg>
   );
 }
 

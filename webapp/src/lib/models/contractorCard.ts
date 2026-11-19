@@ -28,6 +28,7 @@ import {
   earnedRating, isVerified, responseLabel, responseWords, respondsFast, type UserModel,
 } from "./user";
 import { parseStamp } from "./askedService";
+import { ratingsCounted } from "@/lib/arabicCount";
 import type { ContractorCard as CoreCard } from "../../../../backend/core/src/contractors.ts";
 
 export interface ContractorCardView {
@@ -39,7 +40,15 @@ export interface ContractorCardView {
   /** The city as a person reads it, or `null` when none is known. */
   city: string | null;
   /** Stars and how many reviews, or `null` before the first review. */
-  rating: { value: number; count: number } | null;
+  /**
+   * The card's stars (the owner, 15 Nov 2026: «use the starts on hte cards and this should be the over all rating which is the
+   * avrage of the three ratings types»): the OVERALL the server counts (0456), «★ 4.8 (12)» under «التقييم العام», with every
+   * rating it is made of; `overall: false` only where no overall is served (a Firestore card), and then it is the project rating,
+   * no count, under «تقييم المشاريع» (the app's cardStarsOf). `null` before the first rating: the card says «جديد».
+   */
+  rating: CardStars | null;
+  /** False for a contractor who said they are busy: the card says «غير متاح حاليًا» under the name, beside the city. */
+  available: boolean;
   /** The trades offered, as labels, primary first. The card shows three and a count. */
   trades: string[];
   portfolioCount: number;
@@ -59,7 +68,8 @@ export function cardFromUser(u: UserModel): ContractorCardView {
     imageUrl: u.imageUrl,
     verified: isVerified(u.verificationStatus),
     city: u.location ? u.location : null,
-    rating: earnedRating(u),
+    rating: projectStars(earnedRating(u)),
+    available: u.isAvailable,
     trades: u.services,
     portfolioCount: u.projects.length,
     response: responseLabel(u),
@@ -93,8 +103,8 @@ export function contractorCardFromCore(
     imageUrl: c.imageUrl,
     verified: c.verified,
     city: names.city,
-    rating: c.ratingCount > 0 && c.ratingAvg !== null && c.ratingAvg > 0
-      ? { value: c.ratingAvg, count: c.ratingCount } : null,
+    rating: cardStarsOf(c),
+    available: c.isAvailable,
     trades: names.trades,
     portfolioCount: c.portfolioCount,
     response: labelOf(minutes),
@@ -117,4 +127,43 @@ export function riyadhDay(day: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
   const d = new Date(`${day}T00:00:00+03:00`);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** What the card's stars are: the overall with how many ratings it is made of, or, where none is served, the project rating. */
+export interface CardStars {
+  value: number;
+  /** How many ratings [value] is made of; drawn only when [overall]. */
+  count: number;
+  overall: boolean;
+}
+
+/** The words under the stars: the overall's, or the project rating's where no overall is served (the app's kOverallRatingWord and
+ *  RatingKind.project.ratingOf). */
+export const OVERALL_RATING_WORD = "التقييم العام";
+export const PROJECT_RATING_WORD = "تقييم المشاريع";
+/** An unrated contractor's pill, never «0.0» (contractor_card.dart's _ratingPill). */
+export const NEW_CONTRACTOR = "جديد";
+/** The «busy» pill (contractor_card.dart's _busyPill). */
+export const BUSY_NOW = "غير متاح حاليًا";
+
+/**
+ * The app's cardStarsOf (reputation_badge.dart): the overall C1 serves (0456), with every rating in it, and null for none; a card
+ * with no overall served keeps the project rating (an older server; the Firestore card).
+ */
+export function cardStarsOf(c: Pick<CoreCard, "ratingCount" | "ratingAvg"> & { overall?: CoreCard["overall"] }): CardStars | null {
+  const o = c.overall;
+  if (o) return o.count > 0 && o.avg !== null && o.avg > 0 ? { value: Math.min(5, o.avg), count: o.count, overall: true } : null;
+  return projectStars(c.ratingCount > 0 && c.ratingAvg !== null && c.ratingAvg > 0 ? { value: c.ratingAvg, count: c.ratingCount } : null);
+}
+
+function projectStars(r: { value: number; count: number } | null): CardStars | null {
+  return r ? { value: r.value, count: r.count, overall: false } : null;
+}
+
+/** The pill's words and its screen reader's sentence: «4.8 (12)» and «التقييم العام 4.8 من 5، 12 تقييمًا» for the overall; «4.6»
+ *  under «تقييم المشاريع», read as drawn, where none is served (contractor_card.dart's _ratingPill, its Semantics label). */
+export function cardStarsWords(s: CardStars): { pill: string; under: string; spoken: string | null } {
+  const n = s.value.toFixed(1);
+  if (!s.overall) return { pill: n, under: PROJECT_RATING_WORD, spoken: null };
+  return { pill: `${n} (${s.count})`, under: OVERALL_RATING_WORD, spoken: `${OVERALL_RATING_WORD} ${n} من 5، ${ratingsCounted(s.count)}` };
 }

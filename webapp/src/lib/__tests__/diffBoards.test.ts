@@ -455,14 +455,16 @@ describe("reading cards from a rendered CONTRACTOR directory", () => {
   const pgCard = contractorCardFromCore({
     id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "moassasat-albinaa-7h3k", name: "مؤسسة البناء",
     imageUrl: "", aboutMe: "", cityId: 1, regionId: 1, verified: false, isAvailable: true,
-    ratingCount: 0, ratingAvg: null, trades: [7], portfolioCount: 0, responseMinutes: null, joinedAt: "",
+    ratingCount: 0, ratingAvg: null, overall: { count: 0, avg: null }, trades: [7], portfolioCount: 0, responseMinutes: null,
+    joinedAt: "",
   }, { trades: ["سباك"], city: "الرياض" });
 
-  it("a Firestore card: its phone address, the stars' label, the trades, the city and the footer", () => {
+  it("a Firestore card: its phone address, the stars' number, the trades, the city and the footer", () => {
     const [c] = parseCards(directoryPage([fsCard]), CONTRACTOR_BOARD);
     expect(c.segment).toBe(PHONE);
     expect(c.title).toBe("مؤسسة البناء");
-    expect(c.price).toBe("التقييم 4.5 من 5");
+    // Firestore serves no overall: the project rating, with no count (the app's card for a server with none).
+    expect(c.price).toBe("4.5");
     // Each part by itself, so a difference names which (mokawlon-47, 8d audit).
     expect(c.meta).toBe("سباك | كهربائي");
     expect(c.place).toBe("الرياض");
@@ -470,9 +472,19 @@ describe("reading cards from a rendered CONTRACTOR directory", () => {
     expect(c.badge.split(" | ")[2]).toMatch(/^انضم /);
   });
 
-  it("a Postgres card: its name address, «لا توجد تقييمات بعد», and an empty footer", () => {
+  it("a Postgres card: its name address, «جديد», and an empty footer", () => {
     const [c] = parseCards(directoryPage([pgCard]), CONTRACTOR_BOARD);
     expect([c.segment, c.price, c.meta, c.place, c.badge]).toEqual(["moassasat-albinaa-7h3k", UNRATED, "سباك", "الرياض", ""]);
+  });
+
+  it("a rated Postgres card: the overall and how many ratings it is made of", () => {
+    const rated = contractorCardFromCore({
+      id: "01890a5d-ac96-774b-bcce-b302099d0002", slug: "moassasat-alamal-9k2p", name: "مؤسسة الأمل",
+      imageUrl: "", aboutMe: "", cityId: 1, regionId: 1, verified: false, isAvailable: true,
+      ratingCount: 20, ratingAvg: 4.9, overall: { count: 23, avg: 4.8 }, trades: [7], portfolioCount: 0, responseMinutes: null,
+      joinedAt: "",
+    }, { trades: ["سباك"], city: "الرياض" });
+    expect(parseCards(directoryPage([rated]), CONTRACTOR_BOARD)[0].price).toBe("4.8 (23)");
   });
 
   it("the next page is under the BOARD's path, not under the cards' link base", () => {

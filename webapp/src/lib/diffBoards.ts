@@ -146,17 +146,19 @@ export const MARKETPLACE_BOARD: Board = {
 
 /**
  * The contractor directory (8d). A contractor card has no price, offer or type; what it
- * SAYS is its name, its rating (read into `price`: the stars' own label, or «لا توجد
- * تقييمات بعد»), its trades (the chips, as `meta`), its city (`place`) and its footer —
- * the response time, the works count and «انضم منذ …» — as `badge`.
+ * SAYS is its name, its rating (read into `price`: the star pill's number, «4.8 (12)» for the
+ * overall with its count, «4.6» for a project rating where no overall is served, or «جديد»
+ * before the first rating; the app's 15 Nov 2026 card), its trades (the chips, as `meta`), its
+ * city (`place`) and its footer — the response time, the works count and «انضم منذ …» — as
+ * `badge`.
  */
 export const CONTRACTOR_BOARD: Board = {
   base: "contractor",
   path: "/contractors",
-  price: /(?:aria-label="|<p class="mt-2 text-xs text-ink-faint"[^>]*>)(التقييم [^"]+|لا توجد تقييمات بعد)/,
-  meta: /<ul class="mt-4 flex flex-wrap gap-1\.5"[^>]*>([\s\S]*?)<\/ul>/,
-  place: /<p class="mt-1 flex items-center gap-1\.5 truncate[^"]*"[^>]*>([\s\S]*?)<\/p>/,
-  badge: /<div class="mt-auto flex flex-wrap items-center gap-x-3[^"]*"[^>]*>([\s\S]*?)<\/div>/,
+  price: /(?:<span dir="ltr">|<span class="h-fit shrink-0 rounded-full bg-accent-soft[^"]*">)([^<]+)<\/span>/,
+  meta: /<ul class="relative mt-4 flex flex-wrap gap-1\.5"[^>]*>([\s\S]*?)<\/ul>/,
+  place: /<p class="flex min-w-0 items-center gap-1\.5 truncate[^"]*"[^>]*>([\s\S]*?)<\/p>/,
+  badge: /<div class="relative mt-auto flex flex-wrap items-center gap-x-3[^"]*"[^>]*>([\s\S]*?)<\/div>/,
   // Each trade chip, and each footer fact: the response time, the works count, «انضم منذ».
   parts: { meta: /<li\b[^>]*>([\s\S]*?)<\/li>/g, badge: /<span\b[^>]*>([\s\S]*?)<\/span>/g },
 };
@@ -376,8 +378,8 @@ export interface Proof {
 }
 
 export const UNPRICED = "على السوم";
-/** What a contractor card says in its rating's place before the first review. */
-export const UNRATED = "لا توجد تقييمات بعد";
+/** What a contractor card says in its rating's place before the first rating (contractor_card.dart's _ratingPill). */
+export const UNRATED = "جديد";
 
 /**
  * The differences between one board URL on the two sites.
