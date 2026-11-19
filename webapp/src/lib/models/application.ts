@@ -357,16 +357,6 @@ export function isExpiredAt(a: Application, now: number = Date.now()): boolean {
   return until !== null && now > until.getTime();
 }
 
-/**
- * Whether the customer can still act on this offer.
- *
- * An expired offer is treated exactly like a withdrawn one: still visible,
- * because the customer should see that a bid was made, but never setting the
- * floor of a range they are about to negotiate against.
- */
-export const isActionableAt = (a: Application, now: number = Date.now()) =>
-  isLive(a) && !isExpiredAt(a, now);
-
 export const hasPrice = (a: Application): boolean => a.price > 0;
 
 export const hasQuote = (a: Application): boolean =>
@@ -393,25 +383,6 @@ export const STATUS_LABEL: Record<ApplicationStatus, string> = {
   rejected: "مرفوض",
   withdrawn: "مسحوب",
 };
-
-/**
- * The lowest actionable price among these offers, or `null`.
- *
- * Used for the "الأقل سعراً" badge. Offers with no price are not candidates —
- * `price: 0` means "after a site visit", and treating it as the cheapest would
- * put the badge on the one offer that carries no number at all.
- */
-export function lowestPrice(
-  offers: Application[],
-  now: number = Date.now(),
-): number | null {
-  const prices = offers
-    .filter((a) => isActionableAt(a, now) && hasPrice(a))
-    // `payablePrice`, not `price` — see below. The badge is the one place the
-    // number is the whole point, so it is the one place it must not lie.
-    .map((a) => payablePrice(a));
-  return prices.length ? Math.min(...prices) : null;
-}
 
 /** The four lines, summed. `0` when none were given. */
 export const breakdownTotal = (a: Application): number =>
@@ -451,21 +422,6 @@ export function payablePrice(a: Application): number {
   // the badge and the sort — where it is wrong to read and, worse, unstable:
   // two offers that should tie would order arbitrarily.
   return Math.round(a.price * (1 + effectiveVatRate(a) / 100));
-}
-
-/** Whether these offers disagree about VAT — every offer saying `unspecified`
- *  is not a mixture, it is a platform that never asked. */
-export function vatMixed(
-  offers: Application[],
-  now: number = Date.now(),
-): boolean {
-  const stated = new Set(
-    offers
-      .filter((a) => isActionableAt(a, now) && hasPrice(a))
-      .map((a) => a.vat)
-      .filter((v) => v !== "unspecified"),
-  );
-  return stated.size > 1;
 }
 
 /** The last move, or null when nobody has haggled. */

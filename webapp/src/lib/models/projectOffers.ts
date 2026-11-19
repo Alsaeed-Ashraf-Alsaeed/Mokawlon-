@@ -12,8 +12,8 @@
  * `projectOffers.test.ts` holds each to its Dart line.
  *
  * AN OFFER NEVER EXPIRES (6ebdb435; the owner, 16 Nov 2026, first-hand: «the offer should never expire»): the app's
- * `isActionableAt(now) => isLive`. `application.ts`'s `isActionableAt` still reads the validity window an older form
- * asked; these pages judge by {@link offerLive} instead, so «قبول» stays on every pending offer however old.
+ * `isActionableAt(now) => isLive`. These pages judge by {@link offerLive}, so «قبول» stays on every pending offer however
+ * old, whatever validity window an older form asked.
  */
 import { arabicCount } from "@/lib/arabicCount";
 import { hasBreakdown, hasPrice, visitsOver, type Application } from "./application";

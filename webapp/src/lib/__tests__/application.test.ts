@@ -10,9 +10,7 @@ import {
   commission,
   hasPrice,
   hasQuote,
-  isActionableAt,
   isExpiredAt,
-  lowestPrice,
   validUntil,
   type Application,
 } from "@/lib/models/application";
@@ -65,13 +63,12 @@ describe("applicationFromJson", () => {
 });
 
 describe("a price of zero is not a price", () => {
-  it("is not counted as a quote's price, and never wins the cheapest badge", () => {
+  it("is not counted as a quote's price, and carries no commission", () => {
     // `0` means "after a site visit". Treating it as the lowest bid would put
     // the badge on the one offer carrying no number at all.
     const noPrice = offer({ price: 0 });
     expect(hasPrice(noPrice)).toBe(false);
     expect(commission(noPrice)).toBe(0);
-    expect(lowestPrice([noPrice, offer({ price: 12000 })])).toBe(12000);
   });
 
   it("still counts as a quote when a duration or materials were given", () => {
@@ -106,15 +103,6 @@ describe("the validity window", () => {
     expect(isExpiredAt(a, filedMs + 8 * day)).toBe(true);
     expect(validUntil(offer({ date: "not a date", validDays: 7 }))).toBeNull();
   });
-
-  it("makes an expired offer un-actionable without hiding it", () => {
-    // Still visible — the customer should see that a bid was made — but never
-    // setting the floor of a range they are about to negotiate against.
-    const lapsed = offer({ date: filed, validDays: 1, price: 5000 });
-    const late = filedMs + 5 * day;
-    expect(isActionableAt(lapsed, late)).toBe(false);
-    expect(lowestPrice([lapsed, offer({ price: 9000 })], late)).toBe(9000);
-  });
 });
 
 describe("what the customer and contractor may still do", () => {
@@ -124,19 +112,5 @@ describe("what the customer and contractor may still do", () => {
     expect(canWithdraw(offer({ status: "pending" }))).toBe(true);
     expect(canWithdraw(offer({ status: "approved" }))).toBe(false);
     expect(canWithdraw(offer({ status: "rejected" }))).toBe(false);
-  });
-
-  it("a rejected or withdrawn offer never sets the price floor", () => {
-    const floor = lowestPrice([
-      offer({ price: 100, status: "withdrawn" }),
-      offer({ price: 200, status: "rejected" }),
-      offer({ price: 300, status: "pending" }),
-    ]);
-    expect(floor).toBe(300);
-  });
-
-  it("reports no floor when nothing actionable carries a number", () => {
-    expect(lowestPrice([])).toBeNull();
-    expect(lowestPrice([offer({ price: 0 })])).toBeNull();
   });
 });

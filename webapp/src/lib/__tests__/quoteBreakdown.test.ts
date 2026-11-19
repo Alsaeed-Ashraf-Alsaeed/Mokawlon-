@@ -20,9 +20,7 @@ import {
   breakdownTotal,
   effectiveVatRate,
   hasBreakdown,
-  lowestPrice,
   payablePrice,
-  vatMixed,
   type Application,
 } from "@/lib/models/application";
 
@@ -99,41 +97,6 @@ describe("the breakdown", () => {
     expect(a.vat).toBe("unspecified");
     expect(a.vatRate).toBe(0);
     expect(payablePrice(a)).toBe(500);
-  });
-});
-
-describe("comparison", () => {
-  it("THE ONE THAT MATTERS: the badge lands on what is actually cheapest", () => {
-    // 100,000 + VAT is 115,000. The other is 110,000 all in. On raw prices the
-    // badge goes on the dearer offer.
-    const offers = [
-      offer({ contractorPhone: "+966500000002", price: 100000, vat: "excluded" }),
-      offer({ contractorPhone: "+966500000003", price: 110000, vat: "included" }),
-    ];
-    expect(lowestPrice(offers)).toBe(110000);
-  });
-
-  it("an unpriced offer is never the cheapest", () => {
-    expect(
-      lowestPrice([offer({ price: 0 }), offer({ price: 50000, vat: "included" })]),
-    ).toBe(50000);
-    expect(lowestPrice([offer({ price: 0 })])).toBeNull();
-  });
-
-  it("vatMixed is a disagreement, not an absence", () => {
-    expect(vatMixed([offer({ price: 1000 }), offer({ price: 2000 })])).toBe(false);
-    expect(
-      vatMixed([
-        offer({ price: 1000, vat: "included" }),
-        offer({ price: 2000, vat: "included" }),
-      ]),
-    ).toBe(false);
-    expect(
-      vatMixed([
-        offer({ price: 1000, vat: "included" }),
-        offer({ price: 2000, vat: "excluded" }),
-      ]),
-    ).toBe(true);
   });
 });
 
