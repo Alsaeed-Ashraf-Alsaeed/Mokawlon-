@@ -135,7 +135,7 @@ export function MeNav({ wasCustomer = null }: { wasCustomer?: boolean | null }) 
                   href={s.href}
                   spinner={false}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] font-semibold transition-[background-color,color,transform] duration-fast active:scale-95 ${
+                  className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] font-semibold transition-[background-color,color,transform,scale] duration-fast active:scale-95 ${
                     active
                       ? "bg-accent text-white"
                       : "bg-ground text-ink-muted hover:text-accent"

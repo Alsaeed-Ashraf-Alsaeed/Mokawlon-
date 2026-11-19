@@ -349,7 +349,7 @@ export function ProfileEditor({
             {/* The box drawn as the directory's «الحسابات الموثّقة فقط» is (ContractorFilters): a ✓ on the brand green. */}
             <span
               aria-hidden="true"
-              className="grid size-5 place-items-center rounded-md border border-line bg-surface text-white transition-[background-color,border-color,transform] duration-fast group-hover:border-accent/50 group-active:scale-90 peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+              className="grid size-5 place-items-center rounded-md border border-line bg-surface text-white transition-[background-color,border-color,transform,scale] duration-fast group-hover:border-accent/50 group-active:scale-90 peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
             >
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m5 12.5 4.5 4.5L19 7" />
@@ -378,7 +378,7 @@ export function ProfileEditor({
                   type="button"
                   onClick={() => toggleService(t.label)}
                   aria-pressed={on}
-                  className={`rounded-pill px-3 py-1.5 text-sm transition-[background-color,color,box-shadow,transform] duration-fast active:scale-[0.97] ${
+                  className={`rounded-pill px-3 py-1.5 text-sm transition-[background-color,color,box-shadow,transform,scale] duration-fast active:scale-[0.97] ${
                     on
                       ? "bg-accent text-white shadow-glow"
                       : "bg-surface text-ink-muted ring-1 ring-inset ring-line hover:text-accent hover:ring-accent/45"
@@ -412,7 +412,7 @@ export function ProfileEditor({
 
 /** «اختر صورة» and «إزالة»: a hover to the brand green and a press. */
 const PHOTO_BUTTON =
-  "rounded-xl border border-line px-3.5 py-2 text-sm transition-[border-color,color,transform] duration-fast hover:border-accent/50 hover:text-accent active:scale-[0.97] disabled:opacity-60";
+  "rounded-xl border border-line px-3.5 py-2 text-sm transition-[border-color,color,transform,scale] duration-fast hover:border-accent/50 hover:text-accent active:scale-[0.97] disabled:opacity-60";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

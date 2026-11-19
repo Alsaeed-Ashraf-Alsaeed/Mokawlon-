@@ -45,14 +45,14 @@ export function OfferCard({ card }: { card: MyOfferCard }) {
     <article
       data-offer={card.key}
       data-edge={card.edge}
-      className={`group/card relative flex h-full flex-col gap-4 rounded-[var(--radius-card)] bg-card p-5 transition-[transform,box-shadow] duration-(--duration-medium) ease-emphasized hover:-translate-y-1 motion-reduce:hover:translate-y-0 ${EDGE[card.edge]}`}
+      className={`group/card relative flex h-full flex-col gap-4 rounded-[var(--radius-card)] bg-card p-5 transition-[transform,translate,box-shadow] duration-(--duration-medium) ease-emphasized hover:-translate-y-1 motion-reduce:hover:translate-y-0 ${EDGE[card.edge]}`}
     >
       <div className="flex items-center justify-between gap-3">
         <span data-pill={card.standing} className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${PILL[card.pill]}`}>
           {filterWords(card.standing).label}
         </span>
         {card.href && (
-          <span aria-hidden="true" className="grid size-7 place-items-center rounded-full text-ink-faint transition-[transform,color,background-color] duration-(--duration-medium) ease-emphasized group-hover/card:-translate-x-1 group-hover/card:bg-accent-soft group-hover/card:text-accent">
+          <span aria-hidden="true" className="grid size-7 place-items-center rounded-full text-ink-faint transition-[transform,translate,color,background-color] duration-(--duration-medium) ease-emphasized group-hover/card:-translate-x-1 group-hover/card:bg-accent-soft group-hover/card:text-accent">
             <OfferIcon name="chevron" className="size-[18px]" strokeWidth={2.2} />
           </span>
         )}

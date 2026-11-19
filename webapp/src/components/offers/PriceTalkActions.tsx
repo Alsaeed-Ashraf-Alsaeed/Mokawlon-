@@ -174,7 +174,7 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
             onClick={accept}
             disabled={locked}
             aria-busy={accepting}
-            className="group relative flex min-h-11 w-full items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-l from-accent to-accent-strong px-4 py-2.5 text-[14px] font-extrabold text-white shadow-[0_1px_2px_rgba(16,40,27,0.18),0_8px_20px_rgba(48,101,67,0.24)] transition-[transform,box-shadow,opacity] [transition-duration:var(--duration-fast)] ease-emphasized hover:-translate-y-px hover:shadow-[0_2px_4px_rgba(16,40,27,0.2),0_14px_30px_rgba(48,101,67,0.3)] active:translate-y-0 active:scale-[0.99] disabled:translate-y-0 disabled:opacity-80"
+            className="group relative flex min-h-11 w-full items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-l from-accent to-accent-strong px-4 py-2.5 text-[14px] font-extrabold text-white shadow-[0_1px_2px_rgba(16,40,27,0.18),0_8px_20px_rgba(48,101,67,0.24)] transition-[transform,translate,scale,box-shadow,opacity] [transition-duration:var(--duration-fast)] ease-emphasized hover:-translate-y-px hover:shadow-[0_2px_4px_rgba(16,40,27,0.2),0_14px_30px_rgba(48,101,67,0.3)] active:translate-y-0 active:scale-[0.99] disabled:translate-y-0 disabled:opacity-80"
           >
             {/* A sheen across the button while it waits to be pressed: a transform, and gone under reduced motion. */}
             {!locked && (
@@ -190,7 +190,7 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
               type="button"
               onClick={() => !locked && openSheet("decline")}
               disabled={locked}
-              className="flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-[#B3261E]/45 bg-white whitespace-nowrap px-3 py-2 text-[13.5px] font-bold text-[#B3261E] transition-[transform,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:border-[#B3261E] hover:bg-[#B3261E]/[0.05] active:scale-[0.98] disabled:opacity-60"
+              className="flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-[#B3261E]/45 bg-white whitespace-nowrap px-3 py-2 text-[13.5px] font-bold text-[#B3261E] transition-[transform,scale,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:border-[#B3261E] hover:bg-[#B3261E]/[0.05] active:scale-[0.98] disabled:opacity-60"
             >
               <Morph phase={phaseOf("decline")}>
                 <ActionIcon name="close" />
@@ -201,7 +201,7 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
               type="button"
               onClick={() => !locked && openSheet("newPrice")}
               disabled={locked}
-              className="flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-accent/45 bg-white whitespace-nowrap px-3 py-2 text-[13.5px] font-bold text-accent transition-[transform,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:border-accent hover:bg-accent-soft active:scale-[0.98] disabled:opacity-60"
+              className="flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-accent/45 bg-white whitespace-nowrap px-3 py-2 text-[13.5px] font-bold text-accent transition-[transform,scale,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:border-accent hover:bg-accent-soft active:scale-[0.98] disabled:opacity-60"
             >
               <Morph phase={phaseOf("newPrice")}>
                 <ActionIcon name="swap" />
@@ -215,7 +215,7 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
           type="button"
           onClick={() => !locked && openSheet("newPrice")}
           disabled={locked}
-          className="inline-flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-accent/45 bg-white px-5 py-2 text-[13.5px] font-bold text-accent shadow-[var(--shadow-soft)] transition-[transform,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:-translate-y-px hover:border-accent hover:bg-accent-soft active:translate-y-0 active:scale-[0.98] disabled:opacity-60"
+          className="inline-flex min-h-11 items-center justify-center rounded-2xl border-[1.5px] border-accent/45 bg-white px-5 py-2 text-[13.5px] font-bold text-accent shadow-[var(--shadow-soft)] transition-[transform,translate,scale,background-color,border-color] [transition-duration:var(--duration-fast)] ease-emphasized hover:-translate-y-px hover:border-accent hover:bg-accent-soft active:translate-y-0 active:scale-[0.98] disabled:opacity-60"
         >
           <Morph phase={phaseOf("newPrice")}>
             <ActionIcon name="swap" />

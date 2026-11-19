@@ -97,7 +97,7 @@ export function Calendar({ value, today, initial, min, max, onChoose, onEscape, 
         aria-label={dir < 0 ? CALENDAR_WORDS.previous : CALENDAR_WORDS.next}
         disabled={!can}
         onClick={() => go(clampDay(addMonths(focused, dir), min, max), false)}
-        className="focus-ring grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,color,transform] duration-fast hover:bg-accent-soft hover:text-accent active:scale-90 disabled:pointer-events-none disabled:opacity-35"
+        className="focus-ring grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,color,transform,scale] duration-fast hover:bg-accent-soft hover:text-accent active:scale-90 disabled:pointer-events-none disabled:opacity-35"
       >
         {/* Right to left: the earlier month points right, the later one left. */}
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -211,7 +211,7 @@ function MonthRows({
 /** A day's look: picked on the brand's green, today ringed, the rest tinted under the pointer; out of range, faded. */
 export function dayClass(picked: boolean, today: boolean): string {
   const base =
-    "focus-ring grid size-10 place-items-center rounded-full text-sm tabular-nums transition-[background-color,color,box-shadow,transform] duration-fast active:scale-90 disabled:cursor-not-allowed disabled:text-ink-faint/45 disabled:active:scale-100";
+    "focus-ring grid size-10 place-items-center rounded-full text-sm tabular-nums transition-[background-color,color,box-shadow,transform,scale] duration-fast active:scale-90 disabled:cursor-not-allowed disabled:text-ink-faint/45 disabled:active:scale-100";
   if (picked) return `${base} bg-accent font-extrabold text-white shadow-glow`;
   if (today) return `${base} font-extrabold text-accent ring-1 ring-inset ring-accent/55 hover:bg-accent-soft disabled:ring-0`;
   return `${base} text-ink hover:bg-accent-soft hover:text-accent disabled:hover:bg-transparent`;
@@ -331,7 +331,7 @@ export function CalendarPopover({
           }
         }}
         className={[
-          "relative block w-full rounded-xl border px-3.5 py-2.5 text-start outline-none transition-[border-color,box-shadow,transform] duration-fast active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60",
+          "relative block w-full rounded-xl border px-3.5 py-2.5 text-start outline-none transition-[border-color,box-shadow,transform,scale] duration-fast active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60",
           "focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_rgba(48,101,67,0.14)]",
           open ? "border-accent shadow-[0_0_0_3px_rgba(48,101,67,0.14)]" : invalid ? "border-danger" : "border-line hover:border-accent/45",
         ].join(" ")}

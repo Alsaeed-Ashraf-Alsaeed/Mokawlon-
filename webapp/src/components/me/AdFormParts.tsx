@@ -146,7 +146,7 @@ export function CoverPicker({
                 aria-label={AD_COVER.badge}
                 aria-describedby="ad-cover-hint"
                 onClick={() => onPromote(i)}
-                className={`relative block size-14 overflow-hidden rounded-[10px] bg-tint transition-[box-shadow,transform] duration-fast ease-[var(--ease-emphasized)] enabled:hover:-translate-y-0.5 enabled:active:scale-95 disabled:cursor-default ${
+                className={`relative block size-14 overflow-hidden rounded-[10px] bg-tint transition-[box-shadow,transform,translate,scale] duration-fast ease-[var(--ease-emphasized)] enabled:hover:-translate-y-0.5 enabled:active:scale-95 disabled:cursor-default ${
                   cover ? "ring-2 ring-accent" : "ring-1 ring-line enabled:hover:ring-accent/50"
                 }`}
               >

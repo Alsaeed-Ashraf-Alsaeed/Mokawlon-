@@ -303,7 +303,7 @@ export function MarketFiltersSheet({
                 onClick={() => setBrand("")}
                 title={MARKET_DRAWER.clearBrand}
                 aria-label={MARKET_DRAWER.clearBrand}
-                className="absolute inset-y-0 end-1.5 my-auto grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform] duration-(--duration-fast) hover:bg-ground active:scale-90"
+                className="absolute inset-y-0 end-1.5 my-auto grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90"
               >
                 <CloseIcon size={16} />
               </button>

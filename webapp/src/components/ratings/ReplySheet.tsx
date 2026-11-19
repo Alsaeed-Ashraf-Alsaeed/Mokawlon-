@@ -198,7 +198,7 @@ export function ReplySheet({
               disabled={sending || done}
               aria-busy={sending || undefined}
               data-state={done ? "done" : sending ? "sending" : "idle"}
-              className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-sm font-bold text-white shadow-soft transition-[transform,box-shadow,background-color] duration-fast hover:shadow-lift active:scale-[0.98] disabled:cursor-default data-[state=done]:bg-emerald-600"
+              className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-accent text-sm font-bold text-white shadow-soft transition-[transform,scale,box-shadow,background-color] duration-fast hover:shadow-lift active:scale-[0.98] disabled:cursor-default data-[state=done]:bg-emerald-600"
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span

@@ -89,7 +89,7 @@ export function PublisherLine({
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="mt-1 shrink-0 text-ink-faint opacity-60 transition-[transform,opacity] duration-fast group-hover:-translate-x-1 group-hover:text-accent group-hover:opacity-100"
+          className="mt-1 shrink-0 text-ink-faint opacity-60 transition-[transform,translate,opacity] duration-fast group-hover:-translate-x-1 group-hover:text-accent group-hover:opacity-100"
         >
           <path d="M15 18l-6-6 6-6" />
         </svg>
@@ -107,7 +107,7 @@ export function PublisherLine({
     <Link
       href={href}
       data-publisher-line="link"
-      className="group -mx-2 flex items-start gap-2.5 rounded-2xl px-2 py-1.5 transition-colors duration-fast hover:bg-tint/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-[0.99]"
+      className="group -mx-2 flex items-start gap-2.5 rounded-2xl px-2 py-1.5 transition duration-fast hover:bg-tint/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-[0.99]"
     >
       {body}
     </Link>

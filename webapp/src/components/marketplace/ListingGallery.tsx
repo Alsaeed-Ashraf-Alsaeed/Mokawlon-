@@ -108,7 +108,7 @@ export function ListingGallery({ photos, alt }: { photos: string[]; alt: string 
                 aria-label={`الصورة ${photoCounter(k, n)}`}
                 aria-current={k === i ? "true" : undefined}
                 onClick={() => setAt(k)}
-                className={`relative block size-20 overflow-hidden rounded-2xl bg-tint shadow-soft transition-[transform,opacity] duration-fast ease-[var(--ease-emphasized)] hover:-translate-y-0.5 ${
+                className={`relative block size-20 overflow-hidden rounded-2xl bg-tint shadow-soft transition-[transform,translate,opacity] duration-fast ease-[var(--ease-emphasized)] hover:-translate-y-0.5 ${
                   k === i ? "opacity-100 ring-2 ring-accent ring-offset-2 ring-offset-surface" : "opacity-70 hover:opacity-100"
                 }`}
               >

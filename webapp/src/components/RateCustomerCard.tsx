@@ -197,7 +197,7 @@ export function CustomerRatingBox({ busy, error, onRate }: { busy: boolean; erro
             aria-pressed={stars === star}
             disabled={busy}
             onClick={() => setStars(star)}
-            className="grid size-11 place-items-center rounded-full text-accent transition-[transform,background-color] duration-fast hover:scale-110 hover:bg-surface active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+            className="grid size-11 place-items-center rounded-full text-accent transition-[transform,scale,background-color] duration-fast hover:scale-110 hover:bg-surface active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
           >
             <svg width={28} height={28} viewBox="0 0 24 24" fill={star <= stars ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
               <path d={STAR_PATH} strokeLinejoin="round" />

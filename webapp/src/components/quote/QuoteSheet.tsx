@@ -150,7 +150,7 @@ function SheetHeader({ editing, onClose }: { editing: boolean; onClose: () => vo
           onClick={onClose}
           aria-label={SHEET.close}
           title={SHEET.close}
-          className="grid h-11 w-11 place-items-center rounded-full text-black/55 transition-[background-color,transform] duration-fast hover:bg-black/5 active:scale-95"
+          className="grid h-11 w-11 place-items-center rounded-full text-black/55 transition-[background-color,transform,scale] duration-fast hover:bg-black/5 active:scale-95"
         >
           <QuoteIcon name="close" className="h-[22px] w-[22px]" />
         </button>
@@ -481,7 +481,7 @@ export function QuoteSheetBody({
               </AnimatePresence>
               <div className="mt-2 flex items-center gap-2">
                 {fields.stages.length < MAX_PROPOSED_STAGES && (
-                  <button type="button" disabled={busy} onClick={() => change(addStage(fields))} className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12.5px] font-semibold text-accent transition-[background-color,transform] duration-fast hover:bg-accent/[0.08] active:scale-95">
+                  <button type="button" disabled={busy} onClick={() => change(addStage(fields))} className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12.5px] font-semibold text-accent transition-[background-color,transform,scale] duration-fast hover:bg-accent/[0.08] active:scale-95">
                     <QuoteIcon name="plus" className="h-4 w-4" />
                     {SHEET.addStage}
                   </button>

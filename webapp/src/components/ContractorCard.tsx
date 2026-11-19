@@ -57,7 +57,7 @@ export function ContractorCard({
             alt=""
             width={96}
             height={96}
-            className="size-20 shrink-0 rounded-2xl bg-tint object-cover ring-2 ring-transparent transition-[transform,box-shadow] duration-medium ease-out group-hover:scale-[1.04] group-hover:ring-accent/30 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+            className="size-20 shrink-0 rounded-2xl bg-tint object-cover ring-2 ring-transparent transition-[transform,scale,box-shadow] duration-medium ease-out group-hover:scale-[1.04] group-hover:ring-accent/30 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
           />
 
           <div className="min-w-0 flex-1">

@@ -80,7 +80,7 @@ export function SearchBox({ placeholder }: { placeholder: string }) {
           type="button"
           onClick={() => setQuery("")}
           aria-label="مسح"
-          className="grid size-8 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,transform] duration-(--duration-fast) hover:bg-ground active:scale-90"
+          className="grid size-8 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90"
         >
           <CloseIcon size={15} />
         </button>

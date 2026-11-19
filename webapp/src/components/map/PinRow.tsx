@@ -31,7 +31,7 @@ export function PinRow({
         onOpen();
       }}
       onMouseEnter={onHover}
-      className="group flex items-center gap-3 rounded-2xl p-2 transition-[background-color,transform] duration-(--duration-fast) hover:bg-accent-soft active:scale-[0.99]"
+      className="group flex items-center gap-3 rounded-2xl p-2 transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-accent-soft active:scale-[0.99]"
     >
       <span className="relative size-14 shrink-0 overflow-hidden rounded-xl bg-tint">
         {photo ? (

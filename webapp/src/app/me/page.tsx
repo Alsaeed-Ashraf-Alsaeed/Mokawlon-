@@ -192,7 +192,7 @@ export default async function MePage() {
                     className={`panel lift group flex h-full gap-4 p-5 ${s.role ? "ring-1 ring-accent/15" : ""}`}
                   >
                     <span
-                      className={`grid size-10 shrink-0 place-items-center rounded-xl transition-[background-color,color,transform] duration-medium group-hover:scale-105 ${
+                      className={`grid size-10 shrink-0 place-items-center rounded-xl transition-[background-color,color,transform,scale] duration-medium group-hover:scale-105 ${
                         s.role
                           ? "bg-linear-to-br from-brand-splash to-accent-strong text-white shadow-[0_6px_16px_-8px_rgba(48,101,67,0.7)]"
                           : "bg-accent-soft text-accent group-hover:bg-accent group-hover:text-white"

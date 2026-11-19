@@ -212,7 +212,7 @@ function Panel({
               aria-label={BOARD_DRAWER.close}
               title={BOARD_DRAWER.close}
               data-autofocus=""
-              className="grid size-10 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,color,transform] duration-(--duration-fast) hover:bg-ground hover:text-ink active:scale-90"
+              className="grid size-10 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,color,transform,scale] duration-(--duration-fast) hover:bg-ground hover:text-ink active:scale-90"
             >
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                 <path d="M6 6l12 12M18 6 6 18" />
@@ -225,7 +225,7 @@ function Panel({
               type="button"
               onClick={onClear}
               disabled={!canClear}
-              className="shrink-0 rounded-full px-3.5 py-2 text-[13px] font-bold text-accent transition-[background-color,opacity,transform] duration-(--duration-fast) enabled:hover:bg-accent-soft enabled:active:scale-95 disabled:text-ink-faint"
+              className="shrink-0 rounded-full px-3.5 py-2 text-[13px] font-bold text-accent transition-[background-color,opacity,transform,scale] duration-(--duration-fast) enabled:hover:bg-accent-soft enabled:active:scale-95 disabled:text-ink-faint"
             >
               {BOARD_DRAWER.clearAll}
             </button>
@@ -255,12 +255,12 @@ function ApplyButton({ count, disabled, onApply }: { count: number; disabled: bo
       type="button"
       onClick={onApply}
       disabled={disabled}
-      className="group relative flex h-13 w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-accent text-[15px] font-bold text-white shadow-lift transition-[transform,background-color,box-shadow] duration-(--duration-fast) enabled:hover:bg-accent-strong enabled:active:scale-[0.98] disabled:bg-line disabled:text-ink-faint disabled:shadow-none"
+      className="group relative flex h-13 w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-accent text-[15px] font-bold text-white shadow-lift transition-[transform,translate,scale,background-color,box-shadow] duration-(--duration-fast) enabled:hover:bg-accent-strong enabled:active:scale-[0.98] disabled:bg-line disabled:text-ink-faint disabled:shadow-none"
     >
       {/* A sheen across the button on hover: a gradient moved by transform, nothing repainted under it. */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 -start-1/2 w-1/2 -skew-x-12 bg-linear-to-l from-transparent via-white/25 to-transparent opacity-0 transition-[transform,opacity] duration-(--duration-slow) group-hover:translate-x-[-260%] group-hover:opacity-100 group-disabled:hidden"
+        className="pointer-events-none absolute inset-y-0 -start-1/2 w-1/2 -skew-x-12 bg-linear-to-l from-transparent via-white/25 to-transparent opacity-0 transition-[transform,translate,scale,opacity] duration-(--duration-slow) group-hover:translate-x-[-260%] group-hover:opacity-100 group-disabled:hidden"
       />
       {BOARD_DRAWER.showResults}
       <AnimatePresence mode="popLayout" initial={false}>

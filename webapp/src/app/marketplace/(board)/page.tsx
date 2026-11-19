@@ -204,7 +204,7 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
               <li key={g.key}>
                 <Link
                   href={marketHref("/marketplace", { ...clearedMarket(filters), category: g.key })}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-sm text-ink-muted transition-[color,border-color,transform] duration-(--duration-fast) hover:-translate-y-0.5 hover:border-accent hover:text-accent"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-sm text-ink-muted transition-[color,border-color,transform,translate] duration-(--duration-fast) hover:-translate-y-0.5 hover:border-accent hover:text-accent"
                 >
                   {g.label}
                   <span className="text-xs opacity-60">{LISTING_FAMILY_LABEL[g.family]}</span>

@@ -82,7 +82,7 @@ export function Pill({
       onClick={onClick}
       aria-pressed={selected}
       dir={dir}
-      className={`relative isolate min-h-10 rounded-full border px-4 py-2 text-[13px] transition-[color,border-color,transform] duration-(--duration-fast) active:scale-95 ${
+      className={`relative isolate min-h-10 rounded-full border px-4 py-2 text-[13px] transition-[color,border-color,transform,scale] duration-(--duration-fast) active:scale-95 ${
         grow ? "flex-1" : ""
       } ${
         selected
@@ -120,7 +120,7 @@ export function SortRow({
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-start text-[14px] transition-[background-color,border-color,transform] duration-(--duration-fast) active:scale-[0.99] ${
+      className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-start text-[14px] transition-[background-color,border-color,transform,scale] duration-(--duration-fast) active:scale-[0.99] ${
         selected
           ? "border-accent bg-accent-soft font-bold text-ink"
           : "border-line bg-surface text-ink-muted hover:border-accent/40"
@@ -443,7 +443,7 @@ export function PlaceField({
           onClick={onClear}
           title={BOARD_DRAWER.everyPlace}
           aria-label={BOARD_DRAWER.everyPlace}
-          className="grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform] duration-(--duration-fast) hover:bg-white/80 active:scale-90"
+          className="grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-white/80 active:scale-90"
         >
           <CloseIcon size={17} />
         </button>

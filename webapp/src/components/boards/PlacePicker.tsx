@@ -128,7 +128,7 @@ export function PlacePicker({
             title={PLACE_WORDS.back}
             aria-label={PLACE_WORDS.back}
             data-autofocus=""
-            className="grid size-10 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,transform] duration-(--duration-fast) hover:bg-ground active:scale-90"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90"
           >
             <BackArrow size={20} />
           </button>

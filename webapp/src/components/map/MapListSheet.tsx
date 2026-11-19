@@ -86,7 +86,7 @@ export function MapListSheet({
             <button
               type="button"
               onClick={onZoom}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold text-accent transition-[background-color,transform] duration-(--duration-fast) hover:bg-accent-soft active:scale-95"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold text-accent transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-accent-soft active:scale-95"
             >
               <ZoomInIcon size={17} />
               {MAP_WORDS.zoomIn}
@@ -96,7 +96,7 @@ export function MapListSheet({
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform] duration-(--duration-fast) hover:bg-ground active:scale-90"
+            className="grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90"
           >
             <CloseIcon size={17} />
           </button>

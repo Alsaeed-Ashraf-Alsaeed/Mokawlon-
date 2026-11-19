@@ -137,7 +137,7 @@ export function Toaster() {
                 data-toast-action=""
                 aria-keyshortcuts="Alt+T"
                 onClick={() => toasts.act(t.id)}
-                className="focus-ring shrink-0 rounded-full px-3 py-1.5 font-bold text-tint transition-[background-color,color,transform] duration-fast hover:bg-white/10 hover:text-white active:scale-[0.96]"
+                className="focus-ring shrink-0 rounded-full px-3 py-1.5 font-bold text-tint transition-[background-color,color,transform,scale] duration-fast hover:bg-white/10 hover:text-white active:scale-[0.96]"
               >
                 {t.action.label}
               </button>

@@ -236,7 +236,7 @@ export function AdForm({
                 onClick={() => setKind(k)}
                 disabled={busy}
                 aria-pressed={kind === k}
-                className={`relative isolate flex flex-col items-center gap-1.5 rounded-card border px-3 py-3.5 text-sm transition-[color,border-color,transform] duration-fast ease-[var(--ease-emphasized)] active:scale-[0.98] ${
+                className={`relative isolate flex flex-col items-center gap-1.5 rounded-card border px-3 py-3.5 text-sm transition-[color,border-color,transform,scale] duration-fast ease-[var(--ease-emphasized)] active:scale-[0.98] ${
                   kind === k ? "border-accent font-bold text-accent" : "border-line text-ink-muted hover:border-accent/40"
                 }`}
               >
@@ -318,7 +318,7 @@ export function AdForm({
                   )
                 }
                 aria-pressed={on}
-                className={`rounded-pill px-3 py-1.5 text-sm transition-[color,background-color,transform] duration-fast active:scale-95 disabled:opacity-40 ${
+                className={`rounded-pill px-3 py-1.5 text-sm transition-[color,background-color,transform,scale] duration-fast active:scale-95 disabled:opacity-40 ${
                   on ? "bg-accent text-white" : "bg-tint text-accent"
                 }`}
               >

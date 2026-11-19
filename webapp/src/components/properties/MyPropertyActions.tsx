@@ -104,7 +104,7 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
       <Link
         href={`/me/properties/new?edit=${encodeURIComponent(property.id)}`}
         aria-disabled={busy || undefined}
-        className={`inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-bold text-accent transition-[background-color,opacity,transform] duration-fast hover:bg-accent/10 active:scale-[0.97] ${busy ? "pointer-events-none opacity-50" : ""}`}
+        className={`inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-bold text-accent transition-[background-color,opacity,transform,scale] duration-fast hover:bg-accent/10 active:scale-[0.97] ${busy ? "pointer-events-none opacity-50" : ""}`}
       >
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
           <path d="M12 20h9" />
@@ -189,7 +189,7 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
                   aria-pressed={now}
                   data-deal={s}
                   onClick={() => pickDeal(s)}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3.5 text-sm transition-[background-color,border-color,transform] duration-fast active:scale-[0.98] ${
+                  className={`flex w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3.5 text-sm transition-[background-color,border-color,transform,scale] duration-fast active:scale-[0.98] ${
                     now ? "border-accent/40 bg-accent/10 font-bold text-accent" : "border-line bg-surface text-ink hover:border-accent/40 hover:bg-tint"
                   }`}
                 >
@@ -211,7 +211,7 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
         actions={
           <>
             <button type="button" onClick={() => void remove()}
-              className="btn flex-1 bg-red-700 text-white transition-[background-color,transform] duration-fast hover:bg-red-800 active:scale-[0.98]">
+              className="btn flex-1 bg-red-700 text-white transition-[background-color,transform,scale] duration-fast hover:bg-red-800 active:scale-[0.98]">
               {W.removeConfirm}
             </button>
             <button type="button" onClick={() => setSheet(null)} className="btn btn-outline flex-1">{W.cancel}</button>

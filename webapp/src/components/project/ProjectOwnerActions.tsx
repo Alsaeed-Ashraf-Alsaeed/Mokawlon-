@@ -67,7 +67,7 @@ export function ProjectOwnerActions({ phone, projectId, editHref }: { phone: str
           <>
             <button
               type="button"
-              className="btn min-h-11 rounded-full bg-danger px-6 text-sm font-extrabold text-white transition-[filter,transform] duration-fast hover:brightness-110 active:scale-[0.97]"
+              className="btn min-h-11 rounded-full bg-danger px-6 text-sm font-extrabold text-white transition-[filter,transform,scale] duration-fast hover:brightness-110 active:scale-[0.97]"
               onClick={() => {
                 close();
                 void remove();

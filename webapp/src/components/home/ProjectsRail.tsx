@@ -76,7 +76,7 @@ function RailButton({ side, hidden, label, onClick }: { side: "start" | "end"; h
       tabIndex={hidden ? -1 : 0}
       aria-hidden={hidden || undefined}
       onClick={onClick}
-      className={`absolute top-1/2 z-10 hidden size-11 -translate-y-1/2 place-items-center rounded-full border border-card-edge bg-card/85 text-ink shadow-lift backdrop-blur-md transition-[opacity,transform,color] duration-fast ease-out hover:scale-105 hover:text-accent active:scale-95 sm:grid ${
+      className={`absolute top-1/2 z-10 hidden size-11 -translate-y-1/2 place-items-center rounded-full border border-card-edge bg-card/85 text-ink shadow-lift backdrop-blur-md transition-[opacity,transform,translate,scale,color] duration-fast ease-out hover:scale-105 hover:text-accent active:scale-95 sm:grid ${
         side === "start" ? "-start-3" : "-end-3"
       } ${hidden ? "pointer-events-none opacity-0" : "opacity-100"}`}
     >

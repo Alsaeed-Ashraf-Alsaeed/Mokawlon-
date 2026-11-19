@@ -206,7 +206,7 @@ function SheetHead({ id, title, line, onClose }: { id: string; title: string; li
         aria-label="إغلاق"
         disabled={!onClose}
         onClick={() => onClose?.()}
-        className="-me-1 grid size-9 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,transform] [transition-duration:var(--duration-fast)] hover:bg-black/[0.06] active:scale-95 disabled:opacity-40"
+        className="-me-1 grid size-9 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] [transition-duration:var(--duration-fast)] hover:bg-black/[0.06] active:scale-95 disabled:opacity-40"
       >
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="M6 6l12 12M18 6L6 18" />
@@ -218,7 +218,7 @@ function SheetHead({ id, title, line, onClose }: { id: string; title: string; li
 
 const FIELD =
   "w-full rounded-2xl border border-black/10 bg-white text-ink shadow-[0_1px_2px_rgba(16,40,27,0.04)] outline-none " +
-  "transition-[border-color,box-shadow] [transition-duration:var(--duration-fast)] focus:border-accent " +
+  "transition-[scale,border-color,box-shadow] [transition-duration:var(--duration-fast)] focus:border-accent " +
   "focus:shadow-[0_0_0_4px_rgba(48,101,67,0.12)] disabled:opacity-60";
 
 /** A number field: digits only, whatever the keyboard typed (Arabic-Indic folded to ASCII), with its unit at its end. */
@@ -335,7 +335,7 @@ export function SendButton({ label, icon, phase, onClick, disabled = false, tone
       onClick={onClick}
       disabled={disabled || phase !== "idle"}
       aria-busy={phase === "sending"}
-      className={`relative flex h-12 w-full items-center justify-center rounded-2xl px-5 text-[15px] font-extrabold text-white transition-[transform,opacity,box-shadow] [transition-duration:var(--duration-fast)] ease-emphasized hover:-translate-y-px active:translate-y-0 active:scale-[0.99] disabled:hover:translate-y-0 ${phase === "idle" && disabled ? "opacity-45" : ""} ${colours}`}
+      className={`relative flex h-12 w-full items-center justify-center rounded-2xl px-5 text-[15px] font-extrabold text-white transition-[transform,translate,scale,opacity,box-shadow] [transition-duration:var(--duration-fast)] ease-emphasized hover:-translate-y-px active:translate-y-0 active:scale-[0.99] disabled:hover:translate-y-0 ${phase === "idle" && disabled ? "opacity-45" : ""} ${colours}`}
     >
       <Morph phase={phase}>
         <ActionIcon name={icon} />

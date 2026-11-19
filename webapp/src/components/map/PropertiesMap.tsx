@@ -902,7 +902,7 @@ function MapButton({
       title={label}
       aria-label={label}
       aria-pressed={active}
-      className={`pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border shadow-lift backdrop-blur-md transition-[background-color,color,transform] duration-(--duration-fast) hover:-translate-y-0.5 active:scale-90 ${
+      className={`pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border shadow-lift backdrop-blur-md transition-[background-color,color,transform,translate,scale] duration-(--duration-fast) hover:-translate-y-0.5 active:scale-90 ${
         active ? "border-accent bg-accent text-white" : "border-line bg-white/90 text-accent"
       }`}
     >

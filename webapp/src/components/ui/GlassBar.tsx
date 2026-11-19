@@ -81,7 +81,7 @@ export function GlassBar({
       >
         <span
           aria-hidden="true"
-          className={`glass pointer-events-none absolute -inset-x-2 inset-y-1 rounded-[var(--radius-island)] transition-[opacity,transform] duration-medium ease-[var(--ease-glide)] sm:-inset-x-3 ${
+          className={`glass pointer-events-none absolute -inset-x-2 inset-y-1 rounded-[var(--radius-island)] transition-[opacity,transform,scale] duration-medium ease-[var(--ease-glide)] sm:-inset-x-3 ${
             stuck && sticks ? "scale-100 opacity-100" : "scale-[0.985] opacity-0"
           }`}
         />

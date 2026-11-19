@@ -461,7 +461,7 @@ export default async function Home() {
                 spinner={false}
                 className="panel lift edge-light group flex h-full flex-col items-center gap-2.5 p-3.5 text-center sm:items-start sm:gap-4 sm:p-5 sm:text-start"
               >
-                <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent sm:size-12 transition-[background-color,color,transform] duration-medium ease-[var(--ease-spring)] group-hover:scale-110 group-hover:bg-accent group-hover:text-white group-hover:shadow-glow">
+                <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent sm:size-12 transition-[background-color,color,transform,scale] duration-medium ease-[var(--ease-spring)] group-hover:scale-110 group-hover:bg-accent group-hover:text-white group-hover:shadow-glow">
                   <PropertyGroupIcon group={g.key} />
                 </span>
                 <span className="text-[13px] font-bold leading-snug sm:text-[15px]">{g.label}</span>
@@ -773,7 +773,7 @@ function QuickLink({
     <Link
       href={href}
       spinner={false}
-      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-semibold transition-[background-color,border-color,color,transform] duration-fast active:scale-[0.97] ${
+      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-semibold transition-[background-color,border-color,color,transform,scale] duration-fast active:scale-[0.97] ${
         accent
           ? "bg-accent text-white shadow-glow hover:bg-accent-strong"
           : "glass text-ink-muted hover:border-accent/50 hover:text-accent"

@@ -231,7 +231,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: S
                 <li key={c.city}>
                   <Link
                     href={`/properties/city/${encodeURIComponent(c.city)}${offerGroup === "sale" ? "" : `?offer=${offerGroup}`}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-sm text-ink-muted transition-[color,border-color,transform] duration-(--duration-fast) hover:-translate-y-0.5 hover:border-accent hover:text-accent"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-sm text-ink-muted transition-[color,border-color,transform,translate] duration-(--duration-fast) hover:-translate-y-0.5 hover:border-accent hover:text-accent"
                   >
                     {c.city}
                     <span className="text-xs opacity-60">{c.byOffer[offerGroup]}</span>

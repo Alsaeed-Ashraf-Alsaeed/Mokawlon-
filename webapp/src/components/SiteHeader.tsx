@@ -251,7 +251,7 @@ export function SiteHeader() {
       {/* The island. Inset from the window, as wide as the content row. */}
       <div
         aria-hidden="true"
-        className="glass pointer-events-none absolute inset-x-2 inset-y-1.5 mx-auto max-w-[calc(var(--container-wide)+1rem)] scale-[0.985] rounded-[var(--radius-island)] opacity-0 transition-[opacity,transform] duration-medium ease-[var(--ease-glide)] group-data-scrolled/header:scale-100 group-data-scrolled/header:opacity-100 sm:inset-x-4"
+        className="glass pointer-events-none absolute inset-x-2 inset-y-1.5 mx-auto max-w-[calc(var(--container-wide)+1rem)] scale-[0.985] rounded-[var(--radius-island)] opacity-0 transition-[opacity,transform,scale] duration-medium ease-[var(--ease-glide)] group-data-scrolled/header:scale-100 group-data-scrolled/header:opacity-100 sm:inset-x-4"
       />
       <div className="relative mx-auto flex h-full max-w-wide items-center gap-3 px-5 sm:px-8 lg:px-10">
         <Link
@@ -346,7 +346,7 @@ export function SiteHeader() {
                                   <span className="mt-0.5 block text-[13px] leading-snug text-ink-faint">{child.hint}</span>
                                 )}
                               </span>
-                              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 translate-x-1 text-accent opacity-0 transition-[opacity,transform] duration-fast group-hover:translate-x-0 group-hover:opacity-100">
+                              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 translate-x-1 text-accent opacity-0 transition-[opacity,transform,translate] duration-fast group-hover:translate-x-0 group-hover:opacity-100">
                                 <path d="M15 6l-6 6 6 6" />
                               </svg>
                             </AppLink>

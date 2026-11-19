@@ -152,7 +152,7 @@ export function OfferFormLive({
             setReady(false);
             void read(true);
           }}
-          className="shrink-0 rounded-full px-3 py-1.5 text-xs font-bold text-red-800 transition-colors duration-fast hover:bg-red-100 active:scale-[0.97]"
+          className="shrink-0 rounded-full px-3 py-1.5 text-xs font-bold text-red-800 transition duration-fast hover:bg-red-100 active:scale-[0.97]"
         >
           {SHEET_RETRY}
         </button>

@@ -275,7 +275,7 @@ export function OffersList({
         <>
           <button
             type="button"
-            className="btn min-h-11 rounded-full bg-danger px-6 text-sm font-extrabold text-white transition-[filter,transform] duration-fast hover:brightness-110 active:scale-[0.97]"
+            className="btn min-h-11 rounded-full bg-danger px-6 text-sm font-extrabold text-white transition-[filter,transform,scale] duration-fast hover:brightness-110 active:scale-[0.97]"
             onClick={() => {
               closeRefusal();
               void sendReject(refusing.offer);
@@ -470,7 +470,7 @@ function SortMenu({ sort, onChange }: { sort: QuoteSort; onChange: (s: QuoteSort
         aria-expanded={open}
         title={OFFERS_PAGE.sortTooltip}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-sm font-bold text-accent transition-[transform,background-color] duration-fast hover:bg-tint active:scale-[0.97]"
+        className="flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-sm font-bold text-accent transition-[transform,scale,background-color] duration-fast hover:bg-tint active:scale-[0.97]"
       >
         <Icon name="sort" />
         <span>{OFFERS_PAGE.sortPrefix}{QUOTE_SORT_LABEL[sort]}</span>
@@ -742,7 +742,7 @@ export const waits = (door: Decision, busy: Decision | null, landed: Decision | 
   (busy !== null && busy !== door) || (landed !== null && landed !== door);
 
 const DOOR =
-  "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-bold text-accent transition-[background-color,transform] duration-fast hover:bg-tint/70 active:scale-95";
+  "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-bold text-accent transition-[background-color,transform,translate,scale] duration-fast hover:bg-tint/70 active:scale-95";
 /** The cell «سعر مقابل» sits in: E2's PriceTalk draws the button (and owns its sheet, drawn in a portal); the cell lays
  *  that button out as the row's other doors are — full height, no frame of its own, the icon over the word. */
 const COUNTER_DOOR =

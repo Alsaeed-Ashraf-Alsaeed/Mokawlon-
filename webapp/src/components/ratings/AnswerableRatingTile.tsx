@@ -80,7 +80,7 @@ export function AnswerableRatingTile({
           type="button"
           onClick={show}
           data-reply-button
-          className="group mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold text-accent transition-[background-color,transform] duration-fast hover:bg-accent-soft active:scale-95"
+          className="group mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold text-accent transition-[background-color,transform,scale] duration-fast hover:bg-accent-soft active:scale-95"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="transition-transform duration-fast group-hover:-translate-x-0.5">
             <path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z" transform="matrix(-1 0 0 1 24 0)" />

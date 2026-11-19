@@ -200,10 +200,10 @@ interface RowProps {
 
 const primary =
   "inline-flex min-h-9 items-center justify-center rounded-[10px] bg-accent px-3.5 text-[13px] font-bold text-white shadow-sm " +
-  "transition-[transform,opacity] duration-fast hover:opacity-90 active:scale-[0.97] disabled:opacity-50 disabled:active:scale-100";
+  "transition-[transform,scale,opacity] duration-fast hover:opacity-90 active:scale-[0.97] disabled:opacity-50 disabled:active:scale-100";
 const secondary =
   "inline-flex min-h-9 items-center justify-center rounded-[10px] border border-accent/50 bg-white/60 px-3.5 text-[13px] " +
-  "font-bold text-accent transition-[transform,opacity] duration-fast hover:bg-white active:scale-[0.97] disabled:opacity-50";
+  "font-bold text-accent transition-[transform,scale,opacity] duration-fast hover:bg-white active:scale-[0.97] disabled:opacity-50";
 
 function BannerRow({ task, question, others, busy, reduce, onYes, onNo, onRate, onDismiss }: RowProps) {
   return (
@@ -230,7 +230,7 @@ function BannerRow({ task, question, others, busy, reduce, onYes, onNo, onRate, 
           onClick={onDismiss}
           aria-label={DEAL_TASK_DISMISS}
           title={DEAL_TASK_DISMISS}
-          className="grid size-9 shrink-0 place-items-center rounded-full text-ink-muted transition-[transform,background-color] duration-fast hover:bg-white/70 hover:text-ink active:scale-90 sm:order-last"
+          className="grid size-9 shrink-0 place-items-center rounded-full text-ink-muted transition-[transform,scale,background-color] duration-fast hover:bg-white/70 hover:text-ink active:scale-90 sm:order-last"
         >
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6 6 18" />

@@ -48,7 +48,7 @@ export function askFirst({ open, words, tone = "danger", onConfirm, onClose }: {
               onClose();
               onConfirm();
             }}
-            className={`btn min-h-11 flex-1 rounded-full px-6 text-sm font-extrabold transition-[filter,transform] duration-fast active:scale-[0.97] ${answer}`}
+            className={`btn min-h-11 flex-1 rounded-full px-6 text-sm font-extrabold transition-[filter,transform,scale] duration-fast active:scale-[0.97] ${answer}`}
           >
             {words.confirm}
           </button>

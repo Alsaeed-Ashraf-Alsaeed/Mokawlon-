@@ -201,7 +201,7 @@ export function ImagePicker({
                 onClick={() => onChange(value.filter((_, j) => j !== i))}
                 disabled={locked}
                 aria-label={`حذف صورة ${i + 1}`}
-                className="absolute -top-1.5 -left-1.5 grid size-6 place-items-center rounded-full bg-ink text-white shadow transition-[opacity,transform] duration-fast hover:scale-110 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
+                className="absolute -top-1.5 -left-1.5 grid size-6 place-items-center rounded-full bg-ink text-white shadow transition-[opacity,transform,scale] duration-fast hover:scale-110 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
                   <line x1="6" y1="6" x2="18" y2="18" />
@@ -220,7 +220,7 @@ export function ImagePicker({
 
       {!full && (
         <label
-          className={`mt-2 inline-flex items-center gap-2 rounded-card border border-accent px-4 py-2 text-sm font-medium text-accent transition-[opacity,transform,background-color] duration-fast ${
+          className={`mt-2 inline-flex items-center gap-2 rounded-card border border-accent px-4 py-2 text-sm font-medium text-accent transition-[opacity,transform,scale,background-color] duration-fast ${
             locked ? "cursor-default opacity-60" : "cursor-pointer hover:bg-tint active:scale-[0.97]"
           }`}
         >

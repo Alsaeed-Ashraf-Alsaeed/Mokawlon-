@@ -33,7 +33,7 @@ export function Chip({
       aria-pressed={pressed}
       disabled={disabled}
       onClick={() => onPressedChange(!pressed)}
-      className={`focus-ring group/chip inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold transition-[background-color,border-color,color,box-shadow,transform] duration-fast active:scale-[0.97] disabled:opacity-50 ${
+      className={`focus-ring group/chip inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold transition-[background-color,border-color,color,box-shadow,transform,scale] duration-fast active:scale-[0.97] disabled:opacity-50 ${
         pressed
           ? "border-transparent bg-accent text-white shadow-glow"
           : "border-line bg-surface text-ink-muted hover:border-accent/45 hover:text-accent"
@@ -41,7 +41,7 @@ export function Chip({
     >
       <span
         aria-hidden="true"
-        className={`grid size-4 place-items-center transition-[opacity,transform] duration-medium ease-[var(--ease-spring)] ${
+        className={`grid size-4 place-items-center transition-[opacity,transform,scale] duration-medium ease-[var(--ease-spring)] ${
           pressed ? "scale-100 opacity-100" : "scale-50 opacity-0"
         }`}
       >

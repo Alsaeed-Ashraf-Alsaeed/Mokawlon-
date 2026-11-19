@@ -39,7 +39,7 @@ export function FiltersButton({
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-label={on ? FILTER_BAR.filtersOn(active) : undefined}
-      className={`group inline-flex shrink-0 items-center gap-2 rounded-full border font-bold transition-[background-color,border-color,color,transform,box-shadow] duration-(--duration-fast) active:scale-95 ${
+      className={`group inline-flex shrink-0 items-center gap-2 rounded-full border font-bold transition-[background-color,border-color,color,transform,scale,box-shadow] duration-(--duration-fast) active:scale-95 ${
         compact ? "h-9 px-3.5 text-[13px]" : "h-11 px-4.5 text-[14px]"
       } ${
         onMap
@@ -124,7 +124,7 @@ export function AppliedPills({
                   type="button"
                   onClick={() => onRemove(tag.id)}
                   aria-label={`مسح ${tag.label}`}
-                  className="me-1 grid size-7 place-items-center rounded-full transition-[background-color,transform] duration-(--duration-fast) hover:bg-white active:scale-90"
+                  className="me-1 grid size-7 place-items-center rounded-full transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-white active:scale-90"
                 >
                   <CloseIcon size={14} />
                 </button>
@@ -142,7 +142,7 @@ export function AppliedPills({
                 <button
                   type="button"
                   onClick={onClearAll}
-                  className={`rounded-full px-3 py-1.5 text-[12.5px] font-bold text-accent transition-[background-color,transform] duration-(--duration-fast) hover:bg-accent-soft active:scale-95 ${
+                  className={`rounded-full px-3 py-1.5 text-[12.5px] font-bold text-accent transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-accent-soft active:scale-95 ${
                     onMap ? `border ${face}` : ""
                   }`}
                 >
