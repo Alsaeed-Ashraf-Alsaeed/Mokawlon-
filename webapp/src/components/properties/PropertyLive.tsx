@@ -24,11 +24,11 @@
  * Read cost: nothing on arrival beyond HiddenFromOwner's read; per return, signed in, one owner read (shared) and, unless
  * the advert is theirs, one public read; a guest, one public read.
  */
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { apiRequest } from "@/lib/api/client";
 import { askIfMine } from "@/lib/api/ownAdvert";
-import { holdsSignIn } from "@/lib/auth/signedInMark";
+import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { withAdLicenceBadge } from "@/lib/models/propertyDetail";
 import { liveFromMine, liveFromPublic, sameLive, type PropertyLive } from "@/lib/models/propertyLive";
 import { drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawPrice } from "./PropertyLiveParts";
@@ -98,12 +98,14 @@ export function PropertyLiveIsland({ initial, target, mine = false, children }: 
   const [shown, setShown] = useState<Shown>({ live: initial, drawn: initial, mine, own: false });
   if (!sameLive(shown.drawn, initial)) setShown({ live: initial, drawn: initial, mine: shown.mine, own: shown.mine !== mine });
   const latest = useRef(0);
+  // The sign-in's mark, heard as every gate here hears it; a mark another tab took away is the owner read's own to find
+  // (askIfMine sends nothing without it), and the public read answers then.
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
 
   const ask = (publicToo: boolean) => {
     if (!target) return;
-    const signedIn = holdsSignIn(document.cookie);
     const n = ++latest.current;
-    void readLiveAgain(target, signedIn, { publicToo }).then((answer) => {
+    void readLiveAgain(target, marked, { publicToo }).then((answer) => {
       if (!answer || n !== latest.current) return;
       setShown((s) => {
         const ownership = mine || answer.mine;
@@ -112,12 +114,14 @@ export function PropertyLiveIsland({ initial, target, mine = false, children }: 
     });
   };
 
-  // On arrival, signed in: the owner's read HiddenFromOwner asks at this moment, for «محجوز» and the owner's own fields.
+  // On arrival, signed in (and on a sign-in in this tab): the owner's read HiddenFromOwner asks at that moment, for «محجوز»
+  // and the owner's own fields.
+  // A guest's asks nothing (readLiveAgain sends no own read without the mark, and no public read on arrival).
   useEffect(() => {
     ask(false);
-    // Once, on arrival.
+    // On the mark alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [marked]);
   useReadsAgainWhenShown(() => ask(true));
 
   return <Live.Provider value={shown}>{children}</Live.Provider>;

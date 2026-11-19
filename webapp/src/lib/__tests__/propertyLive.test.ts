@@ -30,6 +30,7 @@ vi.mock("react", async (original) => ({
   },
   useEffect: (fn: () => void) => { hooks.effects.push(fn); },
   useContext: () => hooks.context,
+  useSyncExternalStore: (_s: unknown, client: () => unknown) => client(),
 }));
 vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ useReadsAgainWhenShown: (read: () => void) => { hooks.shown = read; } }));
 vi.mock("@/lib/api/ownAdvert", () => ({
@@ -235,14 +236,19 @@ describe("the island over the page", () => {
     expect(APP_PAGE).toMatch(/if \(property\.dealStatus == PropertyDealStatus\.reserved && !_isMine\)/);
   });
 
-  it("only the latest answer counts", async () => {
+  it("only the latest answer counts; the mark as the gate hears it", async () => {
     arrive();
     let release!: () => void;
     reads.gate = new Promise((r) => { release = r; });
+    // Signed in in this tab: drawn again on the mark, the read again is the owner's (held at the gate).
     cookie = "mk_in=1";
+    draw();
     reads.own = mine({ price: 1_111_111 });
     hooks.shown!();
+    expect(reads.asked).toEqual(["own p-1"]);
+    // Signed out: the next read again is the public one, and it answers first.
     cookie = "";
+    draw();
     reads.pub = pub({ price: 2_222_222 });
     hooks.shown!();
     await settle();
