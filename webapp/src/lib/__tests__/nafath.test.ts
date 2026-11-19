@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   GATE_OFF,
@@ -59,6 +61,16 @@ describe("the copy", () => {
     const on = nafathCopy({ requiredForPublishers: true });
     expect(on.title).toContain("مطلوب");
     expect(on.blocked).not.toBe("");
+  });
+
+  it("is the app's NafathCopy word for word: the gate on, and the gate off with Nafath open (kNafathComingSoon false)", () => {
+    const dart = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/nafath/nafath_gate.dart"), "utf8")
+      .replace(/'\s*\n\s*'/g, "");
+    expect(dart).toContain("const bool kNafathComingSoon = false;");
+    const on = nafathCopy({ requiredForPublishers: true }), off = nafathCopy(GATE_OFF);
+    for (const w of [on.title, on.body, on.cta, on.blocked, off.title, off.body, off.cta]) expect(dart, w).toContain(`'${w}'`);
+    // The open words, the third of NafathCopy.of's three: after `soon`'s.
+    expect(dart.indexOf(`body: '${off.body}'`)).toBeGreaterThan(dart.indexOf("soon: true,"));
   });
 
   it("offers the same call to action either way", () => {

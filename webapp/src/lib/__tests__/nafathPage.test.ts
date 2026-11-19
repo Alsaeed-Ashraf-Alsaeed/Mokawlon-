@@ -303,31 +303,40 @@ describe("the page reads the build's sign-in", () => {
   afterEach(() => { for (const m of ["@/lib/auth/signInMode", "@/lib/auth/account", "@/lib/auth/server", "@/lib/firebase/admin"]) vi.doUnmock(m); });
   async function page(nafath?: string) {
     const { NafathPanel } = await import("@/components/me/NafathPanel");
+    const { NafathAccount } = await import("@/components/me/nafath/NafathAccount");
     try {
       const tree = await (await import("@/app/me/nafath/page")).default({ searchParams: Promise.resolve({ nafath }) });
-      return all(tree, (e) => e.type === NafathPanel)[0]?.props ?? "no panel";
+      const panel = all(tree, (e) => e.type === NafathPanel)[0]?.props, account = all(tree, (e) => e.type === NafathAccount)[0]?.props;
+      if (panel && account) return "both";
+      return panel ?? (account ? { account } : "no panel");
     } catch (e) { return String((e as Error).message); }
   }
 
-  it("on the new backend: the account's badge and the gate from B1's read, no day, and no Firestore read", async () => {
+  it("on the new backend: the account's badge and the gate from B1's read, to the Nafath sheet's card (ff096127), and no Firestore read", async () => {
     who.mode = "api"; who.phone = "+966590008011";
     expect(await page()).toBe("REDIRECT /login?next=%2Fme%2Fnafath");
     who.me = { me: { nafathVerified: false }, gate: { requiredForPublishers: true } };
-    expect(await page("not_configured")).toEqual({ verified: false, verifiedAt: "", gate: { requiredForPublishers: true }, outcome: "not_configured" });
+    expect(await page()).toEqual({ account: { verified: false, gate: { requiredForPublishers: true } } });
     who.me = { me: { nafathVerified: true }, gate: { requiredForPublishers: false } };
-    expect(await page("cancelled")).toEqual({ verified: true, verifiedAt: "", gate: { requiredForPublishers: false }, outcome: "cancelled" });
+    expect(await page()).toEqual({ account: { verified: true, gate: { requiredForPublishers: false } } });
     expect(who.reads).toEqual([]);
   });
 
-  it("on the new backend, back with `ok`: the badge B1's alone, before the worker binds the identity and after", async () => {
+  it("on the new backend, no provider's word is read: the sheet sends nobody away, so nobody comes back with one", async () => {
     who.mode = "api"; who.phone = "+966590008011";
-    // Back from the provider before the binding: the badge not yet B1's. The word is passed as every word is; the panel
-    // draws none for it (above), so nothing says the person was verified.
     who.me = { me: { nafathVerified: false }, gate: { requiredForPublishers: false } };
-    expect(await page("ok")).toEqual({ verified: false, verifiedAt: "", gate: { requiredForPublishers: false }, outcome: "ok" });
-    // Bound: the badge, from B1.
-    who.me = { me: { nafathVerified: true }, gate: { requiredForPublishers: false } };
-    expect(await page("ok")).toEqual({ verified: true, verifiedAt: "", gate: { requiredForPublishers: false }, outcome: "ok" });
+    for (const word of ["ok", "cancelled", "not_configured"]) expect(await page(word)).toEqual({ account: { verified: false, gate: { requiredForPublishers: false } } });
+  });
+
+  it("the card's sheet: up on arrival straight to the national id, the account read again once verified, and kept on its «تم» until closed", () => {
+    const src = readFileSync(join(__dirname, "..", "..", "components/me/nafath/NafathAccount.tsx"), "utf8");
+    expect(src).toContain("const [open, setOpen] = useState(!verified);");
+    expect(src).toMatch(/<NafathSheet[\s\S]*?open=\{open\}[\s\S]*?onVerified=\{\(\) => router\.refresh\(\)\}/);
+    expect(src).toContain("onClick={() => setOpen(true)}");
+    // The app's «حسابي» opens the sheet with no introduction (the intro is the home's alone, db4a9f2f).
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/nafath/nafath_notice.dart"), "utf8");
+    expect(app).toContain("onPressed: () => showNafathVerifySheet(context, gate: gate, onVerified: readMeAgain(context)),");
+    expect(src).not.toContain("intro");
   });
 
   it("on Firebase, as before: the user's document and config/nafath; an account of the new backend there is nobody", async () => {

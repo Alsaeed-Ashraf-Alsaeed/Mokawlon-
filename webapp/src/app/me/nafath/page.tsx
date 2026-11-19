@@ -9,12 +9,15 @@ import { adminDb } from "@/lib/firebase/admin";
 import { asString } from "@/lib/models/parse";
 import { badgeFrom, gateFrom, GATE_OFF, type NafathGate } from "@/lib/nafath";
 import { NafathPanel } from "@/components/me/NafathPanel";
+import { NafathAccount } from "@/components/me/nafath/NafathAccount";
 import { MeShell } from "@/components/me/MeShell";
 
 /**
  * توثيق الهوية عبر النفاذ الوطني الموحد.
  *
- * Also the page the callback redirects back to, carrying `?nafath=<outcome>`.
+ * On the new backend, the app's «حسابي» since ff096127: the Nafath sheet, straight to the national id, over the
+ * account's card (NafathAccount) — no page is left for the provider's. On Firebase, also the page the callback
+ * redirects back to, carrying `?nafath=<outcome>` (NafathPanel).
  *
  * The gate is read HERE rather than at app start: it only changes what this
  * page and the property form say, and the overwhelming majority of sessions
@@ -76,15 +79,19 @@ export default async function NafathPage({
       title="توثيق الهوية عبر النفاذ"
       lede="النفاذ الوطني الموحد هو الوسيلة التي تعتمدها الجهات الحكومية للتحقق من الهوية."
     >
-      <NafathPanel
-        verified={standing.verified}
-        verifiedAt={standing.verifiedAt}
-        gate={standing.gate}
-        // Every word the callback sends, as it sent it: the panel says each refusal, and says nothing for `ok` on either
-        // build — the badge says it (NafathPanel). On the new backend T2 sends `ok` before the worker binds the
-        // identity (0293's nafath.assert), so there the badge is B1's alone, as the app's API build shows it.
-        outcome={nafath}
-      />
+      {api ? (
+        <NafathAccount verified={standing.verified} gate={standing.gate} />
+      ) : (
+        <NafathPanel
+          verified={standing.verified}
+          verifiedAt={standing.verifiedAt}
+          gate={standing.gate}
+          // Every word the callback sends, as it sent it: the panel says each refusal, and says nothing for `ok` on either
+          // build — the badge says it (NafathPanel). On the new backend T2 sends `ok` before the worker binds the
+          // identity (0293's nafath.assert), so there the badge is B1's alone, as the app's API build shows it.
+          outcome={nafath}
+        />
+      )}
     </MeShell>
   );
 }

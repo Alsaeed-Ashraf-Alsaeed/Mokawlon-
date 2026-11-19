@@ -79,9 +79,11 @@ export function nafathCopy(gate: NafathGate) {
       }
     : {
         title: "وثّق هويتك عبر النفاذ الوطني",
+        // The app's open words (NafathCopy.of with kNafathComingSoon false, ff096127): Nafath is open on the new
+        // backend, through تطبيق نفاذ.
         body:
-          "التوثيق عبر النفاذ الوطني الموحد يضيف علامة موثّق إلى حسابك، " +
-          "ويؤهلك لنشر الإعلانات العقارية عندما يبدأ العمل به.",
+          "وثّق هويتك مرة واحدة عبر تطبيق نفاذ، لتظهر علامة «موثّق عبر نفاذ» " +
+          "على حسابك وتتمكن من نشر الإعلانات العقارية.",
         cta: "وثّق هويتك عبر النفاذ",
         blocked: "",
       };
