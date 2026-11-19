@@ -367,10 +367,15 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     unawaited(_loadThread());
   }
 
-  /// «قبول» on the other side's request; a close asks once more, as on the page: it is final.
+  /// «قبول» on the other side's request; a close asks once more, as on the page: it is final. The hire's page is read first
+  /// (C-a, the owner, 19 Nov 2026), as the «+» reads before the asker's warning, so the milestone not done that the question names
+  /// is the one not done now; a read that failed is said in a line, and nothing is answered.
   Future<void> _acceptAsk(MessageAsk ask) async {
     if (_planBusy != null) return;
-    if (ask.kind == ProjectAskKind.close && !await confirmCloseAnswer(context)) return;
+    if (ask.kind == ProjectAskKind.close) {
+      final ProjectMilestones? page = await _readPlanPage();
+      if (page == null || !mounted || !await confirmCloseAnswer(context, page: page)) return;
+    }
     if (!mounted) return;
     await _planStep(ask.id, () => _plans.answer(ask.id, accept: true, revision: ask.revision),
         ask: ask.id, ends: AskState.accepted);

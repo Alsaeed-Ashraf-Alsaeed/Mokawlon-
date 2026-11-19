@@ -56,11 +56,28 @@ List<String> milestoneChangeLines(MilestoneValues to, MilestoneValues was, {requ
   ];
 }
 
-/// The second question before a close is accepted, on the page and in the chat: true to close.
-Future<bool> confirmCloseAnswer(BuildContext context) => confirmMilestoneStep(
+/// The one milestone not done, by name and never a count (the owner, 18 Nov 2026), in the words both warnings use: the asker's
+/// ([closeAskWarning]) and, since C-a (the owner, 19 Nov 2026: «warn the confirmer of an unfinished milestone too»), the
+/// confirmer's ([closeAnswerWarning]). Null when every milestone is done, or there are none.
+String? unfinishedMilestoneLine(ProjectMilestones page) {
+  final ProjectMilestone? open = page.atHand;
+  if (open == null) return null;
+  return page.severalUnfinished ? 'ما زالت مراحل لم تكتمل، منها «${open.title}».' : 'ما زالت مرحلة «${open.title}» لم تكتمل.';
+}
+
+/// The confirmer's warning (C-a): final, then the milestone not done, as it stands on [page].
+String closeAnswerWarning(ProjectMilestones page) {
+  const String sure = 'إغلاق المشروع نهائي ولا يمكن التراجع عنه.';
+  final String? open = unfinishedMilestoneLine(page);
+  return open == null ? sure : '$sure $open';
+}
+
+/// The second question before a close is accepted, on the page and in the chat: true to close. [page] is the hire's page as read
+/// just now, so the milestone it names is the one not done now.
+Future<bool> confirmCloseAnswer(BuildContext context, {required ProjectMilestones page}) => confirmMilestoneStep(
       context,
       title: 'تأكيد الإغلاق',
-      body: 'إغلاق المشروع نهائي ولا يمكن التراجع عنه.',
+      body: closeAnswerWarning(page),
       yes: 'إغلاق المشروع',
       danger: true,
     );

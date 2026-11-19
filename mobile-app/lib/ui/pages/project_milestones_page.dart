@@ -198,7 +198,9 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
   }
 
   Future<void> _acceptClose(OpenAsk ask) async {
-    final bool yes = await confirmCloseAnswer(context);
+    final ProjectMilestones? page = _page;
+    if (page == null) return;
+    final bool yes = await confirmCloseAnswer(context, page: page);
     if (yes && mounted) await _step(ask.id, () => _store.answer(ask.id, accept: true, revision: ask.revision));
   }
 

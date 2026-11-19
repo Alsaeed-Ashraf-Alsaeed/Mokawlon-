@@ -463,7 +463,9 @@ void main() {
     expect(_key('milestonesAdd'), findsNothing);
     await _tap(tester, _key('closingAccept'));
     expect(find.text('تأكيد الإغلاق'), findsWidgets);
-    expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه.'), findsOneWidget);
+    // C-a (the owner, 19 Nov 2026): the one who confirms is told the milestone not done too, in the asker's words — the
+    // earliest agreed one, «التبليط», among several.
+    expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مراحل لم تكتمل، منها «التبليط».'), findsOneWidget);
     await _tap(tester, _key('milestoneConfirmNo'));
     expect(store.calls, <String>['page']);
     await _tap(tester, _key('closingAccept'));

@@ -405,12 +405,8 @@ class _PlanRow extends StatelessWidget {
 /// owner, 18 Nov 2026: closing with milestones not done is allowed, with a warning naming ONE, never a count).
 String closeAskWarning(ProjectMilestones page, {required String otherName}) {
   final String sure = 'انتبه: بعد موافقة $otherName يُغلق المشروع نهائيًا، ولا يمكن التراجع.';
-  final ProjectMilestone? open = page.atHand;
-  if (open != null) {
-    return page.severalUnfinished
-        ? '$sure ما زالت مراحل لم تكتمل، منها «${open.title}».'
-        : '$sure ما زالت مرحلة «${open.title}» لم تكتمل.';
-  }
+  final String? open = unfinishedMilestoneLine(page);
+  if (open != null) return '$sure $open';
   return page.milestones.isEmpty ? '$sure لم تُسجّل مراحل لهذا المشروع.' : sure;
 }
 

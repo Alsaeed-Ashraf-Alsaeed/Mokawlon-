@@ -36,6 +36,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart';
+import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart' show closeAnswerWarning;
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
 // Fixture numbers (backend/etl/fixtures/known-numbers.txt).
@@ -597,14 +598,45 @@ void main() {
     await _tap(tester, _key('milestoneCardAccept-m2'));
     expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه.'), findsOneWidget);
     await _tap(tester, _key('milestoneConfirmNo'));
-    expect(room.plans.said, isEmpty, reason: 'taken back: nothing sent');
+    expect(room.plans.said, <String>['page $_chat'], reason: 'taken back: the page was read for the warning, nothing sent');
     await _tap(tester, _key('milestoneCardAccept-m2'));
     await _tap(tester, _key('milestoneConfirmYes'));
-    expect(room.plans.said, <String>['answer kc yes']);
+    expect(room.plans.said, <String>['page $_chat', 'page $_chat', 'answer kc yes']);
     // A refusal of the close asks its reason.
     await room.show(tester, <ChatMessageModel>[_msg('m3', minute: 3, ask: _ask('kd', kind: 'close'))]);
     await _tap(tester, _key('milestoneCardReject-m3'));
     expect(_in('milestoneReasonHeading', 'رفض إغلاق المشروع'), findsOneWidget);
+  });
+
+  testWidgets('C-a: THE ONE WHO CONFIRMS A CLOSE IS TOLD WHICH MILESTONE IS NOT DONE, as the page stands now; a read that fails '
+      'answers nothing', (WidgetTester tester) async {
+    final _Room room = await _open(tester);
+    room.plans.milestones = <Map<String, dynamic>>[_milestone('a', 'active')];
+    await room.show(tester, <ChatMessageModel>[_msg('m2', minute: 2, ask: _ask('kc', kind: 'close'))]);
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    expect(find.text('إغلاق المشروع نهائي ولا يمكن التراجع عنه. ما زالت مرحلة «التبليط» لم تكتمل.'), findsOneWidget);
+    await _tap(tester, _key('milestoneConfirmNo'));
+    room.plans.said.clear();
+    room.plans.refuse = Exception('offline');
+    await _tap(tester, _key('milestoneCardAccept-m2'));
+    expect(_key('milestoneConfirmYes'), findsNothing, reason: 'no question without the page (the card\'s own button says '
+        '«تأكيد الإغلاق» too, so the dialog is found by its answer)');
+    expect(room.plans.said, <String>['page $_chat'], reason: 'read, and nothing answered');
+  });
+
+  test('C-a\'S WARNING: final, then ONE milestone not done by name, in the asker\'s words; nothing more when all are done or there '
+      'are none', () {
+    ProjectMilestones page(List<Map<String, dynamic>> rows) => ProjectMilestones.tryParse(<String, dynamic>{
+          'requestId': _project, 'role': 'customer', 'hire': 'hired', 'milestones': rows,
+        })!;
+    const String sure = 'إغلاق المشروع نهائي ولا يمكن التراجع عنه.';
+    expect(closeAnswerWarning(page(<Map<String, dynamic>>[_milestone('a', 'active')])), '$sure ما زالت مرحلة «التبليط» لم تكتمل.');
+    expect(closeAnswerWarning(page(<Map<String, dynamic>>[
+      _milestone('c', 'active', title: 'الدهان', starts: '2026-12-20'),
+      _milestone('b', 'active', title: 'السباكة', starts: '2026-12-10'),
+    ])), '$sure ما زالت مراحل لم تكتمل، منها «السباكة».');
+    expect(closeAnswerWarning(page(<Map<String, dynamic>>[_milestone('a', 'done')])), sure);
+    expect(closeAnswerWarning(page(<Map<String, dynamic>>[])), sure);
   });
 
   testWidgets('NOTHING IS OFFERED where the doors refuse: a hire that ended, an account that is gone, a chat closed, a server '
