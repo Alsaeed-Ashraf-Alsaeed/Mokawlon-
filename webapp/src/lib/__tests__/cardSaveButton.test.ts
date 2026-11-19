@@ -16,7 +16,7 @@ vi.mock("@/lib/api/saved", () => ({
   unsaveItem: vi.fn(async () => ({ ok: true, data: {} })),
 }));
 
-import { CardSaveButton, SAVED_SAID, SAVE_TIP, savedProjects } from "@/components/requests/CardSaveButton";
+import { CardSaveButton, SAVED_SAID, SAVED_SAID_MS, SAVE_TIP, savedProjects, sayToggled } from "@/components/requests/CardSaveButton";
 
 const dart = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/request/save_request_button.dart"), "utf8");
 
@@ -31,6 +31,22 @@ describe("the card's save button", () => {
     expect(dart).toContain(`? '${SAVED_SAID.on}'`);
     expect(dart).toContain(`: '${SAVED_SAID.off}',`);
     expect(dart).toContain("saved ? Icons.bookmark : Icons.bookmark_border");
+  });
+
+  it("its word is the site's toast for the app's two seconds, only after a toggle that was taken; no bubble of its own", () => {
+    const said: unknown[][] = [];
+    sayToggled(true, (...a) => said.push(a));
+    sayToggled(false, (...a) => said.push(a));
+    expect(said).toEqual([
+      [SAVED_SAID.on, { tone: "success", duration: 2000 }],
+      [SAVED_SAID.off, { tone: "info", duration: 2000 }],
+    ]);
+    expect(SAVED_SAID_MS).toBe(2000);
+    expect(dart).toContain("duration: const Duration(seconds: 2),");
+    const src = readFileSync(join(__dirname, "..", "..", "components/requests/CardSaveButton.tsx"), "utf8");
+    expect(src).toContain('import { toast, type ToastOptions } from "@/components/ui/toastStore";');
+    expect(src).toMatch(/if \(!taken\) store\.set\(projectId, !on\);\s+else sayToggled\(on\);/);
+    expect(src).not.toMatch(/setSaid|role="status"|aria-live/);
   });
 
   it("a whole board reads the saved list ONCE, however many cards ask", async () => {

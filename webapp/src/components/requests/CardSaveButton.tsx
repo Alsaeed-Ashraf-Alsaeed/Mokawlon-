@@ -3,12 +3,13 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
+import { toast, type ToastOptions } from "@/components/ui/toastStore";
 import { browserStorage, GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, toggledGuest, writeGuestSaved } from "@/lib/guestSaved";
 
 /**
@@ -25,6 +26,14 @@ import { browserStorage, GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, to
  */
 export const SAVE_TIP = { on: "إزالة من الطلبات المحفوظة", off: "حفظ الطلب" } as const;
 export const SAVED_SAID = { on: "حُفظ الطلب — تجده في «الطلبات المحفوظة»", off: "أُزيل الطلب من المحفوظة" } as const;
+/** How long the word stays: the app's SnackBar's two seconds. */
+export const SAVED_SAID_MS = 2000;
+
+/** The app's SnackBar after a toggle the server took (or a guest's, kept in this browser), as the site's toast: one
+ *  place on the page for every confirmation, read out to a screen reader by the Toaster's live region. */
+export function sayToggled(on: boolean, say: (message: string, options?: ToastOptions) => unknown = toast): void {
+  say(on ? SAVED_SAID.on : SAVED_SAID.off, { tone: on ? "success" : "info", duration: SAVED_SAID_MS });
+}
 
 type Ids = ReadonlySet<string> | null;
 
@@ -141,13 +150,6 @@ function Live({ projectId, store, send }: { projectId: string; store: ProjectSto
   const ids = useSyncExternalStore(store.subscribe, store.snapshot, () => null);
   const reduced = useReducedMotion();
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!said) return;
-    const t = setTimeout(() => setSaid(null), 2000);
-    return () => clearTimeout(t);
-  }, [said]);
 
   // Nothing until the list is read: a bookmark drawn empty and then filled would say «not saved» about a saved one.
   if (ids === null) return null;
@@ -162,7 +164,7 @@ function Live({ projectId, store, send }: { projectId: string; store: ProjectSto
     // A guest's is this browser's alone: nothing to send.
     const taken = send ? await send(projectId, on) : true;
     if (!taken) store.set(projectId, !on);
-    else setSaid(on ? SAVED_SAID.on : SAVED_SAID.off);
+    else sayToggled(on);
     setBusy(false);
   }
 
@@ -214,24 +216,6 @@ function Live({ projectId, store, send }: { projectId: string; store: ProjectSto
           <path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.2-6.5 4.2v-16a1 1 0 0 1 1-1z" />
         </motion.svg>
       </motion.button>
-      {/* The app's SnackBar, as a website's bubble over the button; read out to a screen reader as it appears. */}
-      <span role="status" aria-live="polite" className="sr-only">
-        {said ?? ""}
-      </span>
-      <AnimatePresence>
-        {said && (
-          <motion.span
-            aria-hidden="true"
-            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: reduced ? 0 : 4 }}
-            transition={{ duration: seconds(FAST), ease: EASE.enter }}
-            className="pointer-events-none absolute bottom-full end-0 mb-2 w-max max-w-[15rem] rounded-xl bg-deep px-3 py-2 text-[12px] font-medium leading-snug text-white shadow-lg"
-          >
-            {said}
-          </motion.span>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
