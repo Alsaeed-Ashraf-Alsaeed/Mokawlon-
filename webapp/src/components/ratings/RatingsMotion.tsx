@@ -28,6 +28,8 @@ export const RATINGS_MOTION_CSS = `
 .mk-chip-pop { animation: mk-chip-pop var(--duration-slow) var(--ease-pop) both; }
 @keyframes mk-avatar-in { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: none; } }
 .mk-avatar-in { animation: mk-avatar-in var(--duration-deliberate) var(--ease-emphasized) both; }
+@keyframes mk-row-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.mk-row-in { animation: mk-row-in var(--duration-slow) var(--ease-enter) both; }
 `;
 
 export function RatingsMotion() {
