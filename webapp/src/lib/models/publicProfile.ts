@@ -3,37 +3,44 @@
 // المؤلف: السيد بدير
 //
 // A PERSON'S PUBLIC PROFILE (S-C1), as the app's public_profile_page.dart draws it: reached THROUGH a thing (a rating's rater, a
-// project's owner, an ad's publisher, a chat's other party), never by an account id. The name, the photo, the kind, the two
-// verifications and «مرخّص من فال» (a badge, never a number: the server sends none), the city, «عضو منذ …», and the same ratings card
-// as the account's own, which opens every rating, read only. No contact of any kind. A contractor is sent to their contractor page
-// (openContractorPageInPlace). The words are the app's, held to the Dart by publicProfile.test.ts.
+// project's owner, an ad's publisher, a chat's other party), never by an account id. The name, the photo, under the name the
+// official marks «نفاذ» and «فال» (OfficialBadge: badges, never a number — the server sends none; a6d676a3), the chips of the kind and
+// «حساب موثق», the city, «عضو منذ …», and the same ratings card as the account's own, which opens every rating, read only. No contact
+// of any kind. A contractor is sent to their contractor page (openContractorPageInPlace). The words are the app's, held to the Dart
+// by peoplePages.test.ts.
 import type { ProfileDoor, PublicProfile } from "../../../../backend/core/src/profiles.ts";
 
 export type { ProfileDoor, PublicProfile };
 
-/** public_profile_page.dart's words, and kFalLicensed (ui/widgets/properties/property_card.dart). */
+/** public_profile_page.dart's words. «موثق عبر النفاذ الوطني» and «مرخّص من فال» are no chips since a6d676a3: the official marks
+ *  under the name say them (OfficialBadge's own words, OFFICIAL_MARKS). */
 export const PROFILE_WORDS = {
   title: "الملف الشخصي",
   gone: "هذا الملف غير متاح",
   contractor: "مقاول",
   customer: "صاحب مشروع أو عقار",
   verified: "حساب موثق",
-  nafath: "موثق عبر النفاذ الوطني",
-  fal: "مرخّص من فال",
 } as const;
 
 /** The fact under the chips: since when the account exists ('عضو منذ ${p.joinedAt}'). */
 export const memberSince = (joinedAt: string): string => `عضو منذ ${joinedAt}`;
 
-export type ProfileChip = { key: "kind" | "verified" | "nafath" | "fal"; label: string };
+export type ProfileChip = { key: "kind" | "verified"; label: string };
 
-/** The chips under the name, in the app's order: the kind always, then each verification the person holds. */
-export function profileChips(p: Pick<PublicProfile, "kind" | "verified" | "nafathVerified" | "falVerified">): ProfileChip[] {
+/** The chips row, in the app's order: the kind always, then «حساب موثق» for an account the moderators verified. */
+export function profileChips(p: Pick<PublicProfile, "kind" | "verified">): ProfileChip[] {
   const chips: ProfileChip[] = [{ key: "kind", label: p.kind === "contractor" ? PROFILE_WORDS.contractor : PROFILE_WORDS.customer }];
   if (p.verified) chips.push({ key: "verified", label: PROFILE_WORDS.verified });
-  if (p.nafathVerified) chips.push({ key: "nafath", label: PROFILE_WORDS.nafath });
-  if (p.falVerified) chips.push({ key: "fal", label: PROFILE_WORDS.fal });
   return chips;
+}
+
+/** The official marks under the name, above the chips, in the app's order (a6d676a3; the owner, 19 Nov 2026): «نفاذ» for an
+ *  account verified through النفاذ الوطني, then «فال» for a broker whose FAL is current; none, and the row is not drawn. */
+export function profileMarks(p: Pick<PublicProfile, "nafathVerified" | "falVerified">): ("nafath" | "fal")[] {
+  const marks: ("nafath" | "fal")[] = [];
+  if (p.nafathVerified) marks.push("nafath");
+  if (p.falVerified) marks.push("fal");
+  return marks;
 }
 
 /** The longest key the API's route takes (profile-routes.ts PARAMS: 1 to 200); a longer one names nobody. */

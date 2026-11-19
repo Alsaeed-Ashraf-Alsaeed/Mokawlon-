@@ -7,7 +7,7 @@ import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { personThrough } from "@/lib/data/ratingsPages";
 import {
-  contractorPageOf, memberSince, PROFILE_WORDS, profileChips, profileHref, profileRatingsHref, type ProfileChip,
+  contractorPageOf, memberSince, PROFILE_WORDS, profileChips, profileHref, profileMarks, profileRatingsHref, type ProfileChip,
 } from "@/lib/models/publicProfile";
 import { RATINGS_OPEN } from "@/lib/models/ratings";
 import { STAGGER } from "@/lib/motion";
@@ -15,14 +15,16 @@ import { safeImageUrl } from "@/lib/safe";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
+import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { RatingsMotion } from "@/components/ratings/RatingsMotion";
 import { RatingsOverallCard } from "@/components/ratings/RatingsOverallCard";
 
 /**
  * A person's public profile, reached THROUGH a thing (S-C1; public_profile_page.dart): `/people/by-<door>/<key>`, the API's own door
  * and key: a rating's rater (`by-review`), a project's owner (`by-request`), an ad's publisher (`by-property`, `by-listing`), a chat's
- * other party (`by-thread`, signed in only). The photo, the name, the chips («مقاول» or «صاحب مشروع أو عقار», «حساب موثق», «موثق عبر
- * النفاذ الوطني», «مرخّص من فال»: badges, never a number), the city and «عضو منذ …», then the same ratings card as the account's own,
+ * other party (`by-thread`, signed in only). The photo, the name, under it the official marks «نفاذ» and «فال» (OfficialBadge, a6d676a3:
+ * badges, never a number), the chips («مقاول» or «صاحب مشروع أو عقار», «حساب موثق»), the city and «عضو منذ …», then the same ratings
+ * card as the account's own,
  * with «عرض كل التقييمات» to every rating, read only. No contact of any kind: the server sends none. A contractor is sent to their
  * contractor page (openContractorPageInPlace); a door that names nobody is «هذا الملف غير متاح» (a 404); a signed door asked by a
  * guest sends them to sign in and back.
@@ -49,8 +51,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 function ChipIcon({ chip }: { chip: ProfileChip["key"] }) {
   const d =
     chip === "verified" ? "M9 12l2 2 4-4M12 3l2.4 1.8 3 .2.9 2.9 2.2 2-1 2.8 1 2.8-2.2 2-.9 2.9-3 .2L12 21l-2.4-1.8-3-.2-.9-2.9-2.2-2 1-2.8-1-2.8 2.2-2 .9-2.9 3-.2z"
-    : chip === "nafath" ? "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"
-    : chip === "fal" ? "M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5zM8 10h3M8 14h6M15.5 10.5h.5"
     : "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20c0-3 3.1-5 7-5s7 2 7 5";
   return (
     <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
@@ -92,6 +92,7 @@ export default async function PublicProfilePage({ params }: Params) {
   if (contractor) redirect(contractor);
 
   const chips = profileChips(p);
+  const marks = profileMarks(p);
   return (
     <main>
       <RatingsMotion />
@@ -104,7 +105,18 @@ export default async function PublicProfilePage({ params }: Params) {
             <ProfilePhoto url={(p.imageUrl ?? "").trim()} name={p.name} />
             <p className="mt-5 text-xs font-bold text-accent">{PROFILE_WORDS.title}</p>
             <h1 className="mt-1 text-balance text-h2 font-extrabold">{p.name}</h1>
-            <ul data-profile-chips className="mt-4 flex flex-wrap justify-center gap-2">
+            {/* Under the name, above the chips, the official marks (the owner, 19 Nov 2026; public_profile_page.dart's
+                publicProfileMarks): «نفاذ» for an account verified through النفاذ الوطني, «فال» for a broker whose FAL is current. */}
+            {marks.length > 0 && (
+              <ul data-profile-marks className="mt-1.5 flex flex-wrap justify-center gap-x-3 gap-y-1.5">
+                {marks.map((m, i) => (
+                  <li key={m} data-mark={m} className="mk-chip-pop" style={{ animationDelay: `${160 + i * STAGGER}ms` }}>
+                    <OfficialBadge mark={m} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ul data-profile-chips className={`${marks.length > 0 ? "mt-3" : "mt-4"} flex flex-wrap justify-center gap-2`}>
               {chips.map((c, i) => (
                 <li
                   key={c.key}

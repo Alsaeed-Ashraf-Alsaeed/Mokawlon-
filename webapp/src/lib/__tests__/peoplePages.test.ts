@@ -1,7 +1,7 @@
 // منصة مقاولون — a person's public profile and the ratings they received, reached THROUGH a thing (S-C1; public_profile_page.dart):
-// `/people/by-<door>/<key>` and `/people/by-<door>/<key>/ratings`. The photo, the name, the chips («مقاول» or «صاحب مشروع أو عقار»,
-// «حساب موثق», «موثق عبر النفاذ الوطني», «مرخّص من فال»: badges, never a number), the city, «عضو منذ …», the ratings card and the way to
-// every rating; a contractor sent to their page; a miss «هذا الملف غير متاح»; a signed door asked by a guest sent to sign in. The
+// `/people/by-<door>/<key>` and `/people/by-<door>/<key>/ratings`. The photo, the name, under it the official marks «نفاذ» and «فال»
+// (OfficialBadge, a6d676a3: badges, never a number), the chips («مقاول» or «صاحب مشروع أو عقار», «حساب موثق»), the city, «عضو منذ …»,
+// the ratings card and the way to every rating; a contractor sent to their page; a miss «هذا الملف غير متاح»; a signed door asked by a guest sent to sign in. The
 // rater's photo on every rating opens `/people/by-review/<ratingId>`; the notice of a reply to a rating the reader gave opens
 // `/people/by-rated/<ratingId>/ratings?rating=<ratingId>`. Expectations are written out; the Dart is read only to hold words and doors.
 import { readFileSync } from "node:fs";
@@ -50,9 +50,10 @@ vi.mock("@/lib/data/ratingsPages", async (orig) => ({
 }));
 
 import {
-  contractorPageOf, memberSince, PROFILE_KEY_MAX, PROFILE_WORDS, profileChips, profileHref, profileRatingsHref, projectOwnerHref,
-  ratingGivenHref, raterProfileHref, type PublicProfile,
+  contractorPageOf, memberSince, PROFILE_KEY_MAX, PROFILE_WORDS, profileChips, profileHref, profileMarks, profileRatingsHref,
+  projectOwnerHref, ratingGivenHref, raterProfileHref, type PublicProfile,
 } from "@/lib/models/publicProfile";
+import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { RATINGS_OPEN, type RatingSummary, type RatingView } from "@/lib/models/ratings";
 import type { RatingsRead } from "@/lib/data/ratingsPages";
 import { RatingsBoard } from "@/components/ratings/RatingsBoard";
@@ -105,14 +106,17 @@ describe("the words and the doors are the app's", () => {
     expect(page).toContain(`const String kPublicContractor = '${PROFILE_WORDS.contractor}';`);
     expect(page).toContain(`const String kPublicCustomer = '${PROFILE_WORDS.customer}';`);
     expect(page).toContain(`const String kPublicVerified = '${PROFILE_WORDS.verified}';`);
-    expect(page).toContain(`const String kPublicNafath = '${PROFILE_WORDS.nafath}';`);
-    expect(dart("ui/widgets/properties/property_card.dart")).toContain(`const String kFalLicensed = '${PROFILE_WORDS.fal}';`);
     expect(page).toContain("_Fact(icon: Icons.event_outlined, text: 'عضو منذ ${p.joinedAt}')");
     expect(memberSince("2025-01-02")).toBe("عضو منذ 2025-01-02");
-    // The chips in the app's order: the kind, then each verification held.
-    const order = ["AppChip(label: p.isContractor ? kPublicContractor : kPublicCustomer)", "if (p.verified)", "if (p.nafathVerified)",
-      "if (p.falVerified)"].map((s) => page.indexOf(s));
+    // Under the name, ABOVE the chips, the official marks (a6d676a3): «نفاذ» then «فال», the row only when one is held; the chips
+    // row is the kind, then «حساب موثق», and holds neither verification any more.
+    const order = ["p.name,", "if (p.nafathVerified || p.falVerified) ...<Widget>[", "key: const ValueKey<String>('publicProfileMarks'),",
+      "if (p.nafathVerified) const OfficialBadge(OfficialMark.nafath),", "if (p.falVerified) const OfficialBadge(OfficialMark.fal),",
+      "AppChip(label: p.isContractor ? kPublicContractor : kPublicCustomer),", "if (p.verified) const AppChip(label: kPublicVerified,"]
+      .map((s) => page.indexOf(s));
     expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]))).toBe(true);
+    expect(page).not.toContain("AppChip(label: kPublicNafath");
+    expect(page).not.toContain("label: kFalLicensed");
     // The doors: the segment is `by-<door>`; the rater through the rating; the project's owner through the project; the notice of a
     // reply to a rating the reader gave, the rated person's ratings on that rating; a contractor sent to their page.
     expect(dart("data/api/public_profile_api.dart")).toContain("String get segment => 'by-$name';");
@@ -135,13 +139,16 @@ describe("the words and the doors are the app's", () => {
     expect(contractorPageOf(person())).toBeNull();
   });
 
-  it("the chips: the kind always, then each verification held; badges, never a number", () => {
+  it("the chips: the kind always, then «حساب موثق»; the marks: «نفاذ», then «فال», each only when held; never a number", () => {
     expect(profileChips(person()).map((c) => c.label)).toEqual([PROFILE_WORDS.customer]);
-    const every = profileChips(person({ kind: "contractor", verified: true, nafathVerified: true, falVerified: true }));
-    expect(every.map((c) => c.label)).toEqual([PROFILE_WORDS.contractor, PROFILE_WORDS.verified, PROFILE_WORDS.nafath, PROFILE_WORDS.fal]);
-    expect(profileChips(person({ falVerified: true })).map((c) => c.key)).toEqual(["kind", "fal"]);
-    expect(profileChips(person({ nafathVerified: true })).map((c) => c.key)).toEqual(["kind", "nafath"]);
-    expect(every.some((c) => /[0-9٠-٩]/.test(c.label))).toBe(false);
+    const every = person({ kind: "contractor", verified: true, nafathVerified: true, falVerified: true });
+    expect(profileChips(every).map((c) => c.label)).toEqual([PROFILE_WORDS.contractor, PROFILE_WORDS.verified]);
+    expect(profileChips(person({ nafathVerified: true, falVerified: true })).map((c) => c.key)).toEqual(["kind"]);
+    expect(profileMarks(every)).toEqual(["nafath", "fal"]);
+    expect(profileMarks(person({ falVerified: true }))).toEqual(["fal"]);
+    expect(profileMarks(person({ nafathVerified: true }))).toEqual(["nafath"]);
+    expect(profileMarks(person({ verified: true }))).toEqual([]);
+    expect(profileChips(every).some((c) => /[0-9٠-٩]/.test(c.label))).toBe(false);
   });
 });
 
@@ -178,13 +185,17 @@ describe("the profile page", () => {
     return Page({ params: Promise.resolve({ door, key }) } as never);
   };
 
-  it("the photo, the name, the chips in order, the city and «عضو منذ», the card and the way to every rating", async () => {
+  it("the photo, the name, the marks under it, the chips in order, the city and «عضو منذ», the card and the way to every rating", async () => {
     pages.who = { kind: "page", door: "review", key: RATING, profile: person({ verified: true, nafathVerified: true, falVerified: true }) };
     const tree = await render();
     expect(pages.asked).toEqual([["who", "by-review", RATING]]);
     expect(all(tree, (e) => e.type === "h1").map(words)).toEqual(["نورة"]);
-    expect(all(tree, (e) => e.type === "li" && "data-chip" in e.props).map(words))
-      .toEqual([PROFILE_WORDS.customer, PROFILE_WORDS.verified, PROFILE_WORDS.nafath, PROFILE_WORDS.fal]);
+    // The name, then its marks, then the chips: in the page's own order.
+    expect(all(tree, (e) => e.type === "h1" || "data-profile-marks" in e.props || "data-profile-chips" in e.props)
+      .map((e) => (e.type === "h1" ? "name" : "data-profile-marks" in e.props ? "marks" : "chips"))).toEqual(["name", "marks", "chips"]);
+    expect(all(tree, (e) => e.type === OfficialBadge).map((e) => [e.props.mark, e.props.size, e.props.labelled]))
+      .toEqual([["nafath", undefined, undefined], ["fal", undefined, undefined]]);
+    expect(all(tree, (e) => e.type === "li" && "data-chip" in e.props).map(words)).toEqual([PROFILE_WORDS.customer, PROFILE_WORDS.verified]);
     const [facts] = all(tree, (e) => "data-profile-facts" in e.props);
     expect(all(facts, (e) => e.type === "li").map(words)).toEqual(["الرياض", "عضو منذ 2025-01-02"]);
     const [card] = all(tree, (e) => e.type === RatingsOverallCard);
@@ -194,12 +205,17 @@ describe("the profile page", () => {
     expect(words(open)).toBe(RATINGS_OPEN);
   });
 
-  it("no city, no city line; the chips of what is held only", async () => {
+  it("no city, no city line; the chips and the marks of what is held only, and no row of marks for none", async () => {
     pages.who = { kind: "page", door: "request", key: RATING, profile: person({ city: null }) };
     const tree = await render("by-request");
     const [facts] = all(tree, (e) => "data-profile-facts" in e.props);
     expect(all(facts, (e) => e.type === "li").map(words)).toEqual(["عضو منذ 2025-01-02"]);
     expect(all(tree, (e) => e.type === "li" && "data-chip" in e.props).map(words)).toEqual([PROFILE_WORDS.customer]);
+    expect(all(tree, (e) => "data-profile-marks" in e.props)).toEqual([]);
+    pages.who = { kind: "page", door: "request", key: RATING, profile: person({ falVerified: true }) };
+    expect(all(await render("by-request"), (e) => e.type === OfficialBadge).map((e) => e.props.mark)).toEqual(["fal"]);
+    pages.who = { kind: "page", door: "request", key: RATING, profile: person({ nafathVerified: true }) };
+    expect(all(await render("by-request"), (e) => e.type === OfficialBadge).map((e) => e.props.mark)).toEqual(["nafath"]);
   });
 
   it("a contractor goes to their contractor page; a miss is not found; a guest at a signed door signs in and comes back", async () => {
