@@ -166,4 +166,15 @@ describe("44px on a phone, in the areas that finished", () => {
     // The terms row holds the two links the band would have lain over.
     expect(src.slice(src.indexOf("checked={terms}"), src.indexOf("</label>", src.indexOf("checked={terms}")))).toMatch(/<a href="\/terms"[\s\S]*<a href="\/privacy"/);
   });
+
+  // The lead (20 Nov 2026), from V15's measure: RateInChat's own ✕ (D's), a 36px circle. D12 gave it a 44px band; it is round,
+  // as the Sheet's ✕'s band above is.
+  it("the chat rating box's own ✕ keeps its 36px circle and answers a 44px round press: a round band 4px past it", () => {
+    const src = read("components/chat/RateInChat.tsx");
+    const button = src.slice(src.indexOf("function CloseButton("), src.indexOf("/** What the box holds"));
+    const cls = (/className="([^"]*)"/.exec(button)?.[1] ?? "").split(" ");
+    expect(cls).toEqual(expect.arrayContaining(["relative", "size-9", "rounded-full", "before:absolute", "before:-inset-1", "before:rounded-full", "before:content-['']"]));
+    // 36 + 2 x 4 = 44, and only one band.
+    expect(cls.filter((c) => /^before:-?inset/.test(c))).toEqual(["before:-inset-1"]);
+  });
 });
