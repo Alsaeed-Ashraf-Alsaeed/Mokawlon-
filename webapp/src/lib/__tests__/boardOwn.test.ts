@@ -339,13 +339,34 @@ describe("ONE read for the whole board", () => {
   it("the board's card is drawn as every other card for whoever the server draws it for: no door, no read", () => {
     const plain = renderToStaticMarkup(createElement(RequestCard, { request: CARD }));
     const board = renderToStaticMarkup(createElement(RequestCard, { request: CARD, ownDoors: true }));
-    // The card's own HTML, byte for byte, inside the same <li>: only the doors' row (none drawn) wraps it.
+    // The card's own HTML, byte for byte, inside the board's two-row <li>: the doors' row under it, drawn empty.
     const inner = plain.replace(/^<li class="rise-in" style="--i:0">/, "").replace(/<\/li>$/, "");
     expect(inner).not.toBe(plain);
-    expect(board.startsWith('<li class="rise-in" style="--i:0"><div')).toBe(true);
-    expect(board).toContain(inner);
+    expect(board.startsWith('<li class="rise-in row-span-2 grid grid-rows-subgrid" style="--i:0"><div')).toBe(true);
+    expect(board).toContain(`${inner}<div data-doors-row="" class="pb-6"></div></div></li>`);
     expect(board).not.toContain("data-own-door");
     expect(said.reads).toBe(0);
+  });
+
+  it("each card is two rows of the board's grid, shared with the card beside it: the card's, then the doors' with the 24px under it", () => {
+    const board = renderToStaticMarkup(createElement(RequestCard, { request: CARD, ownDoors: true }));
+    const classes = (html: string) => [...html.matchAll(/<(li|div)\b[^>]*?class="([^"]*)"/g)].map((m) => [m[1], m[2].split(/\s+/)] as const);
+    const [item, motion] = classes(board);
+    // The <li> and the motion layer between it and the card each span the two rows and take the board's own (subgrid),
+    // so a card beside one of the visitor's keeps the height of the cards, where it stretched by the doors' height.
+    for (const [, c] of [item, motion]) {
+      expect(c).toEqual(expect.arrayContaining(["row-span-2", "grid", "grid-rows-subgrid"]));
+      expect(c.filter((k) => k.startsWith("h-") || k.startsWith("grid-rows-["))).toEqual([]);
+    }
+    expect(item[0]).toBe("li");
+    // The doors' row is the layer's last child, under every card, and spaces the rows: the list has no row gap of its own.
+    expect(board).toMatch(/<div data-doors-row="" class="pb-6"><\/div><\/div><\/li>$/);
+    const page = repo("webapp/src/app/requests/(board)/page.tsx");
+    const list = page.match(/listClassName="([^"]*)"/)?.[1].split(/\s+/) ?? [];
+    expect(list).toEqual(expect.arrayContaining(["grid", "grid-cols-1", "xl:grid-cols-2", "gap-x-6"]));
+    expect(list.filter((k) => /^(?:[a-z-]+:)*gap-(?:y-)?\d/.test(k))).toEqual([]);
+    // ... and gives the last row's 24px back to what follows: the same 6 as the doors' row's.
+    expect(list).toContain("-mb-6");
   });
 
   it("a guest's card subscribes to nothing; a signed-in visitor's to the board's one copy", () => {
@@ -373,11 +394,30 @@ describe("ONE read for the whole board", () => {
     expect(BoardCardItem({ projectId: ID, details: "", index: 0, children: "x" })).toBeNull();
   });
 
-  it("the card goes through the doors' item only when the board asks, and only for a card with an id", () => {
+  it("every board card goes through the doors' item, so the board's rows are spaced alike; no other list's card does", () => {
     expect((RequestCard({ request: CARD }) as El).type).toBe("li");
     expect((RequestCard({ request: CARD, ownDoors: true }) as El).type).toBe(BoardCardItem);
     expect((RequestCard({ request: CARD, ownDoors: true, compact: true }) as El).type).toBe("li");
-    expect((RequestCard({ request: { ...CARD, saveId: null }, ownDoors: true }) as El).type).toBe("li");
+    // A Firebase card carries no project's id: the board's item all the same, under an id no project has.
+    const firebase = RequestCard({ request: { ...CARD, saveId: null }, ownDoors: true }) as El;
+    expect(firebase.type).toBe(BoardCardItem);
+    expect(firebase.props.projectId).toBe("");
+  });
+
+  it("a card no project's id names asks nothing, even for a signed-in visitor of the API build", () => {
+    const item = (projectId: string) => {
+      hooks.i = 0;
+      stores.subscribed = [];
+      BoardCardItem({ projectId, details: "", index: 0, children: "x" });
+      return stores.subscribed;
+    };
+    stores.api = true;
+    stores.marked = true;
+    expect(item("")).not.toContain(ownProjects.subscribe);
+    // CONTROL: the same visitor's card with an id asks.
+    expect(item(ID)).toContain(ownProjects.subscribe);
+    stores.api = false;
+    stores.marked = false;
   });
 
   it("only the board asks for the doors: the home's strip and «المحفوظات» draw the card alone", () => {

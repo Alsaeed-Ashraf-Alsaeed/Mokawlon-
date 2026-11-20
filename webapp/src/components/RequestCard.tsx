@@ -48,7 +48,8 @@ export function RequestCard({
   request: RequestCardView;
   index?: number;
   compact?: boolean;
-  /** The board's own doors under a card of the visitor's (Postgres cards alone carry the project's id). */
+  /** The board's own doors under a card of the visitor's (Postgres cards alone carry the project's id), and the board's
+   *  two-row item (the card's row, then the doors') for every card. */
   ownDoors?: boolean;
 }) {
   const open = request.status === "open";
@@ -135,9 +136,11 @@ export function RequestCard({
         {request.saveId && !compact && <CardSaveButton projectId={request.saveId} />}
       </div>
   );
-  if (ownDoors && request.saveId && !compact) {
+  // Every board card goes through the doors' item, so each row of the board is spaced alike; one with no project's id
+  // (Firebase's) is never the visitor's, and asks nothing.
+  if (ownDoors && !compact) {
     return (
-      <BoardCardItem projectId={request.saveId} details={request.details} index={index}>
+      <BoardCardItem projectId={request.saveId ?? ""} details={request.details} index={index}>
         {card}
       </BoardCardItem>
     );

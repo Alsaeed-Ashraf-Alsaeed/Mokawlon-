@@ -91,7 +91,13 @@ export const ownProjects = (() => {
 })();
 
 /** One board card, and under it the visitor's doors when it is theirs. The same elements for every visitor, so the cards
- *  a signed-in visitor's browser hydrates are not drawn again (nor their entrance replayed) when the mark is read. */
+ *  a signed-in visitor's browser hydrates are not drawn again (nor their entrance replayed) when the mark is read.
+ *
+ *  The item is two rows of the board's grid, shared with the card beside it (a subgrid): the card's, then the doors'. So
+ *  on a wide screen a card beside one of the visitor's keeps the height of the card, its strip level with theirs, and
+ *  the doors' row under it stands empty, where it used to stretch by the doors' height. The doors' row is drawn under
+ *  every card, empty but for the visitor's own, and carries the 24px between rows of cards (the board's list has no row
+ *  gap of its own). A card with no project's id (Firebase's) is never the visitor's: it asks nothing. */
 export function BoardCardItem({
   projectId,
   details,
@@ -105,9 +111,9 @@ export function BoardCardItem({
   children: React.ReactNode;
 }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
-  const signedIn = builtSignIn === "api" && marked;
-  // A guest's card subscribes to nothing: no read, no watch.
-  const own = useSyncExternalStore(signedIn ? ownProjects.subscribe : unheard, signedIn ? ownProjects.snapshot : nobody, nobody);
+  const asks = builtSignIn === "api" && marked && projectId !== "";
+  // A guest's card, and a card no project's id names, subscribes to nothing: no read, no watch.
+  const own = useSyncExternalStore(asks ? ownProjects.subscribe : unheard, asks ? ownProjects.snapshot : nobody, nobody);
   const reduced = !!useReducedMotion();
   const [leaving, setLeaving] = useState(false);
   // Withdrawn here before: drawn no more, whatever an older page still says.
@@ -115,7 +121,7 @@ export function BoardCardItem({
   const mine = own?.get(projectId);
   if (left) return null;
   return (
-    <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
+    <li className="rise-in row-span-2 grid grid-rows-subgrid" style={{ "--i": index } as React.CSSProperties}>
       <motion.div
         initial={false}
         animate={leaving ? { opacity: 0, scale: 0.97 } : { opacity: 1, scale: 1 }}
@@ -124,21 +130,23 @@ export function BoardCardItem({
           if (leaving) setLeft(true);
         }}
         data-own-card={mine ? "" : undefined}
-        className="grid h-full grid-rows-[minmax(0,1fr)_auto]"
+        className="row-span-2 grid grid-rows-subgrid"
       >
         {children}
-        <AnimatePresence initial={false}>
-          {mine && !leaving && (
-            <OwnDoors
-              key="doors"
-              projectId={projectId}
-              details={details}
-              own={mine}
-              reduced={reduced}
-              onWithdrawn={() => (reduced ? setLeft(true) : setLeaving(true))}
-            />
-          )}
-        </AnimatePresence>
+        <div data-doors-row="" className="pb-6">
+          <AnimatePresence initial={false}>
+            {mine && !leaving && (
+              <OwnDoors
+                key="doors"
+                projectId={projectId}
+                details={details}
+                own={mine}
+                reduced={reduced}
+                onWithdrawn={() => (reduced ? setLeft(true) : setLeaving(true))}
+              />
+            )}
+          </AnimatePresence>
+        </div>
       </motion.div>
     </li>
   );

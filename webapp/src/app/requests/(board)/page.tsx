@@ -217,7 +217,10 @@ export default async function RequestsPage({
               />
             ) : (
               <AppendList
-                listClassName="grid grid-cols-1 gap-6 xl:grid-cols-2"
+                // No row gap: each card is two rows of this grid (BoardCardItem: the card's, then the doors' with the
+                // 24px under it), so a card beside one of the visitor's keeps its height; the last row's 24px is given
+                // back to what follows.
+                listClassName="-mb-6 grid grid-cols-1 gap-x-6 xl:grid-cols-2"
                 initialNext={nextCursor}
                 initialHref={nextCursor ? qs({ after: nextCursor }) : null}
                 load={loadMore}
