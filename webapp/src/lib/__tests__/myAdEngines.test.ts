@@ -493,6 +493,29 @@ describe("the page, run with its server reads stood in", () => {
     expect([k(under), kids(under)]).toEqual([["pb-6"], []]);
   });
 
+  // The lead (20 Nov 2026), G16's measure: once a row's cards share their height (the subgrid above), a taken-down ad's 4:3
+  // picture stood its whole row 56px taller than the ads' 16:10 beside it.
+  it("a taken-down ad's picture is the ads' 16:10, as AdCard's beside it, so its row keeps their height; the other lists keep 4:3", async () => {
+    const { TakenDownCard } = await import("@/components/me/TakenDownCard");
+    const { default: Image } = await import("next/image");
+    const page = await run("api", [ROWS[0], { ...ROWS[2], id: "a-9", title: "عزل مخفي", taken_down: true }]);
+    expect(all(page, TakenDownCard).map((e) => e.props.aspect)).toEqual(["aspect-[16/10]"]);
+    // AdCard's own shape, on its picture and on its empty frame.
+    expect(webapp("src/components/AdCard.tsx").match(/className="(?:grid )?aspect-\[16\/10\] w-full/g)).toHaveLength(2);
+    // Drawn: the shape handed, on the picture and on the empty frame alike, and 4:3 when none is handed.
+    const shapes = (props: { image: string | null; aspect?: string }) => {
+      const card = TakenDownCard({ title: "عزل مخفي", ...props });
+      return [...all(card, Image), ...all(card, "div").filter((d) => d.props["aria-hidden"] === "true")]
+        .map((e) => String(e.props.className).split(/\s+/).filter((t) => t.startsWith("aspect-")));
+    };
+    for (const image of ["https://files.mokawlon.com/public/images/ad1_b.webp", null]) {
+      expect(shapes({ image, aspect: "aspect-[16/10]" }), String(image)).toEqual([["aspect-[16/10]"]]);
+      expect(shapes({ image }), String(image)).toEqual([["aspect-[4/3]"]]);
+    }
+    // «سلعي» and «مشاريعي» hand none: their cards beside it are 4:3, or have no picture.
+    for (const p of ["src/app/me/goods/page.tsx", "src/app/me/requests/page.tsx"]) expect(webapp(p)).not.toMatch(/<TakenDownCard[^>]*\baspect=/);
+  });
+
   it("on the new backend with none published: the empty state and its link to the composer", async () => {
     const { Empty } = await import("@/components/me/MeShell");
     const page = await run("api", []);

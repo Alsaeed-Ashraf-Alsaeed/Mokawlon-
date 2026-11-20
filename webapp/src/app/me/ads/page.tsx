@@ -153,7 +153,7 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
             if (a.takenDown) return (
               <li key={a.id} className={AD_ROWS}>
                 <ul className="grid">
-                  <TakenDownCard title={a.title} image={a.card.coverImage} line={a.card.price ?? undefined} index={i} />
+                  <TakenDownCard title={a.title} image={a.card.coverImage} line={a.card.price ?? undefined} index={i} aspect="aspect-[16/10]" />
                 </ul>
                 <div data-doors-row="" className="pb-6" />
               </li>
