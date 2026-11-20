@@ -573,8 +573,9 @@ void main() {
         ('a listed moderator, from anywhere', true, null),
       ]) {
         ModeratorSession.instance.standing(listed: listed, elevated: false);
-        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, fal: 'F-55', extra: 'X-99'),
-            reviewBar: bar, profiles: _Profiles(null)), const <Property>[]);
+        // The marks set too, as the queue's rows carry them (`checks`): without them a badge is absent whatever the rule.
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, fal: 'F-55', extra: 'X-99',
+            falVerified: true, extraLicensed: true), reviewBar: bar, profiles: _Profiles(null)), const <Property>[]);
         for (final String number in <String>['L-77', '2027-05-01', 'F-55', 'X-99']) {
           expect(find.text(number), findsOneWidget, reason: '$how: $number');
         }
@@ -584,6 +585,30 @@ void main() {
         expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsNothing, reason: '$how: the FAL number, not its badge');
         expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsNothing, reason: '$how: the number, not REGA beside the offer');
       }
+    });
+
+    // The owner, 20 Nov 2026: «for the fal badge it does not appear for other user so if the user who published the add hey can
+    // see the badge but the other users whoe applies for the property they don't see the badge». The public detail serves the FAL
+    // and extra numbers as '' to everyone since 0484, a moderator too, and the page drew a listed moderator the numbers in the
+    // badges' place: so neither.
+    testWidgets('a listed moderator who opens the public detail (FAL and extra numbers \'\', their marks set) reads «فال» and the '
+        'extra licence\'s badge, and still the ad licence\'s number and expiry', (WidgetTester tester) async {
+      addTearDown(ModeratorSession.instance.forget);
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, falVerified: true, extraLicensed: true),
+          profiles: _Profiles(null)), const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: 'the FAL badge, its number not in hand');
+      expect(find.byKey(const ValueKey<String>('propertyExtraLicensed')), findsOneWidget, reason: 'the extra badge, its number not in hand');
+      expect(find.text('مرخّص من وزارة السياحة'), findsOneWidget);
+      for (final String number in <String>['L-77', '2027-05-01']) {
+        expect(find.text(number), findsOneWidget, reason: 'the moderator\'s $number, as before');
+      }
+      expect(find.textContaining('رخصة فال', findRichText: true), findsNothing, reason: 'no FAL row with nothing in it');
+      // CONTROL: the marks unset, no badge (the badge is the server's mark, never the moderator's standing).
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent), profiles: _Profiles(null)),
+          const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsNothing, reason: 'CONTROL: no FAL mark');
+      expect(find.byKey(const ValueKey<String>('propertyExtraLicensed')), findsNothing, reason: 'CONTROL: no extra mark');
     });
 
     testWidgets('the publisher\'s own badges come from their profile, the same chips their profile page draws',

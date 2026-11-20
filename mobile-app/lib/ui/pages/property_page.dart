@@ -57,7 +57,8 @@ import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 /// there as REGA said»). A moderator still reads every number, and the expiry.
 /// Since 0484 the FAL and the extra licence's badges are the server's marks
 /// ([Property.falVerified], [Property.extraLicensed]): their numbers are no
-/// viewer's, so the public detail serves them as ''.
+/// viewer's, so the public detail serves them as '' — to a moderator as well,
+/// who then reads those two as badges like any viewer (20 Nov 2026).
 class PropertyPage extends StatefulWidget {
   const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
 
@@ -558,7 +559,8 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // The badges, each in a licence number's place, then the publisher's own from their profile, the same chips their
     // profile page draws: [kVerifiedAd] while the ad's licence is live (the board's card's rule), [kFalLicensed] for a
     // broker's FAL licence, an extra licence's issuer, each licence the specs hold. A moderator reads the numbers
-    // instead ([_licenceNumbers], and the specs table).
+    // instead ([_licenceNumbers], and the specs table), where the advert carries them ([_falNumberDrawn],
+    // [_extraNumberDrawn]).
     final bool moderating = _moderating;
     final PublicProfile? who = _publisherProfile;
     // The owner's own rows carry the number; the public detail only the mark.
@@ -568,7 +570,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     final List<Widget> badges = <Widget>[
       if (_adLicenceLive)
         const AppChip(key: ValueKey<String>('propertyVerifiedAd'), label: kVerifiedAd, icon: Icons.verified),
-      if (!moderating && extraBadge != null)
+      if (extraBadge != null && !_extraNumberDrawn)
         AppChip(
           key: const ValueKey<String>('propertyExtraLicensed'),
           label: extraBadge,
@@ -637,7 +639,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                   after: <Widget>[
                     if (_publisherProfile?.nafathVerified ?? false)
                       OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('propertyPublisherNafath'), size: 16.r),
-                    if (!_moderating && property.falVerified)
+                    if (property.falVerified && !_falNumberDrawn)
                       OfficialBadge(OfficialMark.fal, key: const ValueKey<String>('propertyFalLicensed'), size: 16.r),
                   ],
                   awaited: nameAwaited
@@ -694,6 +696,15 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// Whether the licences' numbers are drawn: to a moderator, who checks them, on the review queue's page
   /// ([PropertyPage.reviewBar]) and wherever a listed moderator opens the advert. Everybody else reads badges.
   bool get _moderating => widget.reviewBar != null || Moderators.drawsTab();
+
+  /// Whether the FAL's number is drawn in its badge's place: to a moderator, when the advert carries it (the review
+  /// queue's does). The public detail serves it as '' to everyone since 0484, a moderator who opens the advert from the
+  /// board, a notice or a chat too, so there the badge stands, as for any viewer: until 20 Nov 2026 such a moderator read
+  /// neither («فال» did not show for the users who were not its publisher). The same rule as [_licenceNumbers]'s row.
+  bool get _falNumberDrawn => _moderating && property.falLicenseNumber.trim().isNotEmpty;
+
+  /// The same for the extra licence: its number to a moderator where the advert carries it, else its badge.
+  bool get _extraNumberDrawn => _moderating && property.extraLicenseNumber.trim().isNotEmpty;
 
   /// The badges a viewer reads in place of the licence numbers this advert's specs hold ([kLicenceSpecBadges]), keyed by
   /// the question, in the catalogue's order, and none that repeats the extra licence's, [shown]. No type asks two
