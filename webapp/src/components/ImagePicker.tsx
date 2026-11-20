@@ -196,12 +196,15 @@ export function ImagePicker({
                 onAnimationComplete={() => fresh.current.delete(url)}
                 className="size-20 rounded-2xl border border-line bg-tint object-cover"
               />
+              {/* A finger gets 44px with the 24px dot unchanged: a hit area 2px past its outer edges (as far as the 8px gap
+                  lets it go before the photo beside or above, which it would cover and delete in its place) and 18px
+                  into its own photo's corner. */}
               <button
                 type="button"
                 onClick={() => onChange(value.filter((_, j) => j !== i))}
                 disabled={locked}
                 aria-label={`حذف صورة ${i + 1}`}
-                className="absolute -top-1.5 -left-1.5 grid size-6 place-items-center rounded-full bg-ink text-white shadow transition-[opacity,transform,scale] duration-fast hover:scale-110 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
+                className="absolute -top-1.5 -left-1.5 grid size-6 place-items-center rounded-full bg-ink text-white shadow transition-[opacity,transform,scale] duration-fast before:absolute before:-top-0.5 before:-left-0.5 before:-right-4.5 before:-bottom-4.5 before:content-[''] hover:scale-110 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
                   <line x1="6" y1="6" x2="18" y2="18" />
@@ -220,7 +223,7 @@ export function ImagePicker({
 
       {!full && (
         <label
-          className={`mt-2 inline-flex items-center gap-2 rounded-card border border-accent px-4 py-2 text-sm font-medium text-accent transition-[opacity,transform,scale,background-color] duration-fast ${
+          className={`mt-2 inline-flex items-center gap-2 max-sm:min-h-11 rounded-card border border-accent px-4 py-2 text-sm font-medium text-accent transition-[opacity,transform,scale,background-color] duration-fast ${
             locked ? "cursor-default opacity-60" : "cursor-pointer hover:bg-tint active:scale-[0.97]"
           }`}
         >

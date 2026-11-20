@@ -74,7 +74,8 @@ describe("SpecInput draws the same, as the site draws a form's hints", () => {
     expect(html.indexOf(labelled![0])).toBeLessThan(html.indexOf(line));
     expect(html.indexOf(line)).toBeLessThan(html.indexOf('type="checkbox"'));
     expect(html).toContain(`aria-labelledby="${labelled![1]}" aria-describedby="${id}"`);
-    expect(html).toMatch(/^<label class="flex items-center justify-between gap-3 text-sm"><span class="min-w-0">/);
+    // The row answers a 44px finger below sm (formTargets.test.ts), the line's column at its start.
+    expect(html).toMatch(/^<label class="flex items-center justify-between gap-3 text-sm max-sm:min-h-11"><span class="min-w-0">/);
   });
 
   it("no line, or a blank one: nothing drawn and nothing described — each shape as it was", () => {

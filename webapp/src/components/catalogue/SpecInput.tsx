@@ -219,7 +219,7 @@ export function SpecInput({
 
   if (field.kind === "boolean") {
     return (
-      <label className="flex items-center justify-between gap-3 text-sm">
+      <label className="flex items-center justify-between gap-3 text-sm max-sm:min-h-11">
         {said ? (
           // The switch row's start edge is the heading: its label, and the line under it (the app's
           // `Expanded(child: _heading())`). The box is named by the label and described by the line.
