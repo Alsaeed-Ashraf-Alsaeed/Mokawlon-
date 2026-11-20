@@ -168,11 +168,11 @@ export function MyRequestActions({
           >
             {children}
             {toggles && (
-              <button type="button" role="menuitem" onClick={() => choose("toggle")} className="block w-full rounded-lg px-3 py-2 text-start text-[13px] font-medium text-ink transition-colors duration-fast hover:bg-ground">
+              <button type="button" role="menuitem" onClick={() => choose("toggle")} className="block w-full rounded-lg px-3 py-2 text-start text-[13px] font-medium text-ink max-sm:min-h-11 transition-colors duration-fast hover:bg-ground">
                 {closed ? "إعادة فتح المشروع" : "إغلاق المشروع"}
               </button>
             )}
-            <button type="button" role="menuitem" onClick={() => choose("delete")} className="block w-full rounded-lg px-3 py-2 text-start text-[13px] font-medium text-[#B3261E] transition-colors duration-fast hover:bg-[#B3261E]/[0.06]">
+            <button type="button" role="menuitem" onClick={() => choose("delete")} className="block w-full rounded-lg px-3 py-2 text-start text-[13px] font-medium text-[#B3261E] max-sm:min-h-11 transition-colors duration-fast hover:bg-[#B3261E]/[0.06]">
               حذف
             </button>
           </motion.div>
@@ -201,14 +201,14 @@ export function MyRequestActions({
                 type="button"
                 autoFocus
                 onClick={() => (asking === "close" ? setOpen(false) : remove())}
-                className={`rounded-xl px-5 py-2 text-[13px] font-bold transition-transform duration-fast active:scale-95 ${asking === "delete" ? "bg-[#B3261E] text-white" : "bg-white text-deep"}`}
+                className={`rounded-xl px-5 py-2 text-[13px] font-bold max-sm:min-h-11 transition-transform duration-fast active:scale-95 ${asking === "delete" ? "bg-[#B3261E] text-white" : "bg-white text-deep"}`}
               >
                 {asking === "close" ? "نعم" : DELETE_CONFIRM}
               </button>
               <button
                 type="button"
                 onClick={() => setAsking(null)}
-                className="rounded-xl bg-white/10 px-5 py-2 text-[13px] font-bold text-white transition-colors duration-fast hover:bg-white/20"
+                className="rounded-xl bg-white/10 px-5 py-2 text-[13px] font-bold text-white max-sm:min-h-11 transition-colors duration-fast hover:bg-white/20"
               >
                 {asking === "close" ? "لا" : "إلغاء"}
               </button>

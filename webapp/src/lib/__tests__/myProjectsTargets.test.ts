@@ -64,6 +64,39 @@ describe("a card's bottom row (MyRequestActions)", () => {
   });
 });
 
+// The lead (20 Nov 2026), G16's NEXT 2: the open «إجراءات» menu and the sheet that asks before a close or a delete are drawn
+// only once pressed, so not in the renders above; they are read in their source. Each row and each button stood about 36px.
+describe("the open «إجراءات» menu and its ask sheet", () => {
+  const actions = site("components/me/MyRequestActions.tsx");
+  /** Each `<button …>…</button>` in a stretch of source, and the class it is written with (a template's static start). */
+  const buttons = (text: string) => text.split("<button").slice(1).map((b) => b.slice(0, b.indexOf("</button>")));
+  const classIn = (b: string) => { const m = /className=(?:"([^"]*)"|\{`([^`$]*))/.exec(b); return tokens(m?.[1] ?? m?.[2] ?? ""); };
+  const stretch = (from: string) => { const at = actions.indexOf(from); expect(at).toBeGreaterThan(0); return actions.slice(at, actions.indexOf("</motion.div>", at)); };
+
+  it("the menu's own rows («إغلاق المشروع» or «إعادة فتح المشروع», «حذف») stand 44px tall below sm, as before from sm up", () => {
+    const rows = buttons(stretch('role="menu"'));
+    expect(rows.map((b) => b.includes('role="menuitem"'))).toEqual([true, true]);
+    // A button lays its words in the middle of its height by itself.
+    for (const b of rows) expect(minHeights(classIn(b))).toEqual(["max-sm:min-h-11"]);
+  });
+
+  it("the page's rows in it, links, stand 44px tall below sm with their words in the middle: a flex row, not a block", () => {
+    const row = tokens(/const MENU_ROW = "([^"]*)"/.exec(site("app/me/requests/page.tsx"))?.[1] ?? "");
+    expect(row).toEqual(expect.arrayContaining(["flex", "items-center", "rounded-lg", "px-3", "py-2"]));
+    expect(minHeights(row)).toEqual(["max-sm:min-h-11"]);
+    expect(row).not.toContain("block");
+  });
+
+  it("the ask sheet's two buttons («نعم» or the delete's, «لا» or «إلغاء») stand 44px tall below sm", () => {
+    const asks = buttons(stretch('role="alertdialog"'));
+    expect(asks).toHaveLength(2);
+    for (const b of asks) {
+      expect(classIn(b)).toEqual(expect.arrayContaining(["rounded-xl", "px-5", "py-2"]));
+      expect(minHeights(classIn(b))).toEqual(["max-sm:min-h-11"]);
+    }
+  });
+});
+
 describe("the page's filters and search (MyProjectsFilter)", () => {
   const drawn = renderToStaticMarkup(createElement(MyProjectsFilter, null, createElement("ul")));
 

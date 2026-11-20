@@ -145,8 +145,9 @@ export default async function MyRequestsPage({ searchParams }: { searchParams: P
   );
 }
 
-/** One row of the «إجراءات» menu: the project's other pages, beside the menu's own close and delete. */
-const MENU_ROW = "block rounded-lg px-3 py-2 text-[13px] font-medium text-ink transition-colors duration-fast hover:bg-ground focus-visible:bg-ground";
+/** One row of the «إجراءات» menu: the project's other pages, beside the menu's own close and delete. 44px tall on a phone, its
+ * words in the middle of it (a flex row: a block's words would sit at its top), as the menu's own buttons are. */
+const MENU_ROW = "flex items-center rounded-lg px-3 py-2 text-[13px] font-medium text-ink max-sm:min-h-11 transition-colors duration-fast hover:bg-ground focus-visible:bg-ground";
 
 /** The status chip's colours, the app's `askedServiceStatusColor` on its own 10% wash; «ملغي» reads as closed. */
 const STATUS_COLOUR: Record<string, string> = {
