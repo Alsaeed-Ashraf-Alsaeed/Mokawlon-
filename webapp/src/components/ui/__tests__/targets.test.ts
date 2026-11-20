@@ -114,4 +114,22 @@ describe("44px on a phone, in the areas that finished", () => {
     expect(lg).toContain("min-h-12");
     expect(lg.filter((c) => /min-h-/.test(c))).toEqual(["min-h-12"]);
   });
+
+  it("the forms' trade chips (sign-up, the ad) and the default bid's materials are 38px with the band below sm, 32px from sm", () => {
+    // The band alone could not do it: 32px chips in rows 8px apart stand 40px apart, so two rows' 44px bands overlap and the
+    // lower one takes the press (measured at 390: 11 of 83 passed). At 38px, V's Chip's height, they stand 46px apart, the
+    // band reaches 3px past each chip, and no two meet. Measured at 390 (sV15-hit.mjs): sign-up 0/83 -> 83/83 (page 3928 ->
+    // 4144px), the ad form 0/83 -> 83/83 (4915 -> 5131px), the materials 0/3 -> 3/3; at 1440 each as drawn (32px, same pages).
+    // Not V's Chip: its ✓ slot widens each chip, and A13 measured that at +1228px on «ملفي»'s 83 trades at 390.
+    for (const file of ["components/auth/SignupForm.tsx", "components/me/AdForm.tsx", "components/me/SettingsPanel.tsx"]) {
+      const src = read(file);
+      const chips = [...src.matchAll(/className=\{`([^`$]*rounded-pill px-3 py-1\.5[^`$]*)\$\{/g)].map((m) => m[1]);
+      expect(chips, file).toHaveLength(1);
+      expect(chips[0].match(BAND), file).toHaveLength(1);
+      expect(chips[0].split(" "), file).toEqual(expect.arrayContaining(["relative", "max-sm:py-[9px]", "max-sm:min-w-11"]));
+      expect(chips[0], file).not.toMatch(/min-h-/);
+      const row = src.lastIndexOf('<div className="', src.indexOf(chips[0]));
+      expect(src.slice(row, src.indexOf('">', row) + 2), file).toMatch(/[" ]flex flex-wrap gap-2">$/);
+    }
+  });
 });

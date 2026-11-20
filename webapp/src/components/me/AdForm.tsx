@@ -318,7 +318,7 @@ export function AdForm({
                   )
                 }
                 aria-pressed={on}
-                className={`rounded-pill px-3 py-1.5 text-sm transition-[color,background-color,transform,scale] duration-fast active:scale-95 disabled:opacity-40 ${
+                className={`relative rounded-pill px-3 py-1.5 text-sm max-sm:min-w-11 max-sm:py-[9px] before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-[''] transition-[color,background-color,transform,scale] duration-fast active:scale-95 disabled:opacity-40 ${
                   on ? "bg-accent text-white" : "bg-tint text-accent"
                 }`}
               >

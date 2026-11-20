@@ -397,7 +397,7 @@ export function SignupForm() {
                       );
                     }}
                     aria-pressed={on}
-                    className={`rounded-pill px-3 py-1.5 text-sm transition-colors duration-fast ${
+                    className={`relative rounded-pill px-3 py-1.5 text-sm max-sm:min-w-11 max-sm:py-[9px] before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-[''] transition-colors duration-fast ${
                       on ? "bg-accent text-white" : "bg-tint text-accent"
                     }`}
                   >
