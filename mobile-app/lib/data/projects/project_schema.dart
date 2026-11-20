@@ -1296,6 +1296,8 @@ const List<SpecField> _materialsSupplyFields = <SpecField>[
       hint: 'المادة الأساسية في الطلب — واذكر الكميات في الوصف'),
 ];
 
+/// The machine, then the terms a rental is priced by: how many, by the hour, day, week or month or for the whole job,
+/// for how long, and who pays the fuel (added 20 Nov 2026; until then a rental said only which machine).
 const List<SpecField> _equipmentRentalFields = <SpecField>[
   SpecField(
       key: 'equipmentRentalSubType', label: 'نوع المعدة', kind: SpecKind.choice,
@@ -1311,6 +1313,23 @@ const List<SpecField> _equipmentRentalFields = <SpecField>[
         'كرفانات وحاويات للإيجار',
       ],
       hint: 'المعدة المطلوبة مع سائقها'),
+  SpecField(
+      key: 'equipmentRentalCount', label: 'عدد المعدات المطلوبة', kind: SpecKind.integer,
+      min: 1, max: 50,
+      hint: 'كم معدة من هذا النوع تعمل في الوقت نفسه — مثال: 2'),
+  SpecField(
+      key: 'equipmentRentalBasis', label: 'طريقة التأجير', kind: SpecKind.choice,
+      required: true,
+      options: <String>['بالساعة', 'باليوم', 'بالأسبوع', 'بالشهر', 'مقطوعية للعمل كله'],
+      hint: 'ما يُحسب عليه السعر — المقطوعية سعر واحد للعمل كله مهما طال'),
+  SpecField(
+      key: 'equipmentRentalLength', label: 'مدة التأجير', kind: SpecKind.integer,
+      min: 1, max: 1000,
+      hint: 'بعدد الساعات أو الأيام أو الأسابيع أو الأشهر حسب طريقة التأجير — مثال: 8 ساعات'),
+  SpecField(
+      key: 'equipmentFuelBy', label: 'الوقود على', kind: SpecKind.choice,
+      options: <String>['صاحب المعدة', 'صاحب العمل'],
+      hint: 'من يدفع وقود المعدة طوال مدة العمل'),
 ];
 
 const List<SpecField> _cleaningPestFields = <SpecField>[
@@ -2854,7 +2873,8 @@ const List<String> _outdoorShared = <String>[
   'materialGrade', 'warrantyExpected',
 ];
 
-/// A truck, a machine or a crew coming to the site: how it gets in, when, for how long, and how it is paid.
+/// A truck coming to load at the site (moving house, carrying rubble away): how it gets in, from which floor, when,
+/// for how long, and how it is paid. A machine and a crew have their own lists below.
 const List<String> _transportShared = <String>[
   'propertyKind',
   'accessRoad', 'truckAccess', 'parking', 'floorLevel', 'hasElevator', 'workingHours', 'accessNotes',
@@ -2920,6 +2940,64 @@ const List<String> _demolitionShared = <String>[
   'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'workingHours', 'accessNotes',
   'startWindow', 'durationExpectation', 'siteVisitWelcome',
   'permitStatus', 'debrisRemoval', 'paymentPreference', 'contractorRequirements',
+];
+
+/// A new building, or the skin of a whole one (structure, turnkey, a façade): every shared question but «الدور» and
+/// «يوجد مصعد», which ask where in a standing building the work is and how its materials go up. The work here is
+/// every floor; «عدد الأدوار المشمولة» says how many (owner, 20 Nov 2026: «accurately related only to the service
+/// picked»).
+const List<String> _wholeBuildingShared = <String>[
+  'propertyKind', 'propertyStatus', 'builtArea', 'floors', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'siteStorage', 'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
+  'contractorRequirements',
+];
+
+/// Work on open ground (digging and foundations, fences and paving, sports grounds, farms, wells and tanks): the
+/// whole-building list without «عدد الأدوار المشمولة» too. There is no floor to stand on, to reach or to count.
+const List<String> _groundWorksShared = <String>[
+  'propertyKind', 'propertyStatus', 'builtArea', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'siteStorage', 'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
+  'contractorRequirements',
+];
+
+/// Roads, utility networks, marine and industrial works: [_groundWorksShared] without «حالة العقار», whose choices
+/// describe a house («مسكون حالياً»، «قديم يحتاج ترميم»), not a road or a quay.
+const List<String> _civilWorksShared = <String>[
+  'propertyKind', 'builtArea', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'siteStorage', 'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
+  'contractorRequirements',
+];
+
+/// Workers by the day. They come by car, so the road, a truck and a parking bay for equipment do not apply; the floor
+/// and the lift do, because carrying is most of what they are hired for.
+const List<String> _labourHireShared = <String>[
+  'propertyKind',
+  'floorLevel', 'hasElevator', 'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation',
+  'paymentPreference',
+];
+
+/// A machine with its driver: the way in for it and where it stands, when, and how it is paid. A machine works from
+/// the ground, so no floor and no lift; the rental's own length replaces «المدة المتوقعة».
+const List<String> _equipmentShared = <String>[
+  'propertyKind',
+  'accessRoad', 'truckAccess', 'parking', 'workingHours', 'accessNotes',
+  'startWindow',
+  'paymentPreference',
+];
+
+/// Assembling furniture: [_homeVisitShared] without «مستوى المواد المطلوب». The customer's furniture is the material.
+const List<String> _assemblyShared = <String>[
+  'propertyKind', 'propertyStatus',
+  'floorLevel', 'hasElevator', 'workingHours', 'accessNotes',
+  'startWindow', 'siteVisitWelcome',
+  'warrantyExpected',
 ];
 
 // ----------------------------------------------------------- the types
@@ -3050,7 +3128,8 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _structureFields,
     trades: <String>['مقاول عام', 'عظم بالمواد', 'نجار مسلح', 'حداد مسلح', 'صب خرسانة و مضخات'],
     scopes: _executionOnly,
-    keywords: <String>['عظم', 'هيكل', 'خرسانة', 'مسلح'],
+    shared: _wholeBuildingShared,
+    keywords: <String>['عظم', 'هيكل', 'خرسانة', 'مسلح', 'فلة', 'عمارة', 'بيت'],
   ),
   'turnkey': ProjectTypeSpec(
     key: 'turnkey',
@@ -3060,7 +3139,8 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _turnkeyFields,
     trades: <String>['تسليم مفتاح', 'مقاول عام'],
     scopes: _executionOnly,
-    keywords: <String>['فيلا', 'بناء بيت', 'مقاول'],
+    shared: _wholeBuildingShared,
+    keywords: <String>['فيلا', 'فلة', 'بناء بيت', 'عمارة', 'مقاول'],
   ),
   'extension': ProjectTypeSpec(
     key: 'extension',
@@ -3080,6 +3160,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _siteworkFields,
     trades: <String>['حفر و أساسات', 'هدم و إزالة', 'أسفلت و رصف', 'نقل مخلفات بناء', 'فحص تربة و مختبرات'],
     scopes: _executionOnly,
+    shared: _groundWorksShared,
     keywords: <String>['حفر', 'ردم', 'دك', 'أساسات', 'تسوية'],
   ),
   'steelStructure': ProjectTypeSpec(
@@ -3090,7 +3171,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _steelStructureFields,
     trades: <String>['هناجر و مستودعات', 'مظلات و سواتر', 'ساندوتش بانل', 'حدادة', 'بيوت شعر و خيام'],
     scopes: _executionOrSupply,
-    keywords: <String>['مظلة', 'مظلات', 'سواتر', 'هنجر', 'مستودع', 'خيمة', 'بيت شعر'],
+    keywords: <String>['مظلة', 'مظلات', 'سواتر', 'هنجر', 'مستودع', 'خيمة', 'بيت شعر', 'برجولة', 'برقولة'],
   ),
   'externalWorks': ProjectTypeSpec(
     key: 'externalWorks',
@@ -3100,7 +3181,8 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _externalWorksFields,
     trades: <String>['بناء', 'حدادة', 'حديد مشغول و ستانلس', 'أسفلت و رصف', 'مقاول عام'],
     scopes: _executionOnly,
-    keywords: <String>['سور', 'أسوار', 'بوابة', 'رصيف', 'انترلوك'],
+    shared: _groundWorksShared,
+    keywords: <String>['سور', 'أسوار', 'بوابة', 'رصيف', 'انترلوك', 'بردورات', 'بردورة'],
   ),
   'sportsFacilities': ProjectTypeSpec(
     key: 'sportsFacilities',
@@ -3110,6 +3192,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _sportsFacilitiesFields,
     trades: <String>['ملاعب رياضية', 'تنسيق حدائق و عشب صناعي', 'مظلات و سواتر', 'إيبوكسي و أرضيات', 'مقاول عام'],
     scopes: _executionOnly,
+    shared: _groundWorksShared,
     keywords: <String>['ملعب', 'بادل', 'تنس', 'نجيل'],
   ),
   'agriWorks': ProjectTypeSpec(
@@ -3120,6 +3203,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _agriWorksFields,
     trades: <String>['هناجر و مستودعات', 'ساندوتش بانل', 'شبكات ري', 'طاقة شمسية', 'مقاول عام'],
     scopes: _executionOnly,
+    shared: _groundWorksShared,
     keywords: <String>['مزرعة', 'حظيرة', 'بيت محمي', 'دواجن'],
   ),
   'demolition': ProjectTypeSpec(
@@ -3175,7 +3259,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['دهان', 'بويجي'],
     scopes: _executionOnly,
     shared: _smallFinishShared,
-    keywords: <String>['دهان', 'بوية', 'صبغ', 'بويات', 'جوتن'],
+    keywords: <String>['دهان', 'بوية', 'صبغ', 'صباغ', 'صباغة', 'بويات', 'جوتن'],
   ),
   'tiling': ProjectTypeSpec(
     key: 'tiling',
@@ -3186,7 +3270,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['مبلط', 'معلم حجر و رخام', 'جلي و تلميع رخام'],
     scopes: _executionOnly,
     shared: _smallFinishShared,
-    keywords: <String>['بلاط', 'سيراميك', 'بورسلان', 'رخام', 'جلي'],
+    keywords: <String>['بلاط', 'مبلط', 'تبليط', 'سيراميك', 'بورسلان', 'رخام', 'جلي'],
   ),
   'plastering': ProjectTypeSpec(
     key: 'plastering',
@@ -3260,6 +3344,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _facadeFields,
     trades: <String>['كلادينج و واجهات', 'ألمينيوم', 'أعمال زجاج و سيكوريت', 'معلم حجر و رخام', 'كهربائي'],
     scopes: _executionOnly,
+    shared: _wholeBuildingShared,
     keywords: <String>['واجهة', 'واجهات', 'كلادينج', 'حجر'],
   ),
   'landscape': ProjectTypeSpec(
@@ -3312,7 +3397,10 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['سباك'],
     scopes: _serviceScopes,
     shared: _homeVisitShared,
-    keywords: <String>['سباك', 'مواسير', 'خلاط', 'حنفية', 'مغسلة', 'كرسي حمام', 'تسريب', 'ماء'],
+    keywords: <String>[
+      'سباك', 'مواسير', 'تمديد', 'خلاط', 'حنفية', 'مغسلة', 'كرسي حمام', 'افرنجي', 'مرحاض', 'شطاف', 'سيفون', 'تسريب',
+      'تهريب', 'ماء',
+    ],
   ),
   'electrical': ProjectTypeSpec(
     key: 'electrical',
@@ -3323,7 +3411,9 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['كهربائي'],
     scopes: _serviceScopes,
     shared: _homeVisitShared,
-    keywords: <String>['كهربائي', 'كهربا', 'إنارة', 'لمبات', 'أفياش', 'مفاتيح', 'قواطع', 'ثريا'],
+    keywords: <String>[
+      'كهربائي', 'كهربا', 'إنارة', 'لمبات', 'أفياش', 'فيش', 'مفاتيح', 'قاطع', 'قواطع', 'طبلون', 'فيوز', 'ثريا',
+    ],
   ),
   'hvac': ProjectTypeSpec(
     key: 'hvac',
@@ -3345,7 +3435,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['كشف تسربات المياه', 'سباك', 'عزل مائي و حراري'],
     scopes: _serviceScopes,
     shared: _homeVisitShared,
-    keywords: <String>['تسرب', 'تسريب', 'رطوبة', 'فاتورة المياه', 'كشف'],
+    keywords: <String>['تسرب', 'تسربات', 'تسريب', 'تهريب', 'رطوبة', 'فاتورة المياه', 'كشف'],
   ),
   'drainage': ProjectTypeSpec(
     key: 'drainage',
@@ -3400,7 +3490,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['نجار باب و شباك', 'نجار موبليا', 'أقفال و مفاتيح'],
     scopes: _serviceScopes,
     shared: _homeVisitShared,
-    keywords: <String>['نجار', 'باب', 'قفل', 'مفتاح', 'مفصلات', 'خشب'],
+    keywords: <String>['نجار', 'نجارة', 'باب', 'قفل', 'كالون', 'فتح باب', 'مفتاح', 'مفصلات', 'خشب'],
   ),
   'metalwork': ProjectTypeSpec(
     key: 'metalwork',
@@ -3432,8 +3522,8 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _furnitureAssemblyFields,
     trades: <String>['فك و تركيب أثاث', 'نجار موبليا'],
     scopes: _serviceScopes,
-    shared: _homeVisitShared,
-    keywords: <String>['ايكيا', 'أثاث', 'دولاب', 'سرير', 'تركيب غرف', 'فك'],
+    shared: _assemblyShared,
+    keywords: <String>['ايكيا', 'أثاث', 'دولاب', 'سرير', 'غرفة نوم', 'غرف نوم', 'تركيب غرف', 'فك'],
   ),
   'curtains': ProjectTypeSpec(
     key: 'curtains',
@@ -3466,7 +3556,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['صيانة و نظافة', 'تنظيف كنب و سجاد', 'تنظيف خزانات'],
     scopes: _serviceScopes,
     shared: _outdoorShared,
-    keywords: <String>['تنظيف', 'نظافة', 'كنب', 'سجاد', 'موكيت', 'تعقيم', 'جلي'],
+    keywords: <String>['تنظيف', 'نظافة', 'غسيل', 'كنب', 'سجاد', 'موكيت', 'تعقيم', 'جلي'],
   ),
   'pestControl': ProjectTypeSpec(
     key: 'pestControl',
@@ -3477,7 +3567,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['مكافحة حشرات'],
     scopes: _serviceScopes,
     shared: _outdoorShared,
-    keywords: <String>['رش', 'صراصير', 'بق', 'نمل', 'فئران', 'حشرات', 'رمة'],
+    keywords: <String>['رش', 'مبيد', 'مبيدات', 'صراصير', 'بق', 'نمل', 'فئران', 'عقارب', 'ناموس', 'حشرات', 'رمة'],
   ),
   'moving': ProjectTypeSpec(
     key: 'moving',
@@ -3642,7 +3732,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['أبواب أوتوماتيكية و رول', 'حدادة'],
     scopes: _serviceScopes,
     shared: _systemInstallShared,
-    keywords: <String>['كراج', 'رول', 'شتر', 'ريموت', 'بوابة', 'محرك'],
+    keywords: <String>['كراج', 'جراج', 'باب كراج', 'سحاب', 'رول', 'شتر', 'ريموت', 'بوابة', 'محرك'],
   ),
   'coldRooms': ProjectTypeSpec(
     key: 'coldRooms',
@@ -3684,7 +3774,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['مكاتب هندسية', 'إشراف هندسي', 'تصميم', 'أعمال مساحة', 'مهندس تصميم'],
     scopes: _professionalOnly,
     shared: _consultancyShared,
-    keywords: <String>['مهندس', 'مكتب هندسي', 'مخططات', 'تصميم', 'رخصة بناء'],
+    keywords: <String>['مهندس', 'مكتب هندسي', 'مخطط', 'مخططات', 'تصميم', 'رخصة بناء'],
   ),
   'siteSupervision': ProjectTypeSpec(
     key: 'siteSupervision',
@@ -3739,7 +3829,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['مورد مواد بناء', 'توريد خرسانة جاهزة', 'تصنيع و توريد'],
     scopes: _supplyOnlyScope,
     shared: _supplyOrderShared,
-    keywords: <String>['مواد بناء', 'إسمنت', 'حديد', 'بلوك', 'رمل', 'خرسانة جاهزة'],
+    keywords: <String>['مواد بناء', 'إسمنت', 'حديد', 'حديد تسليح', 'بلوك', 'بلك', 'طوب', 'رمل', 'خرسانة جاهزة'],
   ),
   'equipmentRental': ProjectTypeSpec(
     key: 'equipmentRental',
@@ -3749,8 +3839,8 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _equipmentRentalFields,
     trades: <String>['تأجير معدّات ثقيلة', 'سائق معدة', 'سقالات و شدات معدنية', 'نقل مخلفات بناء'],
     scopes: _labourOnlyScope,
-    shared: _transportShared,
-    keywords: <String>['شيول', 'بوكلين', 'رافعة', 'كرين', 'قلاب', 'بوبكات'],
+    shared: _equipmentShared,
+    keywords: <String>['شيول', 'بوكلين', 'رافعة', 'ونش', 'كرين', 'قلاب', 'بوبكات', 'بلدوزر', 'دركتر', 'حفار', 'جريدر'],
   ),
   'scaffoldingRental': ProjectTypeSpec(
     key: 'scaffoldingRental',
@@ -3772,7 +3862,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     trades: <String>['نقل مخلفات بناء', 'هدم و إزالة'],
     scopes: _labourOnlyScope,
     shared: _transportShared,
-    keywords: <String>['مخلفات', 'أنقاض', 'ردم', 'قلاب', 'تنظيف موقع'],
+    keywords: <String>['مخلفات', 'أنقاض', 'ردم', 'قلاب', 'حاوية', 'حاويات', 'سكراب', 'تنظيف موقع'],
   ),
   'labourHire': ProjectTypeSpec(
     key: 'labourHire',
@@ -3782,7 +3872,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _labourHireFields,
     trades: <String>['عامل', 'مصنعي', 'مقاول عام'],
     scopes: _labourOnlyScope,
-    shared: _transportShared,
+    shared: _labourHireShared,
     keywords: <String>['عمال', 'عامل', 'عمالة', 'يومية', 'تحميل'],
   ),
   'otherProfessional': ProjectTypeSpec(
@@ -3803,6 +3893,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _roadsFields,
     trades: <String>['مقاول بنية تحتية', 'أسفلت و رصف', 'حفر و أساسات'],
     scopes: _executionOnly,
+    shared: _civilWorksShared,
     keywords: <String>['طريق', 'أسفلت', 'سفلتة', 'جسر'],
   ),
   'utilities': ProjectTypeSpec(
@@ -3813,6 +3904,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _utilitiesFields,
     trades: <String>['مقاول بنية تحتية', 'سباك', 'كهربائي', 'حفر و أساسات', 'تمديد غاز'],
     scopes: _executionOnly,
+    shared: _civilWorksShared,
     keywords: <String>['شبكة مياه', 'صرف صحي', 'تصريف أمطار', 'كيابل'],
   ),
   'waterWorks': ProjectTypeSpec(
@@ -3823,6 +3915,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _waterWorksFields,
     trades: <String>['حفر آبار', 'حفر و أساسات', 'سباك', 'عزل خزانات', 'مقاول بنية تحتية'],
     scopes: _executionOnly,
+    shared: _groundWorksShared,
     keywords: <String>['بئر', 'آبار', 'خزان أرضي', 'بيارة'],
   ),
   'marine': ProjectTypeSpec(
@@ -3833,6 +3926,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _marineFields,
     trades: <String>['أعمال بحرية', 'مقاول بنية تحتية', 'مقاول عام', 'لحام'],
     scopes: _executionOnly,
+    shared: _civilWorksShared,
     keywords: <String>['بحر', 'رصيف بحري', 'ساحل', 'مرسى'],
   ),
   'industrialWorks': ProjectTypeSpec(
@@ -3843,6 +3937,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _industrialWorksFields,
     trades: <String>['تصنيع و توريد', 'لحام', 'ميكانيكي', 'حدادة', 'مقاول عام'],
     scopes: _executionOnly,
+    shared: _civilWorksShared,
     keywords: <String>['مصنع', 'صناعي', 'خط إنتاج'],
   ),
   'otherCivil': ProjectTypeSpec(

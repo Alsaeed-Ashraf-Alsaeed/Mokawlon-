@@ -4054,7 +4054,7 @@ INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('otherCivil', 'supervision', 6)
 ON CONFLICT (type_key, scope_key) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- spec_fields: 1593 rows
+-- spec_fields: 1597 rows
 INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, min_value, max_value, required, ordinal) VALUES
   ('property', 'RENT', 'paymentSchedule', 'دفعات الإيجار', 'choice', ARRAY['سنوية', 'نصف سنوية', 'ربع سنوية', 'شهرية', 'يومية']::text[], NULL, NULL, NULL, false, 1),
   ('property', 'RENT', 'deposit', 'مبلغ التأمين', 'decimal', NULL, 'ريال', 0, 100000000, false, 2),
@@ -5627,6 +5627,10 @@ INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, 
   ('project', 'soilTesting', 'labSamplesCount', 'عدد العينات', 'integer', NULL, NULL, 1, 5000, false, 6),
   ('project', 'materialsSupply', 'materialsSupplySubType', 'نوع المواد', 'choice', ARRAY['خرسانة جاهزة وإسمنت', 'حديد تسليح وصلب', 'بلك وطوب', 'رمل وسن وردم', 'بلاط وسيراميك ورخام وحجر', 'عزل ودهانات ومواد كيميائية', 'مواسير وأدوات صحية وكهرباء', 'أخشاب وجبس وألواح']::text[], NULL, NULL, NULL, true, 1),
   ('project', 'equipmentRental', 'equipmentRentalSubType', 'نوع المعدة', 'choice', ARRAY['حفار أو شيول أو بوبكات', 'رافعة أو ونش', 'قلاب (رمل ومخلفات)', 'وايت مياه (صهريج)', 'سطحة أو شاحنة نقل', 'مدحلة أو ممهد (جريدر)', 'سقالات ومنصات رفع', 'كرفانات وحاويات للإيجار']::text[], NULL, NULL, NULL, true, 1),
+  ('project', 'equipmentRental', 'equipmentRentalCount', 'عدد المعدات المطلوبة', 'integer', NULL, NULL, 1, 50, false, 2),
+  ('project', 'equipmentRental', 'equipmentRentalBasis', 'طريقة التأجير', 'choice', ARRAY['بالساعة', 'باليوم', 'بالأسبوع', 'بالشهر', 'مقطوعية للعمل كله']::text[], NULL, NULL, NULL, true, 3),
+  ('project', 'equipmentRental', 'equipmentRentalLength', 'مدة التأجير', 'integer', NULL, NULL, 1, 1000, false, 4),
+  ('project', 'equipmentRental', 'equipmentFuelBy', 'الوقود على', 'choice', ARRAY['صاحب المعدة', 'صاحب العمل']::text[], NULL, NULL, NULL, false, 5),
   ('project', 'scaffoldingRental', 'scaffoldingRentalSubType', 'المطلوب للإيجار', 'choice', ARRAY['سقالات واجهات', 'سقالة متحركة بعجلات', 'شدات معدنية للأسقف', 'جكات ودعامات', 'سقالة معلقة (جندولة)', 'سقالات كب لوك', 'ألواح ومماشي سقالة']::text[], NULL, NULL, NULL, true, 1),
   ('project', 'scaffoldingRental', 'heightM', 'الارتفاع', 'decimal', NULL, 'م', 0, 200, false, 2),
   ('project', 'scaffoldingRental', 'scaffoldLengthM', 'طول الواجهة أو الجدار', 'decimal', NULL, 'م', 0, 10000, false, 3),
@@ -6271,7 +6275,7 @@ DELETE FROM spec_fields WHERE catalogue = 'property'
     ('shellStructure', 'streetsCount'),
     ('shellStructure', 'facing'));
 
--- spec_fields: the listing and project questions not among the 977 above, kept past them
+-- spec_fields: the listing and project questions not among the 981 above, kept past them
 UPDATE spec_fields s SET ordinal = 10000 + x.n
   FROM (SELECT catalogue, owner_key, key,
                row_number() OVER (PARTITION BY catalogue, owner_key ORDER BY ordinal, key) AS n
@@ -7233,6 +7237,10 @@ UPDATE spec_fields s SET ordinal = 10000 + x.n
     ('project', 'soilTesting', 'labSamplesCount'),
     ('project', 'materialsSupply', 'materialsSupplySubType'),
     ('project', 'equipmentRental', 'equipmentRentalSubType'),
+    ('project', 'equipmentRental', 'equipmentRentalCount'),
+    ('project', 'equipmentRental', 'equipmentRentalBasis'),
+    ('project', 'equipmentRental', 'equipmentRentalLength'),
+    ('project', 'equipmentRental', 'equipmentFuelBy'),
     ('project', 'scaffoldingRental', 'scaffoldingRentalSubType'),
     ('project', 'scaffoldingRental', 'heightM'),
     ('project', 'scaffoldingRental', 'scaffoldLengthM'),

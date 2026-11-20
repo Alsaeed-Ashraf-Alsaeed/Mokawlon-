@@ -266,17 +266,21 @@ void main() {
       'materialsSupply', 'equipmentRental', 'cleaningPest',
       'roads', 'utilities', 'waterWorks', 'marine', 'industrialWorks',
     ];
+    // What a step asks next once the sub-type is answered: the shared block, except where the type's own questions
+    // carry a required one (20 Nov 2026: a rental gained its terms, «طريقة التأجير» required).
+    const Map<String, String> nextAsked = <String, String>{'equipmentRental': 'أدخل طريقة التأجير'};
     for (final String key in added) {
       final ProjectTypeSpec spec = kProjectTypes[key]!;
-      expect(spec.fields.map((SpecField f) => f.key), <String>['${key}SubType'], reason: key);
-      final SpecField ask = spec.fields.single;
+      expect(spec.fields.first.key, '${key}SubType', reason: key);
+      final SpecField ask = spec.fields.first;
       expect(ask.required, isTrue, reason: '$key can be posted without saying what the work is');
       expect(ask.kind, SpecKind.choice, reason: key);
+      final String next = nextAsked[key] ?? 'أدخل نوع العقار';
       for (final ProjectScope scope in spec.scopes) {
         expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), 'أدخل ${ask.label}', reason: '$key/${scope.name}');
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{ask.key: ask.options.first}, 0), 'أدخل نوع العقار',
-            reason: '$key/${scope.name}: once answered, the shared block speaks next');
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{ask.key: otherAnswer('شيء آخر')}, 0), 'أدخل نوع العقار',
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{ask.key: ask.options.first}, 0), next,
+            reason: '$key/${scope.name}: once answered, the next question speaks');
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{ask.key: otherAnswer('شيء آخر')}, 0), next,
             reason: '$key/${scope.name}: a written «أخرى» answers it too');
       }
       expect(typesInFamily(spec.family).map((ProjectTypeSpec t) => t.key), contains(key));

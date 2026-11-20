@@ -29,6 +29,18 @@ const List<String> _constructionOnly = <String>[
   'hardDeadline', 'materialsBy',
 ];
 
+/// Where in a standing building the work is, and how its materials go up.
+const List<String> _whereInTheBuilding = <String>['floorLevel', 'hasElevator'];
+
+/// The work is the whole building: new, or its skin.
+const List<String> _wholeBuilding = <String>['structure', 'turnkey', 'facade'];
+
+/// Work on open ground.
+const List<String> _openGround = <String>['sitework', 'externalWorks', 'sportsFacilities', 'agriWorks', 'waterWorks'];
+
+/// Public and industrial works.
+const List<String> _civilWorks = <String>['roads', 'utilities', 'marine', 'industrialWorks'];
+
 /// Every question the catalogue declares, shared blocks and every type's own.
 List<SpecField> _everyField() => <SpecField>[
       ...kProjectCommonFields, ...kSiteFields, ...kTimelineFields,
@@ -82,6 +94,70 @@ void main() {
       expect(searchProjectTypes('زززززز'), isEmpty);
     });
 
+    test('the words customers type that found nothing, or the wrong service, on the first day', () {
+      // Measured on 20 Nov 2026 against the first build of the search: each of these found nothing or put another
+      // service first. Named here, not derived, so a lost keyword or a ranking that slips fails by name.
+      const Map<String, String> firstFor = <String, String>{
+        'صباغ': 'painting',
+        'مبلط': 'tiling', // was «تشطيب داخلي»: both file the trade «مبلط»
+        'ونش': 'equipmentRental',
+        'بلدوزر': 'equipmentRental',
+        'غسيل سجاد': 'cleaning',
+        'باب كراج': 'automaticDoors',
+        'فتح باب': 'carpentry',
+        'تركيب غرفة نوم': 'furnitureAssembly',
+        'رش مبيد': 'pestControl',
+        'بق الفراش': 'pestControl',
+        'بلك': 'materialsSupply',
+        'حديد تسليح': 'materialsSupply',
+        'حاوية': 'wasteRemoval',
+        'بردورات': 'externalWorks',
+        'فلة': 'structure',
+        'طبلون': 'electrical',
+        'قاطع': 'electrical', // was «طرق وأسفلت وجسور», whose hint holds «تقاطعات»
+        'كرسي افرنجي': 'plumbing',
+        'تهريب مياه': 'leakDetection',
+        'برجولة': 'steelStructure',
+        'عمال': 'labourHire', // was «حفر وأساسات وأعمال موقع», which holds it only inside «أعمال»
+        'ري': 'gardenCare', // was «ملاعب ومنشآت رياضية», which holds it only at the start of «رياضية»
+        'مخطط': 'designSupervision',
+        'تمديد سباكة': 'plumbing',
+        'تبديل الخلاط': 'plumbing', // «الخلاط» is written nowhere: the keyword is «خلاط»
+      };
+      firstFor.forEach((String q, String key) {
+        expect(searchProjectTypes(q), isNotEmpty, reason: '«$q» finds nothing');
+        expect(searchProjectTypes(q).first.key, key, reason: '«$q»');
+      });
+    });
+
+    test('words that name no service are dropped while another is left, and searched alone', () {
+      expect(searchProjectTypes('فني ستلايت').first.key, 'satelliteTv');
+      expect(searchProjectTypes('فني كاميرات').first.key, 'cctv');
+      expect(searchProjectTypes('أبغى سباك').first.key, 'plumbing');
+      expect(searchProjectTypes('معلم بناء').first.key, 'structure');
+      // Alone, the word is what was typed: «فني» is general maintenance's own keyword.
+      expect(searchProjectTypes('فني').map((ProjectTypeSpec t) => t.key), contains('maintenance'));
+    });
+
+    test('the first question\'s choices are searched: what a service covers, in the customer\'s words', () {
+      // Each word is only a choice of the service's first question — the test checks that too, so a keyword added
+      // later cannot make it pass for the wrong reason.
+      const Map<String, String> onlyAChoice = <String, String>{
+        'جندولة': 'scaffoldingRental',
+        'صهريج': 'equipmentRental',
+        'دريسنج': 'kitchenCloset',
+        'ثعابين': 'pestControl',
+        'تكريب': 'gardenCare',
+      };
+      onlyAChoice.forEach((String word, String key) {
+        final ProjectTypeSpec t = kProjectTypes[key]!;
+        final String elsewhere = foldForTypeSearch(<String>[t.label, ...t.keywords, t.hint, ...t.trades].join(' '));
+        expect(elsewhere, isNot(contains(foldForTypeSearch(word))), reason: '«$word» is not only a choice of $key');
+        expect(t.fields.first.options.join(' '), contains(word), reason: key);
+        expect(searchProjectTypes(word).first.key, key, reason: '«$word»');
+      });
+    });
+
     test('every new service asks its sub-type first, required, before anything else posts', () {
       for (final String key in _added.where((String k) => !k.startsWith('other'))) {
         final ProjectTypeSpec t = kProjectTypes[key]!;
@@ -112,13 +188,87 @@ void main() {
       }
     });
 
-    test('a construction project still asks the whole of every shared block', () {
-      for (final String key in <String>['structure', 'turnkey', 'finishing', 'roads']) {
+    test('work inside a standing building still asks the whole of every shared block', () {
+      for (final String key in <String>['finishing', 'renovation', 'extension', 'systems']) {
         final ProjectTypeSpec t = kProjectTypes[key]!;
         expect(t.shared, isNull, reason: key);
         final List<String> asked = fieldsFor(t, t.scopes.first).map((SpecField f) => f.key).toList();
-        expect(asked, containsAll(_constructionOnly), reason: '$key lost a shared question');
+        expect(asked, containsAll(<String>[..._constructionOnly, ..._whereInTheBuilding]),
+            reason: '$key lost a shared question');
       }
+    });
+
+    test('a new building, a façade, open ground and civil works are never asked where in a building the work is', () {
+      // «الدور» and «يوجد مصعد» ask which floor of a standing building and how its materials go up; there is none on a
+      // plot, a road or a quay, and on a new building or a façade the work is every floor.
+      for (final String key in <String>[
+        ..._wholeBuilding, ..._openGround, ..._civilWorks, 'equipmentRental',
+      ]) {
+        final ProjectTypeSpec t = kProjectTypes[key]!;
+        for (final ProjectScope scope in t.scopes) {
+          final List<String> asked = fieldsFor(t, scope).map((SpecField f) => f.key).toList();
+          for (final String q in _whereInTheBuilding) {
+            expect(asked, isNot(contains(q)), reason: '$key/${scope.name} still asks $q');
+          }
+          if (_wholeBuilding.contains(key)) {
+            expect(asked, contains('floors'), reason: '$key: how many floors the work covers is the question here');
+          }
+          if (_openGround.contains(key) || _civilWorks.contains(key)) {
+            expect(asked, isNot(contains('floors')), reason: '$key/${scope.name}: there are no floors to count');
+          }
+          if (_civilWorks.contains(key)) {
+            // «حالة العقار»'s choices describe a house («مسكون حالياً»، «قديم يحتاج ترميم»).
+            expect(asked, isNot(contains('propertyStatus')), reason: '$key/${scope.name}');
+          }
+          // Everything else the site and the contract need is still asked.
+          expect(asked, containsAll(<String>['accessRoad', 'truckAccess', 'startWindow', 'paymentPreference']),
+              reason: '$key/${scope.name}');
+        }
+      }
+    });
+
+    test('a technician in a home, a crew, a mover and a fitter are still asked the floor and the lift', () {
+      for (final String key in <String>['plumbing', 'painting', 'bathroom', 'kitchenCloset', 'labourHire', 'moving',
+                                        'furnitureAssembly', 'landscape', 'waterproofing']) {
+        final ProjectTypeSpec t = kProjectTypes[key]!;
+        final List<String> asked = fieldsFor(t, t.scopes.first).map((SpecField f) => f.key).toList();
+        expect(asked, containsAll(_whereInTheBuilding), reason: key);
+      }
+    });
+
+    test('labour hire, a rented machine and furniture assembly are asked only what fits them', () {
+      List<String> asked(String key) {
+        final ProjectTypeSpec t = kProjectTypes[key]!;
+        return <String>{
+          for (final ProjectScope s in t.scopes) ...fieldsFor(t, s).map((SpecField f) => f.key),
+        }.toList();
+      }
+
+      // A crew comes by car: no road, no truck, no parking bay for machines.
+      expect(asked('labourHire'), isNot(anyElement(isIn(<String>['accessRoad', 'truckAccess', 'parking']))));
+      // A machine needs the way in and a place to stand; its own length replaces «المدة المتوقعة».
+      expect(asked('equipmentRental'), containsAll(<String>['accessRoad', 'truckAccess', 'parking']));
+      expect(asked('equipmentRental'), isNot(contains('durationExpectation')));
+      // The customer's own furniture is the material.
+      expect(asked('furnitureAssembly'), isNot(contains('materialGrade')));
+      expect(asked('carpentry'), contains('materialGrade'), reason: 'the home visit block itself is unchanged');
+    });
+
+    test('a rented machine says how many, on what basis, for how long and who pays the fuel', () {
+      final ProjectTypeSpec t = kProjectTypes['equipmentRental']!;
+      final Map<String, SpecField> own = <String, SpecField>{for (final SpecField f in t.fields) f.key: f};
+      expect(own.keys, containsAll(<String>[
+        'equipmentRentalSubType', 'equipmentRentalCount', 'equipmentRentalBasis', 'equipmentRentalLength',
+        'equipmentFuelBy',
+      ]));
+      expect(own['equipmentRentalBasis']!.required, isTrue, reason: 'nobody can price a rental without its basis');
+      expect(own['equipmentRentalBasis']!.options,
+          <String>['بالساعة', 'باليوم', 'بالأسبوع', 'بالشهر', 'مقطوعية للعمل كله']);
+      final int section = sectionsFor(t, ProjectScope.labourOnly)
+          .indexWhere((SpecSection s) => s.fields.any((SpecField f) => f.key == 'equipmentRentalBasis'));
+      expect(section, isNot(-1));
+      expect(validateProjectSpecsSection(t, ProjectScope.labourOnly,
+          <String, dynamic>{'equipmentRentalSubType': 'رافعة أو ونش'}, section), 'أدخل طريقة التأجير');
     });
 
     test('every shared key a type names is a question of a shared block, and each step still asks something', () {
