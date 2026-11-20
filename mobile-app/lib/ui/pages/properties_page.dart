@@ -29,7 +29,8 @@ class PropertiesPage extends StatefulWidget {
   const PropertiesPage({super.key, this.pushed = false});
 
   /// Opened over home (its «الكل»), not as the «عقارات» tab: the tab bar is hidden there, so the
-  /// page carries its own title row and back arrow (owner, 8 Nov: every page has a back button).
+  /// page carries its own back arrow (owner, 8 Nov: every page has a back button), at the start of the
+  /// switch's row: no title row since 20 Nov.
   final bool pushed;
 
   @override
@@ -92,7 +93,10 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
 
   @override
   Widget build(BuildContext context) {
-    // No app bar as the tab; one only when [PropertiesPage.pushed] (no tab bar there to leave by).
+    // No app bar, as the tab or pushed (owner, 20 Nov 2026: «in the properties page remove the title properites and
+    // make the toggle bewlo it has a lower hight and the selections for sale for rent required smaller too»). Pushed
+    // over home there is no tab bar to leave by, so the way back is an arrow at the start of the switch's row
+    // ([_topRow]): every page has a back button (owner, 8 Nov), and it costs no row of its own.
     //
     // As the tab it said «العقارات» over a tab already labelled عقارات in the bottom
     // bar, and cost a title row plus its padding — most of a phone's first
@@ -112,7 +116,6 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
       },
       child: Scaffold(
         backgroundColor: AppTheme.surface,
-        appBar: widget.pushed && !_mapView ? AppTheme.appBar(context, 'عقارات') : null,
         floatingActionButton: FloatingActionButton.extended(
           heroTag: 'addProperty',
           backgroundColor: AppTheme.accent,
@@ -133,7 +136,7 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
                 bottom: false,
                 child: Column(
                   children: <Widget>[
-                    _viewSwitch(),
+                    _topRow(),
                     Expanded(child: _listBody()),
                   ],
                 ),
@@ -144,26 +147,45 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
 
   void _showList() => setState(() => _mapView = false);
 
-  /// The choice between the two views, stated rather than hidden.
+  /// The list's top row: the way back when the board was opened over home, and the choice between the two views.
   ///
   /// The map used to be an `Icons.map_outlined` in the app bar that pushed a
   /// page. Nobody found it, and a map of every listing in the Kingdom is not a
   /// detail view of the board — it is the other half of it. Two labelled
   /// segments, list first.
-  Widget _viewSwitch() {
+  Widget _topRow() {
     // A device whose GPU cannot run the map renderer gets no switch at all,
     // rather than a switch with a dead half. The board is then simply the
     // board, which is what it was before the map existed.
-    if (!MapsConfig.canRenderMaps) return const SizedBox.shrink();
+    final bool canSwitch = MapsConfig.canRenderMaps;
+    if (!canSwitch && !widget.pushed) return const SizedBox.shrink();
     return Padding(
-      padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 2.h),
-      child: _switchPill(),
+      padding: EdgeInsets.fromLTRB(12.w, 4.h, 12.w, 0),
+      child: Row(
+        children: <Widget>[
+          if (widget.pushed) _backArrow(),
+          if (canSwitch) Expanded(child: _switchPill()),
+        ],
+      ),
+    );
+  }
+
+  /// [AppTheme.appBar]'s arrow, no taller than the switch beside it.
+  Widget _backArrow() {
+    return IconButton(
+      key: const ValueKey<String>('boardBack'),
+      onPressed: () => Navigator.of(context).maybePop(),
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: 36.r, height: 26.r),
+      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      icon: Icon(Icons.arrow_back, size: 22.r, color: AppTheme.textPrimary),
     );
   }
 
   Widget _switchPill() {
     return Container(
-        padding: EdgeInsets.all(3.r),
+        key: const ValueKey<String>('boardViewSwitch'),
+        padding: EdgeInsets.all(2.r),
         decoration: BoxDecoration(
           color: AppTheme.tint.withValues(alpha: .45),
           borderRadius: BorderRadius.circular(999),
@@ -205,7 +227,7 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
         borderRadius: BorderRadius.circular(999),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          padding: EdgeInsets.symmetric(vertical: 9.h),
+          padding: EdgeInsets.symmetric(vertical: 4.h),
           decoration: BoxDecoration(
             color: selected ? Colors.white : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
@@ -223,14 +245,14 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
             children: <Widget>[
               Icon(
                 icon,
-                size: 17.r,
+                size: 15.r,
                 color: selected ? AppTheme.accent : AppTheme.textFaint,
               ),
-              SizedBox(width: 6.w),
+              SizedBox(width: 5.w),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 13.r,
+                  fontSize: 12.r,
                   fontWeight: FontWeight.bold,
                   color: selected ? AppTheme.accent : AppTheme.textFaint,
                 ),
@@ -345,22 +367,32 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
     if (picked != null && mounted) _apply(cubit, picked);
   }
 
+  /// للبيع / للإيجار / مطلوب / أخرى. Smaller since 20 Nov (the owner's words on [build]): the row is 28 high, where it
+  /// was 36, and each chip holds its label more tightly. A horizontal list gives each chip the row's height.
   Widget _offerTabs(PropertiesCubit cubit) {
     return SizedBox(
-      height: 36.h,
+      height: 28.h,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(horizontal: 16.w),
         children: <Widget>[
           for (final PropertyOfferGroup group in PropertyOfferGroup.values)
             Padding(
-              padding: EdgeInsets.only(left: 8.w),
+              padding: EdgeInsets.only(left: 6.w),
               child: ChoiceChip(
-                label: Text(group.label, style: TextStyle(fontSize: 12.r)),
+                label: Text(group.label, style: TextStyle(fontSize: 11.r)),
                 selected: cubit.boardOfferGroup == group,
                 selectedColor: AppTheme.tint,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: EdgeInsets.symmetric(horizontal: 6.w),
+                labelPadding: EdgeInsets.symmetric(horizontal: 4.w),
+                // No ✓: a chip with no avatar keeps a square as wide as its content box for it whatever the ✓'s
+                // own size, which made the chosen chip half as wide again. The chosen one is its colour and its
+                // bold label, as a tab is.
+                showCheckmark: false,
                 labelStyle: TextStyle(
-                  fontSize: 12.r,
+                  fontSize: 11.r,
                   fontWeight: cubit.boardOfferGroup == group
                       ? FontWeight.bold
                       : FontWeight.normal,

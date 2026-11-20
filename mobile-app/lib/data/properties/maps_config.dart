@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Mapbox configuration for قسم العقارات.
@@ -89,7 +90,13 @@ class MapsConfig {
   /// Deliberately *not* what gates the address search — see [placesConfigured].
   /// Search is an HTTPS call and works on any device; conflating the two would
   /// take the search box away from people who can still use it.
-  static bool get canRenderMaps => configured && _gpuOk;
+  static bool get canRenderMaps => debugCanRenderMaps ?? (configured && _gpuOk);
+
+  /// A test's answer to [canRenderMaps]; null, the device's. The token is a compile-time constant and the GPU is
+  /// asked only on an Android phone, so without this no test reaches what a phone with no map renderer is shown
+  /// (the property board's back arrow with no switch beside it, 20 Nov).
+  @visibleForTesting
+  static bool? debugCanRenderMaps;
 
   /// Asks the platform what it can render. Call once, before `runApp`.
   ///

@@ -191,7 +191,8 @@ void main() {
   testWidgets('pushed from home: the map has no title row and no switch; «القائمة» and back go to the LIST; back again goes home',
       (WidgetTester tester) async {
     await _pump(tester);
-    expect(find.widgetWithText(AppBar, 'عقارات'), findsOneWidget, reason: 'the list keeps its title row when pushed');
+    expect(find.byType(AppBar), findsNothing, reason: 'no «عقارات» title row over the list either (owner, 20 Nov)');
+    expect(_key('boardBack'), findsOneWidget, reason: 'pushed, the way back sits on the switch\'s row');
     await _toMap(tester);
 
     expect(find.byType(AppBar), findsNothing, reason: 'the map covers the page: no «عقارات» title row');
@@ -210,7 +211,7 @@ void main() {
     await _settle(tester);
     expect(find.text('home'), findsNothing, reason: '«القائمة» never leaves the board');
     expect(_key('boardFiltersButton'), findsOneWidget);
-    expect(find.widgetWithText(AppBar, 'عقارات'), findsOneWidget);
+    expect(_key('boardBack'), findsOneWidget, reason: 'the list again, with its way back');
 
     await _toMap(tester);
     // The phone's back (Android) on the map: to the list, the route kept.
