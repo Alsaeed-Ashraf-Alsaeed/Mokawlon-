@@ -42,6 +42,12 @@ interface Mine {
 /** How many ads a page draws: I8's largest page. */
 const SHOWN = 50;
 
+/** One ad's two rows of the list's grid, the list's own tracks (subgrid): its card, then what is under it. */
+const AD_ROWS = "row-span-2 grid grid-rows-subgrid";
+
+/** Under the card: its doors 12px below it, the views chip 12px below them when it is drawn, and the 24px under the ad. */
+const UNDER_CARD = "flex flex-col gap-3 pt-3 pb-6";
+
 /** A page of the publisher's ads, and the cursor for the next; null after the last, and always on Firebase. */
 type Listed = { ads: Mine[]; next: string | null };
 
@@ -137,31 +143,40 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
           }
         />
       ) : (
-        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+        // Each ad is two rows of the list's grid, shared with the ads beside it (subgrid): its card, then its doors with
+        // the views chip under them. So in a row of two or three the cards stand alike, their price rows level, and the
+        // doors level under them, whichever title takes two lines. Not a third row for the chip: where a neighbour's
+        // doors wrap to two lines (640px), the chip would hang 56px under its own doors. The list has no row gap of its
+        // own: what is under each card carries the 24px below it (pb-6), and the list gives the last 24px back (-mb-6).
+        <ul className="-mb-6 grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
           {ads.map((a, i) => {
             if (a.takenDown) return (
-              <li key={a.id} className="flex flex-col gap-3">
-                <ul>
+              <li key={a.id} className={AD_ROWS}>
+                <ul className="grid">
                   <TakenDownCard title={a.title} image={a.card.coverImage} line={a.card.price ?? undefined} index={i} />
                 </ul>
+                <div data-doors-row="" className="pb-6" />
               </li>
             );
             const standing = myAdStanding(a.status, a.isActive, a.expires, now);
             const approved = a.status === "approved";
             return (
-              <li key={a.id} className="flex flex-col gap-3">
+              <li key={a.id} className={AD_ROWS}>
                 {/* `AdCard` renders its own `<li>`, so it is wrapped in a plain
                     list rather than nested — the actions belong to the row, not
-                    inside the card, which is a link. */}
-                <ul>
+                    inside the card, which is a link. The list is a grid so the
+                    card's link (`h-full`) fills the row's height. */}
+                <ul className="grid">
                   <AdCard ad={a.card} index={i} status={a.status} statusLabel={standing.label} />
                 </ul>
                 {/* Handed only what they use: a client component's props are in the page. «إعادة النشر» on the
                     new backend alone (R22-W13-2): the Firebase build's renewal is the old build's, left. */}
-                <MyAdActions
-                  ad={{ id: a.id, isActive: a.isActive, approved, ended: standing.ended, renewable: onApi && approved && standing.ended }}
-                />
-                <ViewsChip views={a.views} />
+                <div data-doors-row="" className={UNDER_CARD}>
+                  <MyAdActions
+                    ad={{ id: a.id, isActive: a.isActive, approved, ended: standing.ended, renewable: onApi && approved && standing.ended }}
+                  />
+                  <ViewsChip views={a.views} />
+                </div>
               </li>
             );
           })}

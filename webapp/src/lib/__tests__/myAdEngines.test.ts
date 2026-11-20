@@ -452,6 +452,47 @@ describe("the page, run with its server reads stood in", () => {
     expect(all(page, Notice)).toEqual([]);
   });
 
+  it("each ad is two rows of the list's grid, shared with the ads beside it (subgrid): its card filling the first, its doors and views chip under it; a taken-down one the same two, so a row's cards stand alike and their doors level (G15's 1440 shot)", async () => {
+    const { MyAdActions } = await import("@/components/me/MyAdActions");
+    const { AdCard } = await import("@/components/AdCard");
+    const { ViewsChip } = await import("@/components/me/ViewsChip");
+    const { TakenDownCard } = await import("@/components/me/TakenDownCard");
+    const page = await run("api", [ROWS[0], ROWS[1], { ...ROWS[2], id: "a-9", title: "عزل مخفي", taken_down: true }]);
+    const k = (e: El) => String(e.props.className ?? "").split(/\s+/).filter(Boolean);
+    const kids = (e: El) => [e.props.children].flat(Infinity).filter((c) => c && typeof c === "object" && "props" in c) as El[];
+    const px = (t: string) => Number(t.slice(t.lastIndexOf("-") + 1)) * 4;
+    const list = all(page, "ul").find((u) => k(u).includes("grid-cols-1"))!;
+    expect(k(list)).toEqual(expect.arrayContaining(["grid", "grid-cols-1", "sm:grid-cols-2", "xl:grid-cols-3", "gap-x-6", "-mb-6"]));
+    // No row gap of its own: the 24px between rows of ads is each ad's own (pb-6), and the list gives the last row's back.
+    expect(k(list).filter((t) => /^(?:[a-z]+:)*gap-(?:y-)?\d/.test(t))).toEqual([]);
+    const items = kids(list);
+    expect(items.map((li) => li.type)).toEqual(["li", "li", "li"]);
+    for (const [n, li] of items.entries()) {
+      // Two rows, not three: a third for the chip would hang it 56px under its own doors wherever a neighbour's doors
+      // wrap to two lines (640px).
+      expect(k(li), `ad ${n}`).toEqual(["row-span-2", "grid", "grid-rows-subgrid"]);
+      expect(kids(li), `ad ${n}`).toHaveLength(2);
+      const [card, under] = kids(li);
+      // The card's list is a grid, so its <li> and the card's `h-full` link fill the row the tallest card sets.
+      expect([card.type, k(card)]).toEqual(["ul", ["grid"]]);
+      expect([under.type, under.props["data-doors-row"]]).toEqual(["div", ""]);
+      // The 24px under each ad, the list's old row gap.
+      expect(k(under).filter((t) => t.startsWith("pb-")).map(px)).toEqual([24]);
+    }
+    const [one, two, hidden] = items;
+    for (const [li, id] of [[one, "a-1"], [two, "a-2"]] as const) {
+      const [card, under] = kids(li);
+      expect(all(card, AdCard)).toHaveLength(1);
+      // The doors 12px under the card and the chip 12px under the doors, in that order: the old column's gap-3.
+      expect(k(under)).toEqual(["flex", "flex-col", "gap-3", "pt-3", "pb-6"]);
+      expect(kids(under).map((e) => e.type)).toEqual([MyAdActions, ViewsChip]);
+      expect((kids(under)[0].props.ad as { id: string }).id).toBe(id);
+    }
+    const [card, under] = kids(hidden);
+    expect(all(card, TakenDownCard)).toHaveLength(1);
+    expect([k(under), kids(under)]).toEqual([["pb-6"], []]);
+  });
+
   it("on the new backend with none published: the empty state and its link to the composer", async () => {
     const { Empty } = await import("@/components/me/MeShell");
     const page = await run("api", []);
