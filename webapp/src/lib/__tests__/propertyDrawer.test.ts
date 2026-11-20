@@ -180,6 +180,20 @@ describe("the drawer follows the ONE type picked (the app's 9008b09c4)", () => {
     expect(render(open(boardFilters({ offerGroup: "wanted", type: "apartment" }), { areaMin: 80 }))).toContain(`>${BOARD_DRAWER.area}<`);
   });
 
+  it("the counts sit under «المزيد من الفلاتر», never among the type's own questions", () => {
+    const html = render(boardFilters({ offerGroup: "rent", type: "villa" }));
+    const block = html.slice(html.indexOf('data-type-specs="villa"'), html.indexOf(BOARD_DRAWER.since));
+    expect(block).toContain("مسبح");
+    for (const count of ["عدد غرف النوم", "عدد دورات المياه", "عدد الأدوار"]) expect(block, count).not.toContain(count);
+  });
+
+  it("an area span the type cannot hold holds «عرض النتائج» shut only while the area is shown", () => {
+    const apply = new RegExp(`<button type="button" disabled=""[^>]*>(?:(?!</button>).)*${BOARD_DRAWER.showResults}`);
+    const backwards = { areaMin: 500, areaMax: 100 };
+    expect(render(open(boardFilters({ offerGroup: "rent", type: "apartment" }), backwards))).toMatch(apply);
+    expect(render(open(boardFilters({ offerGroup: "rent", type: "bedSpace" }), backwards))).not.toMatch(apply);
+  });
+
   it("«عرض النتائج» counts each of the type's filters, as the board's badge does", () => {
     const html = render(boardFilters({ offerGroup: "rent", type: "apartment", specs: { elevator: true, floorNumber: { max: 3 } } }));
     expect(html).toMatch(new RegExp(`${BOARD_DRAWER.showResults}<span[^>]*>3</span>`));
