@@ -347,7 +347,7 @@ export function SendButton({ label, icon, phase, onClick, disabled = false, tone
 
 /** The three faces of a button that does something, stacked in one cell: what it says, a spinner, a check. */
 export function Morph({ phase, children }: { phase: Phase; children: React.ReactNode }) {
-  const face = "col-start-1 row-start-1 transition-[opacity,transform] [transition-duration:var(--duration-medium)] ease-emphasized";
+  const face = "col-start-1 row-start-1 transition-[opacity,transform,scale] [transition-duration:var(--duration-medium)] ease-emphasized";
   return (
     <span className="inline-grid place-items-center">
       <span className={`${face} inline-flex items-center gap-2 ${phase === "idle" ? "" : "scale-95 opacity-0"}`}>{children}</span>

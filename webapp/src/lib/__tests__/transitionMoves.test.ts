@@ -124,16 +124,16 @@ describe("a transition held in a constant plays what is added beside it (worker 
     expect(joined.filter((j) => j.file === "components/SiteHeader.tsx" && j.name === "line")).toHaveLength(3);
   });
 
-  it("none leaves a move unplayed but the two the lead carries to their areas, written out", () => {
+  it("none leaves a move unplayed: the two other areas' constants V14 wrote out are fixed (worker V15, 20 Nov 2026)", () => {
     const unplayed = joined
       .map(({ file, name, unit }) => ({ file, name, moves: unplayedMoves(unit) }))
       .filter((u) => u.moves.length > 0)
       .map((u) => `${u.file} ${u.name} ${u.moves.join(",")}`);
-    // Written out, never derived: each is another area's file, its fix in V-NEXT's «For the lead (V14)». When one is fixed,
-    // this list loses its line.
-    expect([...new Set(unplayed)].sort()).toEqual([
-      "components/me/SendButton.tsx face translate",
-      "components/offers/PriceTalkSheets.tsx face scale",
-    ]);
+    // Written out, never derived: V14 listed components/me/SendButton.tsx's face (translate) and
+    // components/offers/PriceTalkSheets.tsx's (scale) here; V15 named the move in each, so none is left.
+    expect([...new Set(unplayed)].sort()).toEqual([]);
+    // Both faces are still found by the join, so an empty list is not an empty scan.
+    expect(joined.filter((j) => j.file === "components/me/SendButton.tsx" && j.name === "face").length).toBeGreaterThanOrEqual(2);
+    expect(joined.filter((j) => j.file === "components/offers/PriceTalkSheets.tsx" && j.name === "face").length).toBeGreaterThanOrEqual(3);
   });
 });
