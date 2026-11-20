@@ -130,7 +130,7 @@ export default async function MyPropertiesPage({ searchParams }: { searchParams:
     <MeShell
       title={W.title}
       action={
-        <Link href="/me/properties/new" className="btn btn-primary px-5 py-2.5 text-sm">
+        <Link href="/me/properties/new" className="btn btn-primary px-5 py-2.5 text-sm max-sm:min-h-11">
           {W.add}
         </Link>
       }
@@ -171,7 +171,7 @@ export default async function MyPropertiesPage({ searchParams }: { searchParams:
       )}
       {next ? (
         <div className="mt-6 text-center">
-          <Link href={listHref(deal, next)} className="btn btn-quiet px-5 py-2 text-sm">
+          <Link href={listHref(deal, next)} className="btn btn-quiet px-5 py-2 text-sm max-sm:min-h-11">
             عقارات أقدم
           </Link>
         </div>

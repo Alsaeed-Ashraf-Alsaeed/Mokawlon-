@@ -37,7 +37,7 @@ export function FalRenewal({ id }: { id: string }) {
         type="button"
         data-fal-renew={id}
         onClick={() => setOpen(true)}
-        className="rounded-lg px-3 py-1.5 text-sm font-bold text-red-800 transition-[background-color,transform,scale] duration-fast hover:bg-red-100 active:scale-[0.97]"
+        className="rounded-lg px-3 py-1.5 text-sm font-bold text-red-800 max-sm:min-h-11 transition-[background-color,transform,scale] duration-fast hover:bg-red-100 active:scale-[0.97]"
       >
         {W.falRenew}
       </button>

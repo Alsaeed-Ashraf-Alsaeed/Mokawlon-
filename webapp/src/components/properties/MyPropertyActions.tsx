@@ -96,7 +96,7 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
   }
 
   const swap = { initial: { opacity: 0, scale: reduce ? 1 : 0.6 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: reduce ? 1 : 0.6 }, transition: { duration: reduce ? 0 : seconds(FAST) } };
-  const item = "flex w-full items-center rounded-xl px-3.5 py-2.5 text-start text-sm transition-colors duration-fast hover:bg-tint focus-visible:bg-tint focus-visible:outline-none";
+  const item = "flex w-full items-center rounded-xl px-3.5 py-2.5 text-start text-sm max-sm:min-h-11 transition-colors duration-fast hover:bg-tint focus-visible:bg-tint focus-visible:outline-none";
 
   return (
     <div ref={box} className="relative flex min-w-0 items-center gap-1" data-actions={property.id}>
@@ -104,7 +104,7 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
       <Link
         href={`/me/properties/new?edit=${encodeURIComponent(property.id)}`}
         aria-disabled={busy || undefined}
-        className={`inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-bold text-accent transition-[background-color,opacity,transform,scale] duration-fast hover:bg-accent/10 active:scale-[0.97] ${busy ? "pointer-events-none opacity-50" : ""}`}
+        className={`inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-bold text-accent max-sm:min-h-11 transition-[background-color,opacity,transform,scale] duration-fast hover:bg-accent/10 active:scale-[0.97] ${busy ? "pointer-events-none opacity-50" : ""}`}
       >
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
           <path d="M12 20h9" />
@@ -113,7 +113,7 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
         <span className="truncate">{property.editLabel}</span>
       </Link>
 
-      <span className="relative grid size-10 shrink-0 place-items-center">
+      <span className="relative grid size-10 shrink-0 place-items-center max-sm:size-11">
         <AnimatePresence mode="popLayout" initial={false}>
           {busy ? (
             <motion.span key="busy" {...swap} role="status" aria-label="…" className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
@@ -130,7 +130,7 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
               aria-expanded={menu}
               aria-controls={menu ? menuId : undefined}
               onClick={() => setMenu((m) => !m)}
-              className="grid size-10 place-items-center rounded-full text-ink-muted transition-colors duration-fast hover:bg-tint hover:text-ink"
+              className="grid size-10 place-items-center rounded-full text-ink-muted max-sm:size-11 transition-[background-color,color,scale] duration-fast hover:bg-tint hover:text-ink active:scale-90"
             >
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                 <circle cx="5" cy="12" r="1.8" />

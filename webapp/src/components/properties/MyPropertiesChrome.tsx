@@ -41,7 +41,7 @@ export function MineDealChips({ deal }: { deal: MineDeal | null }) {
               setAsked(key);
               start(() => router.push(mineDealHref(key), { scroll: false }));
             }}
-            className={`relative inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm transition-colors duration-fast ${
+            className={`relative inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm max-sm:min-h-11 transition-[color,border-color,scale] duration-fast active:scale-[0.97] ${
               on ? "border-transparent font-bold text-accent" : "border-line text-ink-muted hover:border-accent/40 hover:text-accent"
             }`}
           >
@@ -101,7 +101,7 @@ export function DealFirstTip() {
         >
           <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-accent/10 text-accent">★</span>
           <p className="flex-1 text-sm leading-relaxed text-ink">{W.dealTip}</p>
-          <button type="button" onClick={dismiss} className="rounded-lg px-3 py-1.5 text-sm font-bold text-accent transition-colors duration-fast hover:bg-accent/10">
+          <button type="button" onClick={dismiss} className="rounded-lg px-3 py-1.5 text-sm font-bold text-accent max-sm:min-h-11 transition-[background-color,scale] duration-fast hover:bg-accent/10 active:scale-[0.97]">
             {W.dealTipOk}
           </button>
         </motion.div>
