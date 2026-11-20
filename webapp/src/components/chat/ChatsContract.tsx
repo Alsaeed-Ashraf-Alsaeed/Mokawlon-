@@ -146,7 +146,7 @@ export function ChatsContractDialog({ account }: { account: string }) {
         </span>
         <h2 id={titleId} className="mt-4 text-[17px] font-bold leading-[1.55] text-ink">{CHATS_CONTRACT_TEXT}</h2>
         {/* The box and its words, one control: a tap on either ticks it, and a screen reader says them together. */}
-        <label className="group mt-5 flex w-full cursor-pointer select-none items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors duration-fast hover:bg-black/[0.035]">
+        <label className="group mt-5 flex min-h-11 w-full cursor-pointer select-none items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors duration-fast hover:bg-black/[0.035]">
           <input
             type="checkbox"
             checked={never}
@@ -169,7 +169,7 @@ export function ChatsContractDialog({ account }: { account: string }) {
           </span>
           <span className="text-[14px] text-ink-muted">{CHATS_CONTRACT_NEVER}</span>
         </label>
-        <button type="button" onClick={close} className="btn btn-primary mt-5 w-full py-3 text-[15px] transition-transform duration-fast active:scale-[0.98]">
+        <button type="button" onClick={close} className="btn btn-primary mt-5 min-h-11 w-full py-3 text-[15px] transition-transform duration-fast active:scale-[0.98]">
           {CHATS_CONTRACT_OK}
         </button>
       </div>
