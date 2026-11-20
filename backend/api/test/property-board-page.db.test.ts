@@ -4,12 +4,16 @@
 //
 // Each claim is held against `listProperties`: the statement row security plans today, which the website still
 // sends. None is held against a copy of it written here.
-//   1. THE STATEMENT is listProperties' own, text for text, the gate aside: for every filter, order and cursor.
+//   1. THE STATEMENT is listProperties' own, text for text, the gate aside: for every filter, order and cursor. Since
+//      0500 that is its second arm, and c and the first arm split the second arm's clauses between them: every filter
+//      in c, every gate (the type's declared bounds, a multiChoice's published options) in the first arm.
 //   2. THE GATE is the two policies' arms. They are pinned to pg_policy, and the pages are walked for a guest, a
 //      signed-in stranger, an owner whose account is suspended, an elevated moderator and a caller who blocked an
 //      advertiser, every order, every page.
-//   3. THE PLAN reads the board's indexes in order. A price bound against its own order is an index condition here and
-//      a filter under row security, which is what the function is for.
+//   3. THE PLAN reads the board's indexes in order, c and the second arm alike, and sorts nothing. A price bound against
+//      its own order is an index condition here and a filter under row security, which is what the function is for. The
+//      second arm's read never starts when c was not full. Which rows each arm gives, as the gates refuse none, some or
+//      all of the first ones: db/test/0500_the_board_asks_its_gates_of_the_newest_rows_only.test.mjs.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -127,7 +131,70 @@ describe("0493's statement is listProperties' own, the gate aside", () => {
     : [['first page', undefined], ['a page after a cursor', encodeCursor(sort, PRICE_KEY, CURSOR_ID)],
        ['a page in the unpriced tail', encodeCursor(sort, null, CURSOR_ID)]];
 
-  test('for every filter, every order and every cursor: the same text, with the gate in front of it', async (t) => {
+  // 0500: the statement is c (the filters' first 2 x limit adverts), the first arm (the gates asked of c's rows) and the
+  // second (0494's one statement over the adverts c did not hold). Each part found by its fixed text, flattened.
+  const C_HEAD = flat(`WITH c AS MATERIALIZED (
+         SELECT p.* FROM properties_live p
+          WHERE true`);
+  const MID = ' LIMIT 2 * $18) SELECT * FROM ( (', UNION = ') UNION ALL (', TAIL = ') ) u LIMIT $18';
+  const AFTER_C = ' AND (SELECT count(*) FROM c) = 2 * $18 AND p.id <> ALL (SELECT q.id FROM c q)';
+  /** A statement's three parts: c's filters and order; the first arm's columns, gates and order; the second arm's. */
+  function parts(s: string, where: string) {
+    assert.ok(s.startsWith(C_HEAD) && s.endsWith(TAIL) && s.split(MID).length === 2 && s.split(UNION).length === 2,
+      `${where}: the statement is not c and two arms:\n${s}`);
+    const c = s.slice(C_HEAD.length, s.indexOf(MID));
+    const [arm1, arm2] = s.slice(s.indexOf(MID) + MID.length, s.length - TAIL.length).split(UNION);
+    const cut = (arm: string, from: string) => {
+      const i = arm.indexOf(` FROM ${from} p WHERE ${GATE}`), j = arm.lastIndexOf(' ORDER BY ');
+      assert.ok(i > 0 && j > i, `${where}: an arm is not the card's columns from ${from}, the gate, then the order:\n${arm}`);
+      return { cols: arm.slice(0, i), where: arm.slice(i + ` FROM ${from} p WHERE ${GATE}`.length, j), ord: arm.slice(j + 10) };
+    };
+    return { w: c.slice(0, c.lastIndexOf(' ORDER BY ')), ord: c.slice(c.lastIndexOf(' ORDER BY ') + 10), arm1: cut(arm1, 'c'),
+      arm2: cut(arm2, 'properties_live'), second: arm2 };
+  }
+  /** A WHERE's conjuncts: split where an AND stands at the top (a BETWEEN's own aside, and none inside a quote), and
+   *  inside a bracketed conjunction with no OR at its top; each without the brackets that wrap all of it. */
+  function conjuncts(s: string): string[] {
+    if (s === '') return [];
+    const top = (x: string) => {
+      const out: string[] = [];
+      let depth = 0, from = 0, quoted = false, between = false;
+      for (let i = 0; i < x.length; i++) {
+        const ch = x[i];
+        if (ch === "'") quoted = !quoted;
+        if (quoted) continue;
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        else if (depth === 0 && x.startsWith(' BETWEEN ', i)) between = true;
+        else if (depth === 0 && x.startsWith(' AND ', i)) {
+          if (between) between = false;
+          else { out.push(x.slice(from, i)); from = i + 5; }
+        }
+      }
+      out.push(x.slice(from));
+      return out;
+    };
+    const unwrap = (x: string): string | null => {
+      if (!x.startsWith('(') || !x.endsWith(')')) return null;
+      let depth = 0, quoted = false;
+      for (let i = 0; i < x.length; i++) {
+        if (x[i] === "'") quoted = !quoted;
+        if (quoted) continue;
+        if (x[i] === '(') depth++;
+        else if (x[i] === ')' && --depth === 0) return i === x.length - 1 ? x.slice(1, -1) : null;
+      }
+      return null;
+    };
+    const orAtTop = (x: string) => top(x.replace(/ OR /g, ' AND ')).length > top(x).length;
+    const bare = (x: string): string => { const inner = unwrap(x); return inner === null ? x : bare(inner); };
+    return top(s.startsWith(' AND ') ? s.slice(5) : s).flatMap((x) => {
+      const inner = bare(x);
+      return top(inner).length > 1 && !orAtTop(inner) ? conjuncts(inner) : [inner];
+    });
+  }
+  const isGate = (x: string) => /spec_fields|spec_choices_published/.test(x);
+
+  test('for every filter, every order and every cursor: the second arm is the same text, with the gate in front of it', async (t) => {
     if (needDb(t)) return;
     let compared = 0;
     for (const [label, q0] of QUERIES) {
@@ -141,16 +208,43 @@ describe("0493's statement is listProperties' own, the gate aside", () => {
             if (slot === undefined) throw new Error(`${label}, ${sort}, ${where}: listProperties bound ${String(v)}, which no argument binds`);
             return slot;
           }).replace(/app_account_id\(\)/g, '$16'));
-          const got = flat(await statementFor(q));
+          const { second } = parts(flat(await statementFor(q)), `${label}, ${sort}, ${where}`);
+          // 0494's statement: the two conjuncts that start the second arm after c taken out, the page's limit put back.
+          assert.equal(second.split(AFTER_C).length, 2, `${label}, ${sort}, ${where}: the second arm is not gated on c:\n${second}`);
+          const got = `${second.replace(AFTER_C, '')} LIMIT $18`;
           assert.equal(got.split(`WHERE ${GATE} AND `).length, 2, `${label}, ${sort}, ${where}: the gate is not where it belongs:\n${got}`);
           assert.equal(got.replace(`WHERE ${GATE} AND `, 'WHERE '), expected,
-            `${label}, ${sort}, ${where}: property_board_sql writes another statement than listProperties`);
+            `${label}, ${sort}, ${where}: the second arm is another statement than listProperties`);
           compared++;
         }
       }
     }
     // 18 queries, 4 orders, 2 or 3 cursors each.
     assert.equal(compared, QUERIES.length * 10);
+  });
+
+  test('0500: c reads every filter but the gates, the first arm asks the gates of c, and both read in the page\'s order', async (t) => {
+    if (needDb(t)) return;
+    let gates = 0;
+    for (const [label, q0] of QUERIES) {
+      for (const sort of SORTS) {
+        for (const [where, cursor] of CURSORS(sort)) {
+          const at = `${label}, ${sort}, ${where}`;
+          const s = parts(flat(await statementFor({ ...q0, sort, cursor, limit: LIMIT })), at);
+          assert.equal(s.arm2.where.split(AFTER_C).length, 2, `${at}: the second arm is not gated on c`);
+          const every = conjuncts(s.arm2.where.replace(AFTER_C, ''));
+          assert.ok(every.length >= 1 && every.every((x) => x.length > 0), `${at}: CONTROL: no clauses read off the second arm`);
+          // The gates are the type's declared bounds and a multiChoice's published options (the owner's is in GATE).
+          assert.deepEqual(conjuncts(s.w), every.filter((x) => !isGate(x)), `${at}: c does not read every filter, or reads a gate`);
+          assert.deepEqual(conjuncts(s.arm1.where), every.filter(isGate), `${at}: the first arm does not ask exactly the gates`);
+          assert.equal(s.arm1.cols, s.arm2.cols, `${at}: the two arms give different columns`);
+          assert.deepEqual([s.ord, s.arm1.ord], [s.arm2.ord, s.arm2.ord], `${at}: c and the arms are not in one order`);
+          gates += every.filter(isGate).length;
+        }
+      }
+    }
+    // CONTROL: rooms, baths, floors and the multiChoice each bring their gate, in every order and cursor.
+    assert.ok(gates >= 4 * 10 * 2, `the gates were not found in the second arm (${gates})`);
   });
 
   test('the gate is the two policies on properties, arm for arm, and nothing else may read the table', async (t) => {
@@ -389,7 +483,7 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
    *  it. Sequential and bitmap scans and sorts are priced out, as 0321's test prices them, to ask whether an index CAN
    *  give the page its order. */
   async function planned(q: PropertyQuery,
-      off = ['enable_seqscan', 'enable_bitmapscan', 'enable_sort', 'enable_incremental_sort']): Promise<Node[]> {
+      off = ['enable_seqscan', 'enable_bitmapscan', 'enable_sort', 'enable_incremental_sort'], analyze = false): Promise<Node[]> {
     const sql = await statementFor(q);
     const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, q.sort ?? 'newest');
     const inner = [q.offerGroup ?? null, q.type ?? null, q.types ?? null, q.city ?? null, q.region ?? null,
@@ -404,7 +498,7 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
       for (const setting of off) await own!.query(`SET LOCAL ${setting} = off`);
       await own!.query(`PREPARE board_page_plan(${TYPES}) AS ${sql}`);
       prepared = true;
-      const { rows: [r] } = await own!.query(`EXPLAIN (FORMAT JSON) EXECUTE board_page_plan(${inner.map(lit).join(', ')})`);
+      const { rows: [r] } = await own!.query(`EXPLAIN (${analyze ? 'ANALYZE, ' : ''}FORMAT JSON) EXECUTE board_page_plan(${inner.map(lit).join(', ')})`);
       return pageNodes(r['QUERY PLAN'][0].Plan as Node);
     } finally {
       // A prepared statement is the session's, not the transaction's: the rollback leaves it.
@@ -413,6 +507,8 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
     }
   }
   const scanOf = (nodes: Node[]) => nodes.find((n) => n['Index Name'] !== undefined);
+  /** 0500: the page's reads of properties: c's, and the second arm's. */
+  const scansOf = (nodes: Node[]) => nodes.filter((n) => n['Relation Name'] === 'properties');
   const sortsOf = (nodes: Node[]) => nodes.filter((n) => String(n['Node Type']).includes('Sort')).map((n) => n['Node Type']);
 
   test('each order is read from its index in its own direction, with no sort, on the first page and after a cursor', async (t) => {
@@ -432,10 +528,14 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
     ];
     for (const [label, q, indexes, direction] of CASES) {
       const nodes = await planned(q);
+      // 0500: the first arm reads c in c's order, which the planner carries out of the CTE: no sort there either.
       assert.deepEqual(sortsOf(nodes), [], `${label}: the page is sorted, so no index gave it its order`);
-      const scan = scanOf(nodes);
-      assert.ok(scan && indexes.includes(String(scan['Index Name'])), `${label}: read through ${scan?.['Index Name']}`);
-      assert.equal(scan!['Scan Direction'], direction, `${label}: ${scan!['Index Name']} read ${scan!['Scan Direction']}`);
+      const scans = scansOf(nodes);
+      assert.equal(scans.length, 2, `${label}: properties is read ${scans.length} times, not by c and the second arm`);
+      for (const scan of scans) {
+        assert.ok(indexes.includes(String(scan['Index Name'])), `${label}: read through ${scan['Index Name']}`);
+        assert.equal(scan['Scan Direction'], direction, `${label}: ${scan['Index Name']} read ${scan['Scan Direction']}`);
+      }
     }
   });
 
@@ -444,9 +544,12 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
     // The case 0493 measured at 74,756 buffers against 293: «dearest first, up to 300,000» read every advert priced
     // above the bound, paying account_is_live on each, because `numeric_le` is not leakproof.
     const q: PropertyQuery = { offerGroup: 'rent', sort: 'priceDesc', priceMax: 300000 };
-    const scan = scanOf(await planned(q));
-    assert.equal(scan?.['Index Name'], 'properties_board_price_desc');
-    assert.match(String(scan!['Index Cond']), /price <= /, `the bound is not in the index condition: ${scan!['Index Cond']}`);
+    const scans = scansOf(await planned(q));
+    assert.equal(scans.length, 2, 'properties is not read by c and the second arm');
+    for (const scan of scans) {
+      assert.equal(scan['Index Name'], 'properties_board_price_desc');
+      assert.match(String(scan['Index Cond']), /price <= /, `the bound is not in the index condition: ${scan['Index Cond']}`);
+    }
     // THE CONTROL: the same statement as listProperties sends it, as the app role, under the same settings.
     const c = await pool!.connect();
     try {
@@ -461,6 +564,18 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
       assert.doesNotMatch(String(rls!['Index Cond']), /price/, 'CONTROL: row security put the bound in the index after all');
       assert.match(String(rls!.Filter), /price <= /, 'CONTROL: the bound is not where row security leaves it');
     } finally { await c.query('ROLLBACK'); c.release(); }
+  });
+
+  test('0500: THE SECOND ARM NEVER STARTS when c held fewer than twice the limit, though the first came out short', async (t) => {
+    if (needDb(t)) return;
+    // An area nobody's advert has: c holds none of the 32 it may (planned binds a limit of 16), the first arm gives
+    // nothing, and the second arm's read of properties must never start, for its count of c says there is no more.
+    for (const sort of SORTS) {
+      const nodes = await planned({ offerGroup: 'rent', areaMin: 9999999, areaMax: 9999999, sort }, [], true);
+      const loops = scansOf(nodes).map((n) => n['Actual Loops']);
+      assert.deepEqual(loops.sort(), [0, 1], `${sort}: c and the second arm read properties ${JSON.stringify(loops)} times`);
+      assert.equal(nodes[0]['Actual Rows'], 0, `${sort}: CONTROL: the page is not empty`);
+    }
   });
 
   test('0494: A YES, A CHOICE AND A MULTICHOICE REACH THE PLANNER AS THE ARRAY they ask specs to contain', async (t) => {
