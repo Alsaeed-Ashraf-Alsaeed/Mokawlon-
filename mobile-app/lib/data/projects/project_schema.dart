@@ -267,6 +267,10 @@ ProjectScope projectScopeFrom(Object? value) {
 /// their own controls in the form — asking them twice is how the marketplace's
 /// brand filter came to silently match nothing, and `project_schema_test.dart`
 /// pins it.
+///
+/// `builtArea` reaches 10,000,000 m² (1,000 hectares) since 20 Nov 2026: it was 100,000 (10 hectares), which refused an
+/// irrigated farm or a long road, the work the open-ground and civil types price by area. Still eight digits, so a
+/// ten-digit mobile typed into it is refused here and dropped by the server as before.
 const List<SpecField> kProjectCommonFields = <SpecField>[
   SpecField(
       key: 'propertyKind',
@@ -306,7 +310,7 @@ const List<SpecField> kProjectCommonFields = <SpecField>[
       kind: SpecKind.decimal,
       unit: 'م²',
       min: 0,
-      max: 100000,
+      max: 10000000,
       hint: 'مساحة الجزء الذي يشمله العمل بالمتر المربع — التقريب يكفي'),
   SpecField(
       key: 'floors',
@@ -1197,6 +1201,9 @@ const List<SpecField> _designSupervisionFields = <SpecField>[
       hint: 'مثال: فيلا دورين وملحق، أو عمارة 4 أدوار'),
 ];
 
+/// The work, then what it is priced by (20 Nov 2026, batch 3; until then it asked only the work): a fence or a wall by
+/// its length and height, the gates by their number. Paving and asphalt are priced by the area, which the shared
+/// block asks right after these («المساحة المشمولة بالعمل»). All optional: none of them fits every kind of work here.
 const List<SpecField> _externalWorksFields = <SpecField>[
   SpecField(
       key: 'externalWorksSubType', label: 'نوع العمل', kind: SpecKind.choice,
@@ -1210,8 +1217,22 @@ const List<SpecField> _externalWorksFields = <SpecField>[
         'جدران استنادية',
       ],
       hint: 'العمل المطلوب حول المبنى — يحدد المواد والمعدات'),
+  SpecField(
+      key: 'externalLengthM', label: 'طول السور أو الجدار', kind: SpecKind.decimal,
+      unit: 'م', min: 1, max: 5000,
+      hint: 'مجموع أطوال السور أو الجدار بالمتر — مثال: 120. الرصف والسفلتة تُسعَّر بالمساحة أدناه'),
+  SpecField(
+      key: 'externalHeightM', label: 'ارتفاع السور أو الجدار', kind: SpecKind.decimal,
+      unit: 'م', min: 0.5, max: 10,
+      hint: 'من الأرض إلى أعلى السور أو الجدار بالمتر — مثال: 3'),
+  SpecField(
+      key: 'externalGatesCount', label: 'عدد البوابات', kind: SpecKind.integer,
+      min: 0, max: 50,
+      hint: 'بوابات السيارات وأبواب المشاة المطلوب تصنيعها أو تركيبها — مثال: 2'),
 ];
 
+/// The facility, then what it is priced by (20 Nov 2026, batch 3): how many, open or covered, and lit for the night.
+/// The area is the shared block's, asked right after these. All optional.
 const List<SpecField> _sportsFacilitiesFields = <SpecField>[
   SpecField(
       key: 'sportsFacilitiesSubType', label: 'نوع الملعب أو المنشأة', kind: SpecKind.choice,
@@ -1227,8 +1248,21 @@ const List<SpecField> _sportsFacilitiesFields = <SpecField>[
         'ميدان رماية',
       ],
       hint: 'لكل ملعب أرضيته ومقاساته وإنارته'),
+  SpecField(
+      key: 'sportsCourtsCount', label: 'عدد الملاعب', kind: SpecKind.integer,
+      min: 1, max: 50,
+      hint: 'كم ملعباً من النوع المختار — مثال: 2. للصالة أو المسبح أو المضمار اكتب 1'),
+  SpecField(
+      key: 'sportsCover', label: 'التغطية', kind: SpecKind.choice,
+      options: <String>['مكشوف', 'مظلل', 'صالة مغطاة'],
+      hint: 'في الهواء الطلق، أو تحت مظلة، أو داخل مبنى مغلق — يغيّر الهيكل والتكلفة'),
+  SpecField(
+      key: 'sportsLighting', label: 'إنارة ليلية', kind: SpecKind.boolean,
+      hint: 'كشافات على أعمدة للعب بعد المغرب'),
 ];
 
+/// The project, then what it is priced by (20 Nov 2026, batch 3): how many houses, barns or pens, and where the water
+/// comes from. An irrigation job is priced by its area, the shared block's, asked right after these. All optional.
 const List<SpecField> _agriWorksFields = <SpecField>[
   SpecField(
       key: 'agriWorksSubType', label: 'نوع المشروع', kind: SpecKind.choice,
@@ -1243,8 +1277,18 @@ const List<SpecField> _agriWorksFields = <SpecField>[
         'مشتل أو منحل',
       ],
       hint: 'المنشأة الزراعية أو الحيوانية المطلوب تنفيذها'),
+  SpecField(
+      key: 'agriUnitsCount', label: 'عدد البيوت أو العنابر أو الحظائر', kind: SpecKind.integer,
+      min: 1, max: 500,
+      hint: 'كم بيتاً محمياً أو عنبراً أو حظيرة أو حوضاً — مثال: 4. للري تكفي المساحة أدناه (الهكتار 10000 م²)'),
+  SpecField(
+      key: 'agriWaterSource', label: 'مصدر المياه', kind: SpecKind.choice,
+      options: <String>['بئر', 'شبكة المياه', 'وايتات', 'لا يوجد بعد'],
+      hint: 'من أين تأتي المياه للري أو للمنشأة — يحدد المضخات والخزانات'),
 ];
 
+/// The work, then what changes its price (20 Nov 2026, batch 3): a leak there now, and an old layer to strip first.
+/// The area is the shared block's. All optional.
 const List<SpecField> _waterproofingFields = <SpecField>[
   SpecField(
       key: 'waterproofingSubType', label: 'نوع العمل', kind: SpecKind.choice,
@@ -1260,8 +1304,16 @@ const List<SpecField> _waterproofingFields = <SpecField>[
         'عزل صوتي',
       ],
       hint: 'المكان المطلوب عزله ونوع العزل'),
+  SpecField(
+      key: 'waterproofingLeakNow', label: 'يوجد تسريب الآن', kind: SpecKind.boolean,
+      hint: 'ماء أو رطوبة تظهر الآن — يُكشف مصدرها قبل العزل'),
+  SpecField(
+      key: 'waterproofingOldLayer', label: 'عزل قديم يحتاج إزالة', kind: SpecKind.boolean,
+      hint: 'طبقة عزل سابقة تُكشط قبل العزل الجديد — تزيد العمل والمخلفات'),
 ];
 
+/// The work, then what it is priced by (20 Nov 2026, batch 3): how many openings, and whether their sizes are known.
+/// All optional.
 const List<SpecField> _openingsFields = <SpecField>[
   SpecField(
       key: 'openingsSubType', label: 'نوع العمل', kind: SpecKind.choice,
@@ -1277,8 +1329,18 @@ const List<SpecField> _openingsFields = <SpecField>[
         'سقف زجاجي (سكاي لايت)',
       ],
       hint: 'الأبواب أو النوافذ أو الزجاج المطلوب تركيبه'),
+  SpecField(
+      key: 'openingsCount', label: 'عدد الفتحات', kind: SpecKind.integer,
+      min: 1, max: 500,
+      hint: 'كم باباً أو نافذة أو قطعة زجاج — مثال: 12'),
+  SpecField(
+      key: 'openingsSizes', label: 'المقاسات', kind: SpecKind.choice,
+      options: <String>['مقاسة بالمتر', 'تقريبية', 'يأخذها المقاول بالمعاينة'],
+      hint: 'إن كانت مقاسة فاكتبها في الوصف أو أرفق صورة المخطط'),
 ];
 
+/// The materials, then how they are delivered (20 Nov 2026, batch 3): all at once, or in loads as the work goes on.
+/// Optional. Delivery to the site, the offloading and the quantities are the supply block's.
 const List<SpecField> _materialsSupplyFields = <SpecField>[
   SpecField(
       key: 'materialsSupplySubType', label: 'نوع المواد', kind: SpecKind.choice,
@@ -1294,6 +1356,10 @@ const List<SpecField> _materialsSupplyFields = <SpecField>[
         'أخشاب وجبس وألواح',
       ],
       hint: 'المادة الأساسية في الطلب — واذكر الكميات في الوصف'),
+  SpecField(
+      key: 'materialsDeliverySchedule', label: 'جدول التوريد', kind: SpecKind.choice,
+      options: <String>['دفعة واحدة', 'على دفعات حسب التنفيذ'],
+      hint: 'الكمية كلها مرة واحدة، أو على دفعات كلما تقدم العمل'),
 ];
 
 /// The machine, then the terms a rental is priced by: how many, by the hour, day, week or month or for the whole job,
@@ -1349,6 +1415,8 @@ const List<SpecField> _cleaningPestFields = <SpecField>[
       hint: 'الخدمة الأساسية في الطلب'),
 ];
 
+/// The work, then its length (20 Nov 2026, batch 3). A yard is priced by its area, the shared block's, asked right
+/// after. Optional.
 const List<SpecField> _roadsFields = <SpecField>[
   SpecField(
       key: 'roadsSubType', label: 'نوع العمل', kind: SpecKind.choice,
@@ -1364,8 +1432,14 @@ const List<SpecField> _roadsFields = <SpecField>[
         'سكك حديد ومدارج',
       ],
       hint: 'أعمال الطرق المطلوبة — تحدد المعدات والمواد'),
+  SpecField(
+      key: 'roadsLengthM', label: 'الطول التقريبي', kind: SpecKind.decimal,
+      unit: 'م', min: 1, max: 100000,
+      hint: 'طول الطريق أو الرصيف أو السكة بالمتر — مثال: 1500. للساحات تكفي المساحة أدناه'),
 ];
 
+/// The network, then what it is priced by (20 Nov 2026, batch 3): its length, and how many connections or manholes.
+/// All optional.
 const List<SpecField> _utilitiesFields = <SpecField>[
   SpecField(
       key: 'utilitiesSubType', label: 'نوع العمل', kind: SpecKind.choice,
@@ -1381,8 +1455,18 @@ const List<SpecField> _utilitiesFields = <SpecField>[
         'شبكة غاز',
       ],
       hint: 'الشبكة المطلوب تنفيذها أو صيانتها'),
+  SpecField(
+      key: 'utilitiesLengthM', label: 'طول الشبكة التقريبي', kind: SpecKind.decimal,
+      unit: 'م', min: 1, max: 100000,
+      hint: 'مجموع أطوال الخطوط أو الكابلات بالمتر — مثال: 800'),
+  SpecField(
+      key: 'utilitiesConnections', label: 'عدد التوصيلات أو المناهل', kind: SpecKind.integer,
+      min: 0, max: 5000,
+      hint: 'التوصيلات إلى المباني والمناهل وغرف التفتيش — مثال: 25'),
 ];
 
+/// The work, then what it is priced by (20 Nov 2026, batch 3): a well or a septic pit by its depth, a tank or a pit by
+/// its capacity. All optional: a pump or a desalination unit is neither.
 const List<SpecField> _waterWorksFields = <SpecField>[
   SpecField(
       key: 'waterWorksSubType', label: 'نوع العمل', kind: SpecKind.choice,
@@ -1398,8 +1482,18 @@ const List<SpecField> _waterWorksFields = <SpecField>[
         'سد أو حاجز مياه صغير',
       ],
       hint: 'البئر أو الخزان أو المنشأة المائية المطلوبة'),
+  SpecField(
+      key: 'waterWorksDepthM', label: 'العمق التقريبي', kind: SpecKind.decimal,
+      unit: 'م', min: 1, max: 1500,
+      hint: 'عمق البئر أو البيارة بالمتر — مثال: 250 للبئر و3 للبيارة'),
+  SpecField(
+      key: 'waterWorksCapacityM3', label: 'السعة التقريبية', kind: SpecKind.decimal,
+      unit: 'م³', min: 1, max: 100000,
+      hint: 'سعة الخزان أو البيارة بالمتر المكعب — مثال: 20'),
 ];
 
+/// The work, then what it is priced by (20 Nov 2026, batch 3): its length along the shore, and the water's depth
+/// there. All optional.
 const List<SpecField> _marineFields = <SpecField>[
   SpecField(
       key: 'marineSubType', label: 'نوع العمل', kind: SpecKind.choice,
@@ -1413,8 +1507,18 @@ const List<SpecField> _marineFields = <SpecField>[
         'أعمال تحت الماء (غوص)',
       ],
       hint: 'المنشأة البحرية أو العمل الساحلي المطلوب'),
+  SpecField(
+      key: 'marineLengthM', label: 'الطول التقريبي', kind: SpecKind.decimal,
+      unit: 'م', min: 1, max: 20000,
+      hint: 'طول الرصيف أو الجدار البحري أو كاسر الأمواج بالمتر — مثال: 150'),
+  SpecField(
+      key: 'marineWaterDepthM', label: 'عمق المياه في الموقع', kind: SpecKind.decimal,
+      unit: 'م', min: 0.5, max: 50,
+      hint: 'عمق الماء عند الموقع إن كان معروفاً — يحدد المعدات البحرية والغوص'),
 ];
 
+/// The work, then whether the plant keeps running while it is done (20 Nov 2026, batch 3): safety permits, shutdown
+/// windows and a longer job. Optional.
 const List<SpecField> _industrialWorksFields = <SpecField>[
   SpecField(
       key: 'industrialWorksSubType', label: 'نوع العمل', kind: SpecKind.choice,
@@ -1430,6 +1534,9 @@ const List<SpecField> _industrialWorksFields = <SpecField>[
         'محطة توليد كهرباء',
       ],
       hint: 'المنشأة أو المعدة الصناعية المطلوب تنفيذها'),
+  SpecField(
+      key: 'industrialRunningDuringWork', label: 'المنشأة تعمل أثناء التنفيذ', kind: SpecKind.boolean,
+      hint: 'العمل في منشأة لا تتوقف يحتاج تصاريح سلامة وتنسيقاً ويطيل المدة'),
 ];
 
 /// What the last type of every family asks, and the only thing it asks of its own: a line saying what the

@@ -7,6 +7,7 @@
 // group below holds one of the three, by name, so a later edit that loses one fails here.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data.dart' show jobs;
+import 'package:real_state/data/catalogue/spec_field.dart' show isOtherAnswer;
 import 'package:real_state/data/projects/project_schema.dart';
 import 'package:real_state/data/projects/project_type_search.dart';
 import 'package:real_state/data/projects/request_draft_rules.dart';
@@ -269,6 +270,81 @@ void main() {
       expect(section, isNot(-1));
       expect(validateProjectSpecsSection(t, ProjectScope.labourOnly,
           <String, dynamic>{'equipmentRentalSubType': 'رافعة أو ونش'}, section), 'أدخل طريقة التأجير');
+    });
+
+    test('every older service asks what it is priced by, after what the work is, and none of it stops a post', () {
+      // Named here and not derived (batch 3, 20 Nov 2026): the eleven types that asked only «what kind» until then,
+      // and the facts each is priced by, in order. A key lost, renamed or moved fails here.
+      const Map<String, List<String>> pricedBy = <String, List<String>>{
+        'externalWorks': <String>['externalLengthM', 'externalHeightM', 'externalGatesCount'],
+        'sportsFacilities': <String>['sportsCourtsCount', 'sportsCover', 'sportsLighting'],
+        'agriWorks': <String>['agriUnitsCount', 'agriWaterSource'],
+        'waterproofing': <String>['waterproofingLeakNow', 'waterproofingOldLayer'],
+        'openings': <String>['openingsCount', 'openingsSizes'],
+        'materialsSupply': <String>['materialsDeliverySchedule'],
+        'roads': <String>['roadsLengthM'],
+        'utilities': <String>['utilitiesLengthM', 'utilitiesConnections'],
+        'waterWorks': <String>['waterWorksDepthM', 'waterWorksCapacityM3'],
+        'marine': <String>['marineLengthM', 'marineWaterDepthM'],
+        'industrialWorks': <String>['industrialRunningDuringWork'],
+      };
+      pricedBy.forEach((String key, List<String> keys) {
+        final ProjectTypeSpec t = kProjectTypes[key]!;
+        expect(t.fields.map((SpecField f) => f.key).toList(), <String>['${key}SubType', ...keys], reason: key);
+        for (final SpecField f in t.fields.skip(1)) {
+          // Each fits only some of the type's work (a fence's height is no paving's), so it never blocks a post.
+          expect(f.required, isFalse, reason: '${f.key} blocks a post');
+          expect(f.whenTrue, isNull, reason: '${f.key} is asked of every answer to the sub-type');
+          switch (f.kind) {
+            case SpecKind.integer:
+            case SpecKind.decimal:
+              expect(f.min! < f.max!, isTrue, reason: '${f.key} has no range');
+              expect(validateSpecField(f, f.min), isNull, reason: f.key);
+              expect(validateSpecField(f, f.max), isNull, reason: f.key);
+              expect(validateSpecField(f, f.max! + 1), '${f.label}: أعلى قيمة ${f.max}', reason: f.key);
+              expect(validateSpecField(f, f.min! - 0.5), '${f.label}: أقل قيمة ${f.min}', reason: f.key);
+            case SpecKind.choice:
+              expect(f.options.length, inInclusiveRange(2, 5), reason: f.key);
+              for (final String o in f.options) {
+                expect(o.runes.length, lessThanOrEqualTo(30), reason: '${f.key}: «$o» is longer than a chip should be');
+                expect(isOtherAnswer(o), isFalse, reason: '${f.key} spells «أخرى» as an option');
+              }
+            case SpecKind.boolean:
+              break;
+            case SpecKind.multiChoice:
+            case SpecKind.text:
+              fail('${f.key} is ${f.kind.name}: a fact a contractor prices by is a number, a choice or a yes');
+          }
+        }
+        // The sub-type alone still answers the step's own questions: what it asks next is the shared «نوع العقار».
+        final SpecField ask = t.fields.first;
+        for (final ProjectScope scope in t.scopes) {
+          expect(validateProjectSpecsSection(t, scope, <String, dynamic>{ask.key: ask.options.first}, 0), 'أدخل نوع العقار',
+              reason: '$key/${scope.name}');
+        }
+      });
+    });
+
+    test('the area is asked of a farm or a road as large as it is, and still refuses a mobile number', () {
+      final SpecField area = kProjectCommonFields.firstWhere((SpecField f) => f.key == 'builtArea');
+      expect(validateSpecField(area, 300000), isNull, reason: '30 hectares under a pivot was refused');
+      expect(validateSpecField(area, 10000000), isNull);
+      expect(validateSpecField(area, 10000001), '${area.label}: أعلى قيمة 10000000');
+      // A Saudi mobile typed in, its leading zero gone: nine digits from 500,000,000.
+      expect(validateSpecField(area, 500000000), isNotNull);
+      // A hint that sends the customer to the area «أدناه» is true of every contract its type offers.
+      int pointed = 0;
+      for (final ProjectTypeSpec t in kProjectTypes.values) {
+        for (final SpecField f in t.fields.where((SpecField f) => (f.hint ?? '').contains('أدناه'))) {
+          pointed++;
+          for (final ProjectScope scope in t.scopes) {
+            final List<String> step = sectionsFor(t, scope).first.fields.map((SpecField f) => f.key).toList();
+            expect(step.indexOf('builtArea'), greaterThan(step.indexOf(f.key)),
+                reason: '${t.key}.${f.key}/${scope.name}: «أدناه» points at an area this step does not ask after it');
+          }
+        }
+      }
+      expect(pointed, 3, reason: 'externalLengthM, agriUnitsCount and roadsLengthM point at the area');
     });
 
     test('every shared key a type names is a question of a shared block, and each step still asks something', () {

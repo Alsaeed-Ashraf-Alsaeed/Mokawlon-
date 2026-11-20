@@ -237,7 +237,7 @@ void main() {
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget);
-    final SpecField ask = kProjectTypes['sportsFacilities']!.fields.single;
+    final SpecField ask = kProjectTypes['sportsFacilities']!.fields.first;
     final Finder question = find.byKey(const ValueKey<String>('sportsFacilities|supplyAndInstall|sportsFacilitiesSubType'));
     expect(question, findsOneWidget, reason: 'the type\'s own question is not on the details step');
     for (final String option in ask.options) {
@@ -245,6 +245,17 @@ void main() {
     }
     expect(find.descendant(of: question, matching: find.text(kOtherOption)), findsOneWidget,
         reason: 'the form adds «أخرى» to every choice question, this one too');
+    // What a facility is priced by (batch 3, 20 Nov 2026) is drawn on the same step, each question with its hint, and
+    // left unanswered below: none of it stops the step.
+    for (final SpecField f in kProjectTypes['sportsFacilities']!.fields.skip(1)) {
+      final Finder drawn = find.byKey(ValueKey<String>('sportsFacilities|supplyAndInstall|${f.key}'));
+      expect(drawn, findsOneWidget, reason: '${f.key} is not on the details step');
+      expect(find.descendant(of: drawn, matching: find.text(f.hint!)), findsOneWidget, reason: '${f.key}: no hint drawn');
+    }
+    final Finder cover = find.byKey(const ValueKey<String>('sportsFacilities|supplyAndInstall|sportsCover'));
+    for (final String option in <String>['مكشوف', 'مظلل', 'صالة مغطاة', kOtherOption]) {
+      expect(find.descendant(of: cover, matching: find.text(option)), findsOneWidget, reason: '"$option" is not a chip');
+    }
 
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
@@ -276,9 +287,11 @@ void main() {
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget);
-    final SpecField ask = kProjectTypes['materialsSupply']!.fields.single;
+    final SpecField ask = kProjectTypes['materialsSupply']!.fields.first;
     final Finder question = find.byKey(const ValueKey<String>('materialsSupply|supplyOnly|materialsSupplySubType'));
     expect(question, findsOneWidget);
+    // How the materials are delivered (batch 3, 20 Nov 2026), on the same step and optional.
+    expect(find.byKey(const ValueKey<String>('materialsSupply|supplyOnly|materialsDeliverySchedule')), findsOneWidget);
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     expect(find.text('أدخل ${ask.label}'), findsOneWidget, reason: 'the form moved on with the question unanswered');
