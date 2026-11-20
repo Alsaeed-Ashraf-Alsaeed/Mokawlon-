@@ -14,6 +14,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Chip } from "@/components/ui/Chip";
 import { Tabs } from "@/components/ui/Tabs";
+import { CloseButton } from "@/components/ui/Sheet";
 
 const SRC = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
@@ -67,5 +68,13 @@ describe("44px on a phone", () => {
       expect(tabs, kind).toHaveLength(2);
       for (const cls of tabs) expect(cls, kind).toEqual(expect.arrayContaining(["max-sm:min-h-11", "inline-flex", "items-center"]));
     }
+  });
+  it("the × of a Sheet and a Dialog stays 40px drawn and answers a 44px press: a round band 2px past it (worker V15, A16's measure)", () => {
+    // Measured at 390 in Chrome (sV15-cal-probe.mjs, the Sheet and the Dialog open): 40x40 and no 44px press before; after, a
+    // press 21.5px off its middle each way lands on it, and its 40px box and the header it sits in did not move.
+    const html = renderToStaticMarkup(createElement(CloseButton, { onClick: () => {} }));
+    const cls = /class="([^"]*)"/.exec(html)![1].replace(/&#x27;/g, "'").split(" ");
+    expect(cls).toEqual(expect.arrayContaining(["relative", "size-10", "before:absolute", "before:-inset-0.5", "before:rounded-full", "before:content-['']"]));
+    expect(cls.filter((c) => /^(?:max-sm:)?(?:min-)?(?:size|h|w)-/.test(c))).toEqual(["size-10"]);
   });
 });

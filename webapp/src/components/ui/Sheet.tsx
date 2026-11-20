@@ -140,14 +140,15 @@ export function Sheet({
   );
 }
 
-/** The × every modal surface closes with. «إغلاق» is the site's word for it. */
+/** The × every modal surface closes with. «إغلاق» is the site's word for it. Drawn 40px; a ring 2px past it (a `before:`)
+ *  answers a 44px finger, so the header it sits in keeps its height. */
 export function CloseButton({ onClick, label = "إغلاق" }: { onClick: () => void; label?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="focus-ring grid size-10 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,color,transform,scale] duration-fast hover:bg-accent-soft hover:text-accent active:scale-95"
+      className="focus-ring relative grid size-10 shrink-0 place-items-center rounded-full text-ink-muted before:absolute before:-inset-0.5 before:rounded-full before:content-[''] transition-[background-color,color,transform,scale] duration-fast hover:bg-accent-soft hover:text-accent active:scale-95"
     >
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
         <path d="M6 6l12 12M18 6 6 18" />
