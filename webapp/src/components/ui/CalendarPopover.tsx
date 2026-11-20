@@ -25,6 +25,9 @@ import {
  * month, and Escape here closes only the month (`escapeCloses` stops it before the sheet's `useModal` hears it). It
  * arrives on the `soft` spring from a touch smaller, a month slides along the reading direction, and reduced motion fades.
  *
+ * On a phone the days and the arrows are 44px, for a finger, in a 21rem card (seven 44px columns inside its padding, six
+ * 44px weeks); from sm they are 40px and 36px in 19.5rem, as drawn.
+ *
  * The keyboard is WAI-ARIA's date grid, right to left (`gridKey`): ArrowLeft the next day, Up/Down a week, Home/End the
  * row, PageUp/PageDown a month (a year with Shift), Enter or Space picks, Escape closes; one day is in the Tab order.
  */
@@ -97,7 +100,7 @@ export function Calendar({ value, today, initial, min, max, onChoose, onEscape, 
         aria-label={dir < 0 ? CALENDAR_WORDS.previous : CALENDAR_WORDS.next}
         disabled={!can}
         onClick={() => go(clampDay(addMonths(focused, dir), min, max), false)}
-        className="focus-ring grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,color,transform,scale] duration-fast hover:bg-accent-soft hover:text-accent active:scale-90 disabled:pointer-events-none disabled:opacity-35"
+        className="focus-ring grid size-11 place-items-center rounded-full text-ink-muted sm:size-9 transition-[background-color,color,transform,scale] duration-fast hover:bg-accent-soft hover:text-accent active:scale-90 disabled:pointer-events-none disabled:opacity-35"
       >
         {/* Right to left: the earlier month points right, the later one left. */}
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -128,7 +131,7 @@ export function Calendar({ value, today, initial, min, max, onChoose, onEscape, 
           ))}
         </div>
         {/* Six weeks always, so a month never changes the grid's height; the one leaving slides out over it. */}
-        <div className="relative h-60 overflow-hidden">
+        <div className="relative h-66 overflow-hidden sm:h-60">
           <AnimatePresence initial={false} custom={step}>
             <MonthRows
               key={month}
@@ -211,7 +214,7 @@ function MonthRows({
 /** A day's look: picked on the brand's green, today ringed, the rest tinted under the pointer; out of range, faded. */
 export function dayClass(picked: boolean, today: boolean): string {
   const base =
-    "focus-ring grid size-10 place-items-center rounded-full text-sm tabular-nums transition-[background-color,color,box-shadow,transform,scale] duration-fast active:scale-90 disabled:cursor-not-allowed disabled:text-ink-faint/45 disabled:active:scale-100";
+    "focus-ring grid size-11 place-items-center rounded-full text-sm tabular-nums sm:size-10 transition-[background-color,color,box-shadow,transform,scale] duration-fast active:scale-90 disabled:cursor-not-allowed disabled:text-ink-faint/45 disabled:active:scale-100";
   if (picked) return `${base} bg-accent font-extrabold text-white shadow-glow`;
   if (today) return `${base} font-extrabold text-accent ring-1 ring-inset ring-accent/55 hover:bg-accent-soft disabled:ring-0`;
   return `${base} text-ink hover:bg-accent-soft hover:text-accent disabled:hover:bg-transparent`;
@@ -391,7 +394,7 @@ function PanelBody({ side, reduced, children }: { side: PopoverSide; reduced: bo
       {...popoverMotion(reduced, side)}
       inert={!present}
       style={{ transformOrigin: side === "below" ? "top right" : "bottom right" }}
-      className="w-[19.5rem] max-w-[calc(100vw-2rem)] rounded-[22px] bg-surface p-3.5 shadow-overlay ring-1 ring-line/70"
+      className="w-[21rem] max-w-[calc(100vw-2rem)] rounded-[22px] sm:w-[19.5rem] bg-surface p-3.5 shadow-overlay ring-1 ring-line/70"
     >
       {children}
     </motion.div>

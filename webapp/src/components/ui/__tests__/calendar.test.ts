@@ -304,3 +304,25 @@ describe("the calendar's type is the site's ramp (worker V13, 19 Nov 2026)", () 
     expect(sizes).toEqual(["text-[15px]", "text-sm", "text-sm", "text-xs", "text-xs", "text-xs"]);
   });
 });
+
+describe("a finger on a phone (worker V15, 20 Nov 2026; the lead's call: take the 44px floor)", () => {
+  it("below sm the days and the arrows are 44px in a 21rem card with 44px weeks; from sm 40px and 36px in 19.5rem, as drawn", () => {
+    const html = renderToStaticMarkup(createElement(Calendar, { value: "", today: "2026-11-19", initial: "2026-11-19", onChoose: () => {} }));
+    const days = [...html.matchAll(/<button[^>]*data-day="[^"]+"[^>]*>/g)].map((m) => /class="([^"]*)"/.exec(m[0])![1].split(" "));
+    expect(days).toHaveLength(30);
+    for (const cls of days) {
+      expect(cls).toEqual(expect.arrayContaining(["size-11", "sm:size-10"]));
+      expect(cls).not.toContain("size-10");
+    }
+    const arrows = [CALENDAR_WORDS.previous, CALENDAR_WORDS.next].map((w) => /class="([^"]*)"/.exec(new RegExp(`<button[^>]*aria-label="${w}"[^>]*>`).exec(html)![0])![1].split(" "));
+    for (const cls of arrows) expect(cls).toEqual(expect.arrayContaining(["size-11", "sm:size-9"]));
+    // Six weeks of 44px rows: h-66 (66 x 4px = 264px); 40px rows from sm, h-60.
+    expect(html).toContain('<div class="relative h-66 overflow-hidden sm:h-60">');
+    // The card holds seven 44px columns inside its padding: 21rem - 2 x 0.875rem (p-3.5) = 19.25rem = 308px = 7 x 44px,
+    // and 336px leaves 27px each side at 390; from sm 19.5rem as it was. Drawn only open, so read in its source.
+    const src = readFileSync(join(__dirname, "..", "CalendarPopover.tsx"), "utf8");
+    expect(src).toContain('className="w-[21rem] max-w-[calc(100vw-2rem)] rounded-[22px] sm:w-[19.5rem] bg-surface p-3.5');
+    expect((21 - 2 * 0.875) * 16).toBe(7 * 44);
+    expect(66 * 4).toBe(6 * 44);
+  });
+});
