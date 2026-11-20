@@ -255,6 +255,46 @@ void main() {
       expect(asked('carpentry'), contains('materialGrade'), reason: 'the home visit block itself is unchanged');
     });
 
+    test('a garden is never asked how many floors, a steel structure never whether there is a lift, and each keeps the rest', () {
+      // Found by the check after batch 3 (20 Nov 2026): the two shared questions left that fit none of a type's kinds.
+      // A garden or a pool has no floors to count (a roof garden is one floor, which «الدور» says); steel goes up by
+      // crane or by hand, never in a lift (a roof screen still says its floor, a mezzanine or a stair its floors).
+      List<String> everything(ProjectTypeSpec t, ProjectScope scope) => <String>[
+            for (final SpecField f in <SpecField>[
+              ...t.fields, ...kProjectCommonFields, ...kSiteFields, ...kTimelineFields,
+              ...switch (scope.group) {
+                ProjectScopeGroup.execution => kExecutionFields,
+                ProjectScopeGroup.supply => kSupplyScopeFields,
+                ProjectScopeGroup.professional => kProfessionalFields,
+              },
+            ])
+              f.key,
+          ];
+      for (final (String key, String gone) in <(String, String)>[('landscape', 'floors'), ('steelStructure', 'hasElevator')]) {
+        final ProjectTypeSpec t = kProjectTypes[key]!;
+        for (final ProjectScope scope in t.scopes) {
+          expect(fieldsFor(t, scope).map((SpecField f) => f.key).toList(),
+              everything(t, scope).where((String k) => k != gone).toList(),
+              reason: '$key/${scope.name}: exactly «$gone» left out, everything else asked in its order');
+        }
+      }
+      expect(kProjectTypes['steelStructure']!.scopes, contains(ProjectScope.supplyOnly),
+          reason: 'the supply-only arm above is what proves a steel order keeps its delivery questions');
+    });
+
+    test('the services that still ask every shared question are named, each for a reason', () {
+      // Work inside a standing building, where every shared question can apply (finishing, renovation, an extension, a
+      // bathroom, a kitchen, a building's systems); insulation and openings, whose kinds run from the roof to every floor;
+      // and the six catch-alls, which cannot know the work. A type that joins this list is a decision, made here.
+      expect(<String>[
+        for (final ProjectTypeSpec t in kProjectTypes.values)
+          if (t.offered && t.shared == null) t.key,
+      ], unorderedEquals(<String>[
+        'extension', 'finishing', 'renovation', 'bathroom', 'kitchenCloset', 'systems', 'waterproofing', 'openings',
+        'otherBuild', 'otherImprove', 'otherService', 'otherTechnical', 'otherProfessional', 'otherCivil',
+      ]));
+    });
+
     test('a rented machine says how many, on what basis, for how long and who pays the fuel', () {
       final ProjectTypeSpec t = kProjectTypes['equipmentRental']!;
       final Map<String, SpecField> own = <String, SpecField>{for (final SpecField f in t.fields) f.key: f};

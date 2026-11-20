@@ -3061,6 +3061,32 @@ const List<String> _wholeBuildingShared = <String>[
   'contractorRequirements',
 ];
 
+/// Gardens and pools (landscape): every shared question but «عدد الأدوار المشمولة». None of its eleven kinds has floors
+/// to count, a roof garden included (one floor, which «الدور» says). «الدور» and «يوجد مصعد» stay, for the roof garden
+/// and the soil and plants carried up to it (20 Nov 2026, found by the check after batch 3).
+const List<String> _landscapeShared = <String>[
+  'propertyKind', 'propertyStatus', 'builtArea', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'floorLevel', 'hasElevator', 'utilitiesOnSite', 'siteStorage',
+  'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
+  'contractorRequirements',
+];
+
+/// Steel structures (hangars, shades, screens, tents, masts): every shared question but «يوجد مصعد». Steel sections,
+/// panels and masts go up by crane or by hand, never in a lift. «الدور» stays for a screen or a room on a roof, and
+/// «عدد الأدوار المشمولة» for a mezzanine or a stair over several floors; a supply-only order keeps its three
+/// questions (20 Nov 2026, found by the check after batch 3).
+const List<String> _steelStructureShared = <String>[
+  'propertyKind', 'propertyStatus', 'builtArea', 'floors', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'floorLevel', 'utilitiesOnSite', 'siteStorage', 'workingHours',
+  'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
+  'contractorRequirements',
+  'deliveryToSite', 'offloadingBy', 'quantitiesKnown',
+];
+
 /// Work on open ground (digging and foundations, fences and paving, sports grounds, farms, wells and tanks): the
 /// whole-building list without «عدد الأدوار المشمولة» too. There is no floor to stand on, to reach or to count.
 const List<String> _groundWorksShared = <String>[
@@ -3278,6 +3304,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _steelStructureFields,
     trades: <String>['هناجر و مستودعات', 'مظلات و سواتر', 'ساندوتش بانل', 'حدادة', 'بيوت شعر و خيام'],
     scopes: _executionOrSupply,
+    shared: _steelStructureShared,
     keywords: <String>['مظلة', 'مظلات', 'سواتر', 'هنجر', 'مستودع', 'خيمة', 'بيت شعر', 'برجولة', 'برقولة'],
   ),
   'externalWorks': ProjectTypeSpec(
@@ -3462,6 +3489,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _landscapeFields,
     trades: <String>['تنسيق حدائق و عشب صناعي', 'شبكات ري', 'مسابح و نوافير'],
     scopes: _executionOnly,
+    shared: _landscapeShared,
     keywords: <String>['حديقة', 'مسبح', 'عشب', 'نافورة', 'لاندسكيب'],
   ),
   'waterproofing': ProjectTypeSpec(
