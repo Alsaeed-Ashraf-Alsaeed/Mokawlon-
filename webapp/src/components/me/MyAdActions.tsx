@@ -107,47 +107,58 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
     }
   }
 
-  const action =
-    "text-sm font-semibold transition-opacity duration-fast hover:opacity-75 disabled:opacity-40";
-
+  // The app's `_ownerControls` row: «حذف» then «تعديل» at its start, and at its end «إعادة النشر» on an approved run
+  // that has ended, else the switch on an approved one; each the app's `_small`, an outlined pill with its icon, and
+  // every one of them held while one is on its way (`busy ? null`). A phone's finger gets 44px; the 36px pill from sm up.
+  const pill =
+    "inline-flex min-h-9 max-sm:min-h-11 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-[transform,scale,background-color,border-color,opacity] duration-fast active:scale-[0.97] disabled:opacity-40";
+  const go = "ms-auto border-accent/40 text-accent hover:border-accent/70 hover:bg-accent-soft";
   return (
-    <div className="flex flex-wrap items-center gap-4">
-      <Link
-        href={`/me/ads/new?edit=${encodeURIComponent(ad.id)}`}
-        className="link-rule text-sm font-semibold text-accent"
-      >
-        تعديل (يعيد المراجعة)
-      </Link>
-
-      {ad.approved && ad.ended && ad.renewable && (
-        <button type="button" disabled={busy} onClick={() => setAsking("renew")} className={`${action} text-accent`}>
-          إعادة النشر
-        </button>
-      )}
-
-      {ad.approved && !ad.ended && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => setActive(!ad.isActive)}
-          className={`${action} text-ink-muted`}
-        >
-          {ad.isActive ? "إيقاف مؤقت" : "تشغيل"}
-        </button>
-      )}
-
+    <div data-ad-row="" className="flex flex-wrap items-center gap-2">
       <button
         type="button"
         disabled={busy}
         onClick={() => setAsking("delete")}
-        className={`${action} text-red-700`}
+        className={`${pill} border-danger/40 text-danger hover:border-danger/70 hover:bg-danger/[0.06]`}
       >
+        <Glyph d="M5 7h14M10 11v6M14 11v6M6.5 7l.9 12a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4L17.5 7M9.5 7V4.8h5V7" />
         حذف
       </button>
-
+      <Link
+        href={`/me/ads/new?edit=${encodeURIComponent(ad.id)}`}
+        aria-disabled={busy || undefined}
+        className={`${pill} border-line text-ink-muted hover:border-accent/50 hover:text-ink ${busy ? "pointer-events-none opacity-40" : ""}`}
+      >
+        <Glyph d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3zM13.5 6.5l3 3" />
+        تعديل
+      </Link>
+      {ad.approved && ad.ended && ad.renewable && (
+        <button type="button" disabled={busy} onClick={() => setAsking("renew")} className={`${pill} ${go}`}>
+          <Glyph d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4" />
+          إعادة النشر
+        </button>
+      )}
+      {ad.approved && !ad.ended && (
+        <button type="button" disabled={busy} onClick={() => setActive(!ad.isActive)} className={`${pill} ${go}`}>
+          <Glyph d={ad.isActive ? PAUSE : PLAY} />
+          {ad.isActive ? "إيقاف مؤقت" : "تشغيل"}
+        </button>
+      )}
       {askFirst({ open: asking === "delete", words: MY_AD_DELETE, onConfirm: () => void remove(), onClose: close })}
       {ad.approved && ad.ended && ad.renewable &&
         askFirst({ open: asking === "renew", words: MY_AD_RENEW, tone: "default", onConfirm: () => void renew(), onClose: close })}
     </div>
+  );
+}
+
+/** The app's pause_circle_outline and play_circle_outline. */
+const PAUSE = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM10 9.5v5M14 9.5v5";
+const PLAY = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM10.5 9v6l4.5-3z";
+
+function Glyph({ d }: { d: string }) {
+  return (
+    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+      <path d={d} />
+    </svg>
   );
 }

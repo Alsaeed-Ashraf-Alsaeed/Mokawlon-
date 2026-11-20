@@ -233,23 +233,53 @@ describe("the controls", () => {
     expect(controls).toMatch(/catch \{\s+sayAlert\(RENEW_FAILED\);/);
   });
 
-  it("drawn by the ad's run, as the app's «إعلاناتي» draws them: a switch only on a run that is going, «إعادة النشر» only on an approved one that has ended, where the build renews", async () => {
+  it("drawn by the ad's run, in the app's order: «حذف», «تعديل», then a switch only on a run that is going, «إعادة النشر» only on an approved one that has ended, where the build renews", async () => {
     const { MyAdActions } = await import("@/components/me/MyAdActions");
     const drawn = (ad: Record<string, unknown>) => {
       const html = renderToStaticMarkup(createElement(MyAdActions, { ad: { id: "a-1", isActive: true, approved: true, ended: false, renewable: false, ...ad } as never }));
-      return ["تعديل (يعيد المراجعة)", "إعادة النشر", "إيقاف مؤقت", "تشغيل", "حذف"].filter((w) => html.includes(w));
+      // Each control's own words, in the order the row draws them.
+      return [...html.matchAll(/<(?:button|a)\b[^>]*>(?:<svg\b[\s\S]*?<\/svg>)?([^<]+)<\/(?:button|a)>/g)].map((m) => m[1]);
     };
-    expect(drawn({})).toEqual(["تعديل (يعيد المراجعة)", "إيقاف مؤقت", "حذف"]);
-    expect(drawn({ isActive: false })).toEqual(["تعديل (يعيد المراجعة)", "تشغيل", "حذف"]);
+    expect(drawn({})).toEqual(["حذف", "تعديل", "إيقاف مؤقت"]);
+    expect(drawn({ isActive: false })).toEqual(["حذف", "تعديل", "تشغيل"]);
     // Ended: the sweep has switched it off, and a switch would have nothing behind it.
-    expect(drawn({ isActive: false, ended: true, renewable: true })).toEqual(["تعديل (يعيد المراجعة)", "إعادة النشر", "حذف"]);
-    expect(drawn({ isActive: true, ended: true, renewable: true })).toEqual(["تعديل (يعيد المراجعة)", "إعادة النشر", "حذف"]);
+    expect(drawn({ isActive: false, ended: true, renewable: true })).toEqual(["حذف", "تعديل", "إعادة النشر"]);
+    expect(drawn({ isActive: true, ended: true, renewable: true })).toEqual(["حذف", "تعديل", "إعادة النشر"]);
     // Ended on a build that does not renew (Firebase's): neither.
-    expect(drawn({ isActive: false, ended: true, renewable: false })).toEqual(["تعديل (يعيد المراجعة)", "حذف"]);
+    expect(drawn({ isActive: false, ended: true, renewable: false })).toEqual(["حذف", "تعديل"]);
     // Waiting or refused: neither, an ended window or not.
     for (const ended of [false, true]) {
-      expect(drawn({ approved: false, ended, renewable: true }), String(ended)).toEqual(["تعديل (يعيد المراجعة)", "حذف"]);
-      expect(drawn({ approved: false, isActive: false, ended }), String(ended)).toEqual(["تعديل (يعيد المراجعة)", "حذف"]);
+      expect(drawn({ approved: false, ended, renewable: true }), String(ended)).toEqual(["حذف", "تعديل"]);
+      expect(drawn({ approved: false, isActive: false, ended }), String(ended)).toEqual(["حذف", "تعديل"]);
+    }
+  });
+
+  it("the row is the app's `_ownerControls`: its words in its order, read back from the Dart", () => {
+    const row = dart("ui/pages/my_sponsored_ads_page.dart");
+    const controls = row.slice(row.indexOf("Widget _ownerControls("), row.indexOf("Widget _statusLine("));
+    const labels = [...controls.matchAll(/_small\(\s*label: (?:'([^']+)'|ad\.isActive \? '([^']+)' : '([^']+)')/g)].map((m) => m[1] ?? `${m[2]}|${m[3]}`);
+    // CONTROL: the app's four doors, the switch's two words as one.
+    expect(labels).toEqual(["حذف", "تعديل", "إعادة النشر", "إيقاف مؤقت|تشغيل"]);
+    // «Spacer()» after «تعديل»: the renewal and the switch sit at the row's end.
+    expect(controls.indexOf("const Spacer()")).toBeGreaterThan(controls.indexOf("label: 'تعديل'"));
+    expect(controls.indexOf("const Spacer()")).toBeLessThan(controls.indexOf("label: 'إعادة النشر'"));
+  });
+
+  it("each of the row's doors is the app's outlined pill, 44px for a phone's finger and 36px from sm up, the last one pushed to the row's end", async () => {
+    const { MyAdActions } = await import("@/components/me/MyAdActions");
+    for (const ad of [{ ended: false }, { ended: true, renewable: true }]) {
+      const html = renderToStaticMarkup(createElement(MyAdActions, { ad: { id: "a-1", isActive: true, approved: true, renewable: false, ...ad } as never }));
+      const doors = [...html.matchAll(/<(?:button|a)\b[^>]*?class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
+      expect(doors).toHaveLength(3);
+      for (const c of doors) {
+        expect(c).toEqual(expect.arrayContaining(["inline-flex", "items-center", "min-h-9", "max-sm:min-h-11", "rounded-xl", "border", "active:scale-[0.97]"]));
+        expect(c.find((k) => k.startsWith("transition-["))).toMatch(/\bscale\b/);
+      }
+      // «حذف» in the site's danger red (the app's redAccent), never Tailwind's own red; the end one in the brand's green.
+      expect(doors[0]).toContain("text-danger");
+      expect(doors.flat().filter((k) => /red-\d/.test(k))).toEqual([]);
+      expect(doors[2]).toEqual(expect.arrayContaining(["ms-auto", "text-accent"]));
+      expect(doors[1]).not.toContain("ms-auto");
     }
   });
 
