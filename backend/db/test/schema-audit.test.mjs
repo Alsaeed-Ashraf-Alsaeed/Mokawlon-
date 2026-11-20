@@ -3248,6 +3248,8 @@ describe('nothing is declared and then forgotten', () => {
       'contractor_is_visible',                            // accounts_read's directory arm (0214)
       'property_advertiser_name', 'property_firestore_id', // a live property page's extras (0215)
       'property_map_pins',                                // G3, the public map's pins, as the owner (0480)
+      // 0495: whether G3's viewport holds so many pins it is read in order, and from how many; property_map_pins asks.
+      'property_map_viewport_is_wide', 'property_map_viewport_cap',
       'property_board_page', 'property_board_sql',        // G1, the board's page as the owner, and its statement (0493)
       'accounts_related', 'accounts_conflict_arms',
       'account_suspend', 'account_unsuspend', 'moderation_bars',

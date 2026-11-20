@@ -114,6 +114,14 @@
 // the open deals instead, which G1 and the goods board needed. The map keeps its function: the viewport's `<@` is not
 // leakproof either, and that, not the history index, is what kept it off `properties_geo`.
 //
+// AND A WIDE VIEWPORT IS READ NEWEST FIRST, 20 Nov 2026 (pfields, 0495). `<@` is estimated at a fixed 0.1% of the table
+// whatever the box, so every viewport went through `properties_geo` and read every pin inside it: the Kingdom's box
+// cost 228,859 buffers / 366 ms at 74,150 adverts, a request anyone may make. The function now counts the box's pins
+// through the GiST first (an index-only read, capped) and, past the cap, writes the box with `<@@`, the same function
+// estimated as removing almost nothing, so the statement is planned as the map without a viewport: 4,123 buffers / 5 ms.
+// The same pins either way; the migration's header has the numbers and what it leaves (a crowded box where the filter's
+// own adverts are few walks the filtered slice).
+//
 // (My first attempt at this measurement was worthless twice over, and both are
 // worth recording. The fixture drove longitude and latitude from one counter, so
 // every point lay on a diagonal lattice and a realistic rectangle contained

@@ -3354,3 +3354,15 @@ Two traps on the way:
 - Replacing a definer drops its grants. bootstrap.sql's event trigger (`mokawlon_functions_not_public`) revokes EXECUTE from the app and the worker on every `CREATE FUNCTION` of a definer, `OR REPLACE` included, so `CREATE OR REPLACE property_map_pins` came out callable by nobody. Write the GRANT again beside the replacement. The test that caught it was a CONTROL (the served case), not a refusal.
 
 And the estimate is still the whole table's: each type has its own questions, so an answer common among villas is rare in the table, and with two boolean functions estimated at a third each, a multiChoice option held by 1 in 20 villas is expected at 68 of 1,500. That case went 308 → 5,239 buffers. The containment's cost is bounded by the matches; the old clause's was bounded by the type's slice.
+
+## 2026-11-20 — An operator with a fixed estimate picks one plan for every value: count first, then say the answer to the planner by the operator you write (pfields, batch 4b-4, 0495)
+
+`point <@ box` is estimated by `contsel` at a fixed 0.1% of the table, whatever the box. So every viewport the map was given went through the GiST and read every pin in the box: over the Kingdom, 228,859 buffers / 366 ms at 74,150 adverts, against 4,013 for the map with no viewport. Expression statistics on `location[0]` and `location[1]` do estimate a box (within 1% per axis), but only as two ranges no index answers, and multiplied by the other filters' under-estimates they still chose the wrong read. What worked: count the box's pins through the GiST first (an index-only read, capped where the two reads cost the same, `sqrt(limit x every pin)`), and past the cap write the box with `<@@`, an operator on the same function (`on_pb`) with `RESTRICT = neqsel` and no operator class. The same question, so the same pins; the planner reads it as the map without a viewport, newest first.
+
+Three traps:
+
+- A fixture's coordinates must not come from one counter. `point(46.5 + (g % 1000)/2000, 24.5 + (g % 997)/2000)` puts every pin on one diagonal band, so a box either holds a stripe of it or nothing. Measure a viewport over clusters (`pfields/b4b4/fixture-cities.sql`).
+- `enable_indexscan = off` turns off index-only scans too, so "switch off every other read" cannot isolate an index-only one. On a test database's empty table every index costs nothing and the planner picks any of them, so a plan assertion there says nothing. Assert the catalogue instead: the index's definition and `pg_index_column_has_property(..., 'returnable')`, beside the statement's own text.
+- Never remove a dev-up container by hand before dev-up: `docker rm -f` without `-v` leaves its database volume behind. dev-up removes its container with `-v` itself.
+
+What it leaves: a box crowded with other adverts where the filter's own are few is past the cap, so it is read in order and the order walks the whole filtered slice (961 → 34,186 buffers in the measured case). That is bounded by the slice, read once; the old read was bounded by the box.
