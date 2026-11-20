@@ -404,7 +404,7 @@ export function ProfileEditor({
                   type="button"
                   onClick={() => toggleService(t.label)}
                   aria-pressed={on}
-                  className={`rounded-pill px-3 py-1.5 text-sm transition-[background-color,color,box-shadow,transform,scale] duration-fast active:scale-[0.97] ${
+                  className={`rounded-pill px-3 py-1.5 text-sm transition-[background-color,color,box-shadow,transform,scale] duration-fast active:scale-[0.97] max-sm:min-h-11 ${
                     on
                       ? "bg-accent text-white shadow-glow"
                       : "bg-surface text-ink-muted ring-1 ring-inset ring-line hover:text-accent hover:ring-accent/45"

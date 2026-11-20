@@ -10,7 +10,7 @@ import { contractorShareText, pageActions, type ContractorDetailView } from "@/l
 import { signInFrom } from "@/lib/auth/signInMode";
 import { agoLabel } from "@/lib/models/time";
 import { WorkTile, WORKS_GRID } from "@/components/WorkTile";
-import { SeeAll } from "@/components/SeeAll";
+import { SEE_ALL_HIT, SeeAll } from "@/components/SeeAll";
 import { NO_WORKS, WORKS_TITLE, worksTitle } from "@/lib/models/allWorks";
 import { ReviewForm } from "@/components/ReviewForm";
 import type { ReviewSubject } from "@/components/reviewForm/reviewFormEngine";
@@ -263,7 +263,7 @@ export default async function ContractorPage({ params }: Params) {
                       <Link
                         href={`/trades/${encodeURIComponent(s)}`}
                         spinner={false}
-                        className="inline-block rounded-full border border-card-edge bg-card px-3.5 py-1.5 text-sm font-medium text-accent shadow-soft transition-colors duration-fast hover:border-accent/40 hover:bg-accent-soft"
+                        className="inline-flex items-center rounded-full border border-card-edge bg-card px-3.5 py-1.5 text-sm font-medium text-accent shadow-soft transition-colors duration-fast hover:border-accent/40 hover:bg-accent-soft max-sm:min-h-11"
                       >
                         {s}
                       </Link>
@@ -290,7 +290,7 @@ export default async function ContractorPage({ params }: Params) {
                     <OwnRatingsLink
                       owned={signIn === "api" && worker.saveKey ? { accountId: worker.saveKey } : null}
                       href={worker.ratingsPath}
-                      className="group flex items-center justify-end gap-1 text-sm font-semibold text-accent"
+                      className={`group flex items-center justify-end gap-1 text-sm font-semibold text-accent ${SEE_ALL_HIT}`}
                     >
                       {RATINGS_OPEN}
                       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-fast group-hover:-translate-x-1">
