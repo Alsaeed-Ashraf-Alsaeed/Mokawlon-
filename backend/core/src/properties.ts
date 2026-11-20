@@ -284,18 +284,25 @@ export type SpecFilter =
 /**
  * One spec filter as SQL over `properties_live p`. Every value goes through [push]; the key too, so a key is data
  * and never text in the statement. 0490's `property_map_pins` holds each of these as a template, and
- * `api/test/property-pins.db.test.ts` renders this function and finds each one there.
+ * `api/test/property-pins.db.test.ts` renders this function and finds each one there; 0493's `property_board_sql`
+ * writes them too, and `api/test/property-board-page.db.test.ts` holds its statement to `listProperties`' own.
+ *
+ * A yes, a choice and a multiChoice ask whether specs CONTAINS the answer (0494): `spec_answer_is` and
+ * `spec_answer_holds` turn the key and the options into the one-key objects (`{"k": "o"}`, `{"k": ["o"]}`). They are
+ * IMMUTABLE, so the planner evaluates them over the bound values while it plans and estimates `@>` from the column's
+ * statistics, and the index on specs can answer a rare one. The options go as one JSON array, which is how the
+ * definers read them out of their spec argument.
  */
 export function specFilterClause(f: SpecFilter, push: (v: unknown) => string): string {
   const k = `${push(f.key)}::text`;
   switch (f.op) {
     case 'choice':
-      return `(jsonb_typeof(p.specs -> ${k}) = 'string' AND (p.specs ->> ${k}) = ANY(${push([...f.values])}::text[]))`;
+      return `(p.specs @> ANY(spec_answer_is(${k}, ${push(JSON.stringify([...f.values]))}::jsonb)))`;
     case 'choices':
-      return `((p.specs -> ${k}) ?| ${push([...f.values])}::text[]`
+      return `(p.specs @> ANY(spec_answer_holds(${k}, ${push(JSON.stringify([...f.values]))}::jsonb))`
         + ` AND spec_choices_published(p.specs -> ${k}, ${push([...f.options])}::text[]))`;
     case 'yes':
-      return `(jsonb_typeof(p.specs -> ${k}) IN ('boolean', 'string') AND (p.specs ->> ${k}) = 'true')`;
+      return `(p.specs @> ANY(spec_answer_is(${k}, '[true, "true"]'::jsonb)))`;
     case 'between':
       return `(spec_number(p.specs -> ${k}) BETWEEN ${push(f.lo)}::numeric AND ${push(f.hi)}::numeric)`;
   }

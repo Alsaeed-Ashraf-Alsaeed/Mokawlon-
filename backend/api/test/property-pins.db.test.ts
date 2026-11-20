@@ -463,11 +463,13 @@ describe('0480: the definer read is the public read, no wider', () => {
 
   test("AND THE TYPE'S OWN QUESTIONS (0490): each spec clause G1 writes is a template in the function's body", async (t) => {
     if (needDb(t)) return;
-    // The function reads filter i of its 20th argument where G1 binds a value; `%1$s` is the position it splices.
-    const at = (field: string, text = true) => text
-      ? `($20 -> %1$s ->> '${field}')` : `ARRAY(SELECT jsonb_array_elements_text($20 -> %1$s -> '${field}'))`;
-    const slot = new Map<unknown, string>([['SPEC_KEY', at('key')], ['SPEC_VALUES', at('values', false)],
-      ['SPEC_OPTIONS', at('options', false)], [90001, at('lo')], [90002, at('hi')]]);
+    // The function reads filter i of its 20th argument where G1 binds a value; `%1$s` is the position it splices. A
+    // field as text, a list as a text[] (a sub-select), or a field as it is: a choice's options, one JSON list (0494).
+    const at = (field: string, as: 'text' | 'list' | 'json' = 'text') => as === 'text'
+      ? `($20 -> %1$s ->> '${field}')` : as === 'json' ? `($20 -> %1$s -> '${field}')`
+        : `ARRAY(SELECT jsonb_array_elements_text($20 -> %1$s -> '${field}'))`;
+    const slot = new Map<unknown, string>([['SPEC_KEY', at('key')], [JSON.stringify(['SPEC_VALUES']), at('values', 'json')],
+      ['SPEC_OPTIONS', at('options', 'list')], [90001, at('lo')], [90002, at('hi')]]);
     const push = (v: unknown) => {
       const s = slot.get(Array.isArray(v) ? v[0] : v);
       if (!s) throw new Error(`a spec clause bound a value this test does not know: ${String(v)}`);

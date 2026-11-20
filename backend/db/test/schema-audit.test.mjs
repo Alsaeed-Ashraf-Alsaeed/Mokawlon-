@@ -3039,6 +3039,9 @@ describe('nothing is declared and then forgotten', () => {
       // (core/properties.ts writes them into G1; property_map_pins into G3); spec_other_answer is the «أخرى» half
       // spec_choices_published asks.
       'spec_number', 'spec_choices_published', 'spec_other_answer',
+      // 0494: what a yes, a choice and a multiChoice ask specs to contain (core/properties.ts writes them into G1,
+      // property_board_sql and property_map_pins into theirs); the planner calls them while it plans.
+      'spec_answer_is', 'spec_answer_holds',
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
       // The four batch functions put their argument straight into a LIMIT, and
@@ -3911,6 +3914,8 @@ describe('a grant cannot be talked into anything', () => {
         // 0490: a filter on the board and the map: core and property_map_pins ask them in a WHERE whose rows go to a
         // caller, and nothing keeps what they answered.
         'spec_number', 'spec_choices_published',
+        // 0494: the containments those filters ask for, built while the statement is planned and kept nowhere.
+        'spec_answer_is', 'spec_answer_holds',
         // 0480: G3's pins — core reads them into the map's GeoJSON, and nothing stores them.
         'property_map_pins',
         // 0493: G1's page — core reads it into the board's cards, and nothing stores them.

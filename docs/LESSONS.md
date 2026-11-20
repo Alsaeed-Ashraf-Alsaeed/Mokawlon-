@@ -3343,3 +3343,14 @@ What it does not fix: a filter whose operators are not leakproof (jsonb, numeric
 And the test pins the page function's `USING` list as text, because the plan test binds the same values in the same order: a reordered `USING` would plan one statement and run another.
 
 The same batch kept `listProperties` beside the new path, for a reason that will recur. A site test (`webapp/src/lib/__tests__/propertyCardsPostgres.test.ts`) pins the text and the parameters of the statement core's G1 sends. While the site lane is stopped, a backend change to that statement cannot ship. So the API's route moved to `propertyBoardPage`, the site kept `listProperties`, and the new path's test holds the two equal, text for text and page for page. The site's switch is outstanding work for the site lane.
+
+## 2026-11-20 — A clause the planner cannot estimate is fixed by its form: ask the column, with the values a constant, not a sub-select (pfields, batch 4b-3, 0494)
+
+0493 gave G1's definer the table's statistics, and a pool still cost 40,394 buffers against 308. 0490's `yes` was `jsonb_typeof(p.specs -> k) IN (…) AND (p.specs ->> k) = 'true'`: two conjuncts over a value taken out of specs, which no statistics describe, so the planner multiplied two default selectivities, expected one row of 30,000 and read every match to sort them. Statistics only help a clause they describe. `p.specs @> ANY(<the answers as one-key objects>)` asks the column itself, whose most common values and histogram the operator's estimator tests the constant against, and the GIN index on specs (0080, unused until then) can answer it.
+
+Two traps on the way:
+
+- A sub-select is not a constant. `= ANY(ARRAY(SELECT jsonb_array_elements_text($20 -> i -> 'values')))` is planned as an init plan, so even a definer that binds `$20` with `EXECUTE … USING` gives the planner nothing to estimate with. Build the array in an IMMUTABLE function of the bound values: the planner evaluates it while it plans, and the plan shows the array, which is what the test asserts (`db/test/0494_…`, `api/test/property-board-page.db.test.ts`).
+- Replacing a definer drops its grants. bootstrap.sql's event trigger (`mokawlon_functions_not_public`) revokes EXECUTE from the app and the worker on every `CREATE FUNCTION` of a definer, `OR REPLACE` included, so `CREATE OR REPLACE property_map_pins` came out callable by nobody. Write the GRANT again beside the replacement. The test that caught it was a CONTROL (the served case), not a refusal.
+
+And the estimate is still the whole table's: each type has its own questions, so an answer common among villas is rare in the table, and with two boolean functions estimated at a third each, a multiChoice option held by 1 in 20 villas is expected at 68 of 1,500. That case went 308 → 5,239 buffers. The containment's cost is bounded by the matches; the old clause's was bounded by the type's slice.

@@ -237,6 +237,20 @@ describe('specFilterClause binds the key and every value; none is text in the st
     }
   });
 
+  test("0494: a choice's and a multiChoice's options are bound as ONE JSON list, as the definers read them out of $20", () => {
+    const boundBy = (filter: SpecFilter) => {
+      const out: unknown[] = [];
+      specFilterClause(filter, (v) => { out.push(v); return `$${out.length}`; });
+      return out;
+    };
+    assert.deepEqual(boundBy({ key: 'furnished', op: 'choice', values: ['مفروشة بالكامل', 'غير مفروشة'] }),
+      ['furnished', '["مفروشة بالكامل","غير مفروشة"]']);
+    assert.deepEqual(boundBy({ key: 'utilities', op: 'choices', values: ['ماء'], options: ['كهرباء', 'ماء'] }),
+      ['utilities', '["ماء"]', ['كهرباء', 'ماء']]);
+    assert.deepEqual(boundBy({ key: 'pool', op: 'yes' }), ['pool']);
+    assert.deepEqual(boundBy({ key: 'streetWidth', op: 'between', lo: 15, hi: 60 }), ['streetWidth', 15, 60]);
+  });
+
   test('boardFilterWhere writes one clause per filter, after the others', () => {
     const bound: unknown[] = [];
     const clauses = boardFilterWhere({ type: 'apartment', floors: 2, specFilters: [

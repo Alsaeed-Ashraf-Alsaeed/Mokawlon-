@@ -93,14 +93,18 @@ describe("0493's statement is listProperties' own, the gate aside", () => {
   const DATE_KEY = '2026-01-02 03:04:05.123456+00', PRICE_KEY = '90011.00';
   const CURSOR_ID = '01890a5d-ac96-774b-bcce-0493000c0001';
   const LIMIT = 7;
-  const at = (i: number, field: string, text = true) => text
-    ? `($20 -> ${i} ->> '${field}')` : `ARRAY(SELECT jsonb_array_elements_text($20 -> ${i} -> '${field}'))`;
+  // Filter i of $20: a field as text, a list as a text[] (a sub-select), or a field as it is, JSON (0494's options).
+  const at = (i: number, field: string, as: 'text' | 'list' | 'json' = 'text') => as === 'text'
+    ? `($20 -> ${i} ->> '${field}')` : as === 'json' ? `($20 -> ${i} -> '${field}')`
+      : `ARRAY(SELECT jsonb_array_elements_text($20 -> ${i} -> '${field}'))`;
   const SLOT = new Map<unknown, string>([
     ['SENT_OG', '$1'], ['SENT_TY', '$2'], ['SENT_TS', '$3'], [90001, '$4'], [90002, '$5'], [90003, '$6'],
     [90004, '$7'], [90005, '$8'], [90006, '$9'], [90007, '$10'], ['2001-02-03T04:05:06.000Z', '$11'], [90008, '$12'],
     [90009, '$13'], [90010, '$19'],
-    ['SK0', at(0, 'key')], ['SV0', at(0, 'values', false)], ['SK1', at(1, 'key')], ['SV1', at(1, 'values', false)],
-    ['SO1', at(1, 'options', false)], ['SK2', at(2, 'key')], ['SK3', at(3, 'key')], [91001, at(3, 'lo')], [91002, at(3, 'hi')],
+    // A choice's and a multiChoice's options go as one JSON list (0494): the definer reads the list as it came.
+    ['SK0', at(0, 'key')], [JSON.stringify(['SV0']), at(0, 'values', 'json')], ['SK1', at(1, 'key')],
+    [JSON.stringify(['SV1']), at(1, 'values', 'json')], ['SO1', at(1, 'options', 'list')], ['SK2', at(2, 'key')],
+    ['SK3', at(3, 'key')], [91001, at(3, 'lo')], [91002, at(3, 'hi')],
     [DATE_KEY, '$14'], [PRICE_KEY, '$14'], [CURSOR_ID, '$15'], [LIMIT + 1, '$18'],
   ]);
   const SPEC: SpecFilter[] = [
@@ -384,7 +388,8 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
   /** The function's statement planned as the definer plans it: the owner, a guest's identity bound as the page binds
    *  it. Sequential and bitmap scans and sorts are priced out, as 0321's test prices them, to ask whether an index CAN
    *  give the page its order. */
-  async function planned(q: PropertyQuery): Promise<Node[]> {
+  async function planned(q: PropertyQuery,
+      off = ['enable_seqscan', 'enable_bitmapscan', 'enable_sort', 'enable_incremental_sort']): Promise<Node[]> {
     const sql = await statementFor(q);
     const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, q.sort ?? 'newest');
     const inner = [q.offerGroup ?? null, q.type ?? null, q.types ?? null, q.city ?? null, q.region ?? null,
@@ -396,9 +401,7 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
     let prepared = false;
     await own!.query('BEGIN');
     try {
-      for (const off of ['enable_seqscan', 'enable_bitmapscan', 'enable_sort', 'enable_incremental_sort']) {
-        await own!.query(`SET LOCAL ${off} = off`);
-      }
+      for (const setting of off) await own!.query(`SET LOCAL ${setting} = off`);
       await own!.query(`PREPARE board_page_plan(${TYPES}) AS ${sql}`);
       prepared = true;
       const { rows: [r] } = await own!.query(`EXPLAIN (FORMAT JSON) EXECUTE board_page_plan(${inner.map(lit).join(', ')})`);
@@ -459,6 +462,26 @@ describe("0493's plan: the board's own indexes, in order, and a price bound insi
       assert.match(String(rls!.Filter), /price <= /, 'CONTROL: the bound is not where row security leaves it');
     } finally { await c.query('ROLLBACK'); c.release(); }
   });
+
+  test('0494: A YES, A CHOICE AND A MULTICHOICE REACH THE PLANNER AS THE ARRAY they ask specs to contain', async (t) => {
+    if (needDb(t)) return;
+    // The cases 0494 measured at 40,394 and 34,364 buffers against 308 and 644: 0490's clauses gave the planner no
+    // statistics to read (and its options a sub-select it could not see into), so it expected one row and read the
+    // slice. Each arm is now `specs @> ANY(<array>)` with the array computed while planning, from the bound filter.
+    const q: PropertyQuery = { offerGroup: 'rent', type: 'villa', specFilters: [
+      { key: 'pool', op: 'yes' }, { key: 'furnished', op: 'choice', values: ['مفروشة بالكامل', 'غير مفروشة'] },
+      { key: 'utilities', op: 'choices', values: ['ماء'], options: ['كهرباء', 'ماء'] }] };
+    const nodes = await planned(q, []);
+    const text = nodes.map((n) => [n.Filter, n['Index Cond'], n['Recheck Cond']].filter(Boolean).join(' ')).join(' ');
+    for (const array of [
+      `'{"{\\"pool\\": true}","{\\"pool\\": \\"true\\"}"}'::jsonb[]`,
+      `'{"{\\"furnished\\": \\"مفروشة بالكامل\\"}","{\\"furnished\\": \\"غير مفروشة\\"}"}'::jsonb[]`,
+      `'{"{\\"utilities\\": [\\"ماء\\"]}"}'::jsonb[]`,
+    ]) {
+      assert.ok(text.includes(`specs @> ANY (${array})`), `the plan does not ask specs to contain ${array}:\n${text}`);
+    }
+    assert.doesNotMatch(text, /spec_answer_(is|holds)|jsonb_typeof|\?\|/, `a helper or 0490's clause is left in the plan:\n${text}`);
+  });
 });
 
 describe('0493: who may call it, and what it refuses', () => {
@@ -497,6 +520,9 @@ describe('0493: who may call it, and what it refuses', () => {
       ['a spec that is not a list', `p_spec => '{"key":"pool","op":"yes"}'`], ['an empty spec list', `p_spec => '[]'`],
       ['thirteen spec filters', `p_spec => '${thirteen}'`], ['a spec filter with no key', `p_spec => '[{"op":"yes"}]'`],
       ['a spec filter of no kind', `p_spec => '[{"key":"pool","op":"maybe"}]'`],
+      // 0494: an option that is not text would be matched as itself, where 0490 matched its text.
+      ['a choice whose option is a number', `p_spec => '[{"key":"furnished","op":"choice","values":[5]}]'`],
+      ['a multiChoice with no options', `p_spec => '[{"key":"utilities","op":"choices","options":["ماء"]}]'`],
     ] as const) {
       await assert.rejects(pool!.query(`SELECT count(*) FROM property_board_page(${args})`),
         (e: { code?: string }) => e.code === '22023', `${label} was served`);
