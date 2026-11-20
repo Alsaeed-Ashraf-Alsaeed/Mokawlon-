@@ -19,6 +19,7 @@ import { MyRequestActions } from "@/components/me/MyRequestActions";
 import { MyProjectsFilter } from "@/components/me/MyProjectsFilter";
 import { AddProjectFab } from "@/components/me/AddProjectFab";
 import { TakenDownCard } from "@/components/me/TakenDownCard";
+import { TAP_BAND } from "@/components/tapBand";
 import { arabicRelativeTime } from "@/lib/models/time";
 import {
   MY_PROJECTS_EMPTY, MY_PROJECTS_TITLE, MY_PROJECT_NO_BUDGET, projectNotices, projectSearchText, type MyProjectNotice,
@@ -206,8 +207,10 @@ function projectCard(r: RequestRow, phone: string, plan: boolean) {
             >
               {r.cancelled ? "ملغي" : STATUS_LABEL[r.status] ?? (r.isOpen ? "مفتوح" : "مغلق")}
             </span>
-            <Link href={own} spinner={false} className="mt-1 block truncate text-[15px] font-extrabold text-ink hover:text-accent">
-              {r.card.title}
+            {/* A 44px band over the 23px line for a phone's finger (TAP_BAND); the line truncates inside it, since a
+                link that clips its own overflow would clip its band. */}
+            <Link href={own} spinner={false} className={`${TAP_BAND} mt-1 block text-[15px] font-extrabold text-ink hover:text-accent`}>
+              <span className="block truncate">{r.card.title}</span>
             </Link>
           </div>
           <div className="min-w-0">

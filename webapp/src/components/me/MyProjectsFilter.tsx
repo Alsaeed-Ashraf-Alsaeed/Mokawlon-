@@ -10,6 +10,7 @@ import {
   type MyProjectsFilter as Filter,
 } from "@/lib/models/myProject";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
+import { TAP_BAND } from "@/components/tapBand";
 
 /**
  * «مشاريعي»'s filters and search, the app's (`_filterChips` with «الكل» for one's own posts, its default, and
@@ -38,7 +39,10 @@ export function MyProjectsFilter({ children }: { children: React.ReactNode }) {
   return (
     <div>
       <div className="sticky top-[calc(var(--header-h)+0.5rem)] z-20 mb-5 flex flex-col gap-3 rounded-2xl border border-line/60 bg-surface/80 p-2 shadow-sm backdrop-blur-md sm:flex-row sm:items-center">
-        <div role="radiogroup" aria-label="تصفية المشاريع" className="flex shrink-0 gap-1 overflow-x-auto">
+        {/* Each filter answers a 44px finger with its 31.5px pill unchanged (TAP_BAND, 6.25px past each edge). The row
+            scrolls sideways, and a scrolling box clips what leaves it and scrolls what overflows it, so the row holds the
+            bands in 8px of its own above and below the pills, and gives those 16px back (-my-2): the bar keeps its height. */}
+        <div role="radiogroup" aria-label="تصفية المشاريع" className="-my-2 flex shrink-0 gap-1 overflow-x-auto py-2">
           {MY_PROJECTS_FILTERS.map((f) => {
             const on = f.value === filter;
             return (
@@ -48,7 +52,7 @@ export function MyProjectsFilter({ children }: { children: React.ReactNode }) {
                 role="radio"
                 aria-checked={on}
                 onClick={() => setFilter(f.value)}
-                className={`relative rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors duration-fast ${on ? "text-white" : "text-ink-muted hover:text-ink"}`}
+                className={`${TAP_BAND} rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors duration-fast ${on ? "text-white" : "text-ink-muted hover:text-ink"}`}
               >
                 {on && (
                   <motion.span
@@ -72,7 +76,7 @@ export function MyProjectsFilter({ children }: { children: React.ReactNode }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={SEARCH_HINT}
-            className="w-full rounded-xl border border-line bg-card py-2 ps-9 pe-9 text-[13px] text-ink outline-none transition-[border-color,box-shadow] duration-fast placeholder:text-ink-faint focus:border-accent/50 focus:shadow-[0_0_0_3px_rgba(48,101,67,0.12)] [&::-webkit-search-cancel-button]:hidden"
+            className="w-full rounded-xl border border-line bg-card py-2 ps-9 pe-9 text-[13px] text-ink outline-none max-sm:min-h-11 transition-[border-color,box-shadow] duration-fast placeholder:text-ink-faint focus:border-accent/50 focus:shadow-[0_0_0_3px_rgba(48,101,67,0.12)] [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
             <button

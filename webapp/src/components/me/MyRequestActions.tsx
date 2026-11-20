@@ -127,12 +127,14 @@ export function MyRequestActions({
     ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
     : { initial: { opacity: 0, y: -6, scale: 0.97 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: -4, scale: 0.98 } };
 
+  // A phone's finger gets 44px on both: «تعديل» is 44px tall below sm (36px from sm up), and «إجراءات» keeps its 36px
+  // circle with a hit area 4px past each edge, which the 4px between them stops at «تعديل»'s edge.
   return (
-    <div ref={box} className="relative flex shrink-0 items-center gap-0.5">
+    <div ref={box} className="relative flex shrink-0 items-center gap-1">
       {mayEdit && (
         <Link
           href={`/me/requests/${requestSlugFor(date)}/edit`}
-          className="rounded-lg px-2.5 py-2 text-[13px] font-bold text-accent transition-colors duration-fast hover:bg-accent-soft"
+          className="inline-flex items-center rounded-lg px-2.5 py-2 text-[13px] font-bold text-accent transition-colors duration-fast hover:bg-accent-soft max-sm:min-h-11"
         >
           {editLabel(status)}
         </Link>
@@ -145,7 +147,7 @@ export function MyRequestActions({
         title="إجراءات"
         disabled={busy}
         onClick={() => setMenu((m) => !m)}
-        className="grid size-9 place-items-center rounded-full text-ink-muted transition-colors duration-fast hover:bg-ground hover:text-ink disabled:opacity-40"
+        className="relative grid size-9 place-items-center rounded-full text-ink-muted transition-colors duration-fast before:absolute before:-inset-1 before:content-[''] hover:bg-ground hover:text-ink disabled:opacity-40"
       >
         {busy ? (
           <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-accent/25 border-t-accent" />
