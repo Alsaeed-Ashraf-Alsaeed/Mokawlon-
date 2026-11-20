@@ -237,6 +237,17 @@ describe("the doors under the card", () => {
     expect(text(door(drawn(), "edit").props.children)).toBe(BOARD_OWN.edit);
   });
 
+  it("each door answers a 44px finger on a phone (below 640px) and stays the 36px pill from 640px up; a press shrinks it", () => {
+    for (const which of ["delete", "edit"]) {
+      const classes = String(door(drawn(), which).props.className).split(/\s+/);
+      expect(classes).toContain("max-sm:min-h-11");
+      expect(classes).toContain("min-h-9");
+      // The press's `scale` plays only while the transition names it (Tailwind v4; transitionMoves.test.ts).
+      expect(classes).toContain("active:scale-[0.97]");
+      expect(classes.find((c) => c.startsWith("transition-["))?.slice(12, -1).split(",")).toContain("scale");
+    }
+  });
+
   it("«حذف» asks first in the app's words; «لا» sends nothing, «نعم» withdraws it and the card leaves", async () => {
     (door(drawn(), "delete").props.onClick as () => void)();
     const ask = dialogs(drawn()).find((d) => d.props.open === true) as El;

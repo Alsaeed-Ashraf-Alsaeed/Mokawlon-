@@ -206,8 +206,9 @@ export function OwnDoors({
   };
 
   const problem = detailsProblem(text);
+  // A phone's finger gets 44px (below sm); the 36px pill of the app's `_cardAction` from sm up, where a pointer taps it.
   const pill =
-    "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-[transform,scale,background-color,border-color] duration-fast active:scale-[0.97] disabled:opacity-60";
+    "inline-flex min-h-9 max-sm:min-h-11 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-[transform,scale,background-color,border-color] duration-fast active:scale-[0.97] disabled:opacity-60";
   return (
     <motion.div
       data-own-doors=""
