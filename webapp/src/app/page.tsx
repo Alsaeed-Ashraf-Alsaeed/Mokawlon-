@@ -432,7 +432,7 @@ export default async function Home() {
           />
         )}
 
-        <div className="mt-10 flex flex-wrap gap-2.5">
+        <div className="reveal-stagger mt-10 flex flex-wrap gap-2.5">
           <QuickLink href="/properties?offer=sale">عقارات للبيع</QuickLink>
           <QuickLink href="/properties?offer=rent">عقارات للإيجار</QuickLink>
           <QuickLink href="/properties?offer=wanted">مطلوب عقار</QuickLink>

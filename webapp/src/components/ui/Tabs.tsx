@@ -26,6 +26,9 @@ import { rovingIndex } from "./logic";
  *
  * The indicator is a shared-layout element: a transform, no layout animation of
  * the row. Under reduced motion it moves without travelling.
+ *
+ * On a phone each tab is 44px tall at least, for a finger (from sm 36px, the
+ * underline's 40px, as drawn), its label kept in the middle by its own flex box.
  */
 export interface TabItem<K extends string = string> {
   key: K;
@@ -99,7 +102,7 @@ export function Tabs<K extends string>({
         </span>
       </>
     );
-    const cls = `focus-ring relative shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-fast disabled:opacity-50 ${
+    const cls = `focus-ring relative inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold max-sm:min-h-11 transition-colors duration-fast disabled:opacity-50 ${
       selected ? (pill ? "text-white" : "text-accent") : "text-ink-muted hover:text-ink"
     } ${pill ? "" : "rounded-b-none pb-3"}`;
     return item.href ? (

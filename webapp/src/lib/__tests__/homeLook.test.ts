@@ -217,3 +217,16 @@ describe("the hero's film is shorter on a phone (worker V12, 19 Nov 2026)", () =
     expect(html).toContain('<div class="mx-auto mt-10 max-w-5xl sm:mt-14"><div class="film-tilt glass');
   });
 });
+
+describe("the quick links under the shelf arrive as a wave (worker V15, 20 Nov 2026)", () => {
+  it("their row, under the latest properties and below the first screen, is a scroll-driven stagger like every list there", async () => {
+    const html = await draw();
+    // The second «عقارات للبيع»: the first is the board tile's own row, inside the bento's wave.
+    const at = html.indexOf('href="/properties?offer=sale"', html.indexOf('href="/properties?offer=sale"') + 1);
+    expect(at).toBeGreaterThan(0);
+    const row = html.lastIndexOf("<div ", at);
+    expect(html.slice(row, html.indexOf(">", row) + 1)).toBe('<div class="reveal-stagger mt-10 flex flex-wrap gap-2.5">');
+    // Its four links are the row's own children, the elements the stagger moves.
+    expect(html.slice(row).match(/^<div [^>]*>(?:<a [^>]*>[\s\S]*?<\/a>){4}<\/div>/)).not.toBeNull();
+  });
+});

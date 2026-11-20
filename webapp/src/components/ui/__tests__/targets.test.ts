@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Chip } from "@/components/ui/Chip";
+import { Tabs } from "@/components/ui/Tabs";
 
 const SRC = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
@@ -53,5 +54,18 @@ describe("44px on a phone", () => {
     expect(footer).toContain("px-2.5 py-1 text-[13px] max-sm:py-[11px]");
     expect(read("app/page.tsx").match(/px-4 py-2\.5 text-sm font-(?:semibold|medium)[^"`]*max-sm:min-h-11/g)).toHaveLength(2);
     expect(read("components/SiteHeader.tsx")).toContain('className="-my-1.5 flex shrink-0 items-center gap-2.5 py-1.5"');
+  });
+
+  it("each tab of V's Tabs, a button or a link, is 44px tall on a phone, its label in the middle of its own flex box (worker V15)", () => {
+    // Measured at 390 in Chrome (V-shots/harness/sV15-cal-probe.mjs): 36px pills and links and the 40px underline before, 44px
+    // after, each label within 1px of the middle (the underline's own pb-3 keeps it 2px high, as drawn from sm).
+    const buttons = renderToStaticMarkup(createElement(Tabs, { label: "نوع العرض", value: "a", onChange: () => {}, items: [{ key: "a", label: "أ" }, { key: "b", label: "ب" }] }));
+    const links = renderToStaticMarkup(createElement(Tabs, { label: "العرض", value: "a", items: [{ key: "a", label: "أ", href: "/x?o=a" }, { key: "b", label: "ب", href: "/x?o=b" }] }));
+    const line = renderToStaticMarkup(createElement(Tabs, { variant: "underline", label: "القسم", value: "a", onChange: () => {}, items: [{ key: "a", label: "أ" }, { key: "b", label: "ب" }] }));
+    for (const [kind, html, tag] of [["buttons", buttons, "button"], ["links", links, "a"], ["underline", line, "button"]] as const) {
+      const tabs = [...html.matchAll(new RegExp(`<${tag} [^>]*class="([^"]*)"`, "g"))].map((m) => m[1].split(" "));
+      expect(tabs, kind).toHaveLength(2);
+      for (const cls of tabs) expect(cls, kind).toEqual(expect.arrayContaining(["max-sm:min-h-11", "inline-flex", "items-center"]));
+    }
   });
 });
