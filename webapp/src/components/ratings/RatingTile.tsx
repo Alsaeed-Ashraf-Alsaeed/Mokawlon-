@@ -53,11 +53,13 @@ function Avatar({ url, size }: { url: string; size: number }) {
  * the detailed scores of a project rating under it; and, once answered, a line down from the photo whose elbow turns into the
  * answerer's photo, beside the answer in its own bubble under `replyLabel` («ردّك», «رد {name}») and its day. The line grows
  * down and the elbow draws in as the answer arrives (RatingsMotion). `action` is the way to answer, where there is one.
+ * `answerRef`: the answer block, given the focus by the reader's own tile once they have answered (tabIndex −1: never in the Tab
+ * order, but focusable).
  * The rater's photo opens their public profile (`/people/by-review/<id>`). No report control: the page names no account to report
  * (my_ratings_api.dart's toRateModel).
  */
 export function RatingTile({
-  r, replyLabel, replierImageUrl, focused = false, action, index = 0,
+  r, replyLabel, replierImageUrl, focused = false, action, index = 0, answerRef,
 }: {
   r: RatingView;
   replyLabel: string;
@@ -65,6 +67,7 @@ export function RatingTile({
   focused?: boolean;
   action?: React.ReactNode;
   index?: number;
+  answerRef?: React.Ref<HTMLDivElement>;
 }) {
   const thread = r.reply !== "";
   return (
@@ -138,7 +141,7 @@ export function RatingTile({
         </div>
 
         {thread && (
-          <div data-reply className="flex items-start">
+          <div data-reply ref={answerRef} tabIndex={answerRef ? -1 : undefined} className="flex items-start">
             <svg aria-hidden="true" width={COLUMN} height={REPLIER / 2} viewBox={`0 0 ${COLUMN} ${REPLIER / 2}`} fill="none" className="shrink-0">
               <path
                 className="mk-thread-elbow"

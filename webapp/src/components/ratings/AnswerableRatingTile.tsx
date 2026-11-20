@@ -10,7 +10,7 @@ import { replyToRating } from "@/lib/api/reviewReplies";
 import { MEDIUM } from "@/lib/motion";
 import { canReply, REPLY_MAX, riyadhDayOf, TILE_WORDS, type RatingView } from "@/lib/models/ratings";
 import { RatingTile } from "./RatingTile";
-import { ReplySheet } from "./ReplySheet";
+import { CLOSED_BY_PAGE, ReplySheet } from "./ReplySheet";
 import { replyOutcome, replyToSend } from "./replyBox";
 
 /** «رد على التقييم» answers a 44px finger (A15, 20 Nov 2026): its 24px pill keeps its look, and its hit area runs 10px above and
@@ -22,7 +22,8 @@ export const REPLY_HIT = "relative before:absolute before:inset-x-0 before:-inse
  * a rating not yet answered «رد على التقييم», which opens the box. Taken, the answer is drawn in place under «ردّك» at once (the thread
  * grows down to it), and the page reads its ratings again; a refusal closes the box and is said under the rating, and when the rating
  * moved under it (answered elsewhere, taken down) the page reads again so the tile shows what is true now. `openAtStart`: the rating
- * a notice named (0458), whose box opens once it is in view, while it may still be answered.
+ * a notice named (0458), whose box opens once it is in view, while it may still be answered. Focus comes back from the box to
+ * «رد على التقييم», or, once the answer is taken and that button is gone, to the answer drawn in its place.
  */
 export function AnswerableRatingTile({
   r, replyLabel, replierImageUrl, focused = false, index = 0, openAtStart = false,
@@ -42,6 +43,9 @@ export function AnswerableRatingTile({
   const [armed, setArmed] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  // The answer just given, which takes the focus once it is drawn: the button that had it is gone (A16, 20 Nov 2026: it fell to
+  // the page).
+  const answer = useRef<HTMLDivElement>(null);
   // A taken answer waits for the box to close, so its thread grows down where the reader can see it.
   const taken = useRef<{ text: string; day: string } | null>(null);
   const show = () => {
@@ -50,6 +54,9 @@ export function AnswerableRatingTile({
   };
   const shown: RatingView = posted && r.reply === "" ? { ...r, reply: posted.text, replyDay: posted.day } : r;
   const answerable = canReply(shown);
+  useEffect(() => {
+    if (posted) answer.current?.focus({ preventScroll: true });
+  }, [posted]);
 
   // A notice's rating: the box opens once the page has brought it into view (FocusRating), as the app's seek opens it.
   const atStart = useRef(openAtStart);
@@ -60,7 +67,7 @@ export function AnswerableRatingTile({
     return () => window.clearTimeout(t);
   }, [r, reduced]);
 
-  async function send(text: string): Promise<string | null> {
+  async function send(text: string): Promise<string | null | typeof CLOSED_BY_PAGE> {
     const clean = replyToSend(r.kind, text);
     if (clean === null) return null;
     const out = replyOutcome(clean, await replyToRating(r.kind, r.id, clean));
@@ -70,10 +77,10 @@ export function AnswerableRatingTile({
       setSaid(null);
       return null;
     }
-    setOpen(false);
+    // Refused: the box closes at once through onClose (focus back on the button), and the page says why under the rating.
     setSaid(out.say);
     if (out.moved) router.refresh();
-    return null;
+    return CLOSED_BY_PAGE;
   }
 
   const action = (
@@ -98,7 +105,15 @@ export function AnswerableRatingTile({
 
   return (
     <>
-      <RatingTile r={shown} replyLabel={replyLabel} replierImageUrl={replierImageUrl} focused={focused} index={index} action={action} />
+      <RatingTile
+        r={shown}
+        replyLabel={replyLabel}
+        replierImageUrl={replierImageUrl}
+        focused={focused}
+        index={index}
+        action={action}
+        answerRef={posted ? answer : undefined}
+      />
       {armed && (
         <ReplySheet
           open={open}

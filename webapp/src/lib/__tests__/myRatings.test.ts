@@ -60,7 +60,7 @@ import type { RatingsRead } from "@/lib/data/ratingsPages";
 import { RatingsBoard } from "@/components/ratings/RatingsBoard";
 import { AnswerableRatingTile } from "@/components/ratings/AnswerableRatingTile";
 import { RatingTile } from "@/components/ratings/RatingTile";
-import { ReplySheet } from "@/components/ratings/ReplySheet";
+import { CLOSED_BY_PAGE, ReplySheet } from "@/components/ratings/ReplySheet";
 import { MeShell } from "@/components/me/MeShell";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
@@ -177,6 +177,7 @@ describe("one rating, answered from «تقييماتي»", () => {
     tree = draw();
     const box = sheet(tree).props as Parameters<typeof ReplySheet>[0];
     expect(box).toMatchObject({ open: true, raterName: "سارة", rate: 4, body: "جيد", max: 400 });
+    expect(tileOf(tree).props.answerRef).toBeUndefined();
     sends.answer = { ok: true, status: 200, data: { repliedAt: "2026-11-15T09:00:00.000Z" } };
     expect(await box.send("  رد  ")).toBeNull();
     expect(sends.calls).toEqual([["property", "a", "رد"]]);
@@ -185,6 +186,8 @@ describe("one rating, answered from «تقييماتي»", () => {
     box.onClose();
     tree = draw();
     expect(tileOf(tree).props.r).toMatchObject({ reply: "رد", replyDay: "2026-11-15" });
+    // «رد على التقييم» is gone, so the answer drawn in its place can take the focus (A16).
+    expect(tileOf(tree).props.answerRef).toMatchObject({ current: null });
     expect(button(tree)).toBeUndefined();
     expect(sheet(tree).props.open).toBe(false);
     expect(nav.refreshed).toBe(1);
@@ -199,7 +202,9 @@ describe("one rating, answered from «تقييماتي»", () => {
     expect(sheet(draw()).props.open).toBe(true);
     box = sheet(draw()).props as Parameters<typeof ReplySheet>[0];
     sends.answer = { ok: false, status: 409, error: { code: "conflict", reason: "already_replied" } };
-    expect(await box.send("رد")).toBeNull();
+    // The page takes it from here: the box closes at once through onClose, never saying «تم نشر ردك» (A16).
+    expect(await box.send("رد")).toBe(CLOSED_BY_PAGE);
+    box.onClose();
     tree = draw();
     expect(sheet(tree).props.open).toBe(false);
     expect(all(tree, (e) => e.props.role === "alert").map(words)).toEqual(["سبق أن رددت على هذا التقييم"]);
@@ -212,7 +217,7 @@ describe("one rating, answered from «تقييماتي»", () => {
     (button(draw()).props.onClick as () => void)();
     const box = sheet(draw()).props as Parameters<typeof ReplySheet>[0];
     sends.answer = { ok: false, status: 403, error: { code: "forbidden", reason: "not_the_subject" } };
-    expect(await box.send("رد")).toBeNull();
+    expect(await box.send("رد")).toBe(CLOSED_BY_PAGE);
     expect(nav.refreshed).toBe(0);
     expect(all(draw(), (e) => e.props.role === "alert").map(words)).toEqual(["تعذر نشر الرد، حاول مرة أخرى"]);
   });
