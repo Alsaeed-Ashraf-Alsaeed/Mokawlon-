@@ -3,6 +3,8 @@
 // and each card drawn as its board draws it.
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { ReactElement } from "react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // The page's server reads, stood in, each recording what it was asked; redirect ends the render as Next's does.
 const server = vi.hoisted(() => ({
@@ -11,6 +13,7 @@ const server = vi.hoisted(() => ({
   pub: [] as Array<{ text: string; values?: unknown[] }>,
   ids: {} as Record<string, string[]>, blocked: [] as string[],
   rows: {} as Record<string, Record<string, unknown>>,
+  role: null as string | null,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
@@ -24,6 +27,8 @@ vi.mock("@/lib/auth/account", () => ({
         if (text.includes("FROM saved_all")) {
           return { rows: (server.ids[String(values?.[0])] ?? []).map((id) => ({ target_id: id })) };
         }
+        // The visitor's own account (core's readMe, B1), when the test names its role.
+        if (text.includes("FROM accounts a") && server.role) return { rows: [{ id: "acc-1", role: server.role }] };
         if (text.includes("FROM blocks b")) {
           return { rows: server.blocked.map((id) => ({ blocked_id: id, at: "2026-10-01T09:00:00Z", name: "" })) };
         }
@@ -107,7 +112,7 @@ const listingRow = (n: number) => ({
 
 beforeEach(() => {
   server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0; server.pub.length = 0;
-  server.ids = {}; server.blocked = []; server.rows = {};
+  server.ids = {}; server.blocked = []; server.rows = {}; server.role = null;
 });
 
 function hold(...rows: Record<string, unknown>[]) { for (const r of rows) server.rows[String(r.id)] = r; }
@@ -315,5 +320,63 @@ describe("on a phone a list of more than one card is one row that scrolls sidewa
       '<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2"><li>x</li></ul>',
       '<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2" style="--snap-item:88%"><li>x</li></ul>',
     ]);
+  });
+});
+
+// The app's customer has no «الطلبات المحفوظة» (profile_page.dart: the row is behind seesProjectsBoard; the owner, 12 Nov
+// 2026: «projects listing should not appear to the normal user»), so a customer's «المحفوظات» has no «المشاريع» (worker
+// V14, 20 Nov 2026).
+describe("a customer's «المحفوظات» has no saved projects", () => {
+  const sections = (tree: ReactElement[]) => tree.filter((e) => e.type === "h2").map((e) => (e.props as { children: string }).children);
+  const kinds = () => server.tx.filter((q) => q.text.includes("FROM saved_all")).map((q) => q.values?.[0]);
+  const shell = (tree: ReactElement[]) => named(tree, "MeShell")[0].props as { wasCustomer?: boolean | null };
+
+  it("the app's row is a guest's and a contractor's alone", () => {
+    const profile = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/profile_page.dart"), "utf8");
+    expect(profile).toMatch(/if \(!seesProjectsBoard\(guest: isGuestUser, user: _user\)\) \{\n\s+return const SizedBox\.shrink\(\);\n\s+\}\n\s+return ProfileTile\(\n\s+title: 'الطلبات المحفوظة',/);
+  });
+
+  it("a customer: the projects saved are neither read nor drawn; the other lists are", async () => {
+    server.role = "customer";
+    server.ids = { contractor: [C(1)], request: [R(1), R(2)], property: [P(1)], listing: [L(1)] };
+    hold(contractorRow(1), requestRow(1), requestRow(2), propertyRow(1), listingRow(1));
+    const tree = await page();
+    expect(kinds()).toEqual(["contractor", "property", "listing"]);
+    expect(server.pub.some((q) => q.text.includes("request_shown"))).toBe(false);
+    expect(named(tree, "RequestCard")).toHaveLength(0);
+    expect(sections(tree)).toEqual(["المقاولون", "العقارات", "إعلانات السوق"]);
+  });
+
+  it("a customer who saved only projects finds the page empty", async () => {
+    server.role = "customer";
+    server.ids = { request: [R(1)] };
+    hold(requestRow(1));
+    const tree = await page();
+    expect(named(tree, "Empty")).toHaveLength(1);
+    expect(sections(tree)).toEqual([]);
+  });
+
+  it("a contractor keeps them, after the other three, as before", async () => {
+    server.role = "contractor";
+    server.ids = { contractor: [C(1)], request: [R(1), R(2)] };
+    hold(contractorRow(1), requestRow(1), requestRow(2));
+    const tree = await page();
+    expect(kinds()).toEqual(["contractor", "request", "property", "listing"]);
+    expect(named(tree, "RequestCard")).toHaveLength(2);
+    expect(sections(tree)).toEqual(["المقاولون", "المشاريع"]);
+  });
+
+  it("the rail is handed the account the page read, so it reads none of its own; a Firebase build's cannot say", async () => {
+    server.role = "customer";
+    expect(shell(await page()).wasCustomer).toBe(true);
+    server.role = "contractor";
+    expect(shell(await page()).wasCustomer).toBe(false);
+    server.mode = "firebase";
+    expect(shell(await page()).wasCustomer).toBeNull();
+    // One read of the account, in the page's own transaction.
+    server.mode = "api";
+    server.tx.length = 0;
+    await page();
+    expect(server.tx.filter((q) => q.text.includes("FROM accounts a"))).toHaveLength(1);
   });
 });

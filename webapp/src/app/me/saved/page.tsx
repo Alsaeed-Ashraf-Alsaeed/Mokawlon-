@@ -27,6 +27,7 @@ import { MeShell, Empty } from "@/components/me/MeShell";
 import { GuestSavedHandover } from "@/components/me/GuestSavedHandover";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { blockedAccounts, savedIds } from "../../../../../backend/core/src/social.ts";
+import { readMe } from "../../../../../backend/core/src/me.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -48,8 +49,17 @@ function Row({ count, wide = false, children }: { count: number; wide?: boolean;
   );
 }
 
+/**
+ * The saved cards, and whether the reader is a customer: true or false from their own account where the build can say,
+ * null where it cannot (Firebase's document carries no account type a page reads), as the rail takes it (`MeShell`).
+ */
+interface Saved {
+  cards: SavedCards;
+  customer: boolean | null;
+}
+
 /** The four lists from Firebase, as cards; null for nobody signed in. */
-async function firebaseSaved(): Promise<SavedCards | null> {
+async function firebaseSaved(): Promise<Saved | null> {
   const phone = await currentPhone();
   if (!phone) return null;
 
@@ -104,10 +114,13 @@ async function firebaseSaved(): Promise<SavedCards | null> {
   ).filter((r): r is NonNullable<typeof r> => Boolean(r));
 
   return {
-    contractors: workers.map(cardFromUser),
-    properties: properties.map(cardFromProperty),
-    listings: goods.map(cardFromListing),
-    requests: requests.map(cardFromRequest),
+    cards: {
+      contractors: workers.map(cardFromUser),
+      properties: properties.map(cardFromProperty),
+      listings: goods.map(cardFromListing),
+      requests: requests.map(cardFromRequest),
+    },
+    customer: null,
   };
 }
 
@@ -115,22 +128,38 @@ async function firebaseSaved(): Promise<SavedCards | null> {
  * The same on the new backend (W-2w): the visitor's saved ids and whom they blocked, read in one transaction as the
  * visitor (core's savedIds, the API's L1, and blockedAccounts, M1); the cards with the public reader
  * (`mySavedPostgres.ts`). Null for nobody signed in.
+ *
+ * A customer's saved projects are not read at all: the app's customer has no «الطلبات المحفوظة» row (profile_page.dart:
+ * it is behind `seesProjectsBoard`, a guest's and a contractor's, never a customer's; the owner, 12 Nov 2026: «projects
+ * listing should not appear to the normal user»), so «المشاريع» is no section of theirs. Who they are is their own
+ * account (core's readMe, B1), asked first in the same transaction, and handed to the rail, which then reads no account
+ * of its own: the same statements in one transaction fewer.
  */
-async function apiSaved(): Promise<SavedCards | null> {
-  const found = await asVisitor(async (tx) => ({
-    contractor: await savedIds(tx, "contractor"),
-    request: await savedIds(tx, "request"),
-    property: await savedIds(tx, "property"),
-    listing: await savedIds(tx, "listing"),
-    blocked: (await blockedAccounts(tx)).map((b) => b.id),
-  }));
+async function apiSaved(): Promise<Saved | null> {
+  const found = await asVisitor(async (tx) => {
+    const customer = (await readMe(tx))?.role === "customer";
+    return {
+      customer,
+      ids: {
+        contractor: await savedIds(tx, "contractor"),
+        request: customer ? [] : await savedIds(tx, "request"),
+        property: await savedIds(tx, "property"),
+        listing: await savedIds(tx, "listing"),
+        blocked: (await blockedAccounts(tx)).map((b) => b.id),
+      },
+    };
+  });
   if (!found) return null;
-  return savedCardsFromPostgres(await publicReader(), places(), trades(), found.value);
+  return {
+    cards: await savedCardsFromPostgres(await publicReader(), places(), trades(), found.value.ids),
+    customer: found.value.customer,
+  };
 }
 
 export default async function SavedPage() {
-  const saved = signInFrom(process.env) === "api" ? await apiSaved() : await firebaseSaved();
-  if (!saved) redirect("/login?next=%2Fme%2Fsaved");
+  const found = signInFrom(process.env) === "api" ? await apiSaved() : await firebaseSaved();
+  if (!found) redirect("/login?next=%2Fme%2Fsaved");
+  const saved = found.cards;
 
   const nothing =
     saved.contractors.length === 0 &&
@@ -139,7 +168,7 @@ export default async function SavedPage() {
     saved.requests.length === 0;
 
   return (
-    <MeShell title="المحفوظات">
+    <MeShell title="المحفوظات" wasCustomer={found.customer}>
       {/* What this browser saved as a guest joins the account first, once (the app's store at sign-in). */}
       {signInFrom(process.env) === "api" && <GuestSavedHandover />}
       {nothing ? (
