@@ -694,8 +694,9 @@ void main() {
     expect(_in('chatPlanTitle', 'ترميم مطبخ كامل'), findsOneWidget);
     expect(_inSome('chatPlanAdd', 'إضافة مرحلة'), findsOneWidget);
     expect(_inSome('chatPlanAdd', 'عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة $_name'), findsOneWidget);
-    expect(_inSome('chatPlanClose', 'إغلاق المشروع'), findsOneWidget);
-    expect(_inSome('chatPlanClose', 'طلب يُرسل إلى $_name، ولا يُغلق المشروع إلا بموافقة $_name'), findsOneWidget);
+    expect(_inSome('chatPlanClose', 'هل تم إنجاز المشروع؟'), findsOneWidget);
+    expect(_inSome('chatPlanClose', 'سيتم تحديد المشروع كمنجز بعد موافقة $_name'), findsOneWidget);
+    expect(_inSome('chatPlanClose', 'إغلاق المشروع'), findsNothing, reason: 'the owner, 20 Nov 2026: «إغلاق المشروع» read as a cancel');
     expect(_inSome('chatPlanCancel', 'تراجع'), findsOneWidget, reason: '«إلغاء» under the red «إغلاق المشروع» read as «إلغاء المشروع»');
     await _tap(tester, _key('chatPlanCancel'));
     expect(_key('chatPlanAdd'), findsNothing);

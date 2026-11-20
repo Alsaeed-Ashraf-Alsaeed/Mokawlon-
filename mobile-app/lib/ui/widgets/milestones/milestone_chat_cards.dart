@@ -5,7 +5,7 @@
 // A PROJECT'S MILESTONES IN ITS CHAT (design D; the owner, 18 Nov 2026). Every request and every answer is a message of the hire's
 // chat (0481). A request is a CARD on its sender's side, and only the newest card of a request still open carries buttons: the
 // other side accepts it or refuses it with a reason, the one who asked takes it back. An answer or a withdrawal is a LINE across
-// the chat. The «+» beside the camera opens the P1 sheet: «إضافة مرحلة», and «إغلاق المشروع» in red, whose C1 dialog names ONE
+// the chat. The «+» beside the camera opens the P1 sheet: «إضافة مرحلة», and «هل تم إنجاز المشروع؟» in red (the close), whose C1 dialog names ONE
 // milestone not done (never a count). Once the hire has ended, the R3 card at the foot of the chat asks each side to rate the other.
 
 import 'package:flutter/material.dart';
@@ -302,7 +302,7 @@ class MilestoneEndLine extends StatelessWidget {
 /// What the «+» beside the camera offers (P1).
 enum ChatPlanChoice { addMilestone, closeProject }
 
-/// P1: a sheet from the bottom with two big rows, «إغلاق المشروع» in red; null when it is closed without a choice.
+/// P1: a sheet from the bottom with two big rows, the close («هل تم إنجاز المشروع؟») in red; null when it is closed without a choice.
 Future<ChatPlanChoice?> showChatPlanSheet(BuildContext context, {required String projectTitle, required String otherName}) =>
     showModalBottomSheet<ChatPlanChoice>(
       context: context,
@@ -344,8 +344,9 @@ Future<ChatPlanChoice?> showChatPlanSheet(BuildContext context, {required String
               _PlanRow(
                 key: const ValueKey<String>('chatPlanClose'),
                 icon: Icons.warning_amber_rounded,
-                title: 'إغلاق المشروع',
-                sub: 'طلب يُرسل إلى $otherName، ولا يُغلق المشروع إلا بموافقة $otherName',
+                // The owner, 20 Nov 2026: «إغلاق المشروع» read as a cancel; the row asks whether it is done, and says what that does.
+                title: 'هل تم إنجاز المشروع؟',
+                sub: 'سيتم تحديد المشروع كمنجز بعد موافقة $otherName',
                 color: kMilestoneRed,
                 onTap: () => Navigator.of(sheet).pop(ChatPlanChoice.closeProject),
               ),
