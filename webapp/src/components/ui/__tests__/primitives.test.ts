@@ -93,8 +93,9 @@ describe("the morphing button: label → spinner → ✓ with its message", () =
     const resting = busyFace(html("idle", true));
     expect(resting?.[2]).toBe("جارٍ الإرسال…");
     expect(resting?.[1]).toMatch(/pointer-events-none opacity-0 translate-y-3/);
-    // Opacity and transform only, as every face.
-    expect(resting?.[1]).toMatch(/transition-\[opacity,transform\]/);
+    // Opacity and the moves only, as every face: Tailwind v4 writes translate and scale as properties of their own, so the
+    // list names them, or the lift and the rise land in one frame (V14).
+    expect(resting?.[1]).toMatch(/transition-\[opacity,transform,translate,scale\]/);
     // Today's default: the spinner alone on the face, the words in the live region only.
     for (const s of ["idle", "busy"] as MorphState[]) expect(busyFace(html(s))?.[2], s).toBe("");
     expect(html("busy")).toContain('<span class="sr-only" aria-live="polite">جارٍ الإرسال…</span>');

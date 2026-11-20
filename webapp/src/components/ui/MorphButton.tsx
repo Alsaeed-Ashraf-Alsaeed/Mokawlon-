@@ -54,7 +54,7 @@ export function MorphButton({
   variant?: "primary" | "outline" | "quiet";
 }) {
   const live = state === "busy" ? (busyLabel ?? "") : state === "done" ? doneLabel : state === "error" ? (errorLabel ?? "") : "";
-  const face = "col-start-1 row-start-1 inline-flex items-center justify-center gap-2 transition-[opacity,transform] duration-medium ease-[var(--ease-glide)]";
+  const face = "col-start-1 row-start-1 inline-flex items-center justify-center gap-2 transition-[opacity,transform,translate,scale] duration-medium ease-[var(--ease-glide)]";
   const off = "pointer-events-none opacity-0";
   return (
     <button

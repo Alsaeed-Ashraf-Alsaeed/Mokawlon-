@@ -516,7 +516,7 @@ export function SiteHeader() {
 
 /** Three lines that fold into a cross: two rotate, the middle one fades. */
 function Burger({ open }: { open: boolean }) {
-  const line = "absolute inset-x-0 h-[2px] rounded-full bg-current transition-[transform,opacity] duration-medium ease-[var(--ease-glide)]";
+  const line = "absolute inset-x-0 h-[2px] rounded-full bg-current transition-[translate,rotate,scale,opacity] duration-medium ease-[var(--ease-glide)]";
   return (
     <span aria-hidden="true" className="relative block h-3.5 w-5">
       <span className={`${line} top-0 ${open ? "translate-y-[6px] rotate-45" : ""}`} />

@@ -94,3 +94,46 @@ describe("the site's transitions name what they move (worker V13, 19 Nov 2026)",
     expect(unplayed).toEqual([]);
   });
 });
+
+// A transition held in a constant and a move added beside it in the className (worker V14, 20 Nov 2026): the units above judge
+// each string alone, so `const face = "… transition-[opacity,transform] …"` with `${face} -translate-y-3` passed while the
+// label's lift snapped. Each className that names a constant is judged with the constant's own class list joined to it.
+/** Each className={…} that names a constant holding a transition, joined to that constant's value. */
+export function joinedUnits(src: string): { name: string; unit: string }[] {
+  const out: { name: string; unit: string }[] = [];
+  for (const m of src.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*("[^"\n]*transition[^"\n]*"|`[^`]*transition[^`]*`)/g)) {
+    const [, name, value] = m;
+    for (const unit of units(src)) {
+      if (unit.startsWith("{") && new RegExp(`\\b${name}\\b`).test(unit)) out.push({ name, unit: `${value} ${unit}` });
+    }
+  }
+  return out;
+}
+
+describe("a transition held in a constant plays what is added beside it (worker V14, 20 Nov 2026)", () => {
+  const joined = sources(SRC)
+    .map((path) => relative(SRC, path))
+    .flatMap((file) => joinedUnits(readFileSync(join(SRC, file), "utf8")).map((j) => ({ file, ...j })));
+
+  it("the join itself: a move beside a constant that leaves it out is unplayed; named there, it plays", () => {
+    const src = 'const face = "transition-[opacity,transform] duration-medium";\n<span className={`${face} ${on ? "" : "-translate-y-3"}`} />';
+    expect(joinedUnits(src).map((j) => unplayedMoves(j.unit))).toEqual([["translate"]]);
+    expect(joinedUnits(src.replace("[opacity,transform]", "[opacity,transform,translate]")).map((j) => unplayedMoves(j.unit))).toEqual([[]]);
+    // The scan finds the site's own: MorphButton's three faces and the header's three burger lines at least.
+    expect(joined.filter((j) => j.file === "components/ui/MorphButton.tsx").length).toBeGreaterThanOrEqual(3);
+    expect(joined.filter((j) => j.file === "components/SiteHeader.tsx" && j.name === "line")).toHaveLength(3);
+  });
+
+  it("none leaves a move unplayed but the two the lead carries to their areas, written out", () => {
+    const unplayed = joined
+      .map(({ file, name, unit }) => ({ file, name, moves: unplayedMoves(unit) }))
+      .filter((u) => u.moves.length > 0)
+      .map((u) => `${u.file} ${u.name} ${u.moves.join(",")}`);
+    // Written out, never derived: each is another area's file, its fix in V-NEXT's «For the lead (V14)». When one is fixed,
+    // this list loses its line.
+    expect([...new Set(unplayed)].sort()).toEqual([
+      "components/me/SendButton.tsx face translate",
+      "components/offers/PriceTalkSheets.tsx face scale",
+    ]);
+  });
+});
