@@ -88,6 +88,19 @@ describe("«ملفي» answers a finger at 390", () => {
     for (const c of chips) expect(c.split(/\s+/)).toContain("max-sm:min-h-11");
   });
 
+  // The lead (20 Nov 2026), after A17: the floor made each chip 44px tall, but a short trade stayed narrower than a finger:
+  // «بناء» drew 42px wide at 390. Each chip has a 44px least width below sm too, so every trade answers 44x44.
+  it("each trade chip a contractor picks from: 44px wide at least below sm, so a short trade like «بناء» answers 44x44", () => {
+    const html = draw();
+    const chips = [...html.matchAll(/<button\b([^>]*\baria-pressed="(?:true|false)"[^>]*)>([^<]*)<\/button>/g)]
+      .map((m) => ({ label: m[2], classes: classOf(m[1]) }));
+    expect(chips.length).toBeGreaterThan(10);
+    expect(chips.map((c) => c.label)).toContain("بناء");
+    for (const c of chips) expect(c.classes).toEqual(expect.arrayContaining(["max-sm:min-h-11", "max-sm:min-w-11"]));
+    // A floor of its own, below sm only: from sm up the chips keep their look.
+    for (const c of chips) expect(c.classes.filter((k) => /(^|:)min-w-/.test(k))).toEqual(["max-sm:min-w-11"]);
+  });
+
   // A17 (20 Nov 2026), A16's NEXT 32, measured with harness sA15-hit.mjs at 390: the photo row's «اختر صورة» and «إزالة» stood
   // 38px, the two place selects 41px, and «متاح لاستقبال أعمال جديدة» 24px.
   it("«اختر صورة» and «إزالة»: a 44px floor below sm, their words centred", () => {

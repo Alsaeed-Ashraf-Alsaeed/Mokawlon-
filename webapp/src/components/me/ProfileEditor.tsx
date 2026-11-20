@@ -396,7 +396,8 @@ export function ProfileEditor({
           </p>
           {/* As V's Chip looks: the trades not picked lie quiet, a picked one fills with the brand green, each answers a
               press. Not the Chip itself: its ✓ slot widens each of the hundred, and at 390 the list ran 1,228px longer. The
-              outline is a ring, which takes no room, so the list wraps as it did. */}
+              outline is a ring, which takes no room, so the list wraps as it did. Below sm each answers a 44px finger both
+              ways: a 44px floor, and a 44px least width for the short trades («بناء» stood 42px wide). */}
           <div className="mt-3 flex flex-wrap gap-2">
             {TRADES.map((t) => {
               const on = services.includes(t.label);
@@ -406,7 +407,7 @@ export function ProfileEditor({
                   type="button"
                   onClick={() => toggleService(t.label)}
                   aria-pressed={on}
-                  className={`rounded-pill px-3 py-1.5 text-sm transition-[background-color,color,box-shadow,transform,scale] duration-fast active:scale-[0.97] max-sm:min-h-11 ${
+                  className={`rounded-pill px-3 py-1.5 text-sm transition-[background-color,color,box-shadow,transform,scale] duration-fast active:scale-[0.97] max-sm:min-h-11 max-sm:min-w-11 ${
                     on
                       ? "bg-accent text-white shadow-glow"
                       : "bg-surface text-ink-muted ring-1 ring-inset ring-line hover:text-accent hover:ring-accent/45"
