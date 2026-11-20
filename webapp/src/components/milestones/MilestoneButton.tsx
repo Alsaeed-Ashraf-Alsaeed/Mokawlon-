@@ -85,7 +85,7 @@ export function MilestoneButton({
         "transition-[transform,scale,background-color,border-color,color,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-emphasized)]",
         "active:scale-[0.97] disabled:cursor-not-allowed",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-        size === "lg" ? "min-h-12 px-6 text-[0.95rem]" : "min-h-10 px-4 text-sm",
+        size === "lg" ? "min-h-12 px-6 text-[0.95rem]" : "min-h-11 sm:min-h-10 px-4 text-sm",
         block ? "w-full" : "",
         TONES[tone],
         // Waiting on another step: faded, the words still readable. Its own step: full strength, its mark moving.

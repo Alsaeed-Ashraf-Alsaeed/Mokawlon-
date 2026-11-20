@@ -15,6 +15,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Chip } from "@/components/ui/Chip";
 import { Tabs } from "@/components/ui/Tabs";
 import { CloseButton } from "@/components/ui/Sheet";
+import { ChatsTabs } from "@/components/chat/ChatsTabs";
+import { MilestoneButton } from "@/components/milestones/MilestoneButton";
 
 const SRC = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
@@ -76,5 +78,40 @@ describe("44px on a phone", () => {
     const cls = /class="([^"]*)"/.exec(html)![1].replace(/&#x27;/g, "'").split(" ");
     expect(cls).toEqual(expect.arrayContaining(["relative", "size-10", "before:absolute", "before:-inset-0.5", "before:rounded-full", "before:content-['']"]));
     expect(cls.filter((c) => /^(?:max-sm:)?(?:min-)?(?:size|h|w)-/.test(c))).toEqual(["size-10"]);
+  });
+});
+
+// The finished areas' small targets, closed by V on the lead's list (worker V15, 20 Nov 2026), each measured at 390 in Chrome
+// with sV14-audit.mjs's hit test before and after (V-shots/harness/sV15-hit.mjs over the pages' shots).
+describe("44px on a phone, in the areas that finished", () => {
+  const classes = (html: string, open: RegExp) => [...html.matchAll(open)].map((m) => /class="([^"]*)"/.exec(m[0])![1].replace(/&#x27;/g, "'"));
+
+  it("the chats page: its three tabs are 44px tall below sm; its chips keep their 34px look with the band, in rows 12px apart", () => {
+    // Before: the tabs 39px, the chips 34px, none passing; after: 3 of 3 and 5 of 5. 34 + 2 x 5 = 44, and two rows' bands
+    // (5px each) fit the 12px gap between them without meeting.
+    const html = renderToStaticMarkup(createElement(ChatsTabs, { tab: { state: "open", kind: "all" }, counts: null }));
+    const [tabs, chips] = html.split('</nav>').slice(0, 2);
+    const tabCls = classes(tabs, /<a [^>]*>/g);
+    expect(tabCls).toHaveLength(3);
+    for (const c of tabCls) expect(c.split(" ")).toEqual(expect.arrayContaining(["flex", "items-center", "max-sm:min-h-11"]));
+    const chipCls = classes(chips, /<a [^>]*>/g);
+    expect(chipCls.length).toBeGreaterThanOrEqual(4);
+    for (const c of chipCls) {
+      expect(c.match(BAND)).toHaveLength(1);
+      expect(c.split(" ")).toContain("relative");
+      expect(c).not.toMatch(/min-h-/);
+    }
+    expect(chips).toMatch(/<nav [^>]*class="mt-1 flex flex-wrap gap-x-1\.5 gap-y-3 pt-3"/);
+  });
+
+  it("a milestone step's button is 44px tall below sm and 40px from sm, as drawn; the large one 48px", () => {
+    // Before: 40px on every page that draws one (the milestones page, its closing card, the room's cards, RateInChat's);
+    // after: 44px, each passing; RateInChat's card 304x194 -> 304x198, its button still 270px wide, its words cut as before.
+    const md = /class="([^"]*)"/.exec(renderToStaticMarkup(createElement(MilestoneButton, { label: "قبول", tone: "filled" })))![1].split(" ");
+    expect(md).toEqual(expect.arrayContaining(["min-h-11", "sm:min-h-10"]));
+    expect(md).not.toContain("min-h-10");
+    const lg = /class="([^"]*)"/.exec(renderToStaticMarkup(createElement(MilestoneButton, { label: "قبول", tone: "filled", size: "lg" })))![1].split(" ");
+    expect(lg).toContain("min-h-12");
+    expect(lg.filter((c) => /min-h-/.test(c))).toEqual(["min-h-12"]);
   });
 });

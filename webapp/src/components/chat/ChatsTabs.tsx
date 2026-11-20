@@ -38,7 +38,7 @@ export function ChatsTabs({ tab, counts }: { tab: ChatsTab; counts: UnreadTabs["
               href={chatsHref({ state, kind: "all" })}
               spinner={false}
               aria-current={on ? "page" : undefined}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[15px] transition-[color,background-color,border-color,box-shadow,scale] duration-fast active:scale-[0.96] motion-reduce:active:scale-100 ${
+              className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[15px] max-sm:min-h-11 transition-[color,background-color,border-color,box-shadow,scale] duration-fast active:scale-[0.96] motion-reduce:active:scale-100 ${
                 on ? "bg-white font-bold text-accent shadow-soft" : "font-semibold text-ink-muted hover:text-ink"
               }`}
             >
@@ -60,7 +60,7 @@ export function ChatsTabs({ tab, counts }: { tab: ChatsTab; counts: UnreadTabs["
               href={chatsHref({ state: tab.state, kind })}
               spinner={false}
               aria-current={on ? "true" : undefined}
-              className={`relative shrink-0 rounded-full px-3 py-1.5 text-[13px] transition-[color,background-color,border-color,box-shadow,scale] duration-fast active:scale-[0.96] motion-reduce:active:scale-100 ${
+              className={`relative shrink-0 rounded-full px-3 py-1.5 text-[13px] before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-[''] transition-[color,background-color,border-color,box-shadow,scale] duration-fast active:scale-[0.96] motion-reduce:active:scale-100 ${
                 on
                   ? "bg-accent font-bold text-white"
                   : "border border-line bg-surface font-semibold text-ink hover:border-accent/50 hover:text-accent"
