@@ -22,6 +22,7 @@ import '../widgets/quotes/quote_widgets.dart';
 import 'chat_room_page.dart';
 import 'my_quote_page.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// "عروضي" — every offer the signed-in contractor has filed, in one place.
 ///
@@ -235,6 +236,8 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
   Future<void> _messageCustomer(MyOffer offer) async {
     final ChatCubit? chat = _chat();
     if (_messagingKey != null || chat == null) return;
+    // Contact: Nafath first (0498; the owner, 20 Nov 2026: «to message anyone you have to verify through nafath first»).
+    if (!await requireNafath(context) || !mounted) return;
     final NavigatorState navigator = Navigator.of(context);
     final String phone = userPhone ?? '';
     setState(() => _messagingKey = offer.key);

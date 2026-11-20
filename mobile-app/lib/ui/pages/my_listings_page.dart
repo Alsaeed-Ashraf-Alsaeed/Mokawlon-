@@ -19,6 +19,7 @@ import '../widgets/taken_down.dart';
 import 'listing_form_page.dart';
 import 'listing_page.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// «عروضي»: the signed-in seller's listings in every status — including the
 /// refused ones, because this is the only place the refusal reason is shown,
@@ -329,6 +330,8 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
         _openComposer(existing: whole ?? listing);
         return;
       case 'toggleActive':
+        // Switched back on, it is shown again: Nafath first (0498). Switching off is never asked.
+        if (!listing.isActive && (!await requireNafath(context) || !mounted)) return;
         setState(() => _busyIds.add(listing.id));
         await cubit.setAvailability(listing, isActive: !listing.isActive);
         if (!mounted) return;
@@ -375,6 +378,8 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
           ),
         );
         if (next == null || next == listing.dealStatus || !mounted) return;
+        // Taken back from sold, it is on sale again: Nafath first (0498). Marking it sold or reserved is never asked.
+        if (listing.dealStatus == ListingDealStatus.sold && (!await requireNafath(context) || !mounted)) return;
         setState(() => _busyIds.add(listing.id));
         await cubit.setAvailability(listing, dealStatus: next);
         if (!mounted) return;

@@ -56,6 +56,7 @@ import '../widgets/home/remote_image.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import 'idea_photo_page.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// Whether a handed-in model must be fetched before it is the profile: false
 /// only for a model read whole from C2's detail ([UserModel.isPublicProfile]),
@@ -907,6 +908,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
       showAlertToast('تعذر فتح المحادثة، حاول مرة أخرى', context);
       return;
     }
+    // Contact: Nafath first (0498; the owner, 20 Nov 2026: «to message anyone you have to verify through nafath first»).
+    if (!await requireNafath(context) || !mounted) return;
 
     setState(() => _openingChat = true);
     try {
@@ -1034,9 +1037,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
     );
   }
 
-  /// Opens the project picker for inviting this contractor to bid.
-  void _openInviteSheet() {
-    showModalBottomSheet<void>(
+  /// Opens the project picker for inviting this contractor to bid. An invitation contacts them: Nafath first (0498),
+  /// before the picker, so nobody picks a project to be refused at the end.
+  Future<void> _openInviteSheet() async {
+    if (!await requireNafath(context) || !mounted) return;
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

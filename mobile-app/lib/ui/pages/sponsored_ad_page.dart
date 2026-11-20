@@ -28,6 +28,7 @@ import '../widgets/request/site_photos.dart';
 import '../widgets/sponsored/sponsored_card.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/ad_queue_api.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// One sponsored announcement in full.
 ///
@@ -116,6 +117,8 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
     final UserModel? me = context.read<UsersCubit>().currentUserModel;
     final String myPhone = me?.phone ?? userPhone ?? '';
     if (myPhone.isEmpty) return;
+    // Contact: Nafath first (0498; the owner, 20 Nov 2026: «to message anyone you have to verify through nafath first»).
+    if (!await requireNafath(context) || !mounted) return;
 
     setState(() => _openingChat = true);
     try {

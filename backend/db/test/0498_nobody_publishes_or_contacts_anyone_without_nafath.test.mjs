@@ -21,13 +21,21 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
-const TAG = `q497-${process.pid}-`;
+const TAG = `q498-${process.pid}-`;
 const ON = '{"requiredForPublishers": true}';
 const NAFATH = { code: '42501', constraint: 'nafath_required' };
 let db, app, n = 0, hadSwitch;
+
+// S4 of the shared server's after-migrate.sql, READ FROM THE FILE, so what this runs is what a deploy runs.
+const AFTER_MIGRATE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'staging', 'after-migrate.sql'), 'utf8');
+const S4s = AFTER_MIGRATE.match(/INSERT INTO app_config \(key, value, note, is_public\)\nVALUES \('nafath'[\s\S]*?SELECT key, value FROM app_config WHERE key = 'nafath';/g);
+const S4 = S4s?.length === 1 ? S4s[0] : null;
 
 /** Several statements in ONE transaction, as `role` (the ETL, or a person), the first row's id passed to later steps. */
 const inOne = async (role, who, steps) => {
@@ -372,5 +380,24 @@ describe('0498 nobody publishes anything or contacts anyone without Nafath', () 
     assert.equal(await refusal(() => asActor(plain, "UPDATE listings SET deal_status = 'sold' WHERE id = $1", [g])), null, 'marking a good sold');
     const q3 = await quote(builder, await openProject(customer), 'etl');
     assert.equal(await refusal(() => asApp(builder, 'SELECT application_withdraw($1)', [q3])), null, 'withdrawing a quote');
+  });
+});
+
+describe('0498 S4: the shared server turns the switch on at every deploy (after-migrate.sql)', () => {
+  test('one statement, found in the file; it turns the switch on, keeps the row\'s other fields, and runs again unchanged', async () => {
+    assert.ok(S4, 'S4 is not in after-migrate.sql exactly once');
+    const run = async () => { await db.query('BEGIN'); try { await db.query(S4); await db.query('COMMIT'); } catch (e) { await db.query('ROLLBACK'); throw e; } };
+    const row = async () => (await db.query("SELECT value FROM app_config WHERE key = 'nafath'")).rows.map((r) => r.value);
+    await switchTo(null);
+    await run();
+    assert.deepEqual(await row(), [{ requiredForPublishers: true }]);
+    assert.equal((await db.query('SELECT nafath_required() AS v')).rows[0].v, true, 'the row S4 writes does not turn the guards on');
+    await run();
+    assert.deepEqual(await row(), [{ requiredForPublishers: true }], 'a second deploy changed the row');
+    // Turned off by hand in the meantime, with a field of its own: the deploy turns it back on and keeps the field.
+    await switchTo('{"requiredForPublishers": false, "kept": 1}');
+    await run();
+    assert.deepEqual(await row(), [{ requiredForPublishers: true, kept: 1 }]);
+    await switchTo(null);
   });
 });

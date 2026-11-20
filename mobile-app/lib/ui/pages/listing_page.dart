@@ -34,6 +34,7 @@ import 'package:real_state/data/api/listing_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// Opens the detail page, carrying the marketplace's cubit onto the route.
 ///
@@ -704,6 +705,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     final String myPhone = me?.phone ?? userPhone ?? '';
     final ChatParty other = _publisher(phone);
     if (myPhone.isEmpty || myPhone == other.phone) return;
+    // Contact: Nafath first (0498; the owner, 20 Nov 2026: «to message anyone you have to verify through nafath first»).
+    if (!await requireNafath(context) || !mounted) return;
 
     setState(() => _openingChat = true);
     try {

@@ -9,6 +9,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
+import 'package:real_state/ui/widgets/nafath/nafath_guard.dart';
 
 /// The colour and icon a lifecycle state renders as, defined once so the pill
 /// here and the chip on `ProjectCard` cannot drift apart.
@@ -131,6 +132,9 @@ Future<bool> toggleProjectOpen(BuildContext context, AskedService s, {VoidCallba
   if (closing) {
     final bool confirmed = await _askToClose(context) ?? false;
     if (!confirmed || !context.mounted) return false;
+  } else if (!await requireNafath(context) || !context.mounted) {
+    // A reopen publishes the project again: Nafath first (0498). A close is never asked.
+    return false;
   }
   final UsersCubit usersCubit = context.read<UsersCubit>();
   onWriting?.call();

@@ -70,7 +70,11 @@ class NafathConfig {
   /// [decide] reads (core's `nafathGate`). A test hands [client] to answer the
   /// route through the source the screens build.
   static NafathGateSource chooseSource({http.Client? client}) =>
-      ApiNafathGateSource(ApiClient.fromEnvironment(client: client));
+      debugSource ?? ApiNafathGateSource(ApiClient.fromEnvironment(client: client));
+
+  /// A test's gate in place of `GET /config/nafath`, wherever the source is chosen ([chooseSource]).
+  @visibleForTesting
+  static NafathGateSource? debugSource;
 
   /// The one read this app makes, reused for the rest of the run.
   ///
@@ -165,13 +169,15 @@ class NafathCopy {
 
   factory NafathCopy.of(NafathGate gate, {bool soon = kNafathComingSoon}) => gate.requiredForPublishers
       ? const NafathCopy._(
+          // Every publish and every contact since 0498 (the owner, 20 Nov 2026: «no one can publish a project or a good or
+          // contacting anyone without nafath verficatIon»), no longer property adverts alone.
           title: 'التوثيق عبر النفاذ الوطني مطلوب',
-          body: 'تشترط الهيئة العامة للعقار توثيق هوية كل من ينشر إعلاناً '
-              'عقارياً عبر النفاذ الوطني الموحد. وثّق هويتك مرة واحدة لتتمكن '
-              'من النشر.',
+          body: 'لا يمكن النشر أو التواصل مع أحد على المنصة قبل توثيق هويتك '
+              'عبر النفاذ الوطني الموحد. وثّق هويتك مرة واحدة لتتمكن من النشر '
+              'والتواصل.',
           cta: 'وثّق هويتك عبر النفاذ',
           blocked:
-              'لا يمكن نشر إعلان عقاري قبل توثيق هويتك عبر النفاذ الوطني الموحد.',
+              'لا يمكن النشر أو التواصل قبل توثيق هويتك عبر النفاذ الوطني الموحد.',
         )
       : soon
           ? const NafathCopy._(

@@ -21,6 +21,7 @@ import '../widgets/taken_down.dart';
 import 'sponsored_ad_form_page.dart';
 import 'sponsored_ad_page.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// إعلاناتي — the author's own announcements, in every status.
 ///
@@ -104,6 +105,8 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
   }
 
   Future<void> _togglePause(SponsoredAd ad) async {
+    // Switched back on, it is shown again: Nafath first (0498). A pause is never asked.
+    if (!ad.isActive && (!await requireNafath(context) || !mounted)) return;
     setState(() => _busyIds.add(ad.id));
     final SponsoredCubit cubit = context.read<SponsoredCubit>();
     final bool ok = await cubit.setActive(ad: ad, isActive: !ad.isActive);
@@ -137,6 +140,8 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
       confirmText: 'إعادة النشر',
     );
     if (!confirmed || !mounted) return;
+    // A renewal publishes it again: Nafath first (0498).
+    if (!await requireNafath(context) || !mounted) return;
 
     setState(() => _busyIds.add(ad.id));
     final String? refused = await context.read<SponsoredCubit>().renew(ad);

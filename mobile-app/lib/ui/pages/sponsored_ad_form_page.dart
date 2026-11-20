@@ -26,6 +26,7 @@ import '../widgets/home/remote_image.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/request/trade_picker.dart';
 import '../widgets/sponsored/sponsored_card.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// Field ceilings, mirroring the API's (ad-routes.ts).
 ///
@@ -249,6 +250,10 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       _say('انتهت جلسة الدخول. سجّل الدخول مرة أخرى لنشر إعلانك');
       return;
     }
+
+    // Nafath before the write (0498; the owner, 20 Nov 2026, of sponsored ads: «1- yes anythng should require nafath»): a
+    // new ad and an edit alike (an edit sends it back to review), the sheet over the form, which goes on once verified.
+    if (!await requireNafath(context) || !mounted) return;
 
     setState(() {
       _busy = true;

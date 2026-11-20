@@ -111,7 +111,8 @@ const Map<String, String> kApiMessages = <String, String>{
   'licence_expired': 'انتهت صلاحية رخصة الإعلان',
   'run_ended': 'انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد',
   'ad_run_ended': 'انتهت مدة عرض هذا الإعلان، أعد نشره ليُعرض من جديد',
-  'nafath_required': 'يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية',
+  // 0498 (the owner, 20 Nov 2026): every publish and every contact, a `forbidden` by this reason ([apiMessage]).
+  'nafath_required': 'وثّق هويتك عبر النفاذ الوطني أولًا — لا يمكن النشر أو التواصل مع أحد قبل التوثيق',
   'not_hired': 'التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة',
   // A hire not yet done or cancelled (owner, 9 Nov: both sides rate once the project is done or
   // cancelled; 0389's 409).
@@ -285,6 +286,8 @@ String apiMessage(ApiException e) {
   if (e.code == 'conflict' && e.reason != null && kApiConflictMessages.containsKey(e.reason)) {
     return kApiConflictMessages[e.reason]!;
   }
+  // The Nafath refusal (0498), which every route gives by this reason: «غير مسموح» alone would not say what to do.
+  if (e.code == 'forbidden' && e.reason == 'nafath_required') return kApiMessages['nafath_required']!;
   if (e.code == 'cooldown' && e.retryAfterSeconds != null) {
     return 'برجاء الانتظار ${_secondsLeft(e.retryAfterSeconds!)} قبل طلب كود جديد';
   }

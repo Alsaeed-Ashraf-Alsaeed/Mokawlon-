@@ -52,6 +52,7 @@ import 'my_quote_page.dart';
 import 'notifications_page.dart' show resolveNotificationTarget;
 import 'project_milestones_page.dart';
 import 'project_offers_page.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// The longest message the server takes (chat-routes.ts, 4000); the site's box stops there too.
 const int kMaxChatMessageChars = 4000;
@@ -725,6 +726,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     final String text = _composer.text.trim();
     final File? photo = _pendingPhoto;
     if (text.isEmpty && photo == null) return;
+    // A message or a photo sent: Nafath first (0498; the owner, 20 Nov 2026: «to message anyone you have to verify through
+    // nafath first»). Before the composer is cleared, so what was typed stays when the sheet is closed unverified.
+    if (!await requireNafath(context) || !mounted) return;
     _composer.clear();
     setState(() {
       _pendingPhoto = null;

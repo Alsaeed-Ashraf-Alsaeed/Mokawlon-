@@ -12,6 +12,13 @@
 --     git: the list is PLATFORM_PHONES in /opt/mkstage/.env, handed to psql the same way as MODERATOR_PHONES. It MARKS and never unmarks,
 --     as S2 never revokes: a number taken out of the list keeps its mark until someone clears it by hand. A deleted account is not
 --     marked. Run word for word by backend/db/test/staging-platform-account.test.mjs, which reads it from this file.
+-- S4  NOBODY PUBLISHES OR CONTACTS ANYONE WITHOUT NAFATH (owner, 20 Nov 2026, first-hand: «no one can publish a project or a good
+--     or contacting anyone without nafath verficatIon», «so to publish a good or a project or to message anyone you have to verify
+--     through nafath first», «1- yes anythng should require nafath»). Migration 0498 reads this row: while it is on, an account
+--     Nafath has not verified is refused every new project, good, property advert and sponsored ad, and every chat, message,
+--     quote, price round, site visit and invitation. Setting the field false, or deleting the row, stops the asking for everyone
+--     at once (the way out if Nafath itself stops answering); the next deploy turns it on again. Other fields of the row are
+--     kept. Run word for word by backend/db/test/0498_nobody_publishes_or_contacts_anyone_without_nafath.test.mjs.
 
 INSERT INTO app_config (key, value, note, is_public)
 VALUES ('moderator_second_factor', '{"required": false}'::jsonb,
@@ -31,3 +38,9 @@ UPDATE accounts a SET is_platform = true
    AND a.deleted_at IS NULL
    AND a.is_platform IS DISTINCT FROM true;
 SELECT count(*)::int AS platform FROM accounts WHERE is_platform AND deleted_at IS NULL;
+
+INSERT INTO app_config (key, value, note, is_public)
+VALUES ('nafath', '{"requiredForPublishers": true}'::jsonb,
+        'Owner decision, 20 Nov 2026: nobody publishes or contacts anyone without Nafath (0498), test server and shipped app. Set requiredForPublishers false, or delete this row, to stop asking.', false)
+ON CONFLICT (key) DO UPDATE SET value = app_config.value || EXCLUDED.value, note = EXCLUDED.note;
+SELECT key, value FROM app_config WHERE key = 'nafath';

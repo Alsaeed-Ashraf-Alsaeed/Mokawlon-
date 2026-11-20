@@ -22,11 +22,16 @@ class NafathVerifySheet extends StatefulWidget {
     this.gate = NafathGate.off,
     this.resume,
     this.onVerified,
+    this.why,
     this.pollEvery = const Duration(seconds: 3),
   }) : super(key: key);
 
   final bool intro;
   final NafathGate gate;
+
+  /// Why the sheet opened, said on the national id's step: a door that publishes or contacts asked first
+  /// ([requireNafath], kNafathFirstLine). Null from the home, «حسابي» and the property form, which say it themselves.
+  final String? why;
 
   /// A live attempt to show again (the app was closed while its number was up).
   final NafathAttempt? resume;
@@ -228,6 +233,10 @@ class _NafathVerifySheetState extends State<NafathVerifySheet> with WidgetsBindi
   List<Widget> _idStep() => <Widget>[
         Text('التوثيق عبر النفاذ الوطني', style: AppTheme.title),
         SizedBox(height: 8.h),
+        if (widget.why != null) ...<Widget>[
+          Text(widget.why!, key: const ValueKey<String>('nafathWhy'), style: AppTheme.body.copyWith(height: 1.8)),
+          SizedBox(height: 8.h),
+        ],
         Text('اكتب رقم الهوية الوطنية أو الإقامة، وسيصلك طلب في تطبيق نفاذ لتختار فيه الرقم الذي يظهر هنا.',
             style: AppTheme.caption.copyWith(height: 1.8)),
         SizedBox(height: 14.h),
@@ -296,7 +305,7 @@ class _NafathVerifySheetState extends State<NafathVerifySheet> with WidgetsBindi
         Text('تم توثيق هويتك عبر نفاذ', key: const ValueKey<String>('nafathDone'),
             style: AppTheme.title, textAlign: TextAlign.center),
         SizedBox(height: 6.h),
-        Text('تظهر علامة «موثّق عبر نفاذ» على حسابك، ويمكنك الآن نشر الإعلانات العقارية.',
+        Text('تظهر علامة «موثّق عبر نفاذ» على حسابك، ويمكنك الآن النشر والتواصل على المنصة.',
             style: AppTheme.caption.copyWith(height: 1.8), textAlign: TextAlign.center),
         SizedBox(height: 18.h),
         _primary('nafathFinish', 'تم', () => _close(true)),
@@ -347,12 +356,13 @@ Future<bool> showNafathVerifySheet(
   NafathGate gate = NafathGate.off,
   NafathAttempt? resume,
   Future<void> Function()? onVerified,
+  String? why,
 }) async =>
     await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppTheme.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20.r))),
-      builder: (_) => NafathVerifySheet(intro: intro, gate: gate, resume: resume, onVerified: onVerified),
+      builder: (_) => NafathVerifySheet(intro: intro, gate: gate, resume: resume, onVerified: onVerified, why: why),
     ) ??
     false;

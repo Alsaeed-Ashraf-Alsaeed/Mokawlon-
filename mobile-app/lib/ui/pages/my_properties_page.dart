@@ -29,6 +29,7 @@ import '../widgets/rega/fal_check_card.dart';
 import '../widgets/taken_down.dart';
 import 'property_form_page.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// «عقاراتي»: the signed-in user's listings in every status — including the
 /// refused ones, because this is the only place the rejection reason is
@@ -452,6 +453,8 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
         _openComposer(existing: whole ?? property);
         return;
       case 'toggleActive':
+        // Switched back on, it is shown again: Nafath first (0498). Switching off is never asked.
+        if (!property.isActive && (!await requireNafath(context) || !mounted)) return;
         setState(() => _busyIds.add(property.id));
         final bool ok = await cubit.setOwnerFlags(
           property: property,
@@ -500,6 +503,8 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
           ),
         );
         if (next == null || next == property.dealStatus || !mounted) return;
+        // Taken back from closed, it is offered again: Nafath first (0498). Closing or reserving is never asked.
+        if (property.dealStatus == PropertyDealStatus.closed && (!await requireNafath(context) || !mounted)) return;
         setState(() => _busyIds.add(property.id));
         final bool ok =
             await cubit.setOwnerFlags(property: property, dealStatus: next);

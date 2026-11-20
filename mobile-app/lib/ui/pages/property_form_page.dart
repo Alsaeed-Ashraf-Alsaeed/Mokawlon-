@@ -324,22 +324,17 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   /// check narrower than the rule sends somebody through five steps to be
   /// refused by the server at the end.
   ///
-  /// And it must not be WIDER either, which is what `!_isEditing` is for.
-  /// `publisherIdentityOk()` guards `properties` **create** and nothing else,
-  /// deliberately: whether advertisers who already published must be retired or
-  /// grandfathered is REGA's call (`TODO.md` task 75), and create-only means
-  /// the default is grandfathered. Blocking an edit would answer that question
-  /// by accident, in the strictest direction — and editing is also how a lapsed
-  /// licence is RENEWED, so it would strand an unverified advertiser with a
-  /// listing they can neither renew nor correct.
+  /// An edit too while the gate is on (0498; the owner, 20 Nov 2026, of property adverts: «1- yes anythng should require
+  /// nafath»): an edit sends the advert back to review, and the server refuses it to an unverified owner as it refuses
+  /// a new one. Until 0498 the guard held creates only, and this held edits out with it (grandfathered by default,
+  /// `TODO.md` task 75); the owner's word settles that question, and «لا يمكن» comes before the edit, not after it.
   ///
   /// And since 18 Nov 2026 (owner: «at the last step ask them to verify through nafath to continue»), also while the
-  /// server offers Nafath in the app ([_nafathOffered]), gate or not: the last step asks for it, and «إرسال للمراجعة»
-  /// opens the Nafath sheet first.
+  /// server offers Nafath in the app ([_nafathOffered]), gate or not: the last step of a NEW advert asks for it, and
+  /// «إرسال للمراجعة» opens the Nafath sheet first.
   bool get _nafathBlocks =>
-      !_isEditing &&
       !_nafathDone &&
-      (_nafathGate.requiredForPublishers || _nafathOffered);
+      (_nafathGate.requiredForPublishers || (!_isEditing && _nafathOffered));
 
   /// Nafath in the app is on: `GET /nafath/mfa/current` answered, or failed for any reason but `not_configured` (the
   /// one answer that says it is off). A server that did not answer, or answered an error, does not let the form skip
@@ -384,7 +379,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   /// elsewhere), and whether Nafath is on. The FAL card reads itself again ([FalCheckCard]). What was typed stays.
   @override
   Future<void> readAgain() async {
-    if (_isEditing || _nafathDone) return;
+    if (_nafathDone) return;
     try {
       await _users?.readMeAgain();
     } catch (_) {}
@@ -405,7 +400,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   }
 
   Widget _nafathCard() {
-    if (_isEditing) return const SizedBox.shrink();
+    if (_isEditing && !_nafathBlocks) return const SizedBox.shrink();
     if (_nafathDone) {
       return Padding(
         padding: EdgeInsets.only(bottom: 14.h),
@@ -519,7 +514,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_usersHeard == null && !_isEditing) {
+    // An edit too since 0498: its «إعادة الإرسال للمراجعة» asks for Nafath while the gate is on.
+    if (_usersHeard == null) {
       _usersHeard = _users?.stream.listen((_) => _followMe());
       _followMe();
     }

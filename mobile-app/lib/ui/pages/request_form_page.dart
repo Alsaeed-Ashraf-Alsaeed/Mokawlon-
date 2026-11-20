@@ -34,6 +34,7 @@ import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/request/trade_picker.dart';
 import '../widgets/reviews/review_words_limit.dart' show CodePointLimit;
+import '../widgets/nafath/nafath_guard.dart';
 
 /// Field ceilings: the API's draft schema (request-routes.ts), held in
 /// `request_draft_rules.dart`, where a test reads them out of the route.
@@ -634,6 +635,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
       setState(() => _error = 'اختر مدينتك قبل نشر الطلب');
       return;
     }
+
+    // Nafath before the write (0498; the owner, 20 Nov 2026): a new project and an edit alike, the sheet over the form,
+    // which goes on once verified. Closed unverified, nothing is sent and the form stays as it is.
+    if (!await requireNafath(context) || !mounted) return;
 
     setState(() {
       _busy = true;

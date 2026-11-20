@@ -27,6 +27,7 @@ import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
+import '../widgets/nafath/nafath_guard.dart';
 
 /// Field ceilings, mirroring the API's draft schema (`DRAFT_BODY`,
 /// listing-routes.ts) and `LISTING_LIMITS` in `webapp/src/lib/models/listing.ts`.
@@ -467,6 +468,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
       setState(() => _error = ListingsCubit.tooManyPendingText);
       return;
     }
+
+    // Nafath before the write (0498; the owner, 20 Nov 2026): a new good and an edit alike (an edit sends it back to
+    // review), the sheet over the form, which goes on once verified.
+    if (!await requireNafath(context) || !mounted) return;
 
     setState(() {
       _busy = true;

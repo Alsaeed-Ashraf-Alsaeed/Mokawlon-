@@ -110,7 +110,8 @@ void main() {
           NafathCopy.of(const NafathGate(requiredForPublishers: true));
       expect(copy.blocked, isNotEmpty);
       expect(copy.title, 'التوثيق عبر النفاذ الوطني مطلوب');
-      expect(copy.body, contains('الهيئة العامة للعقار'));
+      // Every publish and every contact since 0498 (the owner, 20 Nov 2026), no longer REGA's property adverts alone.
+      expect(copy.body, contains('لا يمكن النشر أو التواصل مع أحد على المنصة'));
     });
 
     test('the call to action is the same either way', () {

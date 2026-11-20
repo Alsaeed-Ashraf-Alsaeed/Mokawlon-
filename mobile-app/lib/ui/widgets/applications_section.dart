@@ -53,6 +53,7 @@ import 'quotes/quote_journey.dart';
 import 'quotes/quote_widgets.dart';
 import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
+import 'nafath/nafath_guard.dart';
 
 /// «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16): the customer's other exit from a hired
 /// project, beside «تم إنجاز المشروع». Asked in TWO steps, as closing is (the owner, 18 Nov 2026):
@@ -764,6 +765,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// milestones first (the owner, 18 Nov 2026: «modify the milestones prices so they edit then accept»): re-split, then
   /// accepted with them in one write (0489's stages_mismatch otherwise).
   Future<void> _acceptPrice(ServiceApplication application) async {
+    // A price answered is a round to the other side: Nafath first (0498), whichever of the three answers.
+    if (!await requireNafath(context) || !mounted) return;
     if (!_isOwner && application.stagesPriced && application.stagedTotal != application.standingPrice) {
       setState(() => _roundBusyFor = application.quoteKey);
       await showStagesToAcceptSheet(context,
@@ -778,6 +781,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// «رفض السعر»: the other side's latest price refused, with an optional reason.
   Future<void> _declinePrice(ServiceApplication application) async {
+    if (!await requireNafath(context) || !mounted) return;
     setState(() => _roundBusyFor = application.quoteKey);
     await showDeclinePriceSheet(context, usersCubit: _usersCubit, askedService: widget.askedService, application: application);
     if (!mounted) return;
@@ -792,6 +796,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// never-self-approve clause in `firestore.rules` untouched, and leaves
   /// «قبلت العرض» meaning the one thing it has always meant.
   Future<void> _openCounterSheet(ServiceApplication application) async {
+    if (!await requireNafath(context) || !mounted) return;
     setState(() => _roundBusyFor = application.quoteKey);
     await showNewPriceSheet(context,
         usersCubit: _usersCubit, askedService: widget.askedService, application: application, asContractor: !_isOwner);
@@ -812,6 +817,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       );
 
   Future<void> _openApplySheet() async {
+    // A quote, new or filed again, contacts the customer: Nafath first (0498), before the sheet, so nobody writes a quote
+    // to be refused at the end.
+    if (!await requireNafath(context) || !mounted) return;
     // Re-editing an offer opens on what was sent, not on a blank form: a
     // contractor nudging their price down by 5% should not have to retype the
     // whole thing, and a cleared field would look like a withdrawn quote.
@@ -1070,6 +1078,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }) async {
     final UserModel? me = _usersCubit.currentUserModel;
     if (me == null) return;
+    // A visit proposed or confirmed: Nafath first (0498). Declining one is never asked.
+    if (status != SiteVisitStatus.declined && (!await requireNafath(context) || !mounted)) return;
 
     setState(() => _visitBusyFor = application.quoteKey);
     try {
@@ -1165,6 +1175,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       );
       return;
     }
+    // A hire opens the project's chat with the contractor: Nafath first (0498), before any question about it.
+    if (!await requireNafath(context) || !mounted) return;
 
     // The customer's own price still waits on the contractor: a hire now is at the contractor's price, not theirs (0489;
     // the plan's C7). Asked first, in so many words.
@@ -1328,6 +1340,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// scrolls past their project — the customer's number is still never shown,
   /// and it is the customer initiating here, on their own project.
   Future<void> _message(ServiceApplication application) async {
+    if (!await requireNafath(context) || !mounted) return;
     final navigator = Navigator.of(context);
     final chatCubit = BlocProvider.of<ChatCubit>(context);
     final me = _usersCubit.currentUserModel;
@@ -1379,6 +1392,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// pair), or one about this project when none stands, and its room. A project the server does not
   /// hold this contractor on (un-hired meanwhile, or gone) is refused in the API's own sentence.
   Future<void> _openCustomerChat() async {
+    if (!await requireNafath(context) || !mounted) return;
     final navigator = Navigator.of(context);
     final chatCubit = BlocProvider.of<ChatCubit>(context);
     final me = _usersCubit.currentUserModel;
