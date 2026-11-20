@@ -108,12 +108,14 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
   /// Whether a contractor is looking at the requests matching their own trades
   /// rather than at everything posted in the Kingdom.
   ///
-  /// Defaults **on**, and is only safe to default on because an uncategorised
-  /// request matches everyone: the back catalogue and anything posted without a
-  /// category still arrive. A contractor whose profile lists no services at all
-  /// gets the unfiltered feed, because filtering by an empty set would show
-  /// them nothing.
-  bool _matchMyTrades = true;
+  /// Defaults **off**: every contractor sees every project (the owner,
+  /// 20 November 2026: «any contractor should see any project»). It used to
+  /// default on, which hid every project outside the services a contractor had
+  /// listed, so a contractor with one service saw a fraction of the board. The
+  /// switch stays as an opt-in for a contractor who wants the narrower feed;
+  /// when on, an uncategorised request still matches everyone, and a contractor
+  /// whose profile lists no services gets the unfiltered feed.
+  bool _matchMyTrades = false;
 
   /// The signed-in contractor's own services, or empty for anyone else.
   List<String> get _myTrades {
