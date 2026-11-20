@@ -617,7 +617,7 @@ export function PropertyForm({
   const label = "mb-2 block text-sm font-bold text-ink-muted";
   const panel = { step, travel };
   const chip = (active: boolean) =>
-    `rounded-full border px-4 py-2 text-sm font-medium transition-colors duration-fast ${
+    `rounded-full border px-4 py-2 text-sm font-medium max-sm:min-h-11 transition-[color,background-color,border-color,scale] duration-fast active:scale-[0.97] ${
       active
         ? "border-accent bg-accent text-white"
         : "border-line bg-surface text-ink-muted hover:border-accent/50 hover:text-accent"
@@ -871,7 +871,7 @@ export function PropertyForm({
               placeholder="مثال: 850000"
               onChange={(e) => setPrice(keepDigits(e.target.value))}
             />
-            <label className="mt-2 flex items-start gap-2 text-sm">
+            <label className="mt-2 flex items-start gap-2 text-sm max-sm:min-h-11">
               <input
                 type="checkbox"
                 className="mt-1"
@@ -1106,7 +1106,7 @@ export function PropertyForm({
         </div>
         )}
 
-        <label className="mt-4 flex items-start gap-2 text-sm">
+        <label className="mt-4 flex items-start gap-2 text-sm max-sm:min-h-11">
           <input
             type="checkbox"
             className="mt-1"

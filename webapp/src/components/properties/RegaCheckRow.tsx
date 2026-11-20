@@ -57,9 +57,9 @@ export function RegaCheckRow({
         disabled={disabled || busy || ok}
         aria-label={ok ? REGA_WORDS.adOk : undefined}
         whileTap={still || ok || busy ? undefined : { scale: 0.96 }}
-        className={`relative grid h-10 shrink-0 place-items-center overflow-hidden text-sm font-bold text-white shadow-soft transition-colors duration-200 ${
+        className={`relative grid h-10 shrink-0 place-items-center overflow-hidden text-sm font-bold text-white shadow-soft transition-colors duration-200 max-sm:h-11 ${
           ok
-            ? "w-10 rounded-full bg-emerald-600"
+            ? "w-10 rounded-full bg-emerald-600 max-sm:w-11"
             : "min-w-28 rounded-xl bg-accent px-4 hover:bg-accent-strong disabled:opacity-80"
         }`}
       >

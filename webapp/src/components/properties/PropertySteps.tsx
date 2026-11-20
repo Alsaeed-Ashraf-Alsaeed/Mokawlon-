@@ -94,7 +94,7 @@ export function StepNav({ step, busy, sendLabel, onBack, onNext }: {
           type="button"
           disabled={busy}
           onClick={onBack}
-          className="btn flex-1 border border-line bg-surface text-ink-muted transition-transform duration-fast hover:border-accent/50 hover:text-accent active:scale-[0.97] disabled:opacity-60"
+          className="btn flex-1 border border-line bg-surface text-ink-muted transition-[transform,scale,color,border-color] duration-fast hover:border-accent/50 hover:text-accent active:scale-[0.97] disabled:opacity-60"
         >
           السابق
         </button>
@@ -104,7 +104,7 @@ export function StepNav({ step, busy, sendLabel, onBack, onNext }: {
           type="submit"
           disabled={busy}
           aria-busy={busy}
-          className="btn btn-primary relative flex-[2] overflow-hidden transition-transform duration-fast active:scale-[0.98] disabled:opacity-80"
+          className="btn btn-primary relative flex-[2] overflow-hidden transition-[transform,scale,box-shadow] duration-fast active:scale-[0.98] disabled:opacity-80"
         >
           <span className="inline-flex items-center gap-2">
             {busy && (
@@ -118,7 +118,7 @@ export function StepNav({ step, busy, sendLabel, onBack, onNext }: {
           type="button"
           disabled={busy}
           onClick={onNext}
-          className="btn btn-primary group flex-[2] transition-transform duration-fast active:scale-[0.98] disabled:opacity-60"
+          className="btn btn-primary group flex-[2] transition-[transform,scale,box-shadow] duration-fast active:scale-[0.98] disabled:opacity-60"
         >
           <span className="inline-flex items-center gap-2">
             التالي

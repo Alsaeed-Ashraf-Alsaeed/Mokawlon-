@@ -81,7 +81,7 @@ export function FalCheckCard({ enabled, onChanged }: { enabled: boolean; onChang
         <div className="mt-3 flex items-center gap-3">
           <p className="flex-1 text-xs leading-relaxed text-red-700" role="alert">{answer ?? regaFailureText("unavailable")}</p>
           <button type="button" disabled={!enabled} onClick={() => { setReading(true); void read(false); }}
-            className="rounded-lg px-3 py-2 text-sm font-bold text-accent hover:bg-accent-soft disabled:opacity-60">
+            className="rounded-lg px-3 py-2 text-sm font-bold text-accent max-sm:min-h-11 transition-[background-color,scale] duration-fast hover:bg-accent-soft active:scale-[0.97] disabled:opacity-60">
             {REGA_WORDS.falRetry}
           </button>
         </div>
