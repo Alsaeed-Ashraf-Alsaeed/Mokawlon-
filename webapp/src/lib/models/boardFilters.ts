@@ -23,7 +23,7 @@ import { OFFER_GROUP_LABEL } from "@/lib/generated/propertySchema";
 import type { OfferGroup } from "@/lib/models/property";
 import { TYPE_AREA } from "@/lib/models/propertyAsked";
 import {
-  NO_SPECS, specsKeptFor, typeFilterOfferedUnder, typeFiltersFor, type TypeSpecs,
+  NO_SPECS, SPEC_FILTER_MAX_LENGTH, specsKeptFor, specsQuery, typeFilterOfferedUnder, typeFiltersFor, type TypeSpecs,
 } from "@/lib/models/typeFilters";
 import { keepDigits } from "@/lib/digits";
 import { sinceDate } from "@/lib/since";
@@ -373,6 +373,17 @@ export function typeFromParam(raw: string): string {
   return "";
 }
 
+/** The `spec` a URL carries, as an object for the rule to check, or none: JSON no longer than the server takes. */
+function specParam(raw: string): Record<string, unknown> {
+  if (raw === "" || raw.length > SPEC_FILTER_MAX_LENGTH) return {};
+  try {
+    const v: unknown = JSON.parse(raw);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 /** A type key as the URL writes it: its label. */
 export const typeToParam = (key: string): string => (key === "" ? "" : boardTypeLabel(key));
 
@@ -402,8 +413,17 @@ export function boardFiltersFrom(search: Search): BoardFilters {
       rooms: posInt(read(search, "rooms"), MAX_COUNT),
       baths: posInt(read(search, "baths"), MAX_COUNT),
     },
+    // The ONE type's own filters, as the board writes them: `floors` alone, the rest as one `spec`. What the type is not
+    // asked under the tab, or a value it does not take, the rule drops.
+    specs: { ...specParam(read(search, "spec")), ...floorsParam(posInt(read(search, "floors"), MAX_COUNT)) },
   });
 }
+
+const floorsParam = (n: number | null): Record<string, unknown> => (n === null ? {} : { floors: { min: n } });
+
+/** The ONE type's own filters as the wire takes them — `floors` and `spec`, its keys sorted — and only beside one type
+ *  (`if (propertyTypes.length == 1) ...specs.query`, properties_api.dart): G1 and G3 refuse them beside a group. */
+const specWire = (f: BoardFilters): { floors?: number; spec?: string } => (typeSpec(f.type) ? specsQuery(f.specs) : {});
 
 /** The filters as the board's query string, defaults left out, in one fixed order. */
 export function boardSearch(f: BoardFilters): URLSearchParams {
@@ -419,6 +439,9 @@ export function boardSearch(f: BoardFilters): URLSearchParams {
     ["rooms", r.rooms], ["baths", r.baths]] as const) {
     if (v !== null) p.set(k, String(v));
   }
+  const { floors, spec } = specWire(f);
+  if (floors !== undefined) p.set("floors", String(floors));
+  if (spec !== undefined) p.set("spec", spec);
   return p;
 }
 
@@ -430,7 +453,8 @@ export function boardHref(base: string, f: BoardFilters): string {
 
 /**
  * The filters as the board's data layer takes them (`PropertiesOptions`): the place, a حي only under its place, the
- * type key, the window as its first day, the order and the six ranges. One translation for the list and the map.
+ * type key, the window as its first day, the order, the six ranges, and beside ONE type its `floors` and `spec`. One
+ * translation for the list and the map, so the two ask the same question in the same read they already make.
  */
 export function boardOptions(f: BoardFilters): PropertiesOptions {
   return {
@@ -441,6 +465,7 @@ export function boardOptions(f: BoardFilters): PropertiesOptions {
     postedAfter: sinceDate(f.since ? String(f.since) : null),
     sort: f.sort,
     ...f.ranges,
+    ...specWire(f),
   };
 }
 

@@ -36,6 +36,7 @@ import {
   type PropertyStatus,
 } from "@/lib/models/property";
 import { typeSpec, PROPERTY_TYPES } from "@/lib/generated/propertySchema";
+import { meetsTypeSpecs } from "@/lib/models/typeFilters";
 import { asNum, asString } from "@/lib/models/parse";
 import { ALL_CITIES_SENTINEL, canonicalCity, placeFilterTag } from "@/lib/cities";
 import { cachedListing } from "./cached";
@@ -114,6 +115,11 @@ export interface PropertiesOptions {
   areaMax?: number | null;
   rooms?: number | null;
   baths?: number | null;
+  /** The ONE type's own filters (the app's 9008b09c4), only beside one type: the floors count, and the rest as the
+   *  `spec` JSON G1 takes (`specsQuery`, typeFilters.ts). Postgres asks core; here they narrow each fetched page after
+   *  the read, as the area and the counts above do. */
+  floors?: number | null;
+  spec?: string | null;
   cursor?: string | null;
   limit?: number;
 }
@@ -146,9 +152,12 @@ export async function listProperties(
     areaMax = null,
     rooms = null,
     baths = null,
+    floors = null,
+    spec = null,
     cursor,
     limit = PAGE_SIZE,
   } = opts;
+  const own = typeKeys(type).length === 1 ? specsOf(spec, floors) : null;
   // The two price orders, by name: `oldest` is a date order, and Firestore's indexes serve the date descending only,
   // so it reads as `newest` here (phase 2 does not extend the Firebase side; Postgres serves it).
   const byPrice = sort === "priceAsc" || sort === "priceDesc";
@@ -204,6 +213,7 @@ export async function listProperties(
     }
     if (areaMin !== null && p.area < areaMin) return false;
     if (areaMax !== null && (p.area <= 0 || p.area > areaMax)) return false;
+    if (own && !meetsTypeSpecs(p.specs, own)) return false;
     return meetsRoomFilter(p, rooms, baths);
   };
   const liveRows = rows.filter((p) => isLive(p) && inWindow(p));
@@ -227,6 +237,19 @@ export async function listProperties(
     : (filled ? cursorOf(live.at(-1), undefined) : cursorOf(undefined, snap.docs.at(-1))) ||
       null;
   return { properties: live, nextCursor, exhausted: exhausted && !filled };
+}
+
+/** The type's own filters [listProperties] narrows a page by: the `spec` the board wrote, and the floors beside it. */
+function specsOf(spec: string | null, floors: number | null): Record<string, unknown> | null {
+  let parsed: unknown = {};
+  try {
+    parsed = spec ? JSON.parse(spec) : {};
+  } catch {
+    parsed = {};
+  }
+  const out = { ...(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}) } as Record<string, unknown>;
+  if (floors !== null) out.floors = { min: floors };
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 /** The cached public board — the read is the cost, the render is cheap. */

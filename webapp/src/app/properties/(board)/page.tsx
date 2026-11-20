@@ -18,7 +18,7 @@ import { propertiesItemList } from "@/lib/seo";
 import { propertyPlaceIndex, MIN_FOR_PAGE } from "@/lib/data/propertyPlaces";
 import { jsonLdScript } from "@/lib/safe";
 import {
-  OFFER_GROUPS, boardFiltersFrom, boardHref, boardOptions, clearedBoard, narrows, type BoardFilters,
+  OFFER_GROUPS, boardFiltersFrom, boardHref, boardOptions, boardWith, clearedBoard, narrows, type BoardFilters,
 } from "@/lib/models/boardFilters";
 import { MAP_WORDS, PROPERTY_BOARD } from "@/lib/models/boardWords";
 import { BoardScope } from "@/components/boards/BoardScope";
@@ -168,7 +168,8 @@ export default async function PropertiesPage({ searchParams }: { searchParams: S
             tabs={OFFER_TABS.map((tab) => ({
               key: tab,
               label: OFFER_GROUP_LABEL[tab],
-              href: boardHref("/properties", { ...filters, offerGroup: tab }),
+              // Through the one rule: a tab drops the type it cannot hold and the type's filters it does not ask.
+              href: boardHref("/properties", boardWith(filters, { offerGroup: tab })),
               active: tab === offerGroup,
             }))}
           />

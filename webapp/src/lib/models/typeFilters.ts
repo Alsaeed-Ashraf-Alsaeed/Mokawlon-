@@ -338,3 +338,27 @@ export function typeFilterTagLabel(f: TypeFilter, value: SpecValue): string {
     }
   }
 }
+
+/**
+ * Whether an advert's stored answers meet [specs]: the Firestore board's refinement, applied to each fetched page after
+ * the read as its area, rooms and bathrooms are (Postgres asks core's G1, which reads the published answers). Yes is
+ * `true`; a choice matches any option picked, a list answer any of its options; a number is read inside its bounds.
+ */
+export function meetsTypeSpecs(stored: Readonly<Record<string, unknown>>, specs: Readonly<Record<string, unknown>>): boolean {
+  for (const [key, want] of Object.entries(specs)) {
+    const have = own(stored, key);
+    if (want === true) {
+      if (have !== true && have !== "true") return false;
+    } else if (Array.isArray(want)) {
+      const answers: unknown[] = Array.isArray(have) ? have : [have];
+      if (!answers.some((a) => typeof a === "string" && want.includes(a))) return false;
+    } else if (want !== null && typeof want === "object") {
+      const n = typeof have === "number" ? have : typeof have === "string" && have.trim() !== "" ? Number(have) : NaN;
+      const { min, max } = want as { min?: number; max?: number };
+      if (!Number.isFinite(n) || (min !== undefined && n < min) || (max !== undefined && n > max)) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}

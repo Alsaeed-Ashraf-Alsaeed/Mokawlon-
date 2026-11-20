@@ -14,7 +14,8 @@ import { propertyStrip, propertySitemap } from "../../../../backend/core/src/pro
 import { propertyPins, type PinQuery } from "../../../../backend/core/src/property-pins.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import { boardFilters, boardOptions, pinsKey, type BoardFilters } from "@/lib/models/boardFilters";
-import { boardQueryFor } from "./propertyCardsPostgres";
+import { boardQueryFor, specCatalogueFor } from "./propertyCardsPostgres";
+import type { Catalogue } from "../../../../backend/core/src/spec-filter.ts";
 import { cardOfferLabel, priceLabel, priceUnitLabel, typeLabel } from "@/lib/models/property";
 import { cardFromCore, type PropertyCardView } from "@/lib/models/propertyCard";
 import { safeImageUrl } from "@/lib/safe";
@@ -44,8 +45,8 @@ export interface PinsPage {
  * ranges — and core renders them with the same `boardFilterWhere`. The order is no part of it: the map orders its own
  * list. `null` is a place the catalogue does not know: no pins, and no query.
  */
-export async function pinQueryFor(pl: Places, f: BoardFilters): Promise<PinQuery | null> {
-  const q = await boardQueryFor(pl, boardOptions(f));
+export async function pinQueryFor(pl: Places, f: BoardFilters, cat: Catalogue | null = null): Promise<PinQuery | null> {
+  const q = await boardQueryFor(pl, boardOptions(f), cat);
   if (q === null) return null;
   const { sort: _sort, limit: _limit, cursor: _cursor, ...filters } = q;
   return filters;
@@ -55,7 +56,7 @@ export async function pinQueryFor(pl: Places, f: BoardFilters): Promise<PinQuery
 export async function pinsFromPostgres(
   db: Queryer, pl: Places, filters: BoardFilters = boardFilters(),
 ): Promise<PinsPage> {
-  const q = await pinQueryFor(pl, filters);
+  const q = await pinQueryFor(pl, filters, await specCatalogueFor(db, boardOptions(filters)));
   if (q === null) return { pins: [], truncated: false };
   const { features, truncated } = await propertyPins(db, q);
   const pins = await Promise.all(features.map(async (f) => {

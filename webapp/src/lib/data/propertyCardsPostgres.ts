@@ -38,8 +38,11 @@
  * Postgres mode is not switched on until the detail page reads Postgres too (5e):
  * a card links to its slug, which only that page resolves.
  */
-import { listProperties, type PropertyQuery } from "../../../../backend/core/src/properties.ts";
+import { listProperties, type PropertyQuery, type SpecFilter } from "../../../../backend/core/src/properties.ts";
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
+import { BadSpecFilterError, parseSpecFilter } from "../../../../backend/core/src/property-spec-filter.ts";
+import { loadSpecCatalogue } from "../../../../backend/core/src/property-detail.ts";
+import type { Catalogue } from "../../../../backend/core/src/spec-filter.ts";
 import { NO_PLACE } from "../../../../backend/core/src/places.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import { cardFromCore, type PropertyCardView } from "@/lib/models/propertyCard";
@@ -55,14 +58,39 @@ export interface PropertyCardsPage {
 const orUndefined = (v: number | null | undefined): number | undefined => (v === null ? undefined : v);
 
 /**
- * The board's options as core's G1 query, or `null` for a place the catalogue does not know (an EMPTY board, and no
- * query). The one translation of the board's filters: the map's pins ask G3 the same query, its order and its page
- * aside (`pinQueryFor` in `propertySurfacesPostgres.ts`), so the list and the map cannot disagree on a filter.
+ * The catalogue a `spec` is read against, the one G1's route reads it against (`loadSpecCatalogue`, held by core for
+ * the process, as the property page already holds it) — and only when a spec is asked, so a board without one reads
+ * nothing more.
  */
-export async function boardQueryFor(pl: Places, opts: PropertiesOptions = {}): Promise<PropertyQuery | null> {
+export async function specCatalogueFor(db: Queryer, opts: PropertiesOptions): Promise<Catalogue | null> {
+  return opts.spec ? loadSpecCatalogue(db) : null;
+}
+
+/**
+ * The board's options as core's G1 query, or `null` for a place the catalogue does not know or a `spec` core refuses
+ * (an EMPTY board, and no query: a refused filter dropped in silence would WIDEN the board). The one translation of the
+ * board's filters: the map's pins ask G3 the same query, its order and its page aside (`pinQueryFor` in
+ * `propertySurfacesPostgres.ts`), so the list and the map cannot disagree on a filter. The ONE type's own filters ride
+ * in the same read: `floors` as G1's own parameter, `spec` checked by core's `parseSpecFilter` against [cat], exactly
+ * as G1's route checks it — only beside one type, as the route takes them.
+ */
+export async function boardQueryFor(
+  pl: Places, opts: PropertiesOptions = {}, cat: Catalogue | null = null,
+): Promise<PropertyQuery | null> {
   const where = await pl.boardPlaceFilter(opts.place, opts.district);
   if (where === NO_PLACE) return null;
   const keys = typeKeys(opts.type);
+  const one = keys.length === 1 ? keys[0] : null;
+  let specFilters: SpecFilter[] | undefined;
+  if (one !== null && opts.spec) {
+    if (cat === null) throw new Error("a spec filter is read against the catalogue (specCatalogueFor)");
+    try {
+      specFilters = parseSpecFilter(cat, { type: one, offerGroup: opts.offerGroup ?? "sale", spec: opts.spec });
+    } catch (err) {
+      if (err instanceof BadSpecFilterError) return null;
+      throw err;
+    }
+  }
   return {
     offerGroup: opts.offerGroup ?? "sale",
     ...where,
@@ -77,6 +105,8 @@ export async function boardQueryFor(pl: Places, opts: PropertiesOptions = {}): P
     areaMax: orUndefined(opts.areaMax),
     rooms: orUndefined(opts.rooms),
     baths: orUndefined(opts.baths),
+    ...(one !== null && opts.floors ? { floors: opts.floors } : {}),
+    ...(specFilters ? { specFilters } : {}),
     limit: opts.limit ?? PAGE_SIZE,
     ...(opts.cursor ? { cursor: opts.cursor } : {}),
   };
@@ -86,7 +116,7 @@ export async function boardQueryFor(pl: Places, opts: PropertiesOptions = {}): P
 export async function cardsFromPostgres(
   db: Queryer, pl: Places, opts: PropertiesOptions = {},
 ): Promise<PropertyCardsPage> {
-  const q = await boardQueryFor(pl, opts);
+  const q = await boardQueryFor(pl, opts, await specCatalogueFor(db, opts));
   if (q === null) return { cards: [], nextCursor: null };
   let page;
   try {
