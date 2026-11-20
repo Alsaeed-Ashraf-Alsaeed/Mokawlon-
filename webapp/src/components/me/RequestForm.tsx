@@ -792,11 +792,13 @@ export function RequestForm({
                 );
               })}
             </ul>
+            {/* A 44px band over the 20px line for a phone's finger (TAP_BAND). It reaches 12px above the line, and the
+                chips' bands 4px below theirs: 20px between them keeps the two apart. */}
             {!showAllTrades && (
               <button
                 type="button"
                 onClick={() => setShowAllTrades(true)}
-                className="mt-3 text-sm text-accent underline"
+                className={`${TAP_BAND} mt-5 text-sm text-accent underline`}
               >
                 عرض كل التخصصات
               </button>

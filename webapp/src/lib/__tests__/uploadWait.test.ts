@@ -195,6 +195,18 @@ describe("the send's phases", () => {
   });
 });
 
+describe("the send's two faces (G16, [date]/edit)", () => {
+  it("slide as they fade: their transition names `translate`, which their translate-y-* write in Tailwind v4, not `transform`", () => {
+    const button = site("components/me/SendButton.tsx");
+    const face = /const face =\s*"([^"]*)";/.exec(button)?.[1].split(/\s+/) ?? [];
+    const list = face.find((k) => k.startsWith("transition-["));
+    expect(list?.slice("transition-[".length, -1).split(",")).toEqual(expect.arrayContaining(["opacity", "translate"]));
+    // CONTROL: the faces move by translate-y (the label up and out, the photos' words up and in).
+    expect(button).toContain("${off} -translate-y-2");
+    expect(button).toContain("${off} translate-y-2");
+  });
+});
+
 describe("drawn", () => {
   it("the picker draws its photos and its add button; the send draws each phase's words; the line only when said", async () => {
     const { createElement } = await import("react");

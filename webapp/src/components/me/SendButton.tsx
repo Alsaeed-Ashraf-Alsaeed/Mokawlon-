@@ -53,8 +53,10 @@ export function SendButton({
   className?: string;
 }) {
   const uploading = phase === "uploading";
+  // The faces slide by translate-y-*, which Tailwind v4 writes to `translate`, not `transform`: the list names it, or the
+  // slide lands in one frame and only the fade plays.
   const face =
-    "col-start-1 row-start-1 inline-flex items-center justify-center gap-2 transition-[opacity,transform] duration-medium ease-[var(--ease-glide)]";
+    "col-start-1 row-start-1 inline-flex items-center justify-center gap-2 transition-[opacity,transform,translate] duration-medium ease-[var(--ease-glide)]";
   const off = "pointer-events-none opacity-0";
   return (
     <MorphButton

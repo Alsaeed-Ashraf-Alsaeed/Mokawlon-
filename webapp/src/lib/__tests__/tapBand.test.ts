@@ -49,17 +49,19 @@ describe("each audited control carries it", () => {
     }
   });
 
-  it("«اطلب عروض أسعار»'s two text links (G15's look pass, 390): «عرض كل التخصصات» (20px) far enough under the chips that the bands stay apart, and «تصفح دليل المقاولين» (23px)", () => {
-    const form = site("components/QuoteRequestForm.tsx");
-    const all = /className=\{`\$\{TAP_BAND\} ([^`]*)`\}\s*>\s*عرض كل التخصصات/.exec(form);
-    expect(all).not.toBeNull();
-    const k = all![1].split(/\s+/);
-    expect(k).toEqual(expect.arrayContaining(["text-sm", "underline"]));
-    // Its band reaches (44 - 20) / 2 = 12px above its 20px line, the chips' (44 - 36) / 2 = 4px below theirs: at least
-    // 1px between the two, or the button, drawn later, answers for the chips' last row.
-    const mt = k.find((t) => /^mt-\d/.test(t));
-    expect(mt).toBeDefined();
-    expect(px(mt!) - (44 - 20) / 2).toBeGreaterThan((44 - 36) / 2);
+  it("«عرض كل التخصصات» (20px, G15's look pass at 390) under «اطلب عروض أسعار»'s chips and the project form's ([date]/edit, G16), far enough under them that the bands stay apart; «تصفح دليل المقاولين» (23px)", () => {
+    for (const file of ["components/QuoteRequestForm.tsx", "components/me/RequestForm.tsx"]) {
+      const form = site(file);
+      const all = /className=\{`\$\{TAP_BAND\} ([^`]*)`\}\s*>\s*عرض كل التخصصات/.exec(form);
+      expect(all, file).not.toBeNull();
+      const k = all![1].split(/\s+/);
+      expect(k).toEqual(expect.arrayContaining(["text-sm", "underline"]));
+      // Its band reaches (44 - 20) / 2 = 12px above its 20px line, the chips' (44 - 36) / 2 = 4px below theirs: at least
+      // 1px between the two, or the button, drawn later, answers for the chips' last row.
+      const mt = k.find((t) => /^mt-\d/.test(t));
+      expect(mt, file).toBeDefined();
+      expect(px(mt!) - (44 - 20) / 2, file).toBeGreaterThan((44 - 36) / 2);
+    }
     const page = site("app/request-quote/page.tsx");
     expect(page).toMatch(/className=\{`\$\{TAP_BAND\} link-rule font-semibold text-accent`\}>\s*تصفح دليل المقاولين\s*<\/Link>/);
     expect(page).toContain('import { TAP_BAND } from "@/components/tapBand";');
