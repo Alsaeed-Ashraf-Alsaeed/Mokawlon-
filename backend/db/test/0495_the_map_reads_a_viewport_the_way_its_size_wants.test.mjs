@@ -225,8 +225,10 @@ describe('over planted pins', () => {
 
   test('property_map_pins writes <@@ for a wide box and <@ for the rest; nothing else reads the viewport', async () => {
     const src = await body(MAP);
+    // 0499 writes the wide box with its two sides as well (db/test/0499_the_map_estimates_a_wide_viewport_by_its_sides).
     assert.ok(src.includes(squash(`IF property_map_viewport_is_wide(p_west, p_south, p_east, p_north, p_limit) THEN
-        w := w || $c$ AND p.location OPERATOR(public.<@@) box(point($14, $15), point($16, $17))$c$;
+        w := w || $c$ AND p.location OPERATOR(public.<@@) box(point($14, $15), point($16, $17))
+                       AND p.location[0] BETWEEN $14 AND $16 AND p.location[1] BETWEEN $15 AND $17$c$;
       ELSE
         w := w || $c$ AND p.location <@ box(point($14, $15), point($16, $17))$c$;
       END IF;`)), 'the map does not pair the two reads with the answer as written here');
