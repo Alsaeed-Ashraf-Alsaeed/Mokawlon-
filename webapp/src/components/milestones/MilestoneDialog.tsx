@@ -39,6 +39,28 @@ function useMounted(): boolean {
 /** Narrower than `sm` (640px): the panel is a bottom sheet that rises from the edge. Read when the panel opens. */
 const narrow = (): boolean => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches;
 
+/** A popover open inside the panel: the sheet's month (CalendarPopover), in the top layer until its exit has played. */
+export const OPEN_POPOVER = "[popover]:popover-open";
+
+/** What `popoverOwner` reads of the panel (the panel element in the browser, a stand-in in a test). */
+export interface PanelLike {
+  querySelector(selector: string): { id: string } | null;
+  querySelectorAll(selector: string): ArrayLike<{ getAttribute(name: string): string | null }>;
+}
+
+/**
+ * A press on the ground while a popover inside the panel is open (a month over «من» or «إلى») is that popover's: it closes the
+ * month, and the dialog stays with what was typed, as the app's date picker's barrier closes the picker and never the sheet
+ * under it. Read when the press starts, while the popover is still in the top layer. The answer is where focus goes back once
+ * the month is gone: the control that opened it (`aria-controls` names the popover), else the panel; null when no popover is
+ * open, and then the ground closes the dialog.
+ */
+export function popoverOwner(panel: PanelLike | null): unknown {
+  const open = panel?.querySelector(OPEN_POPOVER);
+  if (!panel || !open) return null;
+  return Array.from(panel.querySelectorAll("[aria-controls]")).find((o) => open.id !== "" && o.getAttribute("aria-controls") === open.id) ?? panel;
+}
+
 export interface MilestoneDialogProps {
   /** Shown while true; it springs in when this turns true and out when it turns false. */
   open: boolean;
@@ -60,11 +82,15 @@ export function MilestoneDialog({ open, onClose, labelledBy, role = "dialog", si
   const reduced = useReducedMotion() ?? false;
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  /** The press on the ground that an open month takes: where focus goes back (`popoverOwner`), or null when it closes. */
+  const keptBy = useRef<HTMLElement | null>(null);
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
 
+  // Waits for the panel as well as `open`: a dialog mounted already open (the milestones page keys its sheet by the opening, so
+  // every opening mounts one) draws nothing until `mounted`, and the focus can only move in once the panel is there.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted) return;
     opener.current = document.activeElement as HTMLElement | null;
     const root = document.documentElement;
     const before = root.style.overflow;
@@ -81,7 +107,7 @@ export function MilestoneDialog({ open, onClose, labelledBy, role = "dialog", si
       const back = opener.current;
       if (back && document.contains(back)) back.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [open, mounted]);
 
   if (!mounted) return null;
   // Read as the panel is drawn (in the browser only: nothing is drawn before the first effect), so a first opening on a phone
@@ -103,7 +129,13 @@ export function MilestoneDialog({ open, onClose, labelledBy, role = "dialog", si
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: seconds(reduced ? FAST : MEDIUM), ease: EASE.enter }}
-            onClick={() => close.current()}
+            onPointerDown={() => { keptBy.current = popoverOwner(panel.current) as HTMLElement | null; }}
+            onClick={() => {
+              const back = keptBy.current;
+              keptBy.current = null;
+              if (back) back.focus({ preventScroll: true });
+              else close.current();
+            }}
           />
           <motion.div
             ref={panel}
