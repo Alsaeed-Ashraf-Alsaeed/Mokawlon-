@@ -15,6 +15,8 @@ const BUBBLE = "bg-[#F0F2F5]";
 const THREAD = "#D5D9DE";
 /** The rater's photo (36) and the column it stands in (44), which the thread's line and elbow hang from (ReviewTile's raterR). */
 const RATER = 36;
+/** The rater's 36px photo answers a 44px finger (A15, 20 Nov 2026): its hit area runs 4px round it, inside the 8px to the bubble. */
+export const RATER_HIT = "relative before:absolute before:-inset-1 before:rounded-full before:content-['']";
 const COLUMN = RATER + 8;
 const REPLIER = 28;
 
@@ -97,7 +99,7 @@ export function RatingTile({
               href={raterProfileHref(r.id)}
               aria-label={`${PROFILE_WORDS.title} — ${r.raterName}`}
               data-rater-link
-              className="shrink-0 rounded-full transition-transform duration-fast hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className={`shrink-0 rounded-full transition-transform duration-fast hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${RATER_HIT}`}
             >
               <Avatar url={r.raterImageUrl} size={RATER} />
             </Link>

@@ -13,6 +13,10 @@ import { RatingTile } from "./RatingTile";
 import { ReplySheet } from "./ReplySheet";
 import { replyOutcome, replyToSend } from "./replyBox";
 
+/** «رد على التقييم» answers a 44px finger (A15, 20 Nov 2026): its 24px pill keeps its look, and its hit area runs 10px above and
+ *  below it, as «عرض كل العروض على هذا المشروع» does on «العرض المقبول». */
+export const REPLY_HIT = "relative before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-['']";
+
 /**
  * One of the account's own ratings on «تقييماتي», answerable (ratings_page.dart's _RatingTile with answerRating): the tile, and under
  * a rating not yet answered «رد على التقييم», which opens the box. Taken, the answer is drawn in place under «ردّك» at once (the thread
@@ -80,7 +84,7 @@ export function AnswerableRatingTile({
           type="button"
           onClick={show}
           data-reply-button
-          className="group mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold text-accent transition-[background-color,transform,scale] duration-fast hover:bg-accent-soft active:scale-95"
+          className={`group mt-1.5 flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold text-accent transition-[background-color,transform,scale] duration-fast hover:bg-accent-soft active:scale-95 ${REPLY_HIT}`}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="transition-transform duration-fast group-hover:-translate-x-0.5">
             <path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z" transform="matrix(-1 0 0 1 24 0)" />

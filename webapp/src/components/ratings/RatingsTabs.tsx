@@ -32,6 +32,10 @@ export function tabEdges(scrollLeft: number, scrollWidth: number, clientWidth: n
   return start && end ? "both" : start ? "start" : end ? "end" : "none";
 }
 
+/** Each tab answers a 44px finger on a phone (the pill grows to it; BRIEF's look pass, A15, 20 Nov 2026): at 390 the tabs stood
+ *  32px tall. From `sm` up a pointer is precise and the row keeps its 32px. */
+export const TAB_FLOOR = "max-sm:min-h-11";
+
 const FADE = "2.5rem";
 /** A fade over each end that hides a tab, so a row past the edge reads as one that scrolls (V10's note: at 390 «السلع (0)»
  *  stood 77px past the edge, cut, with nothing to say more lay there). Right to left: the start is the right edge. */
@@ -87,8 +91,9 @@ export function RatingsTabs({
   const rowBox = "-mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]";
   const fade = TAB_FADES[edges];
   const rowStyle = fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined;
+  // A 44px floor on a phone (TAB_FLOOR), and a press on every tab: the colour and the shrink both play.
   const look = (on: boolean) =>
-    `relative block whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-semibold transition-colors duration-fast ${
+    `relative flex items-center whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-semibold ${TAB_FLOOR} transition-[color,scale] duration-fast active:scale-95 ${
       on ? "text-white" : "text-ink-muted hover:text-ink"
     }`;
   const row = (
@@ -114,7 +119,7 @@ export function RatingsTabs({
                   setShown(t.key);
                   onSelect(t.key);
                 }}
-                className={`${look(on)} active:scale-95`}
+                className={look(on)}
               >
                 {t.label}
               </button>
