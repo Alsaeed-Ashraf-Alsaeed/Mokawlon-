@@ -127,6 +127,12 @@ export interface MyPropertyCardView {
   id: string;
   /** Where the photo row opens: the ad's page; null for a row a takedown hid, which opens nothing. */
   href: string | null;
+  /**
+   * The address the ad's page names its first photo by (its canonical path), which the photo here is named by too, so
+   * it flies to that photo and back (V's `Morph`). Not always `href`: on the new backend an ad off the board opens by
+   * its id, and its page names itself by its slug. Null where `href` is.
+   */
+  morph: string | null;
   title: string;
   coverImage: string | null;
   /** The offer's chip on the photo («للبيع», «إيجار سنوي», …). */
@@ -150,7 +156,7 @@ export interface MyPropertyCardView {
 
 export function myPropertyCardOf(
   p: CheckedProperty,
-  at: { href: string; views: number | null; takenDown: boolean },
+  at: { href: string; views: number | null; takenDown: boolean; morph?: string },
   now = Date.now(),
 ): MyPropertyCardView {
   const meta = metaLine(p);
@@ -158,6 +164,7 @@ export function myPropertyCardOf(
   return {
     id: p.id,
     href: at.takenDown ? null : at.href,
+    morph: at.takenDown ? null : at.morph ?? at.href,
     title: p.title,
     coverImage: p.images[0] ?? null,
     offer: cardOfferLabel({ offerType: p.offerType || null, offerGroup: p.offerGroup }),

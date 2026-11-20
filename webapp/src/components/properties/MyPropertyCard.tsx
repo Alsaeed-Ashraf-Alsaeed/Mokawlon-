@@ -16,6 +16,7 @@
 import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { safeImageUrl } from "@/lib/safe";
+import { Morph } from "@/components/motion/Morph";
 import { TAKEN_DOWN_LABEL } from "@/lib/models/takenDown";
 import { DEAL_STATUS_LABEL } from "@/lib/models/property";
 import { MY_PROPERTY_WORDS as W, type MyPropertyCardView, type MyPropertyNotice } from "@/lib/models/myProperty";
@@ -143,18 +144,32 @@ export function MyPropertyCard({ view, notices, row, index = 0 }: {
   );
 }
 
+function Thumbnail({ src }: { src: string }) {
+  return (
+    <Image
+      src={safeImageUrl(src)}
+      alt=""
+      width={240}
+      height={240}
+      sizes="120px"
+      className="size-full object-cover transition-transform duration-slow group-hover/my:scale-[1.06]"
+    />
+  );
+}
+
 function Thumb({ view }: { view: MyPropertyCardView }) {
   return (
     <div className="relative size-[104px] shrink-0 overflow-hidden rounded-xl bg-tint sm:size-[120px]">
       {view.coverImage ? (
-        <Image
-          src={safeImageUrl(view.coverImage)}
-          alt=""
-          width={240}
-          height={240}
-          sizes="120px"
-          className="size-full object-cover transition-transform duration-slow group-hover/my:scale-[1.06]"
-        />
+        // The photo flies to the ad's first photo on its page, and back (`Morph`, by the address that page names itself
+        // by); a row a takedown hid opens nothing, so names nothing.
+        view.morph ? (
+          <Morph of={view.morph}>
+            <Thumbnail src={view.coverImage} />
+          </Morph>
+        ) : (
+          <Thumbnail src={view.coverImage} />
+        )
       ) : (
         // Deliberate stand-in, not a broken image: wanted posts legitimately have no photos.
         <div aria-hidden="true" className="grid size-full place-items-center text-accent/50">

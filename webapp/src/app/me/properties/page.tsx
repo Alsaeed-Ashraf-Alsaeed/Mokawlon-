@@ -35,6 +35,8 @@ export const dynamic = "force-dynamic";
 interface Mine {
   property: CheckedProperty;
   href: string;
+  /** The ad's page's own address (its canonical path), which names its first photo: the card's photo flies to it. */
+  morph: string;
   views: number | null;
   /** TAKEDOWN-RO (0384), the new backend's alone: a report's takedown hid it — drawn read-only, with no link and no action. */
   takenDown: boolean;
@@ -50,7 +52,11 @@ async function firebaseMine(): Promise<Listed | null> {
   const phone = await currentPhone();
   if (!phone) return null;
   // No check is asked of a Firebase build's ad (0484 is the new backend's).
-  return { mine: (await myProperties(phone)).map((p) => ({ property: { ...p, ...NO_CHECKS }, href: cardFromProperty(p).href, views: p.views, takenDown: false })), next: null };
+  return { mine: (await myProperties(phone)).map((p) => {
+    const href = cardFromProperty(p).href;
+    // Firebase's page is by the document's id on every road in, as the card links (detailFromProperty).
+    return { property: { ...p, ...NO_CHECKS }, href, morph: href, views: p.views, takenDown: false };
+  }), next: null };
 }
 
 /**
@@ -91,7 +97,12 @@ async function apiMine(cursor: string | null, deal: MineDeal | null): Promise<Li
       ...checksFrom(m.checks),
     };
     const onTheBoard = m.ownerVisible && isLive(property);
-    return { property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, views: m.views, takenDown: m.takenDown };
+    // Its page names itself by its slug whichever road the card takes there: the board's page (detailFromCore) and the
+    // owner's own (ownPropertyDetail) alike.
+    return {
+      property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, morph: `/properties/${encodeURIComponent(m.slug)}`,
+      views: m.views, takenDown: m.takenDown,
+    };
   });
   return { mine, next: found.value.nextCursor };
 }
