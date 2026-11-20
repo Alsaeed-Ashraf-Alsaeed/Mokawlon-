@@ -4,8 +4,11 @@
 // A contractor's page and «ملفي» answer a finger at 390 (V14's site-wide audit measured them under 44px; A16, 20 Nov 2026, measured
 // again with harness sA15-hit.mjs). The trade chips under a contractor's name stood 34px and «ملفي»'s trade chips 32px: each has a
 // 44px floor below `sm`, its words centred. «عرض كل التقييمات» stood 20px: its line keeps its look, and its hit area is a 44px band
-// centred on it, as SeeAll's «عرض كل الأعمال (N)» has. The page runs as a function (contractorPagesLook.test.ts's way), the editor
-// is drawn with react-dom/server. Expectations are written out.
+// centred on it, as SeeAll's «عرض كل الأعمال (N)» has. «ملفي»'s photo controls, place selects and availability row too (A17, below).
+// The page runs as a function (contractorPagesLook.test.ts's way), the editor is drawn with react-dom/server. Expectations are
+// written out.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -71,12 +74,63 @@ describe("a contractor's page answers a finger at 390", () => {
 });
 
 describe("«ملفي» answers a finger at 390", () => {
+  const draw = (more: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ProfileEditor, {
+    initial: { phone: "+9665XXXXXXXX", name: "حساب تجربة", location: "", wasCustomer: false, services: ["سباك"], ...more },
+  }));
+  // Server markup escapes a class's `&` and `'`; the class an author wrote is the unescaped one.
+  const unescape = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  const classOf = (tag: string) => unescape(/class="([^"]*)"/.exec(tag)?.[1] ?? "").split(/\s+/);
+
   it("each trade chip a contractor picks from: a 44px floor below sm", () => {
-    const html = renderToStaticMarkup(createElement(ProfileEditor, {
-      initial: { phone: "+9665XXXXXXXX", name: "حساب تجربة", location: "", wasCustomer: false, services: ["سباك"] },
-    }));
+    const html = draw();
     const chips = [...html.matchAll(/<button\b([^>]*\baria-pressed="(?:true|false)"[^>]*)>/g)].map((m) => /class="([^"]*)"/.exec(m[1])?.[1] ?? "");
     expect(chips.length).toBeGreaterThan(10);
     for (const c of chips) expect(c.split(/\s+/)).toContain("max-sm:min-h-11");
+  });
+
+  // A17 (20 Nov 2026), A16's NEXT 32, measured with harness sA15-hit.mjs at 390: the photo row's «اختر صورة» and «إزالة» stood
+  // 38px, the two place selects 41px, and «متاح لاستقبال أعمال جديدة» 24px.
+  it("«اختر صورة» and «إزالة»: a 44px floor below sm, their words centred", () => {
+    const html = draw({ imageUrl: "https://img.invalid/me.webp" });
+    const pick = /<label\b[^>]*>(?=اختر صورة<input type="file")/.exec(html);
+    const remove = /<button\b[^>]*>(?=إزالة<\/button>)/.exec(html);
+    for (const tag of [pick?.[0], remove?.[0]]) {
+      expect(tag).toBeDefined();
+      expect(classOf(tag!)).toEqual(expect.arrayContaining(["inline-flex", "items-center", "max-sm:min-h-11"]));
+    }
+  });
+
+  it("each place select: a 44px floor below sm, set on the cascade's wrapper, so the select keeps the cascade's own look", async () => {
+    // The elements open around each <select> (void tags close themselves).
+    const open: string[][] = [];
+    const around: string[][][] = [];
+    for (const [, close, tag, attrs] of draw().matchAll(/<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/g)) {
+      if (close) { open.pop(); continue; }
+      if (tag === "select") around.push([...open]);
+      if (!attrs.endsWith("/")) open.push(classOf(attrs));
+    }
+    expect(around).toHaveLength(2); // المنطقة and المدينة: an account stores a city, no حي
+    for (const classes of around) expect(classes.some((c) => c.includes("max-sm:[&_select]:min-h-11"))).toBe(true);
+    // And the build makes it a rule: below sm, a select under the wrapper is at least 44px tall.
+    const { compile } = await import("tailwindcss");
+    const src = join(__dirname, "..", "..");
+    const tailwind = join(src, "..", "node_modules", "tailwindcss", "index.css");
+    const compiler = await compile(readFileSync(join(src, "app/globals.css"), "utf8"), {
+      base: join(src, "app"),
+      loadStylesheet: async (id: string, base: string) => {
+        const path = id === "tailwindcss" ? tailwind : join(base, id);
+        return { path, base: join(path, ".."), content: readFileSync(path, "utf8") };
+      },
+    });
+    expect(compiler.build(["max-sm:[&_select]:min-h-11"]).replace(/\s+/g, " ")).toContain(
+      "@media (width < 40rem) { .max-sm\\:\\[\\&_select\\]\\:min-h-11 select { min-height: calc(var(--spacing) * 11); } }",
+    );
+  });
+
+  it("«متاح لاستقبال أعمال جديدة» keeps its 24px row, its hit area a 44px band centred on it", () => {
+    const row = /<label\b[^>]*>(?=<input type="checkbox")/.exec(draw());
+    expect(row).not.toBeNull();
+    expect(draw().slice(row!.index).split("</label>")[0]).toContain("متاح لاستقبال أعمال جديدة");
+    expect(classOf(row![0])).toEqual(expect.arrayContaining(["inline-flex", "items-center", ...BAND.split(" ")]));
   });
 });

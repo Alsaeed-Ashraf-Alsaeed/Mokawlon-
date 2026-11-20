@@ -322,9 +322,11 @@ export function ProfileEditor({
         </Field>
         {warnRename && <p id={renameNoteId} className="mt-2 text-sm text-ink-faint">{RENAME_UNVERIFIES}</p>}
 
-        {/* المنطقة ← المدينة. No حي rung: an account stores a city. */}
+        {/* المنطقة ← المدينة. No حي rung: an account stores a city. On a phone each select has a 44px floor (A16 measured
+            them 41px at 390), given from here so the cascade's own look stays the one it draws everywhere. */}
         <Field label="المدينة">
           <PlaceCascade
+            className={PLACE_FLOOR}
             mode="form"
             districts={false}
             value={{ city: location, district: "" }}
@@ -365,7 +367,7 @@ export function ProfileEditor({
         )}
 
         {!user.wasCustomer && (
-          <label className="group mt-4 inline-flex cursor-pointer items-center gap-2.5">
+          <label className={`group mt-4 inline-flex cursor-pointer items-center gap-2.5 ${SWITCH_HIT}`}>
             <input
               type="checkbox"
               checked={isAvailable}
@@ -440,9 +442,17 @@ export function ProfileEditor({
   );
 }
 
-/** «اختر صورة» and «إزالة»: a hover to the brand green and a press. */
+/** «اختر صورة» and «إزالة»: a hover to the brand green and a press; on a phone a 44px floor, the words centred (A17, 20 Nov 2026:
+ *  A16 measured both 38px tall at 390). */
 const PHOTO_BUTTON =
-  "rounded-xl border border-line px-3.5 py-2 text-sm transition-[border-color,color,transform,scale] duration-fast hover:border-accent/50 hover:text-accent active:scale-[0.97] disabled:opacity-60";
+  "inline-flex items-center rounded-xl border border-line px-3.5 py-2 text-sm transition-[border-color,color,transform,scale] duration-fast hover:border-accent/50 hover:text-accent active:scale-[0.97] disabled:opacity-60 max-sm:min-h-11";
+
+/** The place selects' floor on a phone, set on the cascade's wrapper so it reaches each select and leaves its look alone. */
+const PLACE_FLOOR = "max-sm:[&_select]:min-h-11";
+
+/** «متاح لاستقبال أعمال جديدة» stood 24px tall at 390 (A16): the row keeps its look, and its hit area is a 44px band centred on
+ *  it, as SeeAll's links have (SEE_ALL_HIT). Positioned, the label also holds its sr-only checkbox. */
+const SWITCH_HIT = "relative before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-['']";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
