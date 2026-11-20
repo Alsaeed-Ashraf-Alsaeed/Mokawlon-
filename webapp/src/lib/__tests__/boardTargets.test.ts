@@ -28,6 +28,7 @@ vi.mock("react-dom", async (importOriginal) => ({ ...(await importOriginal<typeo
 vi.mock("@/components/boards/BoardScope", () => ({ useBoard: () => ({ query: "النرجس", setQuery() {} }) }));
 
 import { PropertySearch } from "@/components/properties/PropertySearch";
+import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { PropertyFiltersSheet } from "@/components/properties/PropertyFiltersSheet";
 import { AppliedPills, FiltersButton } from "@/components/boards/AppliedPills";
 import { SearchBox } from "@/components/boards/BoardBits";
@@ -253,5 +254,17 @@ describe("the goods drawer's own blocks (shot at 390 and 1440 in sB7-drive.mjs)"
     }));
     const [x] = buttonClass(html, /aria-label="مسح الماركة"/);
     expect(banded(x), x).toBe(true);
+  });
+});
+
+describe("the place cascade's selects, under every caller (sign-up, the ad form, the profile, the forms, the boards)", () => {
+  it("are 44px below sm, in its own look and in a caller's (41-42px measured at 390 by V15)", () => {
+    const value = { city: "الرياض", district: "" };
+    for (const props of [{ mode: "form" as const }, { mode: "filter" as const }, { mode: "form" as const, selectClassName: "h-10 w-full" }]) {
+      const html = renderToStaticMarkup(createElement(PlaceCascade, { value, onChange: () => {}, ...props }));
+      const selects = [...html.matchAll(/<select\b[^>]*class="([^"]*)"/g)].map((m) => m[1]);
+      expect(selects, JSON.stringify(props)).toHaveLength(3);
+      for (const cls of selects) expect(classes(cls).has("max-sm:min-h-11"), `${JSON.stringify(props)} ${cls}`).toBe(true);
+    }
   });
 });

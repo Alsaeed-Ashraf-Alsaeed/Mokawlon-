@@ -157,10 +157,13 @@ export function PlaceCascade({
   }
 
   // The browser's own arrow stays: a select drawn without one reads as a text box, and these sit in bars beside
-  // FilterSelect's and SinceSelect's, which keep theirs.
-  const sel =
+  // FilterSelect's and SinceSelect's, which keep theirs. Below sm every rung answers a 44px finger whatever look its
+  // caller gives it (V15's measure at 390, 20 Nov 2026: 41-42px on sign-up, the ad form, the profile and the home
+  // page); from sm up the look is the caller's.
+  const sel = `${
     selectClassName ??
-    "w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-ink transition-colors duration-fast hover:border-accent/50 focus:border-accent focus:outline-none disabled:opacity-60";
+    "w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-ink transition-colors duration-fast hover:border-accent/50 focus:border-accent focus:outline-none disabled:opacity-60"
+  } max-sm:min-h-11`;
   // In a filter bar the rung's name is for a screen reader only, as FilterSelect's and SinceSelect's are: each first
   // option already says what the select narrows («كل المناطق»), and a visible label lifts these three onto a second
   // baseline beside their neighbours. A form asks a question, so there the label shows.
