@@ -1274,7 +1274,11 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     // None chosen yet: none pressed, none filled, no word for a score, and the button that sends cannot.
     expect(idle.match(/aria-pressed="true"/g)).toBeNull();
     expect(idle).not.toContain('fill="currentColor"');
-    expect(idle).toContain(`<button type="submit" disabled="" class="btn btn-primary self-start px-5 py-2 text-sm disabled:opacity-60">${card.RATING_SEND}</button>`);
+    // The app's full-width 44px button (V's MorphButton): its words on the face at rest, the spinner's face hidden; it cannot send
+    // before a star.
+    expect(idle).toMatch(new RegExp(`<button type="submit" disabled="" data-state="idle" class="btn btn-primary [^"]*"><span class="grid"><span class="[^"]*">${card.RATING_SEND}</span>`));
+    expect(idle.match(/<button type="submit"[^>]*class="([^"]*)"/)?.[1].split(/\s+/)).toEqual(expect.arrayContaining(["min-h-11", "w-full"]));
+    expect(idle).toMatch(/<span aria-hidden="true" class="[^"]*\bopacity-0\b[^"]*"><span aria-hidden="true" class="[^"]*animate-spin/);
     expect(idle).toContain(`>${card.RATING_BODY_LABEL}</label>`);
     expect(idle).toContain(`placeholder="${card.RATING_HINT_FOR_CUSTOMER}"`);
     expect(idle).toContain(`maxLength="400"`);
@@ -1285,8 +1289,13 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     const busy = draw("customer", true);
     expect(stars(busy)).toEqual(["1", "2", "3", "4", "5"]);
     expect(busy.match(/<button type="button" title="\d" aria-label="\d" aria-pressed="false" disabled=""/g)).toHaveLength(5);
-    expect(busy).toContain('disabled="" class="btn btn-primary self-start px-5 py-2 text-sm disabled:opacity-60">...</button>');
-    expect(busy).not.toContain(`>${card.RATING_SEND}</button>`);
+    // Sending: the words' face gives way to the app's spinner, read out as the app's kBoxSending, and a second press is not a
+    // second send (MorphButton takes no press until it settles).
+    expect(busy).toMatch(/<button type="submit" disabled="" data-state="busy" aria-disabled="true" aria-busy="true" class="btn btn-primary [^"]*">/);
+    expect(busy).toMatch(new RegExp(`<span class="[^"]*\\bopacity-0\\b[^"]*">${card.RATING_SEND}</span>`));
+    expect(busy).toMatch(/<span aria-hidden="true" class="(?![^"]*opacity-0)[^"]*"><span aria-hidden="true" class="[^"]*animate-spin/);
+    const { TILE_WORDS } = await import("@/lib/models/ratings");
+    expect(busy).toContain(`aria-live="polite">${TILE_WORDS.sending}</span>`);
   });
 
   it("a star chooses and files nothing; «أرسل التقييم» files the stars chosen and the words, re-checked in the handler; thanked at once when it lands", () => {
@@ -1298,8 +1307,9 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(card).toContain("if (busy || stars < 1) return;\n        onRate(stars, body.trim());");
     expect(card).toContain("aria-pressed={stars === star}");
     expect(card).toContain('fill={star <= stars ? "currentColor" : "none"}');
-    expect(card).toContain("{stars > 0 && <p className=\"text-center text-sm font-bold text-accent\">{scoreWord(stars)}</p>}");
-    expect(card).toContain("disabled={busy || stars < 1}");
+    expect(card).toContain("{stars > 0 && <p key={stars} className={`text-center text-sm font-bold text-accent ${WORD_ENTER}`}>{scoreWord(stars)}</p>}");
+    expect(card).toContain("state={busy ? \"busy\" : \"idle\"}");
+    expect(card).toContain("disabled={stars < 1}");
     expect(card).not.toContain("confirm(");
     const board = read("components/me/PlanBoard.tsx");
     const rate = board.slice(board.indexOf("async function rate("), board.indexOf("if (!plan) {"));

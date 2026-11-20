@@ -5,7 +5,9 @@
 
 import { useId, useState } from "react";
 import { STAR_PATH } from "@/components/Stars";
+import { MorphButton } from "@/components/ui/MorphButton";
 import { allPaid, isPlanComplete, MAX_RATING_BODY, owesRating, type PlanRole, type ProjectPlan } from "@/lib/models/projectPlan";
+import { TILE_WORDS } from "@/lib/models/ratings";
 
 /** The app's words for a finished schedule (plan_widgets.dart's PlanCompletionCard, project_plan_model.dart's
  *  kPlanPaidAwaitingAcceptance), each held to the Dart in planFlow.test.ts. */
@@ -47,11 +49,25 @@ export function completionLine(role: PlanRole, plan: Pick<ProjectPlan, "canRevie
   return PLAN_COMPLETE_FACT;
 }
 
+/** The card's mark settles in after the card: a small pop (the plan board's MARK_ENTER), at once under reduced motion. */
+const MARK_ENTER = "transition-[opacity,scale] delay-[var(--duration-fast)] duration-[var(--duration-deliberate)] ease-[var(--ease-pop)] starting:scale-50 starting:opacity-0 motion-reduce:delay-0";
+
+/** The app's verified_outlined beside «اكتمل المشروع» (the plan board's own path): the rosette, its check drawing itself in. */
+function VerifiedMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round"
+      className="size-[18px] shrink-0">
+      <path d="M12 3l2.4 1.8 3-.2.9 2.9 2.4 1.8-1 2.7 1 2.7-2.4 1.8-.9 2.9-3-.2L12 21l-2.4-1.8-3 .2-.9-2.9-2.4-1.8 1-2.7-1-2.7 2.4-1.8.9-2.9 3 .2z" />
+      <g className="check-draw"><path d="M8.8 12.2l2.2 2.2 4.2-4.2" /></g>
+    </svg>
+  );
+}
+
 /**
- * Shown once the job is over (the app's PlanCompletionCard): «اكتمل المشروع», and — to a party who has not rated the
- * other yet — the rating. Five stars CHOOSE a score, which can be changed; what the reader writes is optional; nothing is
- * filed until «أرسل التقييم» (F4), whose door tells the other party. A rating cannot be changed once sent, and the card
- * says so above the button. Asked once: after it, the card thanks them instead of asking again.
+ * Shown once the job is over (the app's PlanCompletionCard): «اكتمل المشروع» behind the app's verified mark, and — to a party
+ * who has not rated the other yet — the rating. Five stars CHOOSE a score, which can be changed; what the reader writes is
+ * optional; nothing is filed until «أرسل التقييم» (F4), whose door tells the other party. A rating cannot be changed once sent,
+ * and the card says so above the button. Asked once: after it, the card thanks them instead of asking again.
  *
  * The stars ascend in the reading order, as the app's do: the page is right-to-left, so the first star the eye meets —
  * the rightmost — is 1, and choosing it fills it alone.
@@ -79,22 +95,34 @@ export function PlanCompletionCard({
     );
   }
   return (
-    <section className="card flex flex-col gap-2 bg-tint p-4" aria-label={PLAN_COMPLETE_TITLE}>
-      <h2 className="font-bold">{PLAN_COMPLETE_TITLE}</h2>
+    <section className="card flex flex-col gap-2 border-accent/15 bg-tint p-4 sm:p-5" aria-label={PLAN_COMPLETE_TITLE}>
+      <div className="flex items-center gap-3">
+        <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center rounded-full bg-surface text-accent shadow-[var(--shadow-ring)] ${MARK_ENTER}`}>
+          <VerifiedMark />
+        </span>
+        <h2 className="font-extrabold text-ink">{PLAN_COMPLETE_TITLE}</h2>
+      </div>
       <p className="text-sm leading-relaxed text-ink-muted">{completionLine(role, plan)}</p>
       {owesRating(role, plan) && <RatingForm role={role} busy={busy} onRate={onRate} />}
     </section>
   );
 }
 
-/** The stars, the comment, and the button that files them; also the contractor's «قيّم العميل» on the project page (RateCustomerCard). */
+/** A star: 44px to a finger, it lifts under the pointer and gives under a press (A's «قيّم العميل» box's stars). */
+const STAR_BUTTON = "grid size-11 place-items-center rounded-full text-accent transition-[transform,scale,background-color] duration-fast hover:scale-110 hover:bg-surface active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-60";
+/** A star filling pops in from half its size on the site's pop curve (its glyph is drawn anew as it fills). */
+const STAR_FILLS = "transition-[scale] duration-[var(--duration-medium)] ease-[var(--ease-pop)] starting:scale-50";
+/** The score's word rises in each time it changes. */
+const WORD_ENTER = "transition-[opacity,translate] duration-[var(--duration-medium)] ease-[var(--ease-enter)] starting:translate-y-1 starting:opacity-0";
+
+/** The stars, the comment, and the button that files them (the plan's card, and the chat's «قيّم العميل» box, RateInChat). */
 export function RatingForm({ role, busy, onRate }: { role: PlanRole; busy: boolean; onRate: (stars: number, body: string) => void }) {
   const [stars, setStars] = useState(0);
   const [body, setBody] = useState("");
   const id = useId();
   return (
     <form
-      className="flex flex-col gap-3"
+      className="mt-1 flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (busy || stars < 1) return;
@@ -111,15 +139,16 @@ export function RatingForm({ role, busy, onRate }: { role: PlanRole; busy: boole
             aria-pressed={stars === star}
             disabled={busy}
             onClick={() => setStars(star)}
-            className="grid size-11 place-items-center rounded-full text-accent transition-colors duration-fast hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+            className={STAR_BUTTON}
           >
-            <svg width={28} height={28} viewBox="0 0 24 24" fill={star <= stars ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
+            <svg key={star <= stars ? "on" : "off"} width={28} height={28} viewBox="0 0 24 24" fill={star <= stars ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.6} aria-hidden="true"
+              className={star <= stars ? STAR_FILLS : undefined}>
               <path d={STAR_PATH} strokeLinejoin="round" />
             </svg>
           </button>
         ))}
       </div>
-      {stars > 0 && <p className="text-center text-sm font-bold text-accent">{scoreWord(stars)}</p>}
+      {stars > 0 && <p key={stars} className={`text-center text-sm font-bold text-accent ${WORD_ENTER}`}>{scoreWord(stars)}</p>}
       <label htmlFor={`${id}-body`} className="text-sm font-semibold text-ink-muted">{RATING_BODY_LABEL}</label>
       <textarea
         id={`${id}-body`}
@@ -129,13 +158,23 @@ export function RatingForm({ role, busy, onRate }: { role: PlanRole; busy: boole
         maxLength={MAX_RATING_BODY}
         disabled={busy}
         placeholder={role === "contractor" ? RATING_HINT_FOR_CONTRACTOR : RATING_HINT_FOR_CUSTOMER}
-        className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+        className="w-full resize-y rounded-xl border border-line bg-surface px-3.5 py-3 leading-relaxed outline-none transition-[border-color,box-shadow] duration-fast placeholder:text-ink-faint hover:border-accent/50 focus:border-accent focus:shadow-[0_0_0_3px_rgba(48,101,67,0.14)] disabled:opacity-70"
       />
-      <span className="text-xs text-ink-faint">{body.length} / {MAX_RATING_BODY}</span>
-      <p className="text-xs text-ink-muted">{RATING_FINAL}</p>
-      <button type="submit" disabled={busy || stars < 1} className="btn btn-primary self-start px-5 py-2 text-sm disabled:opacity-60">
-        {busy ? "..." : RATING_SEND}
-      </button>
+      <span className="self-end text-xs tabular-nums text-ink-faint">{body.length} / {MAX_RATING_BODY}</span>
+      <p className="text-xs leading-relaxed text-ink-muted">{RATING_FINAL}</p>
+      {/* The app's full-width 44px button, its words giving way to the app's spinner while the rating is sent (V's MorphButton:
+          the same width throughout, a second press sends nothing). Nothing to send before a star. A sent rating turns the card
+          to its thanks, so the button has no ✓ of its own. */}
+      <MorphButton
+        type="submit"
+        state={busy ? "busy" : "idle"}
+        busyLabel={TILE_WORDS.sending}
+        doneLabel=""
+        disabled={stars < 1}
+        className="min-h-11 w-full text-sm disabled:opacity-60"
+      >
+        {RATING_SEND}
+      </MorphButton>
     </form>
   );
 }
