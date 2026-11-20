@@ -8,7 +8,7 @@
  */
 export function MyQuoteSkeleton() {
   return (
-    <div aria-busy="true" aria-label="جاري التحميل" className="mx-auto flex max-w-3xl flex-col gap-5">
+    <div aria-busy="true" aria-label="جاري التحميل" className="flex max-w-3xl flex-col gap-5">
       <div className="flex items-center gap-4 rounded-panel border border-card-edge bg-card p-4 shadow-soft">
         <div className="shimmer size-16 shrink-0 rounded-2xl sm:size-[72px]" />
         <div className="flex flex-1 flex-col gap-2">

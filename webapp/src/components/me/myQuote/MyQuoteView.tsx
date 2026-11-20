@@ -72,7 +72,7 @@ export function MyQuoteView({ view, now }: { view: MyQuotePageView; now: Date })
   };
   const bar = view.bar;
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-5">
+    <div className="flex max-w-3xl flex-col gap-5">
       {view.cards.map(card)}
       {bar && (
         <MyQuoteBar

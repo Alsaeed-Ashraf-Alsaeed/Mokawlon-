@@ -73,6 +73,7 @@ import {
   visitShown, type ProjectRead, type Reader, type ShownStatus,
 } from "@/components/me/myQuote/myQuotePage";
 import { MyQuoteView, OPEN_CHAT } from "@/components/me/myQuote/MyQuoteView";
+import { MyQuoteSkeleton } from "@/components/me/myQuote/MyQuoteSkeleton";
 import { NOT_PICKED_LOCK_LINE, type MyQuote } from "@/lib/models/quoteJourney";
 
 const SRC = join(__dirname, "..", "..");
@@ -474,5 +475,25 @@ describe("the page's reads: one transaction as the visitor, D2 then D12", () => 
     expect(site("components/nav/ReadsAgainWhenShown.tsx")).toContain("useReadsAgainWhenShown(() => router.refresh());");
     expect(readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/my_quote_page.dart"), "utf8"))
       .toContain("class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQuotePage> {");
+  });
+});
+
+describe("the column: from MeShell's start edge, as «تقييماتي»'s (the lead, 20 Nov 2026)", () => {
+  // At 1440 a centred 3xl column floated in the middle of MeShell's wide body, away from the strip of tabs and the title above
+  // it, while «تقييماتي» beside it hugs the start edge. Both the page and its skeleton follow «تقييماتي»: at most 3xl, not centred.
+  const opening = (html: string) => html.slice(0, html.indexOf(">") + 1);
+
+  it("the page and the skeleton that stands in for it: at most 3xl wide, from the start edge, never centred", () => {
+    const page = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), quote(), CONTRACTOR), now: NOW }));
+    const skeleton = renderToStaticMarkup(createElement(MyQuoteSkeleton));
+    expect(opening(page)).toBe('<div class="flex max-w-3xl flex-col gap-5">');
+    expect(opening(skeleton)).toBe('<div aria-busy="true" aria-label="جاري التحميل" class="flex max-w-3xl flex-col gap-5">');
+    for (const html of [page, skeleton]) expect(opening(html)).not.toContain("mx-auto");
+  });
+
+  it("the column it follows: «تقييماتي»'s, at most 3xl and not centred", () => {
+    const ratings = site("app/me/ratings/page.tsx");
+    expect(ratings).toContain('<div className="max-w-3xl">');
+    expect(ratings).not.toContain("mx-auto");
   });
 });
