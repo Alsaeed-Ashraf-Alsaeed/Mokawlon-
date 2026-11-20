@@ -14,8 +14,8 @@ import {
   type SpecValue, type TypeFilterSpec, type TypeSpecs,
 } from "@/lib/models/typeFilters";
 import {
-  NO_RANGES, OFFER_GROUPS, boardAreaLabel, boardCountSteps, boardFilters, boardTypeHasArea, boardWith, clearedBoard,
-  type BoardFilters,
+  NO_RANGES, OFFER_GROUPS, activeCount, boardAreaLabel, boardCountSteps, boardFilters, boardTags, boardTypeHasArea,
+  boardWith, clearedBoard, narrows, type BoardFilters,
 } from "@/lib/models/boardFilters";
 import {
   BUILT_FIELDS, COMMON_FIELDS, PROPERTY_TYPES, RENT_FIELDS, type SpecField as SiteField,
@@ -265,6 +265,31 @@ describe("the wire's text and the pills' words", () => {
     expect(label("bedSpace", "rent", "bedsInRoom", { max: 3 })).toBe("عدد الأشخاص في الغرفة: حتى 3");
     for (const t of ["'${f.field.label}: ${chosen.join('، ')}'", "'${f.field.label}: $n$unit فأكثر'",
       "'${f.field.label}: الأرضي'", "'${f.field.label}: حتى $n$unit'"]) expect(dart).toContain(t);
+  });
+});
+
+describe("the pills and the badge (the board's and the map's alike)", () => {
+  it("one pill per filter of the type, in the drawer's order, each with the filters without it", () => {
+    const apt = boardWith(RENT, {
+      type: "apartment", specs: { elevator: true, allowedOccupants: ["عوائل", "عزّاب"], floorNumber: { max: 3 } },
+    });
+    const own = boardTags(apt).filter((t) => t.id.startsWith("spec-"));
+    expect(own.map((t) => t.label)).toEqual(["الدور: حتى 3", "مصعد", "الفئة: عوائل، عزّاب"]);
+    expect(own.map((t) => t.id)).toEqual(["spec-floorNumber", "spec-elevator", "spec-allowedOccupants"]);
+    expect(own[1].without.specs).toEqual({ allowedOccupants: ["عوائل", "عزّاب"], floorNumber: { max: 3 } });
+    expect(own[1].without.type).toBe("apartment");
+    expect(activeCount(apt)).toBe(4);
+    expect(narrows(apt)).toBe(true);
+    expect(activeCount(boardWith(RENT, { type: "apartment" }))).toBe(1);
+  });
+
+  it("the floors pill reads as the card does, and the type's pill takes its filters with it", () => {
+    const villa = boardWith(SALE, { type: "villa", specs: { floors: { min: 2 } } });
+    expect(boardTags(villa).map((t) => t.label)).toEqual(["فيلا", "عدد الأدوار: 2 فأكثر"]);
+    const type = boardTags(villa).find((t) => t.id === "type")!;
+    expect(type.without.specs).toEqual({});
+    expect(activeCount(type.without)).toBe(0);
+    expect(activeCount(villa)).toBe(2);
   });
 });
 

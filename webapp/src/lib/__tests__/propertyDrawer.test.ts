@@ -180,6 +180,11 @@ describe("the drawer follows the ONE type picked (the app's 9008b09c4)", () => {
     expect(render(open(boardFilters({ offerGroup: "wanted", type: "apartment" }), { areaMin: 80 }))).toContain(`>${BOARD_DRAWER.area}<`);
   });
 
+  it("«عرض النتائج» counts each of the type's filters, as the board's badge does", () => {
+    const html = render(boardFilters({ offerGroup: "rent", type: "apartment", specs: { elevator: true, floorNumber: { max: 3 } } }));
+    expect(html).toMatch(new RegExp(`${BOARD_DRAWER.showResults}<span[^>]*>3</span>`));
+  });
+
   it("the counts in the type's own steps, floors beside them, and the section opens on floors applied", () => {
     const villa = render(boardFilters({ offerGroup: "sale", type: "villa", specs: { floors: { min: 2 } } }));
     expect(villa).toContain(">مساحة الأرض<");

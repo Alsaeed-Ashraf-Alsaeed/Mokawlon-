@@ -23,7 +23,8 @@ import { OFFER_GROUP_LABEL } from "@/lib/generated/propertySchema";
 import type { OfferGroup } from "@/lib/models/property";
 import { TYPE_AREA } from "@/lib/models/propertyAsked";
 import {
-  NO_SPECS, SPEC_FILTER_MAX_LENGTH, specsKeptFor, specsQuery, typeFilterOfferedUnder, typeFiltersFor, type TypeSpecs,
+  NO_SPECS, SPEC_FILTER_MAX_LENGTH, specsKeptFor, specsQuery, typeFilterOfferedUnder, typeFilterTagLabel,
+  typeFiltersFor, withSpec, type TypeSpecs,
 } from "@/lib/models/typeFilters";
 import { keepDigits } from "@/lib/digits";
 import { sinceDate } from "@/lib/since";
@@ -182,10 +183,11 @@ export const rangesAny = (r: BoardRanges): boolean =>
   r.priceMin !== null || r.priceMax !== null || r.areaMin !== null || r.areaMax !== null || r.rooms !== null
   || r.baths !== null;
 
-/** What the «الفلاتر» badge shows: one for each thing that narrows or reorders the board (`activeCount`). */
+/** What the «الفلاتر» badge shows: one for each thing that narrows or reorders the board, each of the type's own
+ *  filters included — one pill each in [boardTags] (`activeCount`). */
 export function activeCount(f: BoardFilters): number {
   return [hasPlace(f), hasType(f), hasSince(f), hasSort(f), hasPrice(f), hasArea(f), hasRooms(f), hasBaths(f)]
-    .filter(Boolean).length;
+    .filter(Boolean).length + Object.keys(f.specs).length;
 }
 
 /** Whether anything narrows the rows (the order alone narrows nothing): «no match for your filters» against
@@ -320,33 +322,43 @@ export interface FilterTag<F> {
   without: F;
 }
 
-/** The applied filters, one pill each, in the drawer's order; each knows the filters without it (`tags`). */
+/**
+ * The applied filters, one pill each, in the drawer's order; each knows the filters without it, built through the one
+ * rule (`tags`): the type's «×» takes the type's own filters with it. Then the type's own filters, one pill each in the
+ * drawer's order («مصعد», «الدور: حتى 3», «الفئة: عوائل، عزّاب», «عدد الأدوار: 2 فأكثر»), each lifting itself alone.
+ */
 export function boardTags(f: BoardFilters): FilterTag<BoardFilters>[] {
   const out: FilterTag<BoardFilters>[] = [];
   const r = f.ranges;
-  if (hasPlace(f)) out.push({ id: "place", label: placeLabel(f), without: { ...f, city: "", district: "" } });
-  if (hasType(f)) out.push({ id: "type", label: boardTypeLabel(f.type), without: { ...f, type: "" } });
-  if (hasSince(f)) out.push({ id: "since", label: postedSinceFor(f.since).label, without: { ...f, since: 0 } });
-  if (hasSort(f)) out.push({ id: "sort", label: BOARD_SORT_LABEL[f.sort], without: { ...f, sort: "newest" } });
+  const without = (c: BoardChanges) => boardWith(f, c);
+  if (hasPlace(f)) out.push({ id: "place", label: placeLabel(f), without: without({ city: "", district: "" }) });
+  if (hasType(f)) out.push({ id: "type", label: boardTypeLabel(f.type), without: without({ type: "" }) });
+  if (hasSince(f)) out.push({ id: "since", label: postedSinceFor(f.since).label, without: without({ since: 0 }) });
+  if (hasSort(f)) out.push({ id: "sort", label: BOARD_SORT_LABEL[f.sort], without: without({ sort: "newest" }) });
   if (hasPrice(f)) {
     out.push({
       id: "price",
       label: `السعر ${spanLabel(r.priceMin, r.priceMax)} ريال`,
-      without: { ...f, ranges: { ...r, priceMin: null, priceMax: null } },
+      without: without({ ranges: { priceMin: null, priceMax: null } }),
     });
   }
   if (hasArea(f)) {
     out.push({
       id: "area",
       label: `المساحة ${spanLabel(r.areaMin, r.areaMax)} م²`,
-      without: { ...f, ranges: { ...r, areaMin: null, areaMax: null } },
+      without: without({ ranges: { areaMin: null, areaMax: null } }),
     });
   }
   if (hasRooms(f)) {
-    out.push({ id: "rooms", label: `الغرف: ${r.rooms} فأكثر`, without: { ...f, ranges: { ...r, rooms: null } } });
+    out.push({ id: "rooms", label: `الغرف: ${r.rooms} فأكثر`, without: without({ ranges: { rooms: null } }) });
   }
   if (hasBaths(f)) {
-    out.push({ id: "baths", label: `دورات المياه: ${r.baths} فأكثر`, without: { ...f, ranges: { ...r, baths: null } } });
+    out.push({ id: "baths", label: `دورات المياه: ${r.baths} فأكثر`, without: without({ ranges: { baths: null } }) });
+  }
+  for (const t of typeFiltersFor(f.type, f.offerGroup)) {
+    const value = Object.prototype.hasOwnProperty.call(f.specs, t.key) ? f.specs[t.key] : undefined;
+    if (value === undefined) continue;
+    out.push({ id: `spec-${t.key}`, label: typeFilterTagLabel(t, value), without: without({ specs: withSpec(f.specs, t.key, null) }) });
   }
   return out;
 }
