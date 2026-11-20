@@ -240,7 +240,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
                 type="button"
                 onClick={() => remove(r)}
                 disabled={removing !== null || busy}
-                className="shrink-0 rounded-xl border border-line px-3 py-2 text-sm text-danger disabled:opacity-60"
+                className="shrink-0 rounded-xl border border-line px-3 py-2 text-sm text-danger max-sm:min-h-11 disabled:opacity-60"
               >
                 <BusyLabel busy={removing === r.id} busyText="جارٍ الحذف…">حذف</BusyLabel>
               </button>
@@ -259,7 +259,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
                   type="button"
                   onClick={() => { setEditing(r.id); setNotice(null); }}
                   disabled={editing !== null || removing !== null || busy}
-                  className="mt-3 rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-60"
+                  className="mt-3 rounded-xl border border-line px-3 py-2 text-sm max-sm:min-h-11 disabled:opacity-60"
                 >
                   {EDIT_PHOTOS_COPY.open}
                 </button>
@@ -316,7 +316,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
               </button>
             </div>
           ))}
-          <label className={`cursor-pointer rounded-xl border border-line px-3.5 py-2 text-sm ${photos.length >= PROJECT_PHOTOS_MAX ? "pointer-events-none opacity-60" : ""}`}>
+          <label className={`cursor-pointer inline-flex items-center max-sm:min-h-11 rounded-xl border border-line px-3.5 py-2 text-sm ${photos.length >= PROJECT_PHOTOS_MAX ? "pointer-events-none opacity-60" : ""}`}>
             {photoBusy ? "جارٍ الرفع…" : photos.length > 0 ? "إضافة صور" : "صور المشروع"}
             <input
               type="file"
