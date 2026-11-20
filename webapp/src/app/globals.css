@@ -805,6 +805,15 @@ html {
       0 6px 16px rgba(48, 101, 67, 0.22);
   }
 
+  /* A finger on a phone (worker V14, 20 Nov 2026): below sm every button and pill is 44px tall at least, whatever padding
+     its call site gives it (a utility's py-* does not touch min-height); the label stays centred, both being inline-flex. */
+  @media (width < 40rem) {
+    .btn,
+    .pill {
+      min-height: 2.75rem;
+    }
+  }
+
   /* The snap row: a strip of cards that scrolls sideways on a phone, as the
      app's home strips do (property_strip.dart, sponsored_strip.dart's PageView,
      rated_workers_carousel.dart). Below sm the list is one row that snaps card

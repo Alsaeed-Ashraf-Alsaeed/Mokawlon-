@@ -300,7 +300,7 @@ export function SiteHeader() {
         <Link
           href="/"
           spinner={false}
-          className="flex shrink-0 items-center gap-2.5"
+          className="-my-1.5 flex shrink-0 items-center gap-2.5 py-1.5"
           onClick={() => setOpen(false)}
         >
           <Wordmark />

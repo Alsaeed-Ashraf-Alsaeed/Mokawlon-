@@ -91,7 +91,7 @@ export function Breadcrumbs({
               </svg>
             )}
             {item.href ? (
-              <Link href={item.href} spinner={false} className={`transition-colors duration-fast ${linked}`}>
+              <Link href={item.href} spinner={false} className={`relative before:absolute before:-inset-x-2 before:inset-y-[calc(50%-1.375rem)] before:content-[''] transition-colors duration-fast ${linked}`}>
                 {item.label}
               </Link>
             ) : (

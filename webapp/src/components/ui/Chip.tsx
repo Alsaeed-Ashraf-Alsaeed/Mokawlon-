@@ -33,7 +33,7 @@ export function Chip({
       aria-pressed={pressed}
       disabled={disabled}
       onClick={() => onPressedChange(!pressed)}
-      className={`focus-ring group/chip inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold transition-[background-color,border-color,color,box-shadow,transform,scale] duration-fast active:scale-[0.97] disabled:opacity-50 ${
+      className={`focus-ring group/chip relative inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-[''] font-semibold transition-[background-color,border-color,color,box-shadow,transform,scale] duration-fast active:scale-[0.97] disabled:opacity-50 ${
         pressed
           ? "border-transparent bg-accent text-white shadow-glow"
           : "border-line bg-surface text-ink-muted hover:border-accent/45 hover:text-accent"

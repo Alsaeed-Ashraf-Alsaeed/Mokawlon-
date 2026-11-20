@@ -89,7 +89,7 @@ export function Section({
               <Link
                 href={href}
                 spinner={false}
-                className={`link-rule shrink-0 pb-1 text-sm font-semibold ${
+                className={`link-rule shrink-0 pb-1 text-sm font-semibold before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-[''] ${
                   deep ? "text-tint" : "text-accent"
                 }`}
               >

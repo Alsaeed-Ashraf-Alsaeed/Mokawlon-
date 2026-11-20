@@ -544,7 +544,7 @@ export default async function Home() {
               ابدأ بإضافة عقارك
             </Link>
           </Magnetic>
-          <Link href="/support" spinner={false} className="link-rule text-sm font-semibold text-accent">
+          <Link href="/support" spinner={false} className="link-rule text-sm font-semibold text-accent before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-['']">
             عندك سؤال؟ تواصل مع الدعم
           </Link>
         </div>
@@ -686,7 +686,7 @@ export default async function Home() {
               <Link
                 href={`/contractors/${encodeURIComponent(c)}`}
                 spinner={false}
-                className="lift group inline-flex items-center gap-2 rounded-full border border-card-edge bg-card px-4 py-2.5 text-sm font-medium shadow-soft"
+                className="lift group inline-flex items-center gap-2 rounded-full border border-card-edge bg-card px-4 py-2.5 text-sm font-medium shadow-soft max-sm:min-h-11"
               >
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-accent transition-transform duration-medium ease-[var(--ease-spring)] group-hover:-translate-y-0.5">
                   <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" />
@@ -773,7 +773,7 @@ function QuickLink({
     <Link
       href={href}
       spinner={false}
-      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-semibold transition-[background-color,border-color,color,transform,scale] duration-fast active:scale-[0.97] ${
+      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-semibold max-sm:min-h-11 transition-[background-color,border-color,color,transform,scale] duration-fast active:scale-[0.97] ${
         accent
           ? "bg-accent text-white shadow-glow hover:bg-accent-strong"
           : "glass text-ink-muted hover:border-accent/50 hover:text-accent"
