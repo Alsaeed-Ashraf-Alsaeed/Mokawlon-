@@ -10,7 +10,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
-  fieldsChanged, formUnsaved, ProfileSaveBar, SAVE_BAR_STICKS, saveBarFace, saveLifted, type SavedFields,
+  fieldsChanged, formUnsaved, ProfileSaveBar, SAVE_BAR_STICKS, saveBarFace, savedShown, saveLifted, type SavedFields,
 } from "@/components/me/ProfileSaveBar";
 
 vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh() {} }) }));
@@ -100,6 +100,15 @@ describe("when the bar rises, and what face it shows", () => {
   });
 });
 
+describe("«تم الحفظ» says what is true (A15: in a real browser at 390 the bar rose for a new change still saying it)", () => {
+  it("said after a save landed while the form shows what it saved; not before any save; not once a change is made after it", () => {
+    expect(savedShown({ saved: true, unsaved: false })).toBe(true);
+    expect(savedShown({ saved: false, unsaved: false })).toBe(false);
+    expect(savedShown({ saved: true, unsaved: true })).toBe(false);
+    expect(savedShown({ saved: false, unsaved: true })).toBe(false);
+  });
+});
+
 describe("the editor", () => {
   const editor = read("components/me/ProfileEditor.tsx");
   const save = editor.slice(editor.indexOf("async function save()"), editor.indexOf("\n  }\n", editor.indexOf("async function save()")));
@@ -131,7 +140,7 @@ describe("the editor", () => {
     expect(html).not.toContain("max-sm:sticky");
     expect(bar).toMatch(/^[^]*<button type="submit" class="btn btn-primary disabled:opacity-60">[^]*حفظ التغييرات[^]*<\/button><\/div><\/div><span aria-hidden="true" class="-mt-5 block h-px"><\/span><\/form>$/);
     // Each word once, in the editor's own source: the save, its busy words and «تم الحفظ» (each pinned as the app's elsewhere).
-    for (const word of ["حفظ التغييرات", 'busyText="جارٍ الحفظ…"', '{saved && <p className="rise-in text-sm text-accent">تم الحفظ</p>}']) {
+    for (const word of ["حفظ التغييرات", 'busyText="جارٍ الحفظ…"', '{savedShown({ saved, unsaved }) && <p className="rise-in text-sm text-accent">تم الحفظ</p>}']) {
       expect(editor.split(word), word).toHaveLength(2);
     }
     const inBar = editor.slice(editor.indexOf("<ProfileSaveBar"), editor.indexOf("</ProfileSaveBar>"));

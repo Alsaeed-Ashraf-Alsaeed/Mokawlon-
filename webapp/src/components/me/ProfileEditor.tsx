@@ -28,7 +28,7 @@ import { photoAfterSave } from "./profileEngine";
 import type { PhotoChange } from "./profileEngine";
 import { safeImageUrl } from "@/lib/safe";
 import { MORPH_HOLD } from "@/components/ui/MorphButton";
-import { formUnsaved, ProfileSaveBar, saveLifted, type SavedFields } from "./ProfileSaveBar";
+import { formUnsaved, ProfileSaveBar, savedShown, saveLifted, type SavedFields } from "./ProfileSaveBar";
 
 /**
  * Editing your own profile.
@@ -426,7 +426,7 @@ export function ProfileEditor({
             {error}
           </p>
         )}
-        {saved && <p className="rise-in text-sm text-accent">تم الحفظ</p>}
+        {savedShown({ saved, unsaved }) && <p className="rise-in text-sm text-accent">تم الحفظ</p>}
 
         <button
           type="submit"

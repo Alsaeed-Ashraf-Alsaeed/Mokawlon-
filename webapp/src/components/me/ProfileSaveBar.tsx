@@ -42,6 +42,13 @@ export function saveLifted({ unsaved, busy, holding }: { unsaved: boolean; busy:
   return unsaved || busy || holding;
 }
 
+/** Whether «تم الحفظ» is said: after a save landed, and only while the form still shows what it saved. A change made after it (a
+ *  field typed, a photo picked or removed) is not saved, and the bar that rises for it must not say it is (A15, seen in a real
+ *  browser at 390, 20 Nov 2026: the stuck bar rose for a new change still saying «تم الحفظ»). */
+export function savedShown({ saved, unsaved }: { saved: boolean; unsaved: boolean }): boolean {
+  return saved && !unsaved;
+}
+
 /** The bar's face: in its place in the page («rest»), stuck to the foot of the screen in glass («up»), or sliding off it («away»). */
 export type SaveBarFace = "rest" | "up" | "away";
 
