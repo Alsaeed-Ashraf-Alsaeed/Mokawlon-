@@ -11,6 +11,7 @@ import { useHydrated } from "@/lib/useHydrated";
 import { MAP_WORDS } from "@/lib/models/boardWords";
 import type { PropertyPin } from "@/lib/data/propertyPins";
 import { CloseIcon, ZoomInIcon } from "@/components/boards/icons";
+import { TAP_BAND } from "@/components/boards/tapBand";
 import { PinRow } from "./PinRow";
 
 /**
@@ -86,7 +87,7 @@ export function MapListSheet({
             <button
               type="button"
               onClick={onZoom}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold text-accent transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-accent-soft active:scale-95"
+              className={`relative inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold text-accent transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-accent-soft active:scale-95 ${TAP_BAND}`}
             >
               <ZoomInIcon size={17} />
               {MAP_WORDS.zoomIn}
@@ -96,7 +97,7 @@ export function MapListSheet({
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90"
+            className="grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90 max-sm:size-11"
           >
             <CloseIcon size={17} />
           </button>

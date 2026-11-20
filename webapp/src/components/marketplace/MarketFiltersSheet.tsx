@@ -28,6 +28,7 @@ import {
   BoxIcon, BrandIcon, CategoryIcon, CloseIcon, ConditionIcon, DownIcon, FilterIcon, NewestIcon, OldestIcon,
   PaymentsIcon, PlaceIcon, ScheduleIcon, SortIcon, TagIcon, TimeIcon, TruckIcon, UpIcon,
 } from "@/components/boards/icons";
+import { TAP_BAND } from "@/components/boards/tapBand";
 
 /**
  * The goods board's one drawer of filters and orders (owner, 17 Nov 2026: «do the same for the goods», as the
@@ -303,7 +304,7 @@ export function MarketFiltersSheet({
                 onClick={() => setBrand("")}
                 title={MARKET_DRAWER.clearBrand}
                 aria-label={MARKET_DRAWER.clearBrand}
-                className="absolute inset-y-0 end-1.5 my-auto grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90"
+                className={`absolute inset-y-0 end-1.5 my-auto grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90 ${TAP_BAND}`}
               >
                 <CloseIcon size={16} />
               </button>

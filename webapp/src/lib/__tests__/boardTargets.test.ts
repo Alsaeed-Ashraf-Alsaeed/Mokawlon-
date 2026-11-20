@@ -5,13 +5,21 @@
 // Area B's targets answer a 44px finger on a phone (V14's site-wide audit, 20 Nov 2026, at 390: the hero search's offer
 // pills drew 36px, its place selects 42px, its type select 23px). A target either grows to 44px below sm
 // (`max-sm:min-h-11`), fills a field that is already taller, or keeps its look and takes the 44px band (`TAP_BAND`).
-// The heights themselves were measured in the shots harness (V-shots/harness/sB6-probe.mjs); these hold the classes
-// that give them.
+// The heights themselves were measured in the shots harness (V-shots/harness/sB6-probe.mjs; the map's own controls and
+// the goods drawer in sB7-drive.mjs, with Mapbox's loader stubbed); these hold the classes that give them.
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/properties/map" }));
+// The map and the picker draw only where Mapbox is configured; Mapbox itself loads in an effect, which a render never runs.
+vi.mock("@/lib/maps", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/maps")>()), mapsConfigured: () => true }));
+// A state's first value, swapped for one render (`seeded`): the map's search typed in, the picker at full screen.
+const seed = vi.hoisted(() => ({ swap: new Map<unknown, unknown>() }));
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return { ...react, useState: (first: unknown) => react.useState(seed.swap.has(first) ? seed.swap.get(first) : first) };
+});
 vi.mock("@/lib/navProgress", () => ({ beginNav: () => {}, endNav: () => {} }));
 // The drawer is portalled and drawn only once the page is live: the portal draws in place, the page counts as live
 // (as propertyDrawer.test.ts draws it). The search box reads its words from the board: here, words typed.
@@ -24,7 +32,13 @@ import { PropertyFiltersSheet } from "@/components/properties/PropertyFiltersShe
 import { AppliedPills, FiltersButton } from "@/components/boards/AppliedPills";
 import { SearchBox } from "@/components/boards/BoardBits";
 import { TAP_BAND } from "@/components/boards/tapBand";
+import { PropertiesMap } from "@/components/map/PropertiesMap";
+import { MapListSheet } from "@/components/map/MapListSheet";
+import { LocationPicker } from "@/components/map/LocationPicker";
+import { MarketFiltersSheet } from "@/components/marketplace/MarketFiltersSheet";
 import { boardFilters, type BoardFilters } from "@/lib/models/boardFilters";
+import { NO_MARKET_RANGES, marketFilters } from "@/lib/models/marketFilters";
+import type { PropertyPin } from "@/lib/data/propertyPins";
 
 const unescape = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const classes = (cls: string) => new Set(unescape(cls).split(/\s+/).filter(Boolean));
@@ -77,16 +91,27 @@ describe("the hero's property search on a phone", () => {
   });
 });
 
-/** The drawer as the site sends it, its portal's target a stand-in body. */
-function drawer(initial: BoardFilters): string {
+/** A portalled panel as the site sends it, its portal's target a stand-in body. */
+function portalled(panel: React.ReactElement): string {
   const g = globalThis as { document?: unknown };
   const had = "document" in g, before = g.document;
   g.document = { body: {} };
   try {
-    return renderToStaticMarkup(createElement(PropertyFiltersSheet, { initial, onClose: () => {}, onApply: () => {} }));
+    return renderToStaticMarkup(panel);
   } finally {
     if (had) g.document = before;
     else delete g.document;
+  }
+}
+const drawer = (initial: BoardFilters) =>
+  portalled(createElement(PropertyFiltersSheet, { initial, onClose: () => {}, onApply: () => {} }));
+/** One render with the states whose first value is a key here starting at its value instead. */
+function seeded<T>(swap: [unknown, unknown][], draw: () => T): T {
+  for (const [from, to] of swap) seed.swap.set(from, to);
+  try {
+    return draw();
+  } finally {
+    seed.swap.clear();
   }
 }
 const buttonClass = (html: string, inner: RegExp) =>
@@ -152,5 +177,73 @@ describe("the pills of what is applied, on the board and over the map", () => {
   it("the search box's «×» takes the band (32px, inside the 44px box)", () => {
     const [x] = buttonClass(renderToStaticMarkup(createElement(SearchBox, { placeholder: "ابحث" })), /aria-label="مسح"/);
     expect(hasAll(x, TAP_BAND) && classes(x).has("relative"), x).toBe(true);
+  });
+});
+
+/** Its band, on a target that holds it: positioned (`relative`, or `absolute` where it is laid over another). */
+const banded = (cls: string) => hasAll(cls, TAP_BAND) && (classes(cls).has("relative") || classes(cls).has("absolute"));
+
+describe("the map page's own targets on a phone (measured at 390 in sB7-drive.mjs, the map stubbed)", () => {
+  const map = () => renderToStaticMarkup(createElement(PropertiesMap, { filters: boardFilters() }));
+
+  it("its search's «×» keeps its 32px look and takes the band, inside the 44px box", () => {
+    expect(buttonClass(map(), /aria-label="مسح"/), "no «×» while the search is empty").toEqual([]);
+    const [x] = buttonClass(seeded([["", "النرجس"]], map), /aria-label="مسح"/);
+    expect(banded(x) && classes(x).has("relative"), x).toBe(true);
+  });
+
+  it("«أضف» keeps its 36px pill and takes the band", () => {
+    const add = /<a\b[^>]*href="\/me\/properties\/new"[^>]*>/.exec(map())?.[0] ?? "";
+    const cls = /class="([^"]*)"/.exec(add)?.[1] ?? "";
+    expect(banded(cls) && classes(cls).has("relative"), cls).toBe(true);
+  });
+
+  it("all listings and 3D are 44px round (MapButton)", () => {
+    const buttons = [...map().matchAll(/<button\b([^>]*aria-pressed[^>]*)>/g)].map((m) => /class="([^"]*)"/.exec(m[1])?.[1] ?? "");
+    expect(buttons).toHaveLength(2);
+    for (const cls of buttons) expect(classes(cls).has("size-11"), cls).toBe(true);
+  });
+});
+
+describe("the sheet a tap on the map opens (MapListSheet)", () => {
+  const pin = { id: "p1", lat: 24.7, lng: 46.6, title: "شقة", price: "45,000", amount: 45000, priceUnit: "", offer: "للإيجار",
+    type: "شقة", city: "الرياض", district: "النرجس", thumb: "", offerGroup: "rent" } satisfies PropertyPin;
+  const html = portalled(createElement(MapListSheet, { pins: [pin], cluster: true, onClose: () => {}, onZoom: () => {}, onOpen: () => {} }));
+
+  it("«تكبير» keeps its 36px pill and takes the band; its close is 44px below sm, as the drawer's", () => {
+    const [zoom] = buttonClass(html, /تكبير/);
+    expect(banded(zoom) && classes(zoom).has("relative"), zoom).toBe(true);
+    const [close] = buttonClass(html, /aria-label="إغلاق"/);
+    expect(classes(close).has("max-sm:size-11"), close).toBe(true);
+  });
+});
+
+describe("the location picker (the property and project forms)", () => {
+  const picker = () =>
+    renderToStaticMarkup(createElement(LocationPicker, { lat: 24.75, lng: 46.65, onClear: () => {}, onChange: () => {} }));
+
+  it("«موقعي الحالي» (30px), the size pair (32px) and «إزالة» (16px) keep their look and take the band", () => {
+    const html = picker();
+    for (const inner of [/موقعي الحالي/, /aria-label="تصغير الخريطة"/, /aria-label="تكبير الخريطة"/, />إزالة</]) {
+      const found = buttonClass(html, inner);
+      expect(found, String(inner)).toHaveLength(1);
+      expect(banded(found[0]), `${inner} ${found[0]}`).toBe(true);
+    }
+  });
+
+  it("at full screen its «تم» is 44px below sm (36px measured)", () => {
+    expect(buttonClass(picker(), />تم</), "no «تم» below full screen").toEqual([]);
+    const [done] = buttonClass(seeded([["regular", "full"]], picker), />تم</);
+    expect(classes(done).has("max-sm:min-h-11"), done).toBe(true);
+  });
+});
+
+describe("the goods drawer's own blocks (shot at 390 and 1440 in sB7-drive.mjs)", () => {
+  it("the brand's «×» keeps its 36px look and takes the band, inside the 48px field", () => {
+    const html = portalled(createElement(MarketFiltersSheet, {
+      initial: marketFilters({ ranges: { ...NO_MARKET_RANGES, brand: "سامسونج" } }), onClose: () => {}, onApply: () => {},
+    }));
+    const [x] = buttonClass(html, /aria-label="مسح الماركة"/);
+    expect(banded(x), x).toBe(true);
   });
 });

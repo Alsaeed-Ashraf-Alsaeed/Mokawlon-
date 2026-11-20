@@ -16,6 +16,7 @@ import {
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
 import { placeCentreFor } from "@/lib/cities";
 import { Spinner } from "@/components/Busy";
+import { TAP_BAND } from "@/components/boards/tapBand";
 
 /**
  * How much room the map gets, and how the two buttons step through it.
@@ -409,7 +410,7 @@ export function LocationPicker({
             <button
               type="button"
               onClick={() => setSize("large")}
-              className="btn btn-primary px-5 py-2 text-sm"
+              className="btn btn-primary px-5 py-2 text-sm max-sm:min-h-11"
             >
               تم
             </button>
@@ -435,7 +436,7 @@ export function LocationPicker({
             type="button"
             onClick={locateMe}
             disabled={disabled || locating || !ready}
-            className="absolute end-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs font-semibold text-accent shadow-soft backdrop-blur-sm transition-colors duration-fast hover:border-accent/50 disabled:opacity-60"
+            className={`absolute end-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs font-semibold text-accent shadow-soft backdrop-blur-sm transition-colors duration-fast hover:border-accent/50 disabled:opacity-60 ${TAP_BAND}`}
           >
             {locating ? (
               <Spinner className="size-3.5" />
@@ -486,7 +487,7 @@ export function LocationPicker({
           {hasPin && onClear && (
             <>
               {" "}
-              <button type="button" disabled={disabled} onClick={onClear} className="text-xs font-bold text-accent disabled:opacity-50">
+              <button type="button" disabled={disabled} onClick={onClear} className={`relative text-xs font-bold text-accent disabled:opacity-50 ${TAP_BAND}`}>
                 إزالة
               </button>
             </>
@@ -525,7 +526,7 @@ function SizeButton({
       disabled={disabled}
       title={label}
       aria-label={label}
-      className="grid size-8 place-items-center rounded-full text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-ink-muted"
+      className={`relative grid size-8 place-items-center rounded-full text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-ink-muted ${TAP_BAND}`}
     >
       <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
         {children}

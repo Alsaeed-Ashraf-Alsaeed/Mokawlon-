@@ -23,6 +23,7 @@ import { normalizeArabic } from "@/lib/moderation/contentFilter";
 import { AppliedPills, FiltersButton } from "@/components/boards/AppliedPills";
 import { PropertyFiltersSheet } from "@/components/properties/PropertyFiltersSheet";
 import { AddHomeIcon, CloseIcon, FilterOffIcon, FitIcon, ListIcon, SearchIcon } from "@/components/boards/icons";
+import { TAP_BAND } from "@/components/boards/tapBand";
 import {
   KINGDOM_BOUNDS, MIN_TILT_ZOOM, cardFace, densestGroup, pinText, pitchFor, placeCards, smallPhoto,
   type CardCandidate,
@@ -655,7 +656,7 @@ export function PropertiesMap({ filters }: { filters: BoardFilters }) {
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="مسح"
-                className="grid size-8 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-ground"
+                className={`relative grid size-8 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-ground ${TAP_BAND}`}
               >
                 <CloseIcon size={14} />
               </button>
@@ -686,7 +687,7 @@ export function PropertiesMap({ filters }: { filters: BoardFilters }) {
           </div>
           <Link
             href="/me/properties/new"
-            className="pointer-events-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-accent px-3.5 text-[13px] font-bold text-white shadow-lift transition-transform duration-(--duration-fast) hover:-translate-y-0.5 active:scale-95"
+            className={`pointer-events-auto relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-accent px-3.5 text-[13px] font-bold text-white shadow-lift transition-transform duration-(--duration-fast) hover:-translate-y-0.5 active:scale-95 ${TAP_BAND}`}
           >
             <AddHomeIcon size={16} />
             <span className="hidden sm:inline">{PROPERTY_BOARD.addProperty}</span>
