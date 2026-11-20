@@ -438,6 +438,35 @@ describe('0480: the definer read is the public read, no wider', () => {
     } finally { c.release(); }
   });
 
+  // 0496 asks the gates (a type's declared bounds for rooms, baths and floors; a multiChoice's published options) of
+  // the filters' newest rows only, so the four clauses G1 writes with a gate in them are in the body in two halves: the
+  // filter, then its gate. A clause is found whole, or in those two halves, the filter's first. It may be split only at a
+  // gate: split anywhere else (a BETWEEN's AND), it must still be found whole.
+  const GATES = [' AND greatest((SELECT p.', ' AND (SELECT p.', ' AND spec_choices_published('];
+  const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+  // `(a AND b)` -> `a AND b`, when the first parenthesis is the one that closes at the end.
+  const unwrap = (s: string) => {
+    if (!s.startsWith('(')) return s;
+    let depth = 0;
+    for (let i = 0; i < s.length; i += 1) {
+      if (s[i] === '(') depth += 1;
+      else if (s[i] === ')' && --depth === 0) return i === s.length - 1 ? s.slice(1, -1) : s;
+    }
+    return s;
+  };
+  const inBody = (body: string, clause: string) => {
+    if (body.includes(clause)) return true;
+    const c = unwrap(clause);
+    const gate = GATES.find((g) => c.includes(g));
+    if (!gate) return false;
+    const at = c.indexOf(gate);
+    const filter = c.slice(0, at);
+    const found = body.indexOf(filter);
+    return found >= 0 && body.indexOf(c.slice(at + ' AND '.length), found + filter.length) >= 0;
+  };
+  const mapBody = async () => flat(String((await pool!.query(
+    `SELECT prosrc FROM pg_proc WHERE proname = 'property_map_pins' AND pronamespace = 'public'::regnamespace`)).rows[0].prosrc));
+
   test("ITS FILTERS ARE G1'S CLAUSES, text for text, in the function's body", async (t) => {
     if (needDb(t)) return;
     // `boardFilterWhere` rendered with every field set, each value standing in for the argument 0480 binds it to.
@@ -453,11 +482,8 @@ describe('0480: the definer read is the public read, no wider', () => {
       district: 9003, priceMin: 9004, priceMax: 9005, areaMin: 9006, areaMax: 9007, postedAfter: 'pa', rooms: 9008,
       baths: 9009, floors: 9010 }, push);
     assert.equal(clauses.length, 14, 'boardFilterWhere wrote another number of clauses: 0490 must follow it');
-    const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
-    const { rows: [fn] } = await pool!.query(
-      `SELECT prosrc FROM pg_proc WHERE proname = 'property_map_pins' AND pronamespace = 'public'::regnamespace`);
-    const body = flat(String(fn.prosrc));
-    const missing = clauses.map(flat).filter((c) => !body.includes(c));
+    const body = await mapBody();
+    const missing = clauses.map(flat).filter((c) => !inBody(body, c));
     assert.deepEqual(missing, [], 'a board filter means something else on the map: replace property_map_pins');
   });
 
@@ -482,11 +508,8 @@ describe('0480: the definer read is the public read, no wider', () => {
       { key: 'SPEC_KEY', op: 'between', lo: 90001, hi: 90002 },
     ] }, push);
     assert.equal(clauses.length, 4, 'one clause per spec filter');
-    const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
-    const { rows: [fn] } = await pool!.query(
-      `SELECT prosrc FROM pg_proc WHERE proname = 'property_map_pins' AND pronamespace = 'public'::regnamespace`);
-    const body = flat(String(fn.prosrc));
-    const missing = clauses.map(flat).filter((c) => !body.includes(c));
+    const body = await mapBody();
+    const missing = clauses.map(flat).filter((c) => !inBody(body, c));
     assert.deepEqual(missing, [], 'a spec filter means something else on the map: replace property_map_pins');
   });
 

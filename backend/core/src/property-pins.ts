@@ -122,6 +122,14 @@
 // The same pins either way; the migration's header has the numbers and what it leaves (a crowded box where the filter's
 // own adverts are few walks the filtered slice).
 //
+// AND THE GATES ARE ASKED OF THE NEWEST ROWS ONLY, 20 Nov 2026 (pfields, 0496): the app's own path, no viewport. The
+// gates (account_is_live, a type's bounds for rooms, baths and floors, a multiChoice's published options) pass almost
+// every advert, but the planner cannot see that, so it expected few matches, read every one and sorted: villas for rent
+// with floors ≥ 3 cost 64,418 buffers / 66 ms for 501 pins. The function now takes the filters' newest 2 x limit rows
+// first and asks the gates of those, reading on only when the gates refused more than half of them: 6,548 / 5.6 ms. The
+// same pins in the same order; each clause G1 writes with a gate in it is in the body in two halves, the filter then its
+// gate (`api/test/property-pins.db.test.ts` finds them so).
+//
 // (My first attempt at this measurement was worthless twice over, and both are
 // worth recording. The fixture drove longitude and latitude from one counter, so
 // every point lay on a diagonal lattice and a realistic rectangle contained
