@@ -277,7 +277,7 @@ export function SignupForm() {
         </fieldset>
 
         {contractor && (
-          <label className="flex items-center gap-2">
+          <label className="flex items-center gap-2 max-sm:min-h-11">
             <input
               type="checkbox"
               checked={isCompany}
@@ -409,7 +409,9 @@ export function SignupForm() {
           </div>
         )}
 
-        <label className="flex items-start gap-2">
+        {/* 44px tall on a phone as a floor, not a band: a band over the row would lie over the terms' links and take their
+            press. */}
+        <label className="flex items-start gap-2 max-sm:min-h-11">
           <input
             type="checkbox"
             checked={terms}

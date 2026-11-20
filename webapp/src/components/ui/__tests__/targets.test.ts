@@ -132,4 +132,38 @@ describe("44px on a phone, in the areas that finished", () => {
       expect(src.slice(row, src.indexOf('">', row) + 2), file).toMatch(/[" ]flex flex-wrap gap-2">$/);
     }
   });
+
+  // The lead (20 Nov 2026), from V15's measure at 390: «الإعدادات»'s notification switches stood 44x24 and «مسح الافتراضيات»
+  // 98x20; «إنشاء حساب»'s company and terms rows 24px and 20px. Read in their source (the panel and the form draw on a session).
+  it("«الإعدادات»: each notification switch keeps its 44x24 look and carries the band; «مسح الافتراضيات» the band, 8px wider", () => {
+    const src = read("components/me/SettingsPanel.tsx");
+    const at = src.indexOf('role="switch"');
+    expect(at).toBeGreaterThan(0);
+    const sw = /className=\{`([^`$]*)\$\{/.exec(src.slice(at))![1];
+    expect(sw.split(" ")).toEqual(expect.arrayContaining(["relative", "h-6", "w-11"]));
+    expect(sw.match(BAND)).toHaveLength(1);
+    expect(sw).toContain("before:inset-x-0");
+    expect(sw).not.toMatch(/min-h-/);
+    const clear = src.slice(0, src.indexOf("مسح الافتراضيات"));
+    const cls = /className="([^"]*)"[^<]*$/.exec(clear.slice(clear.lastIndexOf("<button")))![1];
+    expect(cls.split(" ")).toEqual(expect.arrayContaining(["relative", "text-sm"]));
+    expect(cls.match(BAND)).toHaveLength(1);
+    // 8px past each side, inside the row's 12px gap: it never reaches «حفظ» beside it.
+    expect(cls).toContain("before:-inset-x-2");
+    const row = clear.slice(clear.lastIndexOf('<div className="'));
+    expect(row).toMatch(/^<div className="[^"]*\bgap-3\b/);
+  });
+
+  it("«إنشاء حساب»: the company row and the terms row are 44px tall below sm, a floor and not a band, which would take the terms' links", () => {
+    const src = read("components/auth/SignupForm.tsx");
+    const company = src.slice(0, src.indexOf("حساب منشأة (لديها سجل تجاري)"));
+    const terms = src.slice(0, src.indexOf("checked={terms}"));
+    for (const [name, before] of [["company", company], ["terms", terms]] as const) {
+      const label = /^<label className="([^"]*)"/.exec(before.slice(before.lastIndexOf("<label")))![1].split(" ");
+      expect(label, name).toEqual(expect.arrayContaining(["flex", "max-sm:min-h-11"]));
+      expect(label.join(" "), name).not.toMatch(/before:/);
+    }
+    // The terms row holds the two links the band would have lain over.
+    expect(src.slice(src.indexOf("checked={terms}"), src.indexOf("</label>", src.indexOf("checked={terms}")))).toMatch(/<a href="\/terms"[\s\S]*<a href="\/privacy"/);
+  });
 });

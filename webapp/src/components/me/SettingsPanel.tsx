@@ -115,7 +115,7 @@ export function SettingsPanel() {
                   aria-label={CHANNEL_LABEL[c]}
                   disabled={locked}
                   onClick={() => toggle(c)}
-                  className={`relative mt-1 h-6 w-11 shrink-0 rounded-full transition-colors duration-fast disabled:opacity-50 ${
+                  className={`relative mt-1 h-6 w-11 shrink-0 rounded-full before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-[''] transition-colors duration-fast disabled:opacity-50 ${
                     on ? "bg-accent" : "bg-black/15"
                   }`}
                 >
@@ -177,7 +177,7 @@ export function SettingsPanel() {
           <button type="button" onClick={saveBids} disabled={!ready} className="btn btn-primary px-5 py-2 text-sm disabled:opacity-50">
             حفظ
           </button>
-          <button type="button" onClick={clearBids} disabled={!ready} className="text-sm text-ink-muted hover:text-ink">
+          <button type="button" onClick={clearBids} disabled={!ready} className="relative text-sm text-ink-muted before:absolute before:-inset-x-2 before:inset-y-[calc(50%-1.375rem)] before:content-[''] hover:text-ink">
             مسح الافتراضيات
           </button>
           {said && (
