@@ -365,6 +365,18 @@ describe("markup the server draws", () => {
     expect(off.match(/<svg/g)).toHaveLength(1);
   });
 
+  it("unpressed, a chip's label leans 4px into the ✓'s slot at the reading start: right here, left in a left-to-right page (worker V15)", () => {
+    // G16's measure at 390: the bare `-translate-x-1` leaned it away from the slot in this right-to-left document, 41px of
+    // blank at the chip's start and 11px at its end. Leaning toward the slot: 33/19, the left-to-right look (sV15-chipgap.mjs).
+    const label = (pressed: boolean) => {
+      const html = renderToStaticMarkup(createElement(Chip, { pressed, onPressedChange: () => {}, children: "مفروش" }));
+      return /<span class="([^"]*)">مفروش<\/span>/.exec(html)![1].split(" ");
+    };
+    expect(label(false)).toEqual(expect.arrayContaining(["ltr:-translate-x-1", "rtl:translate-x-1"]));
+    expect(label(false)).not.toContain("-translate-x-1");
+    expect(label(true).filter((c) => /translate/.test(c))).toEqual([]);
+  });
+
   it("pointer effects are off on the server and for a pointer that is not fine: a plain surface", () => {
     const tilt = renderToStaticMarkup(createElement(TiltCard, { children: "x" }));
     expect(tilt).not.toMatch(/\btilt\b|\bspotlight\b/);

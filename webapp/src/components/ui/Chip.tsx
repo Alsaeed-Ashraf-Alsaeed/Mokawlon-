@@ -9,7 +9,9 @@ import type { ReactNode } from "react";
  * A toggle chip: one of several filters that can each be on. Pressed, it fills
  * with the brand green and a ✓ grows in at its reading edge; the label slides
  * over to make room — all transform and opacity, from a fixed width reserved by
- * the ✓'s slot, so the row beside it never reflows. `aria-pressed` says its
+ * the ✓'s slot, so the row beside it never reflows. Unpressed, the label leans
+ * 4px into that slot, toward the reading start: right in this right-to-left
+ * document, left in a left-to-right one. `aria-pressed` says its
  * state; for one choice out of several use `Tabs`.
  */
 export function Chip({
@@ -49,7 +51,7 @@ export function Chip({
           <path d="m5 12.5 4.5 4.5L19 7" />
         </svg>
       </span>
-      <span className={`transition-transform duration-medium ease-[var(--ease-glide)] ${pressed ? "" : "-translate-x-1"}`}>{children}</span>
+      <span className={`transition-transform duration-medium ease-[var(--ease-glide)] ${pressed ? "" : "ltr:-translate-x-1 rtl:translate-x-1"}`}>{children}</span>
       {count !== undefined && (
         <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums leading-5 ${pressed ? "bg-white/20" : "bg-ink/[0.06]"}`}>
           {count.toLocaleString("en-US")}
