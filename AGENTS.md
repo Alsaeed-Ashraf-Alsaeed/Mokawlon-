@@ -150,6 +150,15 @@ what was true before the action, is not finished.
 
 ## A feature is not done until it is in both
 
+**The site waits until the app is done, and the push hook no longer runs its checks. The owner, 20 November
+2026, first-hand: «keep the site we will do it when the app is 100 done», and, asked whether the hook should stop
+running the site's checks until the site resumes: «Yes, turn them off».** The site lane is paused (the owner told it the
+same day: «when done with this stop with the site, we will continue when I say»). Every lane works on the app and the
+backend, and nobody edits `webapp/`. What an app push leaves the site to catch up on goes into
+`.git/mokawlon-2a/site-phase2/CATCH-UP.md`, one entry per push, so the site lane finds the whole list when it
+resumes. `MK_PREPUSH_WEBAPP=1` runs the site checks on request; resuming the site turns them back on by deleting that
+gate. The two paragraphs below are the rule of 19 to 20 November, kept for that day.
+
 **Phase 2 has begun for the site. The owner, 19 November 2026, first-hand:
 «completing the site by mirroring the app so the site should be the exact same
 as the app … completing the site full to be the exact same as the app», and
@@ -164,7 +173,7 @@ yours». Every other lane keeps to the app and the backend, as the rule of 14
 November below says. The rest of this section is the product rule. Its
 `webapp/` half is the site lane's work.
 
-**The pre-push hook runs the site's typecheck and tests again, for every lane.
+**From 19 to 20 November, the pre-push hook ran the site's typecheck and tests again, for every lane.
 The owner, 19 November 2026: «yes», to turning the site checks back on in the
 push hook for every lane so the app and the site cannot drift apart.** 68 of the
 site's test files read the app's Dart files to hold the site's words to the
