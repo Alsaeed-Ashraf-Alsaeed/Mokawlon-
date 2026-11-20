@@ -13,6 +13,12 @@
 // two queues whose adverts have a deal, an approved advert whose deal is done (a property 'closed', a good 'sold') is filed there and
 // no longer under «المنشورة». Its own partial index proves it, as above, from the literals TABLES holds. The sponsored adverts and the
 // projects have no such tab; asked of them it is a programming error, thrown, and their routes' schemas never offer it.
+//
+// «المنشورة» NAMES THE DEALS STILL OPEN, never «not the done one» (0492). Under row security an enum's `<>` is estimated from
+// the distinct count alone, and while every deal is open (one distinct value) `deal_status <> 'closed'` is estimated at no
+// rows: the published index then looked free to every board reading the table, and G1 and H1 walked it whenever a filter
+// narrowed them. The open states as an equality list (as the boards' views write them, 0207) are the same rows, because
+// the enum has exactly the open ones and the done one; api/test/admin-completed-tab.db.test.ts holds both enums to that.
 import type { Queryer } from './properties.ts';
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 
@@ -23,16 +29,18 @@ export type HistoryTab = Exclude<QueueTab, 'pending'>;
 export const QUEUE_TABS_WITHOUT_DEAL = ['pending', 'published', 'rejected', 'all'] as const;
 
 /** Each queue's table, the enum its status is, the status «المنشورة» means there, and where its adverts have a deal, the deal's
- *  enum and the value that means it is done (0425). */
+ *  enum, the values that mean it is still open (0492) and the value that means it is done (0425). */
 const TABLES = {
-  listings: { type: 'moderation_status', published: 'approved', deal: { type: 'listing_deal_status', done: 'sold' } },
-  properties: { type: 'moderation_status', published: 'approved', deal: { type: 'property_deal_status', done: 'closed' } },
+  listings: { type: 'moderation_status', published: 'approved',
+    deal: { type: 'listing_deal_status', open: ['available', 'reserved'], done: 'sold' } },
+  properties: { type: 'moderation_status', published: 'approved',
+    deal: { type: 'property_deal_status', open: ['available', 'reserved'], done: 'closed' } },
   sponsored_ads: { type: 'moderation_status', published: 'approved', deal: null },
   requests: { type: 'request_status', published: 'open', deal: null },
 } as const;
 export type QueueTable = keyof typeof TABLES;
 
-/** The tab's condition, from TABLES' literals only: what `<table>_history_<tab>`'s predicate says (0379, 0425). */
+/** The tab's condition, from TABLES' literals only: what `<table>_history_<tab>`'s predicate says (0379, 0425, 0492). */
 function tabCondition(table: QueueTable, tab: HistoryTab): string {
   const t = TABLES[table];
   if (tab === 'all') return '';
@@ -42,7 +50,9 @@ function tabCondition(table: QueueTable, tab: HistoryTab): string {
     if (t.deal === null) throw new Error(`the ${table} queue has no «المكتملة» tab`);
     return `${published} AND x.deal_status = '${t.deal.done}'::${t.deal.type}`;
   }
-  return t.deal === null ? published : `${published} AND x.deal_status <> '${t.deal.done}'::${t.deal.type}`;
+  if (t.deal === null) return published;
+  const deal = t.deal;
+  return `${published} AND x.deal_status IN (${deal.open.map((v) => `'${v}'::${deal.type}`).join(', ')})`;
 }
 
 export interface HistoryPage { ids: string[]; nextCursor: string | null }

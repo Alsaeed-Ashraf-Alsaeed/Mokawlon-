@@ -108,6 +108,12 @@
 // buffers with no other filter, 70,186 → 1,503 for a small viewport (`properties_geo`), 52,526 → 2,640 for a
 // district. The paragraphs above stay as the record of why; the leakproof pin below still holds for the app role.
 //
+// THE ESTIMATE'S CAUSE, FOUND 20 Nov 2026 (pfields, 0492): `properties_history_published`'s predicate said
+// `deal_status <> 'closed'` (0425). Under row security an enum's `<>` is estimated from the distinct count alone, and with
+// every deal 'available' (one distinct value) that is no rows, so a walk of the index cost almost nothing. 0492 names
+// the open deals instead, which G1 and the goods board needed. The map keeps its function: the viewport's `<@` is not
+// leakproof either, and that, not the history index, is what kept it off `properties_geo`.
+//
 // (My first attempt at this measurement was worthless twice over, and both are
 // worth recording. The fixture drove longitude and latitude from one counter, so
 // every point lay on a diagonal lattice and a realistic rectangle contained

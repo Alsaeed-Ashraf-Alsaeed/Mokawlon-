@@ -169,6 +169,15 @@
 // statistics 0208 adds make it ~2,700 buffers — still proportional to the group.
 // 0207 made the views' deal-status condition an equality list, so a one-valued column
 // no longer takes the app role off the ordered index.
+//
+// IT STILL DID, through an index, until 0492. The moderators' «المنشورة» history index
+// (`properties_history_published`, 0425) said `deal_status <> 'closed'`, and with a
+// one-valued column that predicate is estimated at no rows, so a walk of the index
+// looked free: with any filter that narrowed a type's slice, G1 walked every approved
+// advert and sorted them (3,825-145,314 buffers at 50,000 adverts, against 403-708).
+// 0492 names the open deals there too. Two filters still cost the slice under row
+// security, and it is the policy's doing, not an index's: a type's own questions and a
+// price bound read against its sort (0492's header).
 import {
   encodeCursor as encode, decodeOrder, cursorFor, BadCursorError, type OrderKey,
 } from './cursor.ts';

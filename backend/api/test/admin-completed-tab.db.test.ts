@@ -218,9 +218,30 @@ describe('«المكتملة»: sold and rented adverts leave «المنشورة
     }
     const pred = async (name: string) => String((await owner!.query(
       'SELECT pg_get_expr(i.indpred, i.indrelid) AS p FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1', [name])).rows[0].p);
-    assert.match(await pred('properties_history_published'), /deal_status <> 'closed'/);
+    // «المنشورة» names the deals still open (0492), as the boards' views do (0207), never «not the done one».
+    assert.match(await pred('properties_history_published'),
+      /deal_status = ANY \(ARRAY\['available'::property_deal_status, 'reserved'::property_deal_status\]\)/);
     assert.match(await pred('properties_history_completed'), /deal_status = 'closed'/);
-    assert.match(await pred('listings_history_published'), /deal_status <> 'sold'/);
+    assert.match(await pred('listings_history_published'),
+      /deal_status = ANY \(ARRAY\['available'::listing_deal_status, 'reserved'::listing_deal_status\]\)/);
     assert.match(await pred('listings_history_completed'), /deal_status = 'sold'/);
+    for (const name of ['properties_history_published', 'listings_history_published']) {
+      assert.doesNotMatch(await pred(name), /<>/, `${name} excludes a value again: under row security a \`<>\` on a column with one `
+        + 'distinct value is estimated at no rows, and the boards walked this index (0492)');
+    }
+  });
+
+  test('every deal state is filed by exactly one of «المنشورة» and «المكتملة»: the open ones the first names, the done one the second', async (t) => {
+    if (needDb(t)) return;
+    // «المنشورة» names the open states and «المكتملة» the done one (0492), so the two tabs cover the deal between them only
+    // while the enum holds exactly these, and only for a deal that is never NULL. A fourth state would be filed by neither
+    // until somebody decides which tab it belongs to: this is where that reds.
+    const { rows } = await owner!.query(`
+      SELECT enum_range(NULL::property_deal_status)::text[] AS property, enum_range(NULL::listing_deal_status)::text[] AS listing,
+             (SELECT array_agg(c.relname || '.' || a.attname ORDER BY c.relname) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+               WHERE c.relname IN ('properties', 'listings') AND a.attname = 'deal_status' AND a.attnotnull) AS not_null`);
+    assert.deepEqual(rows[0].property, ['available', 'reserved', 'closed']);
+    assert.deepEqual(rows[0].listing, ['available', 'reserved', 'sold']);
+    assert.deepEqual(rows[0].not_null, ['listings.deal_status', 'properties.deal_status']);
   });
 });
