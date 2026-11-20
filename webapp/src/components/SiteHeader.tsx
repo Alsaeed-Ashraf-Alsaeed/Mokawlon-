@@ -15,6 +15,9 @@ import { NotificationsBell } from "@/components/me/notifications/NotificationsBe
 import { SIGN_IN, headerCta, type HeaderCta } from "@/lib/headerCta";
 import { AppLink, AppLink as Link } from "@/components/nav/AppLink";
 import { useHydrated } from "@/lib/useHydrated";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { boardViewerOf } from "@/lib/models/boardOwn";
+import { askAndReadOnReturn } from "@/components/HiddenFromOwner";
 
 /**
  * The nav, grouped.
@@ -58,6 +61,45 @@ const NAV: NavItem[] = [
   { href: "/requests", label: "طلبات المشاريع" },
   { href: "/marketplace", label: "سوق المواد" },
 ];
+
+/** The projects board's entry: the app's «المشاريع» tab. */
+const BOARD_HREF = "/requests";
+
+/**
+ * The nav a visitor is shown: all of it, but a customer's has no projects entry, as the app's bar has no «المشاريع» tab
+ * for one (home_page.dart `if (!isGuestUser && seesBoard)`: the board is `seesProjectsBoard`'s, a guest's and a
+ * contractor's, never a customer's; the owner, 12 Nov 2026: «projects listing should not appear to the normal user»).
+ * A customer's projects are «مشاريعي» on «حسابي». The row and the sheet both draw this one list.
+ */
+export function navFor(customer: boolean): NavItem[] {
+  return customer ? NAV.filter((i) => i.href !== BOARD_HREF) : NAV;
+}
+
+/**
+ * Whether the visitor is a customer, as their own account says (B1, GET /me: me_api.dart's `wasCustomer` is `role ==
+ * 'customer'`). The header is drawn for every visitor alike, by the server too, so who is looking is asked here, after
+ * hydration, as the board's own gate asks it (`NoBoardForCustomers`): a guest, and a build for Firebase, ask nothing. A
+ * signed-in visitor's browser reads its own account (shared with any other read of it in flight), once and again each
+ * time the tab comes back into view. Until the answer the entry stays, as the server drew it, so a contractor never
+ * loses it for a moment; an answer that is not the account's decides nothing; a sign-out forgets the answer, so the
+ * next account in this tab is asked afresh.
+ */
+export function useIsCustomer(): boolean {
+  const signedIn = useSignedIn();
+  const [customer, setCustomer] = useState(false);
+  useEffect(() => {
+    if (builtSignIn !== "api" || !signedIn) return;
+    // `accountId` "" names nobody: the read is the visitor's own account, and only its role is read.
+    const stop = askAndReadOnReturn({ accountId: "" }, boardViewerOf, (viewer) => {
+      if (viewer !== null) setCustomer(viewer === "customer");
+    });
+    return () => {
+      stop();
+      setCustomer(false);
+    };
+  }, [signedIn]);
+  return signedIn && customer;
+}
 
 /**
  * The one action that starts something rather than browsing something: the app's centre destination (`headerCta`) —
@@ -176,6 +218,7 @@ export function SiteHeader() {
 
   const mounted = useHydrated();
   const CTA = headerCta(useSignedIn());
+  const nav = navFor(useIsCustomer());
 
   const isActive = (href: string) => {
     const base = href.split("?")[0];
@@ -269,7 +312,7 @@ export function SiteHeader() {
           aria-label="التنقل"
           onMouseLeave={() => setHovered(null)}
         >
-          {NAV.map((entry) => (
+          {nav.map((entry) => (
             <div
               key={entry.href}
               className="relative"
@@ -426,7 +469,7 @@ export function SiteHeader() {
       >
         <nav aria-label="التنقل" className="-mx-2">
           <ul className="flex flex-col gap-1">
-            {NAV.map((entry, i) => (
+            {nav.map((entry, i) => (
               <li
                 key={entry.href}
                 style={reduced ? undefined : { animation: `rise-in ${MEDIUM}ms var(--ease-enter) ${80 + i * STAGGER}ms both` }}

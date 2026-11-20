@@ -61,6 +61,12 @@ describe("the header and the progress bar, as the server draws them", () => {
     expect(html).not.toContain('id="mobile-nav"');
   });
 
+  it("the server draws the whole nav, the projects board in it: whether the visitor is a customer is asked after hydration", async () => {
+    const { SiteHeader } = await import("@/components/SiteHeader");
+    const html = renderToStaticMarkup(createElement(SiteHeader));
+    expect(html.match(/<a [^>]*href="\/requests"[^>]*>طلبات المشاريع/g)).toHaveLength(1);
+  });
+
   it("the progress bar: hidden and at full width at rest, so the end of a navigation runs it out rather than cutting it", async () => {
     const { RouteProgress } = await import("@/components/nav/RouteProgress");
     const html = renderToStaticMarkup(createElement(RouteProgress));
