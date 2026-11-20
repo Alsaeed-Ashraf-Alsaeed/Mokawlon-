@@ -8,6 +8,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { QuoteRequestForm } from "@/components/QuoteRequestForm";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
+import { TAP_BAND } from "@/components/tapBand";
 import { CONTRACTOR_INSTEAD, NOT_A_CUSTOMER } from "@/lib/requestPoster";
 
 /*
@@ -167,7 +168,8 @@ export default async function RequestQuotePage({
 
             <p className="mt-5 px-2 text-sm leading-relaxed text-ink-faint">
               تفضّل تدور بنفسك؟{" "}
-              <Link href="/contractors" spinner={false} className="link-rule font-semibold text-accent">
+              {/* A 44px band over the 23px line for a phone's finger (TAP_BAND); link-rule's own underline is its ::after. */}
+              <Link href="/contractors" spinner={false} className={`${TAP_BAND} link-rule font-semibold text-accent`}>
                 تصفح دليل المقاولين
               </Link>
               .
