@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 59, planned: 6, excused: 53 },
-    'the fifty-nine, six planned and fifty-three excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 65, planned: 6, excused: 59 },
+    'the sixty-five, six planned and fifty-nine excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 59, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 65, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -286,7 +286,9 @@ test('the text witness reads the same triggers as the catalogue, each with its f
 // its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
 // re-read the excuses naming that function, then re-pin — never to re-pin alone.
 const BODIES = {
-  // The twenty-four functions the excuses name.
+  // The twenty-five functions the excuses name.
+  // 0498: the Nafath guard of the owner's own put-backs, and the ETL bypass it asks through (nafath_stops_me, below).
+  trg_needs_nafath: '1831e83ad63eed4bcaccff37c01b40cb',
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
   complaint_evidence_change_guard: 'b29bbac9db432e2745c0cf7abff8f32a',
   complaints_guard: 'ef5951cb98e7e22151667d55311aed22',
@@ -328,6 +330,8 @@ const BODIES = {
   // a row inserted at its final state still skips nothing it does (the excuse says so, and verifier H now recounts the overall too).
   // Re-pinned once more when the migration was renumbered 0455 -> 0456: a comment in the body names it; nothing else moved.
   account_rating_add: '867b2e728e259aa6b2e428966e7913a9',
+  // 0498: what ASKS_NAFATH rests on: nobody is asked in ETL mode.
+  nafath_stops_me: '1082b47c8efb6fdcaef69876f245a513',
   advert_chats_sync: 'ea0187bcda4a8b6da5b9fa65c1b2bbe6', // 0450: a notice opens the chat it changed; 0454: its label cut at a word, with «…» (the 0447 excuses re-read each time: in ETL mode it still tells nobody)
   trg_conversation_born_closed: '3b99d1fff6c06693a4721831840d2cde',
   app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',

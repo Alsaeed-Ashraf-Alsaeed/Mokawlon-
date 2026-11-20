@@ -10,6 +10,7 @@ import type { Queryer } from './properties.ts';
 import { UUID_PATTERN } from './ids.ts';
 import { contentOwner, type ContentKind, type ContentRef } from './content-owner.ts';
 import { cutText } from './text.ts';
+import { requireNafath } from './nafath.ts';
 
 const UUID = new RegExp(UUID_PATTERN);
 
@@ -141,6 +142,8 @@ export async function unblock(tx: Queryer, id: string): Promise<void> {
  */
 export async function contractorContacted(tx: Queryer, contractorId: string): Promise<number> {
   if (!UUID.test(contractorId)) return 0;
+  // 0498: a contact asks for Nafath first, as the door itself does.
+  await requireNafath(tx);
   const { rows: [r] } = await tx.query('SELECT contractor_contacted($1::uuid) AS n', [contractorId]);
   return Number(r.n);
 }

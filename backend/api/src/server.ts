@@ -67,7 +67,7 @@ import {
 import { contractorGeo, GEO_INDEX_SCHEMA } from '../../core/src/contractor-geo.ts';
 import { siteStats, SITE_STATS_SCHEMA } from '../../core/src/contractor-stats.ts';
 import { appVersion, APP_VERSION_SCHEMA } from '../../core/src/app-version.ts';
-import { nafathGate, NAFATH_GATE_SCHEMA } from '../../core/src/nafath.ts';
+import { isNafathRequired, nafathGate, NAFATH_GATE_SCHEMA } from '../../core/src/nafath.ts';
 import {
   adStrip, resolveAd, adById, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
   STRIP_MAX as AD_STRIP_MAX,
@@ -450,6 +450,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // A signed-in request whose sign-in has ended (0221): refused by name, from every
     // route, so no route has to remember to catch it.
     if (isSessionEnded(raw)) return reply.code(401).send({ error: { code: 'session_revoked' } });
+    // A publish or a contact by an account Nafath has not verified while the switch is on (0498): refused by name from
+    // every route, whether core asked first (requireNafath) or a guard of the database raised it, so no route has to
+    // remember to catch it. The answer POST /api/v1/properties has always given (property-routes).
+    if (isNafathRequired(raw)) return reply.code(403).send({ error: { code: 'forbidden', reason: 'nafath_required' } });
     // A 4xx the framework raised for some other reason keeps its status and
     // loses its prose. Anything else is ours, and the caller learns nothing
     // about it beyond that it happened.

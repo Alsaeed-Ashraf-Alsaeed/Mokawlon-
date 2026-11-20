@@ -27,6 +27,7 @@ import {
   filterRequestSpecs, loadProjectCatalogue, loadScopeGroups,
 } from './request-detail.ts';
 import { slugFor } from './auth.ts';
+import { requireNafath } from './nafath.ts';
 import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
@@ -218,6 +219,8 @@ async function setPhotos(tx: Queryer, id: string, draft: RequestDraft): Promise<
 export async function createRequest(
   tx: Queryer, draft: RequestDraft, mint: () => string = () => crypto.randomUUID(),
 ): Promise<CreateOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   // A CONTRACTOR'S ACCOUNT POSTS NO REQUEST (NOT-A-CUSTOMER, owner 6 Nov; 0369 is the floor under this). Asked first,
   // before anything else is read or written: a contractor is an account with a contractor profile, as /me reads it.
   const { rows: [who] } = await tx.query(
@@ -312,6 +315,8 @@ export async function createRequest(
  * refused `edit_hired` before any write, and tells nobody.
  */
 export async function editRequest(tx: Queryer, id: string, draft: RequestDraft): Promise<EditOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   const c = await check(tx, draft);
   if ('refusal' in c) return { outcome: c.refusal };
 
@@ -642,6 +647,8 @@ export type OpenOutcome = { outcome: 'set'; status: string }
  * ONE answer.
  */
 export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Promise<OpenOutcome> {
+  // 0498: a reopen puts the project back before the public, so it asks for Nafath first; closing it never does.
+  if (open) await requireNafath(tx);
   await tx.query('SAVEPOINT request_open');
   try {
     const { rows: [r] } = await tx.query('SELECT request_set_open($1, $2) AS status', [id, open]);
@@ -673,6 +680,8 @@ export type InviteOutcome = 'invited' | 'already' | 'unknown_request' | 'not_ope
  * between the two is not an answer at all. The route's schema holds both ids to the uuid pattern.
  */
 export async function inviteContractor(tx: Queryer, requestId: string, contractorId: string): Promise<InviteOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   await tx.query('SAVEPOINT request_invite');
   try {
     const { rows: [r] } = await tx.query('SELECT request_invite($1::uuid, $2::uuid) AS invited', [requestId, contractorId]);

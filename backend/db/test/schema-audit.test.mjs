@@ -419,6 +419,11 @@ const APP_DEFINERS = [
     call: "rega_ad_check_fits('01890a5d-ac96-774b-bcce-b30209a00999', $1, '7000000001', 'villa', NULL::smallint)", open: null },
   { sig: 'account_fal_current(uuid)', call: 'account_fal_current($1)', open: null },
   { sig: 'account_fal_lapsed(uuid)', call: 'account_fal_lapsed($1)', open: null },
+  // 0498: nobody publishes or contacts anyone without Nafath. The switch is the platform's, the same for everyone (GET
+  // /api/v1/config/nafath serves it unsigned); the stop is the caller's own, false with no caller.
+  { sig: 'nafath_required()', call: 'nafath_required()',
+    open: 'a switch, not a door: whether the platform asks for Nafath, one boolean, the same for everyone' },
+  { sig: 'nafath_stops_me()', call: 'nafath_stops_me()', open: null },
   { sig: 'plan_save_structure(uuid,jsonb)', call: "plan_save_structure($1, '[]'::jsonb)",
     open: null },
   // Refused with no session, and not by the check that matters, for the reason
@@ -3241,6 +3246,9 @@ describe('nothing is declared and then forgotten', () => {
       // 0484: the publisher's licences checked at REGA.
       'rega_check_record', 'rega_ad_check_fits', 'ad_licence_in_use', 'account_fal_current', 'account_fal_lapsed',
       'trg_properties_ad_licence_check', 'fal_expiry_sweep', 'property_licence_remind_sweep',
+      // 0498: nobody publishes or contacts anyone without Nafath: the switch, the badge, the caller's stop, the refusal and
+      // the one guard every publication and contact table fires.
+      'nafath_required', 'account_nafath_verified', 'nafath_stops_me', 'nafath_gate', 'trg_needs_nafath',
       // Suspension (0165). `account_is_suspended` is the one definition of
       // "suspended right now"; `account_is_live` is the same question from
       // outside, for a caller holding an id and not the row. `accounts_related`
@@ -3898,6 +3906,9 @@ describe('a grant cannot be talked into anything', () => {
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
         'slug_resolve', 'complaint_has_decider',
+        // 0498: decide WHETHER a publish or a contact is written (the caller has not verified with Nafath while the
+        // switch is on): the refusal, core's first question at every door and the switch it reads; none is stored.
+        'nafath_gate', 'nafath_stops_me', 'nafath_required',
         // 11b: sign-in asks which account a verified number signs in to, then acts on the answer.
         'otp_account',
         // 0313: `review_written_by_me` decides WHETHER review_write refuses — the caller's review of
@@ -4540,6 +4551,8 @@ describe('a grant cannot be talked into anything', () => {
       // 0484: the FAL badge's two questions. A public read, not a door: one boolean about an account id, false for an id
       // that is nobody; the board shows the badge it answers to everybody.
       account_fal_current: 'a badge, not a door: whether an account\'s FAL is current (verified, not lapsed, ending after today), one boolean, false for an id that is nobody; the board shows it to everyone as «مرخّص من فال»',
+      // 0498: the Nafath switch. A public read, not a door: GET /api/v1/config/nafath serves it to everybody, unsigned.
+      nafath_required: 'a switch, not a door: whether the platform asks for Nafath before a publish or a contact, one boolean, the same for everyone; GET /api/v1/config/nafath serves it unsigned',
       account_fal_lapsed: 'a guard\'s read, not a door: whether an account\'s FAL has lapsed, one boolean, false for an id that is nobody; the switch-on trigger and the approval ask it of the advertisement\'s owner',
       // REMOVED IN BATCH 31, and the removal is the point rather than tidying: `complaint_open`
       // and `conversation_recount` were exempted here because they were REACHABLE and

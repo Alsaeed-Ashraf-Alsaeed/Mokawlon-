@@ -22,6 +22,7 @@
 // here — a second writer of a maintained counter is how two of them disagree.
 
 import type { Queryer } from './properties.ts';
+import { requireNafath } from './nafath.ts';
 import { threadsOf, type QuoteRound } from './quote-rounds.ts';
 
 // THE COLUMN TYPES ARE THE SCHEMA'S, NOT THIS FILE'S GUESS, and the first draft of this file
@@ -142,6 +143,8 @@ const values = (d: QuoteDraft): unknown[] => [
 export async function fileQuote(
   tx: Queryer, requestId: string, draft: QuoteDraft,
 ): Promise<FileOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   // A QUOTE IS A CONTRACTOR'S (rev, H5-0a F2). Nothing asked it: D13 needed only a sign-in, so a
   // customer could file one — and «عروضي» then read them the project's description, which 0305 gave
   // only to contractors and the project's own customer. The description is public since 0316; the
@@ -391,6 +394,9 @@ export type DecideOutcome =
 export async function decideApplication(
   tx: Queryer, requestId: string, applicationId: string, decision: 'approved' | 'rejected',
 ): Promise<DecideOutcome> {
+  // 0498: a hire opens the pair's chat (application_decide), so it is a contact and asks for Nafath first; turning a quote
+  // down never does.
+  if (decision === 'approved') await requireNafath(tx);
   const { rows: [pair] } = await tx.query(
     'SELECT 1 FROM applications WHERE id = $1 AND request_id = $2', [applicationId, requestId]);
   if (!pair) return { outcome: 'unknown' };
@@ -446,6 +452,8 @@ export type RoundOutcome =
 export async function fileRound(
   tx: Queryer, requestId: string, applicationId: string, draft: RoundDraft,
 ): Promise<RoundOutcome> {
+  // 0498: every round carries a message to the other side (0489), so every round asks for Nafath first.
+  await requireNafath(tx);
   const { rows: [pair] } = await tx.query(
     'SELECT 1 FROM applications WHERE id = $1 AND request_id = $2', [applicationId, requestId]);
   if (!pair) return { outcome: 'unknown' };
@@ -506,6 +514,8 @@ export type VisitOutcome =
 export async function setVisit(
   tx: Queryer, requestId: string, applicationId: string, move: VisitMove, visitAt?: string | null,
 ): Promise<VisitOutcome> {
+  // 0498: proposing or confirming a site visit is a contact and asks for Nafath first; declining one never does.
+  if (move !== 'declined') await requireNafath(tx);
   const { rows: [pair] } = await tx.query(
     'SELECT 1 FROM applications WHERE id = $1 AND request_id = $2', [applicationId, requestId]);
   if (!pair) return { outcome: 'unknown' };

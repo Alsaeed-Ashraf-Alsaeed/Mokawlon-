@@ -14,22 +14,55 @@ export const NAFATH_TRANSACTION_TTL_SECONDS = 10 * 60;
 export const NAFATH_STARTS = { perHour: 5, perDay: 20 } as const;
 
 /**
- * Whether publishing a property needs the badge: `app_config` key `nafath`, field `requiredForPublishers`, the
- * value `trg_property_nafath` (0080, 0245) reads. On only when the field is the JSON value true, as both front
- * ends have always read Firebase's `/config/nafath` (`gateFrom` in webapp/src/lib/nafath.ts, NafathConfig in the
- * app); an absent row or field, or any other value, is off. So it cannot throw on what is stored, where the
- * trigger's cast would, and the two part on 14 of the 22 stored values the W-1 round-11 review measured: a value
- * Postgres reads as true that is not JSON true ("true", "t", "yes", "on", "1", in any case or padded, or the number 1)
- * reads on there and off here, and a value the cast refuses (2, 1.0, "maybe", "", an array, an object) makes publishing
- * throw there while it reads off here. Only a CHECK on the row would make them agree on every value. Only the wording
- * of the account pages turns on it; the trigger decides. And nothing writes the key yet: the ETL loads Firebase's
- * config/<id> as legacy<Id> (backend/etl/src/load/config.mjs), so config/nafath lands at legacyNafath, and every
- * reader reads the gate off until a mapping or a cutover step writes `nafath`.
+ * Whether the platform asks for Nafath before a publish or a contact (0498; the owner, 20 Nov 2026: «no one can publish a
+ * project or a good or contacting anyone without nafath verficatIon»): `app_config` key `nafath`, field
+ * `requiredForPublishers`, which until 0498 held property adverts alone and now holds every publish and every contact. The
+ * field keeps its name because both front ends read it by that name. On only when the field is the JSON value true, as both
+ * front ends have always read Firebase's `/config/nafath` (`gateFrom` in webapp/src/lib/nafath.ts, NafathConfig in the
+ * app); an absent row or field, or any other value, is off, so it cannot throw on what is stored. Asked through
+ * `nafath_required()`, the one reading every guard makes too (0498): until then `trg_property_nafath` read it with
+ * `::boolean`, and the two parted on 14 of the 22 stored values the W-1 round-11 review measured. The shared server turns it
+ * on in backend/staging/after-migrate.sql (S4), with the app's half; every fresh database, and every test's, has it off.
  */
 export async function nafathGate(tx: Queryer): Promise<{ requiredForPublishers: boolean }> {
-  const { rows: [r] } = await tx.query(
-    `SELECT coalesce((SELECT value->'requiredForPublishers' = 'true'::jsonb FROM app_config WHERE key = 'nafath'), false) AS required`);
+  const { rows: [r] } = await tx.query('SELECT nafath_required() AS required');
   return { requiredForPublishers: r?.required === true };
+}
+
+/**
+ * The refusal of a publish or a contact to an account Nafath has not verified (0498), in the shape the database raises it:
+ * 42501, the constraint `nafath_required`. Thrown by [requireNafath]; the API answers it, and the database's own, from every
+ * route as 403 `{code: 'forbidden', reason: 'nafath_required'}` ([isNafathRequired]).
+ */
+export class NafathRequired extends Error {
+  readonly code = '42501';
+  readonly constraint = 'nafath_required';
+  constructor() {
+    super('nafath_required: this account has not verified its identity with Nafath');
+    this.name = 'NafathRequired';
+  }
+}
+
+/**
+ * Asked FIRST at every door that publishes or contacts (0498), before anything is read, metered or written: the database's
+ * guards refuse the same caller at the write, and this makes the refusal come before a meter is taken (a chat by advert
+ * counts every answer it gives) and before any other refusal says something about what was asked. One read: the switch's
+ * row and the caller's account, by their keys. Throws [NafathRequired] when the switch is on and the caller has not verified.
+ */
+export async function requireNafath(tx: Queryer): Promise<void> {
+  const { rows: [r] } = await tx.query('SELECT nafath_stops_me() AS stops');
+  if (r?.stops === true) throw new NafathRequired();
+}
+
+/** The Nafath refusal, whether core threw it ([requireNafath]) or a guard of the database raised it (0498; 0245's property
+ *  guard since 0498 too): by its NAME, never its words, which are prose and may be reworded. */
+export function isNafathRequired(err: unknown): boolean {
+  try {
+    const e = err as { code?: unknown; constraint?: unknown } | null;
+    return e?.code === '42501' && e.constraint === 'nafath_required';
+  } catch {
+    return false;
+  }
 }
 
 /** [nafathGate]'s answer on the wire (`GET /api/v1/config/nafath`): its one field, required, so a value the mapper

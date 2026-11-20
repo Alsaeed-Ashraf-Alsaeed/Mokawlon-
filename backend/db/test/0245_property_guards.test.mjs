@@ -113,8 +113,9 @@ describe('0245 the nafath guard is attached at last', () => {
     assert.equal(
       (await db.query(`SELECT (value->>'requiredForPublishers')::boolean AS v
                          FROM app_config WHERE key = 'nafath'`)).rows[0].v, true);
+    // By its name since 0498, which gave the refusal one (the API answers it from every route by that name).
     await assert.rejects(() => property(plain), (e) => e.code === '42501'
-      && /nafath_required/.test(e.message), 'an unverified advertiser published anyway');
+      && e.constraint === 'nafath_required', 'an unverified advertiser published anyway');
     // And the same advertisement, from somebody the state has identified.
     assert.ok(await property(verified), 'a verified advertiser was refused');
   });

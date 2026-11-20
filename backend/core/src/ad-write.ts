@@ -30,6 +30,7 @@
 import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import type { Queryer } from './properties.ts';
 import { slugFor } from './auth.ts';
+import { requireNafath } from './nafath.ts';
 import { RUN_ENDED_SQL } from './listing-write.ts';
 import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import {
@@ -174,6 +175,8 @@ async function setPhotos(tx: Queryer, id: string, list: DraftPhoto[]): Promise<R
 export async function createAd(
   tx: Queryer, draft: AdDraft, mint: () => string = () => crypto.randomUUID(),
 ): Promise<CreateOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   const c = await check(tx, draft);
   if ('refusal' in c) return { outcome: c.refusal };
 
@@ -225,6 +228,8 @@ export async function createAd(
  * on the strip.
  */
 export async function editAd(tx: Queryer, id: string, draft: AdDraft): Promise<EditOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   const c = await check(tx, draft);
   if ('refusal' in c) return { outcome: c.refusal };
 
@@ -277,6 +282,8 @@ export type ActiveOutcome = { outcome: 'saved'; isActive: boolean } | { outcome:
  * way back is the renewal (I12), never an edit (owner, 30 Oct 2026), so the route answers it with a code of its own.
  */
 export async function setAdActive(tx: Queryer, id: string, isActive: boolean): Promise<ActiveOutcome> {
+  // 0498: switching an ad back on puts it back before the public, so it asks for Nafath first; switching it off never does.
+  if (isActive) await requireNafath(tx);
   // THE PUBLISHER CLAUSE IS REDUNDANT TODAY and is kept, same as in `editAd` and both sibling
   // modules: `sponsored_ads_own` is the only policy governing an UPDATE here and it already
   // refuses another account's row, so a mutant removing this survives. Disclosed rather than
@@ -313,6 +320,8 @@ export async function withdrawAd(tx: Queryer, id: string): Promise<'withdrawn' |
  * an edit waiting), rejected, still running, or never expiring.
  */
 export async function renewAd(tx: Queryer, id: string): Promise<'renewed' | 'not_renewable' | 'unknown'> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   const { rows: [r] } = await tx.query('SELECT ad_renew($1) AS outcome', [id]);
   if (r?.outcome !== 'renewed' && r?.outcome !== 'not_renewable' && r?.outcome !== 'unknown') {
     throw new Error(`ad_renew answered '${String(r?.outcome)}'`);

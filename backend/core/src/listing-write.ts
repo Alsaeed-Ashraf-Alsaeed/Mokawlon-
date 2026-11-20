@@ -27,6 +27,7 @@ import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import type { Queryer } from './listings.ts';
 import { filterListingSpecs, loadFamilies, loadListingCatalogue } from './listing-detail.ts';
 import { slugFor } from './auth.ts';
+import { requireNafath } from './nafath.ts';
 import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, isKeepRefusal, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
@@ -112,6 +113,8 @@ export const PENDING_CAP_SQL =
 export async function createListing(
   tx: Queryer, draft: ListingDraft, mint: () => string = () => crypto.randomUUID(),
 ): Promise<CreateOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   // The offer decides its own group: a client that sent both could send a pair the composite
   // foreign key refuses, which is a 500 where a 409 belongs.
   const { rows: [offer] } = await tx.query(
@@ -254,6 +257,8 @@ export type EditOutcome =
 export async function editListing(
   tx: Queryer, id: string, draft: ListingDraft,
 ): Promise<EditOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   // The same catalogue questions as a create, in the same order and with the same answers.
   const { rows: [offer] } = await tx.query(
     'SELECT group_key FROM listing_offer_types WHERE key = $1', [draft.offerType]);
@@ -371,6 +376,9 @@ export const RUN_ENDED_SQL = `status = 'approved' AND expires_at IS NOT NULL AND
 export async function setAvailability(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
 ): Promise<AvailabilityOutcome> {
+  // 0498: switching a good back on puts it back before the public, so it asks for Nafath first; switching it off, or
+  // marking it reserved or sold, never does. Taken back from sold, the database's guard asks (it knows the old state).
+  if (patch.isActive === true) await requireNafath(tx);
   const { rows: [row] } = await tx.query(
     `UPDATE listings
         SET is_active = coalesce($2, is_active),

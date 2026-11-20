@@ -233,9 +233,12 @@ describe('the gate (W-2a)', () => {
         await put(value);
         assert.deepEqual(await gate(), { requiredForPublishers: want }, `app_config nafath = ${value}`);
       }
-      // The corner it names, measured rather than assumed: the trigger's own reading takes the string "true" as on.
+      // The corner the property guard's old `::boolean` read differently (the string "true" as on): since 0498 every guard
+      // asks nafath_required(), the reading above, so the string "true" is off there too. Measured, not assumed.
       await put('{"requiredForPublishers": "true"}');
-      assert.equal((await owner!.query("SELECT (value->>'requiredForPublishers')::boolean AS v FROM app_config WHERE key = 'nafath'")).rows[0].v, true);
+      assert.equal((await owner!.query('SELECT nafath_required() AS v')).rows[0].v, false);
+      assert.equal((await owner!.query("SELECT (value->>'requiredForPublishers')::boolean AS v FROM app_config WHERE key = 'nafath'")).rows[0].v, true,
+        'the fixture: the cast the old guard made still reads this value as on, so the line above measures the change');
     } finally {
       await owner!.query("DELETE FROM app_config WHERE key = 'nafath'");
       if (had) await owner!.query("INSERT INTO app_config (key, value) VALUES ('nafath', $1)", [had.value]);

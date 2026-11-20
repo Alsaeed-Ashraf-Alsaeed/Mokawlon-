@@ -27,12 +27,12 @@ describe('GET /api/v1/config/nafath words the app\'s screens by core\'s gate', (
     }
   });
 
-  test('it asks core, and core reads the key the trigger reads', async () => {
+  test('it asks core, and core asks the switch every guard asks (nafath_required, 0498)', async () => {
     const { db, seen } = spy(true);
     const app = await buildServer({ probes: [], keys: [], db });
     await app.inject({ method: 'GET', url: URL });
     assert.equal(seen.length, 1);
-    assert.match(seen[0], /FROM app_config WHERE key = 'nafath'/);
+    assert.match(seen[0], /\bnafath_required\(\)/);
     await app.close();
   });
 

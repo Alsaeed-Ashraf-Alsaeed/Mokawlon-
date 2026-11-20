@@ -31,6 +31,7 @@ import { likePattern, searchKey, searchKeySql } from './search-key.ts';
 import { type Queryer, publishedCount } from './properties.ts';
 import { type Catalogue, declaredSpecs, filterSpecs, loadSpecCatalogue } from './property-detail.ts';
 import { slugFor } from './auth.ts';
+import { requireNafath } from './nafath.ts';
 import { RUN_ENDED_SQL } from './listing-write.ts';
 import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import { NO_NAME } from './ratings.ts';
@@ -278,14 +279,9 @@ async function check(tx: Queryer, draft: PropertyDraft, prior: Prior | null = nu
   });
   if (lapsed) return { refusal: lapsed };
 
-  // نفاذ. The refusal is `trg_property_nafath`'s (0245); this only gives it a name, and reads
-  // exactly what the trigger reads so the two cannot disagree about who is asked.
-  const { rows: [nafath] } = await tx.query(
-    `SELECT coalesce((SELECT (value->>'requiredForPublishers')::boolean
-                        FROM app_config WHERE key = 'nafath'), false)
-            AND NOT EXISTS (SELECT 1 FROM accounts a
-                             WHERE a.id = app_account_id() AND a.nafath_verified_at IS NOT NULL)
-            AS needed`);
+  // نفاذ. The refusal is `trg_property_nafath`'s (0245) and, for an edit, 0498's; this only gives it a name, and asks
+  // the question every guard asks (nafath_stops_me, 0498) so the two cannot disagree about who is asked.
+  const { rows: [nafath] } = await tx.query('SELECT nafath_stops_me() AS needed');
   if (nafath?.needed === true) return { refusal: 'nafath_required' };
 
   // An advertisement that is not `wanted` needs three photographs, and the deferred floor would
@@ -340,6 +336,8 @@ const values = (draft: PropertyDraft, c: Checked): unknown[] => [
 export async function createProperty(
   tx: Queryer, draft: PropertyDraft, mint: () => string = () => crypto.randomUUID(),
 ): Promise<CreateOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   // A QUEUE ONE PUBLISHER CANNOT FILL (the parity sweep of 9 Nov): the app stops a sixth waiting advert on its own
   // side (property_form_page.dart), and a client of the API is not the app. Read from the publisher's own rows, five
   // at most. Two creates racing past the fifth make six — a limit against accident, not a lock — and an EDIT is not
@@ -415,6 +413,8 @@ export async function createProperty(
 export async function editProperty(
   tx: Queryer, id: string, draft: PropertyDraft,
 ): Promise<EditOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   // The row as it stands, so the licence check knows what the edit changes (0484). The owner's own, as the UPDATE below.
   if (!new RegExp(UUID_PATTERN).test(id)) return { outcome: 'unknown' };
   const { rows: [was] } = await tx.query(
@@ -583,6 +583,9 @@ export type FlagsOutcome =
 export async function setPropertyFlags(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
 ): Promise<FlagsOutcome> {
+  // 0498: switching an advert back on puts it back before the public, so it asks for Nafath first; switching it off, or
+  // marking it reserved or closed, never does. Taken back from closed, the database's guard asks (it knows the old state).
+  if (patch.isActive === true) await requireNafath(tx);
   await tx.query('SAVEPOINT property_flags');
   try {
     const { rows: [row] } = await tx.query(

@@ -25,6 +25,7 @@ import { ratingSummaryColumns, ratingSummaryFrom } from './ratings.ts';
 // milestones.ts imports nothing of this module, so its exports are there while this one loads (MESSAGE_COLUMNS reads one).
 import { aboutMilestones, askCardSql, hireCardSql, messageAsk, type AboutMilestones, type MessageAsk } from './milestones.ts';
 import type { Trade } from './contractor-detail.ts';
+import { requireNafath } from './nafath.ts';
 export { BadCursorError };
 /** The keys of a cursor this route minted FOR THIS TAB (`tab`, threadsTab); a refusal for any other. Every thread has a
  *  time to sort by (0348), so a cursor without one is not this route's: it once addressed the NULLS LAST tail of
@@ -593,6 +594,8 @@ export type OpenOutcome =
 export async function openThread(
   tx: Queryer, otherId: string, projectSummary?: string | null, requestId?: string | null, advert?: Advert | null,
 ): Promise<OpenOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   // What the thread is about, as the door files it: the advert, else the project (its request IS its advert), else nothing.
   const kind: ThreadAdvertKind | null = advert ? advert.kind : requestId ? 'request' : null;
   const about: string | null = advert ? advert.id : requestId ?? null;
@@ -672,6 +675,8 @@ const ADVERT_SOURCE: Record<Advert['kind'], { view: string; owner: string }> = {
 export async function openThreadByAdvert(
   tx: Queryer, advert: Advert, projectSummary?: string | null,
 ): Promise<OpenOutcome | { outcome: 'rate_limited' }> {
+  // 0498: Nafath first, BEFORE the meter: a refusal is not an answer about the advert, and must not spend the walk's budget.
+  await requireNafath(tx);
   const { rows: [m] } = await tx.query(`SELECT rate_limit_take('chat_by_advert', app_account_id()::text, $1, interval '1 hour', $2) AS ok`,
     [CHAT_BY_ADVERT.perHour, CHAT_BY_ADVERT.perDay]);
   if (m?.ok !== true) return { outcome: 'rate_limited' };
@@ -717,6 +722,8 @@ export async function openThreadByAdvert(
  * caller cannot read, and open a thread with a customer who is gone. Pinned by chat-by-hire.db.test.ts.
  */
 export async function openThreadAsHired(tx: Queryer, requestId: string, projectSummary?: string | null): Promise<OpenOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   const { rows: [hire] } = await tx.query(
     `SELECT e.customer_id
        FROM engagements e
@@ -824,6 +831,8 @@ export type SendOutcome =
 export async function sendMessage(
   tx: Queryer, conversationId: string, text: string, uploadId: string | null = null,
 ): Promise<SendOutcome> {
+  // 0498: Nafath first, before anything is read, metered or written (requireNafath).
+  await requireNafath(tx);
   await tx.query('SAVEPOINT chat_send');
   try {
     const { rows: [r] } = uploadId === null

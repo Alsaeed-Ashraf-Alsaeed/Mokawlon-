@@ -172,6 +172,16 @@ const ENDS_OPEN_ASKS = 'it ends the requests still open on a hire when the hire 
   + 'that moment. A request is born only in the app after cutover, by its door (0481), and no loader writes `project_asks`, so a '
   + 'hire the load ends has none open to end. It does fire in the load when a presented plan completes a hire (`plan_recount`, '
   + '`plans.mjs`), and finds no request; it writes no notice and no card. A hire ended after cutover is an UPDATE, and fires it.';
+// 0498 (the owner, 20 Nov 2026: «no one can publish a project or a good or contacting anyone without nafath verficatIon»):
+// the owner's own put-back of a project, a good, an advert, an ad or a quote, and a site visit proposed or confirmed, is
+// refused to an account Nafath has not verified while the platform asks. A guard: it raises or lets the row through, and
+// writes nothing.
+const ASKS_NAFATH = 'it refuses the owner\'s own put-back (a project back to review or open; a good, an advert or an ad back to '
+  + 'review, switched back on, or taken back from sold or closed; a quote filed again) and a site visit proposed or confirmed, to an '
+  + 'account Nafath has not verified while the platform asks (0498). It writes nothing, and asks nobody in ETL mode '
+  + '(`nafath_stops_me`, `app_is_etl()`; an UPDATE by anyone but the row\'s owner is let through before it asks), so the load '
+  + 'passes through it; a row the load inserts at its final state was put back, if ever, in history. A put-back after cutover '
+  + 'is an UPDATE by its owner, and fires it.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -197,6 +207,8 @@ export const NO_TRANSITION = {
   app_config: { app_config_touch: by('touch_updated_at', STAMPS) },
   app_version: { app_version_touch: by('touch_updated_at', STAMPS) },
   applications: {
+    applications_refile_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
+    applications_visit_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     applications_hired_terms: by('trg_applications_hired_terms', REFUSES),
     applications_lost_to_hire_follows: by('trg_applications_lost_to_hire_follows', LOST_MARK_FOLLOWS),
     applications_touch: by('touch_updated_at', STAMPS),
@@ -217,6 +229,7 @@ export const NO_TRANSITION = {
   ideabooks: { ideabooks_touch: by('touch_updated_at', STAMPS) },
   listing_reviews: { listing_reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_GOODS_BY_DELTA) },
   listings: {
+    listings_republish_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     listings_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     listings_touch: by('touch_updated_at', STAMPS),
     listings_void_deals: by('trg_listings_void_deals', VOIDS_LISTING_DEAL),
@@ -230,6 +243,7 @@ export const NO_TRANSITION = {
   plan_stage_events: { plan_stage_events_append_only: by('deny_change', REFUSES) },
   project_plans: { project_plans_touch: by('touch_updated_at', STAMPS) },
   properties: {
+    properties_republish_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     properties_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     properties_touch: by('touch_updated_at', STAMPS),
     properties_reopen_deals: by('trg_properties_reopen_deals', REOPENS_DEAL),
@@ -250,6 +264,7 @@ export const NO_TRANSITION = {
   },
   // 0373: a project put back in the queue by a moderator, and a verification resubmitted, tell the moderators too.
   requests: {
+    requests_republish_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     requests_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     requests_touch: by('touch_updated_at', STAMPS),
     requests_chats_follow: by('trg_advert_chats_follow', MARKS_PROJECT_CHATS),
@@ -257,6 +272,7 @@ export const NO_TRANSITION = {
   },
   reviews: { reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
   sponsored_ads: {
+    sponsored_ads_republish_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     sponsored_ads_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     sponsored_ads_touch: by('touch_updated_at', STAMPS),
   },
