@@ -61,7 +61,8 @@ export function Pills({ children, className = "" }: { children: React.ReactNode;
   );
 }
 
-/** One choice: tinted and outlined when chosen, the highlight sliding in from the last one chosen. */
+/** One choice: tinted and outlined when chosen, the highlight sliding in from the last one chosen; 44px tall under a
+ *  finger on a phone, 40px under a pointer. */
 export function Pill({
   selected,
   onClick,
@@ -82,7 +83,7 @@ export function Pill({
       onClick={onClick}
       aria-pressed={selected}
       dir={dir}
-      className={`relative isolate min-h-10 rounded-full border px-4 py-2 text-[13px] transition-[color,border-color,transform,scale] duration-(--duration-fast) active:scale-95 ${
+      className={`relative isolate min-h-11 rounded-full border px-4 py-2 text-[13px] sm:min-h-10 transition-[color,border-color,transform,scale] duration-(--duration-fast) active:scale-95 ${
         grow ? "flex-1" : ""
       } ${
         selected

@@ -194,6 +194,14 @@ describe("the drawer follows the ONE type picked (the app's 9008b09c4)", () => {
     expect(render(open(boardFilters({ offerGroup: "rent", type: "bedSpace" }), backwards))).not.toMatch(apply);
   });
 
+  it("every pill in the drawer answers a 44px finger on a phone, 40px from sm up (the order rows are taller)", () => {
+    const html = render(boardFilters({ offerGroup: "rent", type: "apartment" }));
+    const pressable = [...html.matchAll(/<button type="button"[^>]*aria-pressed="(?:true|false)"[^>]*>/g)].map((m) => m[0])
+      .filter((b) => b.includes("rounded-full"));
+    expect(pressable.length).toBeGreaterThan(30);
+    for (const b of pressable) expect(b, b).toMatch(/class="[^"]*\bmin-h-11\b[^"]*\bsm:min-h-10\b/);
+  });
+
   it("«عرض النتائج» counts each of the type's filters, as the board's badge does", () => {
     const html = render(boardFilters({ offerGroup: "rent", type: "apartment", specs: { elevator: true, floorNumber: { max: 3 } } }));
     expect(html).toMatch(new RegExp(`${BOARD_DRAWER.showResults}<span[^>]*>3</span>`));
