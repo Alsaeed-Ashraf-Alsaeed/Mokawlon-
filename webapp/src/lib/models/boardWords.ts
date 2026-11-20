@@ -59,6 +59,15 @@ export const BOARD_DRAWER = {
   all: "الكل",
   /** `'أنواع ${group.label}'` */
   typesOf: (group: string) => `أنواع ${group}`,
+  /** `'مواصفات ${type.label}'`: the ONE type's own filters, under the type picked (9008b09c4). */
+  specsOf: (type: string) => `مواصفات ${type}`,
+  features: "المزايا",
+  /** A floor «at most» 0: the ground floor. */
+  ground: "الأرضي",
+  /** `'حتى $n'`: a number «at most». */
+  upTo: (n: number) => `حتى ${n}`,
+  /** `'${f.field.label} (${f.field.unit})'`: a question's words and its unit. */
+  withUnit: (label: string, unit: string) => `${label} (${unit})`,
 } as const;
 
 /** mobile-app/lib/ui/widgets/marketplace/market_filters_sheet.dart (the goods board's drawer). */

@@ -106,3 +106,89 @@ describe("the property drawer", () => {
     expect(html).toMatch(/aria-pressed="true"[^>]*><span[^>]*><\/span><span class="block truncate">3\+/);
   });
 });
+
+describe("the drawer follows the ONE type picked (the app's 9008b09c4)", () => {
+  const before = (w: string[], a: string, b: string) => expect(indexOf(w, a)).toBeLessThan(indexOf(w, b));
+  /** A set as the board would hold it, the drawer's «المزيد» opened by what it holds. */
+  const open = (f: BoardFilters, ranges: Partial<BoardFilters["ranges"]> = {}) => ({ ...f, ranges: { ...f.ranges, ...ranges } });
+
+  it("«مواصفات {النوع}» follows «نوع العقار»: «المزايا», then each question, in the catalogue's order", () => {
+    const w = words(render(boardFilters({ offerGroup: "rent", type: "apartment" })));
+    before(w, BOARD_DRAWER.type, BOARD_DRAWER.specsOf("شقة"));
+    before(w, BOARD_DRAWER.specsOf("شقة"), BOARD_DRAWER.features);
+    before(w, BOARD_DRAWER.features, "مصعد");
+    before(w, "مصعد", "الدور");
+    before(w, "الدور", "الفئة");
+    before(w, BOARD_DRAWER.specsOf("شقة"), BOARD_DRAWER.since);
+    // A floor at most: the ground floor, then «حتى n»; who it is let to: every option it offers.
+    for (const word of [BOARD_DRAWER.ground, "حتى 1", "حتى 3", "حتى 5", "عوائل", "عزّاب", "الجميع", "التأثيث"]) indexOf(w, word);
+  });
+
+  it("none for a group, every type, or a type with no list of its own", () => {
+    for (const type of ["", "residential", "showroom"]) {
+      const html = render(boardFilters({ offerGroup: "rent", type }));
+      expect(html, type).not.toContain("مواصفات ");
+      expect(html, type).not.toContain(BOARD_DRAWER.features);
+    }
+  });
+
+  it("only what the type is asked under the tab, its retired options left out", () => {
+    const sale = words(render(boardFilters({ offerGroup: "sale", type: "apartment" })));
+    expect(sale).not.toContain("الفئة");
+    indexOf(sale, "مصعد");
+    const bed = words(render(boardFilters({ offerGroup: "rent", type: "bedSpace" })));
+    indexOf(bed, "عزّاب");
+    indexOf(bed, "عازبات");
+    expect(bed).not.toContain("عوائل");
+    // «الجميع» is retired from who a bed is let to, and stays an answer to «نوع السكن»: once, not twice.
+    expect(bed.filter((word) => word === "الجميع")).toHaveLength(1);
+  });
+
+  it("the type chips are only those the tab can hold", () => {
+    const sale = words(render(boardFilters({ offerGroup: "sale", type: "residential" })));
+    const rent = words(render(boardFilters({ offerGroup: "rent", type: "residential" })));
+    for (const t of ["سرير في سكن مشترك", "غرفة"]) {
+      expect(sale, t).not.toContain(t);
+      indexOf(rent, t);
+    }
+    expect(words(render(boardFilters({ offerGroup: "rent", type: "underConstruction" })))).not.toContain("مشروع على الخارطة");
+    indexOf(words(render(boardFilters({ offerGroup: "sale", type: "underConstruction" }))), "مشروع على الخارطة");
+  });
+
+  it("a yes, an option and a step applied are drawn pressed", () => {
+    const html = render(boardFilters({
+      offerGroup: "rent", type: "apartment", specs: { elevator: true, allowedOccupants: ["عزّاب"], floorNumber: { max: 0 } },
+    }));
+    expect(html).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*مصعد/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*عزّاب/);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>(?:(?!<\/button>).)*عوائل/);
+    expect(html).toMatch(new RegExp(`aria-pressed="true"[^>]*><span[^>]*></span><span class="block truncate">${BOARD_DRAWER.ground}<`));
+  });
+
+  it("«المزيد من الفلاتر» names the area in the type's words, and hides it, the rooms and the bathrooms for a bed", () => {
+    const apt = render(open(boardFilters({ offerGroup: "rent", type: "apartment" }), { areaMin: 80 }));
+    expect(apt).toContain(">مساحة الشقة<");
+    expect(apt).not.toContain(`>${BOARD_DRAWER.area}<`);
+    // The counts in the type's own words too: an apartment's rooms are its bedrooms.
+    expect(apt).toContain(">عدد غرف النوم<");
+    expect(apt).toContain(">عدد دورات المياه<");
+    expect(render(open(boardFilters({ offerGroup: "rent", type: "residential" }), { areaMin: 80 }))).toContain(`>${BOARD_DRAWER.rooms}<`);
+    // A bed space holds an area the rule would drop; the drawer opens on it and shows nothing to fill.
+    const bed = render(open(boardFilters({ offerGroup: "rent", type: "bedSpace" }), { areaMin: 80 }));
+    for (const word of ["مساحة", BOARD_DRAWER.area, BOARD_DRAWER.rooms, BOARD_DRAWER.baths]) expect(bed, word).not.toContain(word);
+    // A seeker's area is what they need: «المساحة».
+    expect(render(open(boardFilters({ offerGroup: "wanted", type: "apartment" }), { areaMin: 80 }))).toContain(`>${BOARD_DRAWER.area}<`);
+  });
+
+  it("the counts in the type's own steps, floors beside them, and the section opens on floors applied", () => {
+    const villa = render(boardFilters({ offerGroup: "sale", type: "villa", specs: { floors: { min: 2 } } }));
+    expect(villa).toContain(">مساحة الأرض<");
+    expect(villa).toContain(">عدد الأدوار<");
+    expect(villa).toMatch(/aria-pressed="true"[^>]*><span[^>]*><\/span><span class="block truncate">2\+</);
+    const hotel = render(open(boardFilters({ offerGroup: "sale", type: "hotel" }), { rooms: 20 }));
+    for (const step of ["10+", "20+", "30+", "50+"]) expect(hotel).toContain(`>${step}<`);
+    expect(hotel).not.toContain(">1+<");
+    expect(hotel).not.toContain(BOARD_DRAWER.baths);
+    expect(render(open(boardFilters({ offerGroup: "rent", type: "room" }), { areaMin: 9 }))).not.toContain(BOARD_DRAWER.rooms);
+  });
+});

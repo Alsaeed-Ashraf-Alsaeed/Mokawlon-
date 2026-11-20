@@ -147,6 +147,21 @@ export const BathIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Icons.checklist_rounded — «مواصفات {النوع}». */
+export const ChecklistIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m3.5 7 1.8 1.8L8.5 5.5M3.5 15l1.8 1.8 3.2-3.3M12 7.5h8.5M12 15.5h8.5" />
+  </Svg>
+);
+
+/** Icons.layers_outlined — «عدد الأدوار». */
+export const LayersIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z" />
+    <path d="m3.5 12.5 8.5 4.5 8.5-4.5M3.5 16.5 12 21l8.5-4.5" />
+  </Svg>
+);
+
 /** Icons.verified_outlined — «الحالة». */
 export const ConditionIcon = (p: IconProps) => (
   <Svg {...p}>

@@ -357,25 +357,74 @@ export function MoreSection({
   );
 }
 
-/** «الكل», then 1+ … 5+: «at least», as G1 reads rooms and bathrooms; a count past the steps, applied before, shown. */
-export function CountSteps({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
-  const steps = [1, 2, 3, 4, 5];
+/**
+ * «الكل», then the steps — 1+ … 5+ unless the type counts otherwise (a hotel's rooms 10+ … 50+, «حتى 3», «الأرضي»):
+ * «at least», as G1 reads rooms, bathrooms and floors, or «at most» with [label]; a number past the steps, applied
+ * before, shown, so it can be seen and changed.
+ */
+export function CountSteps({
+  value,
+  onChange,
+  steps = [1, 2, 3, 4, 5],
+  label = (n) => `${n}+`,
+  ltr = true,
+}: {
+  value: number | null;
+  onChange: (v: number | null) => void;
+  steps?: readonly number[];
+  label?: (n: number) => string;
+  ltr?: boolean;
+}) {
+  const dir = ltr ? "ltr" : undefined;
   return (
     <Pills>
       <Pill selected={value === null} onClick={() => onChange(null)}>
         {BOARD_DRAWER.all}
       </Pill>
       {steps.map((n) => (
-        <Pill key={n} selected={value === n} onClick={() => onChange(n)} dir="ltr">
-          {`${n}+`}
+        <Pill key={n} selected={value === n} onClick={() => onChange(n)} dir={dir}>
+          {label(n)}
         </Pill>
       ))}
       {value !== null && !steps.includes(value) && (
-        <Pill selected onClick={() => onChange(null)} dir="ltr">
-          {`${value}+`}
+        <Pill selected onClick={() => onChange(null)} dir={dir}>
+          {label(value)}
         </Pill>
       )}
     </Pills>
+  );
+}
+
+/**
+ * One choice among several that may all be on — «المزايا»' yes/no questions, a question's options (any of those
+ * picked matches): its own mark, empty or drawn with a check, so turning one on moves nothing beside it.
+ */
+export function ToggleChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={`inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border ps-3 pe-4 py-2 text-[13px] transition-[color,border-color,background-color,box-shadow,transform,scale] duration-(--duration-fast) active:scale-95 sm:min-h-10 ${
+        on
+          ? "border-accent bg-tint/70 font-bold text-accent ring-1 ring-accent/50"
+          : "border-line bg-surface text-ink-muted hover:border-accent/40 hover:text-ink"
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`grid size-4 shrink-0 place-items-center rounded-full border transition-[background-color,border-color] duration-(--duration-fast) ${
+          on ? "border-accent bg-accent text-white" : "border-line bg-surface"
+        }`}
+      >
+        {on && (
+          <svg className="check-draw" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+          </svg>
+        )}
+      </span>
+      <span className="truncate">{children}</span>
+    </button>
   );
 }
 
