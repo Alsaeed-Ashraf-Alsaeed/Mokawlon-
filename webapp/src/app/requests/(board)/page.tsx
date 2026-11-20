@@ -21,6 +21,7 @@ import { withCursor } from "@/lib/cursorUrl";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { NoBoardForCustomers } from "@/components/requests/NoBoardForCustomers";
+import { TAP_BAND } from "@/components/tapBand";
 
 /**
  * The project-requests board.
@@ -163,9 +164,11 @@ export default async function RequestsPage({
 
         {/* The trade shortcuts. A quiet strip under the toolbar rather than a
             third stacked `<nav>` of chips: they are shortcuts into the select
-            above, not a separate filter, and they read that way here. */}
+            above, not a separate filter, and they read that way here. On a
+            phone the rows stand 12px apart, so each chip's 44px band (34px
+            drawn) meets the next row's and never covers it. */}
         <nav
-          className="flex flex-wrap gap-1.5 border-b border-line/60 py-4"
+          className="flex flex-wrap gap-1.5 max-sm:gap-y-3 border-b border-line/60 py-4"
           aria-label="تصفية سريعة حسب التخصص"
         >
           <Chip href={qs({ service: undefined, after: undefined })} active={!service} quiet>
@@ -324,7 +327,7 @@ function Chip({
       href={href}
       spinner={false}
       aria-current={active ? "true" : undefined}
-      className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-fast ${
+      className={`${TAP_BAND} rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-fast ${
         active
           ? "bg-accent text-white"
           : quiet

@@ -57,6 +57,7 @@ import {
   type ProjectFamily,
   type ProjectScope,
 } from "@/lib/generated/projectSchema";
+import { TAP_BAND } from "@/components/tapBand";
 
 const MAX_TRADES = 5;
 
@@ -779,7 +780,7 @@ export function RequestForm({
                       aria-pressed={on}
                       disabled={busy}
                       onClick={() => toggleTrade(label)}
-                      className={`rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${
+                      className={`${TAP_BAND} rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${
                         on
                           ? "bg-accent text-white"
                           : "bg-tint text-accent hover:opacity-90"

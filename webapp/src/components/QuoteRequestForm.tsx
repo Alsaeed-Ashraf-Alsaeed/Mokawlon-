@@ -94,6 +94,7 @@ import { OtpChannelPicker, SmsAnchor } from "@/components/auth/OtpChannelPicker"
 import { sentToLine } from "@/components/auth/otpChannel";
 import { CUSTOMER_PROJECTS } from "@/lib/models/boardOwn";
 import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
+import { TAP_BAND } from "@/components/tapBand";
 
 /** The rules cap `services` at five, and the picker enforces the same number so
  *  a customer is told before the write fails rather than after. */
@@ -551,7 +552,7 @@ export function QuoteRequestForm({
                         type="button"
                         aria-pressed={on}
                         onClick={() => toggleTrade(label)}
-                        className={`rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${
+                        className={`${TAP_BAND} rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${
                           on
                             ? "bg-accent text-white"
                             : "bg-tint text-accent hover:opacity-90"
@@ -589,7 +590,7 @@ export function QuoteRequestForm({
                       setError(null);
                       setCity(place);
                     }}
-                    className={`rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${
+                    className={`${TAP_BAND} rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${
                       city === place
                         ? "bg-accent text-white"
                         : "bg-accent-soft text-accent hover:bg-tint"
