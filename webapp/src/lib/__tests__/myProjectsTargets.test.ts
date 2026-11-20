@@ -93,6 +93,22 @@ describe("the page's filters and search (MyProjectsFilter)", () => {
     expect(input).toEqual(expect.arrayContaining(["w-full", "py-2"]));
     expect(minHeights(input)).toEqual(["max-sm:min-h-11"]);
   });
+
+  // The lead (20 Nov 2026), G16's NEXT 1: «مسح البحث» is drawn only once a query is typed, so not in the render above; it is
+  // read in its source. It stood 24x24.
+  it("«مسح البحث» keeps its 24px circle and answers 44px, its band laid out against the button's own placement", () => {
+    const src = site("components/me/MyProjectsFilter.tsx");
+    const at = src.indexOf("aria-label={SEARCH_CLEAR}");
+    expect(at).toBeGreaterThan(0);
+    const clear = tokens(/className="([^"]*)"/.exec(src.slice(at))?.[1] ?? "");
+    expect(clear).toEqual(expect.arrayContaining(["absolute", "end-2", "size-6", "rounded-full", "before:absolute", "before:content-['']"]));
+    // Placed already: `relative` beside `absolute` would win (Tailwind writes it after) and drop the button out of the box.
+    expect(clear).not.toContain("relative");
+    const reach = px(clear.find((k) => k.startsWith("before:-inset-")) ?? "before:-inset-0");
+    expect(24 + 2 * reach).toBeGreaterThanOrEqual(44);
+    // And no taller than the search box it stands in, 44px on a phone.
+    expect(24 + 2 * reach).toBeLessThanOrEqual(44);
+  });
 });
 
 describe("a card's title (me/requests/page.tsx)", () => {

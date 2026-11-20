@@ -78,13 +78,16 @@ export function MyProjectsFilter({ children }: { children: React.ReactNode }) {
             placeholder={SEARCH_HINT}
             className="w-full rounded-xl border border-line bg-card py-2 ps-9 pe-9 text-[13px] text-ink outline-none max-sm:min-h-11 transition-[border-color,box-shadow] duration-fast placeholder:text-ink-faint focus:border-accent/50 focus:shadow-[0_0_0_3px_rgba(48,101,67,0.12)] [&::-webkit-search-cancel-button]:hidden"
           />
+          {/* «مسح البحث» keeps its 24px circle and answers a 44px finger: a band 10px past each edge, inside the search box's
+              44px on a phone. The button is placed already (`absolute`), so the band is laid out against it; `relative` too
+              would undo that placement (Tailwind writes `relative` after `absolute`). */}
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label={SEARCH_CLEAR}
               title={SEARCH_CLEAR}
-              className="absolute end-2 grid size-6 place-items-center rounded-full text-ink-faint transition-colors duration-fast hover:bg-ground hover:text-ink"
+              className="absolute end-2 grid size-6 place-items-center rounded-full text-ink-faint before:absolute before:-inset-2.5 before:content-[''] transition-colors duration-fast hover:bg-ground hover:text-ink"
             >
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
             </button>
