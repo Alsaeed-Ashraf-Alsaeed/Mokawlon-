@@ -8,6 +8,7 @@ import { useState, useTransition, useEffect } from "react";
 import { beginNav, endNav } from "@/lib/navProgress";
 import { Spinner } from "@/components/Busy";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
+import { TAP_BAND } from "@/components/boards/tapBand";
 import {
   OFFER_GROUP_LABEL,
   PROPERTY_GROUPS,
@@ -87,7 +88,8 @@ export function PropertySearch() {
         aria-label="نوع العرض"
       >
         {OFFERS.map((key) => (
-          <label key={key} className="relative flex-1 cursor-pointer">
+          // The pill keeps its 36px look; the band under it answers a 44px finger (V14's audit, 20 Nov 2026).
+          <label key={key} className={`relative flex-1 cursor-pointer ${TAP_BAND}`}>
             <input
               type="radio"
               name="offer"
@@ -113,18 +115,19 @@ export function PropertySearch() {
           value={place}
           onChange={setPlace}
           names={{ city: "city", district: "district" }}
-          selectClassName="w-full rounded-xl border border-line bg-ground px-3 py-2.5 text-[15px] font-medium text-ink outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-60"
+          selectClassName="w-full rounded-xl border border-line bg-ground px-3 py-2.5 max-sm:min-h-11 text-[15px] font-medium text-ink outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-60"
           labelClassName="mb-1 block text-[11px] font-bold text-ink-faint"
         />
       </div>
 
-      <div className="mt-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-stretch">
+      {/* The type and «ابحث» share one row at every width: on a phone the type takes what the button leaves. */}
+      <div className="mt-2.5 grid grid-cols-[1fr_auto] gap-2.5 sm:flex sm:flex-row sm:items-stretch">
         <Field label="نوع العقار">
           <select
             name="type"
             value={type}
             onChange={(e) => setType(e.target.value)}
-            className="w-full appearance-none bg-transparent pe-6 text-[15px] font-medium text-ink outline-none"
+            className="h-full w-full appearance-none bg-transparent pb-2 pe-10 ps-4 pt-6 text-[15px] font-medium text-ink outline-none"
           >
             <option value="">كل الأنواع</option>
             {typeOptions.map((t) => (
@@ -157,11 +160,13 @@ export function PropertySearch() {
 
 /** A select that reads as a labelled field rather than as a browser control:
  *  the label sits above the value, and the chevron is ours so it lands on the
- *  trailing edge in an RTL document instead of wherever the platform puts it. */
+ *  trailing edge in an RTL document instead of wherever the platform puts it.
+ *  The select itself fills the field, the label drawn over its top, so a tap
+ *  anywhere on the field opens it: a tap on a label only focuses a select. */
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="relative flex min-w-0 flex-1 flex-col justify-center rounded-2xl px-4 py-2 transition-colors duration-fast focus-within:bg-accent-soft hover:bg-ground">
-      <span className="text-[11px] font-bold text-ink-faint">{label}</span>
+    <label className="relative flex min-w-0 flex-1 flex-col justify-center rounded-2xl transition-colors duration-fast focus-within:bg-accent-soft hover:bg-ground">
+      <span className="pointer-events-none absolute start-4 top-2 text-[11px] font-bold text-ink-faint">{label}</span>
       {children}
       <svg
         aria-hidden="true"

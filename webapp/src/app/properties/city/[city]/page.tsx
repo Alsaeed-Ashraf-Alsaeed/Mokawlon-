@@ -191,7 +191,7 @@ export default async function PropertyCityPage({ params, searchParams }: Params)
               key={tab}
               href={path(city, tab)}
               aria-current={tab === offer ? "page" : undefined}
-              className={`rounded-full border px-4 py-1.5 text-sm transition-colors duration-fast ${
+              className={`inline-flex items-center rounded-full border px-4 py-1.5 text-sm max-sm:min-h-11 transition-colors duration-fast ${
                 tab === offer
                   ? "border-accent bg-accent text-white"
                   : "border-line text-ink-muted hover:border-accent hover:text-accent"

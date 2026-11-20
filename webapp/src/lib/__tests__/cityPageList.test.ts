@@ -50,4 +50,11 @@ describe("a city's property page", () => {
     expect(html.match(/<li class="rise-in"/g)).toHaveLength(4);
     expect(html).not.toMatch(/<div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"><li/);
   });
+
+  it("its four offer tabs answer a 44px finger on a phone, the label centred in them (V14's audit, 20 Nov 2026: 34px)", async () => {
+    const nav = /<nav aria-label="نوع العرض"[^>]*>([\s\S]*?)<\/nav>/.exec(await draw());
+    const tabs = [...(nav?.[1] ?? "").matchAll(/<a href="[^"]*" class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
+    expect(tabs).toHaveLength(4);
+    for (const cls of tabs) for (const c of ["max-sm:min-h-11", "inline-flex", "items-center"]) expect(cls, c).toContain(c);
+  });
 });
