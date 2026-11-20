@@ -42,7 +42,10 @@ import { listProperties, type PropertyQuery, type SpecFilter } from "../../../..
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
 import { BadSpecFilterError, parseSpecFilter } from "../../../../backend/core/src/property-spec-filter.ts";
 import { loadSpecCatalogue } from "../../../../backend/core/src/property-detail.ts";
-import type { Catalogue } from "../../../../backend/core/src/spec-filter.ts";
+
+/** The catalogue a `spec` is checked against, named through the core function that loads it: spec-filter.ts stays a
+ *  file the site reaches through core only (codeScan.test.ts holds it to the second hop). */
+export type SpecCatalogue = Awaited<ReturnType<typeof loadSpecCatalogue>>;
 import { NO_PLACE } from "../../../../backend/core/src/places.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import { cardFromCore, type PropertyCardView } from "@/lib/models/propertyCard";
@@ -62,7 +65,7 @@ const orUndefined = (v: number | null | undefined): number | undefined => (v ===
  * the process, as the property page already holds it) — and only when a spec is asked, so a board without one reads
  * nothing more.
  */
-export async function specCatalogueFor(db: Queryer, opts: PropertiesOptions): Promise<Catalogue | null> {
+export async function specCatalogueFor(db: Queryer, opts: PropertiesOptions): Promise<SpecCatalogue | null> {
   return opts.spec ? loadSpecCatalogue(db) : null;
 }
 
@@ -75,7 +78,7 @@ export async function specCatalogueFor(db: Queryer, opts: PropertiesOptions): Pr
  * as G1's route checks it — only beside one type, as the route takes them.
  */
 export async function boardQueryFor(
-  pl: Places, opts: PropertiesOptions = {}, cat: Catalogue | null = null,
+  pl: Places, opts: PropertiesOptions = {}, cat: SpecCatalogue | null = null,
 ): Promise<PropertyQuery | null> {
   const where = await pl.boardPlaceFilter(opts.place, opts.district);
   if (where === NO_PLACE) return null;

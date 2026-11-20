@@ -14,8 +14,7 @@ import { propertyStrip, propertySitemap } from "../../../../backend/core/src/pro
 import { propertyPins, type PinQuery } from "../../../../backend/core/src/property-pins.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 import { boardFilters, boardOptions, pinsKey, type BoardFilters } from "@/lib/models/boardFilters";
-import { boardQueryFor, specCatalogueFor } from "./propertyCardsPostgres";
-import type { Catalogue } from "../../../../backend/core/src/spec-filter.ts";
+import { boardQueryFor, specCatalogueFor, type SpecCatalogue } from "./propertyCardsPostgres";
 import { cardOfferLabel, priceLabel, priceUnitLabel, typeLabel } from "@/lib/models/property";
 import { cardFromCore, type PropertyCardView } from "@/lib/models/propertyCard";
 import { safeImageUrl } from "@/lib/safe";
@@ -45,7 +44,7 @@ export interface PinsPage {
  * ranges — and core renders them with the same `boardFilterWhere`. The order is no part of it: the map orders its own
  * list. `null` is a place the catalogue does not know: no pins, and no query.
  */
-export async function pinQueryFor(pl: Places, f: BoardFilters, cat: Catalogue | null = null): Promise<PinQuery | null> {
+export async function pinQueryFor(pl: Places, f: BoardFilters, cat: SpecCatalogue | null = null): Promise<PinQuery | null> {
   const q = await boardQueryFor(pl, boardOptions(f), cat);
   if (q === null) return null;
   const { sort: _sort, limit: _limit, cursor: _cursor, ...filters } = q;
