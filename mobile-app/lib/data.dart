@@ -770,6 +770,22 @@ List<String> jobs = [
   'ملاعب رياضية',
   'حفر آبار',
   'أعمال بحرية',
+  // The home services a customer asks for by name (owner, 20 Nov 2026: «every single service should be there»). Kept in
+  // step with `service_icons.dart`, the canonical list.
+  'صيانة أجهزة منزلية',
+  'سخانات مياه',
+  'تكييف مركزي',
+  'ستلايت و شاشات',
+  'شبكات و إنترنت',
+  'انتركم و منزل ذكي',
+  'ستائر',
+  'فك و تركيب أثاث',
+  'تنظيف خزانات',
+  'تنظيف كنب و سجاد',
+  'مولدات كهرباء',
+  'مضخات مياه',
+  'أقفال و مفاتيح',
+  'جلي و تلميع رخام',
   'أخرى',
 ];
 

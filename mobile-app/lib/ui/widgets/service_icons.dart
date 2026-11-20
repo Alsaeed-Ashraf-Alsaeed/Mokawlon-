@@ -98,5 +98,21 @@ const Map<String, IconData> _icons = <String, IconData>{
   'ملاعب رياضية': Icons.sports_soccer_outlined,
   'حفر آبار': Icons.opacity_outlined,
   'أعمال بحرية': Icons.sailing_outlined,
+  // The home services a customer asks for by name (owner, 20 Nov 2026: «every single service should be there»), from the
+  // services Saudi home-maintenance apps list. Appended, as every trade is: accounts and projects store the label.
+  'صيانة أجهزة منزلية': Icons.kitchen_outlined,
+  'سخانات مياه': Icons.hot_tub_outlined,
+  'تكييف مركزي': Icons.air_outlined,
+  'ستلايت و شاشات': Icons.tv_outlined,
+  'شبكات و إنترنت': Icons.router_outlined,
+  'انتركم و منزل ذكي': Icons.settings_remote_outlined,
+  'ستائر': Icons.curtains_outlined,
+  'فك و تركيب أثاث': Icons.chair_outlined,
+  'تنظيف خزانات': Icons.water_drop_outlined,
+  'تنظيف كنب و سجاد': Icons.weekend_outlined,
+  'مولدات كهرباء': Icons.bolt_outlined,
+  'مضخات مياه': Icons.water_outlined,
+  'أقفال و مفاتيح': Icons.key_outlined,
+  'جلي و تلميع رخام': Icons.auto_awesome_outlined,
   'أخرى': Icons.more_horiz,
 };

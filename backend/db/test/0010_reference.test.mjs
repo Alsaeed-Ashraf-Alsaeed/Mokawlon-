@@ -25,6 +25,7 @@ import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
 import { loadPropertyCatalogue } from '../seeds/property-catalogue.mjs';
+import { loadProjectCatalogue, loadTrades } from '../seeds/project-catalogue.mjs';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SEED = join(PKG, 'seeds', '0010_reference.sql');
@@ -54,9 +55,11 @@ before(async () => {
     import(g + 'cities.ts'),
     // The property catalogue from the app's Dart, as gen-seeds reads it (seeds/property-catalogue.mjs), not the site's mirror.
     loadPropertyCatalogue(),
-    import(g + 'generated/listingSchema.ts'), import(g + 'generated/projectSchema.ts'),
+    // The project catalogue from the Dart too (seeds/project-catalogue.mjs, 20 Nov 2026), not the site's mirror.
+    import(g + 'generated/listingSchema.ts'), loadProjectCatalogue(),
   ]);
-  src = { geo, places, alias, services, cities, prop, list, proj };
+  // The trades from the Dart (service_icons.dart), as gen-seeds reads them; the top-trade flags still from the mirror.
+  src = { geo, places, alias, services: { ...services, TRADES: loadTrades() }, cities, prop, list, proj };
 });
 after(async () => { await db?.end(); await app?.end(); });
 

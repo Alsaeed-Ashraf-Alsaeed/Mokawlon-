@@ -16,6 +16,7 @@ import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/projects/project_prefill.dart';
 import '../../data/projects/project_schema.dart';
+import '../../data/projects/project_type_search.dart';
 import '../../data/projects/request_draft_rules.dart';
 import '../../data/projects/trades_follow_type.dart';
 import '../widgets/notifications/arabic_relative_time.dart' show arabicCounted;
@@ -130,6 +131,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   // Step 1 — what kind of work, and what the contract covers.
   ProjectFamily _family = ProjectFamily.build;
+
+  /// «ابحث عن الخدمة» on step 1 ([searchProjectTypes]).
+  final TextEditingController _typeSearch = TextEditingController();
   String? _typeKey;
   ProjectScope? _scope;
 
@@ -274,6 +278,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     _detailsFocus.dispose();
     _budgetMinFocus.dispose();
     _budgetMaxFocus.dispose();
+    _typeSearch.dispose();
     super.dispose();
   }
 
@@ -1233,38 +1238,150 @@ class _RequestFormPageState extends State<RequestFormPage> {
           borderRadius: BorderRadius.circular(12.r),
           border: Border.all(color: on ? AppTheme.accent : AppTheme.border),
         ),
-        child: Text(
-          family.label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 12.r,
-            fontWeight: FontWeight.w600,
-            color: on ? Colors.white : Colors.black87,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              family.label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.r,
+                fontWeight: FontWeight.w600,
+                color: on ? Colors.white : Colors.black87,
+              ),
+            ),
+            SizedBox(height: 4.h),
+            // What is inside the tile, in the customer's words (owner, 20 Nov 2026: a hint under every selection).
+            Text(
+              family.hint,
+              key: ValueKey<String>('family-hint-${family.name}'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 10.r,
+                height: 1.4,
+                color: on ? Colors.white.withValues(alpha: 0.85) : AppTheme.textFaint,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The services drawn under the family tiles: the family's offered ones, and the project's own when the form no
+  /// longer offers it (an edit of a project filed under a retired type keeps its type).
+  List<ProjectTypeSpec> get _typesShown => <ProjectTypeSpec>[
+        for (final ProjectTypeSpec t in typesInFamily(_family))
+          if (t.offered || t.key == _typeKey) t,
+      ];
+
+  /// One service: its name and, under it, what it covers. [withFamily] names the family too, for a search result.
+  Widget _typeCard(ProjectTypeSpec t, {bool withFamily = false}) {
+    final bool on = _typeKey == t.key;
+    return Padding(
+      padding: EdgeInsets.only(bottom: 8.h),
+      child: GestureDetector(
+        key: ValueKey<String>('type-${t.key}'),
+        onTap: _busy
+            ? null
+            : () {
+                if (withFamily) {
+                  setState(() {
+                    _family = t.family;
+                    _typeSearch.clear();
+                  });
+                }
+                _pickType(t);
+              },
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+          decoration: BoxDecoration(
+            color: on ? AppTheme.accent.withValues(alpha: 0.08) : AppTheme.card,
+            borderRadius: BorderRadius.circular(12.r),
+            border: Border.all(color: on ? AppTheme.accent : AppTheme.border),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(on ? Icons.radio_button_checked : Icons.radio_button_off,
+                  size: 18.r, color: on ? AppTheme.accent : AppTheme.textFaint),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(t.label,
+                        style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w600, color: Colors.black87)),
+                    SizedBox(height: 2.h),
+                    Text(withFamily ? '${t.family.label} · ${t.hint}' : t.hint,
+                        key: ValueKey<String>('type-hint-${t.key}'),
+                        style: TextStyle(fontSize: 11.r, height: 1.4, color: AppTheme.textFaint)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
+  /// «ابحث عن الخدمة»: every offered service of every family, matched on its name, words, hint and trades.
+  Widget _typeSearchField() {
+    return TextField(
+      key: const ValueKey<String>('type-search'),
+      controller: _typeSearch,
+      enabled: !_busy,
+      onChanged: (_) => setState(() {}),
+      textInputAction: TextInputAction.search,
+      style: TextStyle(fontSize: 13.r),
+      decoration: InputDecoration(
+        isDense: true,
+        prefixIcon: Icon(Icons.search, size: 18.r, color: AppTheme.textFaint),
+        suffixIcon: _typeSearch.text.isEmpty
+            ? null
+            : IconButton(
+                icon: Icon(Icons.close, size: 16.r, color: AppTheme.textFaint),
+                onPressed: () => setState(_typeSearch.clear),
+              ),
+        hintText: 'ابحث عن الخدمة — مثال: سباك، مكيف، دهان',
+        hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+        filled: true,
+        fillColor: AppTheme.card,
+        border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12.r), borderSide: BorderSide(color: AppTheme.border)),
+        enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12.r), borderSide: BorderSide(color: AppTheme.border)),
+      ),
+    );
+  }
+
   Widget _stepType() {
     final ProjectTypeSpec? spec = _typeSpec;
+    final bool searching = _typeSearch.text.trim().isNotEmpty;
+    final List<ProjectTypeSpec> found = searching ? searchProjectTypes(_typeSearch.text) : const <ProjectTypeSpec>[];
     return _stepBody(<Widget>[
-      _label('ما نوع المشروع؟', 'اختر الأقرب — الأسئلة بعدها تتبع اختيارك'),
+      _label('ما نوع المشروع؟',
+          'ابحث باسم الخدمة، أو اختر المجال ثم الخدمة — الأسئلة بعدها تخص اختيارك وحده'),
       SizedBox(height: 10.h),
-      _familyTiles(),
-      SizedBox(height: 18.h),
-      _label('التخصص'),
-      SizedBox(height: 8.h),
-      _framed('type', Wrap(
-        spacing: 8.w,
-        runSpacing: 8.h,
+      _typeSearchField(),
+      SizedBox(height: 12.h),
+      if (!searching) ...<Widget>[
+        _familyTiles(),
+        SizedBox(height: 18.h),
+        _label('الخدمة المطلوبة', 'اختر أقرب خدمة لعملك؛ تحت كل خدمة ما تشمله'),
+        SizedBox(height: 8.h),
+      ],
+      _framed('type', Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          for (final ProjectTypeSpec t in typesInFamily(_family))
-            ChoiceChip(
-              label: Text(t.label, style: TextStyle(fontSize: 12.r)),
-              selected: _typeKey == t.key,
-              onSelected: _busy ? null : (_) => _pickType(t),
+          if (searching && found.isEmpty)
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: 8.h),
+              child: Text('لا توجد خدمة بهذا الاسم — جرّب كلمة أخرى، أو اختر «أخرى» من أي مجال',
+                  key: const ValueKey<String>('type-search-empty'),
+                  style: TextStyle(fontSize: 12.r, height: 1.5, color: AppTheme.textFaint)),
             ),
+          for (final ProjectTypeSpec t in searching ? found : _typesShown) _typeCard(t, withFamily: searching),
         ],
       )),
       if (spec != null) ...<Widget>[
@@ -1351,7 +1468,17 @@ class _RequestFormPageState extends State<RequestFormPage> {
     }
     final int index = _sectionOfStep[step];
     final SpecSection section = sectionsFor(spec, scope)[index];
-    return _stepBody(_sectionFields(section));
+    return _stepBody(<Widget>[_sectionHint(section), ..._sectionFields(section)]);
+  }
+
+  /// The line under a step's heading: what this step asks and why (owner, 20 Nov 2026).
+  Widget _sectionHint(SpecSection section) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: 14.h),
+      child: Text(section.hint,
+          key: ValueKey<String>('section-hint-${section.title}'),
+          style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textFaint)),
+    );
   }
 
   /// «نوع المبنى» became [subType]: «نوع العقار» follows it unless the customer picked it themselves.
@@ -1368,7 +1495,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   List<Widget> _sectionFields(SpecSection section) {
     return <Widget>[
-      for (final SpecField field in section.fields) ...<Widget>[
+      // A follow-up ([SpecField.whenTrue]) is drawn once the question it follows is answered yes.
+      for (final SpecField field in section.fields)
+        if (field.whenTrue == null || _specs[field.whenTrue] == true) ...<Widget>[
         _framed('spec:${field.key}', SpecFieldInput(
           // Keyed on the pair as well as the field: moving between types must
           // rebuild the control rather than hand the new question the old
@@ -1480,8 +1609,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
     final ProjectTypeSpec? spec = _typeSpec;
     final ProjectScope? scope = _scope;
     return _stepBody(<Widget>[
-      if (spec != null && scope != null)
+      if (spec != null && scope != null) ...<Widget>[
+        _sectionHint(sectionsFor(spec, scope)[3]),
         ..._sectionFields(sectionsFor(spec, scope)[3]),
+      ],
       _label('الميزانية التقريبية', 'اختياري — نطاق تقريبي يكفي'),
       SizedBox(height: 8.h),
       _framed('budget', Row(

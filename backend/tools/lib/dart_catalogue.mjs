@@ -161,7 +161,9 @@ export function collectNamedStringLists(src) {
  * result is `JSON.stringify`d into the generated file and an explicit
  * `"unit": undefined` is both noise and invalid.
  */
-export function parseSpecField(body, namedStringLists = {}) {
+// `opts.extras` adds the form-copy half of a question — `hint` and `whenTrue` — to what is emitted. Off by default, so
+// a generator that does not ask for them writes exactly what it always wrote (the property and listing mirrors).
+export function parseSpecField(body, namedStringLists = {}, opts = {}) {
   const a = parseArgs(body);
   const field = {
     key: str(a.key),
@@ -178,6 +180,10 @@ export function parseSpecField(body, namedStringLists = {}) {
   if (a.min !== undefined) field.min = num(a.min);
   if (a.max !== undefined) field.max = num(a.max);
   if (a.required === 'true') field.required = true;
+  if (opts.extras) {
+    if (a.hint !== undefined) field.hint = str(a.hint);
+    if (a.whenTrue !== undefined) field.whenTrue = str(a.whenTrue);
+  }
   return field;
 }
 
@@ -188,13 +194,13 @@ export function parseSpecField(body, namedStringLists = {}) {
  * resolving them here is what lets a type list say `_rooms` instead of
  * repeating the definition.
  */
-export function collectNamedFields(src, namedStringLists = {}) {
+export function collectNamedFields(src, namedStringLists = {}, opts = {}) {
   const named = {};
   const re = /const SpecField (_\w+) = SpecField\(/g;
   let m;
   while ((m = re.exec(src)) !== null) {
     named[m[1]] =
-        parseSpecField(balanced(src, re.lastIndex - 1), namedStringLists);
+        parseSpecField(balanced(src, re.lastIndex - 1), namedStringLists, opts);
   }
   return named;
 }
@@ -207,7 +213,7 @@ export function collectNamedFields(src, namedStringLists = {}) {
  * understand must stop the build, not silently drop a question.
  */
 export function makeFieldListParser(
-    namedFields, namedLists = {}, namedStringLists = {}) {
+    namedFields, namedLists = {}, namedStringLists = {}, opts = {}) {
   return function parseFieldList(listBody) {
     const fields = [];
     for (const entry of splitArgs(stripLineComments(listBody))) {
@@ -232,7 +238,7 @@ export function makeFieldListParser(
         fields.push(namedFields[entry]);
       } else if (entry.startsWith('SpecField(')) {
         fields.push(parseSpecField(
-            entry.slice('SpecField('.length, -1), namedStringLists));
+            entry.slice('SpecField('.length, -1), namedStringLists, opts));
       } else {
         throw new Error(`unrecognised field entry: ${entry.slice(0, 60)}`);
       }

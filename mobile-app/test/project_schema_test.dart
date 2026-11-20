@@ -190,6 +190,8 @@ void main() {
       ProjectFamily.build: 'otherBuild',
       ProjectFamily.improve: 'otherImprove',
       ProjectFamily.service: 'otherService',
+      ProjectFamily.technical: 'otherTechnical',
+      ProjectFamily.professional: 'otherProfessional',
       ProjectFamily.civil: 'otherCivil',
     };
     expect(catchAll.keys.toSet(), ProjectFamily.values.toSet(),
@@ -208,7 +210,9 @@ void main() {
   });
 
   test('A CATCH-ALL PROJECT IS NOT POSTED WITHOUT SAYING WHAT IT IS', () {
-    for (final String key in <String>['otherBuild', 'otherImprove', 'otherService', 'otherCivil']) {
+    for (final String key in <String>[
+      'otherBuild', 'otherImprove', 'otherService', 'otherTechnical', 'otherProfessional', 'otherCivil',
+    ]) {
       final ProjectTypeSpec spec = kProjectTypes[key]!;
       for (final ProjectScope scope in spec.scopes) {
         // Its own question is the first of the first step; the shared required ones come after it.
@@ -404,11 +408,13 @@ void main() {
       'systems and maintenance grow their own question by appending; no trade seed moves', () {
     final ProjectTypeSpec moving = kProjectTypes['moving']!, design = kProjectTypes['designSupervision']!;
     final SpecField structureAsk = kProjectTypes['structure']!.fields.first;
-    for (final (ProjectTypeSpec spec, String key, int count) in <(ProjectTypeSpec, String, int)>[
-      (moving, 'movingSubType', 8),
-      (design, 'buildingSubType', 12),
+    // Design moved to «هندسة وتوريد وتأجير» on 20 Nov 2026 (six families); the family is never stored.
+    for (final (ProjectTypeSpec spec, String key, int count, ProjectFamily family)
+        in <(ProjectTypeSpec, String, int, ProjectFamily)>[
+      (moving, 'movingSubType', 8, ProjectFamily.service),
+      (design, 'buildingSubType', 12, ProjectFamily.professional),
     ]) {
-      expect(spec.family, ProjectFamily.service, reason: spec.key);
+      expect(spec.family, family, reason: spec.key);
       final SpecField ask = spec.fields.first;
       expect(ask.key, key, reason: '${spec.key} asks its sub-type first');
       expect(ask.options.length, count, reason: spec.key);
@@ -447,16 +453,20 @@ void main() {
     expect(kProjectTypes['maintenance']!.trades, <String>['صيانة و تشغيل', 'سباك', 'كهربائي', 'فني تكييف', 'كشف تسربات المياه']);
   });
 
-  test('every project is asked how to reach the site and when to start', () {
-    // The two blocks the whole catalogue exists for. A type that skipped them
-    // would be a request a contractor still has to phone about.
+  test('every project is asked when to start and how its site is reached; a construction project, the whole site block', () {
+    // The two blocks the whole catalogue exists for. A type that skipped them would be a request a contractor still
+    // has to phone about. Since 20 Nov 2026 a service asks only the shared questions that apply to it (owner: «the
+    // questions in the next steps should be accurately related only to the service picked»): a plumber is not asked
+    // whether a truck can reach the house, but every project still says when, and how to get in.
     for (final ProjectTypeSpec spec in kProjectTypes.values) {
       for (final ProjectScope scope in spec.scopes) {
         final List<String> keys =
             fieldsFor(spec, scope).map((SpecField f) => f.key).toList();
-        expect(keys, contains('accessRoad'));
-        expect(keys, contains('startWindow'));
-        expect(keys, contains('propertyKind'));
+        expect(keys, contains('startWindow'), reason: spec.key);
+        expect(keys, contains('accessNotes'), reason: spec.key);
+        if (spec.shared == null) {
+          expect(keys, containsAll(<String>['accessRoad', 'propertyKind']), reason: spec.key);
+        }
       }
     }
   });

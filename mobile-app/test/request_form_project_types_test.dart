@@ -97,39 +97,56 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('EACH FAMILY\'S LAST CHIP IS ITS CATCH-ALL, AND IT OFFERS EVERY CONTRACT',
+  /// The service cards drawn now, in order, by their keys (`type-<key>`), without the hint lines or the search box.
+  List<String> cardKeys(WidgetTester tester) => <String>[
+        for (final Widget w in tester.widgetList(find.byWidgetPredicate((Widget w) {
+          final Key? k = w.key;
+          return k is ValueKey<String> &&
+              k.value.startsWith('type-') &&
+              !k.value.startsWith('type-hint-') &&
+              !k.value.startsWith('type-search');
+        })))
+          (w.key! as ValueKey<String>).value.substring('type-'.length),
+      ];
+
+  testWidgets('EACH FAMILY\'S LAST SERVICE IS ITS CATCH-ALL, AND IT OFFERS EVERY CONTRACT',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await pumpHome(tester);
     expect(find.text('ما نوع المشروع؟'), findsOneWidget);
 
-    const Map<String, String> lastChip = <String, String>{
-      'بناء وإنشاء': 'أعمال بناء أخرى',
-      'تشطيب وتطوير': 'تشطيب أو تطوير آخر',
-      'خدمات وصيانة': 'خدمة أو صيانة أخرى',
-      'بنية تحتية وأعمال مدنية': 'أعمال مدنية أخرى',
+    const Map<ProjectFamily, String> lastCard = <ProjectFamily, String>{
+      ProjectFamily.build: 'otherBuild',
+      ProjectFamily.improve: 'otherImprove',
+      ProjectFamily.service: 'otherService',
+      ProjectFamily.technical: 'otherTechnical',
+      ProjectFamily.professional: 'otherProfessional',
+      ProjectFamily.civil: 'otherCivil',
     };
-    for (final MapEntry<String, String> family in lastChip.entries) {
-      await tester.tap(find.text(family.key));
+    expect(lastCard.keys.toSet(), ProjectFamily.values.toSet(), reason: 'a family with no catch-all named here');
+    for (final MapEntry<ProjectFamily, String> family in lastCard.entries) {
+      await tester.tap(find.byKey(ValueKey<String>('family-${family.key.name}')));
       await tester.pumpAndSettle();
-      final List<ChoiceChip> chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)).toList();
-      expect(chips.length, greaterThan(1), reason: '${family.key} shows one chip: the family list is not drawn');
-      expect((chips.last.label as Text).data, family.value, reason: '${family.key} does not end with its catch-all');
+      final List<String> cards = cardKeys(tester);
+      expect(cards.length, greaterThan(1), reason: '${family.key.name} shows one card: the family list is not drawn');
+      expect(cards.last, family.value, reason: '${family.key.name} does not end with its catch-all');
     }
 
     // The last family's catch-all, picked: every contract is offered (it cannot know which one the work is under).
-    await tester.tap(find.text('أعمال مدنية أخرى'));
+    final Finder civilOther = find.byKey(const ValueKey<String>('type-otherCivil'));
+    await tester.ensureVisible(civilOther);
+    await tester.tap(civilOther);
     await tester.pumpAndSettle();
     for (final ProjectScope scope in ProjectScope.values) {
       expect(find.text(scope.label), findsOneWidget, reason: '${scope.name} is not offered');
     }
   });
 
-  // Four tiles do not fit one row of a phone (the longest label would wrap to three lines at 400 dp), so they sit two
-  // to a row. Held on the width the form is designed for and on a narrow one; the tests draw with the test font, whose
-  // glyphs are as wide as they are tall, so a label wraps here earlier than on a phone: the geometry is what is held.
+  // Six tiles since 20 Nov 2026, two to a row (the longest label would wrap to three lines three to a row at 400 dp).
+  // Held on the width the form is designed for and on a narrow one; the tests draw with the test font, whose glyphs
+  // are as wide as they are tall, so a label wraps here earlier than on a phone: the geometry is what is held.
   for (final double width in <double>[320, 400]) {
-    testWidgets('THE FOUR FAMILY TILES SIT TWO TO A ROW, ALIKE, WHOLE ON THE SCREEN (${width.toInt()} dp wide)',
+    testWidgets('THE SIX FAMILY TILES SIT TWO TO A ROW, ALIKE, WHOLE ON THE SCREEN (${width.toInt()} dp wide)',
         (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       await pumpHome(tester, width: width);
@@ -142,41 +159,45 @@ void main() {
         return tester.getRect(it);
       }
 
-      final Rect build = tile(ProjectFamily.build);
-      final Rect improve = tile(ProjectFamily.improve);
-      final Rect service = tile(ProjectFamily.service);
-      final Rect civil = tile(ProjectFamily.civil);
-      expect(ProjectFamily.values.length, 4, reason: 'this test names four tiles: a fifth needs its place named here');
-
-      expect(improve.top, build.top, reason: 'the first two tiles share a row');
-      expect(civil.top, service.top, reason: 'the last two tiles share a row');
-      expect(service.top, greaterThan(build.bottom), reason: 'the second row sits below the first');
-      expect(build.overlaps(improve), isFalse);
-      expect(service.overlaps(civil), isFalse);
-      for (final Rect rect in <Rect>[build, improve, service, civil]) {
-        expect(rect.width, closeTo(build.width, 0.01), reason: 'the tiles are not alike');
+      expect(ProjectFamily.values.length, 6, reason: 'this test names six tiles: a seventh needs its place named here');
+      final List<Rect> rects = <Rect>[for (final ProjectFamily f in ProjectFamily.values) tile(f)];
+      for (int row = 0; row < 3; row++) {
+        final Rect first = rects[row * 2], second = rects[row * 2 + 1];
+        expect(second.top, first.top, reason: 'row ${row + 1}: its two tiles do not share a row');
+        expect(second.height, closeTo(first.height, 0.01), reason: 'row ${row + 1}: its tiles are not as tall');
+        expect(first.overlaps(second), isFalse);
+        if (row > 0) {
+          expect(first.top, greaterThan(rects[row * 2 - 2].bottom), reason: 'row ${row + 1} is not below row $row');
+        }
+      }
+      for (final Rect rect in rects) {
+        expect(rect.width, closeTo(rects.first.width, 0.01), reason: 'the tiles are not alike');
         expect(rect.left, greaterThanOrEqualTo(0), reason: 'a tile starts off the screen');
         expect(rect.right, lessThanOrEqualTo(width), reason: 'a tile ends off the screen');
-        expect(rect.width, greaterThan(width / 3), reason: 'a tile is a third of the screen or less: four fit one row again');
+        expect(rect.width, greaterThan(width / 3), reason: 'a tile is a third of the screen or less');
       }
-      expect(improve.height, closeTo(build.height, 0.01), reason: 'the tiles of a row are not as tall as each other');
-      expect(civil.height, closeTo(service.height, 0.01), reason: 'the tiles of a row are not as tall as each other');
+      // Every tile says what is inside it (owner, 20 Nov 2026: a hint under every selection).
+      for (final ProjectFamily f in ProjectFamily.values) {
+        expect(find.byKey(ValueKey<String>('family-hint-${f.name}')), findsOneWidget, reason: f.name);
+      }
     });
   }
 
-  testWidgets('THE FOURTH TILE OPENS THE CIVIL WORKS, AND EACH TILE SHOWS ITS OWN TYPES', (WidgetTester tester) async {
+  testWidgets('THE SIXTH TILE OPENS THE CIVIL WORKS, AND EACH TILE SHOWS ITS OWN SERVICES, EACH WITH ITS HINT',
+      (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await pumpHome(tester);
     for (final ProjectFamily family in ProjectFamily.values) {
       await tester.tap(find.byKey(ValueKey<String>('family-${family.name}')));
       await tester.pumpAndSettle();
-      final List<String> shown = tester
-          .widgetList<ChoiceChip>(find.byType(ChoiceChip))
-          .map((ChoiceChip c) => (c.label as Text).data!)
-          .toList();
-      expect(shown, typesInFamily(family).map((ProjectTypeSpec t) => t.label).toList(),
-          reason: '${family.name}: the chips are not its types, in order');
+      final List<String> expected = offeredTypesInFamily(family).map((ProjectTypeSpec t) => t.key).toList();
+      expect(cardKeys(tester), expected, reason: '${family.name}: the cards are not its offered services, in order');
+      for (final String key in expected) {
+        final Text hint = tester.widget<Text>(find.byKey(ValueKey<String>('type-hint-$key')));
+        expect(hint.data, kProjectTypes[key]!.hint, reason: '$key: its card does not say what it covers');
+      }
     }
+    expect(ProjectFamily.values.last, ProjectFamily.civil);
   });
 
   testWidgets('THE DETAILS STEP DOES NOT LET A CATCH-ALL PROJECT PASS UNTIL IT SAYS WHAT THE WORK IS',

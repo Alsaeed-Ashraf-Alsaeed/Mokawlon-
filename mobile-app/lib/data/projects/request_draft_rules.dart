@@ -149,7 +149,12 @@ String? requestDetailsProblem(String raw) {
 /// customer who goes back finds them), and the API drops a key it does not declare — but it counts
 /// them first, against `maxProperties`.
 Map<String, dynamic> requestSpecsToSend(ProjectTypeSpec spec, ProjectScope scope, Map<String, dynamic> specs) {
-  final Set<String> asked = <String>{for (final SpecField f in fieldsFor(spec, scope)) f.key};
+  // A follow-up ([SpecField.whenTrue]) is asked only while the question it follows is answered yes, so its answer
+  // goes only then: one given before the customer changed the parent to no is not a fact about this project.
+  final Set<String> asked = <String>{
+    for (final SpecField f in fieldsFor(spec, scope))
+      if (f.whenTrue == null || specs[f.whenTrue] == true) f.key,
+  };
   return <String, dynamic>{
     for (final MapEntry<String, dynamic> e in specs.entries)
       if (asked.contains(e.key) && !specAnswerMissing(e.value)) e.key: e.value,

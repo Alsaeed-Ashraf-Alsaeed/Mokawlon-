@@ -41,14 +41,19 @@ import { dirname, join } from 'node:path';
 import { CITIES, COUNTRIES, PREFERRED_ISO } from '@/lib/generated/geo';
 import { CENTRES, DISTRICTS } from '@/lib/generated/places';
 import { CITY_ALIASES, CITY_ALIASES_UNLISTED } from '@/lib/generated/cityAliases';
-import { TRADES, TOP_TRADES } from '@/lib/generated/services';
+// The trades come from the app's Dart (project-catalogue.mjs); the top-trade flags still from the mirror, which
+// nobody moved.
+import { TOP_TRADES } from '@/lib/generated/services';
 import { REGIONS, ALL_CITIES_SENTINEL } from '@/lib/cities';
 // The property catalogue from the app's Dart itself, not from the site's mirror: see property-catalogue.mjs.
 import { loadPropertyCatalogue } from './property-catalogue.mjs';
 import * as list from '@/lib/generated/listingSchema';
-import * as proj from '@/lib/generated/projectSchema';
+// The project catalogue and the trades from the app's Dart itself, not from the site's mirrors: see project-catalogue.mjs.
+import { loadProjectCatalogue, loadTrades } from './project-catalogue.mjs';
 
 const prop = await loadPropertyCatalogue();
+const proj = await loadProjectCatalogue();
+const TRADES = loadTrades();
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '0010_reference.sql');
 

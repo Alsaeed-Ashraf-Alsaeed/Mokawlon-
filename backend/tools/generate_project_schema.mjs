@@ -49,19 +49,26 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DART = join(ROOT, 'mobile-app/lib/data/projects/project_schema.dart');
-const OUT = join(ROOT, 'webapp/src/lib/generated/projectSchema.ts');
+// `--out <file>` writes somewhere else: the reference seed reads the catalogue from the Dart through this generator
+// (backend/db/seeds/project-catalogue.mjs), so the server's catalogue never waits on the site's mirror.
+const outAt = process.argv.indexOf('--out');
+const OUT = outAt > 0 && process.argv[outAt + 1]
+    ? process.argv[outAt + 1]
+    : join(ROOT, 'webapp/src/lib/generated/projectSchema.ts');
 
 const src = readFileSync(DART, 'utf8');
 
 // ------------------------------------------------ resolved from the source
 
+// The project catalogue carries each question's form copy — `hint`, and `whenTrue` for a follow-up — to the site.
+const EXTRAS = {extras: true};
 const namedStringLists = collectNamedStringLists(src);
-const namedFields = collectNamedFields(src, namedStringLists);
+const namedFields = collectNamedFields(src, namedStringLists, EXTRAS);
 // One object, shared: the parser resolves a spread out of the same map the
 // collector is filling, so a list may spread one declared above it.
 const namedLists = {};
 const parseFieldList =
-    makeFieldListParser(namedFields, namedLists, namedStringLists);
+    makeFieldListParser(namedFields, namedLists, namedStringLists, EXTRAS);
 collectNamedFieldLists(src, parseFieldList, namedLists);
 const namedScopeLists = collectNamedEnumLists(src, 'ProjectScope');
 
@@ -91,9 +98,9 @@ function enumMembers(name) {
       .filter((m) => /^\w+$/.test(m));
 }
 
-const familyLabels = getterSwitch(
-    section('extension ProjectFamilyLabel', '// ------'),
-    'label', 'ProjectFamily');
+const familySection = section('extension ProjectFamilyLabel', '// ------');
+const familyLabels = getterSwitch(familySection, 'label', 'ProjectFamily');
+const familyHints = getterSwitch(familySection, 'hint', 'ProjectFamily');
 
 const scopeSection = section('extension ProjectScopeInfo', '/// Reads a stored');
 const scopeLabels = getterSwitch(scopeSection, 'label', 'ProjectScope');
@@ -131,7 +138,14 @@ for (const s of allScopes) {
 }
 for (const f of allFamilies) {
   if (!familyLabels[f]) throw new Error(`family ${f} has no label`);
+  if (!familyHints[f]) throw new Error(`family ${f} has no hint`);
 }
+
+/** A `List<String>` argument: an inline `<String>[…]`, or the name of a `const List<String>` declared in the file. */
+const stringListArg = (raw, what) => {
+  if (raw.startsWith('<String>[') || raw.startsWith('[')) return strList(raw.replace(/^<String>/, ''));
+  return namedStringLists[raw] ?? (() => { throw new Error(`unknown string list ${raw} (${what})`); })();
+};
 
 // ----------------------------------------------------------- kProjectTypes
 
@@ -172,13 +186,25 @@ const types = [];
                   throw new Error(`unknown scope list ${a.scopes}`);
                 })());
 
+    // The form copy and the composition of a type (20 Nov 2026). `hint` is required in the Dart, so its absence here
+    // is a parse that went wrong, not a type without one.
+    if (a.hint === undefined) throw new Error(`${m[1]} declares no hint`);
+    const offered = a.offered === undefined ? true
+        : (a.offered === 'true' || a.offered === 'false')
+            ? a.offered === 'true'
+            : (() => { throw new Error(`${m[1]}: offered is not a literal bool`); })();
+
     types.push({
       key: m[1],
       label: str(a.label),
       family: a.family.replace('ProjectFamily.', ''),
+      hint: str(a.hint),
       fields,
       trades,
       scopes,
+      shared: a.shared === undefined ? null : stringListArg(a.shared, `${m[1]}.shared`),
+      offered,
+      keywords: a.keywords === undefined ? [] : stringListArg(a.keywords, `${m[1]}.keywords`),
     });
   }
   if (!types.length) throw new Error('no types parsed');
@@ -198,17 +224,33 @@ const professionalFields = blockOf('kProfessionalFields');
 
 const maxSpecEntries = intConst(src, 'kMaxProjectSpecEntries');
 
-// The section titles, read from the Dart rather than retyped, so a reworded
-// heading moves on both sides at once.
-const sectionTitles = (() => {
+// A type's `shared` names questions of the shared blocks. A key that is in none of them would silently ask nothing —
+// a typo that drops a question from every form of that type — so it stops the build instead.
+{
+  const sharedKeys = new Set([commonFields, siteFields, timelineFields, executionFields, supplyScopeFields,
+                              professionalFields].flat().map((f) => f.key));
+  for (const t of types) {
+    for (const k of t.shared ?? []) {
+      if (!sharedKeys.has(k)) throw new Error(`${t.key}.shared names ${k}, which no shared block asks`);
+    }
+  }
+}
+
+// The section titles and hints, read from the Dart rather than retyped, so a reworded heading moves on both sides at
+// once.
+const {sectionTitles, sectionHints} = (() => {
   const i = src.indexOf('List<SpecSection> sectionsFor(');
   if (i < 0) throw new Error('sectionsFor not found');
   const body = balanced(src, src.indexOf('{', i), '{', '}');
   const titles = [...body.matchAll(/title: '([^']*)'/g)].map((t) => t[1]);
+  const hints = [...body.matchAll(/hint: '([^']*)'/g)].map((t) => t[1]);
   if (titles.length !== 4) {
     throw new Error(`expected 4 section titles, read ${titles.length}`);
   }
-  return titles;
+  if (hints.length !== 4) {
+    throw new Error(`expected 4 section hints, read ${hints.length}`);
+  }
+  return {sectionTitles: titles, sectionHints: hints};
 })();
 
 // ------------------------------------------------------------- emit the TS
@@ -230,9 +272,13 @@ const out = `// منصة مقاولون
  * customer different questions about the same bathroom is the failure this
  * whole arrangement exists to prevent.
  */
-import type { SpecField } from "@/lib/generated/propertySchema";
+import type { SpecField as BaseSpecField } from "@/lib/generated/propertySchema";
 
-export type { SpecField };
+/** A question, with its form copy: the line drawn under it, and the yes/no question it follows, if any. */
+export interface SpecField extends BaseSpecField {
+  hint?: string;
+  whenTrue?: string;
+}
 
 export type ProjectFamily = ${allFamilies.map((f) => `"${f}"`).join(' | ')};
 export type ProjectScope = ${allScopes.map((s) => `"${s}"`).join(' | ')};
@@ -242,14 +288,24 @@ export interface ProjectTypeSpec {
   key: string;
   label: string;
   family: ProjectFamily;
+  /** The line under the choice: what this service covers. */
+  hint: string;
   fields: SpecField[];
   /** Seeds the trade picker; the key \`onAskedServiceCreated\` fans out on. */
   trades: string[];
   scopes: ProjectScope[];
+  /** The shared questions this type asks, by key; null asks every one. Mirrors \`ProjectTypeSpec.shared\`. */
+  shared: string[] | null;
+  /** False for a type the form no longer offers; its projects still read. */
+  offered: boolean;
+  /** Other words a customer might search for this service by. */
+  keywords: string[];
 }
 
 export interface SpecSection {
   title: string;
+  /** The line under the heading. */
+  hint: string;
   fields: SpecField[];
 }
 
@@ -260,6 +316,9 @@ export const PROJECT_FAMILIES: ProjectFamily[] = ${json(allFamilies)};
 
 export const PROJECT_FAMILY_LABEL: Record<ProjectFamily, string> = ${
   json(Object.fromEntries(allFamilies.map((f) => [f, familyLabels[f]])))};
+
+export const PROJECT_FAMILY_HINT: Record<ProjectFamily, string> = ${
+  json(Object.fromEntries(allFamilies.map((f) => [f, familyHints[f]])))};
 
 export const PROJECT_SCOPES: ProjectScope[] = ${json(allScopes)};
 
@@ -308,6 +367,17 @@ export function typesInFamily(family: ProjectFamily): ProjectTypeSpec[] {
   return Object.values(PROJECT_TYPES).filter((t) => t.family === family);
 }
 
+/** The types the form offers in one family: \`typesInFamily\` without the retired ones. Mirrors \`offeredTypesInFamily\`. */
+export function offeredTypesInFamily(family: ProjectFamily): ProjectTypeSpec[] {
+  return typesInFamily(family).filter((t) => t.offered);
+}
+
+/** \`block\` cut to the questions \`spec\` asks of it, in the block's own order. Mirrors \`sharedFieldsOf\`. */
+export function sharedFieldsOf(spec: ProjectTypeSpec, block: SpecField[]): SpecField[] {
+  const keys = spec.shared;
+  return keys === null ? block : block.filter((f) => keys.includes(f.key));
+}
+
 /** Which contract block applies. Mirrors \`_contractFieldsFor\` in the Dart. */
 function contractFieldsFor(scope: ProjectScope): SpecField[] {
   switch (PROJECT_SCOPE_GROUP[scope]) {
@@ -326,10 +396,14 @@ export function sectionsFor(
   scope: ProjectScope,
 ): SpecSection[] {
   return [
-    { title: ${JSON.stringify(sectionTitles[0])}, fields: [...spec.fields, ...PROJECT_COMMON_FIELDS] },
-    { title: ${JSON.stringify(sectionTitles[1])}, fields: SITE_FIELDS },
-    { title: ${JSON.stringify(sectionTitles[2])}, fields: TIMELINE_FIELDS },
-    { title: ${JSON.stringify(sectionTitles[3])}, fields: contractFieldsFor(scope) },
+    { title: ${JSON.stringify(sectionTitles[0])}, hint: ${JSON.stringify(sectionHints[0])},
+      fields: [...spec.fields, ...sharedFieldsOf(spec, PROJECT_COMMON_FIELDS)] },
+    { title: ${JSON.stringify(sectionTitles[1])}, hint: ${JSON.stringify(sectionHints[1])},
+      fields: sharedFieldsOf(spec, SITE_FIELDS) },
+    { title: ${JSON.stringify(sectionTitles[2])}, hint: ${JSON.stringify(sectionHints[2])},
+      fields: sharedFieldsOf(spec, TIMELINE_FIELDS) },
+    { title: ${JSON.stringify(sectionTitles[3])}, hint: ${JSON.stringify(sectionHints[3])},
+      fields: sharedFieldsOf(spec, contractFieldsFor(scope)) },
   ];
 }
 
