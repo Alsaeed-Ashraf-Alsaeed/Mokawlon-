@@ -21,6 +21,10 @@
 import { PROPERTY_GROUPS, PROPERTY_TYPES, typeSpec } from "@/lib/generated/propertySchema";
 import { OFFER_GROUP_LABEL } from "@/lib/generated/propertySchema";
 import type { OfferGroup } from "@/lib/models/property";
+import { TYPE_AREA } from "@/lib/models/propertyAsked";
+import {
+  NO_SPECS, specsKeptFor, typeFilterOfferedUnder, typeFiltersFor, type TypeSpecs,
+} from "@/lib/models/typeFilters";
 import { keepDigits } from "@/lib/digits";
 import { sinceDate } from "@/lib/since";
 import type { PropertiesOptions } from "@/lib/data/properties";
@@ -104,18 +108,57 @@ export interface BoardFilters {
   since: number;
   sort: BoardSort;
   ranges: BoardRanges;
+  /**
+   * The ONE type's own filters (owner, 19 Nov 2026: «the filters should show the filters that are linked to that type
+   * only»): none unless `type` is one type ([boardWith]). The floors count rides here too, and goes out as its own
+   * parameter (`specsQuery`, typeFilters.ts).
+   */
+  specs: TypeSpecs;
 }
 
-export function boardFilters(partial: Partial<BoardFilters> = {}): BoardFilters {
+/** What [boardWith] may replace; a field left out is kept. */
+export type BoardChanges = Partial<Omit<BoardFilters, "ranges" | "specs">> & {
+  ranges?: Partial<BoardRanges>;
+  specs?: Readonly<Record<string, unknown>>;
+};
+
+const EVERYTHING: BoardFilters = {
+  offerGroup: "sale", city: "", district: "", type: "", since: 0, sort: "newest", ranges: NO_RANGES, specs: NO_SPECS,
+};
+
+/**
+ * THE ONE RULE every set of filters is built through: the app's `BoardFilters.copyWith` (9008b09c4). [f] with the
+ * fields of [c] replaced, and always as the board can ask them under the tab:
+ *  - a type with no offer under the tab goes with it, as a حي goes with its city: a bed space is never for sale, an
+ *    off-plan project never for rent, and a type the drawer does not show would narrow the board out of sight;
+ *  - the type's own filters belong to the type, so a new type starts with none, and any set keeps only what the type
+ *    is asked under the tab («الفئة» is a rent question: it goes when the tab turns to للبيع), so neither the drawer,
+ *    a tab on the board nor a hand-edited URL can send what G1 refuses (400 `bad_spec_filter`);
+ *  - rooms, bathrooms and the area go where the drawer does not offer them ([boardRangesFor]): each could only match
+ *    nothing.
+ * A chip in the drawer, a tab, a pill's «×» and a URL read on load or from a shared link all build their set here.
+ */
+export function boardWith(f: BoardFilters, c: BoardChanges = {}): BoardFilters {
+  const offerGroup = c.offerGroup ?? f.offerGroup;
+  const city = (c.city ?? f.city).trim();
+  const wanted = c.type ?? f.type;
+  const type = typeFilterOfferedUnder(wanted, offerGroup) ? wanted : "";
   return {
-    offerGroup: partial.offerGroup ?? "sale",
-    city: partial.city ?? "",
-    district: partial.city ? (partial.district ?? "") : "",
-    type: partial.type ?? "",
-    since: partial.since ?? 0,
-    sort: partial.sort ?? "newest",
-    ranges: { ...NO_RANGES, ...partial.ranges },
+    offerGroup,
+    city,
+    // A حي belongs to the city above it: a new city drops it unless one is given with it, and no city holds none.
+    district: city ? (c.district ?? (city === f.city ? f.district : "")).trim() : "",
+    type,
+    since: c.since ?? f.since,
+    sort: c.sort ?? f.sort,
+    ranges: boardRangesFor(type, offerGroup, { ...f.ranges, ...c.ranges }),
+    specs: specsKeptFor(c.specs ?? (type === f.type ? f.specs : NO_SPECS), type, offerGroup),
   };
+}
+
+/** A set from nothing: every field the board's default but those given, through the one rule. */
+export function boardFilters(partial: BoardChanges = {}): BoardFilters {
+  return boardWith(EVERYTHING, partial);
 }
 
 /** Every filter off, the offer tab kept (`cleared()`). */
@@ -123,12 +166,7 @@ export const clearedBoard = (f: BoardFilters): BoardFilters => boardFilters({ of
 
 /** A new place: a حي belongs to the city above it, so a new city drops it unless one is given with it (`copyWith`). */
 export function withPlace(f: BoardFilters, city: string, district?: string): BoardFilters {
-  const next = city.trim();
-  return {
-    ...f,
-    city: next,
-    district: next ? (district ?? (next === f.city ? f.district : "")).trim() : "",
-  };
+  return boardWith(f, { city, district: district ?? (city.trim() === f.city ? f.district : "") });
 }
 
 export const hasPlace = (f: BoardFilters): boolean => f.city !== "";
@@ -186,6 +224,51 @@ export function boardTypeGroup(filter: string): string | null {
 export function boardTypeHasRooms(filter: string): boolean {
   const group = boardTypeGroup(filter);
   return group !== "land" && group !== "space";
+}
+
+/**
+ * The steps the drawer's count chips offer for [param] — `rooms` («عدد الغرف») or `baths` («دورات المياه») — under
+ * [typeFilter] and [group]; none when the chips are not shown (`boardCountSteps`). ONE type reads its own list
+ * (`typeFiltersFor`): a workers' housing counts its rooms by the tens, a hotel its `roomsCount`, and a room, a studio or
+ * a bed space has no such chip at all. A group or every type keeps 1+ … 5+ wherever the group has rooms.
+ */
+export function boardCountSteps(typeFilter: string, group: string, param: "rooms" | "baths"): readonly number[] {
+  if (typeSpec(typeFilter)) return typeFiltersFor(typeFilter, group).find((f) => f.countParam === param)?.steps ?? [];
+  return boardTypeHasRooms(typeFilter) ? [1, 2, 3, 4, 5] : [];
+}
+
+/** Whether the board asks an area under [typeFilter]: a group and every type always do, and ONE type only when its form
+ *  asks one — a bed, a parking bay and an advertising board have none (`boardTypeHasArea`). */
+export function boardTypeHasArea(typeFilter: string): boolean {
+  return !typeSpec(typeFilter) || TYPE_AREA[typeFilter] !== null;
+}
+
+/**
+ * The drawer's area block in the ONE type's own words («مساحة الأرض», «مساحة الشقة»), or null when the type is asked no
+ * area and the block is hidden (`boardAreaLabel`, board_filters_sheet.dart). A group, every type, and a «مطلوب» ad
+ * (whose area is what the seeker needs) read «المساحة».
+ */
+export function boardAreaLabel(typeFilter: string, group: string): string | null {
+  if (!boardTypeHasArea(typeFilter)) return null;
+  const area = typeSpec(typeFilter) ? TYPE_AREA[typeFilter] : undefined;
+  return !area || group === "wanted" ? "المساحة" : area.label;
+}
+
+/** [ranges] as the board can ask them under [typeFilter] and [group] (`boardRangesFor`): a count the drawer does not
+ *  offer there and an area the type is not asked are dropped; the price is every type's. */
+export function boardRangesFor(typeFilter: string, group: string, ranges: BoardRanges): BoardRanges {
+  const rooms = ranges.rooms === null || boardCountSteps(typeFilter, group, "rooms").length > 0;
+  const baths = ranges.baths === null || boardCountSteps(typeFilter, group, "baths").length > 0;
+  const area = (ranges.areaMin === null && ranges.areaMax === null) || boardTypeHasArea(typeFilter);
+  if (rooms && baths && area) return ranges;
+  return {
+    priceMin: ranges.priceMin,
+    priceMax: ranges.priceMax,
+    areaMin: area ? ranges.areaMin : null,
+    areaMax: area ? ranges.areaMax : null,
+    rooms: rooms ? ranges.rooms : null,
+    baths: baths ? ranges.baths : null,
+  };
 }
 
 /** The types of one group, in the catalogue's order (`typesInGroup`). */
@@ -293,13 +376,17 @@ export function typeFromParam(raw: string): string {
 /** A type key as the URL writes it: its label. */
 export const typeToParam = (key: string): string => (key === "" ? "" : boardTypeLabel(key));
 
-/** The filters a board URL says. Anything a control could not have produced is read as absent, never clamped. */
+/**
+ * The filters a board URL says, read on load or from a shared link. Anything a control could not have produced is read
+ * as absent, never clamped, and the set is built through the one rule ([boardWith]): a type the tab cannot hold, and a
+ * count or an area the type has none of, are dropped rather than sent.
+ */
 export function boardFiltersFrom(search: Search): BoardFilters {
   const offer = read(search, "offer");
   const city = read(search, "city").trim();
   const sort = read(search, "sort");
   const since = Number(read(search, "since"));
-  return {
+  return boardFilters({
     offerGroup: (OFFER_GROUPS as readonly string[]).includes(offer) ? (offer as OfferGroup) : "sale",
     city: city === "الكل" ? "" : city,
     // Only alongside a city: a district on its own names nothing the query can narrow.
@@ -315,7 +402,7 @@ export function boardFiltersFrom(search: Search): BoardFilters {
       rooms: posInt(read(search, "rooms"), MAX_COUNT),
       baths: posInt(read(search, "baths"), MAX_COUNT),
     },
-  };
+  });
 }
 
 /** The filters as the board's query string, defaults left out, in one fixed order. */
