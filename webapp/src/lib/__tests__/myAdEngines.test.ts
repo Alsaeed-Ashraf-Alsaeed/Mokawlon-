@@ -271,6 +271,9 @@ describe("the controls", () => {
       const html = renderToStaticMarkup(createElement(MyAdActions, { ad: { id: "a-1", isActive: true, approved: true, renewable: false, ...ad } as never }));
       const doors = [...html.matchAll(/<(?:button|a)\b[^>]*?class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
       expect(doors).toHaveLength(3);
+      // Drawn in the order written: no reversed row, no door moved by `order-*`.
+      expect(html).toMatch(/^<div data-ad-row="" class="flex flex-wrap items-center gap-2">/);
+      expect(doors.flat().filter((k) => /(?:^|:)order-|reverse/.test(k))).toEqual([]);
       for (const c of doors) {
         expect(c).toEqual(expect.arrayContaining(["inline-flex", "items-center", "min-h-9", "max-sm:min-h-11", "rounded-xl", "border", "active:scale-[0.97]"]));
         expect(c.find((k) => k.startsWith("transition-["))).toMatch(/\bscale\b/);
