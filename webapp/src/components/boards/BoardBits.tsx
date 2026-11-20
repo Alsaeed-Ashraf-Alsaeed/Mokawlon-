@@ -8,6 +8,7 @@ import { motion } from "motion/react";
 import { MEDIUM, seconds } from "@/lib/motion";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { useBoard } from "./BoardScope";
+import { TAP_BAND } from "./tapBand";
 import { CloseIcon, FilterOffIcon, ListIcon, MapIcon, SearchIcon } from "./icons";
 
 /**
@@ -80,7 +81,7 @@ export function SearchBox({ placeholder }: { placeholder: string }) {
           type="button"
           onClick={() => setQuery("")}
           aria-label="مسح"
-          className="grid size-8 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90"
+          className={`relative grid size-8 shrink-0 place-items-center rounded-full text-ink-muted ${TAP_BAND} transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-ground active:scale-90`}
         >
           <CloseIcon size={15} />
         </button>

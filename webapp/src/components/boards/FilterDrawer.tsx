@@ -212,7 +212,7 @@ function Panel({
               aria-label={BOARD_DRAWER.close}
               title={BOARD_DRAWER.close}
               data-autofocus=""
-              className="grid size-10 shrink-0 place-items-center rounded-full text-ink-muted transition-[background-color,color,transform,scale] duration-(--duration-fast) hover:bg-ground hover:text-ink active:scale-90"
+              className="grid size-10 shrink-0 place-items-center rounded-full max-sm:size-11 text-ink-muted transition-[background-color,color,transform,scale] duration-(--duration-fast) hover:bg-ground hover:text-ink active:scale-90"
             >
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                 <path d="M6 6l12 12M18 6 6 18" />
@@ -225,7 +225,7 @@ function Panel({
               type="button"
               onClick={onClear}
               disabled={!canClear}
-              className="shrink-0 rounded-full px-3.5 py-2 text-[13px] font-bold text-accent transition-[background-color,opacity,transform,scale] duration-(--duration-fast) enabled:hover:bg-accent-soft enabled:active:scale-95 disabled:text-ink-faint"
+              className="shrink-0 rounded-full px-3.5 py-2 max-sm:min-h-11 text-[13px] font-bold text-accent transition-[background-color,opacity,transform,scale] duration-(--duration-fast) enabled:hover:bg-accent-soft enabled:active:scale-95 disabled:text-ink-faint"
             >
               {BOARD_DRAWER.clearAll}
             </button>

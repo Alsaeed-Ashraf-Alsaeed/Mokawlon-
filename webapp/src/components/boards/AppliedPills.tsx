@@ -7,6 +7,7 @@ import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { FILTER_BAR } from "@/lib/models/boardWords";
 import { CloseIcon, TuneIcon } from "./icons";
+import { TAP_BAND } from "./tapBand";
 
 /**
  * «الفلاتر» with the count of what narrows or orders the board — the one door to the drawer, on the list and on the
@@ -39,7 +40,7 @@ export function FiltersButton({
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-label={on ? FILTER_BAR.filtersOn(active) : undefined}
-      className={`group inline-flex shrink-0 items-center gap-2 rounded-full border font-bold transition-[background-color,border-color,color,transform,scale,box-shadow] duration-(--duration-fast) active:scale-95 ${
+      className={`group relative inline-flex shrink-0 items-center gap-2 rounded-full border font-bold ${TAP_BAND} transition-[background-color,border-color,color,transform,scale,box-shadow] duration-(--duration-fast) active:scale-95 ${
         compact ? "h-9 px-3.5 text-[13px]" : "h-11 px-4.5 text-[14px]"
       } ${
         onMap
@@ -99,7 +100,7 @@ export function AppliedPills({
           layout
           layoutScroll={onMap}
           className={`flex min-w-0 items-center gap-2 ${
-            onMap ? "overflow-x-auto py-1.5 [scrollbar-width:none]" : "flex-wrap"
+            onMap ? "overflow-x-auto py-2 [scrollbar-width:none]" : "flex-wrap gap-y-3.5"
           }`}
         >
           <AnimatePresence initial={false} mode="popLayout">
@@ -116,15 +117,15 @@ export function AppliedPills({
                 <button
                   type="button"
                   onClick={onOpen}
-                  className="max-w-[16rem] truncate rounded-full py-1.5 ps-3.5 pe-1 text-[12.5px] font-semibold"
+                  className={`relative max-w-[16rem] rounded-full py-1.5 ps-3.5 pe-1 text-[12.5px] font-semibold ${TAP_BAND}`}
                 >
-                  {tag.label}
+                  <span className="block truncate">{tag.label}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onRemove(tag.id)}
                   aria-label={`مسح ${tag.label}`}
-                  className="me-1 grid size-7 place-items-center rounded-full transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-white active:scale-90"
+                  className={`relative me-1 grid size-7 place-items-center rounded-full ${TAP_BAND} transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-white active:scale-90`}
                 >
                   <CloseIcon size={14} />
                 </button>
@@ -142,7 +143,7 @@ export function AppliedPills({
                 <button
                   type="button"
                   onClick={onClearAll}
-                  className={`rounded-full px-3 py-1.5 text-[12.5px] font-bold text-accent transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-accent-soft active:scale-95 ${
+                  className={`relative rounded-full px-3 py-1.5 text-[12.5px] font-bold text-accent ${TAP_BAND} transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-accent-soft active:scale-95 ${
                     onMap ? `border ${face}` : ""
                   }`}
                 >

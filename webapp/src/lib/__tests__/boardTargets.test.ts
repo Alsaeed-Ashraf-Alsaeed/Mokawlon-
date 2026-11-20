@@ -13,9 +13,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("@/lib/navProgress", () => ({ beginNav: () => {}, endNav: () => {} }));
+// The drawer is portalled and drawn only once the page is live: the portal draws in place, the page counts as live
+// (as propertyDrawer.test.ts draws it). The search box reads its words from the board: here, words typed.
+vi.mock("@/lib/useHydrated", () => ({ useHydrated: () => true }));
+vi.mock("react-dom", async (importOriginal) => ({ ...(await importOriginal<typeof import("react-dom")>()), createPortal: (n: React.ReactNode) => n }));
+vi.mock("@/components/boards/BoardScope", () => ({ useBoard: () => ({ query: "النرجس", setQuery() {} }) }));
 
 import { PropertySearch } from "@/components/properties/PropertySearch";
+import { PropertyFiltersSheet } from "@/components/properties/PropertyFiltersSheet";
+import { AppliedPills, FiltersButton } from "@/components/boards/AppliedPills";
+import { SearchBox } from "@/components/boards/BoardBits";
 import { TAP_BAND } from "@/components/boards/tapBand";
+import { boardFilters, type BoardFilters } from "@/lib/models/boardFilters";
 
 const unescape = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const classes = (cls: string) => new Set(unescape(cls).split(/\s+/).filter(Boolean));
@@ -65,5 +74,83 @@ describe("the hero's property search on a phone", () => {
     const row = /<div class="([^"]*)"><label class="[^"]*"><span class="[^"]*">نوع العقار</.exec(html)?.[1] ?? "";
     for (const c of ["grid", "grid-cols-[1fr_auto]", "sm:flex", "sm:flex-row"]) expect(classes(row).has(c), c).toBe(true);
     expect(classes(row).has("flex-col"), row).toBe(false);
+  });
+});
+
+/** The drawer as the site sends it, its portal's target a stand-in body. */
+function drawer(initial: BoardFilters): string {
+  const g = globalThis as { document?: unknown };
+  const had = "document" in g, before = g.document;
+  g.document = { body: {} };
+  try {
+    return renderToStaticMarkup(createElement(PropertyFiltersSheet, { initial, onClose: () => {}, onApply: () => {} }));
+  } finally {
+    if (had) g.document = before;
+    else delete g.document;
+  }
+}
+const buttonClass = (html: string, inner: RegExp) =>
+  [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].filter((m) => inner.test(m[0])).map((m) => /class="([^"]*)"/.exec(m[1])?.[1] ?? "");
+
+describe("the drawer on a phone (both boards': FilterDrawer and DrawerParts)", () => {
+  it("its close and «مسح الكل» are 44px below sm (40px and 35.5px measured at 390)", () => {
+    const html = drawer(boardFilters());
+    const [close] = buttonClass(html, /aria-label="إغلاق"/);
+    expect(classes(close).has("max-sm:size-11"), close).toBe(true);
+    const [clear] = buttonClass(html, />مسح الكل</);
+    expect(classes(clear).has("max-sm:min-h-11"), clear).toBe(true);
+  });
+
+  it("the place field's opening is its full 48px height, and its «×» and arrow are 44px below sm", () => {
+    const set = drawer(boardFilters({ city: "الرياض" }));
+    const [open] = buttonClass(set, />الرياض</);
+    expect(classes(open).has("self-stretch"), open).toBe(true);
+    const [clear] = buttonClass(set, /aria-label="كل المناطق"/);
+    expect(classes(clear).has("max-sm:size-11"), clear).toBe(true);
+    const [arrow] = buttonClass(drawer(boardFilters()), /tabindex="-1"/);
+    expect(classes(arrow).has("max-sm:size-11"), arrow).toBe(true);
+  });
+});
+
+describe("the pills of what is applied, on the board and over the map", () => {
+  const tags = [{ id: "a", label: "الرياض" }, { id: "b", label: "الواجهة: شمالية، شمالية شرقية" }];
+  const draw = (onMap: boolean) =>
+    renderToStaticMarkup(createElement(AppliedPills, { tags, onMap, onOpen: () => {}, onRemove: () => {}, onClearAll: () => {} }));
+
+  for (const onMap of [false, true]) {
+    it(`each label, «×» and «مسح الكل» keeps its 31px look and takes the band${onMap ? ", over the map" : ""}`, () => {
+      const html = draw(onMap);
+      const labels = buttonClass(html, /<span class="block truncate">/);
+      expect(labels).toHaveLength(2);
+      const xs = buttonClass(html, /aria-label="مسح /);
+      expect(xs).toHaveLength(2);
+      const [all] = buttonClass(html, />مسح الكل</);
+      for (const cls of [...labels, ...xs, all]) {
+        expect(hasAll(cls, TAP_BAND), cls).toBe(true);
+        expect(classes(cls).has("relative"), cls).toBe(true);
+      }
+      // A label cut short is cut inside it: a button that clips its own overflow would clip its band too.
+      for (const cls of labels) expect(classes(cls).has("truncate"), cls).toBe(false);
+    });
+  }
+
+  it("rows far enough apart that no pill's band reaches into the next row's (44 − 31 ≤ 14px), and the map's row tall enough to hold it", () => {
+    const row = (html: string) => /<ul class="([^"]*)"/.exec(html)?.[1] ?? "";
+    expect(classes(row(draw(false))).has("gap-y-3.5"), row(draw(false))).toBe(true);
+    // The map's row scrolls sideways, so it clips: its padding must hold the band's 6.6px above and below a pill.
+    expect(classes(row(draw(true))).has("py-2"), row(draw(true))).toBe(true);
+  });
+
+  it("«الفلاتر» takes the band: the map's compact one is 36px", () => {
+    for (const compact of [false, true]) {
+      const cls = /<button[^>]*class="([^"]*)"/.exec(renderToStaticMarkup(
+        createElement(FiltersButton, { active: 2, open: false, onClick: () => {}, onMap: compact, compact })))?.[1] ?? "";
+      expect(hasAll(cls, TAP_BAND) && classes(cls).has("relative"), cls).toBe(true);
+    }
+  });
+
+  it("the search box's «×» takes the band (32px, inside the 44px box)", () => {
+    const [x] = buttonClass(renderToStaticMarkup(createElement(SearchBox, { placeholder: "ابحث" })), /aria-label="مسح"/);
+    expect(hasAll(x, TAP_BAND) && classes(x).has("relative"), x).toBe(true);
   });
 });

@@ -481,7 +481,7 @@ export function PlaceField({
         set ? "border-accent bg-accent-soft/70" : "border-line bg-surface hover:border-accent/40"
       }`}
     >
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2 py-2.5 text-start">
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2 self-stretch py-2.5 text-start">
         <span className="text-accent">
           <PlaceIcon size={19} />
         </span>
@@ -493,12 +493,12 @@ export function PlaceField({
           onClick={onClear}
           title={BOARD_DRAWER.everyPlace}
           aria-label={BOARD_DRAWER.everyPlace}
-          className="grid size-9 place-items-center rounded-full text-ink-muted transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-white/80 active:scale-90"
+          className="grid size-9 place-items-center rounded-full text-ink-muted max-sm:size-11 transition-[background-color,transform,scale] duration-(--duration-fast) hover:bg-white/80 active:scale-90"
         >
           <CloseIcon size={17} />
         </button>
       ) : (
-        <button type="button" onClick={onOpen} tabIndex={-1} aria-hidden="true" className="grid size-9 place-items-center text-ink-faint">
+        <button type="button" onClick={onOpen} tabIndex={-1} aria-hidden="true" className="grid size-9 place-items-center text-ink-faint max-sm:size-11">
           <ChevronDown size={18} />
         </button>
       )}
