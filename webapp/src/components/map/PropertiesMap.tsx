@@ -815,9 +815,10 @@ export function PropertiesMap({ filters }: { filters: BoardFilters }) {
           </span>
         </div>
       )}
+      {/* Only the card takes a tap, as the app's centred card does: the bar above and the sheet stay usable meanwhile. */}
       {status === "error" && (
-        <div className="absolute inset-0 z-[6] grid place-items-center px-6">
-          <div className="rise-in flex flex-col items-center rounded-3xl bg-white/95 px-6 py-5 text-center shadow-float backdrop-blur-md">
+        <div className="pointer-events-none absolute inset-0 z-[6] grid place-items-center px-6">
+          <div className="rise-in pointer-events-auto flex flex-col items-center rounded-3xl bg-white/95 px-6 py-5 text-center shadow-float backdrop-blur-md">
             <p className="text-[14px] text-ink">{MAP_WORDS.failed}</p>
             <button type="button" onClick={() => setAttempt((n) => n + 1)} className="btn btn-outline mt-3">
               {MAP_WORDS.retry}

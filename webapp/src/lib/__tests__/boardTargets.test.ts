@@ -198,6 +198,14 @@ describe("the map page's own targets on a phone (measured at 390 in sB7-drive.mj
     expect(banded(cls) && classes(cls).has("relative"), cls).toBe(true);
   });
 
+  it("a failed read's card takes a tap on itself alone, as the app's centred card: the bar stays usable meanwhile", () => {
+    const html = seeded([["loading", "error"]], map);
+    const layer = /<div class="([^"]*)"><div class="([^"]*)"><p[^>]*>تعذر تحميل الإعلانات</.exec(html);
+    expect(layer, "the failed read's card is drawn").not.toBeNull();
+    expect(classes(layer![1]).has("pointer-events-none"), layer![1]).toBe(true);
+    expect(classes(layer![2]).has("pointer-events-auto"), layer![2]).toBe(true);
+  });
+
   it("all listings and 3D are 44px round (MapButton)", () => {
     const buttons = [...map().matchAll(/<button\b([^>]*aria-pressed[^>]*)>/g)].map((m) => /class="([^"]*)"/.exec(m[1])?.[1] ?? "");
     expect(buttons).toHaveLength(2);
