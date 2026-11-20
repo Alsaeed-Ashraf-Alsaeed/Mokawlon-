@@ -289,6 +289,8 @@ describe("the doors under the card", () => {
     expect(text(box.props.children)).toContain(EDIT_DETAILS.short);
     const publish = all(box.props.actions, (e) => e.props.doneLabel === EDIT_DETAILS.done)[0];
     expect(publish.props.disabled).toBe(true);
+    // And it looks it: the site's .btn draws a disabled button as an enabled one, so «نشر» fades itself (sG14's shot).
+    expect(String(publish.props.className).split(/\s+/)).toContain("disabled:opacity-60");
     (all(box.props.children, (e) => e.type === "textarea")[0].props.onChange as (e: unknown) => void)({ target: { value: "  ترميم الواجهة والسور  " } });
     box = dialogs(drawn()).find((d) => d.props.title === EDIT_DETAILS.title) as El;
     const ready = all(box.props.actions, (e) => e.props.doneLabel === EDIT_DETAILS.done)[0];

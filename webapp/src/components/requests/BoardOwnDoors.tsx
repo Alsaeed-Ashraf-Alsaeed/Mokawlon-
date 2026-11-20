@@ -266,7 +266,9 @@ export function OwnDoors({
               busyLabel={EDIT_DETAILS.publish}
               doneLabel={EDIT_DETAILS.done}
               onClick={() => void publish()}
-              className="min-h-11 flex-1 rounded-full px-6 text-sm font-extrabold"
+              // Faded while it cannot send (the site's .btn draws a disabled button as an enabled one), as the app's
+              // disabled «نشر» is greyed.
+              className="min-h-11 flex-1 rounded-full px-6 text-sm font-extrabold disabled:opacity-60"
             >
               {EDIT_DETAILS.publish}
             </MorphButton>
