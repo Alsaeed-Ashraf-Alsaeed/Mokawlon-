@@ -178,6 +178,11 @@
 // 0492 names the open deals there too. Two filters still cost the slice under row
 // security, and it is the policy's doing, not an index's: a type's own questions and a
 // price bound read against its sort (0492's header).
+//
+// SO THE API READS G1 AS THE OWNER (0493), through `property_board_page`, whose
+// statement is `listProperties`' own with the two policies' arms as its gate
+// (`propertyBoardPage` below). The website's board still sends `listProperties`, under
+// row security, until the site lane switches it.
 import {
   encodeCursor as encode, decodeOrder, cursorFor, BadCursorError, type OrderKey,
 } from './cursor.ts';
@@ -668,6 +673,51 @@ export async function listProperties(
   const kept = rows.slice(0, limit);
   // FROM THE RAW ROW, NOT FROM THE CARD. `card()` produces the display value;
   // minting from it is the defect `cursor.ts` exists to make unreachable.
+  const lastRow = kept.length > 0 ? kept[kept.length - 1] : null;
+  return {
+    items: kept.map(card),
+    nextCursor: rows.length > limit && lastRow !== null ? cursorFor(lastRow, sort) : null,
+  };
+}
+
+/**
+ * G1 THROUGH `property_board_page` (0493), A SECURITY DEFINER FUNCTION, and the reason is the plan. Read as
+ * `mokawlon_app`, under row security, a filter whose operators are not leakproof (a price bound against its own
+ * order, a type's own question) runs after the policy and never as an index condition, so every row of the type's
+ * slice paid `account_is_live` before it could be dropped: 74,756-94,300 buffers at 30,000 villas for rent, against
+ * 293-3,964 through the function (0493's header has the table). The function holds the gate (the two policies' arms,
+ * the caller read once) and `listProperties`' own statement as text; `api/test/property-board-page.db.test.ts`
+ * renders `listProperties` and finds that statement there, and walks every page of both. This side passes VALUES
+ * only, every one bound; a field left out is NULL there, which is "no such filter".
+ *
+ * THE API'S ROUTE READS THIS. The website's board still calls `listProperties` in-process: a site test pins that
+ * statement's text, and the site is the site lane's to switch.
+ */
+export async function propertyBoardPage(db: Queryer, q: PropertyQuery = {}): Promise<PropertyPage> {
+  const sort: Sort = SORTS.includes(q.sort as Sort) ? (q.sort as Sort) : 'newest';
+  const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, sort);
+  // Refused before anything is asked, as `listProperties` refuses it.
+  if (q.cursor !== undefined && cursor === null) throw new BadCursorError();
+  const limit = Math.min(Math.max(q.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const { rows } = await db.query(
+    `SELECT ${[...PROPERTY_CARD_COLUMNS, 'sort_key'].map((c) => `b.${c}`).join(', ')}
+       FROM property_board_page(p_offer_group => $1::text, p_type => $2::text, p_types => $3::text[],
+              p_city => $4::integer, p_region => $5::integer, p_district => $6::integer,
+              p_price_min => $7::numeric, p_price_max => $8::numeric, p_area_min => $9::numeric,
+              p_area_max => $10::numeric, p_posted_after => $11::timestamptz, p_rooms => $12::integer,
+              p_baths => $13::integer, p_floors => $14::integer, p_spec => $15::jsonb, p_sort => $16::text,
+              p_cursor_key => $17::text, p_cursor_id => $18::uuid, p_limit => $19::integer)
+            WITH ORDINALITY AS b
+      -- The function's own order: WITH ORDINALITY numbers the rows as they come out of it.
+      ORDER BY b.ordinality`,
+    [q.offerGroup ?? null, q.type ?? null, q.types === undefined ? null : [...q.types], q.city ?? null,
+     q.region ?? null, q.district ?? null, q.priceMin ?? null, q.priceMax ?? null, q.areaMin ?? null,
+     q.areaMax ?? null, q.postedAfter ?? null, q.rooms ?? null, q.baths ?? null, q.floors ?? null,
+     // The type's own questions as `parseSpecFilter` built them, read from the list inside the statement (0490).
+     q.specFilters === undefined || q.specFilters.length === 0 ? null : JSON.stringify(q.specFilters),
+     // One more than asked for, to learn whether a next page exists, as `listProperties` asks.
+     sort, cursor?.key ?? null, cursor?.id ?? null, limit + 1]);
+  const kept = rows.slice(0, limit);
   const lastRow = kept.length > 0 ? kept[kept.length - 1] : null;
   return {
     items: kept.map(card),

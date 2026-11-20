@@ -3332,3 +3332,14 @@ The fix names the states as an equality list, `deal_status IN ('available', 'res
 How to see it: EXPLAIN as the app role, on data where the column holds one value (`SELECT n_distinct FROM pg_stats WHERE tablename = … AND attname = …`). The owner reads the statistics and never meets it. A fixture with mixed states hides it too: that is how a 55,000-advert fixture with three deal states once found G1 fine.
 
 What it does not fix: a filter whose operators are not leakproof (jsonb, numeric, `<@`) still runs after the policy, and never reaches an index. Every row of the slice then pays `account_is_live` before the filter can drop it: a type's own questions cost ~20,500 buffers over 6,000 villas for rent, and a price bound read against the sort ~17,500. A definer function fixes that, as 0480 did for the map, and it is G1's next batch.
+
+## 2026-11-20 — A definer that runs a dynamic statement hides its plan, so write the statement in a function of its own that a test can plan (pfields, batch 4b-2, 0493)
+
+`EXPLAIN` of a call to a plpgsql function that does `RETURN QUERY EXECUTE` shows one Function Scan. The inner plan is the thing the function exists for, and it is out of reach. The test database's owner is not a superuser, so `auto_explain` cannot be loaded. 0493 therefore splits G1's definer in two: `property_board_sql` writes the statement as text and reads no table, and only the owner may call it; `property_board_page` binds the caller and runs it. `property-board-page.db.test.ts` plans the text as the owner with `PREPARE` and `EXPLAIN EXECUTE`. Two details trip on the way:
+
+- `EXPLAIN EXECUTE name($1, …)` refuses bound values («bind message supplies 20 parameters, but prepared statement "" requires 0»). A utility statement takes no parameters, so the values go in as literals (`escapeLiteral`), typed by the `PREPARE`.
+- A prepared statement belongs to the session, not the transaction: `ROLLBACK` leaves it, and the next `PREPARE` of the same name fails. `DEALLOCATE` it in the `finally`, and only if it was made (there is no `DEALLOCATE IF EXISTS`).
+
+And the test pins the page function's `USING` list as text, because the plan test binds the same values in the same order: a reordered `USING` would plan one statement and run another.
+
+The same batch kept `listProperties` beside the new path, for a reason that will recur. A site test (`webapp/src/lib/__tests__/propertyCardsPostgres.test.ts`) pins the text and the parameters of the statement core's G1 sends. While the site lane is stopped, a backend change to that statement cannot ship. So the API's route moved to `propertyBoardPage`, the site kept `listProperties`, and the new path's test holds the two equal, text for text and page for page. The site's switch is outstanding work for the site lane.

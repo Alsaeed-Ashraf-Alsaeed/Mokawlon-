@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/contractors.ts';
 import {
-  listProperties, card, publishedCount, PROPERTY_PAGE_SCHEMA, PROPERTY_CARD_SCHEMA, MAX_LIMIT, SORTS, type Sort,
+  listProperties, propertyBoardPage, card, publishedCount, PROPERTY_PAGE_SCHEMA, PROPERTY_CARD_SCHEMA, MAX_LIMIT,
+  DEFAULT_LIMIT, SORTS, type Sort,
   decodeCursor, // the route's own reader, which names the key's kind for its order
 } from '../../core/src/properties.ts';
 import { encodeCursor, BadCursorError } from '../../core/src/cursor.ts';
@@ -374,6 +375,96 @@ describe('the cursor names its sort, and a mismatch is refused', () => {
   });
 });
 
+/** The named arguments a call binds, read from the call's own text: `p_city => $4`, and the value bound at $4. */
+function argsOf(call: { sql: string; params: readonly unknown[] }): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const m of call.sql.matchAll(/\b(p_[a-z_]+) => \$(\d+)/g)) out[m[1]] = call.params[Number(m[2]) - 1];
+  return out;
+}
+
+describe('G1 through property_board_page (0493): values only, each at its own name', () => {
+  // What the function does with them is `property-board-page.db.test.ts`'s: it plans and walks the real statement
+  // against `listProperties`'. This is what reaches the call.
+  const asked = async (q: Parameters<typeof propertyBoardPage>[1], rows: Record<string, unknown>[] = []) => {
+    const { db, seen } = fakeDb(rows);
+    const page = await propertyBoardPage(db, q);
+    assert.equal(seen.length, 1, 'one statement per page');
+    return { page, call: seen[0], args: argsOf(seen[0]) };
+  };
+  const NAMES = ['p_offer_group', 'p_type', 'p_types', 'p_city', 'p_region', 'p_district', 'p_price_min',
+    'p_price_max', 'p_area_min', 'p_area_max', 'p_posted_after', 'p_rooms', 'p_baths', 'p_floors', 'p_spec',
+    'p_sort', 'p_cursor_key', 'p_cursor_id', 'p_limit'];
+  const EVERY = {
+    offerGroup: 'sale', type: 'villa', types: ['villa', 'apartment'], city: 3, region: 1, district: 42,
+    priceMin: 1, priceMax: 2, areaMin: 3, areaMax: 4, postedAfter: '2026-01-01T00:00:00Z', rooms: 5, baths: 6,
+    floors: 7, specFilters: [{ key: 'pool', op: 'yes' as const }, { key: 'streetWidth', op: 'between' as const, lo: 30, hi: 60 }],
+  };
+
+  test('the statement is ONE text whatever is asked, naming each argument once, so no value can be in it', async () => {
+    const empty = await asked({});
+    const full = await asked({ ...EVERY, sort: 'priceAsc', cursor: encodeCursor('priceAsc', '10.00', ID), limit: 9 });
+    assert.equal(full.call.sql, empty.call.sql, 'the text changed with the query');
+    assert.deepEqual(Object.keys(empty.args).sort(), [...NAMES].sort());
+    assert.equal(empty.call.params.length, NAMES.length, 'a value is bound that no argument names');
+    assert.match(empty.call.sql, /FROM property_board_page\(/);
+  });
+
+  test('an absent filter is NULL in its argument, which the function reads as no such filter', async () => {
+    const { args } = await asked({});
+    for (const n of NAMES.filter((x) => x !== 'p_sort' && x !== 'p_limit')) assert.equal(args[n], null, `${n} was given`);
+    // The newest first, and one more than the board's fifteen, as listProperties asks.
+    assert.deepEqual([args.p_sort, args.p_limit], ['newest', DEFAULT_LIMIT + 1]);
+  });
+
+  test('and each filter given reaches its own argument, as given', async () => {
+    const { args } = await asked(EVERY);
+    assert.deepEqual(args, {
+      p_offer_group: 'sale', p_type: 'villa', p_types: ['villa', 'apartment'], p_city: 3, p_region: 1,
+      p_district: 42, p_price_min: 1, p_price_max: 2, p_area_min: 3, p_area_max: 4,
+      p_posted_after: '2026-01-01T00:00:00Z', p_rooms: 5, p_baths: 6, p_floors: 7,
+      // The list parseSpecFilter built, as the map sends it (0490): the function reads filter i of it.
+      p_spec: JSON.stringify(EVERY.specFilters),
+      p_sort: 'newest', p_cursor_key: null, p_cursor_id: null, p_limit: DEFAULT_LIMIT + 1,
+    });
+  });
+
+  test('an empty group of types is the empty array, which matches nothing; no spec filter is NULL, never []', async () => {
+    // `[]` and NULL mean opposite things there: a group whose types all left the catalogue is not every type.
+    assert.deepEqual((await asked({ types: [] })).args.p_types, []);
+    assert.equal((await asked({ specFilters: [] })).args.p_spec, null, 'an empty spec list reached the function');
+  });
+
+  test('the order comes from the closed set, and the limit is clamped and asked for +1', async () => {
+    assert.equal((await asked({ sort: 'price; DROP TABLE properties--' as Sort })).args.p_sort, 'newest');
+    for (const sort of SORTS) assert.equal((await asked({ sort })).args.p_sort, sort);
+    assert.equal((await asked({ limit: 9999 })).args.p_limit, MAX_LIMIT + 1);
+    assert.equal((await asked({ limit: 0 })).args.p_limit, 2);
+  });
+
+  test('a cursor reaches it decoded, the unpriced tail as a NULL key; one it did not mint is refused before any query', async () => {
+    const dated = await asked({ cursor: encodeCursor('newest', '2026-03-04 09:00:00.123456+00', ID) });
+    assert.deepEqual([dated.args.p_cursor_key, dated.args.p_cursor_id], ['2026-03-04 09:00:00.123456+00', ID]);
+    const tail = await asked({ sort: 'priceDesc', cursor: encodeCursor('priceDesc', null, ID) });
+    assert.deepEqual([tail.args.p_cursor_key, tail.args.p_cursor_id], [null, ID]);
+    for (const [sort, cursor] of [['newest', 'nonsense'], ['newest', encodeCursor('priceAsc', '10.00', ID)]] as const) {
+      const { db, seen } = fakeDb([]);
+      await assert.rejects(() => propertyBoardPage(db, { sort, cursor }), (e: unknown) => e instanceof BadCursorError);
+      assert.equal(seen.length, 0, 'a refused cursor still asked the database');
+    }
+  });
+
+  test("the page is the function's rows in the function's order, shaped as cards, the next cursor from sort_key", async () => {
+    // Read back by WITH ORDINALITY: the order is the statement's, never re-sorted on this side.
+    const { page, call } = await asked({ limit: 1 }, [row({ id: ID2 }), row()]);
+    assert.match(call.sql, /WITH ORDINALITY AS b\s+(--[^\n]*\n\s*)?ORDER BY b\.ordinality/);
+    assert.deepEqual(page.items.map((i) => i.id), [ID2]);
+    assert.deepEqual(decodeCursor(page.nextCursor!, 'newest'), { key: '2026-03-04 09:00:00.123456+00', id: ID2 });
+    assert.equal((await asked({ limit: 1 }, [row()])).page.nextCursor, null);
+    // The card's own shaping, so the two paths cannot publish different cards.
+    assert.deepEqual(page.items[0], card(row({ id: ID2 })));
+  });
+});
+
 describe('the route answers', () => {
   const serve = async (deps: Partial<Parameters<typeof buildServer>[0]> = {}) =>
     buildServer({ probes: [], keys: [], ...deps } as Parameters<typeof buildServer>[0]);
@@ -394,9 +485,12 @@ describe('the route answers', () => {
     await app.close();
     assert.equal(res.statusCode, 200);
     assert.equal(res.json().items.length, 1);
+    // THROUGH THE DEFINER (0493): the route reads property_board_page, not listProperties' statement.
+    assert.match(seen[0].sql, /FROM property_board_page\(/);
     // COERCED, not left as strings: ajv turns `city=3` into the integer 3, and a
     // string there would compare against a smallint column as text.
-    assert.deepEqual(seen[0].params.slice(0, 2), [3, 3000000]);
+    const args = argsOf(seen[0]);
+    assert.deepEqual([args.p_city, args.p_price_max, args.p_sort], [3, 3000000, 'priceDesc']);
   });
 
   test('AN UNKNOWN FILTER IS A 400, NOT A SILENTLY WIDER BOARD', async () => {
@@ -427,7 +521,8 @@ describe('the route answers', () => {
     const ok = await app.inject({ method: 'GET', url: '/api/v1/properties?rooms=3&baths=2' });
     await app.close();
     assert.equal(ok.statusCode, 200);
-    assert.deepEqual(seen[seen.length - 1].params.slice(0, 2), [3, 2]);
+    const args = argsOf(seen[seen.length - 1]);
+    assert.deepEqual([args.p_rooms, args.p_baths], [3, 2]);
     assert.equal(ok.json().items[0].rooms, 3, 'the response schema dropped the room count');
   });
 

@@ -23,7 +23,7 @@ import {
   MAX_LIMIT as REQ_MAX_LIMIT, DEFAULT_LIMIT as REQ_DEFAULT_LIMIT,
 } from '../../core/src/requests.ts';
 import {
-  listProperties, PROPERTY_PAGE_SCHEMA, SORTS as PROP_SORTS,
+  propertyBoardPage, PROPERTY_PAGE_SCHEMA, SORTS as PROP_SORTS,
   MAX_LIMIT as PROP_MAX_LIMIT, DEFAULT_LIMIT as PROP_DEFAULT_LIMIT,
   type Sort as PropSort, type SpecFilter,
 } from '../../core/src/properties.ts';
@@ -1074,8 +1074,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   //
   // `offerGroup` and `type` are strings straight from the catalogue and reach SQL
   // as bound parameters, never as concatenated text; `sort` is the one value that
-  // becomes a column name, and `listProperties` re-derives it from a constant in
-  // its own file rather than trusting this schema.
+  // chooses a column, and `propertyBoardPage` re-derives it from a constant in its
+  // own file rather than trusting this schema, and `property_board_sql` (0493) once
+  // more from its own four.
+  //
+  // THROUGH `property_board_page` (0493), a SECURITY DEFINER read, so the planner has
+  // the table's statistics that row security withholds: a price bound against its own
+  // order and a type's own questions cost the whole slice without them.
   app.get('/api/v1/properties', {
     schema: {
       querystring: {
@@ -1133,7 +1138,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       spec?: string; sort?: PropSort; limit?: number; cursor?: string;
     };
     try {
-      return await asCaller(who, deps.db, async (db) => listProperties(db, {
+      return await asCaller(who, deps.db, async (db) => propertyBoardPage(db, {
         ...q,
         specFilters: spec === undefined ? undefined : parseSpecFilter(await loadSpecCatalogue(db), { ...q, spec }),
       }));
