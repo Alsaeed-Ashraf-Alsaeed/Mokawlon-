@@ -3039,6 +3039,8 @@ describe('nothing is declared and then forgotten', () => {
       // (core/properties.ts writes them into G1; property_map_pins into G3); spec_other_answer is the «أخرى» half
       // spec_choices_published asks.
       'spec_number', 'spec_choices_published', 'spec_other_answer',
+      // 0497: 0490's reading of that gate, kept for the option lists spec_choices_published cannot read whole.
+      'spec_choices_published_each',
       // 0494: what a yes, a choice and a multiChoice ask specs to contain (core/properties.ts writes them into G1,
       // property_board_sql and property_map_pins into theirs); the planner calls them while it plans.
       'spec_answer_is', 'spec_answer_holds',
