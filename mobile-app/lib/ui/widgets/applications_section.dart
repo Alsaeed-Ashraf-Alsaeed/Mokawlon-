@@ -36,7 +36,6 @@ import '../pages/chat_room_page.dart';
 import 'quotes/negotiation_thread.dart';
 import '../pages/each_worker_page.dart';
 import 'home/animations.dart';
-import 'home/home_dialogs.dart' show showConfirmDialog;
 import 'home/remote_image.dart';
 import 'list_footer.dart';
 import 'milestones/milestone_chat_cards.dart' show closeWaitsLine, confirmCloseAsk;
@@ -331,29 +330,6 @@ class ApplicationsSection extends StatefulWidget {
 
 class _ApplicationsSectionState extends State<ApplicationsSection> {
   late final UsersCubit _usersCubit;
-
-  /// Owned by this State, not by the sheet. Disposing it as soon as
-  /// `showModalBottomSheet` returned killed it while the sheet was still
-  /// animating out, and the TextField still depending on it asserted
-  /// `_dependents.isEmpty`.
-  final TextEditingController _messageController = TextEditingController();
-  final TextEditingController _priceController = TextEditingController();
-  final TextEditingController _durationController = TextEditingController();
-
-  /// The materials answer currently selected in the apply sheet. Lives on the
-  /// State for the same reason the controllers do: the sheet is rebuilt by a
-  /// `StatefulBuilder` and must not own anything that has to survive it.
-  QuoteMaterials _materials = QuoteMaterials.unspecified;
-
-  /// «تفصيل التكلفة» — optional, and held here rather than in the sheet for the
-  /// same reason every other field is: the sheet is presentational and is
-  /// rebuilt by a `StatefulBuilder` on every keystroke.
-  final TextEditingController _labourController = TextEditingController();
-  final TextEditingController _materialsCostController = TextEditingController();
-  final TextEditingController _equipmentController = TextEditingController();
-  final TextEditingController _otherCostController = TextEditingController();
-  QuoteVat _vat = QuoteVat.unspecified;
-  List<ProposedStage> _stages = <ProposedStage>[];
 
   /// Which offer is mid-round, so two taps cannot file two.
   ///
@@ -728,13 +704,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   void dispose() {
     widget.readsAgain?.removeListener(_readAgainHeard);
     _profileWait?.cancel();
-    _messageController.dispose();
-    _priceController.dispose();
-    _durationController.dispose();
-    _labourController.dispose();
-    _materialsCostController.dispose();
-    _equipmentController.dispose();
-    _otherCostController.dispose();
     super.dispose();
   }
 
@@ -825,27 +794,24 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // whole thing, and a cleared field would look like a withdrawn quote.
     // A new offer opens on the contractor's standing answers; an edit opens on
     // what was actually sent, which must never be overwritten by a default.
-    final BidDefaults defaults = BidDefaults.instance;
-    _messageController.text = _mine?.message ?? defaults.message;
-    _priceController.text =
-        (_mine != null && _mine!.hasPrice) ? _mine!.price.round().toString() : '';
-    _durationController.text =
-        (_mine != null && _mine!.hasDuration) ? _mine!.durationDays.toString() : '';
-    _materials = _mine?.materials ?? defaults.materials;
-    String money(num v) => v > 0 ? v.round().toString() : '';
-    _labourController.text = money(_mine?.costLabour ?? 0);
-    _materialsCostController.text = money(_mine?.costMaterials ?? 0);
-    _equipmentController.text = money(_mine?.costEquipment ?? 0);
-    _otherCostController.text = money(_mine?.costOther ?? 0);
-    // No tax is asked or shown (the owner, 18 Nov 2026). An edit sends back what the offer already
-    // holds, so a value stored before is kept as it was; a new offer says nothing.
-    _vat = _mine?.vat ?? QuoteVat.unspecified;
-    _stages = <ProposedStage>[...?_mine?.proposedStages];
-
-    bool sending = false;
-    bool sent = false;
+    // A new offer opens on the contractor's standing message and the two first lines' names; an edit opens on what was
+    // sent, which a default never overwrites.
+    final ServiceApplication? mine = _mine;
+    final QuoteSheetValues initial = QuoteSheetValues(
+      message: mine?.message ?? BidDefaults.instance.message,
+      total: mine != null && mine.hasPrice ? mine.price : 0,
+      mode: mine?.priceMode ?? QuotePriceMode.total,
+      lines: mine != null && mine.priceLines.isNotEmpty
+          ? mine.priceLines
+          : <QuotePriceLine>[for (final String name in kFirstLineNames) QuotePriceLine(label: name, amount: 0)],
+      startsOn: mine?.startsOn ?? '',
+      endsOn: mine?.endsOn ?? '',
+      stages: <ProposedStage>[...?mine?.proposedStages],
+      warranty: mine?.warranty ?? '',
+    );
+    // A price round that waits for an answer holds the price and every amount (0501's round_open; the plan, §1.4b item 11).
+    final bool roundOpen = mine != null && mine.negotiation == NegotiationStatus.countered;
     bool submitted = false;
-    String? formError;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -857,160 +823,38 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       useSafeArea: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-              bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
-          child: QuoteFormSheet(
-            isEditing: _mine != null,
-            messageController: _messageController,
-            priceController: _priceController,
-            durationController: _durationController,
-            materials: _materials,
-            onMaterialsChanged: (QuoteMaterials value) =>
-                setSheetState(() => _materials = value),
-            labourController: _labourController,
-            materialsCostController: _materialsCostController,
-            equipmentController: _equipmentController,
-            otherCostController: _otherCostController,
-            stages: _stages,
-            onStagesChanged: (List<ProposedStage> next) =>
-                setSheetState(() => _stages = next),
-            error: formError,
-            sending: sending,
-            sent: sent,
-            // Whatever "عروضي" has already paged in. Absent until they have
-            // opened that screen, which is the honest cost: zero.
-            history: BidHistory.of(_usersCubit.myOffers),
-            onSubmit: () async {
-              final String text = _messageController.text.trim();
-              if (text.length < 10) {
-                setSheetState(() => formError = 'اكتب رسالة أوضح للعميل');
-                return;
-              }
-
-              // An empty price is a legitimate answer — "after a site visit".
-              // A price that was typed and is nonsense is not, and must not be
-              // silently rounded to zero, which would file the offer as the
-              // cheapest one on the project.
-              //
-              // A staged bid costs what its milestones add up to (the owner, 15 Nov 2026: «the total
-              // price is calculated automatically as the sum»): that sum is what is sent, never the
-              // field, so an offer opened for an edit with an older price cannot file two totals.
-              // Each milestone is checked first, so a stage typed past the bounds is named rather
-              // than reported as a total out of range.
-              final String? stageError = stageProblem(_stages);
-              if (stageError != null) {
-                setSheetState(() => formError = stageError);
-                return;
-              }
-              final String rawPrice = _priceController.text.trim();
-              final num price = _stages.isNotEmpty
-                  ? stagesTotal(_stages)
-                  : (rawPrice.isEmpty ? 0 : (num.tryParse(rawPrice) ?? -1));
-              if (price < 0 || price > kMaxQuotePrice) {
-                setSheetState(() => formError = _stages.isNotEmpty
-                    ? 'مجموع أسعار المراحل أكبر من الحد المسموح'
-                    : 'اكتب سعرًا صحيحًا بالأرقام');
-                return;
-              }
-
-              // A staged bid takes what its milestones add up to, as its price is what they cost
-              // (the owner, 15 Nov 2026: the days «have to be summed»): the sum is filed, not the field.
-              final String rawDuration = _durationController.text.trim();
-              final int duration = _stages.isNotEmpty
-                  ? stagesDays(_stages)
-                  : (rawDuration.isEmpty ? 0 : (int.tryParse(rawDuration) ?? -1));
-              if (duration < 0 || duration > kMaxQuoteDurationDays) {
-                setSheetState(() => formError = _stages.isNotEmpty
-                    ? 'مجموع أيام المراحل أكبر من الحد المسموح'
-                    : 'اكتب مدة صحيحة بالأيام');
-                return;
-              }
-
-              // Each line parsed the same way the price is: blank is a
-              // legitimate answer, nonsense is not and must not round to zero.
-              num? line(TextEditingController c) {
-                final String raw = c.text.trim();
-                if (raw.isEmpty) return 0;
-                final num? parsed = num.tryParse(raw);
-                if (parsed == null || parsed < 0 || parsed > kMaxQuotePrice) {
-                  return null;
-                }
-                return parsed;
-              }
-
-              final num? labour = line(_labourController);
-              final num? materialsCost = line(_materialsCostController);
-              final num? equipment = line(_equipmentController);
-              final num? other = line(_otherCostController);
-              if (labour == null ||
-                  materialsCost == null ||
-                  equipment == null ||
-                  other == null) {
-                setSheetState(
-                    () => formError = 'اكتب بنود التكلفة بالأرقام');
-                return;
-              }
-
-              // Lines that do not add up to the price are asked about once, not refused
-              // (breakdownDisagrees): the red line alone went unread on the walk, 9 Nov.
-              final num parts = labour + materialsCost + equipment + other;
-              if (breakdownDisagrees(parts, price)) {
-                final bool send = await showConfirmDialog(
-                  sheetContext,
-                  title: kBreakdownMismatchTitle,
-                  message: breakdownMismatchText(parts, price),
-                  confirmText: kBreakdownSendAnyway,
-                  cancelText: kBreakdownEdit,
-                  confirmColor: MyStyles.c2,
-                );
-                if (!send || !sheetContext.mounted) return;
-              }
-
-              setSheetState(() {
-                sending = true;
-                formError = null;
-              });
-              try {
-                await _usersCubit.applyToAskedServiceFromCubit(
-                  askedService: widget.askedService,
-                  message: text,
-                  price: price,
-                  durationDays: duration,
-                  materials: _materials,
-                  costLabour: labour,
-                  costMaterials: materialsCost,
-                  costEquipment: equipment,
-                  costOther: other,
-                  vat: _vat,
-                  proposedStages: _stages,
-                );
-                submitted = true;
-                if (!sheetContext.mounted) return;
-                // The circle turns into a ✓ with «تم إرسال عرضك», held long enough to be read, and
-                // then the sheet closes (the owner, 15 Nov 2026). A sheet swiped away in that moment
-                // is already gone, and the toast below still says the offer went.
-                setSheetState(() => sent = true);
-                await Future<void>.delayed(kQuoteSentHold);
-                if (!sheetContext.mounted) return;
-                Navigator.of(sheetContext).pop();
-              } on StateError catch (e) {
-                // The cubit's refusals are already user-facing Arabic — "this
-                // request no longer takes offers" must not be dressed up as a
-                // retryable network failure.
-                setSheetState(() {
-                  sending = false;
-                  formError = e.message;
-                });
-              } catch (_) {
-                setSheetState(() {
-                  sending = false;
-                  formError = 'تعذر إرسال عرضك، حاول مرة أخرى';
-                });
-              }
-            },
-          ),
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
+        child: QuoteFormSheet(
+          isEditing: mine != null,
+          initial: initial,
+          today: riyadhToday(),
+          // Whatever "عروضي" has already paged in. Absent until they have opened that screen, which is the honest cost:
+          // zero.
+          history: BidHistory.of(_usersCubit.myOffers),
+          amountsLocked: roundOpen,
+          lockLine: roundOpen
+              ? (mine.awaitingRoundFrom == RoundBy.contractor
+                  ? 'ردّ على السعر المقترح أولًا من «مسار عرضك»'
+                  : 'بانتظار رد العميل على سعرك')
+              : null,
+          wasDays: mine != null && !mine.hasPeriod ? mine.durationDays : 0,
+          onSend: (QuoteSheetValues v) async {
+            await _usersCubit.applyToAskedServiceFromCubit(
+              askedService: widget.askedService,
+              message: v.message.trim(),
+              price: v.price,
+              // An older offer's days stay its days until a period replaces them; a period's days are the server's.
+              durationDays: v.hasPeriod ? quotePeriodDays(v.startsOn, v.endsOn) : (mine?.durationDays ?? 0),
+              priceMode: v.mode,
+              priceLines: v.pricedLines,
+              startsOn: v.startsOn,
+              endsOn: v.endsOn,
+              warranty: v.warranty,
+              proposedStages: v.stages,
+            );
+            submitted = true;
+          },
         ),
       ),
     );

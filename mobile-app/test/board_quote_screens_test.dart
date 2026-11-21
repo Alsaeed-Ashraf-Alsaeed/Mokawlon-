@@ -155,120 +155,6 @@ void main() {
     expect(find.byType(PlanEntryCard), findsNothing, reason: 'the old plan\'s door, retired');
   });
 
-  // The call the sheet makes, driven — not the helper alone (rev, H5-1b-3a F1): a milestone typed
-  // past the quote's own bounds is named on the sheet, and nothing is filed.
-  testWidgets('THE SHEET names a milestone typed past the quote\'s bounds — an extra zero on one stage\'s price — and files nothing', (WidgetTester tester) async {
-    isGuestUser = false;
-    final _Quotes quotes = _Quotes();
-    await _pump(tester, _apiRow(), _Contractor(quotes));
-    await tester.tap(find.text('تقديم عرض سعر'));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    Finder field(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
-    Future<void> type(Finder f, String text) async {
-      await tester.ensureVisible(f);
-      await tester.enterText(f, text);
-      await tester.pump();
-    }
-
-    await type(field('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر'), 'أنفذ العمل خلال شهر بجودة عالية');
-    await tester.ensureVisible(find.text('عرض على مراحل'));
-    await tester.tap(find.text('عرض على مراحل'));
-    await tester.pump();
-    await type(field('اسم المرحلة'), 'الأساسات');
-    await type(find.descendant(of: find.byKey(const ValueKey<String>('stage-amount-0')), matching: find.byType(TextField)), '150000000');
-    await tester.ensureVisible(find.text('إرسال العرض'));
-    await tester.tap(find.text('إرسال العرض'));
-    await tester.pump();
-    expect(find.text('اكتب مبلغًا صحيحًا لكل مرحلة'), findsOneWidget);
-    expect(quotes.filed, 0, reason: 'a quote the API would refuse whole was sent');
-  });
-
-  // The walk on 9 Nov: lines of 910,000 under a price of 950,000 went out with the red line unread.
-  // Asked, not refused — a round price over an itemised estimate is an honest offer.
-  testWidgets('THE SHEET asks before an offer whose cost lines do not add up to its price goes, and «تعديل» files nothing', (WidgetTester tester) async {
-    isGuestUser = false;
-    final _Quotes quotes = _Quotes();
-    await _pump(tester, _apiRow(), _Contractor(quotes));
-    await tester.tap(find.text('تقديم عرض سعر'));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    Finder field(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
-    Future<void> type(String hint, String text) async {
-      await tester.ensureVisible(field(hint));
-      await tester.enterText(field(hint), text);
-      await tester.pump();
-    }
-    Future<void> send() async {
-      await tester.ensureVisible(find.text('إرسال العرض'));
-      await tester.tap(find.text('إرسال العرض'));
-      for (int i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
-
-    await type('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر', 'أنفذ العمل خلال شهر بجودة عالية');
-    // The lines first: each one typed fills the total with their sum (owner, 15 Nov 2026), and the
-    // contractor then rounds it up by hand — the offer this test asks about.
-    await type('المصنعية', '300000');
-    await type('المواد', '550000');
-    await type('أخرى (نقل، تصاريح)', '60000');
-    expect(tester.widget<TextField>(field('اتركه فارغًا إذا كان السعر بعد المعاينة')).controller!.text, '910000',
-        reason: 'the lines fill the total');
-    await type('اتركه فارغًا إذا كان السعر بعد المعاينة', '950000');
-    expect(find.text('مجموع البنود 910,000 ريال، والمبلغ المعلن 950,000 ريال', skipOffstage: false), findsOneWidget,
-        reason: 'the red line follows the typing, and marks thousands as the site\'s and the customer\'s card do');
-    await send();
-    expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsOneWidget);
-    expect(find.text('مجموع البنود 910,000 ريال، والمبلغ المعلن 950,000 ريال. سيرى العميل هذا الفرق في عرضك.'), findsOneWidget);
-    await tester.tap(find.text('تعديل'));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(quotes.filed, 0, reason: '«تعديل» went back to the sheet');
-
-    await send();
-    await tester.tap(find.text('إرسال كما هو'));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(quotes.filed, 1, reason: 'the contractor may send it as it is');
-    expect(quotes.last!.price, 950000, reason: 'the price as the contractor rounded it');
-    await _sentAndClosed(tester);
-  });
-
-  testWidgets('THE CONTROL — lines that add up to the price are sent without a question', (WidgetTester tester) async {
-    isGuestUser = false;
-    final _Quotes quotes = _Quotes();
-    await _pump(tester, _apiRow(), _Contractor(quotes));
-    await tester.tap(find.text('تقديم عرض سعر'));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    Finder field(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
-    Future<void> type(String hint, String text) async {
-      await tester.ensureVisible(field(hint));
-      await tester.enterText(field(hint), text);
-      await tester.pump();
-    }
-
-    await type('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر', 'أنفذ العمل خلال شهر بجودة عالية');
-    await type('اتركه فارغًا إذا كان السعر بعد المعاينة', '950000');
-    await type('المصنعية', '300000');
-    await type('المواد', '550000');
-    await type('أخرى (نقل، تصاريح)', '100000');
-    await tester.ensureVisible(find.text('إرسال العرض'));
-    await tester.tap(find.text('إرسال العرض'));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsNothing);
-    expect(quotes.filed, 1);
-    await _sentAndClosed(tester);
-  });
-
   testWidgets('A GUEST on an API row is drawn nothing by the section, and nothing is asked', (WidgetTester tester) async {
     isGuestUser = true;
     final _Quotes quotes = _Quotes();
@@ -320,61 +206,9 @@ void main() {
       expect(quotes.filed, 0);
     });
 
-    // Asserted on what is FILED: the field kept drawing «الأساسات» from its own state while the
-    // milestone under it had been replaced with a blank one, so a check on the screen passed either way.
-    testWidgets('«عرض على مراحل» tapped again keeps the milestones typed (the quote files); «عرض إجمالي» clears them', (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes();
-      await openOnPhone(tester, quotes);
-      Finder hinted(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
-      await tester.ensureVisible(hinted('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر'));
-      await tester.enterText(hinted('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر'), 'أنفذ العمل خلال شهر بجودة عالية');
-      await tester.pump();
-      await tester.ensureVisible(find.text('عرض على مراحل'));
-      await tester.tap(find.text('عرض على مراحل'));
-      await tester.pump();
-      final Finder title = find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == 'اسم المرحلة');
-      await tester.ensureVisible(title);
-      await tester.enterText(title, 'الأساسات');
-      await tester.pump();
-      await tester.ensureVisible(find.text('عرض على مراحل'));
-      await tester.tap(find.text('عرض على مراحل'));
-      await tester.pump();
-      await tester.tap(find.text('إرسال العرض'));
-      for (int i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      expect(find.text('اكتب اسمًا لكل مرحلة في عرضك'), findsNothing,
-          reason: 'the picked answer tapped again replaced the milestone with a blank one');
-      expect(quotes.filed, 1);
-      await _sentAndClosed(tester);
-    });
-
-    testWidgets('«عرض إجمالي» clears the milestones', (WidgetTester tester) async {
-      await openOnPhone(tester, _Quotes());
-      await tester.ensureVisible(find.text('عرض على مراحل'));
-      await tester.tap(find.text('عرض على مراحل'));
-      await tester.pump();
-      final Finder title = find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == 'اسم المرحلة');
-      expect(title, findsOneWidget);
-      await tester.tap(find.text('عرض إجمالي'));
-      await tester.pump();
-      expect(title, findsNothing);
-    });
-
-    // The owner, 15 Nov 2026: «the total price should be filled automatically when the user adds
-    // price details; they pick by project, then below it the whole project price — the same total
-    // price on top; and by milestone they add milestones with prices and the total is the sum».
     Finder hinted(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
-    const String top = 'اتركه فارغًا إذا كان السعر بعد المعاينة';
-    const String whole = 'اكتب سعر المشروع كاملًا';
     String textOf(WidgetTester tester, Finder f) => tester.widget<TextField>(f).controller!.text;
-    Finder stageAmount(int i) =>
-        find.descendant(of: find.byKey(ValueKey<String>('stage-amount-$i')), matching: find.byType(TextField));
-    Finder stageDays(int i) =>
-        find.descendant(of: find.byKey(ValueKey<String>('stage-days-$i')), matching: find.byType(TextField));
-    const String days = 'اختياري';
-    Finder daysTile(String text) =>
-        find.descendant(of: find.byKey(const ValueKey<String>('quote-days-from-stages')), matching: find.text(text));
+    Finder keyed(String key) => find.byKey(ValueKey<String>(key));
     Future<void> typeIn(WidgetTester tester, Finder f, String text) async {
       await tester.ensureVisible(f);
       await tester.enterText(f, text);
@@ -387,137 +221,158 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
-    const String message = 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر';
+    const String message = 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر وما لا يشمله';
 
-    testWidgets('THE TOTAL fills from «تفصيل التكلفة», and «سعر المشروع كاملًا» under «عرض إجمالي» is that same number', (WidgetTester tester) async {
+    /// An offer filed with a period and two dated milestones, its start [startsIn] days from today in Riyadh.
+    ServiceApplication dated({int startsIn = 3, String negotiation = 'none', List<Map<String, dynamic>>? rounds}) {
+      final String from = quoteDayPlus(riyadhToday(), startsIn), to = quoteDayPlus(from, 29), mid = quoteDayPlus(from, 9);
+      return ServiceApplication.fromJson(<String, dynamic>{
+        'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 90000, 'status': 'pending',
+        'date': '2026-09-25T10:00:00.000Z', 'priceMode': 'parts', 'startsOn': from, 'endsOn': to, 'warranty': 'سنتان على العزل',
+        'negotiation': negotiation, if (rounds != null) 'rounds': rounds,
+        'priceLines': <Map<String, dynamic>>[<String, dynamic>{'label': 'المصنعية', 'amount': 50000}, <String, dynamic>{'label': 'المواد', 'amount': 40000}],
+        'proposedStages': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'p1', 'title': 'الأساسات', 'amount': 30000, 'durationDays': 10, 'note': '', 'endsOn': mid},
+          <String, dynamic>{'id': 'p2', 'title': 'التشطيب', 'amount': 60000, 'durationDays': 20, 'note': '', 'endsOn': to},
+        ],
+      });
+    }
+    Future<void> openEdit(WidgetTester tester, _Quotes quotes) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      isGuestUser = false;
+      await _pump(tester, _apiRow(), _Contractor(quotes));
+      await tester.scrollUntilVisible(find.text('تعديل عرضك'), 200);
+      await tapText(tester, 'تعديل عرضك');
+    }
+    Finder amountIn(String key) => keyed(key);
+
+    // The owner, 20 Nov 2026: «two types to decide the price total or parts». Asserted on what is FILED, and on the screen.
+    testWidgets('«سعر إجمالي» | «سعر بالبنود»: switching loses nothing typed, a typed total is never overwritten, and «سعر بالبنود» '
+        'files its lines\' sum as the price, the lines as the offer\'s own', (WidgetTester tester) async {
       final _Quotes quotes = _Quotes();
       await openOnPhone(tester, quotes);
       await typeIn(tester, hinted(message), 'أنفذ العمل خلال شهر بجودة عالية');
-      await typeIn(tester, hinted('المصنعية'), '300000');
-      expect(textOf(tester, hinted(top)), '300000', reason: 'one line typed is the total so far');
-      await typeIn(tester, hinted('المواد'), '550000');
-      await typeIn(tester, hinted('أخرى (نقل، تصاريح)'), '100000');
-      expect(textOf(tester, hinted(top)), '950000', reason: 'the lines fill the total');
-      expect(textOf(tester, hinted(whole)), '950000', reason: 'the project price under «عرض إجمالي» is the total');
-
-      await typeIn(tester, hinted(whole), '940000');
-      expect(textOf(tester, hinted(top)), '940000', reason: 'typed under «عرض إجمالي», the total above follows');
-      await tapText(tester, 'إرسال العرض');
-      await tester.tap(find.text('إرسال كما هو')); // 950,000 of lines under 940,000: asked, as before
-      for (int i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      expect(quotes.last!.price, 940000);
-      await _sentAndClosed(tester);
-    });
-
-    testWidgets('BY MILESTONE the total and «مدة التنفيذ» are the milestones\' prices and days added up, not typed — and those sums are what is filed', (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes();
-      await openOnPhone(tester, quotes);
-      await typeIn(tester, hinted(message), 'أنفذ العمل خلال شهر بجودة عالية');
-      await typeIn(tester, hinted(top), '50000');
-      await typeIn(tester, hinted(days), '40');
-      await tapText(tester, 'عرض على مراحل');
-      expect(textOf(tester, stageAmount(0)), '50000', reason: 'the price typed became the first milestone\'s, not lost');
-      expect(textOf(tester, stageDays(0)), '40', reason: 'the days typed became the first milestone\'s too');
-      expect(daysTile('40 يوم'), findsOneWidget);
-      expect(hinted(days), findsNothing, reason: 'a staged duration is the milestones\' days added up, not a field');
-      expect(find.text('50,000 ريال'), findsOneWidget);
-      expect(hinted(top), findsNothing, reason: 'a staged total is the milestones\' sum, not a field');
-      expect(find.byKey(const ValueKey<String>('quote-total-from-stages')), findsOneWidget);
-
-      await typeIn(tester, hinted('اسم المرحلة'), 'الأساسات');
-      await tapText(tester, 'أضف مرحلة');
-      await typeIn(tester, hinted('اسم المرحلة').at(1), 'الهيكل');
-      await typeIn(tester, stageAmount(0), '30000');
-      await typeIn(tester, stageAmount(1), '25000');
-      expect(find.text('55,000 ريال'), findsOneWidget, reason: 'the total follows each milestone\'s price');
-      await typeIn(tester, stageDays(0), '10');
-      await typeIn(tester, stageDays(1), '20');
-      expect(daysTile('30 يوم'), findsOneWidget, reason: 'the duration follows each milestone\'s days');
-
+      await typeIn(tester, keyed('quote-total'), '100000');
+      expect(textOf(tester, keyed('quote-total')), '100,000', reason: 'grouped as it is typed');
+      await typeIn(tester, keyed('quote-line-amount-0'), '60000');
+      await typeIn(tester, keyed('quote-line-amount-1'), '٣٠٠٠٠');
+      expect(textOf(tester, keyed('quote-line-amount-1')), '30,000', reason: 'Arabic digits taken as typed');
+      await tapText(tester, 'سعر بالبنود');
+      expect(tester.widget<Text>(keyed('quote-parts-total')).data, '90,000 ريال');
+      await tapText(tester, 'سعر إجمالي');
+      expect(textOf(tester, keyed('quote-total')), '100,000', reason: 'PARTS → TOTAL never overwrites a typed total (§14.11)');
+      expect(textOf(tester, keyed('quote-line-amount-0')), '60,000', reason: 'the lines stay as typed');
+      await tapText(tester, 'سعر بالبنود');
       await tapText(tester, 'إرسال العرض');
       expect(quotes.filed, 1);
-      expect(quotes.last!.price, 55000);
-      expect(quotes.last!.proposedStages.map((ProposedStage s) => s.amount).toList(), <num>[30000, 25000]);
-      expect(quotes.last!.durationDays, 30);
+      expect(<Object?>[quotes.last!.priceMode, quotes.last!.price], <Object?>[QuotePriceMode.parts, 90000]);
+      expect(quotes.last!.priceLines.map((QuotePriceLine l) => '${l.label}:${l.amount}').toList(), <String>['المصنعية:60000', 'المواد:30000']);
       await _sentAndClosed(tester);
     });
 
-    testWidgets('BACK to «عرض إجمالي», the price and the days are the milestones\' sums, not the numbers from before them', (WidgetTester tester) async {
+    testWidgets('«سعر بالبنود» → «سعر إجمالي» puts the lines\' sum into an EMPTY total', (WidgetTester tester) async {
       await openOnPhone(tester, _Quotes());
-      await typeIn(tester, hinted(top), '50000');
-      await tapText(tester, 'عرض على مراحل');
-      await typeIn(tester, stageAmount(0), '30000');
-      await typeIn(tester, stageDays(0), '12');
-      await tapText(tester, 'عرض إجمالي');
-      expect(textOf(tester, hinted(top)), '30000');
-      expect(textOf(tester, hinted(days)), '12');
-      expect(textOf(tester, hinted(whole)), '30000');
+      await tapText(tester, 'سعر بالبنود');
+      await typeIn(tester, keyed('quote-line-amount-0'), '45000');
+      await typeIn(tester, keyed('quote-line-amount-1'), '5000');
+      await tapText(tester, 'سعر إجمالي');
+      expect(textOf(tester, keyed('quote-total')), '50,000');
     });
 
-    testWidgets('AN EDIT of a staged offer filed with an older price files its milestones\' sum, the number the sheet showed', (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes(
-        mine: ServiceApplication.fromJson(<String, dynamic>{
-          'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 90000, 'durationDays': 45, 'status': 'pending',
-          'date': '2026-09-25T10:00:00.000Z',
-          'proposedStages': <Map<String, dynamic>>[
-            <String, dynamic>{'id': 'p1', 'title': 'الأساسات', 'amount': 60000, 'durationDays': 10, 'note': ''},
-          ],
-        }),
-      );
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 2.625;
-      addTearDown(tester.view.reset);
-      isGuestUser = false;
-      await _pump(tester, _apiRow(), _Contractor(quotes));
-      await tester.scrollUntilVisible(find.text('تعديل عرضك'), 200);
-      await tapText(tester, 'تعديل عرضك');
-      expect(find.descendant(of: find.byKey(const ValueKey<String>('quote-total-from-stages')), matching: find.text('60,000 ريال')),
-          findsOneWidget, reason: 'the sheet shows the milestones\' sum');
-      await tapText(tester, 'إرسال العرض');
-      expect(quotes.filed, 1);
-      expect(quotes.last!.price, 60000, reason: 'the 90,000 held from before was filed beside a 60,000 plan');
-      expect(quotes.last!.durationDays, 10, reason: 'the 45 days held from before was filed beside a 10-day plan');
-      await _sentAndClosed(tester);
-    });
-
-    // The owner, 18 Nov 2026: every tax mention removed from the app. The sheet asks nothing about tax, a new offer
-    // files the wire's «unspecified», and an edit files back what the offer already held, so nothing stored changes.
-    testWidgets('NO TAX: the sheet asks nothing about tax, and a new offer files «unspecified»', (WidgetTester tester) async {
+    // The walk on 9 Nov: lines of 910,000 under a price of 950,000 went out with the red line unread. Asked, not refused — a
+    // round total over an itemised estimate is an honest offer.
+    testWidgets('«سعر إجمالي» with lines that do not add up to it is ASKED about, and «تعديل» files nothing; lines that add up go '
+        'without a question', (WidgetTester tester) async {
       final _Quotes quotes = _Quotes();
       await openOnPhone(tester, quotes);
-      await tester.ensureVisible(find.text('شروط السعر'));
-      await tester.pump();
-      expect(find.text('المواد'), findsWidgets, reason: 'the price terms are drawn, so an absence below is real');
-      expect(find.textContaining('ضريب', findRichText: true), findsNothing);
       await typeIn(tester, hinted(message), 'أنفذ العمل خلال شهر بجودة عالية');
+      await typeIn(tester, keyed('quote-total'), '100000');
+      await typeIn(tester, keyed('quote-line-amount-0'), '60000');
+      await typeIn(tester, keyed('quote-line-amount-1'), '30000');
       await tapText(tester, 'إرسال العرض');
+      expect(find.text(kBreakdownMismatchTitle), findsOneWidget);
+      await tapText(tester, kBreakdownEdit);
+      expect(quotes.filed, 0, reason: '«تعديل» went back to the sheet');
+      await typeIn(tester, keyed('quote-line-amount-1'), '40000');
+      await tapText(tester, 'إرسال العرض');
+      expect(find.text(kBreakdownMismatchTitle), findsNothing);
       expect(quotes.filed, 1);
-      expect(quotes.last!.vat, QuoteVat.unspecified);
+      expect(<Object?>[quotes.last!.priceMode, quotes.last!.price, quotes.last!.priceLines.length], <Object?>[QuotePriceMode.total, 100000, 2]);
       await _sentAndClosed(tester);
     });
 
-    testWidgets('NO TAX: an edit of an offer stored «غير شامل» files the stored answer back unchanged, and shows none of it', (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes(
-        mine: ServiceApplication.fromJson(<String, dynamic>{
-          'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 90000, 'durationDays': 45, 'status': 'pending',
-          'date': '2026-09-25T10:00:00.000Z', 'vat': 'excluded', 'vatRate': 15,
-        }),
-      );
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 2.625;
-      addTearDown(tester.view.reset);
-      isGuestUser = false;
-      await _pump(tester, _apiRow(), _Contractor(quotes));
-      await tester.scrollUntilVisible(find.text('تعديل عرضك'), 200);
-      await tapText(tester, 'تعديل عرضك');
-      await tester.ensureVisible(find.text('شروط السعر'));
-      await tester.pump();
-      expect(find.textContaining('ضريب', findRichText: true), findsNothing);
+    testWidgets('THE MILESTONES wait for a price and a period: «أضف مرحلة» is off, with the sentence that says why', (WidgetTester tester) async {
+      await openOnPhone(tester, _Quotes());
+      await tester.ensureVisible(keyed('quote-add-stage'));
+      expect(tester.widget<TextButton>(keyed('quote-add-stage')).onPressed, isNull);
+      expect(find.text('حدد السعر والمدة أولًا لتقسيمهما على مراحل'), findsOneWidget);
+      expect(find.text('مجموع أسعار المراحل يجب أن يساوي السعر الإجمالي'), findsOneWidget);
+      expect(find.text('يمكنك ترك المراحل الآن وإضافتها بعد قبول العرض من المحادثة'), findsOneWidget);
+    });
+
+    testWidgets('AN EDIT opens on what was sent — the mode, the lines, the period, each milestone and its end date, the warranty — '
+        'and files the same terms back', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes(mine: dated());
+      await openEdit(tester, quotes);
+      expect(tester.widget<Text>(keyed('quote-parts-total')).data, '90,000 ريال');
+      expect(textOf(tester, keyed('quote-line-label-0')), 'المصنعية');
+      expect(textOf(tester, keyed('stage-title-0')), 'الأساسات', reason: 'in end-date order');
+      expect(textOf(tester, keyed('quote-warranty')), 'سنتان على العزل');
+      expect(find.byKey(const ValueKey<String>('quote-period-days')), findsOneWidget);
       await tapText(tester, 'إرسال العرض');
       expect(quotes.filed, 1);
-      expect(quotes.last!.vat, QuoteVat.excluded, reason: 'an edit must not overwrite what the offer held');
+      final ServiceApplication sent = quotes.last!;
+      final ServiceApplication was = dated();
+      expect(<Object?>[sent.priceMode, sent.price, sent.startsOn, sent.endsOn, sent.warranty],
+          <Object?>[QuotePriceMode.parts, 90000, was.startsOn, was.endsOn, 'سنتان على العزل']);
+      expect(sent.proposedStages.map((ProposedStage s) => '${s.id}:${s.amount}:${s.endsOn}').toList(),
+          was.proposedStages.map((ProposedStage s) => '${s.id}:${s.amount}:${s.endsOn}').toList());
+      await _sentAndClosed(tester);
+    });
+
+    testWidgets('MILESTONES THAT DO NOT ADD UP are refused with their sums, and one priced past the bounds is named: nothing filed',
+        (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes(mine: dated());
+      await openEdit(tester, quotes);
+      await typeIn(tester, amountIn('stage-amount-0'), '20000');
+      expect(tester.widget<Text>(keyed('quote-stages-sum')).data, 'مجموع المراحل 80,000 من 90,000 · المتبقي 10,000 ريال');
+      await tapText(tester, 'إرسال العرض');
+      expect(find.text('مجموع المراحل 80,000 ريال والسعر الإجمالي 90,000 ريال: يجب أن يتساويا'), findsOneWidget);
+      // An extra zero typed on one milestone: named before anything is sent (rev, H5-1b-3a).
+      await typeIn(tester, amountIn('stage-amount-0'), '300000000');
+      await tapText(tester, 'إرسال العرض');
+      expect(find.text('اكتب سعرًا لكل مرحلة'), findsOneWidget);
+      expect(quotes.filed, 0);
+    });
+
+    // The owner, 18 Nov 2026: no tax anywhere; 20 Nov: «pricing constraints toggel now remove it».
+    testWidgets('NO TAX, NO «شروط السعر», NO DAYS FIELD: the sheet asks none of them', (WidgetTester tester) async {
+      await openOnPhone(tester, _Quotes());
+      expect(find.textContaining('ضريبة'), findsNothing);
+      expect(find.textContaining('شروط السعر'), findsNothing);
+      expect(find.text('عرض على مراحل'), findsNothing);
+      expect(find.text('سعر المشروع كاملًا'), findsNothing);
+      expect(find.text('سعر إجمالي'), findsOneWidget);
+      expect(find.text('سعر بالبنود'), findsOneWidget);
+      expect(find.text('الضمان (اختياري)'), findsOneWidget);
+      expect(find.text('مدة التنفيذ'), findsOneWidget);
+    });
+
+    testWidgets('A PRICE ROUND THAT WAITS holds the price and every amount, saying why (the server\'s round_open); the rest stays '
+        'editable', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes(mine: dated(negotiation: 'countered',
+          rounds: <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 80000}]));
+      await openEdit(tester, quotes);
+      expect(find.text('ردّ على السعر المقترح أولًا من «مسار عرضك»'), findsOneWidget);
+      expect(tester.widget<TextField>(keyed('quote-line-amount-0')).enabled, isFalse);
+      expect(tester.widget<TextField>(amountIn('stage-amount-0')).enabled, isFalse);
+      expect(tester.widget<TextField>(keyed('quote-warranty')).enabled, isNot(false), reason: 'the rest stays editable');
+      await typeIn(tester, keyed('quote-warranty'), 'سنة على السباكة');
+      await tapText(tester, 'إرسال العرض');
+      expect(quotes.filed, 1);
+      expect(<Object?>[quotes.last!.price, quotes.last!.warranty], <Object?>[90000, 'سنة على السباكة']);
       await _sentAndClosed(tester);
     });
 

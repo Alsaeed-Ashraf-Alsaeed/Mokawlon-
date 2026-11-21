@@ -4,7 +4,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../data/models/service_application_model.dart';
 import '../../data/text_cut.dart';
 
 /// The contractor's standing answers on the offer form.
@@ -32,6 +31,8 @@ class BidDefaults extends ChangeNotifier {
   // An offer never expires (the owner, 16 Nov 2026: «the offer should never expire»), so there is no
   // standing validity window any more; a value an older version saved is removed on the next save.
   static const String _validDaysKey = 'bidDefaultValidDays';
+  // «شروط السعر» left the offer sheet (the owner, 20 Nov 2026: «pricing constraints toggel now remove it»), so there is no
+  // standing materials answer any more; a value an older version saved is removed on the next save.
   static const String _materialsKey = 'bidDefaultMaterials';
   // No tax is asked any more (the owner, 18 Nov 2026); a value an older version saved is removed on the next save.
   static const String _vatKey = 'bidDefaultVat';
@@ -40,17 +41,13 @@ class BidDefaults extends ChangeNotifier {
   static const int maxMessageLength = 500;
 
   String _message = '';
-  QuoteMaterials _materials = QuoteMaterials.unspecified;
 
   SharedPreferences? _prefs;
 
   String get message => _message;
-  QuoteMaterials get materials => _materials;
 
   /// Whether anything has been set up worth pre-filling from.
-  bool get hasAny =>
-      _message.trim().isNotEmpty ||
-      _materials != QuoteMaterials.unspecified;
+  bool get hasAny => _message.trim().isNotEmpty;
 
   /// Never throws: a device that cannot read its preferences must still let the
   /// contractor bid, just without the shortcut.
@@ -58,25 +55,20 @@ class BidDefaults extends ChangeNotifier {
     try {
       _prefs = await SharedPreferences.getInstance();
       _message = _clampMessage(_prefs?.getString(_messageKey) ?? '');
-      _materials = _materialsFromName(_prefs?.getString(_materialsKey));
     } catch (e, s) {
       debugPrint('BidDefaults.load failed: $e');
       debugPrintStack(stackTrace: s);
     }
   }
 
-  Future<void> save({
-    required String message,
-    required QuoteMaterials materials,
-  }) async {
+  Future<void> save({required String message}) async {
     _message = _clampMessage(message);
-    _materials = materials;
 
     try {
       _prefs ??= await SharedPreferences.getInstance();
       await _prefs?.setString(_messageKey, _message);
       await _prefs?.remove(_validDaysKey);
-      await _prefs?.setString(_materialsKey, _materials.name);
+      await _prefs?.remove(_materialsKey);
       await _prefs?.remove(_vatKey);
     } catch (e, s) {
       debugPrint('BidDefaults.save failed: $e');
@@ -85,19 +77,9 @@ class BidDefaults extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> clear() => save(
-        message: '',
-        materials: QuoteMaterials.unspecified,
-      );
+  Future<void> clear() => save(message: '');
 
   static String _clampMessage(String raw) {
     return cutText(raw.trim(), maxMessageLength);
-  }
-
-  static QuoteMaterials _materialsFromName(String? raw) {
-    for (final QuoteMaterials value in QuoteMaterials.values) {
-      if (value.name == raw) return value;
-    }
-    return QuoteMaterials.unspecified;
   }
 }

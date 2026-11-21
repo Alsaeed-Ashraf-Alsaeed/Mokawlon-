@@ -3,7 +3,6 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/data/models/profile_completeness.dart';
-import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/favourites/bid_defaults.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -272,19 +271,24 @@ void main() {
     test('nothing is pre-filled until something is set', () {
       expect(BidDefaults.instance.hasAny, isFalse);
       expect(BidDefaults.instance.message, '');
-      expect(BidDefaults.instance.materials, QuoteMaterials.unspecified);
     });
 
     test('defaults round-trip across a restart', () async {
-      await BidDefaults.instance.save(
-        message: 'خبرة 12 سنة في التشطيبات',
-        materials: QuoteMaterials.included,
-      );
+      await BidDefaults.instance.save(message: 'خبرة 12 سنة في التشطيبات');
       await BidDefaults.instance.load();
 
       expect(BidDefaults.instance.message, 'خبرة 12 سنة في التشطيبات');
-      expect(BidDefaults.instance.materials, QuoteMaterials.included);
       expect(BidDefaults.instance.hasAny, isTrue);
+    });
+
+    test('no materials answer is kept: «شروط السعر» left the sheet (the owner, 20 Nov 2026), and an older version\'s saved one '
+        'pre-fills nothing and is removed on the next save', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{'bidDefaultMaterials': 'included'});
+      await BidDefaults.instance.load();
+      expect(BidDefaults.instance.hasAny, isFalse, reason: 'an old materials answer alone pre-fills nothing');
+      await BidDefaults.instance.save(message: 'شيء');
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey('bidDefaultMaterials'), isFalse);
     });
 
     test('no validity window is kept: an older version\'s saved one is removed on the next save', () async {
@@ -292,24 +296,18 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{'bidDefaultValidDays': 30});
       await BidDefaults.instance.load();
       expect(BidDefaults.instance.hasAny, isFalse, reason: 'an old window alone pre-fills nothing');
-      await BidDefaults.instance.save(message: 'شيء', materials: QuoteMaterials.unspecified);
+      await BidDefaults.instance.save(message: 'شيء');
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey('bidDefaultValidDays'), isFalse);
     });
 
     test('the message is capped at the offer field\'s own limit', () async {
-      await BidDefaults.instance.save(
-        message: 'ا' * 5000,
-        materials: QuoteMaterials.unspecified,
-      );
+      await BidDefaults.instance.save(message: 'ا' * 5000);
       expect(BidDefaults.instance.message.length, BidDefaults.maxMessageLength);
     });
 
     test('clearing resets everything', () async {
-      await BidDefaults.instance.save(
-        message: 'شيء',
-        materials: QuoteMaterials.excluded,
-      );
+      await BidDefaults.instance.save(message: 'شيء');
       await BidDefaults.instance.clear();
       expect(BidDefaults.instance.hasAny, isFalse);
     });

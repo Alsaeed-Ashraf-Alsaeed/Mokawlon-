@@ -56,6 +56,10 @@ const List<String> _wireCodes = <String>[
   'job_not_ended',
   // 0489 (owner, 18 Nov): a price talk's 422s — a new price with no message, no price, a message past 280 code points.
   'note_required', 'price_required', 'note_too_long',
+  // 0501 (the offer sheet, owner 20-21 Nov): D13's terms by name. Its 409 `round_open` is a CONFLICT reason (below).
+  'line_unnamed', 'line_amount', 'too_many_lines', 'lines_required', 'lines_mismatch', 'total_required',
+  'period_incomplete', 'period_backwards', 'period_too_long', 'start_in_past', 'start_too_far', 'warranty_too_long',
+  'stages_undated', 'period_required', 'stage_unpriced', 'stage_outside_period', 'stage_same_end',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
@@ -117,6 +121,32 @@ void main() {
     expect(said.values.toSet().length, said.length, reason: 'two refusals read the same');
     // The round door's other refusals keep the sentences they had: a closed project, a block.
     expect(<String>[conflict('not_open'), conflict('blocked')], <String>['لم يعد هذا الطلب يستقبل عروضًا', 'لا يمكن التواصل مع هذا الحساب']);
+  });
+
+  // 0501, written out — not read from the table under test: each term the server checks by name reads as its own sentence,
+  // the same the sheet says before it sends, and the open round as a 409.
+  test('THE OFFER SHEET\'S TERMS each read as their own sentence, and the open round\'s 409 says why the price is held', () {
+    String code(String c, String field) => apiMessage(ApiException(422, c, extra: <String, dynamic>{'field': field}));
+    final Map<String, String> said = <String, String>{
+      'line_unnamed': code('line_unnamed', 'priceLines'),
+      'lines_required': code('lines_required', 'priceLines'),
+      'total_required': code('total_required', 'price'),
+      'period_incomplete': code('period_incomplete', 'startsOn'),
+      'start_in_past': code('start_in_past', 'startsOn'),
+      'stage_same_end': code('stage_same_end', 'proposedStages'),
+      'warranty_too_long': code('warranty_too_long', 'warranty'),
+      'round_open': apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'round_open', 'field': 'price'})),
+    };
+    expect(said, <String, String>{
+      'line_unnamed': 'اكتب اسمًا لكل بند',
+      'lines_required': 'أضف بندًا واحدًا على الأقل بسعره',
+      'total_required': 'اكتب السعر الإجمالي، أو اختر سعر بالبنود',
+      'period_incomplete': 'اختر تاريخ البدء وتاريخ الانتهاء معًا',
+      'start_in_past': 'تاريخ البدء مضى، اختر تاريخًا جديدًا',
+      'stage_same_end': 'لكل مرحلة تاريخ انتهاء مختلف',
+      'warranty_too_long': 'الضمان أطول من 120 حرفًا',
+      'round_open': 'بانتظار الرد على السعر المقترح: لا يمكن تغيير السعر أو المبالغ الآن',
+    });
   });
 
   test('D14\'s refusals read as their own sentences — a quote already decided on, and one withdrawn too often inside the hour', () {

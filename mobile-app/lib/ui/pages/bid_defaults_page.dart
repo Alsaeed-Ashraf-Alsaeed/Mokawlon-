@@ -4,7 +4,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../data/models/service_application_model.dart';
 import '../../logic/favourites/bid_defaults.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -22,7 +21,6 @@ class BidDefaultsPage extends StatefulWidget {
 
 class _BidDefaultsPageState extends State<BidDefaultsPage> {
   late final TextEditingController _message;
-  late QuoteMaterials _materials;
 
   bool _saving = false;
 
@@ -31,7 +29,6 @@ class _BidDefaultsPageState extends State<BidDefaultsPage> {
     super.initState();
     final BidDefaults defaults = BidDefaults.instance;
     _message = TextEditingController(text: defaults.message);
-    _materials = defaults.materials;
   }
 
   @override
@@ -42,10 +39,7 @@ class _BidDefaultsPageState extends State<BidDefaultsPage> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    await BidDefaults.instance.save(
-      message: _message.text,
-      materials: _materials,
-    );
+    await BidDefaults.instance.save(message: _message.text);
     if (!mounted) return;
     setState(() => _saving = false);
     showDoneToast('تم حفظ عرضك الافتراضي', context);
@@ -80,49 +74,12 @@ class _BidDefaultsPageState extends State<BidDefaultsPage> {
                 textAlign: TextAlign.right,
                 style: AppTheme.body,
                 decoration: InputDecoration(
-                  hintText: 'خبرتك، وطريقة تنفيذك، وما يشمله السعر عادة',
+                  hintText: 'خبرتك، وطريقة تنفيذك، وما يشمله السعر وما لا يشمله عادة',
                   hintStyle: AppTheme.caption,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10.r),
                   ),
                 ),
-              ),
-              SizedBox(height: 14.h),
-              _label('المواد'),
-              SizedBox(height: 8.h),
-              Row(
-                children: <Widget>[
-                  for (final QuoteMaterials option in QuoteMaterials.values)
-                    Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(left: 6.w),
-                        child: GestureDetector(
-                          onTap: () => setState(() => _materials = option),
-                          child: Container(
-                            height: 40.h,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: option == _materials
-                                  ? AppTheme.accent
-                                  : AppTheme.tint,
-                              borderRadius: BorderRadius.circular(10.r),
-                            ),
-                            child: Text(
-                              option.label,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 11.r,
-                                fontWeight: FontWeight.bold,
-                                color: option == _materials
-                                    ? Colors.white
-                                    : AppTheme.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
               ),
               SizedBox(height: 22.h),
               SizedBox(
@@ -156,7 +113,7 @@ class _BidDefaultsPageState extends State<BidDefaultsPage> {
                         await BidDefaults.instance.clear();
                         if (!mounted) return;
                         _message.clear();
-                        setState(() => _materials = QuoteMaterials.unspecified);
+                        setState(() {});
                         // `mounted` covers the State and its setState above; the
                         // toast goes through this element, whose lifetime is
                         // separate.

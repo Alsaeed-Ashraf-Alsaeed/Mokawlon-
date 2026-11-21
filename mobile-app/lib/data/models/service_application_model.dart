@@ -166,6 +166,7 @@ class ProposedStage {
     this.amount = 0,
     this.durationDays = 0,
     this.note = '',
+    this.endsOn = '',
   });
 
   /// Stable, so the plan seeded from this keeps its identity if the contractor
@@ -190,8 +191,15 @@ class ProposedStage {
 
   static const int maxNoteLength = 280;
 
+  /// The day this milestone ends (YYYY-MM-DD, a Riyadh calendar day), or '' when it has none: a milestone of an offer
+  /// filed before the period (0501), whose days are [durationDays]. The owner, 20 Nov 2026: «the milestones should be
+  /// the name the price and the end date». It starts the day after the one before it ends, the first on the offer's start.
+  final String endsOn;
+
   /// A milestone's name, at most: the API's and the column's limit (0040, `title` 1–120).
   static const int maxTitleLength = 120;
+
+  bool get hasEnd => endsOn.isNotEmpty;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
@@ -199,6 +207,7 @@ class ProposedStage {
         'amount': amount,
         'durationDays': durationDays,
         'note': note,
+        'endsOn': endsOn,
       };
 
   factory ProposedStage.fromJson(Map<dynamic, dynamic> json) {
@@ -216,9 +225,53 @@ class ProposedStage {
               ? kMaxQuoteDurationDays
               : rawDays.toInt()),
       note: clampRoundNote(asString(json['note'])),
+      endsOn: quoteDay(json['endsOn']),
     );
   }
 }
+
+/// A calendar day as the API writes one (YYYY-MM-DD, a real day), or '' for anything else: null, a moment, a typo.
+String quoteDay(Object? v) {
+  if (v is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(v)) return '';
+  final DateTime? d = DateTime.tryParse('${v}T00:00:00Z');
+  if (d == null) return '';
+  final String back = '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  return back == v ? v : '';
+}
+
+/// How an offer is priced (0501; the owner, 20 Nov 2026: «two types to decide the price total or parts»): a typed total the
+/// lines explain («سعر إجمالي»), or the sum of its own lines («سعر بالبنود»).
+enum QuotePriceMode { total, parts }
+
+/// One of the offer's own price lines (0501): a name of the contractor's choosing and its amount. Seen by the project's
+/// customer and the contractor only (`quote_price_lines`' row policies), never by a rival.
+class QuotePriceLine {
+  const QuotePriceLine({required this.label, required this.amount});
+
+  final String label;
+
+  /// Saudi riyals, above zero once it is sent.
+  final num amount;
+
+  /// A line's name, at most: the API's limit (PRICE_LINES_IN, 60).
+  static const int maxLabelLength = 60;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{'label': label, 'amount': amount};
+
+  factory QuotePriceLine.fromJson(Map<dynamic, dynamic> json) {
+    final num raw = asNum(json['amount']);
+    return QuotePriceLine(
+      label: asString(json['label']),
+      amount: raw <= 0 ? 0 : (raw > kMaxQuotePrice ? kMaxQuotePrice : raw),
+    );
+  }
+}
+
+/// The most price lines an offer carries: the API's (0501, `too_many_lines`).
+const int kMaxPriceLines = 20;
+
+/// A warranty line's length, at most: the API's and the column's (0501, 120 code points).
+const int kMaxWarrantyLength = 120;
 
 /// How many rounds one negotiation may run to: twenty (0489; the owner, 18 Nov 2026, «… and so on till one agrees», with
 /// twenty as the bound picked for it). The round door refuses a twenty-first round of ANY kind (`rounds_full`), an
@@ -437,7 +490,13 @@ class ServiceApplication {
     this.lostToHire = false,
     this.filedPrice = 0,
     this.filedDurationDays = 0,
-  })  : proposedStages = <ProposedStage>[
+    this.priceMode = QuotePriceMode.total,
+    this.startsOn = '',
+    this.endsOn = '',
+    List<QuotePriceLine>? priceLines,
+    this.warranty = '',
+  })  : priceLines = <QuotePriceLine>[...(priceLines ?? const <QuotePriceLine>[]).take(kMaxPriceLines)],
+        proposedStages = <ProposedStage>[
           ...(proposedStages ?? const <ProposedStage>[])
               .take(kMaxProposedStages),
         ],
@@ -486,6 +545,22 @@ class ServiceApplication {
   /// `fromJson`, never written by [toJson].
   final num filedPrice;
   final int filedDurationDays;
+
+  /// How the price is set (0501): a typed total its [priceLines] explain, or their sum.
+  final QuotePriceMode priceMode;
+
+  /// When the work runs (0501): two Riyadh calendar days (YYYY-MM-DD), both or neither; '' and '' for an offer whose
+  /// period waits for the visit, and for one filed before the period, whose length is [durationDays] alone.
+  final String startsOn;
+  final String endsOn;
+
+  /// The offer's own price lines (0501), in their order; an older offer's four cost lines read as lines by the server.
+  final List<QuotePriceLine> priceLines;
+
+  /// «الضمان» (0501; the owner, 21 Nov 2026: «3-yes»): one line of what is guaranteed and for how long, or ''.
+  final String warranty;
+
+  bool get hasPeriod => startsOn.isNotEmpty && endsOn.isNotEmpty;
 
   /// The offer's own terms as filed, or null where nobody can say any more: the server's [filedPrice] when it sent one,
   /// else the price that stands while no round has moved it — the contractor's own new price, or any price agreed, moves
@@ -845,6 +920,13 @@ class ServiceApplication {
         'proposedStages': <Map<String, dynamic>>[
           for (final ProposedStage s in proposedStages) s.toJson(),
         ],
+        'priceMode': priceMode.name,
+        'startsOn': startsOn,
+        'endsOn': endsOn,
+        'priceLines': <Map<String, dynamic>>[
+          for (final QuotePriceLine l in priceLines) l.toJson(),
+        ],
+        'warranty': warranty,
       };
 
   /// Tolerates missing and wrong-typed fields — one malformed application must
@@ -922,6 +1004,16 @@ class ServiceApplication {
           : (asNum(json['filedDurationDays']) > kMaxQuoteDurationDays
               ? kMaxQuoteDurationDays
               : asNum(json['filedDurationDays']).toInt()),
+      priceMode: json['priceMode'] == 'parts' ? QuotePriceMode.parts : QuotePriceMode.total,
+      // Both or neither, as the server keeps them (0501's applications_period_both).
+      startsOn: quoteDay(json['startsOn']).isEmpty || quoteDay(json['endsOn']).isEmpty ? '' : quoteDay(json['startsOn']),
+      endsOn: quoteDay(json['startsOn']).isEmpty || quoteDay(json['endsOn']).isEmpty ? '' : quoteDay(json['endsOn']),
+      priceLines: <QuotePriceLine>[
+        for (final dynamic raw in asList(json['priceLines']))
+          if (raw is Map) QuotePriceLine.fromJson(raw),
+      ],
+      // The server holds it to 120 code points (0501's applications_warranty_length).
+      warranty: asString(json['warranty']).trim(),
     );
   }
 }

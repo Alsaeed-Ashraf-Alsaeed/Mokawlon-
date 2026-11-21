@@ -104,15 +104,17 @@ void main() {
       final http.Request req = s.requests.single;
       expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['PUT', '/api/v1/requests/$_p1/applications/me', 'Bearer acc']);
       final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
-      // Written out, not read from the mapper: the route's own list (`additionalProperties: false`).
+      // Written out, not read from the mapper: the offer sheet's shape (0501; the owner, 20 Nov 2026), every key of it in the
+      // route's own list (`additionalProperties: false`), and nothing of tax, validity, «شروط السعر» or the fixed cost lines,
+      // which the sheet no longer asks (the stored ones are not sent back).
       expect(body.keys.toSet(), <String>{
-        'message', 'price', 'durationDays', 'validDays', 'materials', 'vat', 'vatRate',
-        'costLabour', 'costMaterials', 'costEquipment', 'costOther', 'proposedStages',
+        'message', 'price', 'priceMode', 'priceLines', 'startsOn', 'endsOn', 'durationDays', 'warranty', 'proposedStages',
       });
-      expect(<Object?>[body['materials'], body['vat'], body['validDays']], <Object?>['included', 'excluded', 400]);
+      expect(<Object?>[body['priceMode'], body['priceLines'], body['startsOn'], body['endsOn'], body['durationDays'], body['warranty']],
+          <Object?>['total', <dynamic>[], null, null, 30, ''], reason: 'no period: the days are the offer\'s own');
       expect(body['proposedStages'], <Map<String, dynamic>>[
         <String, dynamic>{'stageKey': 'p1', 'title': 'الأساسات', 'amount': 20000, 'durationDays': 10, 'note': 'حفر'},
-      ]);
+      ], reason: 'a milestone with no end date sends none: it keeps the one stored under its key');
     }
   });
 

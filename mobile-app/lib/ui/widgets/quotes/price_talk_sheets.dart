@@ -213,7 +213,8 @@ class _StageAmounts {
     return total;
   }
 
-  /// The milestones as typed: each keeps its key, title, days and words; only its amount moves.
+  /// The milestones as typed: each keeps its key, title, days, words and end date (0501: a round moves no date); only its
+  /// amount moves.
   List<ProposedStage> get typed => <ProposedStage>[
         for (int i = 0; i < stages.length; i++)
           ProposedStage(
@@ -222,6 +223,7 @@ class _StageAmounts {
             amount: amountAt(i),
             durationDays: stages[i].durationDays,
             note: stages[i].note,
+            endsOn: stages[i].endsOn,
           ),
       ];
 

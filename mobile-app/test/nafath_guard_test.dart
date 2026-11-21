@@ -208,7 +208,7 @@ void main() {
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _acceptPrice(', 'showStagesToAcceptSheet('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _declinePrice(', 'showDeclinePriceSheet('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _openCounterSheet(', 'showNewPriceSheet('),
-      ('lib/ui/widgets/applications_section.dart', 'Future<void> _openApplySheet() async {', '_messageController.text'),
+      ('lib/ui/widgets/applications_section.dart', 'Future<void> _openApplySheet() async {', 'showModalBottomSheet<void>('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _writeVisit(', 'setSiteVisitFromCubit('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _approve(', 'approveApplicationFromCubit('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _message(ServiceApplication application) async {', 'chatCubit.open('),

@@ -146,6 +146,25 @@ const Map<String, String> kApiMessages = <String, String>{
   'not_configured': 'الخدمة غير متاحة حالياً',
   'internal': 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى',
   'network': 'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت',
+  // 0501 (the offer sheet, the owner, 20-21 Nov 2026): D13's terms, each by its own name — the same words the sheet says
+  // before it sends (quote_form.dart's quoteSheetProblem), for what only the server can see or a build that did not check.
+  'line_unnamed': 'اكتب اسمًا لكل بند',
+  'line_amount': 'اكتب مبلغ كل بند بالأرقام',
+  'too_many_lines': 'عدد البنود أكثر من المسموح',
+  'lines_required': 'أضف بندًا واحدًا على الأقل بسعره',
+  'lines_mismatch': 'مجموع البنود لا يساوي السعر، راجع البنود ثم أرسل مرة أخرى',
+  'total_required': 'اكتب السعر الإجمالي، أو اختر سعر بالبنود',
+  'period_incomplete': 'اختر تاريخ البدء وتاريخ الانتهاء معًا',
+  'period_backwards': 'تاريخ الانتهاء قبل تاريخ البدء',
+  'period_too_long': 'المدة أطول من الحد المسموح',
+  'start_in_past': 'تاريخ البدء مضى، اختر تاريخًا جديدًا',
+  'start_too_far': 'تاريخ البدء بعيد، اختر تاريخًا خلال سنة',
+  'warranty_too_long': 'الضمان أطول من 120 حرفًا',
+  'stages_undated': 'اختر تاريخ انتهاء كل مرحلة',
+  'period_required': 'حدد السعر والمدة لتبقى المراحل، أو احذفها',
+  'stage_unpriced': 'اكتب سعرًا لكل مرحلة',
+  'stage_outside_period': 'تاريخ انتهاء إحدى المراحل خارج مدة التنفيذ',
+  'stage_same_end': 'لكل مرحلة تاريخ انتهاء مختلف',
 };
 
 /// The reasons a `conflict` carries, each its own sentence.
@@ -194,6 +213,8 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'same_price': 'هذا هو السعر الحالي، اكتب سعرًا مختلفًا',
   'already_agreed': 'تم الاتفاق على السعر، ولا يمكن تغييره',
   'stages_mismatch': 'مبالغ المراحل لا تساوي السعر، عدّلها أولًا',
+  // 0501: while a price round waits for its answer, the price and every amount are the talk's (D13's 409 round_open).
+  'round_open': 'بانتظار الرد على السعر المقترح: لا يمكن تغيير السعر أو المبالغ الآن',
   // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
   // side, and only when one is proposed.
   'quote_not_live': 'لم يعد هذا العرض قائمًا لترتيب معاينة',

@@ -1664,14 +1664,11 @@ class UsersCubit extends Cubit<UserStates> {
     required String message,
     num price = 0,
     int durationDays = 0,
-    QuoteMaterials materials = QuoteMaterials.unspecified,
-    int validDays = 0,
-    num costLabour = 0,
-    num costMaterials = 0,
-    num costEquipment = 0,
-    num costOther = 0,
-    QuoteVat vat = QuoteVat.unspecified,
-    num vatRate = 0,
+    QuotePriceMode priceMode = QuotePriceMode.total,
+    List<QuotePriceLine> priceLines = const <QuotePriceLine>[],
+    String startsOn = '',
+    String endsOn = '',
+    String warranty = '',
     List<ProposedStage> proposedStages = const <ProposedStage>[],
   }) async {
     final UserModel? me = currentUserModel;
@@ -1708,27 +1705,21 @@ class UsersCubit extends Cubit<UserStates> {
       date: DateTime.now().toString(),
       price: safePrice,
       durationDays: safeDuration,
-      materials: materials,
-      validDays: validDays <= 0
-          ? 0
-          : (validDays > kMaxQuoteDurationDays
-              ? kMaxQuoteDurationDays
-              : validDays),
+      // The offer sheet's terms (0501): each through the model's own reading, the one clamp for every field of them,
+      // and no more lines than the API takes; the period both or neither.
+      priceMode: priceMode,
+      priceLines: <QuotePriceLine>[
+        for (final QuotePriceLine line in priceLines.take(kMaxPriceLines)) QuotePriceLine.fromJson(line.toJson()),
+      ],
+      startsOn: quoteDay(startsOn).isEmpty || quoteDay(endsOn).isEmpty ? '' : startsOn,
+      endsOn: quoteDay(startsOn).isEmpty || quoteDay(endsOn).isEmpty ? '' : endsOn,
+      warranty: warranty.trim(),
       // Copied onto the offer so "عروضي" can render it without reading the
       // parent request back. Excerpted, because the full details can run to
       // 4000 characters and this is one line on a card.
       projectSummary: _excerpt(askedService.serviceDetails),
       projectLocation: askedService.location,
       customerName: askedService.customerName,
-      // Clamped here too, for the same reason the price is: this is the last
-      // place these are ordinary Dart before they become a document other
-      // people make decisions against.
-      costLabour: _safeMoney(costLabour),
-      costMaterials: _safeMoney(costMaterials),
-      costEquipment: _safeMoney(costEquipment),
-      costOther: _safeMoney(costOther),
-      vat: vat,
-      vatRate: vatRate <= 0 ? 0 : (vatRate > kMaxVatRate ? kMaxVatRate : vatRate),
       // The milestones too, where every other term is clamped (rev, H5-1b-3a): each through
       // `ProposedStage.fromJson`, the one clamp for every field of a stage, and no more than the
       // twelve the API takes. Unclamped, one typed past D13's bounds lost the whole save to a 400.

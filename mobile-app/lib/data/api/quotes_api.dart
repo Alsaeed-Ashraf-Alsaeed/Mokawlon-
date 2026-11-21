@@ -221,12 +221,15 @@ Map<String, dynamic> roundToApi(QuoteRound r, {List<ProposedStage>? stages}) => 
       if (stages != null && r.kind != RoundKind.declined) 'proposedStages': stagesToApi(stages),
     };
 
-/// Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey`.
+/// Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey`. Its end date only when it has one
+/// (0501): a milestone sent without `endsOn` keeps the date stored under its key, so a round's re-split, or a stage of an
+/// older offer, never clears one.
 List<Map<String, dynamic>> stagesToApi(List<ProposedStage> stages) => <Map<String, dynamic>>[
       for (final ProposedStage s in stages)
         <String, dynamic>{
           'stageKey': s.id, 'title': s.title, 'amount': s.amount,
           'durationDays': s.durationDays, 'note': s.note,
+          if (s.hasEnd) 'endsOn': s.endsOn,
         },
     ];
 
@@ -287,10 +290,21 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       'costEquipment': q['costEquipment'] ?? 0,
       'costOther': q['costOther'] ?? 0,
       'negotiation': q['negotiation'] ?? 'none',
-      // What the offer was filed at before the talk moved it, where a server says so (no server does yet, 0489): the card
-      // strikes it beside the price that stands. Absent, the key is not written.
+      // What the offer was filed at before the talk moved it (0501's `filedPrice`; a server before it sends none): the card
+      // strikes it beside the price that stands. Absent, the key is not written. 0501 keeps no days of its own as sent: a
+      // talk moves the price alone (the period never), so the days as sent are the offer's own.
       if (q['filedPrice'] != null) 'filedPrice': q['filedPrice'],
-      if (q['filedDurationDays'] != null) 'filedDurationDays': q['filedDurationDays'],
+      if (q['filedDurationDays'] != null) 'filedDurationDays': q['filedDurationDays']
+      else if (q['filedPrice'] != null) 'filedDurationDays': q['durationDays'] ?? 0,
+      // The offer sheet's terms (0501): how it is priced, its own lines, when it runs, its warranty.
+      'priceMode': q['priceMode'] ?? 'total',
+      'startsOn': q['startsOn'],
+      'endsOn': q['endsOn'],
+      'priceLines': <Map<String, dynamic>>[
+        for (final Object? l in (q['priceLines'] is List ? q['priceLines'] as List : const <dynamic>[]))
+          if (l is Map) <String, dynamic>{'label': l['label'] ?? '', 'amount': l['amount'] ?? 0},
+      ],
+      'warranty': q['warranty'] ?? '',
       'visitAt': q['visitAt'] ?? '',
       'visitStatus': q['visitStatus'] ?? 'none',
       // D12's, relative to the caller (H5-1d); D11 and D19 carry it inside `visit`.
@@ -302,7 +316,7 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
           if (s is Map)
             <String, dynamic>{
               'id': s['stageKey'] ?? '', 'title': s['title'] ?? '', 'amount': s['amount'] ?? 0,
-              'durationDays': s['durationDays'] ?? 0, 'note': s['note'] ?? '',
+              'durationDays': s['durationDays'] ?? 0, 'note': s['note'] ?? '', 'endsOn': s['endsOn'],
             },
       ],
     };
@@ -310,17 +324,20 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
 /// A quote as D13 takes it — its TERMS, key for key the API's `QuoteDraft`, and nothing about its
 /// standing: no status, no date, no contractor, no visit, no negotiation. The body is
 /// `additionalProperties: false`, so a key more is a 400 rather than a key ignored.
+///
+/// The offer sheet's shape (0501; the owner, 20 Nov 2026): the price and how it is set, its own lines, the period (null and
+/// null when there is none, which clears a stored one), the warranty and the milestones with their end dates. Nothing of
+/// tax, validity, «شروط السعر» or the four fixed cost lines: the sheet no longer asks them (the owner: «not Vat should be
+/// icluded by the app», «pricing constraints toggel now remove it»), and the server writes their defaults. The days follow
+/// the period on the server, and are sent only where there is no period, as the length of an older offer.
 Map<String, dynamic> quoteDraftToApi(ServiceApplication a) => <String, dynamic>{
       'message': a.message,
       'price': a.price,
-      'durationDays': a.durationDays,
-      'validDays': a.validDays,
-      'materials': a.materials.name,
-      'vat': a.vat.name,
-      'vatRate': a.vatRate,
-      'costLabour': a.costLabour,
-      'costMaterials': a.costMaterials,
-      'costEquipment': a.costEquipment,
-      'costOther': a.costOther,
+      'priceMode': a.priceMode.name,
+      'priceLines': <Map<String, dynamic>>[for (final QuotePriceLine l in a.priceLines) l.toJson()],
+      'startsOn': a.hasPeriod ? a.startsOn : null,
+      'endsOn': a.hasPeriod ? a.endsOn : null,
+      if (!a.hasPeriod) 'durationDays': a.durationDays,
+      'warranty': a.warranty,
       'proposedStages': stagesToApi(a.proposedStages),
     };
