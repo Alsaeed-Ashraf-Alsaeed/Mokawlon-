@@ -20,6 +20,10 @@ export const PROPOSED_STAGES_IN = {
       amount: { type: 'number', minimum: 0, maximum: 100000000 },
       durationDays: { type: 'integer', minimum: 0, maximum: 3650 },
       note: { type: 'string', maxLength: 280 },
+      // 0501: the milestone's last day (a calendar day, 'YYYY-MM-DD'), or null for one with days and no date. Left out,
+      // the milestone keeps the end date it had under its key (quote_stages_set), so a client that does not know the
+      // field re-files without losing it.
+      endsOn: { type: ['string', 'null'], format: 'date' },
     },
   },
 } as const;
@@ -31,11 +35,48 @@ export const PROPOSED_STAGES_OUT = {
     type: 'object',
     properties: {
       stageKey: { type: 'string' }, title: { type: 'string' }, amount: { type: 'number' },
-      durationDays: { type: 'integer' }, note: { type: 'string' },
+      durationDays: { type: 'integer' }, note: { type: 'string' }, endsOn: { type: ['string', 'null'] },
     },
-    required: ['stageKey', 'title', 'amount', 'durationDays', 'note'],
+    required: ['stageKey', 'title', 'amount', 'durationDays', 'note', 'endsOn'],
   },
 } as const;
+
+/**
+ * 0501: the contractor's own price lines as D13 takes them — a name and an amount each, at most twenty, in order,
+ * replaced whole. A blank name by either client's trim is the door's `line_unnamed`; an amount that rounds to no halala
+ * is its `line_amount`.
+ */
+export const PRICE_LINES_IN = {
+  type: 'array', maxItems: 20,
+  items: {
+    type: 'object', additionalProperties: false, required: ['label', 'amount'],
+    properties: {
+      label: { type: 'string', minLength: 1, maxLength: 60 },
+      amount: { type: 'number', exclusiveMinimum: 0, maximum: 100000000 },
+    },
+  },
+} as const;
+
+/** The same lines as a reader answers them (a quote filed before 0501 answers its cost_* as lines). */
+export const PRICE_LINES_OUT = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: { label: { type: 'string' }, amount: { type: 'number' } },
+    required: ['label', 'amount'],
+  },
+} as const;
+
+/** 0501: the offer's new terms as every reader of a quote answers them (D11, D12, D18, D19). */
+export const QUOTE_TERMS_OUT = {
+  priceMode: { type: 'string', enum: ['total', 'parts'] },
+  startsOn: { type: ['string', 'null'] }, endsOn: { type: ['string', 'null'] },
+  priceLines: PRICE_LINES_OUT,
+  // The price as the contractor last sent it (a round moves `price`, never this): «العرض كما أرسلته».
+  filedPrice: { type: 'number' },
+  warranty: { type: 'string' },
+} as const;
+export const QUOTE_TERMS_REQUIRED = ['priceMode', 'startsOn', 'endsOn', 'priceLines', 'filedPrice', 'warranty'] as const;
 
 /**
  * One round of a quote's negotiation as a reader answers it (D18's `rounds`, and inline as `thread`

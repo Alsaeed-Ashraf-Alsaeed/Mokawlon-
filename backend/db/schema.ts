@@ -479,7 +479,15 @@ export interface Applications {
   customerToldAt: Timestamp | null;
   decidedAt: Timestamp | null;
   durationDays: Generated<number>;
+  /**
+   * 0501: the last day of the work as offered; duration_days follows the two (applications_period_days).
+   */
+  endsOn: Timestamp | null;
   filedAt: Generated<Timestamp>;
+  /**
+   * 0501: the price as the contractor last sent it through D13 (a filing, or an edit that moved the price); a price round moves price, never this. NULL: filed before 0501 or loaded, read as price.
+   */
+  filedPrice: Numeric | null;
   id: Generated<string>;
   legacyDateText: string | null;
   /**
@@ -490,7 +498,15 @@ export interface Applications {
   message: Generated<string>;
   negotiation: Generated<NegotiationStatus>;
   price: Generated<Numeric>;
+  /**
+   * 0501: how the offer is priced: total (a typed price, its lines explaining it) or parts (the sum of its quote_price_lines).
+   */
+  priceMode: Generated<string>;
   requestId: string;
+  /**
+   * 0501: the first day of the work as offered (Riyadh days); NULL with ends_on for an offer whose period follows a site visit.
+   */
+  startsOn: Timestamp | null;
   status: Generated<ApplicationStatus>;
   updatedAt: Generated<Timestamp>;
   validDays: Generated<number>;
@@ -499,6 +515,10 @@ export interface Applications {
   visitAt: Timestamp | null;
   visitProposedBy: string | null;
   visitStatus: Generated<VisitStatus>;
+  /**
+   * 0501: the offer's warranty in one line (the owner, 21 Nov 2026), at most 120 characters; empty for none.
+   */
+  warranty: Generated<string>;
   withdrawnAt: Timestamp | null;
 }
 
@@ -1821,6 +1841,10 @@ export interface ProposedStages {
   amount: Generated<Numeric>;
   applicationId: string;
   durationDays: Generated<number>;
+  /**
+   * 0501: the milestone's last day as offered; each runs from the day after the one before it ends (the first from the offer's starts_on). NULL: a milestone of the old shape, with days and no date. Written by quote_stages_set alone.
+   */
+  endsOn: Timestamp | null;
   id: Generated<string>;
   note: Generated<string>;
   ordinal: number;
@@ -1851,6 +1875,13 @@ export interface PushTokens {
   platform: DevicePlatform;
   token: string;
   updatedAt: Generated<Timestamp>;
+}
+
+export interface QuotePriceLines {
+  amount: Numeric;
+  applicationId: string;
+  label: string;
+  ordinal: number;
 }
 
 export interface RateLimits {
@@ -2523,6 +2554,7 @@ export interface DB {
   proposedStages: ProposedStages;
   pushQuota: PushQuota;
   pushTokens: PushTokens;
+  quotePriceLines: QuotePriceLines;
   rateLimits: RateLimits;
   ratingReminders: RatingReminders;
   regaChecks: RegaChecks;

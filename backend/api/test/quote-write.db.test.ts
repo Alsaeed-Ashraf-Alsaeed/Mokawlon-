@@ -261,18 +261,21 @@ describe('filing a quote (D13)', () => {
         WHERE account_id = $1 AND target_id = $2 AND type = 'applicationUpdate' AND title = 'تم تحديث عرض سعر على مشروعك'`, [customer.id, id])).rows;
     await quote(app, contractor, id, { price: 42000 });
     assert.deepEqual(await changed(), [], 'a new quote was announced as a change');
+    // 0501 (the owner, 20 Nov 2026: the offer sheet; the plan's §1.4b-12, §14.7): the words carry the price, and a save that
+    // MOVES the price is told every time; the quarter hour holds only saves that leave it as it was.
     await quote(app, contractor, id, { price: 39000 });
-    assert.deepEqual(await changed(), [{ title: 'تم تحديث عرض سعر على مشروعك', body: 'حدّث مقاول عرضه على مشروعك.', actor_id: contractor.id, target_type: 'request' }]);
+    assert.deepEqual(await changed(), [{ title: 'تم تحديث عرض سعر على مشروعك', body: 'حدّث مقاول عرضه: 39,000 ريال', actor_id: contractor.id, target_type: 'request' }]);
+    await quote(app, contractor, id, { price: 39000, message: 'تصحيح خطأ إملائي' });
+    assert.equal((await changed()).length, 1, 'two saves of one price inside a quarter hour told twice');
     await quote(app, contractor, id, { price: 38000 });
-    assert.equal((await changed()).length, 1, 'two saves inside a quarter hour told twice');
+    assert.equal((await changed()).length, 2, 'a moved price waited for the quarter hour');
     await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND target_id = $2", [customer.id, id]);
-    await quote(app, contractor, id, { price: 37000 });
-    assert.equal((await changed()).length, 2, 'a save a quarter hour later told nobody');
+    await quote(app, contractor, id, { price: 38000, message: 'تصحيح آخر' });
+    assert.equal((await changed()).length, 3, 'a save a quarter hour later told nobody');
     // A save the milestones refuse is rolled back with its notice.
-    await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND target_id = $2", [customer.id, id]);
     const dup = [{ stageKey: 'a', title: 'أ' }, { stageKey: 'a', title: 'ب' }];
     assert.notEqual((await quote(app, contractor, id, { price: 36000, proposedStages: dup })).statusCode, 200);
-    assert.equal((await changed()).length, 2, 'a refused save told the customer');
+    assert.equal((await changed()).length, 3, 'a refused save told the customer');
     await app.close();
   });
 
@@ -319,7 +322,11 @@ describe('filing a quote (D13)', () => {
               visit_proposed_by = $3, negotiation = 'countered' WHERE id = $1`,
       [appId, when, customer.id]);
 
-    const again = await quote(app, contractor, id, { price: 12500, message: 'سعر محدّث' });
+    // 0501 (the plan's §1.4b-11): while a counter waits for an answer the price is the talk's, so a re-file that moves it is
+    // refused by name; the rest of the offer stays editable, and that re-file is the one this test is about.
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 12500, message: 'سعر محدّث' })),
+      { status: 409, code: 'conflict', reason: 'round_open', field: 'price' });
+    const again = await quote(app, contractor, id, { price: 10000, message: 'سعر محدّث' });
     assert.equal(again.statusCode, 200, JSON.stringify(again.json()));
     assert.equal(again.json().isNew, false, 'a re-file made a second quote');
     assert.equal(again.json().id, appId, 'the re-file did not land on the same row');
@@ -328,7 +335,7 @@ describe('filing a quote (D13)', () => {
       `SELECT price, message, visit_at, visit_status::text AS visit_status,
               visit_proposed_by, negotiation::text AS negotiation, status::text AS status
          FROM applications WHERE id = $1`, [appId])).rows[0];
-    assert.equal(Number(after_.price), 12500, 'the new terms were not written');
+    assert.equal(Number(after_.price), 10000, 'the price moved while a round waits');
     assert.equal(after_.message, 'سعر محدّث');
     // THE POINT OF THIS TEST. A contractor correcting a price must not cancel a visit the
     // customer accepted, and must not erase a negotiation the two of them are inside.

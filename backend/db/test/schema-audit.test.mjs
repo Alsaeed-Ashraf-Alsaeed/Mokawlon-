@@ -153,6 +153,9 @@ const APP_DEFINERS = [
   // H5-1a (0303): a quote's milestones, replaced whole. Derives the caller and finds THEIR quote on the
   // project; no quote of theirs there is `unknown`, one answer for not theirs and not there.
   { sig: 'quote_stages_set(uuid,jsonb)', call: "quote_stages_set($1, '[]'::jsonb)", open: null },
+  // 0501: a quote's price lines, replaced whole, on the milestones' terms: the caller's own quote on the project, and
+  // no quote of theirs there is `unknown`.
+  { sig: 'quote_price_lines_set(uuid,jsonb)', call: "quote_price_lines_set($1, '[]'::jsonb)", open: null },
   // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
   // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
   { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
@@ -463,8 +466,9 @@ const APP_DEFINERS = [
   // H5-1b-1 (0307): a new quote tells its customer. Derives the caller; "not yours" and "not there"
   // are one answer, so the probe's account id names no quote and is refused by name.
   { sig: 'quote_filed_tells_customer(uuid)', call: 'quote_filed_tells_customer($1)', open: null },
-  // NOTIFY-ALL B1 (0376): a re-filed quote tells its customer. The same caller and the same one answer.
-  { sig: 'quote_refiled_tells_customer(uuid)', call: 'quote_refiled_tells_customer($1)', open: null },
+  // NOTIFY-ALL B1 (0376): a re-filed quote tells its customer. The same caller and the same one answer. 0501 gave it the price
+  // before the save (defaulting, so the one-argument call still resolves to it).
+  { sig: 'quote_refiled_tells_customer(uuid,numeric)', call: 'quote_refiled_tells_customer($1, NULL)', open: null },
   // B9 (0489): a quote filed again after a withdrawal tells its customer as a new offer. The same caller and the same one answer.
   { sig: 'quote_reoffered_tells_customer(uuid)', call: 'quote_reoffered_tells_customer($1)', open: null },
   // W-8i (0343): A3 welcomes the account it made. No argument; the caller's own, and only in the transaction that
@@ -1257,8 +1261,10 @@ describe('every table can be addressed and secured', () => {
     // their policies (the two parties read their deal; a live account's ratings are public); the other two roles read neither.
     // `mokawlon_app` 110 -> 112: `milestones` and `project_asks` (0481), a project's milestones and the asks about them, read
     // under their policies (the hire's two people); the other two roles read neither.
+    // `mokawlon_app` 112 -> 113: `quote_price_lines` (0501), an offer's own price lines, read under its policies (the quote's
+    // contractor, its project's customer, a moderator); the other two roles read none.
     const EXPECTED_READABLE = {
-      mokawlon_app: 112, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 113, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -3121,6 +3127,8 @@ describe('nothing is declared and then forgotten', () => {
       'ad_photos_put', 'request_photos_put',
       'ad_trades_set',                                    // W-13c: the announcement's trades, through a door (0347)
       'quote_stages_set',                                // H5-1a: a quote's milestones, through a door (0303)
+      'quote_price_lines_set',                           // 0501: a quote's price lines, through a door
+      'quote_terms_check',                               // 0501: a save's terms checked together, by name
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'review_written_by_me',                              // and the rule the door and the button's question share (0313)
@@ -3218,6 +3226,8 @@ describe('nothing is declared and then forgotten', () => {
       'conversation_advert_label', 'trg_conversation_names_its_advert',   // a chat filed under an advert names it (0439)
       'trg_conversation_opened_by',                      // 0477: a chat names who opened it, so the sweep can tell the other
       'trg_applications_lost_to_hire_follows',           // 0479: a quote's hire mark goes with its state
+      'trg_applications_period_days',                    // 0501: an offer's days follow its period
+      'trg_quote_price_lines_offer',                     // 0501: a quote's price lines are its contractor's, frozen once hired
       'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
@@ -4052,6 +4062,10 @@ describe('a grant cannot be talked into anything', () => {
         // H5-1a: a quote's milestones, on the same terms — its own rows, an outcome and a count the
         // caller acts on once (0303).
         'quote_stages_set',
+        // 0501: a quote's price lines, on the same terms — its own rows, an outcome and a count the caller acts on once.
+        'quote_price_lines_set',
+        // 0501: the terms check writes nothing and answers nothing: it raises under a name or returns, read once by core.
+        'quote_terms_check',
         // 38: a milestone's evidence, on the same terms — its own rows, an outcome and a count
         // the caller acts on once (0268).
         'plan_stage_photos_set',

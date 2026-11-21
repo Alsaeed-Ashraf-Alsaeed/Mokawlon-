@@ -15,8 +15,8 @@
 
 import type { Queryer } from './properties.ts';
 import { decodeCursor, decodeOrder, cursorFor, BadCursorError, type OrderKey } from './cursor.ts';
-import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage } from './application-write.ts';
-import { PROPOSED_STAGES_SQL, stagesOf } from './application-write.ts';
+import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage, QuotePriceMode, PriceLine } from './application-write.ts';
+import { PROPOSED_STAGES_SQL, stagesOf, QUOTE_TERMS_SQL, quoteTermsOf } from './application-write.ts';
 import { threadsOf, type QuoteRound } from './quote-rounds.ts';
 import { cutText } from './text.ts';
 import type { RatingTally } from './ratings.ts';
@@ -61,6 +61,16 @@ export interface QuoteRow {
   costMaterials: number;
   costEquipment: number;
   costOther: number;
+  /** 0501 (the owner, 20 Nov 2026: the offer sheet): how it is priced, its period ('YYYY-MM-DD' or null, both or
+   *  neither; `durationDays` is its length when it has one), the contractor's own lines (an older quote's cost_* read as
+   *  lines), the price as last sent (the price itself for a quote filed before 0501), and the warranty ('' for none).
+   *  The quote's parties read them, as every field here. */
+  priceMode: QuotePriceMode;
+  startsOn: string | null;
+  endsOn: string | null;
+  priceLines: PriceLine[];
+  filedPrice: number;
+  warranty: string;
 }
 
 export type { QuoteRound } from './quote-rounds.ts';
@@ -84,7 +94,7 @@ const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor
         coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine, a.filed_at, a.decided_at,
         a.lost_to_hire_at IS NOT NULL AS lost_to_hire,
         ${PROPOSED_STAGES_SQL} AS proposed_stages,
-        a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other`;
+        a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other, ${QUOTE_TERMS_SQL}`;
 const QUOTE_FROM = `FROM applications a
         JOIN accounts c ON c.id = a.contractor_id
         LEFT JOIN contractor_profiles p ON p.account_id = a.contractor_id`;
@@ -126,6 +136,7 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
   costMaterials: Number(r.cost_materials ?? 0),
   costEquipment: Number(r.cost_equipment ?? 0),
   costOther: Number(r.cost_other ?? 0),
+  ...quoteTermsOf(r),
 });
 
 /** A quote on D11: the row, and its negotiation inline (H5-1d). */

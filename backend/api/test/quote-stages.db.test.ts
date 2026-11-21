@@ -104,10 +104,11 @@ describe('H5-1a: a quote carries its milestones', () => {
       const r = await file(app, req, { message: 'عرض مرحلي', price: 30000, proposedStages: sentStages });
       assert.equal(r.statusCode, 200, r.body);
       assert.equal(r.json().isNew, true);
+      // 0501: each answers its end date too, null for a milestone of this shape (days, no date).
       const want = [
-        { stageKey: 'found', title: 'مرحلة found', amount: 12000.5, durationDays: 20, note: 'ما تشمله found' },
-        { stageKey: 'frame', title: 'مرحلة frame', amount: 5000, durationDays: 7, note: '' },
-        { stageKey: 'finish', title: 'التشطيب', amount: 0, durationDays: 0, note: '' },
+        { stageKey: 'found', title: 'مرحلة found', amount: 12000.5, durationDays: 20, note: 'ما تشمله found', endsOn: null },
+        { stageKey: 'frame', title: 'مرحلة frame', amount: 5000, durationDays: 7, note: '', endsOn: null },
+        { stageKey: 'finish', title: 'التشطيب', amount: 0, durationDays: 0, note: '', endsOn: null },
       ];
       const mine = await get(app, contractor, `/api/v1/requests/${req}/applications/me`);
       assert.deepEqual(mine.json().proposedStages, want, 'D12');

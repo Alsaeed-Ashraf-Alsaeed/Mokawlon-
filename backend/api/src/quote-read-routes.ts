@@ -19,7 +19,7 @@ import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { TALLY_SCHEMA } from '../../core/src/ratings.ts';
-import { PROPOSED_STAGES_OUT, ROUND_OUT } from './quote-schema.ts';
+import { PROPOSED_STAGES_OUT, ROUND_OUT, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -70,11 +70,14 @@ const QUOTE_ROW = {
     // `QUOTE_COLUMNS` says who those are).
     costLabour: { type: 'number' }, costMaterials: { type: 'number' },
     costEquipment: { type: 'number' }, costOther: { type: 'number' },
+    // 0501 (the owner, 20 Nov 2026: the offer sheet): how it is priced, the period, the contractor's own lines (the same
+    // audience as the cost breakdown above), the price as sent, the warranty.
+    ...QUOTE_TERMS_OUT,
   },
   required: ['id', 'requestId', 'contractor', 'message', 'price', 'durationDays', 'validDays',
              'materials', 'vat', 'vatRate', 'status', 'negotiation', 'rounds', 'visit',
              'filedAt', 'decidedAt', 'lostToHire', 'proposedStages',
-             'costLabour', 'costMaterials', 'costEquipment', 'costOther'],
+             'costLabour', 'costMaterials', 'costEquipment', 'costOther', ...QUOTE_TERMS_REQUIRED],
 } as const;
 
 /**

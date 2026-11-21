@@ -113,13 +113,14 @@ describe('0376 the re-filed quote\'s door', () => {
     assert.equal((await call(ids.contractor)).rows[0].n, 1);
     assert.equal((await call(ids.contractor)).rows[0].n, 0, 'twice inside a quarter hour');
     assert.deepEqual((await told(ids.customer, req)).map((r) => [r.type, r.title, r.body, r.actor_id]),
-      [['applicationUpdate', 'تم تحديث عرض سعر على مشروعك', 'حدّث مؤسسة البناء عرضه على مشروعك.', ids.contractor]]);
+      // 0501: the words carry the price (the owner, 20 Nov 2026: the offer sheet; the plan's §1.4b-12).
+      [['applicationUpdate', 'تم تحديث عرض سعر على مشروعك', 'حدّث مؤسسة البناء عرضه: 300,000 ريال', ids.contractor]]);
     await assert.rejects(() => call(ids.stranger), (e) => e.constraint === 'quote_is_yours');
     await asApp(ids.customer, "SELECT application_decide($1, 'rejected')", [q]);
     await assert.rejects(() => call(ids.contractor), (e) => e.constraint === 'quote_undecided');
-    const { rows: [g] } = await db.query(`SELECT has_function_privilege('mokawlon_app', 'quote_refiled_tells_customer(uuid)', 'EXECUTE') AS app,
-      has_function_privilege('mokawlon_worker', 'quote_refiled_tells_customer(uuid)', 'EXECUTE') AS worker,
-      has_function_privilege('public', 'quote_refiled_tells_customer(uuid)', 'EXECUTE') AS anyone`);
+    const { rows: [g] } = await db.query(`SELECT has_function_privilege('mokawlon_app', 'quote_refiled_tells_customer(uuid,numeric)', 'EXECUTE') AS app,
+      has_function_privilege('mokawlon_worker', 'quote_refiled_tells_customer(uuid,numeric)', 'EXECUTE') AS worker,
+      has_function_privilege('public', 'quote_refiled_tells_customer(uuid,numeric)', 'EXECUTE') AS anyone`);
     assert.deepEqual(g, { app: true, worker: false, anyone: false });
     for (const f of ['plan_close(uuid)', 'plan_stage_photos_set(uuid,uuid[])']) {
       assert.equal((await db.query("SELECT has_function_privilege('mokawlon_app', $1, 'EXECUTE') AS v", [f])).rows[0].v, true, `${f} lost the app's grant`);

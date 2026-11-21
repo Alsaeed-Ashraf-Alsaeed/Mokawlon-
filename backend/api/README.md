@@ -589,6 +589,22 @@ is 422 `duplicate_stage` — rolls the quote back with it: a first filing leaves
 the old terms. Every quote reader (D11, D12, D18, D19) answers `proposedStages`, and the policy on
 `proposed_stages` admits exactly the audience that can see the quote.
 
+**An offer says how it is priced, when the work runs and what it guarantees** (0501; the owner, 20-21 Nov
+2026: the offer sheet). D13 also takes `priceMode` (`total`, a typed price its lines explain, or `parts`, the
+sum of its lines), `priceLines` (`[{label, amount}]`, at most twenty, through `quote_price_lines_set`, the
+table's only writer), `startsOn` and `endsOn` (calendar days, both or neither; `durationDays` follows them),
+`warranty` (one line, at most 120 characters) and each milestone's `endsOn`. **Each, left out, keeps what is
+stored**, so the old shape, which the site still files, never wipes them; a milestone sent without `endsOn`
+keeps its date by key. The terms are checked together at the end of the save by `quote_terms_check`, each rule
+under its own name: 422 `line_unnamed`, `line_amount`, `too_many_lines`, `lines_required`, `lines_mismatch`,
+`total_required`, `period_incomplete`, `period_backwards`, `period_too_long`, `start_in_past` (only for dates the
+save set or moved), `start_too_far`, `warranty_too_long`, `stages_undated`, `period_required`, `stage_unpriced`,
+`stage_outside_period`, `stage_same_end`, and 409 `stages_mismatch`. While a price round waits for an answer the
+talk holds the price, the lines' amounts and the milestones' amounts: an edit that moves one is 409
+`round_open`. Every reader answers `priceMode`, `startsOn`, `endsOn`, `priceLines` (an older quote's `cost_*`
+read as lines), `filedPrice` (the price as the contractor last sent it; a round moves `price`, never this) and
+`warranty`. A round's re-split (D15) keeps the milestones' dates and meets the same milestone rules.
+
 **A quote tells its customer** (H5-1b-1, 0307). Firebase's phone wrote `applicationFiled` into the
 customer's inbox after a NEW quote — never a re-file — and `offerWithdrawn` after every withdrawal;
 through D13 and D14 neither had anywhere to live. A new quote is core's own INSERT, so core calls

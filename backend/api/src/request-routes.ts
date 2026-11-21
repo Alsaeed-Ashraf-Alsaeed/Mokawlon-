@@ -35,7 +35,7 @@ import { decideRequest, requestQueue, requestHistory, type RequestDecision } fro
 import { inviteContractor, recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
-import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT } from './quote-schema.ts';
+import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT, PRICE_LINES_IN, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
 
 // WHICH GALLERY a photograph refusal is about, read off the body that earned it, so the form can
 // turn that gallery red (owner, 15 Nov 2026: «show each error … the field should be red»). The
@@ -391,9 +391,12 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not refused on its own.
       lostToHire: { type: 'boolean' },
       proposedStages: PROPOSED_STAGES_OUT,
+      // 0501: how it is priced, the period, the contractor's own lines, the price as sent, the warranty.
+      ...QUOTE_TERMS_OUT,
     },
     required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
-               'visitStatus', 'visitProposedByMe', 'thread', 'filedAt', 'lostToHire', 'proposedStages'],
+               'visitStatus', 'visitProposedByMe', 'thread', 'filedAt', 'lostToHire', 'proposedStages',
+               ...QUOTE_TERMS_REQUIRED],
   } as const;
 
   const quoteRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
@@ -420,6 +423,19 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // contract for the website's server code, which calls core with no route in front of it.
       case 'duplicate_stage': return fail(reply, 422, 'duplicate_stage', { field: 'proposedStages' });
       case 'too_many_stages': return fail(reply, 422, 'too_many_stages', { field: 'proposedStages' });
+      // 0501 (the owner, 20 Nov 2026: the offer sheet). A price round waits for an answer, so the talk holds the price, the
+      // lines' amounts and the milestones' amounts: a state of the quote, a conflict by its reason.
+      case 'round_open': return fail(reply, 409, 'conflict', { reason: 'round_open', field: 'price' });
+      // The rest are the save's own terms, each a 422 by its name with the field it is about, as the milestones' are.
+      // More than twenty lines is the in-process contract (`maxItems` refuses first over HTTP), as twelve milestones is.
+      case 'too_many_lines': case 'line_unnamed': case 'line_amount': case 'lines_required': case 'lines_mismatch':
+        return fail(reply, 422, outcome, { field: 'priceLines' });
+      case 'total_required': return fail(reply, 422, outcome, { field: 'price' });
+      case 'period_incomplete': case 'period_backwards': case 'period_too_long': case 'start_in_past': case 'start_too_far':
+        return fail(reply, 422, outcome, { field: 'startsOn' });
+      case 'warranty_too_long': return fail(reply, 422, outcome, { field: 'warranty' });
+      case 'stages_undated': case 'period_required': case 'stage_unpriced': case 'stage_outside_period': case 'stage_same_end':
+        return fail(reply, 422, outcome, { field: 'proposedStages' });
       // The withdrawal budget (0307): every withdrawal tells the customer, so withdraw and re-file
       // are bounded — a 429 by its own name, like D5's `toggle_limit`.
       case 'too_many_withdrawals': return fail(reply, 429, 'withdraw_limit');
@@ -470,6 +486,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           costOther: { type: 'number', minimum: 0, maximum: 100000000 },
           // The staged bid, as it now stands (H5-1a) — replaced whole; absent is a lump-sum bid.
           proposedStages: PROPOSED_STAGES_IN,
+          // 0501 (the owner, 20 Nov 2026: the offer sheet; 21 Nov: the warranty). EACH, LEFT OUT, KEEPS WHAT IS STORED, so
+          // the old shape, which sends none of them, re-files without wiping them. The period is two calendar days, both
+          // or neither (null clears both); the lines are replaced whole ([] clears them).
+          priceMode: { type: 'string', enum: ['total', 'parts'] },
+          startsOn: { type: ['string', 'null'], format: 'date' },
+          endsOn: { type: ['string', 'null'], format: 'date' },
+          priceLines: PRICE_LINES_IN,
+          warranty: { type: 'string', maxLength: 120 },
         },
       },
       response: {
@@ -585,6 +609,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'same_price': return fail(reply, 409, 'conflict', { reason: 'same_price' });
       case 'stages_mismatch': return fail(reply, 409, 'conflict', { reason: 'stages_mismatch', field: 'proposedStages' });
       case 'price_required': return fail(reply, 422, 'price_required', { field: 'price' });
+      // 0501: a re-split of dated milestones meets the offer's period, by the same names as D13.
+      case 'stages_undated': case 'period_required': case 'stage_unpriced': case 'stage_outside_period': case 'stage_same_end':
+        return fail(reply, 422, out.outcome, { field: 'proposedStages' });
       case 'note_required': return fail(reply, 422, 'note_required', { field: 'note' });
       case 'note_too_long': return fail(reply, 422, 'note_too_long', { field: 'note' });
       case 'duplicate_stage': return fail(reply, 422, 'duplicate_stage', { field: 'proposedStages' });

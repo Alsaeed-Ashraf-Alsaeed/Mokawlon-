@@ -298,7 +298,9 @@ const BODIES = {
   trg_accounts_city_reaches_portfolio: '4db64279109d8e0397d0cd38fb380ee0',
   trg_accounts_email_unverified: 'ea9b009aae300b88babd3e15b7bb10d0',
   trg_accounts_rename_unverifies: '38fadc865e4908c94e574104f6342fd5',
-  trg_applications_hired_terms: '907646c3f6495f8e9e8f8ac5b837ef70',
+  // 0501: the freeze compares the offer's new terms too (mode, period, price as sent, warranty); it still writes nothing and
+  // only refuses an update, so REFUSES holds as written (re-read 21 Nov 2026).
+  trg_applications_hired_terms: 'cbbc52926f14e4a7d1c2bd8fe6e90109',
   trg_content_views_frozen: 'f0bb8aa86b1270cc04454fa24e56fb7a',
   trg_engagement_parties_frozen: 'dfe523b9cf19b78be7b6dabbe7bde7eb',
   // 0487: ends a hire's open requests when it ends; no loader writes `project_asks`, so a load finds none to end.
