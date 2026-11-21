@@ -1750,7 +1750,8 @@ export const applicationsMatchSource = fidelity({
     ['valid_days', Number(r.valid_days ?? 0), Math.trunc(quoteBounded(d.validDays, 3650))],
     // The rounds and the milestones that loaded, against what the app showed: the first eight maps of
     // the rounds, every one of them, and of the first twelve maps of the milestones each one whose key
-    // (its id, else its title) is there and not already used.
+    // (its id, else its title) is there and not already used. Eight, not 0489's twenty: Firebase's own rule
+    // bounds the source's rounds at eight (load/requests.mjs, MAX_ROUNDS).
     ['rounds', r.rounds, quoteMaps(d.rounds, 8).length],
     ['stages', r.stages, new Set(quoteMaps(d.proposedStages, 12)
       .map((x) => (quoteText(x.id) || quoteText(x.title)).slice(0, 60)).filter(Boolean)).size],

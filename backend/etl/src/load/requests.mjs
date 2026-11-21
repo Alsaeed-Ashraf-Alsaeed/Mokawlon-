@@ -107,6 +107,9 @@ const NEGOTIATION = { values: ['none', 'countered', 'agreed', 'declined'], fallb
 /**
  * 0040's ceilings on the two lists a quote carries, which are the app's own: it showed the first
  * `kMaxQuoteRounds` and `kMaxProposedStages` of the elements that are maps, and dropped the rest.
+ * The rounds stay at eight although 0489 gave the new app and the table twenty: eight is the SOURCE's own
+ * bound (firestore.rules, isBoundedList('rounds', 8), on create and on update; no function writes rounds),
+ * so no Firebase document holds more and this cap cuts nothing a client wrote. L10 (verifiers.mjs) agrees.
  */
 const MAX_ROUNDS = 8, MAX_STAGES = 12;
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
