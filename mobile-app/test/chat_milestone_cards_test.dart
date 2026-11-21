@@ -34,6 +34,7 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
+import 'package:real_state/ui/pages/project_milestones_page.dart';
 import 'package:real_state/ui/widgets/chat/chats_contract.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_sheets.dart' show closeAnswerWarning;
@@ -66,15 +67,28 @@ Map<String, dynamic> _ask(String id,
       'was': was, 'reason': reason,
     };
 
-/// A message of the room: sent by me or by the other one, a card when it carries [ask].
-ChatMessageModel _msg(String id, {bool fromMe = false, String text = 'مرحبا', Map<String, dynamic>? ask, int minute = 0}) =>
+/// A message of the room: sent by me or by the other one, a card when it carries [ask], the hire's card when it carries [offer].
+ChatMessageModel _msg(String id,
+        {bool fromMe = false, String text = 'مرحبا', Map<String, dynamic>? ask, Map<String, dynamic>? offer, int minute = 0}) =>
     ChatMessageModel(
       id: id,
       senderPhone: fromMe ? _me : _other,
       text: text,
       sentAt: DateTime(2026, 11, 18, 10, minute),
       ask: MessageAsk.tryParse(ask),
+      offerMilestones: OfferMilestones.tryParse(offer),
     );
+
+/// One milestone of the hire's card of the offer's milestones as the messages carry it (core's offerCard, 0503).
+Map<String, dynamic> _offerOne(String id,
+        {String title = 'التبليط', num amount = 12000, String starts = '2026-12-01', String ends = '2026-12-20', String? offered,
+        String state = 'active'}) =>
+    <String, dynamic>{
+      'id': id, 'title': title, 'amount': amount, 'startsOn': starts, 'endsOn': ends, 'offeredEndsOn': offered, 'state': state,
+    };
+
+/// The year in Riyadh now: a day of it is said without its year.
+int get _riyadhYear => DateTime.now().toUtc().add(const Duration(hours: 3)).year;
 
 /// The project chat of the hire: [hire] and the top card's milestones row (0482) as J3 names them.
 ChatThreadModel _thread({String hire = 'hired', bool milestones = true, bool otherGone = false, String closedAs = '', String kind = 'request'}) =>
@@ -408,6 +422,86 @@ void main() {
         '$sure ما زالت مرحلة «الهدم» لم تكتمل.', reason: 'one not done beside one done is one');
     expect(warn(<Map<String, dynamic>>[_milestone('a', 'done')]), sure);
     expect(warn(<Map<String, dynamic>>[]), '$sure لم تُسجّل مراحل لهذا المشروع.');
+  });
+
+  test('THE OFFER\'S CARD ON THE WIRE (0503): the hire\'s day and each milestone read exactly, a moved one with the end the offer '
+      'had; a milestone this build cannot draw is left out, never the card; anything else is no card', () {
+    final OfferMilestones card = OfferMilestones.tryParse(<String, dynamic>{
+      'hiredOn': '2026-12-06',
+      'milestones': <Object?>[
+        _offerOne('o1', title: '  التبليط ', offered: '2026-12-15'),
+        _offerOne('o2', state: 'done', starts: '2026-12-21', ends: '2027-01-15', amount: 8000.5),
+        _offerOne('o3', state: 'dropped'),
+        <String, dynamic>{..._offerOne('o4'), 'endsOn': '2026-02-30'},
+        _offerOne('o5', title: '   '),
+        <String, dynamic>{..._offerOne('o6'), 'amount': '12000'},
+        <String, dynamic>{..._offerOne('o7'), 'id': ''},
+        'a milestone',
+      ],
+    })!;
+    String day(DateTime? d) => d == null ? '-' : milestoneDayWire(d);
+    expect(card.hiredOn, '2026-12-06');
+    expect(<String>[
+      for (final OfferCardMilestone m in card.milestones)
+        '${m.id} ${m.title} ${m.amount} ${day(m.startsOn)} ${day(m.endsOn)} ${day(m.offeredEndsOn)} ${m.state.name}',
+    ], <String>['o1 التبليط 12000 2026-12-01 2026-12-20 2026-12-15 active', 'o2 التبليط 8000.5 2026-12-21 2027-01-15 - done']);
+    final OfferMilestones odd = OfferMilestones.tryParse(<String, dynamic>{'hiredOn': '2026-13-01', 'milestones': 'all'})!;
+    expect(<Object?>[odd.hiredOn, odd.milestones], <Object?>['', isEmpty], reason: 'no day, no list: still the card');
+    for (final Object? none in <Object?>[null, 'card', 3, <Object?>[]]) {
+      expect(OfferMilestones.tryParse(none), isNull, reason: '$none');
+    }
+    final OfferMilestones many = OfferMilestones.tryParse(<String, dynamic>{
+      'hiredOn': '2026-12-06',
+      'milestones': <Object?>[for (int i = 0; i < 60; i++) _offerOne('x$i')],
+    })!;
+    expect(many.milestones.length, 50, reason: 'no more than the page holds (core\'s MILESTONES_MAX)');
+  });
+
+  testWidgets('THE OFFER\'S CARD IN THE ROOM (0503): the hire\'s card, not its sentence: each milestone\'s name, amount and when it '
+      'ends, earliest first; beside a date the hire moved, why, and nowhere else; «حُذفت مراحل العرض كلها» once none is left; a tap '
+      'opens the milestones page', (WidgetTester tester) async {
+    final int y = _riyadhYear;
+    final _Room room = await _open(tester);
+    await room.show(tester, <ChatMessageModel>[
+      // A card whose hire day did not arrive: its moved milestone says its date, and no hint without the day it names.
+      _msg('m4', fromMe: true, minute: 4, text: 'مرحلة المشروع من العرض المقبول: "العزل" حتى 20 ديسمبر', offer: <String, dynamic>{
+        'hiredOn': '',
+        'milestones': <Object?>[_offerOne('o9', title: 'العزل', ends: '$y-12-20', offered: '$y-12-15')],
+      }),
+      _msg('m3', fromMe: true, minute: 3, text: 'مرحلة المشروع من العرض المقبول: "الدهان" حتى 1 مارس',
+          offer: <String, dynamic>{'hiredOn': '$y-12-06', 'milestones': <Object?>[]}),
+      _msg('m2', fromMe: true, minute: 2, text: 'مراحل المشروع من العرض المقبول، أولها "التبليط" حتى 20 ديسمبر', offer: <String, dynamic>{
+        'hiredOn': '$y-12-06',
+        'milestones': <Object?>[
+          _offerOne('o1', starts: '$y-12-06', ends: '$y-12-20', offered: '$y-12-15'),
+          _offerOne('o2', title: 'الدهان', amount: 8000, starts: '$y-12-21', ends: '${y + 1}-01-15'),
+        ],
+      }),
+      _msg('m1', text: 'السلام عليكم', minute: 1),
+    ]);
+    expect(_in('chatBubble-m1', 'السلام عليكم'), findsOneWidget, reason: 'CONTROL: a plain message is a bubble');
+    expect(_key('offerMilestonesCard-m2'), findsOneWidget);
+    expect(_key('chatBubble-m2'), findsNothing, reason: 'the card, not its sentence');
+    expect(_inSome('offerMilestonesCard-m2', 'أولها'), findsNothing);
+    expect(_in('offerMilestonesHeading-m2', 'مراحل المشروع من العرض المقبول'), findsOneWidget);
+    expect(<String>[
+      for (final String k in <String>['offerMilestoneTitle-o1', 'offerMilestoneAmount-o1', 'offerMilestoneEnd-o1',
+        'offerMilestoneMoved-o1', 'offerMilestoneTitle-o2', 'offerMilestoneAmount-o2', 'offerMilestoneEnd-o2'])
+        tester.widget<Text>(_key(k)).data ?? '',
+    ], <String>['التبليط', '12,000 ريال', 'حتى 20 ديسمبر', 'نُقل إلى هذا التاريخ لأن العرض قُبل في 6 ديسمبر', 'الدهان', '8,000 ريال',
+      'حتى 15 يناير ${y + 1}']);
+    expect(_key('offerMilestoneMoved-o2'), findsNothing, reason: 'its dates did not move');
+    expect(_in('offerMilestoneEnd-o9', 'حتى 20 ديسمبر'), findsOneWidget, reason: 'CONTROL: the card with no hire day is drawn');
+    expect(_key('offerMilestoneMoved-o9'), findsNothing, reason: 'no day to name');
+    expect(tester.getRect(_key('offerMilestone-o1')).top, lessThan(tester.getRect(_key('offerMilestone-o2')).top),
+        reason: 'earliest first, as sent');
+    expect(_in('offerMilestonesNone-m3', 'حُذفت مراحل العرض كلها'), findsOneWidget);
+    expect(_key('offerMilestone-o1').evaluate().length, 1, reason: 'the emptied card lists nothing');
+    expect(room.plans.said, isNot(contains('page $_chat')), reason: 'CONTROL: the page is not read before the tap');
+    await _tap(tester, _key('offerMilestonesHeading-m2'));
+    expect(find.byType(ProjectMilestonesPage), findsOneWidget);
+    expect(room.plans.said, contains('page $_chat'));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('THE CARDS: a request on its sender\'s side, an end across the chat; the buttons on the newest card of a request '

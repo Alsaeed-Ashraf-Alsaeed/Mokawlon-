@@ -417,6 +417,45 @@ void main() {
           <Object?>[AskStep.rejected, AskState.rejected, 'السعر مرتفع', true, true]);
     });
 
+    test('J7: the hire\'s card of the accepted offer\'s milestones (0503) carries them, read field by field, in the snapshot and '
+        'in a message the stream brings; every other message carries none', () async {
+      Map<String, dynamic> one(String id, {String? offered}) => <String, dynamic>{
+            'id': id, 'title': 'التبليط', 'amount': 12000, 'startsOn': '2026-12-06', 'endsOn': '2026-12-20', 'offeredEndsOn': offered,
+            'state': 'active',
+          };
+      server.room = <Map<String, dynamic>>[
+        <String, dynamic>{
+          ..._message(_m2, mine: true, text: 'مرحلة المشروع من العرض المقبول: "التبليط" حتى 20 ديسمبر'),
+          'ask': null,
+          'offerMilestones': <String, dynamic>{'hiredOn': '2026-12-06', 'milestones': <Object?>[one('o1', offered: '2026-12-15')]},
+        },
+        <String, dynamic>{..._message(_m3, text: 'مرحبا'), 'ask': null, 'offerMilestones': null},
+      ];
+      final List<ChatMessageModel> first = await api.watchRecentMessages(_t1, myPhone: _me).first;
+      final ChatMessageModel card = first.firstWhere((ChatMessageModel m) => m.id == _m2);
+      final OfferCardMilestone m = card.offerMilestones!.milestones.single;
+      expect(<Object?>[card.offerMilestones!.hiredOn, m.id, m.title, m.amount, m.endsOn, m.offeredEndsOn, m.state, card.ask, card.text],
+          <Object?>['2026-12-06', 'o1', 'التبليط', 12000, DateTime(2026, 12, 20), DateTime(2026, 12, 15), MilestoneState.active, null,
+            'مرحلة المشروع من العرض المقبول: "التبليط" حتى 20 ديسمبر']);
+      expect(first.firstWhere((ChatMessageModel m) => m.id == _m3).offerMilestones, isNull);
+      // As the stream brings it.
+      final Completer<List<ChatMessageModel>> next = Completer<List<ChatMessageModel>>();
+      final StreamSubscription<List<ChatMessageModel>> sub = api.watchRecentMessages(_t1, myPhone: _me).skip(1).listen((
+        List<ChatMessageModel> w,
+      ) {
+        if (!next.isCompleted) next.complete(w);
+      });
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+      server.emit('message', <String, dynamic>{
+        ..._message(_m4, mine: true, text: 'مراحل المشروع من العرض المقبول، أولها "التبليط" حتى 20 ديسمبر'),
+        'offerMilestones': <String, dynamic>{'hiredOn': '2026-12-06', 'milestones': <Object?>[one('o1'), one('o2')]},
+      }, id: _m4);
+      final ChatMessageModel streamed = (await next.future).firstWhere((ChatMessageModel m) => m.id == _m4);
+      expect(<Object?>[for (final OfferCardMilestone x in streamed.offerMilestones!.milestones) '${x.id} ${x.offeredEndsOn}'],
+          <String>['o1 null', 'o2 null']);
+    });
+
     test('J7 REFUSED — a conversation closed by a block, or not the caller\'s: the window says so, and J7 is not asked again', () async {
       server = _Server(retries: <int>[]);
       api = server.api();

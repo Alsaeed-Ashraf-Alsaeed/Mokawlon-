@@ -7,6 +7,12 @@
 // a project chat's hire as the server answers it, after a read and after every step. Read as sent, every name exactly: a state, a
 // kind or a role this build does not know is no milestone, no ask and no page, never a neighbour (LESSONS, «a parser's fallback is a
 // member of every set»). The ORDER is the server's (latest first: the start day, then the newest made); this file keeps it.
+//
+// 0503 (the owner, 20 Nov 2026: «these milstoones should be added to the chat», and an offer accepted after its start: «keep it
+// but add a hint beside it shifted to this date because the offer is accepted at this time»): a milestone from the offer whose
+// dates the hire moved says the end the offer had ([ProjectMilestone.offeredEndsOn]), the page says the hire's day
+// ([ProjectMilestones.hiredOn], the day the hint names), and the chat's card of the accepted offer's milestones
+// ([OfferMilestones]) is read live from them.
 
 /// The door's bounds (0481 `milestone_fields_refusal`, `project_ask_answer`), counted as the door counts them: in CODE POINTS, a
 /// title once trimmed and its spaces folded.
@@ -32,6 +38,9 @@ DateTime? milestoneDay(Object? wire) {
 /// [day] as the wire writes it.
 String milestoneDayWire(DateTime day) =>
     '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+
+/// A calendar day kept as the wire writes it, `YYYY-MM-DD`; '' for anything that is not one.
+String _wireDay(Object? wire) => milestoneDay(wire) == null ? '' : wire! as String;
 
 /// What a milestone says: its title, its details ('' for none), its days and its amount in riyals. A change's asked-for values
 /// and its old ones are the same five.
@@ -155,11 +164,16 @@ class ProjectMilestone {
     this.fromOffer = false,
     required this.createdAt,
     this.ask,
+    this.offeredEndsOn,
   });
 
   final String id;
   final MilestoneValues values;
   final MilestoneState state;
+
+  /// The end date the offer had, when the hire moved its dates (accepted after the offer's start, 0503); null when they did
+  /// not move, and once a change of its dates was agreed. Drawn beside its dates: «نُقل إلى هذا التاريخ لأن العرض قُبل في …».
+  final DateTime? offeredEndsOn;
 
   /// The caller proposed it (the offer's own are the contractor's).
   final bool mine;
@@ -190,6 +204,7 @@ class ProjectMilestone {
       createdAt: _moment(json['createdAt']),
       // The close is the project's, never a milestone's.
       ask: ask?.kind == ProjectAskKind.close ? null : ask,
+      offeredEndsOn: milestoneDay(json['offeredEndsOn']),
     );
   }
 }
@@ -210,6 +225,7 @@ class ProjectMilestones {
     this.closing,
     this.canReview = false,
     this.milestones = const <ProjectMilestone>[],
+    this.hiredOn = '',
   });
 
   /// The most the server sends (core's milestones.ts, LIMIT 50; the doors keep 40 live).
@@ -232,6 +248,9 @@ class ProjectMilestones {
 
   /// Latest first, as the server sends them.
   final List<ProjectMilestone> milestones;
+
+  /// The hire's day in Riyadh, `YYYY-MM-DD` (0503): the day a moved date's hint names. '' when none was sent.
+  final String hiredOn;
 
   /// The steps can be taken: the hire is under way and the other person is still here (every door answers `not_live` or
   /// `other_gone` otherwise). A page that is not live is the project's history, read only.
@@ -293,7 +312,82 @@ class ProjectMilestones {
       closing: closing?.kind == ProjectAskKind.close ? closing : null,
       canReview: json['canReview'] == true,
       milestones: List<ProjectMilestone>.unmodifiable(milestones),
+      hiredOn: _wireDay(json['hiredOn']),
     );
+  }
+}
+
+/// One of the accepted offer's milestones as its card in the chat lists it, as the milestone stands now (0503, core's
+/// offerCard): a change agreed later shows here too.
+class OfferCardMilestone {
+  const OfferCardMilestone({
+    required this.id,
+    required this.title,
+    required this.amount,
+    required this.startsOn,
+    required this.endsOn,
+    required this.state,
+    this.offeredEndsOn,
+  });
+
+  final String id;
+  final String title;
+  final num amount;
+  final DateTime startsOn;
+  final DateTime endsOn;
+  final MilestoneState state;
+
+  /// The end date the offer had, when the hire moved its dates; null otherwise ([ProjectMilestone.offeredEndsOn]).
+  final DateTime? offeredEndsOn;
+
+  /// The server's milestone of the card, or null for anything that is not one this build can draw.
+  static OfferCardMilestone? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final Object? id = json['id'], title = json['title'], amount = json['amount'];
+    final DateTime? starts = milestoneDay(json['startsOn']), ends = milestoneDay(json['endsOn']);
+    final MilestoneState? state = milestoneStateFrom(json['state']);
+    if (id is! String || id.isEmpty || title is! String || title.trim().isEmpty || amount is! num || !amount.isFinite ||
+        starts == null || ends == null || state == null) {
+      return null;
+    }
+    return OfferCardMilestone(
+      id: id,
+      title: title.trim(),
+      amount: amount,
+      startsOn: starts,
+      endsOn: ends,
+      state: state,
+      offeredEndsOn: milestoneDay(json['offeredEndsOn']),
+    );
+  }
+}
+
+/// The card «مراحل المشروع من العرض المقبول» the hire writes into the chat it opens (0503; a message's `offerMilestones`): the
+/// hire's milestones from the offer, live, earliest first (the order the work runs in), a dropped one left out; and the hire's
+/// day, which a moved date's hint names. The message's text is still its one sentence, which a build without the card draws.
+class OfferMilestones {
+  const OfferMilestones({this.hiredOn = '', this.milestones = const <OfferCardMilestone>[]});
+
+  /// The hire's day in Riyadh, `YYYY-MM-DD`; '' when none was sent.
+  final String hiredOn;
+
+  /// Earliest first, as the server sends them.
+  final List<OfferCardMilestone> milestones;
+
+  /// The server's card, or null: none sent. A milestone this build cannot draw is left out, never the card.
+  static OfferMilestones? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final List<OfferCardMilestone> milestones = <OfferCardMilestone>[];
+    final Object? rows = json['milestones'];
+    if (rows is List) {
+      for (final Object? row in rows) {
+        final OfferCardMilestone? m = OfferCardMilestone.tryParse(row);
+        if (m == null) continue;
+        milestones.add(m);
+        if (milestones.length == ProjectMilestones.maxMilestones) break;
+      }
+    }
+    return OfferMilestones(hiredOn: _wireDay(json['hiredOn']), milestones: List<OfferCardMilestone>.unmodifiable(milestones));
   }
 }
 

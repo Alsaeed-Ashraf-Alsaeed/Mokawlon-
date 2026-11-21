@@ -293,6 +293,45 @@ void main() {
     }
   });
 
+  testWidgets('A DATE THE HIRE MOVED (0503; the owner, 20 Nov 2026: «keep it but add a hint beside it shifted to this date '
+      'because the offer is accepted at this time»): the hint beside it, naming the hire\'s day; none beside one that did not move, '
+      'and none without the day it names', (WidgetTester tester) async {
+    ProjectMilestones page(String hiredOn) => ProjectMilestones.tryParse(<String, dynamic>{
+          'requestId': '01a0c1d2-0000-7000-8000-00000000a481', 'role': 'contractor', 'hire': 'hired', 'otherGone': false,
+          'closing': null, 'canReview': false, 'hiredOn': hiredOn,
+          'milestones': <Map<String, dynamic>>[
+            <String, dynamic>{..._m('mMoved', fromOffer: true, starts: '2026-12-10', ends: '2026-12-20'), 'offeredEndsOn': '2026-12-12'},
+            _m('mStill', fromOffer: true, title: 'التكسير', starts: '2026-12-01', ends: '2026-12-09'),
+          ],
+        })!;
+    expect(<Object?>[page('2026-12-08').hiredOn, page('2026-12-32').hiredOn, page('').hiredOn], <Object?>['2026-12-08', '', '']);
+    expect(<Object?>[for (final ProjectMilestone m in page('2026-12-08').milestones) m.offeredEndsOn],
+        <Object?>[DateTime(2026, 12, 12), null]);
+    final _Store store = _Store(page('2026-12-08'));
+    await _pump(tester, store);
+    expect(_in('milestoneWhen-mMoved', '10 – 20 ديسمبر · 12,000 ريال'), findsOneWidget, reason: 'CONTROL: the milestone is drawn');
+    expect(_in('milestoneMoved-mMoved', 'نُقل إلى هذا التاريخ لأن العرض قُبل في 8 ديسمبر'), findsOneWidget);
+    expect(tester.getRect(_key('milestoneMoved-mMoved')).top, greaterThanOrEqualTo(tester.getRect(_key('milestoneWhen-mMoved')).bottom),
+        reason: 'beside its dates: under them');
+    expect(_key('milestoneWhen-mStill'), findsOneWidget);
+    expect(_key('milestoneMoved-mStill'), findsNothing, reason: 'its dates did not move');
+
+    // A hire of another year says its year; a page that names no hire day draws no hint.
+    for (final (String hired, String? said) in <(String, String?)>[
+      ('2025-12-30', 'نُقل إلى هذا التاريخ لأن العرض قُبل في 30 ديسمبر 2025'),
+      ('', null),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, _Store(page(hired)));
+      expect(_key('milestoneWhen-mMoved'), findsOneWidget, reason: 'CONTROL $hired');
+      if (said == null) {
+        expect(_key('milestoneMoved-mMoved'), findsNothing, reason: 'no day to name');
+      } else {
+        expect(_in('milestoneMoved-mMoved', said), findsOneWidget);
+      }
+    }
+  });
+
   testWidgets('A MILESTONE PAST ITS LAST DAY, agreed and not confirmed done, is late: «متأخرة», «انتهى موعدها 12 ديسمبر» — '
       'never «جارية · تنتهي» for a day gone; its last day itself is still «جارية»', (WidgetTester tester) async {
     await _pump(tester, _Store(_page(<Map<String, dynamic>>[

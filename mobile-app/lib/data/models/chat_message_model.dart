@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 
 import 'json_parsing.dart';
-import 'project_milestones.dart' show MessageAsk;
+import 'project_milestones.dart' show MessageAsk, OfferMilestones;
 
 /// One message inside `chats/{chatId}/messages/{id}`.
 class ChatMessageModel {
@@ -14,6 +14,7 @@ class ChatMessageModel {
     required this.sentAt,
     this.imageUrl = '',
     this.ask,
+    this.offerMilestones,
   });
 
   final String id;
@@ -38,6 +39,10 @@ class ChatMessageModel {
   /// A milestones card of the project's chat (0481): what it asks or answers, as the API read it ([ChatApi]); null for every
   /// other message, and for a card this build cannot draw, which is drawn as its plain [text].
   final MessageAsk? ask;
+
+  /// The card «مراحل المشروع من العرض المقبول» the hire writes into the chat it opens (0503): the accepted offer's milestones as
+  /// they stand now; null for every other message, which is drawn as its [text] — and so is this one by a build without it.
+  final OfferMilestones? offerMilestones;
 
   factory ChatMessageModel.fromJson(Map<String, dynamic> json, String id) {
     return ChatMessageModel(

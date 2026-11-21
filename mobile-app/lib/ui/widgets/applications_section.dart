@@ -1087,10 +1087,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             // moment every other offer loses, which the customer should agree
             // to knowingly rather than discover afterwards.
             <String>[
-              application.hasPrice
-                  ? 'سيتم قبول عرض ${application.contractorName} '
-                      'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}.'
-                  : 'سيتم قبول عرض ${application.contractorName}${opensChat ? ' وفتح محادثة بينكما' : ''}.',
+              hireConfirmLine(application, opensChat: opensChat),
               if (rivals)
                 'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة.',
               'هل تريد المتابعة؟',
@@ -2647,6 +2644,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   bool _canReject(ServiceApplication application) =>
       widget.askedService.isOpen && _approvedApplication == null && application.isPending && application.apiId.isNotEmpty;
+}
+
+/// The hire's confirmation, its first sentence: whose offer, at what price, and the chat it opens. Where that chat opens and the
+/// offer has milestones, they join it too (the offer plan, §4's accept-dialog row): the hire writes them into it as the card
+/// «مراحل المشروع من العرض المقبول» (0503), so the customer agrees to that knowingly as well.
+String hireConfirmLine(ServiceApplication application, {required bool opensChat}) {
+  final String stages = opensChat && application.proposedStages.isNotEmpty ? '، وتُضاف مراحله إلى المحادثة' : '';
+  return application.hasPrice
+      ? 'سيتم قبول عرض ${application.contractorName} '
+          'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}$stages.'
+      : 'سيتم قبول عرض ${application.contractorName}${opensChat ? ' وفتح محادثة بينكما' : ''}$stages.';
 }
 
 /// Asked before a hire while the customer's own price waits on the contractor: the hire is at the contractor's price.

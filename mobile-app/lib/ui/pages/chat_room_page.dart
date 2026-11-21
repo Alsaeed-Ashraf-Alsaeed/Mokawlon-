@@ -43,6 +43,7 @@ import '../widgets/home/remote_image.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/milestones/milestone_chat_cards.dart';
 import '../widgets/milestones/milestone_sheets.dart';
+import '../widgets/quotes/quote_terms.dart' show riyadhToday;
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/request/site_photos.dart';
@@ -588,7 +589,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
               _about!.advertId != thread.advertId ||
               chatHireLine(_about!) != chatHireLine(thread) ||
               chatOfferLabel(_about!) != chatOfferLabel(thread) ||
-              !_sameMilestones(_about!, thread))) {
+              !_sameMilestones(_about!, thread) ||
+              // The hire's period (0503): agreed, or moved, since.
+              chatPeriodLine(_about!) != chatPeriodLine(thread) ||
+              chatPeriodMovedLine(_about!) != chatPeriodMovedLine(thread))) {
         setState(() => _about = thread);
       }
       // Closed, agreed, or open again (a property back on the market, a project opened again): as the server says now, unless a
@@ -1008,6 +1012,22 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       imageUrl: mine ? (me?.imageUrl ?? '') : _otherImageUrl,
       size: 30.r,
     );
+    // The hire's card of the accepted offer's milestones (0503), on its sender's side; it opens the milestones page.
+    final OfferMilestones? offer = message.offerMilestones;
+    if (offer != null) {
+      return _MessageRow(
+        key: ValueKey<String>('chatRow-${message.id}'),
+        mine: mine,
+        avatar: avatar,
+        child: OfferMilestonesCard(
+          messageId: message.id,
+          card: offer,
+          today: riyadhToday(),
+          time: _time(message.sentAt),
+          onTap: () => unawaited(_openMilestones()),
+        ),
+      );
+    }
     if (ask != null) {
       return _MessageRow(
         key: ValueKey<String>('chatRow-${message.id}'),

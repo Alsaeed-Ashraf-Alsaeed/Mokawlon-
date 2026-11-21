@@ -3464,3 +3464,16 @@ passed for the wrong reason.
 The rule: a test that changes a fake's answer and expects a page to read it again pumps `const SizedBox()` first, so
 every State is built anew, or drives the page's own way of reading again (its push, its return, its pull to refresh).
 Assert what the page read (a field the new answer carries) before asserting what it did with it.
+
+## 2026-11-21 — A bottom sheet's text is found on the page under it too: an absence check scopes to the sheet, with a control inside the scope (donelabel, offer sheet A3)
+
+The price-talk sheet lost its days field, and the test asserted `find.textContaining('مدة التنفيذ')` finds nothing. It
+found one: the contractor's offer card, under the sheet, says its own period «مدة التنفيذ …». A uniqueness check on a
+milestone's name (`find.text('الحفر')`, one widget) failed the same way, because the card lists the milestones too. A
+modal bottom sheet is a route over the page, and the page stays in the tree: every finder that is not scoped reads both.
+Here the failures were loud. An absence check written over a fixture whose card happened NOT to carry the words would have
+passed whether the sheet drew them or not, a vacuous pass hidden behind an unrelated fixture.
+
+The rule: a check of what a sheet shows, or does not, scopes to the sheet (`find.descendant(of: <the sheet's own scroll
+view, found as the nearest ancestor of one of its fields>, matching: …)`), and the same scope holds a positive control (a
+label the sheet always draws), so an empty scope cannot pass the absence check for it.

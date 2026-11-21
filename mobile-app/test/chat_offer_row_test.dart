@@ -73,6 +73,7 @@ ChatThreadModel _thread({
   String hire = '',
   num? price,
   Map<String, dynamic>? milestones,
+  Map<String, dynamic>? period,
 }) =>
     ChatThreadModel(
       id: _chat,
@@ -91,6 +92,7 @@ ChatThreadModel _thread({
         if (hire.isNotEmpty) 'hire': hire,
         if (price != null) 'agreedPrice': price,
         if (milestones != null) 'milestones': milestones,
+        if (period != null) 'agreedPeriod': period,
       }, advertKind: kind),
     );
 
@@ -250,6 +252,18 @@ Map<String, dynamic> _rowOf(
 const Key _milestonesRow = ValueKey<String>('chatMilestonesRow');
 const Key _milestonesLine = ValueKey<String>('chatMilestonesLine');
 const Key _milestonesWaiting = ValueKey<String>('chatMilestonesWaiting');
+const Key _periodRow = ValueKey<String>('chatPeriodRow');
+const Key _periodLine = ValueKey<String>('chatPeriodLine');
+const Key _periodMoved = ValueKey<String>('chatPeriodMoved');
+
+/// The year in Riyadh now: a day of it is said without its year.
+int get _riyadhYear => DateTime.now().toUtc().add(const Duration(hours: 3)).year;
+
+/// A hire's period as J3 names it (0503): December of this year, moved by [shift] days with the hire made on [hired].
+Map<String, dynamic> _periodOf({int shift = 5, String? hired, String? starts, String? ends}) => <String, dynamic>{
+      'startsOn': starts ?? '$_riyadhYear-12-01', 'endsOn': ends ?? '$_riyadhYear-12-31', 'shiftDays': shift,
+      'hiredOn': hired ?? '$_riyadhYear-12-06',
+    };
 
 class _Deals implements DealStore {
   @override
@@ -612,5 +626,96 @@ void main() {
     await _frames(tester);
     expect(find.byType(ProjectMilestonesPage), findsNothing);
     expect(find.byKey(_milestonesWaiting), findsOneWidget, reason: 'read again on return: something waits now');
+  });
+
+  testWidgets('THE HIRE\'S PERIOD on the top card (0503; the offer plan, §14.10): under the milestones row while the hire is under '
+      'way, «مدة التنفيذ: من … إلى …», why its dates moved where they did, and it opens nothing; none once the project is finished '
+      'or cancelled, for a hire with no period, or from a server before it', (WidgetTester tester) async {
+    final int y = _riyadhYear;
+    String? textOf(Key k) => find.byKey(k).evaluate().isEmpty ? null : tester.widget<Text>(find.byKey(k)).data;
+    int opened = 0;
+    await _pump(tester, Scaffold(
+      body: ChatAboutBand(
+        thread: _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'active'), period: _periodOf()),
+        onMilestonesTap: () => opened++,
+      ),
+    ));
+    expect(<String?>[textOf(_periodLine), textOf(_periodMoved)],
+        <String?>['مدة التنفيذ: من 1 ديسمبر إلى 31 ديسمبر', 'نُقل إلى هذا التاريخ لأن العرض قُبل في 6 ديسمبر']);
+    expect(find.descendant(of: find.byKey(_periodRow), matching: find.byKey(_periodMoved)), findsOneWidget);
+    // It opens nothing, beside a row that opens the milestones page.
+    expect(find.descendant(of: find.byKey(_periodRow), matching: find.byIcon(Icons.chevron_left_rounded)), findsNothing,
+        reason: 'no chevron: it opens nothing');
+    await tester.tap(find.byKey(_periodLine), warnIfMissed: false);
+    await tester.pump();
+    expect(opened, 0, reason: 'a tap on the period opens nothing');
+    expect(find.descendant(of: find.byKey(_milestonesRow), matching: find.byIcon(Icons.chevron_left_rounded)), findsOneWidget,
+        reason: 'CONTROL: the milestones row beside it opens its page');
+    await tester.tap(find.byKey(_milestonesLine));
+    await tester.pump();
+    expect(opened, 1, reason: 'CONTROL: the milestones row\'s tap is heard');
+    expect(tester.getRect(find.byKey(_periodRow)).top, greaterThanOrEqualTo(tester.getRect(find.byKey(_milestonesRow)).bottom),
+        reason: 'under the milestones row');
+    // Not moved: the period alone, and one of next year says its year.
+    await _band(tester, _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'active'),
+        period: _periodOf(shift: 0, starts: '${y + 1}-03-01', ends: '${y + 1}-04-30')));
+    expect(<String?>[textOf(_periodLine), textOf(_periodMoved)],
+        <String?>['مدة التنفيذ: من 1 مارس ${y + 1} إلى 30 أبريل ${y + 1}', null]);
+    // Moved, with no day to name (none sent, or one that is no day): the period without the hint.
+    for (final String hired in <String>['', 'yesterday']) {
+      await _band(tester, _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'active'), period: _periodOf(hired: hired)));
+      expect(<String?>[textOf(_periodLine), textOf(_periodMoved)], <String?>['مدة التنفيذ: من 1 ديسمبر إلى 31 ديسمبر', null],
+          reason: hired);
+    }
+    // None: a project finished or cancelled (its dates are history), a hire with no period, a period that is no period.
+    for (final (String why, ChatThreadModel t) in <(String, ChatThreadModel)>[
+      ('done', _thread(quote: 'approved', hire: 'done', milestones: _rowOf(state: 'active'), period: _periodOf())),
+      ('cancelled', _thread(quote: 'approved', hire: 'cancelled', milestones: _rowOf(state: 'active'), period: _periodOf())),
+      ('no period', _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'active'))),
+      ('no day', _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'active'), period: _periodOf(ends: '$y-02-30'))),
+    ]) {
+      await _band(tester, t);
+      expect(find.byKey(_milestonesRow), findsOneWidget, reason: 'CONTROL: $why');
+      expect(find.byKey(_periodRow), findsNothing, reason: why);
+    }
+    // On a small phone with large text the row stays inside the screen, under the milestones row.
+    for (final double scale in <double>[1, 2]) {
+      await _pump(tester, Scaffold(
+        body: ChatAboutBand(
+          thread: _thread(quote: 'approved', hire: 'hired', milestones: _rowOf(state: 'active'), period: _periodOf()),
+          onTap: () {},
+          onMilestonesTap: () {},
+        ),
+      ), size: const Size(320, 568), scale: scale);
+      expect(tester.takeException(), isNull, reason: 'text at $scale');
+      final Rect r = tester.getRect(find.byKey(_periodRow));
+      expect(r.left >= -0.01 && r.right <= 320.01, isTrue, reason: 'inside at $scale: $r');
+      expect(r.top, greaterThanOrEqualTo(tester.getRect(find.byKey(_milestonesRow)).bottom));
+    }
+  });
+
+  testWidgets('THE ROOM\'S OWN READ brings the period (0503): opened from a row without one, the room draws it once J3 names it; '
+      'opened with it, the hint once J3 says the dates moved', (WidgetTester tester) async {
+    Future<void> open(ChatThreadModel row, ChatThreadModel read) async {
+      final _Store store = _Store()..one = read;
+      final DealCubit deals = DealCubit(_Deals(), _chat);
+      addTearDown(deals.close);
+      await _pump(tester, ChatRoomPage(
+        chatId: _chat, myPhone: _customer, otherPhone: _account('7'), otherName: 'مؤسسة البناء الحديث', deals: deals,
+        thread: row, milestones: _Milestones(),
+      ), store: store, users: _Users(_customer));
+      windows.addAll(store.windows);
+    }
+
+    ChatThreadModel hired({Map<String, dynamic>? period}) =>
+        _thread(quote: 'approved', hire: 'hired', price: 95000, milestones: _rowOf(state: 'active'), period: period);
+    await open(hired(), hired(period: _periodOf(shift: 0)));
+    expect(find.byKey(_periodRow), findsOneWidget, reason: 'the room\'s own read names the period');
+    expect(find.byKey(_periodMoved), findsNothing);
+    await open(hired(period: _periodOf(shift: 0)), hired(period: _periodOf()));
+    expect(find.byKey(_periodMoved), findsOneWidget, reason: 'the room\'s own read says the dates moved');
+    // CONTROL: a read that says what the row said draws the same.
+    await open(hired(period: _periodOf(shift: 0)), hired(period: _periodOf(shift: 0)));
+    expect(<int>[find.byKey(_periodRow).evaluate().length, find.byKey(_periodMoved).evaluate().length], <int>[1, 0]);
   });
 }

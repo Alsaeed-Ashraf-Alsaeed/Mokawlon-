@@ -7,11 +7,15 @@
 // user can accept reject or modify with a message too … and so on till one agrees»; on the milestones: «they should see
 // modify the milestones prices so they edit then accept»). The server's rules (0489) are asked here first, in its units:
 //   «سعر جديد» — a price above zero, not the one on the table, and a message that is not blank, at most 280 CODE POINTS;
-//                on the contractor's staged offer, the milestones re-split to add up to it, sent with the round;
+//                on the contractor's staged offer, the milestones re-split to add up to it, sent with the round. No days: a
+//                round is about the price (the offer plan, §6: a period is two dates, and a round moves none of them);
 //   «رفض السعر» — an optional reason, at most 280 code points;
 //   «عدّل مبالغ المراحل» — the contractor accepting a price their milestones do not add up to: re-split, then accept, in
 //                one write.
 // Each sheet files its round through the cubit, says a refusal inside itself and stays open, and pops `true` once filed.
+// Every amount is typed as the offer's own sheet types it: any digits the keyboard sends (١٢٣ too), grouped as typed (§14.10).
+// A re-split milestone keeps its name and its end date, shown beside its amount: a round moves only the amounts (§14.4; the
+// door keeps each end date by its key, and refuses a dated offer's milestones sent undated, `stages_undated`).
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -23,6 +27,9 @@ import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/my_style.dart';
 import '../home/profile_section.dart';
 import '../project_plan/plan_widgets.dart' show formatAmount, formatRiyals;
+import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
+import 'quote_form.dart' show quoteAmountOf, quoteAmountText;
+import 'quote_terms.dart' show riyadhToday, stageEndLabel;
 
 const String kNewPriceTitle = 'سعر جديد';
 const String kNewPriceSend = 'إرسال السعر';
@@ -99,6 +106,9 @@ Future<bool> _sheet(BuildContext context, WidgetBuilder builder) async {
   );
   return filed ?? false;
 }
+
+/// An amount of riyals as the offer's sheet types one: any digits, grouped as typed («38,000»), at most nine of them.
+List<TextInputFormatter> get _amountFormatters => <TextInputFormatter>[GroupedDigitsFormatter(9)];
 
 InputDecoration _field(String hint, {String? suffix}) => InputDecoration(
       labelText: hint,
@@ -192,18 +202,18 @@ class _MessageField extends StatelessWidget {
   }
 }
 
-/// The milestones' amounts, each editable, and their running sum against [price].
+/// The milestones' amounts, each editable beside its name and its end date, and their running sum against [price].
 class _StageAmounts {
   _StageAmounts(List<ProposedStage> stages)
       : stages = <ProposedStage>[...stages],
         controllers = <TextEditingController>[
-          for (final ProposedStage s in stages) TextEditingController(text: s.amount > 0 ? s.amount.round().toString() : ''),
+          for (final ProposedStage s in stages) TextEditingController(text: quoteAmountText(s.amount)),
         ];
 
   final List<ProposedStage> stages;
   final List<TextEditingController> controllers;
 
-  num amountAt(int i) => num.tryParse(controllers[i].text.trim()) ?? 0;
+  num amountAt(int i) => quoteAmountOf(controllers[i].text);
 
   num get sum {
     num total = 0;
@@ -233,7 +243,9 @@ class _StageAmounts {
     }
   }
 
-  List<Widget> rows({required num price, required VoidCallback onChanged}) => <Widget>[
+  /// Each milestone's row: its name, when it ends as the offer's cards say it («حتى 15 ديسمبر»; an older offer's, its days),
+  /// and its amount. [today] is the Riyadh day the end is said against.
+  List<Widget> rows({required num price, required VoidCallback onChanged, required String today}) => <Widget>[
         for (int i = 0; i < stages.length; i++)
           Padding(
             padding: EdgeInsets.only(bottom: 8.h),
@@ -241,10 +253,20 @@ class _StageAmounts {
               children: <Widget>[
                 Expanded(
                   flex: 3,
-                  child: Text(stages[i].title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(stages[i].title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700)),
+                      if (stageEndLabel(stages[i], today: today) case final String end when end.isNotEmpty)
+                        Text(end,
+                            key: ValueKey<String>('priceSheetStageEnd-${stages[i].id}'),
+                            style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
+                    ],
+                  ),
                 ),
                 SizedBox(width: 8.w),
                 Expanded(
@@ -253,7 +275,10 @@ class _StageAmounts {
                     key: ValueKey<String>('priceSheetStage-${stages[i].id}'),
                     controller: controllers[i],
                     keyboardType: TextInputType.number,
-                    inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: _amountFormatters,
+                    // Digits stay left-to-right inside the RTL sheet, as the offer's sheet keeps them.
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
                     onChanged: (_) => onChanged(),
                     decoration: _field('المبلغ', suffix: 'ريال'),
                   ),
@@ -292,8 +317,6 @@ class _NewPriceSheet extends StatefulWidget {
 
 class _NewPriceSheetState extends State<_NewPriceSheet> {
   final TextEditingController _price = TextEditingController();
-  late final TextEditingController _duration = TextEditingController(
-      text: widget.application.durationDays > 0 ? widget.application.durationDays.toString() : '');
   final TextEditingController _note = TextEditingController();
   // The contractor's own sheet on an offer whose milestones carry amounts: they are re-split with the price (0489).
   late final _StageAmounts? _stages =
@@ -304,16 +327,12 @@ class _NewPriceSheetState extends State<_NewPriceSheet> {
   @override
   void dispose() {
     _price.dispose();
-    _duration.dispose();
     _note.dispose();
     _stages?.dispose();
     super.dispose();
   }
 
-  num get _typedPrice {
-    final String raw = _price.text.trim();
-    return raw.isEmpty ? 0 : (num.tryParse(raw) ?? -1);
-  }
+  num get _typedPrice => quoteAmountOf(_price.text);
 
   Future<void> _send() async {
     final num price = _typedPrice;
@@ -323,12 +342,6 @@ class _NewPriceSheetState extends State<_NewPriceSheet> {
     }
     if (price == widget.application.standingPrice) {
       setState(() => _error = kSamePriceLine);
-      return;
-    }
-    final String rawDays = _duration.text.trim();
-    final int days = rawDays.isEmpty ? 0 : (int.tryParse(rawDays) ?? -1);
-    if (days < 0 || days > kMaxQuoteDurationDays) {
-      setState(() => _error = 'اكتب مدة صحيحة بالأيام');
       return;
     }
     if (_note.text.trim().isEmpty) {
@@ -353,7 +366,6 @@ class _NewPriceSheetState extends State<_NewPriceSheet> {
       application: widget.application,
       kind: RoundKind.counter,
       price: price,
-      durationDays: days,
       note: _note.text,
       stages: stages?.typed,
     );
@@ -381,17 +393,11 @@ class _NewPriceSheetState extends State<_NewPriceSheet> {
           key: const ValueKey<String>('priceSheetPrice'),
           controller: _price,
           keyboardType: TextInputType.number,
-          inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+          inputFormatters: _amountFormatters,
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.right,
           onChanged: (_) => setState(() {}),
           decoration: _field(kNewPriceField, suffix: 'ريال'),
-        ),
-        SizedBox(height: 10.h),
-        TextField(
-          key: const ValueKey<String>('priceSheetDays'),
-          controller: _duration,
-          keyboardType: TextInputType.number,
-          inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
-          decoration: _field('مدة التنفيذ (اختياري)', suffix: 'يوم'),
         ),
         SizedBox(height: 10.h),
         _MessageField(controller: _note, hint: kNewPriceMessageField, onChanged: () => setState(() {})),
@@ -399,7 +405,7 @@ class _NewPriceSheetState extends State<_NewPriceSheet> {
           SizedBox(height: 10.h),
           Text(kStagesMustMatchLine, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
           SizedBox(height: 8.h),
-          ...stages.rows(price: _typedPrice < 0 ? 0 : _typedPrice, onChanged: () => setState(() {})),
+          ...stages.rows(price: _typedPrice, onChanged: () => setState(() {}), today: riyadhToday()),
         ],
       ],
       button: ProfileActionButton(
@@ -539,7 +545,7 @@ class _StagesToAcceptSheetState extends State<_StagesToAcceptSheet> {
       title: kStagesSheetTitle,
       line: 'عدّل مبالغ المراحل لتطابق السعر الجديد: ${formatRiyals(_price)}',
       error: _error,
-      children: _stages.rows(price: _price, onChanged: () => setState(() {})),
+      children: _stages.rows(price: _price, onChanged: () => setState(() {}), today: riyadhToday()),
       button: SizedBox(
         height: 42.h,
         child: ElevatedButton(

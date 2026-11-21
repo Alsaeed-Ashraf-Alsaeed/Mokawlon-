@@ -9,6 +9,7 @@ import '../../../data/models/chat_thread_model.dart';
 import '../../../data/models/my_offer.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
+import '../quotes/quote_terms.dart' show offerMovedHint, quotePeriodLabel, riyadhToday;
 
 // WHAT A CONVERSATION IS ABOUT (0436; the owner, 12 Nov 2026, first-hand: «the chat is based on the listing, not the user … with every
 // listing chat you have to open a new chat, and in the chat card you have to write that the chat is linked to this listing»). Two
@@ -133,6 +134,29 @@ String chatMilestonesLine(ChatThreadModel thread, {DateTime? today}) {
   return milestones.allDone ? 'اكتملت كل المراحل' : 'لا مراحل بعد';
 }
 
+/// The top card's period row, under the milestones row while the pair's hire is under way (the offer plan, §14.10): the hire's
+/// period, «مدة التنفيذ: من 1 ديسمبر إلى 31 ديسمبر» (`about.agreedPeriod`, 0503: the accepted offer's, moved forward when it was
+/// accepted after its start). '' where the card draws none: no hire under way, or a hire whose offer had no period.
+/// [today] is the Riyadh day unless a test gives one.
+String chatPeriodLine(ChatThreadModel thread, {String? today}) {
+  final ChatAgreedPeriod? period = _hirePeriod(thread);
+  if (period == null) return '';
+  return 'مدة التنفيذ: ${quotePeriodLabel(period.startsOn, period.endsOn, today: today ?? riyadhToday())}';
+}
+
+/// Under the period, where the hire moved its dates: why («نُقل إلى هذا التاريخ لأن العرض قُبل في 10 ديسمبر»); '' otherwise.
+String chatPeriodMovedLine(ChatThreadModel thread, {String? today}) {
+  final ChatAgreedPeriod? period = _hirePeriod(thread);
+  if (period == null || !period.moved) return '';
+  return offerMovedHint(period.hiredOn, today: today ?? riyadhToday());
+}
+
+/// The period of the pair's hire while it is under way; null otherwise (a finished or cancelled project's dates are history).
+ChatAgreedPeriod? _hirePeriod(ChatThreadModel thread) {
+  final ChatAbout? about = thread.about;
+  return about is ChatAboutRequest && about.hire == 'hired' ? about.agreedPeriod : null;
+}
+
 /// Whether [thread]'s top card draws the milestones row rather than the offer row.
 bool chatHasMilestonesRow(ChatThreadModel thread) {
   final ChatAbout? about = thread.about;
@@ -143,7 +167,9 @@ bool chatHasMilestonesRow(ChatThreadModel thread) {
 /// the deal under it in the same card (DealStrip's header; owner, 13 Nov 2026: «… in the same card as the property about this»).
 /// On a project with an offer between the two ([chatOfferLabel]), a second row under it, like it: the offer, with the hire's
 /// state and price where there is one ([chatHireLine]), and a tap that opens it ([onOfferTap]; none, no chevron). Once the pair has
-/// a hire, the milestones row stands there instead ([chatMilestonesLine]), opening the milestones page ([onMilestonesTap]).
+/// a hire, the milestones row stands there instead ([chatMilestonesLine]), opening the milestones page ([onMilestonesTap]), and
+/// while it is under way the hire's period under it ([chatPeriodLine]), with why its dates moved where they did
+/// ([chatPeriodMovedLine]); that row opens nothing.
 class ChatAboutBand extends StatelessWidget {
   const ChatAboutBand({super.key, required this.thread, this.onTap, this.onOfferTap, this.onMilestonesTap});
 
@@ -172,6 +198,8 @@ class ChatAboutBand extends StatelessWidget {
     if (milestones.isNotEmpty) {
       final ChatAbout? a = thread.about;
       final bool waiting = a is ChatAboutRequest && (a.milestones?.waitsForMe ?? false) && a.hire == 'hired';
+      final String period = chatPeriodLine(thread);
+      final String moved = chatPeriodMovedLine(thread);
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -209,6 +237,25 @@ class ChatAboutBand extends StatelessWidget {
               ],
             ),
           ),
+          if (period.isNotEmpty) ...<Widget>[
+            Divider(height: 1, thickness: 1, color: AppTheme.accent.withValues(alpha: 0.14)),
+            _row(
+              key: const ValueKey<String>('chatPeriodRow'),
+              icon: Icons.date_range_outlined,
+              text: period,
+              textKey: const ValueKey<String>('chatPeriodLine'),
+              onTap: null,
+              under: moved.isEmpty
+                  ? null
+                  : Text(
+                      moved,
+                      key: const ValueKey<String>('chatPeriodMoved'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5.r, color: _waitingInk),
+                    ),
+            ),
+          ],
         ],
       );
     }

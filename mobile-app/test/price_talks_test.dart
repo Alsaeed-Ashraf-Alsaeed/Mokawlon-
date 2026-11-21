@@ -18,6 +18,7 @@ import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
+import 'package:real_state/data/api/quotes_api.dart' show stagesToApi;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
@@ -41,12 +42,17 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   final List<String?> stages = <String?>[];
   final List<String> approved = <String>[];
 
+  /// The milestones the last round was filed with, as the cubit handed them to the API.
+  List<ProposedStage>? lastStages;
+
   @override
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
       {List<ProposedStage>? stages}) async {
     rounds.add('${quote.quoteKey}|${round.by.name}|${round.kind.name}|${round.price}|${round.durationDays}');
     notes.add(round.note);
-    this.stages.add(stages?.map((ProposedStage s) => '${s.id}=${s.amount}').join(','));
+    // A milestone's end date, where it has one, after «@»: a round moves none (0501).
+    this.stages.add(stages?.map((ProposedStage s) => '${s.id}=${s.amount}${s.hasEnd ? '@${s.endsOn}' : ''}').join(','));
+    lastStages = stages;
   }
 
   @override
@@ -173,6 +179,40 @@ List<int> _answers() => <int>[
       find.text('رفض السعر').evaluate().length,
       find.text('سعر آخر').evaluate().length,
     ];
+
+/// The year in Riyadh now, and the next one: a day of next year is said with its year, whenever the test runs.
+int get _riyadhYear => DateTime.now().toUtc().add(const Duration(hours: 3)).year;
+
+/// The contractor's own quote at 40,000 on a period from December into next year, its two milestones dated as the offer's
+/// sheet files them: the first ends this year (said without its year), the second next year (said with it).
+ServiceApplication _dated({List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[]}) {
+  final int y = _riyadhYear;
+  return ServiceApplication.fromJson(<String, dynamic>{
+    'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': 'pending', 'price': 40000, 'message': 'عرض',
+    'date': _hoursAgo(5), 'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds,
+    'startsOn': '$y-12-01', 'endsOn': '${y + 1}-04-30',
+    'proposedStages': <Map<String, dynamic>>[
+      <String, dynamic>{'id': 'k1', 'title': 'الحفر', 'amount': 20000, 'endsOn': '$y-12-28'},
+      <String, dynamic>{'id': 'k2', 'title': 'التشطيب', 'amount': 20000, 'endsOn': '${y + 1}-04-30'},
+    ],
+  });
+}
+
+/// A quote at 40,000 as the customer reads it, from a contractor the chat can address (an account, J2): the hire opens a chat.
+ServiceApplication _listedByAccount(String id, {bool staged = false, num price = 40000}) =>
+    ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': id, 'contractorId': '01a0c1d2-0000-7000-8000-00000000ee5${id.substring(id.length - 1)}',
+      'contractorName': 'مقاول $id', 'contractorPhone': '', 'status': 'pending', 'message': 'عرض $id', 'price': price,
+      'date': _hoursAgo(5), 'negotiation': 'none', 'rounds': const <Map<String, dynamic>>[],
+      if (staged) 'proposedStages': _stages(20000, 20000),
+    });
+
+/// [f] inside the open sheet alone: the offer's card under it says its own terms.
+Finder _inSheet(Finder f) =>
+    find.descendant(of: find.ancestor(of: _priceField, matching: find.byType(SingleChildScrollView)).first, matching: f);
+
+String _textOf(WidgetTester tester, String key) =>
+    tester.widget<TextField>(find.byKey(ValueKey<String>(key))).controller!.text;
 
 void main() {
   late bool wasGuest;
@@ -480,6 +520,132 @@ void main() {
       expect(find.byKey(const ValueKey<String>('hireOverOwnPrice')), findsNothing);
       expect(find.text('قبول المقاول'), findsOneWidget);
       await _tap(tester, find.text('إلغاء'));
+    });
+  });
+
+  group('a round is about the price (offer sheet A3; the offer plan, §6, §14.4, §14.10)', () {
+    testWidgets('NO DAYS ON EITHER SIDE: «سعر جديد» asks for none, to the customer or to the contractor, and the round sends none',
+        (WidgetTester tester) async {
+      userPhone = _customer;
+      final _Store store = _Store(rows: <ServiceApplication>[_listed('q1')]);
+      await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+      await _tap(tester, find.byKey(const ValueKey<String>('offerCounter-api:q1')));
+      expect(_priceField, findsOneWidget, reason: 'CONTROL: the customer\'s sheet is open');
+      expect(_inSheet(find.text('السعر الجديد')), findsOneWidget, reason: 'CONTROL: the scope reads the sheet');
+      expect(find.byKey(const ValueKey<String>('priceSheetDays')), findsNothing);
+      expect(_inSheet(find.textContaining('مدة')), findsNothing);
+      expect(_inSheet(find.textContaining('يوم')), findsNothing);
+      await tester.enterText(_priceField, '38000');
+      await tester.enterText(_messageField, 'أقل قليلًا');
+      await _tap(tester, _send);
+      expect(store.rounds, <String>['api:q1|customer|counter|38000|0']);
+
+      userPhone = _contractor;
+      final _Store mine = _Store(mine: _dated(rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000, note: 'ميزانيتي')]));
+      await _pump(tester, _publicApiRow(), _Cubit(mine, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      expect(_priceField, findsOneWidget, reason: 'CONTROL: the contractor\'s sheet is open');
+      expect(_inSheet(find.text('السعر الجديد')), findsOneWidget, reason: 'CONTROL: the scope reads the sheet');
+      expect(find.byKey(const ValueKey<String>('priceSheetDays')), findsNothing);
+      expect(_inSheet(find.textContaining('مدة')), findsNothing);
+      expect(_inSheet(find.textContaining('يوم')), findsNothing);
+    });
+
+    testWidgets('EVERY AMOUNT AS THE OFFER\'S SHEET TYPES IT: grouped as it is typed, Arabic digits read as digits, nine at most; '
+        'the milestones open grouped; the round files the numbers', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _mine(stages: _stages(20000, 20000), rounds: <Map<String, dynamic>>[
+        _r('customer', 'counter', price: 36000, note: 'ميزانيتي'),
+      ]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      expect(<String>[_textOf(tester, 'priceSheetStage-k1'), _textOf(tester, 'priceSheetStage-k2')], <String>['20,000', '20,000']);
+      await tester.enterText(_priceField, '٣٨٠٠٠');
+      await tester.pump();
+      expect(_textOf(tester, 'priceSheetPrice'), '38,000');
+      await tester.enterText(_priceField, '1234567890');
+      await tester.pump();
+      expect(_textOf(tester, 'priceSheetPrice'), '38,000', reason: 'a tenth digit is refused, not clamped');
+      await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '١٨٠٠٠');
+      await tester.pump();
+      expect(_textOf(tester, 'priceSheetStage-k2'), '18,000');
+      expect(find.text('المجموع 38,000 من 38,000 ريال'), findsOneWidget);
+      await tester.enterText(_messageField, 'هذا أقل ما يمكن');
+      await _tap(tester, _send);
+      expect(store.rounds, <String>['api:q-mine|contractor|counter|38000|0']);
+      expect(store.stages, <String?>['k1=20000,k2=18000']);
+    });
+
+    testWidgets('A RE-SPLIT KEEPS EACH MILESTONE NAMED AND DATED: each row says when it ends, as the offer\'s cards do; the amounts '
+        'alone move, and every end date goes with the round, unchanged, as the door takes it', (WidgetTester tester) async {
+      final int y = _riyadhYear + 1;
+      final int y0 = _riyadhYear;
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _dated(rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000, note: 'ميزانيتي')]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      expect(_inSheet(find.text('الحفر')), findsOneWidget, reason: 'each milestone by its name');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k1'))).data, 'حتى 28 ديسمبر',
+          reason: 'this year\'s day without its year');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k2'))).data, 'حتى 30 أبريل $y');
+      await tester.enterText(_priceField, '38000');
+      await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k1')), '18000');
+      await tester.enterText(_messageField, 'بعد المعاينة');
+      await _tap(tester, _send);
+      expect(store.stages, <String?>['k1=18000@$y0-12-28,k2=20000@$y-04-30']);
+      expect(<Object?>[for (final Map<String, dynamic> m in stagesToApi(store.lastStages!)) '${m['stageKey']} ${m['amount']} ${m['endsOn']}'],
+          <String>['k1 18000 $y0-12-28', 'k2 20000 $y-04-30'], reason: 'the wire names each end date by its key');
+
+      // The acceptance's re-split («عدّل مبالغ المراحل») is the same rows: dated, and the dates sent with it.
+      final _Store accept = _Store(mine: _dated(rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000, note: 'ميزانيتي')]));
+      await _pump(tester, _publicApiRow(), _Cubit(accept, _contractor));
+      await _tap(tester, find.text('قبول السعر 38,000 ريال'));
+      expect(find.text('عدّل مبالغ المراحل'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k1'))).data, 'حتى 28 ديسمبر');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k2'))).data, 'حتى 30 أبريل $y');
+      await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '18,000');
+      await _tap(tester, find.byKey(const ValueKey<String>('stagesSheetSave')));
+      expect(accept.stages, <String?>['k1=20000@$y0-12-28,k2=18000@$y-04-30']);
+
+      // CONTROL: an older offer's milestones say their days, or nothing; none is sent with a date it never had.
+      final _Store old = _Store(mine: _mine(stages: <Map<String, dynamic>>[
+        <String, dynamic>{'id': 'k1', 'title': 'الحفر', 'amount': 20000, 'durationDays': 7},
+        <String, dynamic>{'id': 'k2', 'title': 'التشطيب', 'amount': 20000},
+      ], rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000, note: 'ميزانيتي')]));
+      await _pump(tester, _publicApiRow(), _Cubit(old, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k1'))).data, '7 أيام');
+      expect(find.byKey(const ValueKey<String>('priceSheetStageEnd-k2')), findsNothing);
+      await tester.enterText(_priceField, '38000');
+      await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '18000');
+      await tester.enterText(_messageField, 'بعد المعاينة');
+      await _tap(tester, _send);
+      expect(old.stages, <String?>['k1=20000,k2=18000']);
+      expect(stagesToApi(old.lastStages!).any((Map<String, dynamic> m) => m.containsKey('endsOn')), isFalse);
+    });
+
+    testWidgets('THE HIRE\'S CONFIRMATION says the offer\'s milestones join the chat it opens (the offer plan, §4): said where the '
+        'offer has milestones and a chat opens, and nowhere else', (WidgetTester tester) async {
+      userPhone = _customer;
+      Future<String> asked(ServiceApplication quote) async {
+        await _pump(tester, _ownApiRow(), _Cubit(_Store(rows: <ServiceApplication>[quote]), _customer));
+        await _tap(tester, find.byKey(ValueKey<String>('offerAccept-${quote.quoteKey}')));
+        final Finder dialog = find.descendant(of: find.byType(AlertDialog), matching: find.byType(Text));
+        final String said = tester.widgetList<Text>(dialog).map((Text t) => t.data ?? '').where((String t) => t.startsWith('سيتم')).single;
+        await _tap(tester, find.text('إلغاء'));
+        return said;
+      }
+
+      expect(await asked(_listedByAccount('q1', staged: true)),
+          'سيتم قبول عرض مقاول q1 بمبلغ 40,000 ريال، وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. هل تريد المتابعة؟');
+      // CONTROL: no milestones, a chat: the chat alone.
+      expect(await asked(_listedByAccount('q2')), 'سيتم قبول عرض مقاول q2 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟');
+      // CONTROL: milestones, and no chat to put them in (a contractor the chat cannot address): neither is promised.
+      expect(await asked(_listed('q3', staged: true)), 'سيتم قبول عرض مقاول q3 بمبلغ 40,000 ريال. هل تريد المتابعة؟');
+      // An offer priced after the visit names no figure, and still says where its milestones go.
+      expect(hireConfirmLine(_listedByAccount('q4', staged: true, price: 0), opensChat: true),
+          'سيتم قبول عرض مقاول q4 وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة.');
+      expect(hireConfirmLine(_listedByAccount('q4', staged: true, price: 0), opensChat: false), 'سيتم قبول عرض مقاول q4.');
     });
   });
 }

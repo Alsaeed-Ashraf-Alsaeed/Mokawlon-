@@ -7,6 +7,8 @@
 // other side accepts it or refuses it with a reason, the one who asked takes it back. An answer or a withdrawal is a LINE across
 // the chat. The «+» beside the camera opens the P1 sheet: «إضافة مرحلة», and «هل تم إنجاز المشروع؟» in red (the close), whose C1 dialog names ONE
 // milestone not done (never a count). Once the hire has ended, the R3 card at the foot of the chat asks each side to rate the other.
+// The hire's own card (0503; the owner, 20 Nov 2026: «these milstoones should be added to the chat»): «مراحل المشروع من العرض
+// المقبول», the accepted offer's milestones as they stand now, on the customer's side (they accepted it), opening the page.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -14,6 +16,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/project_milestones.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
+import '../quotes/quote_terms.dart' show offerMovedHint, quoteDayLabel;
 import '../reviews/review_widgets.dart' show kStarGold;
 import 'milestone_sheets.dart';
 
@@ -260,6 +263,129 @@ class MilestoneAskCard extends StatelessWidget {
         child: Text(no, style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w600)),
       ),
     ];
+  }
+}
+
+/// The heading of the hire's card of the accepted offer's milestones (0503).
+const String kOfferMilestonesHeading = 'مراحل المشروع من العرض المقبول';
+
+/// The same card once every one of them was removed (both agreed to each removal): the card stays, and says so.
+const String kOfferMilestonesNone = 'حُذفت مراحل العرض كلها';
+
+/// The card «مراحل المشروع من العرض المقبول» (0503): each of the accepted offer's milestones as it stands now — its name, its
+/// amount, when it ends («حتى 15 ديسمبر») — and, beside a date the hire moved, why it moved («نُقل إلى هذا التاريخ لأن العرض قُبل
+/// في 10 ديسمبر»). A tap opens the milestones page ([onTap]; none, no chevron). [today] is the Riyadh day, `YYYY-MM-DD`.
+class OfferMilestonesCard extends StatelessWidget {
+  const OfferMilestonesCard({
+    super.key,
+    required this.messageId,
+    required this.card,
+    required this.today,
+    this.time = '',
+    this.onTap,
+  });
+
+  final String messageId;
+  final OfferMilestones card;
+  final String today;
+  final String time;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: ValueKey<String>('offerMilestonesCard-$messageId'),
+      constraints: BoxConstraints(maxWidth: 290.w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(14.r),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                color: AppTheme.tint.withValues(alpha: 0.45),
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                child: Row(
+                  children: <Widget>[
+                    Icon(Icons.flag_outlined, size: 15.r, color: AppTheme.accent),
+                    SizedBox(width: 6.w),
+                    Expanded(
+                      child: Text(kOfferMilestonesHeading,
+                          key: ValueKey<String>('offerMilestonesHeading-$messageId'),
+                          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w800, color: AppTheme.accent)),
+                    ),
+                    if (onTap != null) Icon(Icons.chevron_left_rounded, size: 18.r, color: AppTheme.textSecondary),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 8.h),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (card.milestones.isEmpty)
+                      Text(kOfferMilestonesNone,
+                          key: ValueKey<String>('offerMilestonesNone-$messageId'),
+                          style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                    for (final (int i, OfferCardMilestone m) in card.milestones.indexed) ...<Widget>[
+                      if (i > 0) SizedBox(height: 8.h),
+                      _milestone(m),
+                    ],
+                    if (time.isNotEmpty)
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Text(time, style: TextStyle(fontSize: 9.r, color: Colors.black45)),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _milestone(OfferCardMilestone m) {
+    final bool moved = m.offeredEndsOn != null && card.hiredOn.isNotEmpty;
+    return Column(
+      key: ValueKey<String>('offerMilestone-${m.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Text(m.title,
+                  key: ValueKey<String>('offerMilestoneTitle-${m.id}'),
+                  style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+            ),
+            SizedBox(width: 8.w),
+            Text(formatRiyals(m.amount),
+                key: ValueKey<String>('offerMilestoneAmount-${m.id}'),
+                style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+          ],
+        ),
+        SizedBox(height: 2.h),
+        Text('حتى ${quoteDayLabel(milestoneDayWire(m.endsOn), today: today)}',
+            key: ValueKey<String>('offerMilestoneEnd-${m.id}'),
+            style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+        if (moved)
+          Text(offerMovedHint(card.hiredOn, today: today),
+              key: ValueKey<String>('offerMilestoneMoved-${m.id}'),
+              style: TextStyle(fontSize: 11.5.r, color: kMilestoneAmberInk)),
+      ],
+    );
   }
 }
 

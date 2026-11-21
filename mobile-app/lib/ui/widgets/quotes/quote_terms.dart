@@ -56,6 +56,13 @@ String quotePeriodWithDays(ServiceApplication a, {required String today}) {
   return days > 0 ? '$period · ${quoteDaysLabel(days)}' : period;
 }
 
+/// Beside a date the hire moved (an offer accepted after its start, 0503; the owner, 20 Nov 2026, first-hand: «keep it but add
+/// a hint beside it shifted to this date because the offer is accepted at this time»): «نُقل إلى هذا التاريخ لأن العرض قُبل في
+/// 10 ديسمبر», [hiredOn] being the hire's day in Riyadh. The same words on the chat's card of the offer's milestones, the
+/// milestones page and the chat's top card.
+String offerMovedHint(String hiredOn, {required String today}) =>
+    'نُقل إلى هذا التاريخ لأن العرض قُبل في ${quoteDayLabel(hiredOn, today: today)}';
+
 /// When a milestone ends, as its row says it: «حتى 15 ديسمبر»; for one filed before the end dates (0501), its days
 /// («7 أيام»); '' where it says neither.
 String stageEndLabel(ProposedStage s, {required String today}) {

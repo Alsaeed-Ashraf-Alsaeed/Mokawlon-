@@ -176,6 +176,7 @@ sealed class ChatAbout {
           // A figure above zero, or none: 0 is a hire «بعد المعاينة», and a server before it sends nothing.
           agreedPrice: (_num(json['agreedPrice']) ?? 0) > 0 ? _num(json['agreedPrice']) : null,
           milestones: ChatAboutMilestones.fromWire(json['milestones']),
+          agreedPeriod: ChatAgreedPeriod.fromWire(json['agreedPeriod']),
         );
       case ChatAdvertKind.sponsoredAd:
         return ChatAboutSponsoredAd(
@@ -305,6 +306,7 @@ class ChatAboutRequest extends ChatAbout {
     this.hire = '',
     this.agreedPrice,
     this.milestones,
+    this.agreedPeriod,
   });
 
   @override
@@ -337,8 +339,42 @@ class ChatAboutRequest extends ChatAbout {
   /// null with no hire, and from a server before milestones.
   final ChatAboutMilestones? milestones;
 
+  /// The period of THIS pair's hire (`about.agreedPeriod`, 0503): the accepted offer's, moved forward when it was accepted after
+  /// its start. Null with no hire, for a hire whose offer had no period, and from a server before it.
+  final ChatAgreedPeriod? agreedPeriod;
+
   static const Set<String> quoteWords = <String>{'pending', 'approved', 'rejected', 'withdrawn'};
   static const Set<String> hireWords = <String>{'hired', 'done', 'cancelled'};
+}
+
+/// A hire's period as the room's top card says it (`about.agreedPeriod`, 0503): from the day to the day, both `YYYY-MM-DD` as the
+/// wire writes them; how many days the hire moved the offer's dates (0: none); and the hire's day, which the hint
+/// «نُقل إلى هذا التاريخ لأن العرض قُبل في …» names.
+class ChatAgreedPeriod {
+  const ChatAgreedPeriod({required this.startsOn, required this.endsOn, this.shiftDays = 0, this.hiredOn = ''});
+
+  final String startsOn;
+  final String endsOn;
+  final int shiftDays;
+
+  /// '' when none was sent: no hint is drawn without the day it names.
+  final String hiredOn;
+
+  /// The dates moved: the hint is drawn beside them.
+  bool get moved => shiftDays > 0 && hiredOn.isNotEmpty;
+
+  /// `{startsOn, endsOn, shiftDays, hiredOn}`, or null: none sent, or a day that is no day.
+  static ChatAgreedPeriod? fromWire(Object? json) {
+    if (json is! Map) return null;
+    final Object? starts = json['startsOn'], ends = json['endsOn'], shift = json['shiftDays'], hired = json['hiredOn'];
+    if (ChatAboutMilestones._day(starts) == null || ChatAboutMilestones._day(ends) == null) return null;
+    return ChatAgreedPeriod(
+      startsOn: starts! as String,
+      endsOn: ends! as String,
+      shiftDays: shift is num && shift.isFinite && shift > 0 ? shift.toInt() : 0,
+      hiredOn: ChatAboutMilestones._day(hired) == null ? '' : hired! as String,
+    );
+  }
 }
 
 /// The milestone the hire is at (`about.milestones.current`): the earliest agreed one not done, else the earliest proposal.

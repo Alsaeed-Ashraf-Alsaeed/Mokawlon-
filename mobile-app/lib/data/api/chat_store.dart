@@ -8,7 +8,7 @@ import '../models/chat_about_model.dart';
 import '../models/chat_message_model.dart';
 import '../models/chat_tab.dart';
 import '../models/chat_thread_model.dart';
-import '../models/project_milestones.dart' show MessageAsk;
+import '../models/project_milestones.dart' show MessageAsk, OfferMilestones;
 import '../text_cut.dart';
 import 'page.dart' show PageCursor;
 import 'api_client.dart';
@@ -521,6 +521,8 @@ class ChatApi implements ChatStore {
               imageUrl: _text(row['imageUrl']),
               // A milestones card (0481): its ask as the server read it; a card this build cannot draw is its plain text.
               ask: MessageAsk.tryParse(row['ask']),
+              // The accepted offer's milestones (0503), read live; none on every other message.
+              offerMilestones: OfferMilestones.tryParse(row['offerMilestones']),
             ),
       ];
 

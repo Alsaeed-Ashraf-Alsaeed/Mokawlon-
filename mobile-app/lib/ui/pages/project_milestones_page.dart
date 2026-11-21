@@ -19,6 +19,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/milestones/milestone_sheets.dart';
 import '../widgets/notifications/arabic_relative_time.dart' show arabicMonth, arabicRelativeTime;
 import '../widgets/project_plan/plan_widgets.dart' show formatRiyals;
+import '../widgets/quotes/quote_terms.dart' show offerMovedHint;
 import '../widgets/reads_again_when_shown.dart';
 
 /// The page's title, as the top card's row opens it.
@@ -522,6 +523,13 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
           Text('${_range(m.values)} · ${formatRiyals(m.values.amount)}',
               key: ValueKey<String>('milestoneWhen-${m.id}'),
               style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+          // Its dates moved with the hire (an offer accepted after its start, 0503): why, beside them.
+          if (m.offeredEndsOn != null && page.hiredOn.isNotEmpty) ...<Widget>[
+            SizedBox(height: 3.h),
+            Text(offerMovedHint(page.hiredOn, today: milestoneDayWire(_today)),
+                key: ValueKey<String>('milestoneMoved-${m.id}'),
+                style: TextStyle(fontSize: 12.r, color: _amberInk)),
+          ],
           if (sub.isNotEmpty) ...<Widget>[
             SizedBox(height: 3.h),
             Text(sub, key: ValueKey<String>('milestoneSub-${m.id}'), style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
