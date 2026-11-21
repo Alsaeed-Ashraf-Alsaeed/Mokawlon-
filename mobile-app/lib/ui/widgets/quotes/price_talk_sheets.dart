@@ -243,45 +243,39 @@ class _StageAmounts {
     }
   }
 
-  /// Each milestone's row: its name, when it ends as the offer's cards say it («حتى 15 ديسمبر»; an older offer's, its days),
-  /// and its amount. [today] is the Riyadh day the end is said against.
+  /// Each milestone: its name, when it ends as the offer's cards say it («حتى 15 ديسمبر»; an older offer's, its days), and
+  /// under them its amount across the sheet's width, as the offer's sheet lays a milestone's price under its name. Beside
+  /// the name, two fifths of a 360-wide phone cut «1,250,000» short, and at text ×1.3 ran every amount into «ريال» (drawn in
+  /// the phone's own face, 21 Nov 2026). [today] is the Riyadh day the end is said against.
   List<Widget> rows({required num price, required VoidCallback onChanged, required String today}) => <Widget>[
         for (int i = 0; i < stages.length; i++)
           Padding(
-            padding: EdgeInsets.only(bottom: 8.h),
-            child: Row(
+            padding: EdgeInsets.only(bottom: 10.h),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(stages[i].title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700)),
-                      if (stageEndLabel(stages[i], today: today) case final String end when end.isNotEmpty)
-                        Text(end,
-                            key: ValueKey<String>('priceSheetStageEnd-${stages[i].id}'),
-                            style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
-                    ],
-                  ),
-                ),
-                SizedBox(width: 8.w),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    key: ValueKey<String>('priceSheetStage-${stages[i].id}'),
-                    controller: controllers[i],
-                    keyboardType: TextInputType.number,
-                    inputFormatters: _amountFormatters,
-                    // Digits stay left-to-right inside the RTL sheet, as the offer's sheet keeps them.
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.right,
-                    onChanged: (_) => onChanged(),
-                    decoration: _field('المبلغ', suffix: 'ريال'),
-                  ),
+                Text(stages[i].title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700)),
+                if (stageEndLabel(stages[i], today: today) case final String end when end.isNotEmpty)
+                  Text(end,
+                      key: ValueKey<String>('priceSheetStageEnd-${stages[i].id}'),
+                      style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
+                SizedBox(height: 6.h),
+                TextField(
+                  key: ValueKey<String>('priceSheetStage-${stages[i].id}'),
+                  controller: controllers[i],
+                  keyboardType: TextInputType.number,
+                  inputFormatters: _amountFormatters,
+                  // Digits stay left-to-right inside the RTL sheet, as the offer's sheet keeps them.
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.right,
+                  onChanged: (_) => onChanged(),
+                  // «المبلغ» says itself inside an empty box and never floats: the milestone's name over the box is its
+                  // label, and a floating one sat on the «حتى» line above it.
+                  decoration: _field('المبلغ', suffix: 'ريال').copyWith(floatingLabelBehavior: FloatingLabelBehavior.never),
                 ),
               ],
             ),

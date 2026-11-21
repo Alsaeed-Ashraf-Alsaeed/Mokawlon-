@@ -214,6 +214,19 @@ Finder _inSheet(Finder f) =>
 String _textOf(WidgetTester tester, String key) =>
     tester.widget<TextField>(find.byKey(ValueKey<String>(key))).controller!.text;
 
+/// Milestone [id]'s amount in the open sheet: under the line saying when it ends, across the sheet as its sum line is, its
+/// «المبلغ» never floating. Beside its name, two fifths of a 360-wide phone cut «1,250,000» short and ran every amount into
+/// «ريال» at text ×1.3; under it, a floating «المبلغ» sat on the «حتى» line (both drawn in the phone's own face, 21 Nov 2026).
+void _expectAmountUnderItsEnd(WidgetTester tester, String id) {
+  final Finder box = find.byKey(ValueKey<String>('priceSheetStage-$id'));
+  final Rect end = tester.getRect(find.byKey(ValueKey<String>('priceSheetStageEnd-$id')));
+  expect(tester.getRect(box).top, greaterThanOrEqualTo(end.bottom), reason: '$id: under the line saying when it ends');
+  expect(tester.getRect(box).width,
+      moreOrLessEquals(tester.getRect(find.byKey(const ValueKey<String>('priceSheetStagesSum'))).width),
+      reason: '$id: across the sheet');
+  expect(tester.widget<TextField>(box).decoration!.floatingLabelBehavior, FloatingLabelBehavior.never, reason: id);
+}
+
 void main() {
   late bool wasGuest;
   late String? wasPhone;
@@ -577,7 +590,8 @@ void main() {
     });
 
     testWidgets('A RE-SPLIT KEEPS EACH MILESTONE NAMED AND DATED: each row says when it ends, as the offer\'s cards do; the amounts '
-        'alone move, and every end date goes with the round, unchanged, as the door takes it', (WidgetTester tester) async {
+        'alone move, and every end date goes with the round, unchanged, as the door takes it; each amount under its milestone, '
+        'across the sheet', (WidgetTester tester) async {
       final int y = _riyadhYear + 1;
       final int y0 = _riyadhYear;
       userPhone = _contractor;
@@ -588,6 +602,8 @@ void main() {
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k1'))).data, 'حتى 28 ديسمبر',
           reason: 'this year\'s day without its year');
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k2'))).data, 'حتى 30 أبريل $y');
+      _expectAmountUnderItsEnd(tester, 'k1');
+      _expectAmountUnderItsEnd(tester, 'k2');
       await tester.enterText(_priceField, '38000');
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k1')), '18000');
       await tester.enterText(_messageField, 'بعد المعاينة');
@@ -603,6 +619,8 @@ void main() {
       expect(find.text('عدّل مبالغ المراحل'), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k1'))).data, 'حتى 28 ديسمبر');
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k2'))).data, 'حتى 30 أبريل $y');
+      _expectAmountUnderItsEnd(tester, 'k1');
+      _expectAmountUnderItsEnd(tester, 'k2');
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '18,000');
       await _tap(tester, find.byKey(const ValueKey<String>('stagesSheetSave')));
       expect(accept.stages, <String?>['k1=20000@$y0-12-28,k2=18000@$y-04-30']);
