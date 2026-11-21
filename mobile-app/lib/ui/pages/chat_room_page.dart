@@ -29,6 +29,7 @@ import '../../data/models/content_report_model.dart';
 import '../../data/models/project_milestones.dart';
 import '../../data/models/rate__model.dart';
 import '../../data/models/service_application_model.dart';
+import '../../data/riyadh_time.dart' show riyadhDate;
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
 import '../../logic/deal_cubit/deal_cubit.dart';
@@ -1038,7 +1039,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
           ask: ask,
           state: cards.stateOf(ask),
           otherName: _otherName,
-          thisYear: DateTime.now().year,
+          thisYear: riyadhDate().year,
           time: _time(message.sentAt),
           actions: cards.carriesButtons(message.id, ask),
           busy: _planBusy != null,

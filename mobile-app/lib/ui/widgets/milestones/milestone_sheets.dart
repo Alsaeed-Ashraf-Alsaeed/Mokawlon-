@@ -15,6 +15,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/api/milestones_api.dart';
 import '../../../data/arabic_text.dart' show toLatinDigits;
 import '../../../data/models/project_milestones.dart';
+import '../../../data/riyadh_time.dart' show riyadhDate;
 import '../../../data/text_cut.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicMonth;
@@ -167,10 +168,8 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
   String? _failure;
   bool _sending = false;
 
-  DateTime get _today {
-    final DateTime now = (widget.clock ?? DateTime.now)();
-    return DateTime(now.year, now.month, now.day);
-  }
+  /// Riyadh's today, the day the chat's milestone doors count from (the offer plan, §14.10).
+  DateTime get _today => riyadhDate((widget.clock ?? DateTime.now)());
 
   @override
   void dispose() {

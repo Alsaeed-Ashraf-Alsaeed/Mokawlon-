@@ -224,14 +224,17 @@ void main() {
     }
     const String message = 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر وما لا يشمله';
 
-    /// An offer filed with a period and two dated milestones, its start [startsIn] days from today in Riyadh.
-    ServiceApplication dated({int startsIn = 3, String negotiation = 'none', List<Map<String, dynamic>>? rounds}) {
+    /// An offer filed with a period and two dated milestones, its start [startsIn] days from today in Riyadh; in «سعر بالبنود»
+    /// with two lines, or with [total] a typed total and no lines.
+    ServiceApplication dated({int startsIn = 3, String negotiation = 'none', List<Map<String, dynamic>>? rounds, bool total = false}) {
       final String from = quoteDayPlus(riyadhToday(), startsIn), to = quoteDayPlus(from, 29), mid = quoteDayPlus(from, 9);
       return ServiceApplication.fromJson(<String, dynamic>{
         'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 90000, 'status': 'pending',
-        'date': '2026-09-25T10:00:00.000Z', 'priceMode': 'parts', 'startsOn': from, 'endsOn': to, 'warranty': 'سنتان على العزل',
-        'negotiation': negotiation, if (rounds != null) 'rounds': rounds,
-        'priceLines': <Map<String, dynamic>>[<String, dynamic>{'label': 'المصنعية', 'amount': 50000}, <String, dynamic>{'label': 'المواد', 'amount': 40000}],
+        'date': '2026-09-25T10:00:00.000Z', 'priceMode': total ? 'total' : 'parts', 'startsOn': from, 'endsOn': to,
+        'warranty': 'سنتان على العزل', 'negotiation': negotiation, if (rounds != null) 'rounds': rounds,
+        'priceLines': total
+            ? <Map<String, dynamic>>[]
+            : <Map<String, dynamic>>[<String, dynamic>{'label': 'المصنعية', 'amount': 50000}, <String, dynamic>{'label': 'المواد', 'amount': 40000}],
         'proposedStages': <Map<String, dynamic>>[
           <String, dynamic>{'id': 'p1', 'title': 'الأساسات', 'amount': 30000, 'durationDays': 10, 'note': '', 'endsOn': mid},
           <String, dynamic>{'id': 'p2', 'title': 'التشطيب', 'amount': 60000, 'durationDays': 20, 'note': '', 'endsOn': to},
@@ -445,6 +448,92 @@ void main() {
       expect(find.byKey(const ValueKey<String>('quote-sent')), findsNothing);
       final Size back = tester.getSize(find.ancestor(of: find.text('إرسال العرض'), matching: find.byType(AnimatedContainer)).first);
       expect(back.width, greaterThan(back.height * 4), reason: 'the button is open again for another try');
+    });
+
+    Future<void> tapFound(WidgetTester tester, Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.tap(f);
+      await tester.pump();
+    }
+
+    // The offer plan, §8 case 2.
+    testWidgets('«حذف المرحلة» and «حذف البند» take a row and its amount away; «سعر بالبنود» with every line taken away is refused '
+        'at «إرسال العرض», and nothing is filed (plan §8 case 2)', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes(mine: dated());
+      await openEdit(tester, quotes);
+      await tapFound(tester, find.byTooltip('حذف المرحلة').first);
+      expect(keyed('quote-stage-p1'), findsNothing, reason: 'the first milestone went');
+      expect(keyed('quote-stage-p2'), findsOneWidget, reason: 'the other stays');
+      expect(tester.widget<Text>(keyed('quote-stages-sum')).data, 'مجموع المراحل 60,000 من 90,000 · المتبقي 30,000 ريال');
+      await tapFound(tester, find.byTooltip('حذف البند').first);
+      expect(textOf(tester, keyed('quote-line-label-0')), 'المواد', reason: 'the first line went, the second moved up');
+      expect(tester.widget<Text>(keyed('quote-parts-total')).data, '40,000 ريال', reason: 'its amount left the price');
+      await tapFound(tester, find.byTooltip('حذف البند').first);
+      expect(find.byTooltip('حذف البند'), findsNothing);
+      await tapText(tester, 'إرسال العرض');
+      expect(find.text('أضف بندًا واحدًا على الأقل بسعره'), findsWidgets);
+      expect(quotes.filed, 0);
+    });
+
+    // The offer plan, §8 case 5: the caps are the server's (0501's twenty lines, twelve milestones), never said as a count
+    // (the owner, 17 Nov 2026).
+    testWidgets('TWENTY LINES AND TWELVE MILESTONES at most (plan §8 case 5): at each its add button goes — the milestones saying '
+        'more can be added from the chat after the hire — and no count is said', (WidgetTester tester) async {
+      await openEdit(tester, _Quotes(mine: dated()));
+      for (int i = 2; i < kMaxPriceLines; i++) {
+        await tapFound(tester, keyed('quote-add-line'));
+      }
+      expect(find.byTooltip('حذف البند'), findsNWidgets(kMaxPriceLines));
+      expect(keyed('quote-add-line'), findsNothing, reason: 'the twentieth line takes the button away');
+      for (int i = 2; i < kMaxProposedStages; i++) {
+        await tapFound(tester, keyed('quote-add-stage'));
+      }
+      expect(find.byTooltip('حذف المرحلة'), findsNWidgets(kMaxProposedStages));
+      expect(keyed('quote-add-stage'), findsNothing, reason: 'the twelfth milestone takes the button away');
+      // Scoped to the sheet, with a control inside the scope: the page under a sheet is in the tree too (LESSONS, 21 Nov, A3).
+      Finder inSheet(Finder f) => find.descendant(of: find.byType(QuoteFormSheet), matching: f);
+      expect(inSheet(find.text('يمكنك إضافة المزيد بعد قبول العرض من المحادثة')), findsOneWidget);
+      // Every form a count takes: «بند»/«بندًا»/«بنود», «مرحلة»/«مرحلتان» and the plural «مراحل», which «مرحل» does not
+      // begin (a planted «12 مراحل» passed the first version of this pattern).
+      final RegExp count = RegExp(r'([0-9]+|[٠-٩]+)\s*(بند|بنود|مرحل|مراحل)');
+      expect(inSheet(find.byWidgetPredicate((Widget w) => w is Text && count.hasMatch(w.data ?? ''))), findsNothing,
+          reason: 'no count is said');
+    });
+
+    // The offer plan, §8 case 3 (and case 18's Arabic digits and pasted words, typed into the total and a milestone).
+    testWidgets('A PRICE OR A PERIOD TAKEN FROM UNDER THE MILESTONES (plan §8 case 3): a total cleared, or the period, is refused '
+        'saying the milestones need both; a period moved so a milestone falls outside turns its row red and is refused naming '
+        'it; nothing is filed', (WidgetTester tester) async {
+      // The period's last day moves back one day, from under the last milestone (it ends on that day). The day before the end must
+      // be in the end's own month, where the picker opens: the start is chosen so the end is never a month's first day.
+      final int startsIn = quoteDate(quoteDayPlus(riyadhToday(), 3 + 29)).day == 1 ? 4 : 3;
+      final ServiceApplication offer = dated(startsIn: startsIn, total: true);
+      final _Quotes quotes = _Quotes(mine: offer);
+      await openEdit(tester, quotes);
+      const String needBoth = 'حدد السعر والمدة لتبقى المراحل، أو احذفها';
+      await typeIn(tester, keyed('quote-total'), '');
+      await tapText(tester, 'إرسال العرض');
+      expect(find.text(needBoth), findsWidgets, reason: 'the total cleared');
+      await typeIn(tester, keyed('quote-total'), '٩٠٠٠٠');
+      expect(textOf(tester, keyed('quote-total')), '90,000', reason: 'Arabic digits, grouped');
+      await typeIn(tester, amountIn('stage-amount-0'), '30,000 ريال');
+      expect(textOf(tester, amountIn('stage-amount-0')), '30,000', reason: 'pasted words: the digits kept, the rest dropped');
+      BoxBorder? border(String id) => (tester.widget<Container>(keyed('quote-stage-$id')).decoration! as BoxDecoration).border;
+      expect(<BoxBorder?>[border('p1'), border('p2')], <BoxBorder?>[null, null], reason: 'both inside the period as sent');
+      final DateTime end = quoteDate(quoteDayPlus(offer.endsOn, -1));
+      await tapFound(tester, keyed('quote-ends-on'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tapFound(tester, find.text('${end.day}').hitTestable());
+      await tapText(tester, 'تم');
+      expect(border('p1'), isNull, reason: 'still inside the period');
+      expect(border('p2'), isNotNull, reason: 'the row turns red');
+      expect(find.descendant(of: keyed('quote-stage-p2'), matching: find.text('تاريخ الانتهاء خارج مدة التنفيذ')), findsOneWidget);
+      await tapText(tester, 'إرسال العرض');
+      expect(find.text('تاريخ انتهاء «التشطيب» خارج مدة التنفيذ'), findsWidgets);
+      await tapFound(tester, find.widgetWithText(TextButton, 'مسح'));
+      await tapText(tester, 'إرسال العرض');
+      expect(find.text(needBoth), findsWidgets, reason: 'the period cleared');
+      expect(quotes.filed, 0);
     });
   });
 }

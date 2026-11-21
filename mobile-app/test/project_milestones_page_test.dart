@@ -127,7 +127,7 @@ Future<void> _frames(WidgetTester tester) async {
   }
 }
 
-Future<void> _pump(WidgetTester tester, _Store store, {num? agreedPrice = 95000}) async {
+Future<void> _pump(WidgetTester tester, _Store store, {num? agreedPrice = 95000, DateTime Function() clock = _clock}) async {
   tester.view
     ..physicalSize = const Size(400, 800) * 3
     ..devicePixelRatio = 3;
@@ -138,7 +138,7 @@ Future<void> _pump(WidgetTester tester, _Store store, {num? agreedPrice = 95000}
       home: Directionality(
         textDirection: TextDirection.rtl,
         child: ProjectMilestonesPage(
-          chatId: _chat, otherName: _name, projectTitle: 'ترميم مطبخ كامل', agreedPrice: agreedPrice, store: store, clock: _clock,
+          chatId: _chat, otherName: _name, projectTitle: 'ترميم مطبخ كامل', agreedPrice: agreedPrice, store: store, clock: clock,
         ),
       ),
     ),
@@ -342,6 +342,35 @@ void main() {
     expect(_in('milestoneSub-mLate', 'انتهى موعدها 12 ديسمبر'), findsOneWidget);
     expect(_in('milestoneChip-mToday', 'جارية'), findsOneWidget);
     expect(_in('milestoneSub-mToday', 'تنتهي 15 ديسمبر'), findsOneWidget);
+  });
+
+  // The offer plan, §14.10: the page's day, and its add sheet's, are Riyadh's — the day the server's doors count from — whatever
+  // zone the phone is set to. At 21:30 UTC on 15 December it is half past midnight on the 16th in Riyadh, and still the 15th on
+  // a phone west of it (this suite's machine runs on CET), where the phone's own day used to answer.
+  testWidgets('THE DAY IS RIYADH\'S (plan §14.10): half past midnight there, the 15th is gone — a milestone that ended on it is '
+      'late, one starting on the 16th is under way, and the add sheet opens on the 16th and sends it', (WidgetTester tester) async {
+    final _Store store = _Store(_page(<Map<String, dynamic>>[
+      _m('mEnded', title: 'السباكة', starts: '2026-12-10', ends: '2026-12-15'),
+      _m('mStarts', starts: '2026-12-16', ends: '2026-12-20'),
+    ]));
+    store.next = _page(<Map<String, dynamic>>[_m('mNew', state: 'proposed', mine: true, ask: _ask('aNew', 'add', mine: true))]);
+    await _pump(tester, store, clock: () => DateTime.utc(2026, 12, 15, 21, 30));
+    expect(_in('milestoneChip-mEnded', 'متأخرة'), findsOneWidget, reason: 'its last day was yesterday in Riyadh');
+    expect(_in('milestoneChip-mStarts', 'جارية'), findsOneWidget, reason: 'it starts today in Riyadh');
+    await _tap(tester, _key('milestonesAdd'));
+    await _tap(tester, _key('milestoneStarts'));
+    final DatePickerDialog picker = tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(<DateTime?>[picker.initialDate, picker.firstDate], <DateTime>[
+      DateTime(2026, 12, 16),
+      DateTime(2026, 12, 16).subtract(const Duration(days: kMilestoneDaysAway - 10)),
+    ], reason: 'the picker opens on Riyadh\'s today, and its earliest day counts from it');
+    await _tap(tester, find.text('تم'));
+    await _tap(tester, _key('milestoneEnds'));
+    await _tap(tester, find.text('تم'));
+    await tester.enterText(_key('milestoneTitle'), 'التبليط');
+    await tester.enterText(_key('milestoneAmount'), '5000');
+    await _tap(tester, _key('milestoneSheetSend'));
+    expect(store.calls, contains('propose 2026-12-16 2026-12-16 5000 التبليط'), reason: 'the day sent is Riyadh\'s');
   });
 
   testWidgets('A YES is one tap, and the page it answers is drawn', (WidgetTester tester) async {

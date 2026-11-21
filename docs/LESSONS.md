@@ -3477,3 +3477,31 @@ passed whether the sheet drew them or not, a vacuous pass hidden behind an unrel
 The rule: a check of what a sheet shows, or does not, scopes to the sheet (`find.descendant(of: <the sheet's own scroll
 view, found as the nearest ancestor of one of its fields>, matching: …)`), and the same scope holds a positive control (a
 label the sheet always draws), so an empty scope cannot pass the absence check for it.
+
+## 2026-11-21 — Grouping lengthens what a field holds: a box sized for the raw digits clips the grouped ones on a small phone (donelabel, offer sheet A3 follow-up)
+
+A3 gave the price talk's amounts the offer sheet's GroupedDigitsFormatter, so «1250000» became «1,250,000» as it is typed.
+The re-split's amount box sat beside the milestone's name, two fifths of the row, and the widget tests passed: a test face
+draws every glyph as a square of the font's size, so a string that fits there says nothing about the phone's Arabic face.
+Drawn in Noto Naskh Arabic UI at 360 px (x2), the box cut «1,250,000» to «1,250,00…»; at text x1.3 every amount ran into
+«ريال». The digits had not changed; the separators added two characters to every million, and the box had no room left.
+
+The rule: a change that lengthens what a field holds (grouping, a currency word, a longer unit, a translated label) is
+drawn in the phone's own face before it is pushed, at 360 px and at text x1.3, the longest value the field accepts typed
+into it (phone/offer-a3-render/tools/ holds the three render tests; the memory file render-a-screen-in-the-phones-face.md
+says how). A fit claim comes from that render, never from a widget test.
+
+## 2026-11-21 — A plan is done when each of its items is checked against origin, not when its batch list is pushed (donelabel, offer sheet plan)
+
+Every batch of the offer-sheet plan's §10 was pushed, deployed where it had a server half, and installed, and the reply
+said nothing in the plan was open. Asked «did you do the whole plan end to end», a sweep of the plan's own items against
+origin's tree found three that no batch had carried: §9's device walk (the ledger itself said «NOT DONE» for A1 and A2,
+and nothing after), §14.10's Riyadh day for the chat's own milestone sheet (a correction in the final check, never in any
+batch's build notes), and three of §8's cases tested only as rules, not on the sheet. The batch list was complete; the
+plan was not. A plan's corrections, proof section and case list live outside its batch list, and a «done» read off the
+batch list never meets them.
+
+The rule: before saying a plan is done, sweep every item of it (each section, each correction, each case, the proof
+section) against origin's tree: a scripted `git grep -F` of each item's sentence, column or test title, every miss read by
+hand (.git/mokawlon-2a/phone/plan-check/check.py is one), and the ledger's own NOT DONE lines. What the sweep does not find
+is said in the reply as not done.

@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/chat_about_model.dart';
 import '../../../data/models/chat_thread_model.dart';
 import '../../../data/models/my_offer.dart';
+import '../../../data/riyadh_time.dart' show riyadhDate;
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import '../quotes/quote_terms.dart' show offerMovedHint, quotePeriodLabel, riyadhToday;
@@ -115,21 +116,21 @@ const String kChatMilestonesWaiting = 'طلب بانتظارك';
 
 /// The milestones row's line for [thread] ([kChatMilestonesTitle]), '' where the card draws none: a conversation about no project,
 /// or a pair with no hire on it (`about.milestones` is null). [today] is the device's day unless a test gives one.
-String chatMilestonesLine(ChatThreadModel thread, {DateTime? today}) {
+String chatMilestonesLine(ChatThreadModel thread, {DateTime? now}) {
   final ChatAbout? about = thread.about;
   if (about is! ChatAboutRequest) return '';
   final ChatAboutMilestones? milestones = about.milestones;
   if (milestones == null) return '';
   if (about.hire == 'done') return 'أُغلق المشروع';
   if (about.hire == 'cancelled') return 'أُلغي المشروع';
-  final ChatMilestoneNow? now = milestones.current;
-  if (now != null) {
-    if (!now.agreed) return 'بانتظار الموافقة: ${now.title}';
-    final DateTime d = today ?? DateTime.now();
-    final DateTime day = DateTime(d.year, d.month, d.day);
-    if (now.startsOn.isAfter(day)) return 'القادمة: ${now.title}';
+  final ChatMilestoneNow? current = milestones.current;
+  if (current != null) {
+    if (!current.agreed) return 'بانتظار الموافقة: ${current.title}';
+    // Riyadh's today, as the milestones page counts it (the offer plan, §14.10); [now] the moment it is said at.
+    final DateTime day = riyadhDate(now);
+    if (current.startsOn.isAfter(day)) return 'القادمة: ${current.title}';
     // Past its last day and not confirmed done: late, never «الجارية» for a day gone.
-    return now.endsOn.isBefore(day) ? 'متأخرة: ${now.title}' : 'الجارية: ${now.title}';
+    return current.endsOn.isBefore(day) ? 'متأخرة: ${current.title}' : 'الجارية: ${current.title}';
   }
   return milestones.allDone ? 'اكتملت كل المراحل' : 'لا مراحل بعد';
 }

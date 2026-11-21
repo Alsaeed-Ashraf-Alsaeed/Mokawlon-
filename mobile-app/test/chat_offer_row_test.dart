@@ -522,8 +522,9 @@ void main() {
 
   test('THE MILESTONES ROW\'S WORDS (design D; the owner, 18 Nov 2026: never a count): the milestone at hand, agreed or still '
       'asked, before or under way; all done; none yet; the project closed or cancelled; nothing without a hire', () {
-    final DateTime today = DateTime(2026, 12, 15);
-    String line(ChatThreadModel t) => chatMilestonesLine(t, today: today);
+    // Noon in Riyadh on 15 December: the 15th on any phone.
+    final DateTime noon = DateTime.utc(2026, 12, 15, 9);
+    String line(ChatThreadModel t, {DateTime? at}) => chatMilestonesLine(t, now: at ?? noon);
     expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active'))), 'الجارية: التبليط');
     expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', starts: '2026-12-15'))), 'الجارية: التبليط',
         reason: 'it starts today');
@@ -532,6 +533,14 @@ void main() {
     expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', ends: '2026-12-14'))), 'متأخرة: التبليط');
     expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', ends: '2026-12-15'))), 'الجارية: التبليط',
         reason: 'it ends today');
+    // The day is Riyadh's, as the server's (the offer plan, §14.10): at 21:30 UTC on the 15th it is half past midnight on the
+    // 16th there, while a phone west of Riyadh (this suite's machine runs on CET) still says the 15th. By then a milestone that
+    // ended on the 15th is late, and one starting on the 16th is under way.
+    final DateTime riyadhMidnight = DateTime.utc(2026, 12, 15, 21, 30);
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', ends: '2026-12-15')), at: riyadhMidnight),
+        'متأخرة: التبليط', reason: 'the 15th is gone in Riyadh');
+    expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'active', starts: '2026-12-16')), at: riyadhMidnight),
+        'الجارية: التبليط', reason: 'the 16th has begun in Riyadh');
     expect(line(_thread(hire: 'hired', milestones: _rowOf(state: 'proposed'))), 'بانتظار الموافقة: التبليط');
     expect(line(_thread(hire: 'hired', milestones: _rowOf(allDone: true))), 'اكتملت كل المراحل');
     expect(line(_thread(hire: 'hired', milestones: _rowOf())), 'لا مراحل بعد');

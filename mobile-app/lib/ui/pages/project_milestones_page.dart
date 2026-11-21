@@ -15,6 +15,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/api/milestones_api.dart';
 import '../../data/models/project_milestones.dart';
+import '../../data/riyadh_time.dart' show riyadhDate;
 import '../../styles/app_theme.dart';
 import '../widgets/milestones/milestone_sheets.dart';
 import '../widgets/notifications/arabic_relative_time.dart' show arabicMonth, arabicRelativeTime;
@@ -76,10 +77,9 @@ class _ProjectMilestonesPageState extends State<ProjectMilestonesPage> with Read
 
   String get _name => widget.otherName;
 
-  DateTime get _today {
-    final DateTime now = (widget.clock ?? DateTime.now)();
-    return DateTime(now.year, now.month, now.day);
-  }
+  /// Riyadh's today: «متأخرة», «جارية» and «قادمة» turn at Riyadh's midnight, as the server's day does (the offer plan,
+  /// §14.10).
+  DateTime get _today => riyadhDate((widget.clock ?? DateTime.now)());
 
   @override
   void initState() {
