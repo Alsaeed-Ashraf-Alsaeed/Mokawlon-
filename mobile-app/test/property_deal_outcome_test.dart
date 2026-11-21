@@ -579,11 +579,18 @@ void main() {
         for (final String number in <String>['L-77', '2027-05-01', 'F-55', 'X-99']) {
           expect(find.text(number), findsOneWidget, reason: '$how: $number');
         }
-        for (final String badge in <String>[kVerifiedAd, kFalLicensed, 'مرخّص من وزارة السياحة']) {
+        for (final String badge in <String>[kFalLicensed, 'مرخّص من وزارة السياحة']) {
           expect(find.text(badge), findsNothing, reason: '$how: the number, not the badge «$badge»');
         }
         expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsNothing, reason: '$how: the FAL number, not its badge');
-        expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsNothing, reason: '$how: the number, not REGA beside the offer');
+        // The ad licence's own badges: none in the review queue; beside its number for a listed moderator anywhere else (the
+        // owner, 21 Nov 2026: «why the verification badge beside the title in the other user not the publisher is not
+        // displayed», read on a moderator's phone).
+        final bool queue = bar != null;
+        expect(find.byKey(const ValueKey<String>('propertyOfferRega')), queue ? findsNothing : findsOneWidget,
+            reason: '$how: REGA beside the offer');
+        expect(find.text(kVerifiedAd), queue ? findsNothing : findsOneWidget, reason: '$how: «$kVerifiedAd»');
+        expect(find.textContaining('رقم ترخيص الإعلان', findRichText: true), findsOneWidget, reason: '$how: the number\'s row, once');
       }
     });
 
@@ -604,6 +611,10 @@ void main() {
         expect(find.text(number), findsOneWidget, reason: 'the moderator\'s $number, as before');
       }
       expect(find.textContaining('رخصة فال', findRichText: true), findsNothing, reason: 'no FAL row with nothing in it');
+      // The ad licence's badges as any viewer reads them (21 Nov 2026): REGA beside «للبيع»/«للإيجار», and «إعلان موثّق».
+      final Finder offerRega = find.byKey(const ValueKey<String>('propertyOfferRega'));
+      expect(find.descendant(of: offerRega, matching: find.text(kVerifiedByRega)), findsOneWidget, reason: 'REGA beside the offer');
+      expect(find.byKey(const ValueKey<String>('propertyVerifiedAd')), findsOneWidget, reason: '«$kVerifiedAd»');
       // CONTROL: the marks unset, no badge (the badge is the server's mark, never the moderator's standing).
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent), profiles: _Profiles(null)),
           const <Property>[]);

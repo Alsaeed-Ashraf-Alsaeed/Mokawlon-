@@ -59,7 +59,9 @@ import '../widgets/nafath/nafath_guard.dart';
 /// Since 0484 the FAL and the extra licence's badges are the server's marks
 /// ([Property.falVerified], [Property.extraLicensed]): their numbers are no
 /// viewer's, so the public detail serves them as '' — to a moderator as well,
-/// who then reads those two as badges like any viewer (20 Nov 2026).
+/// who then reads those two as badges like any viewer (20 Nov 2026). Outside
+/// the review queue a moderator reads the ad licence's badges too, beside its
+/// number (21 Nov 2026).
 class PropertyPage extends StatefulWidget {
   const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
 
@@ -349,10 +351,13 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
 
   // ------------------------------------------------------------------ header
 
-  /// An offer whose ad licence is live, read by anyone but a moderator (who reads the number instead): «إعلان موثّق» and
-  /// REGA's mark beside «للبيع»/«للإيجار» both stand on it.
+  /// An offer whose ad licence is live, read by anyone but the review queue (whose moderator reads the number and its expiry
+  /// instead): «إعلان موثّق» and REGA's mark beside «للبيع»/«للإيجار» both stand on it. A listed moderator who opens the
+  /// advert from the board, a notice or a chat reads them as any viewer does, and the number and expiry as well
+  /// ([_licenceNumbers]): until 21 Nov 2026 such a moderator read the number alone (the owner: «why the verification badge
+  /// beside the title in the other user not the publisher is not displayed»; their other phone's account is a moderator).
   bool get _adLicenceLive =>
-      !_moderating &&
+      widget.reviewBar == null &&
       property.offerGroup != PropertyOfferGroup.wanted &&
       property.adLicenseNumber.trim().isNotEmpty &&
       !property.isLicenceExpired;
