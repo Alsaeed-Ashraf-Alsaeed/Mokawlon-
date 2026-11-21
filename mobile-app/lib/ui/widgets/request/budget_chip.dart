@@ -76,17 +76,40 @@ class BudgetChip extends StatelessWidget {
   }
 }
 
+/// One verdict of a price against a budget: its words, and how the pill draws them.
+typedef BudgetVerdictWords = ({String label, IconData icon, Color color});
+
+/// What an offer of [price] riyals reads against [s]'s budget, in the words the customer reads on that offer's card
+/// ([BudgetVerdict]); null without both a budget and a price. The contractor's offer sheet shows the same under its total
+/// (the offer plan, §1.4b item 3), so a price reads to the customer as it read to the contractor who sent it.
+BudgetVerdictWords? budgetVerdictOf(AskedService s, num price) {
+  if (!s.hasBudget || price <= 0) return null;
+  if (s.budgetCovers(price)) {
+    return (label: 'ضمن الميزانية', icon: Icons.check_circle_outline, color: AppTheme.accent);
+  }
+  // Only a ceiling can be exceeded; a price under a stated floor is unusual
+  // enough to be worth flagging rather than celebrating, because on a
+  // construction job it usually means the two sides priced different scopes.
+  if (s.budgetMax > 0 && price > s.budgetMax) {
+    return (
+      label: 'أعلى من الميزانية بـ ${formatRiyals(price - s.budgetMax)}',
+      icon: Icons.trending_up,
+      color: const Color(0xFFB07A05),
+    );
+  }
+  return (label: 'أقل من الميزانية المحددة', icon: Icons.trending_down, color: const Color(0xFF2E6FA8));
+}
+
 /// Whether one offer lands inside the customer's stated budget.
 ///
 /// This is where the two features meet: the customer states a range, the
 /// contractor quotes a number, and the customer reads the verdict instead of
 /// doing the arithmetic across two screens. Shown only on the customer's own
 /// project — a contractor seeing "أعلى من الميزانية" on a rival's offer would
-/// be reading the customer's negotiating position.
+/// be reading the customer's negotiating position. (The contractor's own sheet
+/// shows the verdict of their own price: [budgetVerdictOf].)
 ///
-/// Renders nothing without both a budget and a price, and says nothing at all
-/// when the offer is simply inside the range and unremarkable — the chip below
-/// only appears when it carries news.
+/// Renders nothing without both a budget and a price.
 class BudgetVerdict extends StatelessWidget {
   const BudgetVerdict({
     Key? key,
@@ -99,27 +122,19 @@ class BudgetVerdict extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!askedService.hasBudget || !application.hasPrice) {
-      return const SizedBox.shrink();
-    }
-
-    final bool within = askedService.budgetCovers(application.price);
-    if (within) {
-      return _pill('ضمن الميزانية', Icons.check_circle_outline, AppTheme.accent);
-    }
-
-    // Only a ceiling can be exceeded; a price under a stated floor is unusual
-    // enough to be worth flagging rather than celebrating, because on a
-    // construction job it usually means the two sides priced different scopes.
-    if (askedService.budgetMax > 0 && application.price > askedService.budgetMax) {
-      final num over = application.price - askedService.budgetMax;
-      return _pill('أعلى من الميزانية بـ ${formatRiyals(over)}',
-          Icons.trending_up, const Color(0xFFB07A05));
-    }
-
-    return _pill('أقل من الميزانية المحددة', Icons.trending_down,
-        const Color(0xFF2E6FA8));
+    final BudgetVerdictWords? verdict = budgetVerdictOf(askedService, application.hasPrice ? application.price : 0);
+    return verdict == null ? const SizedBox.shrink() : BudgetVerdictPill(verdict: verdict);
   }
+}
+
+/// A verdict ([budgetVerdictOf]) as the offer's card draws it.
+class BudgetVerdictPill extends StatelessWidget {
+  const BudgetVerdictPill({super.key, required this.verdict});
+
+  final BudgetVerdictWords verdict;
+
+  @override
+  Widget build(BuildContext context) => _pill(verdict.label, verdict.icon, verdict.color);
 
   Widget _pill(String label, IconData icon, Color color) {
     return Container(
@@ -133,11 +148,15 @@ class BudgetVerdict extends StatelessWidget {
         children: <Widget>[
           Icon(icon, size: 12.r, color: color),
           SizedBox(width: 4.w),
-          Text(
-            label,
-            textDirection: TextDirection.rtl,
-            style: TextStyle(
-                fontSize: 10.r, color: color, fontWeight: FontWeight.bold),
+          // Flexible, so «أعلى من الميزانية بـ …» on a narrow sheet at large text breaks between its words rather than running
+          // past its row.
+          Flexible(
+            child: Text(
+              label,
+              textDirection: TextDirection.rtl,
+              style: TextStyle(
+                  fontSize: 10.r, color: color, fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),

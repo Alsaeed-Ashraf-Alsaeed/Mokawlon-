@@ -20,6 +20,7 @@ import 'package:real_state/data/properties/maps_config.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/ui/pages/update_required_page.dart';
 import 'package:real_state/ui/widgets/sbc_seal_strip.dart';
+import 'package:real_state/ui/widgets/quotes/quote_draft.dart' show QuoteDrafts;
 import 'package:real_state/ui/portrait_only.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -389,6 +390,8 @@ Future<void> resetToGuest() async {
   ModeratorSession.instance.forget();
   userPhone = null;
   isGuestUser = false;
+  // The offer drafts kept on this phone (the offer plan, §14.8): the next person to sign in on it finds none of them.
+  await QuoteDrafts.forgetAll();
   await loadDeviceStores(owner: '');
   final BuildContext? context = PushService.instance.navigatorKey.currentContext;
   if (context == null || !context.mounted) return;

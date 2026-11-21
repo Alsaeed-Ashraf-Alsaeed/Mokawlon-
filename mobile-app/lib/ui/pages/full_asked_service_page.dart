@@ -40,7 +40,14 @@ import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/project_card.dart'
-    show kFirstOfferInvite, offersCountLabel, projectCardPlace, projectCardTitle, projectPosterPicture, projectPriceSentence;
+    show
+        kFirstOfferInvite,
+        offersCountLabel,
+        projectCardPlace,
+        projectCardTitle,
+        projectPosterPicture,
+        projectPriceSentence,
+        projectStartWindow;
 
 /// The project page's ground: the cards sit white on it (design F).
 const Color kProjectPageGround = Color(0xFFF6F7F6);
@@ -221,12 +228,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   }
 
   /// «موعد البدء»: the board card's, else the project's own answer; none for «غير محدد», which says nothing.
-  String? get _start {
-    final AskedService s = widget.askedService;
-    final Object? raw = s.startWindow.isNotEmpty ? s.startWindow : s.specs['startWindow'];
-    final String start = raw is String ? raw.trim() : '';
-    return start.isEmpty || start == 'غير محدد' ? null : start;
-  }
+  String? get _start => projectStartWindow(widget.askedService);
 
   @override
   Widget build(BuildContext context) {

@@ -3450,3 +3450,17 @@ it names a process you do not own, do not stop it (a simulator's app is the owne
 in the push's environment, `STORE_PORT=<free> PROXY_PORT=<free> git push …`, which the script reads and the hook passes
 through; 59c's port (55498) and the database's (55499) are the hook's own and cannot be moved this way. A 403 from 59e on
 a change that touched no server code is a port before it is a signature.
+
+## 2026-11-21 — A page pumped again in the same tree keeps its State: what a fake answers next is never read, so pump an empty tree between (donelabel, offer sheet A1b)
+
+A test of the offer sheet's draft changed what the fake quote store returns (the offer now has a round), pumped the
+section again with a new cubit, opened the sheet, and expected the draft to be dropped. The sheet opened on the draft.
+Nothing was wrong with the code. `tester.pumpWidget` over a tree of the same shape updates the elements in place: the
+section's State survived, `initState` (where it reads the offer) did not run again, and its cubit, captured there, was
+still the first one. The page compared the draft against the offer it had read first, the same one the draft was begun
+over, so the draft was correctly kept. A test asserting the opposite (that the draft is kept after a change) would have
+passed for the wrong reason.
+
+The rule: a test that changes a fake's answer and expects a page to read it again pumps `const SizedBox()` first, so
+every State is built anew, or drives the page's own way of reading again (its push, its return, its pull to refresh).
+Assert what the page read (a field the new answer carries) before asserting what it did with it.

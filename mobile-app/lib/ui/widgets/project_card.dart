@@ -122,6 +122,15 @@ String? projectPriceSentence(AskedService s) {
   return '${lines.map((ProjectPriceLine l) => l.word.isEmpty ? l.figure : '${l.word} ${l.figure}').join(' ')} ريال';
 }
 
+/// The project's «موعد البدء» as the customer chose it: the board row's, else the project's own answer (a project's own read
+/// carries it in its specs); null where neither says one, and for «غير محدد», which says nothing. The project page's line and
+/// the contractor's offer sheet read it here (the offer plan, §1.4b item 4).
+String? projectStartWindow(AskedService s) {
+  final Object? raw = s.startWindow.isNotEmpty ? s.startWindow : s.specs['startWindow'];
+  final String start = raw is String ? raw.trim() : '';
+  return start.isEmpty || start == 'غير محدد' ? null : start;
+}
+
 /// «موعد البدء» for the card's line of counts: «البدء: خلال أسبوع». Null where the row carries none, and for «غير محدد»,
 /// which tells a contractor nothing a missing line does not.
 String? projectCardStart(AskedService s) {

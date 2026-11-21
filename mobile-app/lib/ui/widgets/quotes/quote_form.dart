@@ -13,16 +13,22 @@
 // Sections, in order: «السعر» (one choice at the top: «سعر إجمالي» or «سعر بالبنود», and the contractor's own lines), «مدة
 // التنفيذ» (a start and an end day), «المراحل (اختياري)» (a name, a price and an end day each), «الضمان (اختياري)», «رسالتك
 // للعميل». Gone: «شروط السعر», «طريقة العرض», the four fixed cost fields, the days field, a milestone's description and days.
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/my_offer.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../data/properties/board_filters.dart' show asciiDigits, groupDigits;
 import '../home/home_dialogs.dart' show showConfirmDialog;
+import '../project_card.dart' show projectPriceSentence, projectStartWindow;
 import '../project_plan/plan_widgets.dart';
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
+import '../request/budget_chip.dart' show BudgetVerdictPill, BudgetVerdictWords, budgetVerdictOf;
 import 'quote_terms.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
@@ -114,7 +120,79 @@ class QuoteSheetValues {
   num get price => mode == QuotePriceMode.parts ? linesTotal : total;
 
   bool get hasPeriod => startsOn.isNotEmpty && endsOn.isNotEmpty;
+
+  /// Every field as the sheet holds it, a row with no amount and a milestone with no name or end date included: the draft
+  /// kept on the phone (quote_draft.dart), and one sheet compared with another.
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'message': message,
+        'total': total,
+        'mode': mode.name,
+        'lines': <Map<String, dynamic>>[for (final QuotePriceLine l in lines) l.toJson()],
+        'startsOn': startsOn,
+        'endsOn': endsOn,
+        'stages': <Map<String, dynamic>>[for (final ProposedStage s in stages) s.toJson()],
+        'warranty': warranty,
+      };
+
+  /// [toJson] read back; null for anything else (a draft another build wrote in another shape, or a broken one), never a
+  /// sheet half read. A milestone keeps an empty name (one added and not named yet), as the sheet held it.
+  static QuoteSheetValues? fromJson(Object? json) {
+    if (json is! Map) return null;
+    String? text(Map<dynamic, dynamic> m, String k) => m[k] is String ? m[k] as String : null;
+    // Any amount the fields can hold, one past the bounds included: the draft keeps what was typed, and «إرسال العرض» says
+    // what is wrong with it.
+    num? amount(Map<dynamic, dynamic> m, String k) {
+      final Object? v = m[k];
+      return v is num && v.isFinite && v >= 0 ? v : null;
+    }
+
+    final String? message = text(json, 'message'), startsOn = text(json, 'startsOn'), endsOn = text(json, 'endsOn');
+    final String? warranty = text(json, 'warranty'), modeName = text(json, 'mode');
+    final num? total = amount(json, 'total');
+    final Object? rawLines = json['lines'], rawStages = json['stages'];
+    if (message == null || startsOn == null || endsOn == null || warranty == null || total == null) return null;
+    if (rawLines is! List || rawStages is! List) return null;
+    if ((startsOn.isNotEmpty && quoteDay(startsOn).isEmpty) || (endsOn.isNotEmpty && quoteDay(endsOn).isEmpty)) return null;
+    final QuotePriceMode? mode = QuotePriceMode.values.where((QuotePriceMode m) => m.name == modeName).firstOrNull;
+    if (mode == null) return null;
+    final List<QuotePriceLine> lines = <QuotePriceLine>[];
+    for (final Object? l in rawLines) {
+      if (l is! Map) return null;
+      final String? label = text(l, 'label');
+      final num? a = amount(l, 'amount');
+      if (label == null || a == null) return null;
+      lines.add(QuotePriceLine(label: label, amount: a));
+    }
+    final List<ProposedStage> stages = <ProposedStage>[];
+    for (final Object? s in rawStages) {
+      if (s is! Map) return null;
+      final String? id = text(s, 'id'), title = text(s, 'title'), note = text(s, 'note'), end = text(s, 'endsOn');
+      final num? a = amount(s, 'amount');
+      final Object? days = s['durationDays'];
+      if (id == null || id.isEmpty || title == null || note == null || end == null || a == null || days is! int) return null;
+      if (end.isNotEmpty && quoteDay(end).isEmpty) return null;
+      stages.add(ProposedStage(id: id, title: title, amount: a, durationDays: days, note: note, endsOn: end));
+    }
+    return QuoteSheetValues(
+      message: message,
+      total: total,
+      mode: mode,
+      lines: lines,
+      startsOn: startsOn,
+      endsOn: endsOn,
+      stages: stages,
+      warranty: warranty,
+    );
+  }
 }
+
+/// How long after the last change the sheet hands its draft over to be kept, as the property form's
+/// (`kDraftSaveAfter`); at once when the app goes to the background or the sheet closes.
+const Duration kQuoteDraftSaveAfter = Duration(milliseconds: 600);
+
+/// The note over a sheet opened on its kept draft, and its button.
+const String kQuoteDraftRestored = 'استعدنا مسودة عرضك غير المرسل';
+const String kQuoteDraftDiscard = 'تجاهل';
 
 /// What is wrong with the sheet, as the one sentence it shows — or null. In the plan's order (§2), the first that applies.
 /// The server checks the same (0501's quote_terms_check), by name, and answers with the same words (api_messages.dart).
@@ -204,9 +282,15 @@ class QuoteFormSheet extends StatefulWidget {
     this.amountsLocked = false,
     this.lockLine,
     this.wasDays = 0,
+    this.project,
+    this.draft,
+    this.onDraft,
   });
 
   final bool isEditing;
+
+  /// What the offer is now — what was sent, or a new offer's standing answers — whether or not the sheet opens on a [draft]:
+  /// «تجاهل» goes back to it, and whether this save moves the period is measured from it.
   final QuoteSheetValues initial;
 
   /// Today in Riyadh (YYYY-MM-DD).
@@ -223,6 +307,20 @@ class QuoteFormSheet extends StatefulWidget {
 
   /// An older offer's days, filed before the period: said under the empty period, «كانت المدة في عرضك N يومًا».
   final int wasDays;
+
+  /// The project the offer is on: the customer's budget beside the price, with the verdict the customer will read under the
+  /// total (the plan, §1.4b item 3), and the customer's «موعد البدء» over the period (item 4). Nothing new is disclosed: the
+  /// contractor reads both on the project's page. Null draws neither.
+  final AskedService? project;
+
+  /// The draft kept on the phone for this offer (§1.4b item 7, §14.8): the sheet opens on it instead of [initial], saying so,
+  /// with «تجاهل».
+  final QuoteSheetValues? draft;
+
+  /// Where the sheet hands what it holds to be kept, [kQuoteDraftSaveAfter] after the last change, and at once when the app
+  /// goes to the background or the sheet closes unsent: the values, or null when they are [initial]'s again (nothing worth
+  /// keeping) or the draft was set aside with «تجاهل». Never once the offer was sent.
+  final void Function(QuoteSheetValues? values)? onDraft;
 
   @override
   State<QuoteFormSheet> createState() => _QuoteFormSheetState();
@@ -255,19 +353,19 @@ class _StageRow {
   }
 }
 
-class _QuoteFormSheetState extends State<QuoteFormSheet> {
+class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObserver {
   static const Color _ground = Color(0xFFF4F7F5);
   static const Color _line = Color(0xFFE3E9E5);
   static const Color _fill = Color(0xFFF1F4F2);
   static const Color _tint = Color(0xFFE6F0E9);
   static const Color _green = Color(0xFF2E7D32);
 
-  late final TextEditingController _message = TextEditingController(text: widget.initial.message);
-  late final TextEditingController _total = TextEditingController(text: quoteAmountText(widget.initial.total));
-  late final TextEditingController _warranty = TextEditingController(text: widget.initial.warranty);
-  late QuotePriceMode _mode = widget.initial.mode;
-  late String _startsOn = widget.initial.startsOn;
-  late String _endsOn = widget.initial.endsOn;
+  final TextEditingController _message = TextEditingController();
+  final TextEditingController _total = TextEditingController();
+  final TextEditingController _warranty = TextEditingController();
+  QuotePriceMode _mode = QuotePriceMode.total;
+  String _startsOn = '';
+  String _endsOn = '';
   final List<_LineRow> _lines = <_LineRow>[];
   final List<_StageRow> _stages = <_StageRow>[];
   int _lineIds = 0;
@@ -275,19 +373,97 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
   bool _sent = false;
   String? _error;
 
+  /// [QuoteFormSheet.initial] as the fields hold it: a sheet that is this again keeps no draft.
+  late final String _untouched;
+
+  /// The sheet opened on its kept draft, and «تجاهل» has not set it aside.
+  bool _fromDraft = false;
+  Timer? _draftSoon;
+
   @override
   void initState() {
     super.initState();
-    for (final QuotePriceLine l in widget.initial.lines) {
+    _take(widget.initial);
+    _untouched = jsonEncode(_values.toJson());
+    if (widget.draft != null) {
+      _take(widget.draft!);
+      _fromDraft = true;
+    }
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Every field from [v], the rows built again.
+  void _take(QuoteSheetValues v) {
+    _message.text = v.message;
+    _total.text = quoteAmountText(v.total);
+    _warranty.text = v.warranty;
+    _mode = v.mode;
+    _startsOn = v.startsOn;
+    _endsOn = v.endsOn;
+    for (final _LineRow r in _lines) {
+      r.dispose();
+    }
+    _lines.clear();
+    for (final QuotePriceLine l in v.lines) {
       _lines.add(_LineRow('l${++_lineIds}', l.label, l.amount));
     }
-    for (final ProposedStage s in stagesByEnd(widget.initial.stages)) {
+    for (final _StageRow r in _stages) {
+      r.dispose();
+    }
+    _stages.clear();
+    for (final ProposedStage s in stagesByEnd(v.stages)) {
       _stages.add(_StageRow(s));
     }
   }
 
+  /// A change to the sheet: drawn again, the last sentence cleared, and the draft kept a moment later.
+  void _edit(VoidCallback change) {
+    setState(() {
+      change();
+      _error = null;
+    });
+    _keepDraftSoon();
+  }
+
+  void _keepDraftSoon() {
+    if (widget.onDraft == null || _busy) return;
+    _draftSoon?.cancel();
+    _draftSoon = Timer(kQuoteDraftSaveAfter, _keepDraftNow);
+  }
+
+  /// What the sheet holds, handed over to be kept now; nothing once the offer went.
+  void _keepDraftNow() {
+    _draftSoon?.cancel();
+    _draftSoon = null;
+    final void Function(QuoteSheetValues?)? keep = widget.onDraft;
+    if (keep == null || _sent) return;
+    final QuoteSheetValues v = _values;
+    keep(jsonEncode(v.toJson()) == _untouched ? null : v);
+  }
+
+  /// «تجاهل»: the sheet goes back to the offer as it is, and the draft is not kept.
+  void _discardDraft() {
+    _draftSoon?.cancel();
+    _draftSoon = null;
+    setState(() {
+      _take(widget.initial);
+      _fromDraft = false;
+      _error = null;
+    });
+    widget.onDraft?.call(null);
+  }
+
+  // A call, the app switcher, the home button: what was typed is kept before the app may be closed.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && _draftSoon != null) _keepDraftNow();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // A swipe down or the ✕ keeps what was typed (the fields are read before they go); a sent offer keeps nothing.
+    _keepDraftNow();
     _message.dispose();
     _total.dispose();
     _warranty.dispose();
@@ -326,34 +502,29 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
         warranty: _warranty.text.trim(),
       );
 
-  void _changed() => setState(() => _error = null);
+  void _changed() => _edit(() {});
 
   void _pickMode(QuotePriceMode mode) {
     if (mode == _mode) return;
-    setState(() {
+    _edit(() {
       // PARTS → TOTAL: the lines' sum becomes the total only where none was typed (§14.11: a typed total is never overwritten).
       if (mode == QuotePriceMode.total && quoteAmountOf(_total.text) <= 0) {
         final num sum = _values.linesTotal;
         if (sum > 0) _total.text = quoteAmountText(sum);
       }
       _mode = mode;
-      _error = null;
     });
   }
 
   void _addLine([String label = '']) {
     if (_lines.length >= kMaxPriceLines) return;
-    setState(() {
-      _lines.add(_LineRow('l${++_lineIds}', label, 0));
-      _error = null;
-    });
+    _edit(() => _lines.add(_LineRow('l${++_lineIds}', label, 0)));
   }
 
   void _removeLine(_LineRow row) {
-    setState(() {
+    _edit(() {
       _lines.remove(row);
       row.dispose();
-      _error = null;
     });
   }
 
@@ -379,14 +550,13 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
     final String? day = await _pickDay(
         initial: _startsOn.isEmpty ? today : _startsOn, first: today, last: quoteDayPlus(today, 365), help: 'تاريخ البدء');
     if (day == null) return;
-    setState(() {
+    _edit(() {
       _startsOn = day;
       // An end before the new start is no end; one past the longest period is none either.
       if (_endsOn.isNotEmpty &&
           (_endsOn.compareTo(day) < 0 || quotePeriodDays(day, _endsOn) > kMaxQuoteDurationDays)) {
         _endsOn = '';
       }
-      _error = null;
     });
   }
 
@@ -396,34 +566,26 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
         initial: _endsOn.isEmpty ? from : _endsOn, first: from, last: quoteDayPlus(from, kMaxQuoteDurationDays - 1),
         help: 'تاريخ الانتهاء');
     if (day == null) return;
-    setState(() {
-      _endsOn = day;
-      _error = null;
-    });
+    _edit(() => _endsOn = day);
   }
 
-  void _clearPeriod() => setState(() {
+  void _clearPeriod() => _edit(() {
         _startsOn = '';
         _endsOn = '';
-        _error = null;
       });
 
   bool get _canStage => _values.price > 0 && _startsOn.isNotEmpty && _endsOn.isNotEmpty;
 
   void _addStage() {
     if (!_canStage || _stages.length >= kMaxProposedStages) return;
-    setState(() {
-      // No end date until one is picked (§14.9); its picker opens on the day after the milestone before it ends.
-      _stages.add(_StageRow(ProposedStage(id: nextStageId(_values.stages), title: '')));
-      _error = null;
-    });
+    // No end date until one is picked (§14.9); its picker opens on the day after the milestone before it ends.
+    _edit(() => _stages.add(_StageRow(ProposedStage(id: nextStageId(_values.stages), title: ''))));
   }
 
   void _removeStage(_StageRow row) {
-    setState(() {
+    _edit(() {
       _stages.remove(row);
       row.dispose();
-      _error = null;
     });
   }
 
@@ -440,14 +602,13 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
     final String? day = await _pickDay(
         initial: row.stage.hasEnd ? row.stage.endsOn : opensOn, first: _startsOn, last: _endsOn, help: 'تاريخ انتهاء المرحلة');
     if (day == null) return;
-    setState(() {
+    _edit(() {
       final ProposedStage s = row.stage;
       row.stage = ProposedStage(
           id: s.id, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note, endsOn: day);
       // Kept in end-date order (§1.3), each row keeping its own fields.
       final List<ProposedStage> order = stagesByEnd(<ProposedStage>[for (final _StageRow r in _stages) r.stage]);
       _stages.sort((_StageRow a, _StageRow b) => order.indexOf(a.stage).compareTo(order.indexOf(b.stage)));
-      _error = null;
     });
   }
 
@@ -471,6 +632,8 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
       );
       if (!send || !mounted) return;
     }
+    // Kept as it goes: an offer the server refuses, or a send the network drops, still has every field on the phone.
+    _keepDraftNow();
     setState(() {
       _sending = true;
       _error = null;
@@ -525,6 +688,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
+                    if (_fromDraft) _draftBanner(),
                     _priceSection(v),
                     _periodSection(v),
                     _stagesSection(v),
@@ -587,7 +751,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
           _historyHint(),
           SizedBox(height: 8.h),
         ],
-        _label('السعر الإجمالي'),
+        _totalLabel(),
         SizedBox(height: 6.h),
         if (parts)
           _lockedTotal(v.linesTotal)
@@ -599,6 +763,15 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
             prominent: true,
             enabled: !locked,
           ),
+        // What the customer will read beside this price on the offer's card, worked out as it is typed.
+        if (widget.project != null)
+          if (budgetVerdictOf(widget.project!, v.price) case final BudgetVerdictWords verdict) ...<Widget>[
+            SizedBox(height: 8.h),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: BudgetVerdictPill(key: const ValueKey<String>('quote-budget-verdict'), verdict: verdict),
+            ),
+          ],
         SizedBox(height: 12.h),
         _label(parts ? 'البنود' : 'تفصيل السعر (اختياري)'),
         SizedBox(height: 6.h),
@@ -674,6 +847,29 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
     );
   }
 
+  /// «السعر الإجمالي», and at the line's end the customer's budget, in the project page's words («ميزانية العميل: من 20,000 إلى
+  /// 40,000 ريال»), where one was stated. Where the two do not fit on one line (a narrow phone, large text) the budget goes under.
+  Widget _totalLabel() {
+    final String? budget = widget.project == null ? null : projectPriceSentence(widget.project!);
+    if (budget == null) return _label('السعر الإجمالي');
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8.w,
+      runSpacing: 2.h,
+      children: <Widget>[
+        _label('السعر الإجمالي'),
+        Text(
+          'ميزانية العميل: $budget',
+          key: const ValueKey<String>('quote-budget'),
+          textAlign: TextAlign.right,
+          textDirection: TextDirection.rtl,
+          style: TextStyle(fontSize: 11.r, color: AppTheme.accent, fontWeight: FontWeight.w700),
+        ),
+      ],
+    );
+  }
+
   /// «سعر بالبنود»'s total: the lines added up, live, and not typed. The caption under it, never beside it: on a small phone a
   /// caption in the row left the sum no room.
   Widget _lockedTotal(num sum) => Container(
@@ -705,10 +901,33 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
 
   Widget _periodSection(QuoteSheetValues v) {
     final String today = widget.today;
+    final String? asked = widget.project == null ? null : projectStartWindow(widget.project!);
     return _section(
       icon: Icons.event_outlined,
       title: 'مدة التنفيذ',
       children: <Widget>[
+        // When the customer wants the work to start, as they chose it on the project, read before the days are picked.
+        if (asked != null) ...<Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: EdgeInsets.only(top: 1.h),
+                child: Icon(Icons.schedule_outlined, size: 14.r, color: AppTheme.accent),
+              ),
+              SizedBox(width: 6.w),
+              Expanded(
+                child: Text(
+                  'موعد البدء الذي طلبه العميل: $asked',
+                  key: const ValueKey<String>('quote-start-window'),
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 11.r, color: AppTheme.accent, fontWeight: FontWeight.w700, height: 1.4),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 8.h),
+        ],
         Row(
           children: <Widget>[
             Expanded(
@@ -1173,6 +1392,34 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> {
       ),
     );
   }
+
+  /// Over a sheet opened on its kept draft: what it is, and «تجاهل», which goes back to the offer as it is (the request form's
+  /// words and look).
+  Widget _draftBanner() => Container(
+        key: const ValueKey<String>('quote-draft-restored'),
+        margin: EdgeInsets.only(bottom: 12.h),
+        padding: EdgeInsets.fromLTRB(12.w, 4.h, 4.w, 4.h),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFF6EE),
+          borderRadius: BorderRadius.circular(12.r),
+          border: Border.all(color: const Color(0xFFC7DFC4)),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.history, size: 18.r, color: const Color(0xFF2E6B33)),
+            SizedBox(width: 8.w),
+            Expanded(
+              child: Text(kQuoteDraftRestored,
+                  textAlign: TextAlign.right, style: TextStyle(fontSize: 12.r, height: 1.5, color: const Color(0xFF2E6B33))),
+            ),
+            TextButton(
+              key: const ValueKey<String>('quote-draft-discard'),
+              onPressed: _busy ? null : _discardDraft,
+              child: Text(kQuoteDraftDiscard, style: TextStyle(fontSize: 12.r)),
+            ),
+          ],
+        ),
+      );
 
   Widget _note(String text, {required IconData icon}) => Container(
         padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),

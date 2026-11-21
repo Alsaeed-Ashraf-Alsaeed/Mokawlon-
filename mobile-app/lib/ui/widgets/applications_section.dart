@@ -27,6 +27,7 @@ import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/favourites/bid_defaults.dart';
 import '../../data/api/saved_remote.dart' show isApiId;
 import '../../logic/users_cubit/user_cubit.dart';
+import '../../logic/session/signed_in.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../main.dart';
 import '../../shared.dart';
@@ -41,6 +42,7 @@ import 'list_footer.dart';
 import 'milestones/milestone_chat_cards.dart' show closeWaitsLine, confirmCloseAsk;
 import 'milestones/milestone_sheets.dart' show confirmCloseAnswer;
 import 'project_plan/plan_widgets.dart';
+import 'quotes/quote_draft.dart';
 import 'quotes/quote_form.dart';
 import 'reviews/review_widgets.dart';
 import '../../data/models/content_report_model.dart';
@@ -814,6 +816,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // A price round that waits for an answer holds the price and every amount (0501's round_open; the plan, §1.4b item 11).
     final bool roundOpen = mine != null && mine.negotiation == NegotiationStatus.countered;
     bool submitted = false;
+    // The draft kept on this phone for this project by whoever is signed in (§1.4b item 7, §14.8), when the offer has not
+    // changed since it began: an edit, a round or a decision made since sets it aside.
+    final String account = SignedIn.phone;
+    final String project = widget.askedService.apiId;
+    final String base = quoteDraftBase(mine);
+    final QuoteSheetValues? draft = await QuoteDrafts.read(account: account, project: project, base: base);
+    if (!mounted) return;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -841,6 +850,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   : 'بانتظار رد العميل على سعرك')
               : null,
           wasDays: mine != null && !mine.hasPeriod ? mine.durationDays : 0,
+          project: widget.askedService,
+          draft: draft,
+          onDraft: (QuoteSheetValues? v) => unawaited(v == null
+              ? QuoteDrafts.forget(account: account, project: project)
+              : QuoteDrafts.write(account: account, project: project, base: base, values: v)),
           onSend: (QuoteSheetValues v) async {
             await _usersCubit.applyToAskedServiceFromCubit(
               askedService: widget.askedService,
@@ -855,6 +869,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               warranty: v.warranty,
               proposedStages: v.stages,
             );
+            // Sent: no draft is kept of it.
+            await QuoteDrafts.forget(account: account, project: project);
             submitted = true;
           },
         ),
