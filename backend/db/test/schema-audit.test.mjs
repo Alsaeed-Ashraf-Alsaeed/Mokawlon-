@@ -3232,6 +3232,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
       'notice_cut',                                       // what a notice quotes, cut at a word with «…» (0454)
+      'notice_day',                                       // 0503: a day as a notice says it, «10 ديسمبر»
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
       'blocked_between', 'conversation_blocked',          // P: the send-side guard
@@ -3290,6 +3291,8 @@ describe('nothing is declared and then forgotten', () => {
       'project_ask_tell', 'engagement_chat', 'milestone_fields_refusal', // a step told (card + notice), the hire's chat, the fields
       'trg_engagement_seeds_milestones',                                  // and the accepted offer's milestones as the first ones
       'trg_engagement_ends_open_asks',                                    // 0487: a hire that ends ends the asks still open on it
+      'trg_engagement_period_follows_the_offer',                          // 0503: a hire's period is its offer's, moved when late
+      'trg_milestones_offered_end_follows',                               // 0503: a milestone's offered end goes with its dates
     ]);
     // Ours are the ones no extension owns. pg_trgm and pgcrypto both install
     // into `public`, so a name-prefix filter is guesswork; `pg_depend` is not.
@@ -3907,7 +3910,10 @@ describe('a grant cannot be talked into anything', () => {
         'deal_conversation',
         // 0454: what a notice quotes, cut at a word with «…», written into the notice's body when the notice is written. A notice
         // is a message about a moment, so a new rule must not re-cut the notices already written.
-        'notice_cut']],
+        'notice_cut',
+        // 0503: a day as a notice says it, «10 ديسمبر», written into the winner's notice and the offer card's sentence when the
+        // hire is made. Both are messages about a moment, so a new rule must not re-word the ones already written.
+        'notice_day']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',

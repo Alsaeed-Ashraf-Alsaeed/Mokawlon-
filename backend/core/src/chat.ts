@@ -23,7 +23,10 @@ import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 import { dealStateSql, type DealState } from './deals.ts';
 import { ratingSummaryColumns, ratingSummaryFrom } from './ratings.ts';
 // milestones.ts imports nothing of this module, so its exports are there while this one loads (MESSAGE_COLUMNS reads one).
-import { aboutMilestones, askCardSql, hireCardSql, messageAsk, type AboutMilestones, type MessageAsk } from './milestones.ts';
+import {
+  aboutMilestones, agreedPeriodOf, agreedPeriodSql, askCardSql, hireCardSql, messageAsk, offerCard, offerCardSql,
+  type AboutMilestones, type AgreedPeriod, type MessageAsk, type OfferMilestonesCard,
+} from './milestones.ts';
 import type { Trade } from './contractor-detail.ts';
 import { requireNafath } from './nafath.ts';
 export { BadCursorError };
@@ -136,6 +139,9 @@ export interface RequestAbout {
   /** Their hire's milestones row of the room's top card (0481, design D: «المراحل» and the one at hand, and «طلب بانتظارك» when the
    *  other side waits on the caller's answer); null when the pair has no hire on the project. */
   milestones: AboutMilestones | null;
+  /** 0503: their hire's period, the accepted offer's, moved forward when it was accepted after its start (with the day the hint
+   *  names); null with no hire, and for a hire whose offer had no period. */
+  agreedPeriod: AgreedPeriod | null;
 }
 export interface SponsoredAbout {
   kind: 'sponsoredAd'; title: string; mine: boolean;
@@ -224,6 +230,9 @@ export interface Message {
    *  as it stands now. Null for every other message. `text` is still the card's plain sentence, which a build without the cards
    *  draws, and the chats list's preview. */
   ask: MessageAsk | null;
+  /** 0503: the card «مراحل المشروع من العرض المقبول» the hire writes into the chat it opens: the accepted offer's milestones as they
+   *  stand now. Null for every other message. `text` is its sentence, for a build without the card and the chats list. */
+  offerMilestones: OfferMilestonesCard | null;
 }
 
 export interface Page<T> { items: T[]; nextCursor: string | null }
@@ -339,7 +348,9 @@ function cardSql(): string {
           'agreed_price', (SELECT e.agreed_price FROM engagements e
                             WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}),
           'milestones', (SELECT ${hireCardSql('e')} FROM engagements e
-                          WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}))
+                          WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}),
+          'agreed_period', (SELECT ${agreedPeriodSql('e')} FROM engagements e
+                             WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}))
         FROM requests rq WHERE rq.id = th.advert_id)`;
   const sponsored = `(SELECT jsonb_build_object(
           'title', s.title, 'mine', s.publisher_id = app_account_id(),
@@ -422,6 +433,7 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
       quote: str(r.quote), hire: r.hire === 'hired' || r.hire === 'done' || r.hire === 'cancelled' ? r.hire : null,
       agreedPrice: (num(r.agreed_price) ?? 0) > 0 ? num(r.agreed_price) : null,
       milestones: aboutMilestones(r.milestones),
+      agreedPeriod: agreedPeriodOf(r.agreed_period),
     };
     case 'sponsoredAd': return {
       kind, title, mine, status: status as SponsoredAbout['status'],
@@ -465,12 +477,14 @@ const message = (r: Record<string, unknown>, me: string): Message => ({
     : r.image_url === null || r.image_url === undefined ? null : String(r.image_url),
   sentAt: new Date(r.sent_at as string).toISOString(),
   ask: messageAsk(r.ask),
+  offerMilestones: offerCard(r.offer_card),
 });
 
 /** The columns `message` reads. `held`: the row carries an upload, so `image_url` is a key, not an address. `ask`: a milestones card's
- *  (milestones.ts's askCardSql), read for the card messages of the page alone. */
+ *  (milestones.ts's askCardSql), read for the card messages of the page alone; `offer_card` likewise, the accepted offer's card
+ *  (offerCardSql, 0503). */
 const MESSAGE_COLUMNS = `m.id, m.conversation_id, m.sender_id, m.text, m.image_url, m.upload_id IS NOT NULL AS held,
-            m.sent_at, app_account_id() AS me, ${askCardSql('m')} AS ask`;
+            m.sent_at, app_account_id() AS me, ${askCardSql('m')} AS ask, ${offerCardSql('m')} AS offer_card`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

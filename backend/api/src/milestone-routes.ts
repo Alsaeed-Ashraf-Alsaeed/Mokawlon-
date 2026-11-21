@@ -78,21 +78,47 @@ const OPEN_ASK = {
 
 const MILESTONE = {
   type: 'object', additionalProperties: false,
-  required: ['id', 'title', 'details', 'startsOn', 'endsOn', 'amount', 'state', 'mine', 'fromOffer', 'createdAt', 'ask'],
+  required: ['id', 'title', 'details', 'startsOn', 'endsOn', 'amount', 'state', 'mine', 'fromOffer', 'offeredEndsOn', 'createdAt', 'ask'],
   properties: {
     ...MILESTONE_VALUES_SCHEMA.properties,
     id: { type: 'string' }, state: { type: 'string', enum: [...MILESTONE_STATES] }, mine: { type: 'boolean' },
-    fromOffer: { type: 'boolean' }, createdAt: { type: 'string' }, ask: { anyOf: [OPEN_ASK, { type: 'null' }] },
+    fromOffer: { type: 'boolean' },
+    // 0503: the end date the offer had, when the hire moved the offer's dates; null otherwise.
+    offeredEndsOn: { type: ['string', 'null'] },
+    createdAt: { type: 'string' }, ask: { anyOf: [OPEN_ASK, { type: 'null' }] },
   },
+} as const;
+
+/** 0503: a message's card of the accepted offer's milestones (core's offerCard), which chat-routes.ts sends on every message: null
+ *  on all but that card. Live: each milestone as it stands now, earliest first; the hire's day, which a moved date's hint names. */
+export const OFFER_CARD_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['hiredOn', 'milestones'],
+  properties: {
+    hiredOn: { type: 'string' },
+    milestones: { type: 'array', items: {
+      type: 'object', additionalProperties: false,
+      required: ['id', 'title', 'amount', 'startsOn', 'endsOn', 'offeredEndsOn', 'state'],
+      properties: { id: { type: 'string' }, title: { type: 'string' }, amount: { type: 'number' }, startsOn: { type: 'string' },
+        endsOn: { type: 'string' }, offeredEndsOn: { type: ['string', 'null'] }, state: { type: 'string', enum: [...MILESTONE_STATES] } },
+    } },
+  },
+} as const;
+
+/** 0503: a project chat's top card's period of the hire (core's agreedPeriodOf), which chat-routes.ts sends in a project's `about`. */
+export const AGREED_PERIOD_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['startsOn', 'endsOn', 'shiftDays', 'hiredOn'],
+  properties: { startsOn: { type: 'string' }, endsOn: { type: 'string' }, shiftDays: { type: 'integer' }, hiredOn: { type: 'string' } },
 } as const;
 
 export const MILESTONES_PAGE_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['requestId', 'role', 'hire', 'otherGone', 'closing', 'canReview', 'milestones'],
+  required: ['requestId', 'role', 'hire', 'otherGone', 'closing', 'canReview', 'hiredOn', 'milestones'],
   properties: {
     requestId: { type: 'string' }, role: { type: 'string', enum: ['customer', 'contractor'] },
     hire: { type: 'string', enum: ['hired', 'done', 'cancelled'] }, otherGone: { type: 'boolean' },
     closing: { anyOf: [OPEN_ASK, { type: 'null' }] }, canReview: { type: 'boolean' },
+    // 0503: the hire's day in Riyadh, which a moved date's hint names.
+    hiredOn: { type: 'string' },
     milestones: { type: 'array', items: MILESTONE },
   },
 } as const;

@@ -605,6 +605,20 @@ talk holds the price, the lines' amounts and the milestones' amounts: an edit th
 read as lines), `filedPrice` (the price as the contractor last sent it; a round moves `price`, never this) and
 `warranty`. A round's re-split (D15) keeps the milestones' dates and meets the same milestone rules.
 
+**The hire lays the offer's milestones on its dates, and lists them in the chat** (0503; the owner, 20 Nov 2026:
+«these milstoones should be added to the chat», and for an offer accepted after its start, «keep it but add a hint
+beside it shifted to this date because the offer is accepted at this time»). D16's hire seeds a dated offer's
+milestones in end-date order, each from the day after the one before it ends (the first from the offer's start) to
+its own end; an old-shape offer keeps 0481's rule. Accepted after its start, the period and every milestone move
+forward by the delay. It writes ONE message into the chat it opens, sent by the customer, and the winner's notice
+says «، وأُضيفت مراحل عرضك إلى المحادثة» and, when dates moved, «، ونُقلت مواعيده لأن العرض قُبل في <day>». The
+readers: every message (J3, J4, the stream) carries `offerMilestones`, null but on that card: `{hiredOn,
+milestones: [{id, title, amount, startsOn, endsOn, offeredEndsOn, state}]}`, live and earliest first; the
+milestones page carries `hiredOn` and each milestone's `offeredEndsOn` (the end the offer had, while its dates are
+the moved ones); a project chat's `about` carries `agreedPeriod` (`{startsOn, endsOn, shiftDays, hiredOn}`, null
+when the offer had no period). The card's `text` is one sentence naming the first milestone, for a build without
+the card.
+
 **A quote tells its customer** (H5-1b-1, 0307). Firebase's phone wrote `applicationFiled` into the
 customer's inbox after a NEW quote — never a re-file — and `offerWithdrawn` after every withdrawal;
 through D13 and D14 neither had anywhere to live. A new quote is core's own INSERT, so core calls

@@ -12,7 +12,7 @@ import {
   ABOUT_STATUSES, CHAT_TAB_KINDS, CHAT_TAB_STATES, CLOSED_AS, THREAD_ADVERT_KINDS, type Advert, type ChatTabKind, type ChatTabState,
 } from '../../core/src/chat.ts';
 import { DEAL_STATES } from '../../core/src/deals.ts';
-import { ABOUT_MILESTONES_SCHEMA, ASK_CARD_SCHEMA } from './milestone-routes.ts';
+import { ABOUT_MILESTONES_SCHEMA, AGREED_PERIOD_SCHEMA, ASK_CARD_SCHEMA, OFFER_CARD_SCHEMA } from './milestone-routes.ts';
 import type { ObjectStore } from './object-store.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
@@ -62,6 +62,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       agreedPrice: { type: ['number', 'null'] },
       // A project's: its hire's milestones row of the room's top card (0481), null with no hire.
       milestones: { anyOf: [ABOUT_MILESTONES_SCHEMA, { type: 'null' }] },
+      // A project's: its hire's period, the accepted offer's, moved when it was accepted after its start (0503); null with none.
+      agreedPeriod: { anyOf: [AGREED_PERIOD_SCHEMA, { type: 'null' }] },
     },
   } as const;
   // The other person on a people chat (core's personOf; §19.4): what their own public profile shows this caller. Six keys, and no
@@ -110,8 +112,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       text: { type: 'string' }, imageUrl: { type: ['string', 'null'] }, sentAt: { type: 'string' },
       // A milestones card (0481): its ask and its moment, as it stands now; null on every other message.
       ask: { anyOf: [ASK_CARD_SCHEMA, { type: 'null' }] },
+      // The accepted offer's milestones card (0503), live; null on every other message.
+      offerMilestones: { anyOf: [OFFER_CARD_SCHEMA, { type: 'null' }] },
     },
-    required: ['id', 'senderId', 'mine', 'text', 'imageUrl', 'sentAt', 'ask'],
+    required: ['id', 'senderId', 'mine', 'text', 'imageUrl', 'sentAt', 'ask', 'offerMilestones'],
   } as const;
   const page = (item: object) => ({
     type: 'object',

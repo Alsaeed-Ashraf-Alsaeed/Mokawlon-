@@ -14,6 +14,12 @@
 //
 // COST: one hire's row by its key; its live milestones through `milestones_engagement`, latest first, at most MILESTONES_MAX (the
 // doors keep 40 live); its open asks through `project_asks_open` (0482), at most one per milestone and one close.
+//
+// 0503 (the owner, 20 Nov 2026: «these milstoones should be added to the chat», and an offer accepted after its start: «keep it but
+// add a hint beside it shifted to this date because the offer is accepted at this time»): a milestone from the offer whose dates
+// the hire moved says the end the offer had (`offeredEndsOn`), the page says the hire's day (`hiredOn`, the day the hint names),
+// the chat's card of the accepted offer's milestones is read live from them (offerCardSql), and the chat's top card carries the
+// hire's period (agreedPeriodSql).
 import type { Queryer } from './properties.ts';
 
 /** A milestone's states as the page lists them (0481's CHECK, `dropped` aside: a refused, withdrawn or removed one is never sent). */
@@ -57,6 +63,9 @@ export interface Milestone extends MilestoneValues {
   mine: boolean;
   /** One of the accepted offer's own milestones, agreed at the hire (0481's seeding: «من العرض»). */
   fromOffer: boolean;
+  /** 0503: the end date the offer had, when the hire moved the offer's dates (it was accepted after its start); null when nothing
+   *  moved, and once a change of its dates was agreed. Drawn beside its dates: «نُقل إلى هذا التاريخ لأن العرض قُبل في <hiredOn>». */
+  offeredEndsOn: string | null;
   createdAt: string;
   /** The ask waiting on it — its proposal, a change, a removal or «تم الإنجاز» — or null. At most one (`project_asks_one_open`). */
   ask: OpenAsk | null;
@@ -74,11 +83,15 @@ export interface ProjectMilestones {
   closing: OpenAsk | null;
   /** Whether the caller may rate the other side for this project now (`can_review`, the rating button's own question). */
   canReview: boolean;
+  /** 0503: the hire's day in Riyadh (YYYY-MM-DD): the day a moved date's hint names. */
+  hiredOn: string;
   /** LATEST FIRST (the owner, 18 Nov 2026): by start date, the newest at the top; ties, the newest made first. */
   milestones: Milestone[];
 }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
+/** A calendar day as the SQL wrote it (to_char, YYYY-MM-DD), or null. */
+const day = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
 /** SQL: a milestone's values as one JSON object, from the columns `title`, `details`, `starts_on`, `ends_on`, `amount` under `p`
  *  (an alias and a dot, `ms.`, or an alias and a prefix, `k.was_`). */
@@ -125,6 +138,7 @@ export async function threadMilestones(tx: Queryer, threadId: string): Promise<P
 async function hireMilestones(tx: Queryer, engagementId: string): Promise<ProjectMilestones | null> {
   const { rows: [h] } = await tx.query(
     `SELECT e.request_id, e.contractor_id = app_account_id() AS contractor,
+            to_char((e.hired_at AT TIME ZONE 'Asia/Riyadh')::date, 'YYYY-MM-DD') AS hired_on,
             CASE WHEN e.cancelled_at IS NOT NULL THEN 'cancelled' WHEN e.completed_at IS NOT NULL THEN 'done' ELSE 'hired' END AS hire,
             account_is_live(o.id) AS other_live,
             can_review(app_account_id(), o.id, e.request_id) AS can_review
@@ -134,7 +148,8 @@ async function hireMilestones(tx: Queryer, engagementId: string): Promise<Projec
   if (!h) return null;
   const contractor = h.contractor === true;
   const { rows: ms } = await tx.query(
-    `SELECT m.id, ${valuesColumns('m')}, m.state, m.by_contractor, m.from_offer, m.created_at
+    `SELECT m.id, ${valuesColumns('m')}, m.state, m.by_contractor, m.from_offer, m.created_at,
+            to_char(m.offered_ends_on, 'YYYY-MM-DD') AS offered_ends_on
        FROM milestones m
       WHERE m.engagement_id = $1 AND m.state <> 'dropped'
       ORDER BY m.starts_on DESC, m.created_at DESC, m.id DESC
@@ -166,12 +181,14 @@ async function hireMilestones(tx: Queryer, engagementId: string): Promise<Projec
     otherGone: h.other_live !== true,
     closing,
     canReview: h.can_review === true,
+    hiredOn: String(h.hired_on),
     milestones: ms.map((m) => ({
       id: String(m.id),
       ...values(m),
       state: String(m.state) as MilestoneState,
       mine: (m.by_contractor === true) === contractor,
       fromOffer: m.from_offer === true,
+      offeredEndsOn: day(m.offered_ends_on),
       createdAt: iso(m.created_at),
       ask: byMilestone.get(String(m.id)) ?? null,
     })),
@@ -275,6 +292,73 @@ export function aboutMilestones(v: unknown): AboutMilestones | null {
     ? { id: String(c.id), title: String(c.title ?? ''), startsOn: String(c.starts_on ?? ''), endsOn: String(c.ends_on ?? ''), state }
     : null;
   return { current, allDone: current === null && r.any_done === true, waitsForMe: r.waits_for_me === true };
+}
+
+/** 0503: one of the accepted offer's milestones as its card in the chat lists it, as the milestone stands now. */
+export interface OfferCardMilestone {
+  id: string; title: string; amount: number; startsOn: string; endsOn: string;
+  /** The end date the offer had, when the hire moved its dates; null otherwise (Milestone.offeredEndsOn). */
+  offeredEndsOn: string | null;
+  state: MilestoneState;
+}
+/** 0503: the card «مراحل المشروع من العرض المقبول»: the hire's milestones from the offer, live, earliest first (the order the work
+ *  runs in), a dropped one left out; and the hire's day, which a moved date's hint names. */
+export interface OfferMilestonesCard { hiredOn: string; milestones: OfferCardMilestone[] }
+
+/**
+ * SQL: the offer card of a message row aliased `m` that selected `offer_hire_id`; NULL for every other message (the CASE reads no
+ * hire for them). One primary-key read of the hire and its milestones through `milestones_engagement`, for the card messages of the
+ * page alone. Read as the caller: the card is written only into the hired pair's own project chat (application_decide, 0503), so
+ * whoever reads the message is one of the hire's two people, whom the hire's and the milestones' row policies admit.
+ */
+export const offerCardSql = (m: string): string => `CASE WHEN ${m}.offer_hire_id IS NOT NULL THEN (
+        SELECT jsonb_build_object(
+                 'hired_on', to_char((e.hired_at AT TIME ZONE 'Asia/Riyadh')::date, 'YYYY-MM-DD'),
+                 'milestones', coalesce((
+                   SELECT jsonb_agg(jsonb_build_object(
+                            'id', x.id, 'title', x.title, 'amount', x.amount, 'starts_on', to_char(x.starts_on, 'YYYY-MM-DD'),
+                            'ends_on', to_char(x.ends_on, 'YYYY-MM-DD'), 'offered_ends_on', to_char(x.offered_ends_on, 'YYYY-MM-DD'),
+                            'state', x.state) ORDER BY x.starts_on, x.created_at, x.id)
+                     FROM (SELECT ms.* FROM milestones ms
+                            WHERE ms.engagement_id = e.id AND ms.from_offer AND ms.state <> 'dropped'
+                            ORDER BY ms.starts_on, ms.created_at, ms.id LIMIT ${MILESTONES_MAX}) x), '[]'::jsonb))
+          FROM engagements e WHERE e.id = ${m}.offer_hire_id) END`;
+
+/** `offerMilestones` on the wire, from offerCardSql's object; a milestone in a state this build does not know is left out. */
+export function offerCard(v: unknown): OfferMilestonesCard | null {
+  if (v === null || v === undefined || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const list = Array.isArray(r.milestones) ? r.milestones as Record<string, unknown>[] : [];
+  return {
+    hiredOn: String(r.hired_on ?? ''),
+    milestones: list.filter((x) => (MILESTONE_STATES as readonly unknown[]).includes(x.state)).map((x) => ({
+      id: String(x.id), title: String(x.title ?? ''), amount: Number(x.amount ?? 0),
+      startsOn: String(x.starts_on ?? ''), endsOn: String(x.ends_on ?? ''), offeredEndsOn: day(x.offered_ends_on),
+      state: x.state as MilestoneState,
+    })),
+  };
+}
+
+/** 0503: the hire's period (the accepted offer's, moved forward when it was accepted after its start), for the chat's top card. */
+export interface AgreedPeriod {
+  startsOn: string; endsOn: string;
+  /** How many days the hire moved the offer's dates; 0 when nothing moved. */
+  shiftDays: number;
+  /** The hire's day in Riyadh: the day the hint «نُقل إلى هذا التاريخ لأن العرض قُبل في …» names. */
+  hiredOn: string;
+}
+
+/** SQL: the period of the hire aliased `e`, as one JSON object; NULL when its offer had none. */
+export const agreedPeriodSql = (e: string): string => `CASE WHEN ${e}.agreed_starts_on IS NOT NULL THEN jsonb_build_object(
+        'starts_on', to_char(${e}.agreed_starts_on, 'YYYY-MM-DD'), 'ends_on', to_char(${e}.agreed_ends_on, 'YYYY-MM-DD'),
+        'shift_days', ${e}.offer_shift_days, 'hired_on', to_char((${e}.hired_at AT TIME ZONE 'Asia/Riyadh')::date, 'YYYY-MM-DD')) END`;
+
+/** `agreedPeriod` on the wire, from agreedPeriodSql's object; null when the hire has no period. */
+export function agreedPeriodOf(v: unknown): AgreedPeriod | null {
+  if (v === null || v === undefined || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  return { startsOn: String(r.starts_on ?? ''), endsOn: String(r.ends_on ?? ''), shiftDays: Number(r.shift_days ?? 0),
+    hiredOn: String(r.hired_on ?? '') };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

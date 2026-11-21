@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Fifty-nine triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0487 (fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// Sixty-six triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0503 (sixty-five at 0498, fifty-nine at 0487, fifty-eight at 0479, fifty-seven at 0476, fifty-six at 0472, fifty-one at 0447, forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
 // at its final state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and fifty-three have nothing to present on load, each declared in
+// and sixty have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -182,6 +182,12 @@ const ASKS_NAFATH = 'it refuses the owner\'s own put-back (a project back to rev
   + '(`nafath_stops_me`, `app_is_etl()`; an UPDATE by anyone but the row\'s owner is let through before it asks), so the load '
   + 'passes through it; a row the load inserts at its final state was put back, if ever, in history. A put-back after cutover '
   + 'is an UPDATE by its owner, and fires it.';
+// 0503: a milestone's end date as the offer had it, kept when the hire moved the offer's dates, goes with its dates. Milestones
+// are born only in the app after cutover (0481), and no loader writes `milestones`.
+const OFFERED_END_FOLLOWS = 'it clears a milestone\'s end date as the offer had it (`offered_ends_on`, 0503) when a change moves '
+  + 'the milestone\'s dates. Milestones are born only in the app after cutover, by the hire\'s seeding and the chat\'s doors '
+  + '(0481), and no loader writes `milestones`, so the load has none to clear. A milestone whose dates move after cutover is an '
+  + 'UPDATE, and fires it.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -239,6 +245,7 @@ export const NO_TRANSITION = {
     listings_saved_tells: by('trg_saved_advert_tells_savers', TELLS_ADVERT_SAVERS),
   },
   messages: { messages_immutable: by('trg_messages_immutable', REFUSES) },
+  milestones: { milestones_offered_end_follows: by('trg_milestones_offered_end_follows', OFFERED_END_FOLLOWS) },
   negotiation_rounds: { negotiation_rounds_append_only: by('deny_change', REFUSES) },
   plan_stage_events: { plan_stage_events_append_only: by('deny_change', REFUSES) },
   project_plans: { project_plans_touch: by('touch_updated_at', STAMPS) },

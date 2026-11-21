@@ -1055,7 +1055,15 @@ export interface EngagementParties {
 
 export interface Engagements {
   agreedDurationDays: number | null;
+  /**
+   * 0503: the hire's period to: the accepted offer's end, moved forward by offer_shift_days. NULL when the offer had no period. Written by engagement_period_follows_the_offer.
+   */
+  agreedEndsOn: Timestamp | null;
   agreedPrice: Numeric | null;
+  /**
+   * 0503: the hire's period from: the accepted offer's start, moved forward by offer_shift_days. NULL when the offer had no period. Written by engagement_period_follows_the_offer.
+   */
+  agreedStartsOn: Timestamp | null;
   applicationId: string | null;
   cancelledAt: Timestamp | null;
   cancelledBy: string | null;
@@ -1066,6 +1074,10 @@ export interface Engagements {
   hiredAt: Generated<Timestamp>;
   id: Generated<string>;
   legacyServiceDate: string | null;
+  /**
+   * 0503: how many days the offer's dates moved because it was accepted after its start: the hire's day in Riyadh minus the offer's start, when above zero; 0 otherwise. Written by engagement_period_follows_the_offer.
+   */
+  offerShiftDays: Generated<number>;
   requestId: string;
 }
 
@@ -1378,6 +1390,10 @@ export interface Messages {
   id: Generated<string>;
   imageUrl: string | null;
   legacyKey: string | null;
+  /**
+   * 0503: the card «مراحل المشروع من العرض المقبول»: the hire whose milestones from the offer this message lists, drawn live from them. Written by application_decide alone, into the chat the hire opened. NULL on every other message.
+   */
+  offerHireId: string | null;
   senderId: string;
   sentAt: Generated<Timestamp>;
   text: Generated<string>;
@@ -1393,6 +1409,10 @@ export interface Milestones {
   engagementId: string;
   fromOffer: Generated<boolean>;
   id: Generated<string>;
+  /**
+   * 0503: a milestone from the offer whose dates the hire moved (the offer was accepted after its start): its end date as the offer had it. NULL when nothing moved, and once a change of its dates is agreed (milestones_offered_end_follows), or a re-hire keeps it.
+   */
+  offeredEndsOn: Timestamp | null;
   startsOn: Timestamp;
   state: Generated<string>;
   title: string;

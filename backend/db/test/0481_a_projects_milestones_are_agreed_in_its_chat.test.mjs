@@ -128,8 +128,13 @@ describe('0481 the offer\'s milestones are the project\'s first ones', () => {
       { title: 'معاينة المهندس', details: '', s: await at(10), e: await at(10), amount: 0, state: 'active', from_offer: true, by_contractor: true },
       { title: 'السباكة والكهرباء', details: '', s: await at(11), e: await at(15), amount: 31000.5, state: 'active', from_offer: true, by_contractor: true },
     ]);
-    // Seeding is part of the hire, which already tells the contractor: no milestone notice and no card of its own.
+    // Seeding is part of the hire, which already tells the contractor: no milestone notice, and none of the asks' cards. The hire
+    // lists them in the chat as ONE card of its own since 0503 (the owner, 20 Nov 2026: «these milstoones should be added to the
+    // chat»): sent by the customer, naming the hire.
     assert.deepEqual(await cards(h.chat), []);
+    assert.deepEqual((await db.query(
+      `SELECT sender_id::text AS who, offer_hire_id::text AS hire FROM messages WHERE conversation_id = $1 AND offer_hire_id IS NOT NULL`,
+      [h.chat])).rows, [{ who: h.c, hire: h.eng }]);
   });
 
   test('S2: a quote with no milestones seeds none; a loaded hire (ETL) seeds none', async () => {

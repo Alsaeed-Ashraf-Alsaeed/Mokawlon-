@@ -324,16 +324,17 @@ describe('`about`: the advert a chat is about, as its card shows it', () => {
     if (needDb(t)) return;
     const v = await listed('V'), q = await listed('Q');
     const base = { kind: 'request', mine: true, ...REQUEST };
-    assert.deepEqual(v.get(T.rOpen)?.about, { ...base, title: 'ترميم حمام كامل مع تبديل السباكة', status: 'open', applicationsCount: 2, quote: 'pending', hire: null, agreedPrice: null, milestones: null });
+    // `agreedPeriod` (0503): the hire's period, from an offer that had one; none of these offers had a period.
+    assert.deepEqual(v.get(T.rOpen)?.about, { ...base, title: 'ترميم حمام كامل مع تبديل السباكة', status: 'open', applicationsCount: 2, quote: 'pending', hire: null, agreedPrice: null, milestones: null, agreedPeriod: null });
     assert.deepEqual(v.get(T.rProgress)?.about, { ...base, title: 'تشطيب شقة', status: 'inProgress', applicationsCount: 0, quote: null, hire: 'hired', agreedPrice: 52000,
       // A hire carries its milestones row (0481), none here: nothing at hand, nothing done, nobody waiting.
-      milestones: { current: null, allDone: false, waitsForMe: false } });
-    assert.deepEqual(v.get(T.rDone)?.about, { ...base, title: 'دهان فيلا', status: 'completed', applicationsCount: 0, quote: null, hire: 'done', agreedPrice: null, milestones: { current: null, allDone: false, waitsForMe: false } });
-    assert.deepEqual(v.get(T.rCancelled)?.about, { ...base, title: 'بناء سور', status: 'cancelled', applicationsCount: 0, quote: null, hire: 'cancelled', agreedPrice: 40000, milestones: { current: null, allDone: false, waitsForMe: false } });
-    assert.deepEqual(v.get(T.rClosed)?.about, { ...base, title: 'تركيب مطبخ', status: 'closed', applicationsCount: 0, quote: null, hire: null, agreedPrice: null, milestones: null });
+      milestones: { current: null, allDone: false, waitsForMe: false }, agreedPeriod: null });
+    assert.deepEqual(v.get(T.rDone)?.about, { ...base, title: 'دهان فيلا', status: 'completed', applicationsCount: 0, quote: null, hire: 'done', agreedPrice: null, milestones: { current: null, allDone: false, waitsForMe: false }, agreedPeriod: null });
+    assert.deepEqual(v.get(T.rCancelled)?.about, { ...base, title: 'بناء سور', status: 'cancelled', applicationsCount: 0, quote: null, hire: 'cancelled', agreedPrice: 40000, milestones: { current: null, allDone: false, waitsForMe: false }, agreedPeriod: null });
+    assert.deepEqual(v.get(T.rClosed)?.about, { ...base, title: 'تركيب مطبخ', status: 'closed', applicationsCount: 0, quote: null, hire: null, agreedPrice: null, milestones: null, agreedPeriod: null });
     assert.deepEqual(v.get(T.rWithdrawn)?.about, { kind: 'request', title: 'صيانة مكيفات', status: 'withdrawn', mine: true });
     // The contractor reads the same project, not theirs; its withdrawal «removed».
-    assert.deepEqual(q.get(T.rOpen)?.about, { ...base, mine: false, title: 'ترميم حمام كامل مع تبديل السباكة', status: 'open', applicationsCount: 2, quote: 'pending', hire: null, agreedPrice: null, milestones: null });
+    assert.deepEqual(q.get(T.rOpen)?.about, { ...base, mine: false, title: 'ترميم حمام كامل مع تبديل السباكة', status: 'open', applicationsCount: 2, quote: 'pending', hire: null, agreedPrice: null, milestones: null, agreedPeriod: null });
     assert.deepEqual(q.get(T.rWithdrawn)?.about, { kind: 'request', title: 'صيانة مكيفات', status: 'removed', mine: false });
   });
 

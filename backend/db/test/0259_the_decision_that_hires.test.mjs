@@ -398,7 +398,10 @@ describe('0259 atomicity has a CAUSE, and concurrency has one winner', () => {
                        conversation_mark_read: { outbox: false, notify: true },
                        // 0481: a step of a project's ask writes its card in the chat and pings the stream as a message does; the
                        // push is its notice's (trg_notifications_emit), so no outbox of its own.
-                       project_ask_tell: { outbox: false, notify: true } };
+                       project_ask_tell: { outbox: false, notify: true },
+                       // 0503: the hire writes the card of the offer's milestones into the chat it opens and pings the stream as
+                       // a message does; the push is the winner's notice's (trg_notifications_emit), so no outbox of its own.
+                       application_decide: { outbox: false, notify: true } };
     const { rows: emit } = await db.query(
       `SELECT proname, prosrc ~ 'outbox_emit' AS outbox, prosrc ~ 'pg_notify' AS notify
          FROM pg_proc WHERE proname = ANY($1) ORDER BY proname`, [Object.keys(EMITTERS)]);

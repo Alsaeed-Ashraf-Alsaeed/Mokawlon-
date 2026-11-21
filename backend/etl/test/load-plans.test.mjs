@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 65, planned: 6, excused: 59 },
-    'the sixty-five, six planned and fifty-nine excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 66, planned: 6, excused: 60 },
+    'the sixty-six, six planned and sixty excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 65, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 66, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -321,6 +321,8 @@ const BODIES = {
   trg_saved_project_tells_savers: '184e5918944773cda9cf79af1e98355a',
   // 0479: clears the hire mark when a status other than rejected is written; the load writes no mark.
   trg_applications_lost_to_hire_follows: '75173c9249b2ac52d2b116574f669a25',
+  // 0503: clears a milestone's offered end when its dates move; the load writes no milestone.
+  trg_milestones_offered_end_follows: '749958070b24efdcc522fd6146ecedfa',
   trg_saved_contractor_tells_savers: '556df3601d663083a00e758e47383e41', // 0476: the same shape
   // What they rest on: the load's bypass, which most of them open with; the project's own insert, which
   // copies the poster's name; the request's insert, which the rename excuse says sets the badge; and the
