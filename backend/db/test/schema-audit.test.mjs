@@ -3840,6 +3840,8 @@ describe('a grant cannot be talked into anything', () => {
       ['rating_overall_of(integer,numeric,integer,numeric,integer,numeric)', 'numeric', '92398949486b4d6dd83350facee74c5d', 'i', 'sql', false, false, ''],
       ['rating_score(integer,numeric)', 'numeric', 'e0f0a382bd620d30ff3ddb2e4e4a621d', 'i', 'sql', false, false, ''],
       ['spec_count(jsonb)', 'smallint', '495f1045b5dcb47a493b41202ebfbbfc', 'i', 'plpgsql', false, false, ''],
+      // 0502: what the board's and the map's number filters read, which the nine properties_number_* indexes keep.
+      ['spec_number(jsonb)', 'numeric', 'a53febd8a214af53fc1b121eff67ddcf', 'i', 'sql', false, false, ''],
       ['verification_digits(text)', 'text', '341bce7d0c4c1879b70ad3249c529cc4', 'i', 'sql', true, false, ''],
       ['verification_number_ok(verification_document,text)', 'boolean', '3b59771d0f221ec8a046531f1230d31e', 'i', 'sql', false, false, ''],
       ['verification_number_problem(verification_document,text)', 'text', 'e4156eea17445710d321ddd4b1b3ec1a', 'i', 'sql', false, false, ''],
@@ -3861,6 +3863,9 @@ describe('a grant cannot be talked into anything', () => {
         + 'star floor, and through rating_fair the directory\'s order. It has to equal core\'s ratingSummaryColumns today, '
         + 'and a new body leaves every stored overall as the old rule made it — re-run 0456\'s backfill in the migration that '
         + 'replaces it'],
+      ['spec_number', 'the properties_number_* indexes (0502): the number each advert answers to the drawer\'s number '
+        + 'filters, which the board and the map read a range from; a new body leaves every indexed number as the old one '
+        + 'read it — REINDEX the nine in the migration that replaces it'],
       ['app_trim', 'reviews.reply and reviews.body as the reviews doors stored them (0339): a person\'s text trimmed '
         + 'by the set both clients trim; a new body leaves each stored one as the old set trimmed it'],
       ['message_preview', 'conversations.last_message_text, a copy of the newest message'],
@@ -3936,9 +3941,9 @@ describe('a grant cannot be talked into anything', () => {
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id',
-        // 0490: a filter on the board and the map: core and property_map_pins ask them in a WHERE whose rows go to a
-        // caller, and nothing keeps what they answered.
-        'spec_number', 'spec_choices_published',
+        // 0490: a filter on the board and the map: core and property_map_pins ask it in a WHERE whose rows go to a
+        // caller, and nothing keeps what it answered. (spec_number was here too until 0502 indexed it: CACHES.)
+        'spec_choices_published',
         // 0494: the containments those filters ask for, built while the statement is planned and kept nowhere.
         'spec_answer_is', 'spec_answer_holds',
         // 0480: G3's pins — core reads them into the map's GeoJSON, and nothing stores them.
