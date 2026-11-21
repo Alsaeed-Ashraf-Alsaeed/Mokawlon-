@@ -130,7 +130,7 @@ void main() {
       _offer('01', negotiation: 'countered', thread: <Map<String, dynamic>>[_round(1, 'customer', 'counter', price: 45000, days: 20)]),
     ]);
     expect(_words(tester, _update('01', 'negotiation')),
-        <String>['العميل اقترح سعرًا جديدًا', '45,000 ريال بدل 50,000 ريال · مدة التنفيذ 20 يوم', 'بانتظار ردك']);
+        <String>['العميل اقترح سعرًا جديدًا', '45,000 ريال بدل 50,000 ريال · مدة التنفيذ 20 يومًا', 'بانتظار ردك']);
     expect(_words(tester, _tag('01', 'negotiation')), <String>['بانتظار ردك']);
     expect(_border(tester, '01'), (_amber, 1.4));
   });
@@ -142,7 +142,7 @@ void main() {
         _round(1, 'customer', 'counter', price: 45000), _round(2, 'contractor', 'counter', price: 48000),
       ]),
     ]);
-    expect(_words(tester, _update('01', 'negotiation')), <String>['العميل اقترح مدة جديدة', 'مدة التنفيذ 15 يوم', 'بانتظار ردك']);
+    expect(_words(tester, _update('01', 'negotiation')), <String>['العميل اقترح مدة جديدة', 'مدة التنفيذ 15 يومًا', 'بانتظار ردك']);
     expect(_words(tester, _update('02', 'negotiation')), <String>['اقترحت سعرًا جديدًا', '48,000 ريال', 'بانتظار رد العميل']);
     expect(_border(tester, '02').$1, isNot(_amber));
   });

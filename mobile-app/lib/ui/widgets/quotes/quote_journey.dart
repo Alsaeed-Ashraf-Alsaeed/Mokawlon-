@@ -7,19 +7,17 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
-import '../notifications/arabic_relative_time.dart' show arabicCounted, arabicRelativeTime;
+import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../applications_section.dart' show kNotPickedClosedLine, myQuoteStatus;
 import '../project_card.dart' show offersCountLabel;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import 'negotiation_thread.dart' show talkRoundSentence;
+import 'quote_terms.dart';
 
 const Color _amber = Color(0xFFB26A00);
 const Color _blue = Color(0xFF1565C0);
 const Color _green = Color(0xFF2E7D32);
 const Color _red = Color(0xFFC62828);
-
-/// «يوم واحد», «يومان», «5 أيام», «21 يومًا».
-String quoteDaysLabel(int n) => arabicCounted(n, const <String>['يوم واحد', 'يومان', 'أيام', 'يومًا']);
 
 /// «28 نوفمبر».
 String quoteDateWord(DateTime d) {
@@ -174,7 +172,8 @@ List<QuoteStep> quoteJourneySteps(
 
 /// «عرضي على هذا المشروع», design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path first («مسار
 /// عرضك»: what happened, and what waits now, with its buttons in its step), then the offer as sent («العرض كما أرسلته»:
-/// the price, its terms and its breakdown), the payment stages, and the contractor's message.
+/// the price as sent and how it is priced, when the work runs, the warranty and the price lines; plan §4), the
+/// milestones with their amounts as they stand now, and the contractor's message.
 class QuoteJourney extends StatelessWidget {
   const QuoteJourney({
     super.key,
@@ -211,6 +210,13 @@ class QuoteJourney extends StatelessWidget {
     final List<QuoteStep> steps =
         quoteJourneySteps(q, project,
             now: now ?? DateTime.now(), myPhone: myPhone, answers: answers, visit: visit, outcome: outcome);
+    final String today = riyadhToday(now);
+    // The offer as it was SENT (plan §1.4b-10, §14.3): a price talk moves the price (0489) and never the way it is priced, the
+    // period, the warranty or the lines, so the price said here is the one sent ([ServiceApplication.offeredTerms]), and none
+    // where nobody can say it any more, rather than the one that stands now.
+    final ({num price, int days})? sent = q.offeredTerms;
+    final num sentPrice = sent?.price ?? 0;
+    final int sentDays = sent?.days ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -218,17 +224,27 @@ class QuoteJourney extends StatelessWidget {
           for (int i = 0; i < steps.length; i++) _step(steps[i], last: i == steps.length - 1, index: i),
         ], key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
         _section('العرض كما أرسلته', Icons.description_outlined, <Widget>[
-          if (q.hasPrice) _kv('السعر', formatRiyals(q.price), bold: true, key: 'quoteSentPrice'),
-          if (q.hasDuration) _kv('مدة التنفيذ', quoteDaysLabel(q.durationDays), icon: Icons.timer_outlined),
-          if (q.materials != QuoteMaterials.unspecified) _kv('المواد', q.materials.label, icon: Icons.inventory_2_outlined),
+          if (sentPrice > 0) _kv('السعر', formatRiyals(sentPrice), bold: true, key: 'quoteSentPrice'),
+          // The sheet's own two words, where there are lines for the choice to be about.
+          if (sentPrice > 0 && q.hasBreakdown)
+            _kv('طريقة التسعير', q.priceMode == QuotePriceMode.parts ? 'سعر بالبنود' : 'سعر إجمالي',
+                icon: Icons.tune, key: 'quoteSentMode'),
+          if (q.hasPeriod)
+            _kv('مدة التنفيذ', quotePeriodWithDays(q, today: today), icon: Icons.date_range_outlined, key: 'quoteSentPeriod')
+          else if (sentDays > 0)
+            _kv('مدة التنفيذ', quoteDaysLabel(sentDays), icon: Icons.timer_outlined, key: 'quoteSentPeriod'),
           _kv('أُرسل', _ago(q.date), icon: Icons.send_outlined),
+          if (q.warranty.isNotEmpty)
+            _block('الضمان', q.warranty, icon: Icons.verified_user_outlined, key: 'quoteSentWarranty'),
           if (q.hasBreakdown) ...<Widget>[
             Divider(height: 20.h),
             _breakdown(q),
           ],
         ], key: const ValueKey<String>('quoteJourneySent')),
+        // Out of «العرض كما أرسلته» (plan §14.3): a price talk re-splits the milestones' amounts (0489), so they are drawn as
+        // they stand now, each with its end date.
         if (q.isStaged)
-          _section('المراحل', Icons.view_timeline_outlined, <Widget>[_stages(q)],
+          _section('المراحل', Icons.view_timeline_outlined, <Widget>[_stages(q, today: today)],
               key: const ValueKey<String>('quoteJourneyStages')),
         if (q.message.trim().isNotEmpty)
           _section('رسالتك', Icons.chat_outlined, <Widget>[
@@ -343,19 +359,49 @@ class QuoteJourney extends StatelessWidget {
         ]),
       );
 
-  /// The price split as one bar, then each line with its share.
+  /// A row whose text may run long (the warranty, up to 120 characters): its name, and the text under it across the row.
+  Widget _block(String k, String v, {IconData? icon, String? key}) => Padding(
+        key: key == null ? null : ValueKey<String>(key),
+        padding: EdgeInsets.symmetric(vertical: 4.h),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+          if (icon != null) ...<Widget>[Icon(icon, size: 15.r, color: AppTheme.textFaint), SizedBox(width: 6.w)],
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+              Text(k, style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary)),
+              SizedBox(height: 2.h),
+              Text(v,
+                  style: TextStyle(
+                      fontSize: 12.5.r, height: 1.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+            ]),
+          ),
+        ]),
+      );
+
+  /// The colours of the price lines' bar after the first (the app's accent), in order, again from the first of them past
+  /// the sixth line.
+  static const List<Color> _lineColours = <Color>[
+    Color(0xFF6D8B74), Color(0xFFB08D57), Color(0xFF9AA5A0), Color(0xFF5E7FA3), Color(0xFFB07A8C),
+  ];
+
+  /// The price lines as they were sent (the contractor's own, or an older offer's four), as one bar, then each line with
+  /// its share; their sum where it is not the price they were sent for («سعر إجمالي» may differ: the sheet asks, 0501 takes it).
   Widget _breakdown(ServiceApplication q) {
+    final List<QuotePriceLine> shown = q.shownPriceLines;
     final List<({String label, num amount, Color colour})> lines = <({String label, num amount, Color colour})>[
-      if (q.costLabour > 0) (label: 'المصنعية', amount: q.costLabour, colour: AppTheme.accent),
-      if (q.costMaterials > 0) (label: 'المواد', amount: q.costMaterials, colour: const Color(0xFF6D8B74)),
-      if (q.costEquipment > 0) (label: 'المعدات', amount: q.costEquipment, colour: const Color(0xFFB08D57)),
-      if (q.costOther > 0) (label: 'أخرى', amount: q.costOther, colour: const Color(0xFF9AA5A0)),
+      for (int i = 0; i < shown.length; i++)
+        (label: shown[i].label, amount: shown[i].amount, colour: i == 0 ? AppTheme.accent : _lineColours[(i - 1) % _lineColours.length]),
     ];
     final num total = q.breakdownTotal;
     return Column(
       key: const ValueKey<String>('quoteBreakdown'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        Padding(
+          padding: EdgeInsets.only(bottom: 8.h),
+          child: Text('تفصيل السعر',
+              key: const ValueKey<String>('quoteBreakdownTitle'),
+              style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+        ),
         ClipRRect(
           borderRadius: BorderRadius.circular(6.r),
           child: SizedBox(
@@ -394,8 +440,9 @@ class QuoteJourney extends StatelessWidget {
     );
   }
 
-  /// The payment stages as a numbered line: the title, the amount, the days and the share of the price.
-  Widget _stages(ServiceApplication q) {
+  /// The milestones as a numbered line: the title, the amount as it stands, when it ends («حتى 15 ديسمبر», or an older
+  /// offer's days) and the share of the price.
+  Widget _stages(ServiceApplication q, {required String today}) {
     final List<ProposedStage> st = q.proposedStages;
     final num base = q.hasPrice ? q.price : q.stagedTotal;
     final double dot = 24.r;
@@ -420,9 +467,10 @@ class QuoteJourney extends StatelessWidget {
               ]),
               Text(
                 <String>[
-                  if (st[i].durationDays > 0) quoteDaysLabel(st[i].durationDays),
+                  stageEndLabel(st[i], today: today),
                   if (base > 0) '${(st[i].amount * 100 / base).round()}% من السعر',
-                ].join(' · '),
+                ].where((String s) => s.isNotEmpty).join(' · '),
+                key: ValueKey<String>('quoteStageTerms$i'),
                 style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary),
               ),
               if (st[i].note.trim().isNotEmpty)

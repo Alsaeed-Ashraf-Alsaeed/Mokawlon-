@@ -7,7 +7,9 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/quote_comparison.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
+import '../notifications/arabic_relative_time.dart' show arabicCounted;
 import '../project_plan/plan_widgets.dart';
+import 'quote_terms.dart';
 
 /// The «الأفضل تقييماً» mark's colours, as design C draws it: the amber family of the stars' pill (its ground is the
 /// pill's own), so the mark reads as being about the stars.
@@ -17,8 +19,9 @@ const Color kOfferStarsGround = Color(0xFFFFF3E0);
 /// The tint of the offer card's price strip (design C, 17 Nov 2026).
 const Color kOfferStripGround = Color(0xFFF3F8F4);
 
-/// The offer itself: price, duration, materials, and — when there is a field of
-/// offers to stand out from — which one this is best on.
+/// The offer itself: the price, when the work runs, how the price breaks down,
+/// its milestones and its warranty (the offer sheet of 0501, plan §4), and —
+/// when there is a field of offers to stand out from — which one this is best on.
 ///
 /// Reads the numbers straight off [application]; it fetches nothing and holds
 /// no state, so it is safe to build once per row in a list.
@@ -122,16 +125,16 @@ class QuoteLine extends StatelessWidget {
           _badge('الأفضل تقييماً', Icons.star, kOfferStarsText, background: kOfferStarsGround),
       ];
 
-  /// The terms in short: the duration and the materials.
+  /// Today in Riyadh on [now]'s clock: the year a day is said with.
+  String get _today => riyadhToday(_at);
+
+  /// When the work runs, in short (plan §4): the period, «من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا», or for an offer filed
+  /// before the period (0501) its days. No materials chip: the sheet no longer asks who supplies them (plan §1.5).
   List<Widget> _terms() => <Widget>[
-        if (application.hasDuration)
-          _chip(
-            Icons.schedule,
-            'مدة التنفيذ ${application.durationDays} يوم',
-          ),
-        if (application.materials != QuoteMaterials.unspecified)
-          _chip(Icons.inventory_2_outlined,
-              application.materials.shortLabel),
+        if (application.hasPeriod)
+          _chip(Icons.date_range_outlined, quotePeriodWithDays(application, today: _today), key: 'offerPeriod')
+        else if (application.hasDuration)
+          _chip(Icons.schedule, 'مدة التنفيذ ${quoteDaysLabel(application.durationDays)}', key: 'offerPeriod'),
       ];
 
   /// Design C's head of the card: the price in a tinted strip with [priceEnd] at its end, and the marks and the terms
@@ -216,17 +219,45 @@ class QuoteLine extends StatelessWidget {
           SizedBox(height: 8.h),
           _proposedStages(),
         ],
+        if (application.warranty.isNotEmpty) ...<Widget>[
+          SizedBox(height: 8.h),
+          _warranty(),
+        ],
       ],
     );
   }
+
+  /// «الضمان» (the owner, 21 Nov 2026: «3-yes»): what the contractor guarantees, and for how long, in their words.
+  Widget _warranty() => Row(
+        key: const ValueKey<String>('offerWarranty'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: EdgeInsets.only(top: 2.h),
+            child: Icon(Icons.verified_user_outlined, size: 14.r, color: AppTheme.accent),
+          ),
+          SizedBox(width: 6.w),
+          Expanded(
+            child: Text(
+              'الضمان: ${application.warranty}',
+              style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textPrimary),
+            ),
+          ),
+        ],
+      );
 
   /// The milestones this offer proposes, when it is a staged bid.
   ///
   /// This is what makes two staged offers comparable — and it is the schedule
   /// the payment plan opens on if this one wins, so the customer is reading the
   /// thing they will actually be paying against rather than a summary of it.
+  /// Each says its name and its amount, then when it ends: «حتى 15 ديسمبر», or
+  /// for an offer filed before the end dates (0501) its days (plan §4, §5).
   Widget _proposedStages() {
+    final String today = _today;
+    final int count = application.proposedStages.length;
     return Container(
+      key: const ValueKey<String>('offerStages'),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
       decoration: BoxDecoration(
         color: AppTheme.tint,
@@ -239,14 +270,19 @@ class QuoteLine extends StatelessWidget {
             children: <Widget>[
               Icon(Icons.list_alt_outlined, size: 14.r, color: AppTheme.accent),
               SizedBox(width: 6.w),
-              Text('عرض على ${application.proposedStages.length} مراحل',
-                  style: TextStyle(
-                      fontSize: 11.5.r,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.accent)),
+              Expanded(
+                child: Text(
+                    // «عرض على مرحلة واحدة», «عرض على مرحلتين», «عرض على 3 مراحل», «عرض على 11 مرحلة».
+                    'عرض على ${arabicCounted(count, const <String>['مرحلة واحدة', 'مرحلتين', 'مراحل', 'مرحلة'])}',
+                    key: const ValueKey<String>('offerStagesTitle'),
+                    style: TextStyle(
+                        fontSize: 11.5.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.accent)),
+              ),
             ],
           ),
-          for (final ProposedStage stage in application.proposedStages)
+          for (int i = 0; i < count; i++)
             Padding(
               padding: EdgeInsets.only(top: 6.h),
               child: Column(
@@ -255,29 +291,31 @@ class QuoteLine extends StatelessWidget {
                   Row(
                     children: <Widget>[
                       Expanded(
-                        child: Text(stage.title,
+                        child: Text(application.proposedStages[i].title,
                             style: TextStyle(
                                 fontSize: 11.5.r,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.black87)),
                       ),
-                      if (stage.durationDays > 0) ...<Widget>[
-                        Text('${stage.durationDays} يوم',
-                            style: TextStyle(
-                                fontSize: 10.5.r, color: AppTheme.textFaint)),
+                      if (application.proposedStages[i].amount > 0) ...<Widget>[
                         SizedBox(width: 8.w),
-                      ],
-                      if (stage.amount > 0)
-                        Text(formatRiyals(stage.amount),
+                        Text(formatRiyals(application.proposedStages[i].amount),
                             style: TextStyle(
                                 fontSize: 11.5.r,
                                 fontWeight: FontWeight.bold,
                                 color: AppTheme.accent)),
+                      ],
                     ],
                   ),
-                  if (stage.note.isNotEmpty) ...<Widget>[
+                  if (stageEndLabel(application.proposedStages[i], today: today) case final String end
+                      when end.isNotEmpty)
+                    Text(end,
+                        key: ValueKey<String>('offerStageEnd$i'),
+                        style: TextStyle(
+                            fontSize: 10.5.r, color: AppTheme.textFaint)),
+                  if (application.proposedStages[i].note.isNotEmpty) ...<Widget>[
                     SizedBox(height: 2.h),
-                    Text(stage.note,
+                    Text(application.proposedStages[i].note,
                         style: TextStyle(
                             fontSize: 10.5.r,
                             height: 1.4,
@@ -286,7 +324,8 @@ class QuoteLine extends StatelessWidget {
                 ],
               ),
             ),
-          // Said, not enforced — the same call the cost breakdown makes.
+          // Said, not enforced — the same call the cost breakdown makes. An offer of the 0501 sheet cannot get here: its
+          // milestones are refused unless they add up to the price (`stages_mismatch`), and a price talk re-splits them.
           if (!application.stagedMatchesPrice) ...<Widget>[
             SizedBox(height: 6.h),
             Text(
@@ -300,21 +339,22 @@ class QuoteLine extends StatelessWidget {
     );
   }
 
-  /// The four lines, when the contractor gave them.
+  /// «تفصيل السعر» (plan §4): the contractor's own lines, name · amount, with
+  /// «سعر بالبنود» where the price is their sum; an offer filed before the
+  /// lines (0501) shows its four cost lines the same way.
   ///
   /// This is the whole point of asking: two totals that differ by 30% stop
   /// being a mystery once one of them says «مواد 80,000» and the other says
   /// «مواد 55,000». A line of zero is omitted rather than printed — it means
   /// "not broken out", not "free".
+  ///
+  /// A price talk moves the price and never re-splits the lines (plan §6), so
+  /// once it has, the box is titled with the price they were sent for, and
+  /// nobody reads the two numbers as a mistake.
   Widget _breakdown() {
-    final List<List<Object>> lines = <List<Object>>[
-      <Object>['المصنعية', application.costLabour],
-      <Object>['المواد', application.costMaterials],
-      <Object>['المعدات', application.costEquipment],
-      <Object>['أخرى', application.costOther],
-    ].where((List<Object> l) => (l[1] as num) > 0).toList();
-
+    final List<QuotePriceLine> lines = application.shownPriceLines;
     return Container(
+      key: const ValueKey<String>('offerPriceLines'),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
       decoration: BoxDecoration(
         color: AppTheme.surface,
@@ -323,17 +363,51 @@ class QuoteLine extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          for (final List<Object> line in lines)
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  application.priceMovedSinceSent
+                      ? 'تفصيل السعر كما أُرسل: ${formatRiyals(application.filedPrice)}'
+                      : 'تفصيل السعر',
+                  key: const ValueKey<String>('offerPriceLinesTitle'),
+                  style: TextStyle(
+                      fontSize: 11.5.r,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textPrimary),
+                ),
+              ),
+              if (application.priceMode == QuotePriceMode.parts) ...<Widget>[
+                SizedBox(width: 6.w),
+                Container(
+                  key: const ValueKey<String>('offerPriceMode'),
+                  padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 2.h),
+                  decoration: BoxDecoration(
+                    color: AppTheme.tint,
+                    borderRadius: BorderRadius.circular(10.r),
+                  ),
+                  child: Text('سعر بالبنود',
+                      style: TextStyle(
+                          fontSize: 10.r,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.accent)),
+                ),
+              ],
+            ],
+          ),
+          SizedBox(height: 2.h),
+          for (final QuotePriceLine line in lines)
             Padding(
               padding: EdgeInsets.symmetric(vertical: 2.h),
               child: Row(
                 children: <Widget>[
                   Expanded(
-                    child: Text(line[0] as String,
+                    child: Text(line.label,
                         style: TextStyle(
                             fontSize: 11.5.r, color: AppTheme.textFaint)),
                   ),
-                  Text(formatRiyals(line[1] as num),
+                  SizedBox(width: 8.w),
+                  Text(formatRiyals(line.amount),
                       style: TextStyle(
                           fontSize: 11.5.r,
                           fontWeight: FontWeight.w600,
@@ -341,10 +415,10 @@ class QuoteLine extends StatelessWidget {
                 ],
               ),
             ),
-          // Said, not enforced. A contractor may quote a round number that is
-          // not the sum of their own estimate, and denying the write over a
-          // rounding difference would be a form nobody can submit — but the
-          // customer should not have to add it up to notice.
+          // Said, not enforced. «سعر إجمالي» lets a contractor quote a round
+          // number that is not the sum of their own estimate (the sheet asks,
+          // «إرسال كما هو», and 0501 takes it) — but the customer should not
+          // have to add it up to notice.
           if (!application.breakdownMatchesPrice) ...<Widget>[
             SizedBox(height: 4.h),
             Text(
@@ -381,8 +455,12 @@ class QuoteLine extends StatelessWidget {
     );
   }
 
-  Widget _chip(IconData icon, String label) {
+  /// A term in short. Its words wrap inside the chip where they are wider than
+  /// the card (a period with two years at a large text size on a small phone)
+  /// rather than run past it.
+  Widget _chip(IconData icon, String label, {String? key}) {
     return Container(
+      key: key == null ? null : ValueKey<String>(key),
       padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
       decoration: BoxDecoration(
         color: AppTheme.tint,
@@ -393,9 +471,11 @@ class QuoteLine extends StatelessWidget {
         children: <Widget>[
           Icon(icon, size: 12.r, color: AppTheme.accent),
           SizedBox(width: 4.w),
-          Text(
-            label,
-            style: TextStyle(fontSize: 10.r, color: AppTheme.accent),
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 10.r, color: AppTheme.accent),
+            ),
           ),
         ],
       ),

@@ -624,7 +624,8 @@ class ServiceApplication {
   /// has none of this at all. Where they disagree, [breakdownMatchesPrice] is
   /// false and the card says so rather than silently preferring one.
   ///
-  /// `0` means "not broken out", never "free".
+  /// `0` means "not broken out", never "free". An offer filed in the sheet of 0501 has its own [priceLines] instead, and
+  /// these are 0; the cards draw either through [shownPriceLines].
   final num costLabour;
   final num costMaterials;
   final num costEquipment;
@@ -865,23 +866,44 @@ class ServiceApplication {
     return price;
   }
 
-  /// The four lines, summed. `0` when none were given.
-  num get breakdownTotal =>
-      costLabour + costMaterials + costEquipment + costOther;
+  /// The lines a card lists (plan §4, §5): the offer's own [priceLines] (0501), or, for an offer filed before them that
+  /// reached the app without them, its four cost lines in the old form's words, as the server reads them (core's
+  /// `priceLinesOf`). A line of zero is left out: it means "not broken out", never "free".
+  List<QuotePriceLine> get shownPriceLines => <QuotePriceLine>[
+        if (priceLines.isNotEmpty)
+          ...priceLines.where((QuotePriceLine l) => l.amount > 0)
+        else
+          for (final (String, num) l in <(String, num)>[
+            ('المصنعية', costLabour),
+            ('المواد', costMaterials),
+            ('المعدات', costEquipment),
+            ('أخرى', costOther),
+          ])
+            if (l.$2 > 0) QuotePriceLine(label: l.$1, amount: l.$2),
+      ];
+
+  /// The lines, summed. `0` when none were given.
+  num get breakdownTotal => shownPriceLines.fold<num>(0, (num n, QuotePriceLine l) => n + l.amount);
 
   /// Whether the contractor broke the price down at all.
   bool get hasBreakdown => breakdownTotal > 0;
 
-  /// Whether the lines add up to the stated total, within one riyal.
+  /// Whether a price talk moved the price since the offer was sent (0501's `filedPrice` beside the price that stands): the
+  /// lines then explain the price as sent, not this one, and the cards say so («تفصيل السعر كما أُرسل», plan §6). A round
+  /// never re-splits the lines (they go nowhere after the hire, unlike the milestones).
+  bool get priceMovedSinceSent => filedPrice > 0 && hasPrice && filedPrice != price;
+
+  /// The price the lines were sent for: the price as sent where a talk moved it, else the price.
+  num get linesPrice => priceMovedSinceSent ? filedPrice : price;
+
+  /// Whether the lines add up to the price they were sent for, within one riyal.
   ///
-  /// Rounding is real — a contractor typing round thousands and a VAT line
-  /// computed from them will not always land exactly — so this is a tolerance
-  /// rather than an equality, and it is a *display* decision. The rules do not
-  /// enforce the arithmetic: it would cost expressions, break on rounding, and
-  /// deny legacy merges, and the honest failure is a note on the card rather
-  /// than a write the contractor cannot explain.
+  /// «سعر إجمالي» lets the lines differ from a typed total: the sheet asks («مجموع البنود لا يساوي المبلغ المعلن», «إرسال
+  /// كما هو») and the server takes it (0501), so the card says it rather than silently preferring one. «سعر بالبنود» is
+  /// their sum by the door's own rule. Rounding is real, so this is a tolerance rather than an equality, and a *display*
+  /// decision.
   bool get breakdownMatchesPrice =>
-      !hasBreakdown || !hasPrice || (breakdownTotal - price).abs() <= 1;
+      !hasBreakdown || linesPrice <= 0 || (breakdownTotal - linesPrice).abs() <= 1;
 
   /// The platform's 1% on this offer, or `0` when it carries no price.
   ///

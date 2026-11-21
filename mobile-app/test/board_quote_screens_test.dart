@@ -24,6 +24,7 @@ import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
+import 'package:real_state/ui/widgets/quotes/quote_terms.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -330,6 +331,28 @@ void main() {
       expect(sent.proposedStages.map((ProposedStage s) => '${s.id}:${s.amount}:${s.endsOn}').toList(),
           was.proposedStages.map((ProposedStage s) => '${s.id}:${s.amount}:${s.endsOn}').toList());
       await _sentAndClosed(tester);
+    });
+
+    // An offer filed before the sheet of 0501 (an older build, or the loader): days, the four cost lines, no period, and a
+    // milestone with days and no end date.
+    testWidgets('AN OLDER OFFER opens for an edit as the cards draw it (plan §5): its cost lines as named lines in «سعر إجمالي», '
+        'no period with «كانت المدة في عرضك 45 يومًا», its milestone with its days and «اختر تاريخ الانتهاء»',
+        (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes(mine: ServiceApplication.fromJson(<String, dynamic>{
+        'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 100000, 'status': 'pending',
+        'date': '2026-09-25T10:00:00.000Z', 'durationDays': 45, 'costLabour': 60000, 'costEquipment': 40000,
+        'proposedStages': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'p1', 'title': 'الأساسات', 'amount': 100000, 'durationDays': 7, 'note': ''},
+        ],
+      }));
+      await openEdit(tester, quotes);
+      expect(<String>[
+        textOf(tester, keyed('quote-line-label-0')), textOf(tester, keyed('quote-line-amount-0')),
+        textOf(tester, keyed('quote-line-label-1')), textOf(tester, keyed('quote-line-amount-1')),
+        textOf(tester, keyed('quote-total')),
+      ], <String>['المصنعية', '60,000', 'المعدات', '40,000', '100,000']);
+      expect(find.text('كانت المدة في عرضك 45 يومًا'), findsOneWidget);
+      expect(find.text('كانت 7 أيام · اختر تاريخ الانتهاء'), findsOneWidget);
     });
 
     testWidgets('MILESTONES THAT DO NOT ADD UP are refused with their sums, and one priced past the bounds is named: nothing filed',

@@ -3434,3 +3434,19 @@ To read a number range from an index, 0502's first prototype indexed `spec_numbe
 Then the site's board (core listProperties as mokawlon_app) went from 550 to 93,232 buffers for any street range. Under row security the planner may not read a statistic through an operator that is not leakproof, and numeric's are not. Once the expression has a statistic, each side of the BETWEEN is read as half the answered rows. The two sides together with the null fraction then come to nothing, which clauselist_selectivity takes for roundoff and sets to one row. A price range does the same there today, with or without 0502: villas for rent priced 1,000 to 5,000,000 are estimated at one row and read at 93,232 buffers. The site's fix is the one already on its list: read the board through propertyBoardPage, as the API does.
 
 The rule: an index meant to change an estimate must be whole. Check its estimate (EXPLAIN's rows for a range no answer reaches and for one every answer is in) before its plans. A statistic added for one reader is read by every reader of the table, so measure the reader under row security too: there, a range over a column with statistics is estimated at one row.
+
+## 2026-11-21 — A simulator's debug app can hold one of the hook's fixed ports, and 59e then reads its 403 (donelabel, offer sheet A2)
+
+The push of an app-only change was refused at «store box, proxy in front (59e)»: nine of the API's store tests through
+the proxy answered 403 for 200 («a signed GET reaches a private object …»), every step before it green. The same script,
+run alone on the same tree with `STORE_PORT=55897 PROXY_PORT=55896`, passed 16 of 16. On the hook's own proxy port
+something else was listening: `lsof -nP -iTCP:55496 -sTCP:LISTEN` named `Runner`, the Flutter app a peer had just
+installed on one of the owner's iOS simulators. A debug build's Dart VM service listens on a random localhost port, a
+simulator shares the Mac's network, and this launch drew 55496. The test's requests reached the VM service, which
+refuses anything without its token: 403, read as a signature the store refused.
+
+The rule: before a push, `lsof -nP -iTCP:55496 -iTCP:55497 -iTCP:55498 -iTCP:55499 -sTCP:LISTEN` must print nothing. If
+it names a process you do not own, do not stop it (a simulator's app is the owner's): give 59e two free ports of your own
+in the push's environment, `STORE_PORT=<free> PROXY_PORT=<free> git push …`, which the script reads and the hook passes
+through; 59c's port (55498) and the database's (55499) are the hook's own and cannot be moved this way. A 403 from 59e on
+a change that touched no server code is a port before it is a signature.

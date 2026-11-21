@@ -8,7 +8,7 @@ import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
-import 'quote_journey.dart' show quoteDaysLabel;
+import 'quote_terms.dart';
 
 // The price talk in words, for either side (the owner, 18 Nov 2026, first-hand: «in the offers page of the one who
 // published the project these details has to be displayed to the card related to it, now I see only simple words like you
@@ -16,14 +16,19 @@ import 'quote_journey.dart' show quoteDaysLabel;
 // One sentence per move, the same on the customer's card (NegotiationThread) and on the contractor's own page
 // (quote_journey.dart's steps): who did what, at what price.
 
-/// The offer's own move, first in the talk: «أرسل المقاول عرضه بـ 200,000 ريال · 45 يومًا» to the customer, «أرسلتَ عرضك
-/// بـ …» to the contractor. The price and the days only where [ServiceApplication.offeredTerms] still knows them.
-String talkOfferSentence(ServiceApplication q, {required bool viewerIsCustomer}) {
+/// The offer's own move, first in the talk: «أرسل المقاول عرضه بـ 200,000 ريال · من 1 ديسمبر إلى 31 ديسمبر» to the
+/// customer, «أرسلتَ عرضك بـ …» to the contractor (plan §4). The price only where [ServiceApplication.offeredTerms] still
+/// knows it; the period always, since a talk never moves it (0501); an offer filed before the period says its days instead,
+/// where they are known. [today] is the Riyadh day the year of a day is said against.
+String talkOfferSentence(ServiceApplication q, {required bool viewerIsCustomer, String? today}) {
   final ({num price, int days})? terms = q.offeredTerms;
   return <String>[
     viewerIsCustomer ? 'أرسل المقاول عرضه' : 'أرسلتَ عرضك',
     if (terms != null && terms.price > 0) ' بـ ${formatRiyals(terms.price)}',
-    if (terms != null && terms.days > 0) ' · ${quoteDaysLabel(terms.days)}',
+    if (q.hasPeriod)
+      ' · ${quotePeriodLabel(q.startsOn, q.endsOn, today: today ?? riyadhToday())}'
+    else if (terms != null && terms.days > 0)
+      ' · ${quoteDaysLabel(terms.days)}',
   ].join();
 }
 
@@ -129,7 +134,7 @@ class NegotiationThread extends StatelessWidget {
     final List<({String sentence, String note, String at, IconData icon, Color tone})> moves =
         <({String sentence, String note, String at, IconData icon, Color tone})>[
       (
-        sentence: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer),
+        sentence: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: riyadhToday(now)),
         note: '',
         at: q.date,
         icon: Icons.send_outlined,

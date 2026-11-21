@@ -49,6 +49,7 @@ import 'quotes/accepted_offer_band.dart';
 import 'quotes/offer_card_parts.dart';
 import 'quotes/price_talk_sheets.dart';
 import 'quotes/quote_journey.dart';
+import 'quotes/quote_terms.dart';
 import 'quotes/quote_widgets.dart';
 import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
@@ -801,8 +802,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       message: mine?.message ?? BidDefaults.instance.message,
       total: mine != null && mine.hasPrice ? mine.price : 0,
       mode: mine?.priceMode ?? QuotePriceMode.total,
-      lines: mine != null && mine.priceLines.isNotEmpty
-          ? mine.priceLines
+      // The lines the cards list: an older offer's four cost lines open as lines (plan §5), as the cards draw them.
+      lines: mine != null && mine.shownPriceLines.isNotEmpty
+          ? mine.shownPriceLines
           : <QuotePriceLine>[for (final String name in kFirstLineNames) QuotePriceLine(label: name, amount: 0)],
       startsOn: mine?.startsOn ?? '',
       endsOn: mine?.endsOn ?? '',

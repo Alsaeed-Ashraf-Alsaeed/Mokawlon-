@@ -21,10 +21,9 @@ import '../../../data/models/my_offer.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../data/properties/board_filters.dart' show asciiDigits, groupDigits;
 import '../home/home_dialogs.dart' show showConfirmDialog;
-import '../notifications/arabic_relative_time.dart' show arabicMonth;
 import '../project_plan/plan_widgets.dart';
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
-import 'quote_journey.dart' show quoteDaysLabel;
+import 'quote_terms.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
 
@@ -69,33 +68,7 @@ const List<String> kQuickLineNames = <String>['المصنعية', 'المواد'
 /// line and is not sent.
 const List<String> kFirstLineNames = <String>['المصنعية', 'المواد'];
 
-// ---------------------------------------------------------------------------------------------------------------------------
-// Days: Riyadh calendar days as the API writes them, YYYY-MM-DD
-// ---------------------------------------------------------------------------------------------------------------------------
-
-/// [day] (YYYY-MM-DD) as a date at midnight UTC, the only clock the arithmetic below uses.
-DateTime quoteDate(String day) => DateTime.utc(int.parse(day.substring(0, 4)), int.parse(day.substring(5, 7)),
-    int.parse(day.substring(8, 10)));
-
-/// [d] as YYYY-MM-DD.
-String quoteDayOf(DateTime d) =>
-    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-/// Today in Riyadh (UTC+3 all year), YYYY-MM-DD: the day the server's checks count from.
-String riyadhToday([DateTime? now]) => quoteDayOf((now ?? DateTime.now()).toUtc().add(const Duration(hours: 3)));
-
-/// [day] moved by [days].
-String quoteDayPlus(String day, int days) => quoteDayOf(quoteDate(day).add(Duration(days: days)));
-
-/// How many days a period holds, both ends included (0501's duration_days).
-int quotePeriodDays(String from, String to) => quoteDate(to).difference(quoteDate(from)).inDays + 1;
-
-/// «1 ديسمبر», with the year where it is not [thisYear]'s.
-String quoteDayLabel(String day, {required String today}) {
-  final DateTime d = quoteDate(day);
-  final String dm = '${d.day} ${arabicMonth(d.month)}';
-  return d.year == quoteDate(today).year ? dm : '$dm ${d.year}';
-}
+// The days the sheet reads and writes (Riyadh calendar days, YYYY-MM-DD) are quote_terms.dart's, shared with every card.
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the sheet holds, and what «إرسال العرض» checks

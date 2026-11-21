@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'quote_terms.dart' show quoteDaysLabel;
 import 'site_visit_card.dart' show formatVisitMoment;
 
 /// How an update on a contractor's offer card reads: [owed] is the contractor's move (amber, and the card's border with
@@ -51,6 +52,8 @@ OfferUpdate? _negotiation(ServiceApplication a) {
   final bool customer = last.by == RoundBy.customer;
   switch (last.kind) {
     case RoundKind.counter:
+      // «مدة جديدة» only for a round that carries days, which only a round filed before the period (0501) does: a round is
+      // about the price (plan §6), and the offer's period never moves in one.
       final String title = last.hasPrice
           ? (customer ? 'العميل اقترح سعرًا جديدًا' : 'اقترحت سعرًا جديدًا')
           : last.durationDays > 0
@@ -62,7 +65,8 @@ OfferUpdate? _negotiation(ServiceApplication a) {
           customer && a.hasPrice && a.price != last.price
               ? '${formatRiyals(last.price)} بدل ${formatRiyals(a.price)}'
               : formatRiyals(last.price),
-        if (last.durationDays > 0) 'مدة التنفيذ ${last.durationDays} يوم',
+        // In the words the offer card says its own days in («مدة التنفيذ 20 يومًا»).
+        if (last.durationDays > 0) 'مدة التنفيذ ${quoteDaysLabel(last.durationDays)}',
       ];
       final RoundBy? owed = a.awaitingRoundFrom;
       return OfferUpdate(

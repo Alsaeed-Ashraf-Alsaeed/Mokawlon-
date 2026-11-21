@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
+import 'package:real_state/ui/widgets/quotes/quote_terms.dart';
 
 const String _today = '2026-11-21';
 const String _msg = 'أنفذ العمل خلال شهر بجودة عالية';

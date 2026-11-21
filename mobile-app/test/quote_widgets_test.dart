@@ -65,11 +65,11 @@ void main() {
       expect(find.text('0 ريال'), findsNothing);
     });
 
-    testWidgets('duration and materials appear only when stated',
+    testWidgets('an older offer\'s days appear only when stated, counted in words; no materials chip, whatever was stored '
+        '(the sheet no longer asks: plan §1.5)',
         (WidgetTester tester) async {
       await _pump(tester, QuoteLine(application: _offer(price: 100)));
       expect(find.textContaining('مدة التنفيذ'), findsNothing);
-      expect(find.text('شامل المواد'), findsNothing);
 
       await _pump(
         tester,
@@ -81,8 +81,9 @@ void main() {
           ),
         ),
       );
-      expect(find.text('مدة التنفيذ 90 يوم'), findsOneWidget);
-      expect(find.text('شامل المواد'), findsOneWidget);
+      expect(find.text('مدة التنفيذ 90 يومًا'), findsOneWidget);
+      expect(find.text(QuoteMaterials.included.shortLabel), findsNothing);
+      expect(find.text(QuoteMaterials.included.label), findsNothing);
     });
 
     testWidgets('badges stay hidden without a field of offers to lead',
