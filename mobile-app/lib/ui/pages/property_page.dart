@@ -58,10 +58,10 @@ import '../widgets/nafath/nafath_guard.dart';
 /// there as REGA said»). A moderator still reads every number, and the expiry.
 /// Since 0484 the FAL and the extra licence's badges are the server's marks
 /// ([Property.falVerified], [Property.extraLicensed]): their numbers are no
-/// viewer's, so the public detail serves them as '' — to a moderator as well,
-/// who then reads those two as badges like any viewer (20 Nov 2026). Outside
-/// the review queue a moderator reads the ad licence's badges too, beside its
-/// number (21 Nov 2026).
+/// viewer's, so the public detail serves them as '' — to a moderator as well.
+/// Since 21 Nov 2026 every badge shows to EVERY viewer, a moderator and the
+/// review queue's page included (the owner: «every one who sees the listing
+/// should see the badges»): a moderator reads the numbers beside them.
 class PropertyPage extends StatefulWidget {
   const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
 
@@ -351,13 +351,12 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
 
   // ------------------------------------------------------------------ header
 
-  /// An offer whose ad licence is live, read by anyone but the review queue (whose moderator reads the number and its expiry
-  /// instead): «إعلان موثّق» and REGA's mark beside «للبيع»/«للإيجار» both stand on it. A listed moderator who opens the
-  /// advert from the board, a notice or a chat reads them as any viewer does, and the number and expiry as well
-  /// ([_licenceNumbers]): until 21 Nov 2026 such a moderator read the number alone (the owner: «why the verification badge
-  /// beside the title in the other user not the publisher is not displayed»; their other phone's account is a moderator).
+  /// An offer whose ad licence is live: «إعلان موثّق», REGA's mark beside «للبيع»/«للإيجار» and REGA's mark beside the
+  /// number all stand on it, for every viewer, a moderator and the review queue's page included (the owner, 21 Nov 2026:
+  /// «why the verification badge beside the title in the other user not the publisher is not displayed», read on a
+  /// moderator's phone, then «every one who sees the listing should see the badges»). A moderator reads the number and its
+  /// expiry as well ([_licenceNumbers]).
   bool get _adLicenceLive =>
-      widget.reviewBar == null &&
       property.offerGroup != PropertyOfferGroup.wanted &&
       property.adLicenseNumber.trim().isNotEmpty &&
       !property.isLicenceExpired;
@@ -562,11 +561,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     final String expiryLabel = expiry == null
         ? ''
         : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}';
-    // The badges, each in a licence number's place, then the publisher's own from their profile, the same chips their
-    // profile page draws: [kVerifiedAd] while the ad's licence is live (the board's card's rule), [kFalLicensed] for a
-    // broker's FAL licence, an extra licence's issuer, each licence the specs hold. A moderator reads the numbers
-    // instead ([_licenceNumbers], and the specs table), where the advert carries them ([_falNumberDrawn],
-    // [_extraNumberDrawn]).
+    // The badges, then the publisher's own from their profile, the same chips their profile page draws: [kVerifiedAd]
+    // while the ad's licence is live (the board's card's rule), [kFalLicensed] for a broker's FAL licence, an extra
+    // licence's issuer, each licence the specs hold. Every viewer reads them, a moderator too, who reads the numbers as
+    // well where the advert carries them ([_licenceNumbers], and the specs table): the owner, 21 Nov 2026, «every one who
+    // sees the listing should see the badges».
     final bool moderating = _moderating;
     final PublicProfile? who = _publisherProfile;
     // The owner's own rows carry the number; the public detail only the mark.
@@ -576,19 +575,18 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     final List<Widget> badges = <Widget>[
       if (_adLicenceLive)
         const AppChip(key: ValueKey<String>('propertyVerifiedAd'), label: kVerifiedAd, icon: Icons.verified),
-      if (extraBadge != null && !_extraNumberDrawn)
+      if (extraBadge != null)
         AppChip(
           key: const ValueKey<String>('propertyExtraLicensed'),
           label: extraBadge,
           icon: Icons.workspace_premium_outlined,
         ),
-      if (!moderating)
-        for (final MapEntry<String, String> licence in _specLicenceBadges(shown: extraBadge))
-          AppChip(
-            key: ValueKey<String>('propertySpecLicence-${licence.key}'),
-            label: licence.value,
-            icon: Icons.workspace_premium_outlined,
-          ),
+      for (final MapEntry<String, String> licence in _specLicenceBadges(shown: extraBadge))
+        AppChip(
+          key: ValueKey<String>('propertySpecLicence-${licence.key}'),
+          label: licence.value,
+          icon: Icons.workspace_premium_outlined,
+        ),
       if (who?.verified ?? false)
         const AppChip(key: ValueKey<String>('propertyPublisherVerified'), label: kPublicVerified, icon: Icons.verified),
     ];
@@ -645,7 +643,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                   after: <Widget>[
                     if (_publisherProfile?.nafathVerified ?? false)
                       OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('propertyPublisherNafath'), size: 16.r),
-                    if (property.falVerified && !_falNumberDrawn)
+                    if (property.falVerified)
                       OfficialBadge(OfficialMark.fal, key: const ValueKey<String>('propertyFalLicensed'), size: 16.r),
                   ],
                   awaited: nameAwaited
@@ -673,9 +671,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // Every licence as a badge, never its number (owner, 12 Nov 2026: «in the property details page don't display
           // the ad verification number, hide it and write verified ad»; 13 Nov, asked whether one tap away would do: «no
           // licence number but type verified», then «any licence don't show the number just show a badge as nafath
-          // licensed fal licensed and so on»). A moderator, who checks the licences, reads their numbers in the badges'
-          // place, and the ad's expiry: on the review queue's page ([PropertyPage.reviewBar]) and wherever a listed
-          // moderator opens the advert.
+          // licensed fal licensed and so on»). A moderator, who checks the licences, reads their numbers beside the badges,
+          // and the ad's expiry: on the review queue's page ([PropertyPage.reviewBar]) and wherever a listed moderator opens
+          // the advert.
           if (moderating) ..._licenceNumbers(wanted: wanted, expiryLabel: expiryLabel),
           // The ad licence's number, to every viewer (REGA; the owner, 18 Nov 2026), while it is live.
           if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired) ...<Widget>[
@@ -699,20 +697,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     );
   }
 
-  /// Whether the licences' numbers are drawn: to a moderator, who checks them, on the review queue's page
-  /// ([PropertyPage.reviewBar]) and wherever a listed moderator opens the advert. Everybody else reads badges.
+  /// Whether the licences' numbers are drawn, beside the badges every viewer reads: to a moderator, who checks them, on
+  /// the review queue's page ([PropertyPage.reviewBar]) and wherever a listed moderator opens the advert.
   bool get _moderating => widget.reviewBar != null || Moderators.drawsTab();
 
-  /// Whether the FAL's number is drawn in its badge's place: to a moderator, when the advert carries it (the review
-  /// queue's does). The public detail serves it as '' to everyone since 0484, a moderator who opens the advert from the
-  /// board, a notice or a chat too, so there the badge stands, as for any viewer: until 20 Nov 2026 such a moderator read
-  /// neither («فال» did not show for the users who were not its publisher). The same rule as [_licenceNumbers]'s row.
-  bool get _falNumberDrawn => _moderating && property.falLicenseNumber.trim().isNotEmpty;
-
-  /// The same for the extra licence: its number to a moderator where the advert carries it, else its badge.
-  bool get _extraNumberDrawn => _moderating && property.extraLicenseNumber.trim().isNotEmpty;
-
-  /// The badges a viewer reads in place of the licence numbers this advert's specs hold ([kLicenceSpecBadges]), keyed by
+  /// The badges for the licence numbers this advert's specs hold ([kLicenceSpecBadges]), every viewer's, keyed by
   /// the question, in the catalogue's order, and none that repeats the extra licence's, [shown]. No type asks two
   /// licence questions, so no two of these repeat each other.
   List<MapEntry<String, String>> _specLicenceBadges({required String? shown}) {
@@ -730,7 +719,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   List<Widget> _licenceNumbers({required bool wanted, required String expiryLabel}) => <Widget>[
         if (!wanted && property.adLicenseNumber.trim().isNotEmpty) ...<Widget>[
           SizedBox(height: 8.h),
-          _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber),
+          // REGA's mark beside a live licence's number, as every viewer's row has it.
+          _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber,
+              lead: _adLicenceLive
+                  ? OfficialBadge(OfficialMark.rega, key: const ValueKey<String>('propertyAdLicenceRega'), size: 18.r, labelled: false)
+                  : null),
           if (expiryLabel.isNotEmpty) ...<Widget>[
             SizedBox(height: 8.h),
             _disclosureRow(Icons.event_outlined, 'ينتهي في', expiryLabel),

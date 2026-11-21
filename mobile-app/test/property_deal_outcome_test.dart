@@ -37,7 +37,7 @@ import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/widgets/properties/deal_outcome.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart'
-    show PropertyOfferChip, kFalLicensed, kLicensed, kVerifiedAd, kVerifiedByRega, propertyPriceLabel;
+    show PropertyOfferChip, kLicensed, kVerifiedAd, kVerifiedByRega, propertyPriceLabel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -565,8 +565,11 @@ void main() {
       expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsOneWidget, reason: 'the control: a live licence');
     });
 
-    testWidgets('a moderator, who checks them, reads every number and the ad\'s expiry in the badges\' place: on the review '
-        'queue\'s page, and as a listed moderator from anywhere', (WidgetTester tester) async {
+    // The owner, 21 Nov 2026: «why the verification badge beside the title in the other user not the publisher is not
+    // displayed» (read on a moderator's phone), then, asked whether the review queue should show them too: «every one who sees
+    // the listing should see the badges».
+    testWidgets('a moderator, who checks them, reads every number and the ad\'s expiry AND every badge any viewer reads: on '
+        'the review queue\'s page, and as a listed moderator from anywhere', (WidgetTester tester) async {
       addTearDown(ModeratorSession.instance.forget);
       for (final (String how, bool listed, Widget? bar) in <(String, bool, Widget?)>[
         ('the review queue\'s page', false, const SizedBox(key: ValueKey<String>('reviewBar'))),
@@ -579,18 +582,25 @@ void main() {
         for (final String number in <String>['L-77', '2027-05-01', 'F-55', 'X-99']) {
           expect(find.text(number), findsOneWidget, reason: '$how: $number');
         }
-        for (final String badge in <String>[kFalLicensed, 'مرخّص من وزارة السياحة']) {
-          expect(find.text(badge), findsNothing, reason: '$how: the number, not the badge «$badge»');
+        for (final String key in <String>['propertyVerifiedAd', 'propertyExtraLicensed', 'propertyFalLicensed', 'propertyOfferRega',
+            'propertyAdLicenceRega']) {
+          expect(find.byKey(ValueKey<String>(key)), findsOneWidget, reason: '$how: the badge $key beside the numbers');
         }
-        expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsNothing, reason: '$how: the FAL number, not its badge');
-        // The ad licence's own badges: none in the review queue; beside its number for a listed moderator anywhere else (the
-        // owner, 21 Nov 2026: «why the verification badge beside the title in the other user not the publisher is not
-        // displayed», read on a moderator's phone).
-        final bool queue = bar != null;
-        expect(find.byKey(const ValueKey<String>('propertyOfferRega')), queue ? findsNothing : findsOneWidget,
-            reason: '$how: REGA beside the offer');
-        expect(find.text(kVerifiedAd), queue ? findsNothing : findsOneWidget, reason: '$how: «$kVerifiedAd»');
+        expect(find.text(kVerifiedAd), findsOneWidget, reason: '$how: «$kVerifiedAd»');
+        expect(find.text('مرخّص من وزارة السياحة'), findsOneWidget, reason: '$how: the extra licence\'s badge');
+        // REGA's mark sits beside the moderator's own number row: one row, the mark in it.
         expect(find.textContaining('رقم ترخيص الإعلان', findRichText: true), findsOneWidget, reason: '$how: the number\'s row, once');
+        final Finder numberRow = find.ancestor(of: find.text('L-77'), matching: find.byType(Row)).first;
+        expect(find.descendant(of: numberRow, matching: find.byKey(const ValueKey<String>('propertyAdLicenceRega'))), findsOneWidget,
+            reason: '$how: REGA\'s mark beside the number');
+      }
+      // CONTROL: the queue's page with the marks unset and a lapsed licence: numbers, and no badge for what is not so.
+      ModeratorSession.instance.forget();
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, fal: 'F-55', expiry: '2020-01-01'),
+          reviewBar: const SizedBox(key: ValueKey<String>('reviewBar')), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.text('F-55'), findsOneWidget, reason: 'CONTROL: the FAL number');
+      for (final String key in <String>['propertyVerifiedAd', 'propertyFalLicensed', 'propertyOfferRega', 'propertyAdLicenceRega']) {
+        expect(find.byKey(ValueKey<String>(key)), findsNothing, reason: 'CONTROL: no $key');
       }
     });
 
@@ -747,8 +757,9 @@ void main() {
       expect(find.textContaining('رقم رخصة البناء', findRichText: true), findsNothing);
     });
 
-    testWidgets('a moderator reads the specs\' licence numbers in the table, and no badge in their place: on the review '
-        'queue\'s page, and as a listed moderator from anywhere', (WidgetTester tester) async {
+    testWidgets('a moderator reads the specs\' licence numbers in the table, and their badges as every viewer does (the owner, '
+        '21 Nov 2026: «every one who sees the listing should see the badges»): on the review queue\'s page, and as a listed '
+        'moderator from anywhere', (WidgetTester tester) async {
       addTearDown(ModeratorSession.instance.forget);
       for (final (String how, bool listed, Widget? bar) in <(String, bool, Widget?)>[
         ('the review queue\'s page', false, const SizedBox(key: ValueKey<String>('reviewBar'))),
@@ -761,7 +772,8 @@ void main() {
         expect(specsBuilt, findsOneWidget, reason: '$how: CONTROL, the specs table is built');
         expect(find.text('رقم رخصة البناء'), findsOneWidget, reason: how);
         expect(find.text('BP-4471'), findsOneWidget, reason: how);
-        expect(find.text('رخصة بناء'), findsNothing, reason: '$how: the number, not the badge');
+        expect(find.text('رخصة بناء'), findsOneWidget, reason: '$how: the badge beside the number');
+        expect(find.byKey(const ValueKey<String>('propertySpecLicence-buildingPermit')), findsOneWidget, reason: how);
       }
     });
 
