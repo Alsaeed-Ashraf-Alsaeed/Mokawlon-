@@ -3505,3 +3505,32 @@ The rule: before saying a plan is done, sweep every item of it (each section, ea
 section) against origin's tree: a scripted `git grep -F` of each item's sentence, column or test title, every miss read by
 hand (.git/mokawlon-2a/phone/plan-check/check.py is one), and the ledger's own NOT DONE lines. What the sweep does not find
 is said in the reply as not done.
+
+## 2026-11-22 — A toast that looks cut by the page is first a toast caught mid-animation: record the screen before calling it a drawing-order bug (donelabel, the offer walk's F1)
+
+During the offer sheet's device walk, two screenshots of the welcome screen showed the red sign-in error toast cut off
+where the logo began, its words unreadable, and it was written down as a finding: «a welcome-screen error toast drawn
+partly under the logo». Reproduced on the same emulator with no server answering, a twelve-second screen recording cut
+into quarter-second frames showed the toast whole, above the logo, for about three and a half seconds.
+flutter_styled_toast opens and closes every toast with a 400 ms size animation that clips it from the bottom, and on a
+software-rendered emulator both screenshots had landed inside it. The cut line was at a different height in each shot,
+which a widget drawn over the toast would not do.
+
+The rule: before filing a drawing-order or clipping defect from screenshots, record the screen
+(`adb shell screenrecord --time-limit 12 /sdcard/x.mp4`) and look at its frames
+(`ffmpeg -i x.mp4 -vf "fps=4,crop=…,tile=4x6"`). A cut that moves from frame to frame is an animation; one that holds
+is a finding.
+
+## 2026-11-22 — Closing a picker hands the focus back to the field that held it: unfocus the field before a picker opens, not its scope (donelabel, the offer walk's F2)
+
+In the offer sheet, a day picked just after an amount was typed raised that amount's keyboard again as the picker
+closed, over the sheet, hiding the day just picked; the chat's milestone sheet did the same. A route that pops hands the
+focus back to the route under it, and that route's scope gives it to the last field focused in it, even when the
+keyboard had been put away with BACK. `FocusManager.instance.primaryFocus?.unfocus()` before `showDatePicker` takes the
+field out of its scope's history, so nothing takes the focus back (1e18f6ba2). The usual keyboard-dismiss idiom,
+`FocusScope.of(context).unfocus()`, does not: it moves the focus off the scope but leaves the field in the scope's
+history, and the mutant that used it was killed by the same test.
+
+The rule: a sheet with typed fields and a picker unfocuses the focused field (`primaryFocus`) before the picker opens.
+Test it after a control arm (the field holds the focus and `tester.testTextInput.isVisible` is true): after «تم», no
+`EditableText` holds the focus and `tester.testTextInput.isVisible` is false.
