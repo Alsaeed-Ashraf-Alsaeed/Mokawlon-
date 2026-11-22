@@ -532,6 +532,9 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     String start = initial;
     if (start.compareTo(first) < 0) start = first;
     if (start.compareTo(last) > 0) start = last;
+    // A day is not more typing: closing the picker hands the focus back to the field that held it, and that field's keyboard
+    // rose again over the sheet (seen on the device, the offer walk, 22 Nov 2026).
+    FocusManager.instance.primaryFocus?.unfocus();
     final DateTime? d = await showDatePicker(
       context: context,
       initialDate: DateTime(quoteDate(start).year, quoteDate(start).month, quoteDate(start).day),

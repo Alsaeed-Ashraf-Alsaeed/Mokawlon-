@@ -269,6 +269,9 @@ class _MilestoneSheetState extends State<MilestoneSheet> {
     DateTime initial = (start ? _starts : _ends) ?? (start ? null : _starts) ?? today;
     if (initial.isBefore(first)) initial = first;
     if (initial.isAfter(last)) initial = last;
+    // A day is not more typing: closing the picker hands the focus back to the field that held it, and that field's keyboard
+    // rose again over the sheet (seen on the device in the offer sheet, 22 Nov 2026; the same picker here).
+    FocusManager.instance.primaryFocus?.unfocus();
     final DateTime? day = await showDatePicker(
       context: context,
       initialDate: initial,

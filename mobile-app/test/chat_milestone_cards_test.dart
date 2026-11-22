@@ -812,6 +812,30 @@ void main() {
     expect(room.store.threadReads, greaterThan(reads));
   });
 
+  // Seen on the device in the offer sheet (the offer walk, 22 Nov 2026), and the same picker here: a day picked just after a field
+  // was typed in raised that field's keyboard again over the sheet, as the picker closed and handed the focus back.
+  testWidgets('A DAY PICKED RAISES NO KEYBOARD: after «تم» in «من» and «إلى», no field of the milestone sheet holds the focus and '
+      'no keyboard is asked for', (WidgetTester tester) async {
+    final _Room room = await _open(tester, size: const Size(400, 800));
+    await room.show(tester, <ChatMessageModel>[]);
+    await _tap(tester, _key('chatPlanPlus'));
+    await _tap(tester, _key('chatPlanAdd'));
+    expect(_in('milestoneSheetHeading', 'مرحلة جديدة'), findsOneWidget);
+    Finder focused() => find.byWidgetPredicate((Widget w) => w is EditableText && w.focusNode.hasFocus);
+    for (final String picker in <String>['milestoneStarts', 'milestoneEnds']) {
+      await tester.enterText(_key('milestoneAmount'), '12000');
+      await tester.pump();
+      expect(focused(), findsOneWidget, reason: 'control: the amount holds the focus');
+      expect(tester.testTextInput.isVisible, isTrue, reason: 'control: its keyboard is up');
+      await _tap(tester, _key(picker));
+      expect(find.byType(DatePickerDialog), findsOneWidget, reason: '$picker: the picker opened');
+      await _tap(tester, find.text('تم'));
+      expect(find.byType(DatePickerDialog), findsNothing, reason: '$picker: the picker closed');
+      expect(focused(), findsNothing, reason: '$picker: the focus went back to the amount');
+      expect(tester.testTextInput.isVisible, isFalse, reason: '$picker: its keyboard rose again');
+    }
+  });
+
   testWidgets('THE «+» (C1): «إغلاق المشروع» reads the hire first and warns naming ONE milestone not done; «تراجع» sends nothing, '
       '«نعم، أرسل الطلب» asks the close; a read that fails is said, and nothing is asked', (WidgetTester tester) async {
     final _Room room = await _open(tester, size: const Size(400, 800));

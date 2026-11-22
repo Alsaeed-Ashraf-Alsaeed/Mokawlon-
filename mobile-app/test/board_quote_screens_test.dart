@@ -535,5 +535,26 @@ void main() {
       expect(find.text(needBoth), findsWidgets, reason: 'the period cleared');
       expect(quotes.filed, 0);
     });
+
+    // Seen on the device (the offer walk, 22 Nov 2026): a day picked just after an amount was typed raised that amount's keyboard
+    // again over the sheet, as the picker closed and handed the focus back. Each of the sheet's three day pickers.
+    testWidgets('A DAY PICKED RAISES NO KEYBOARD: after «تم» in the start, the end and a milestone\'s end, no field holds the focus '
+        'and no keyboard is asked for', (WidgetTester tester) async {
+      await openEdit(tester, _Quotes(mine: dated()));
+      Finder focused() => find.byWidgetPredicate((Widget w) => w is EditableText && w.focusNode.hasFocus);
+      for (final String picker in <String>['quote-starts-on', 'quote-ends-on', 'stage-ends-0']) {
+        await typeIn(tester, amountIn('stage-amount-0'), '30000');
+        expect(focused(), findsOneWidget, reason: 'control: the amount holds the focus');
+        expect(tester.testTextInput.isVisible, isTrue, reason: 'control: its keyboard is up');
+        await tapFound(tester, keyed(picker));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(DatePickerDialog), findsOneWidget, reason: '$picker: the picker opened');
+        await tapText(tester, 'تم');
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(DatePickerDialog), findsNothing, reason: '$picker: the picker closed');
+        expect(focused(), findsNothing, reason: '$picker: the focus went back to the amount');
+        expect(tester.testTextInput.isVisible, isFalse, reason: '$picker: the keyboard rose again');
+      }
+    });
   });
 }
