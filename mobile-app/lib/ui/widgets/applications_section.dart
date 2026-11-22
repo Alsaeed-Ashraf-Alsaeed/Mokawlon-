@@ -1072,12 +1072,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // decision's own door opens it (0259) and J2 finds it by account. Where it cannot, the dialog
     // does not promise one.
     final bool opensChat = _opensChat(application);
+    // An offer accepted after its start moves every date to start today (0503), said before the customer agrees.
+    final String moves = hireMovesDatesLine(application, today: riyadhToday());
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
+          // At the largest text sizes in a small window the question is taller than the room the dialog has left, and a text
+          // laid out short is cut off with no sign of it: it scrolls instead, the answers staying under it.
+          scrollable: true,
           title: Text('قبول المقاول', style: MyStyles.textsmall
               .copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
           content: Text(
@@ -1088,6 +1093,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             // to knowingly rather than discover afterwards.
             <String>[
               hireConfirmLine(application, opensChat: opensChat),
+              if (moves.isNotEmpty) moves,
               if (rivals)
                 'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة.',
               'هل تريد المتابعة؟',
@@ -2656,6 +2662,15 @@ String hireConfirmLine(ServiceApplication application, {required bool opensChat}
           'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}$stages.'
       : 'سيتم قبول عرض ${application.contractorName}${opensChat ? ' وفتح محادثة بينكما' : ''}$stages.';
 }
+
+/// The hire's confirmation, its second sentence, where the offer's start has passed: the hire moves its period and every
+/// milestone forward together, to start on the hire's day (0503's `offer_shift_days`: the hire's day in Riyadh minus the
+/// offer's start, when above zero; an offer with no period moves nothing). The owner, 22 Nov 2026, first-hand: «1-yes do it»,
+/// to saying so before the customer agrees. '' where nothing moves: no period, or a start on [today] or after it.
+String hireMovesDatesLine(ServiceApplication application, {required String today}) =>
+    application.hasPeriod && quoteDate(application.startsOn).isBefore(quoteDate(today))
+        ? 'موعد البدء في هذا العرض قد مضى، لذا ستُنقل مواعيده كلها لتبدأ من اليوم.'
+        : '';
 
 /// Asked before a hire while the customer's own price waits on the contractor: the hire is at the contractor's price.
 String hireOverOwnPriceLine(num mine, num theirs) =>

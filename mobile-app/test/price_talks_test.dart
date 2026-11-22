@@ -10,7 +10,12 @@
 // a refusal's reason optional; the contractor's milestones re-split before a price they do not add up to is accepted; and
 // a hire asked first while the customer's own price waits. Every expected sentence is written out here, never read from
 // the code under test, and asserted from the rendered tree or the store's record of the call.
+import 'dart:io' show File;
+import 'dart:typed_data' show ByteData;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,7 +31,9 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/styles/my_style.dart' show MyStyles;
 import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/quotes/quote_terms.dart' show quoteDayPlus, riyadhToday;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050', _customer = '+966552160053';
@@ -135,9 +142,9 @@ Future<void> _frames(WidgetTester tester, [int n = 6]) async {
   }
 }
 
-Future<void> _pump(WidgetTester tester, AskedService row, UsersCubit cubit) async {
+Future<void> _pump(WidgetTester tester, AskedService row, UsersCubit cubit, {Size size = const Size(400, 900)}) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(400, 900);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(ScreenUtilInit(
@@ -199,13 +206,18 @@ ServiceApplication _dated({List<Map<String, dynamic>> rounds = const <Map<String
 }
 
 /// A quote at 40,000 as the customer reads it, from a contractor the chat can address (an account, J2): the hire opens a chat.
-ServiceApplication _listedByAccount(String id, {bool staged = false, num price = 40000}) =>
+ServiceApplication _listedByAccount(String id, {bool staged = false, num price = 40000, String startsOn = '', String endsOn = ''}) =>
     ServiceApplication.fromJson(<String, dynamic>{
       'apiId': id, 'contractorId': '01a0c1d2-0000-7000-8000-00000000ee5${id.substring(id.length - 1)}',
       'contractorName': 'مقاول $id', 'contractorPhone': '', 'status': 'pending', 'message': 'عرض $id', 'price': price,
       'date': _hoursAgo(5), 'negotiation': 'none', 'rounds': const <Map<String, dynamic>>[],
       if (staged) 'proposedStages': _stages(20000, 20000),
+      if (startsOn.isNotEmpty) 'startsOn': startsOn,
+      if (endsOn.isNotEmpty) 'endsOn': endsOn,
     });
+
+/// The sentence the hire's confirmation adds where the offer's start has passed (0503; the owner, 22 Nov 2026: «1-yes do it»).
+const String _movesDates = 'موعد البدء في هذا العرض قد مضى، لذا ستُنقل مواعيده كلها لتبدأ من اليوم.';
 
 /// [f] inside the open sheet alone: the offer's card under it says its own terms.
 Finder _inSheet(Finder f) =>
@@ -665,5 +677,111 @@ void main() {
           'سيتم قبول عرض مقاول q4 وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة.');
       expect(hireConfirmLine(_listedByAccount('q4', staged: true, price: 0), opensChat: false), 'سيتم قبول عرض مقاول q4.');
     });
+
+    test('THE DATES MOVE, BY 0503\'S RULE, on fixed days: an offer whose start is before today says so, across a year too; a start '
+        'on today or after it, a start with no end and no period say nothing', () {
+      ServiceApplication at(String startsOn, String endsOn) => _listedByAccount('q1', startsOn: startsOn, endsOn: endsOn);
+      expect(hireMovesDatesLine(at('2026-12-09', '2026-12-30'), today: '2026-12-10'), _movesDates, reason: 'started yesterday');
+      expect(hireMovesDatesLine(at('2026-12-31', '2027-01-20'), today: '2027-01-01'), _movesDates, reason: 'across the year');
+      expect(hireMovesDatesLine(at('2026-12-10', '2026-12-30'), today: '2026-12-10'), '',
+          reason: 'hired on the start day, nothing moves');
+      expect(hireMovesDatesLine(at('2026-12-11', '2026-12-30'), today: '2026-12-10'), '', reason: 'a start still to come');
+      expect(hireMovesDatesLine(at('', ''), today: '2026-12-10'), '', reason: 'no period: its dates wait for the visit');
+      // A start with no end is no period, as the server reads one (0503: `v_start IS NULL OR v_end IS NULL` moves nothing).
+      // The wire's reader drops it whole, so the model is built by hand to hold it.
+      final ServiceApplication startOnly = ServiceApplication(
+          contractorPhone: '', contractorName: 'مقاول q1', contractorImageUrl: '', message: '', date: '', startsOn: '2026-12-09');
+      expect(startOnly.startsOn, '2026-12-09', reason: 'control: the start is there');
+      expect(hireMovesDatesLine(startOnly, today: '2026-12-10'), '', reason: 'a start with no end');
+    });
+
+    testWidgets('THE HIRE\'S CONFIRMATION says every date moves where the offer\'s start has passed (0503; the owner, 22 Nov 2026: '
+        '«1-yes do it»): after its first sentence and before the other offers\' sentence; not for a start today, a start to come, '
+        'or an offer with no period', (WidgetTester tester) async {
+      userPhone = _customer;
+      Future<String> asked(ServiceApplication quote, {List<ServiceApplication> others = const <ServiceApplication>[]}) async {
+        await _pump(tester, _ownApiRow(), _Cubit(_Store(rows: <ServiceApplication>[quote, ...others]), _customer));
+        await _tap(tester, find.byKey(ValueKey<String>('offerAccept-${quote.quoteKey}')));
+        final Finder dialog = find.descendant(of: find.byType(AlertDialog), matching: find.byType(Text));
+        final String said = tester.widgetList<Text>(dialog).map((Text t) => t.data ?? '').where((String t) => t.startsWith('سيتم')).single;
+        await _tap(tester, find.text('إلغاء'));
+        return said;
+      }
+
+      final String today = riyadhToday();
+      expect(await asked(_listedByAccount('q1', startsOn: quoteDayPlus(today, -1), endsOn: quoteDayPlus(today, 30))),
+          'سيتم قبول عرض مقاول q1 بمبلغ 40,000 ريال، وفتح محادثة بينكما. $_movesDates هل تريد المتابعة؟',
+          reason: 'started yesterday');
+      expect(
+          await asked(_listedByAccount('q2', staged: true, startsOn: quoteDayPlus(today, -20), endsOn: quoteDayPlus(today, 10)),
+              others: <ServiceApplication>[_listedByAccount('q9')]),
+          'سيتم قبول عرض مقاول q2 بمبلغ 40,000 ريال، وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. $_movesDates '
+          'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة. هل تريد المتابعة؟',
+          reason: 'with milestones and another offer waiting: between the two');
+      // CONTROL: hired on the start day, nothing moves; a start to come moves nothing; nor does an offer with no period.
+      expect(await asked(_listedByAccount('q3', startsOn: today, endsOn: quoteDayPlus(today, 30))),
+          'سيتم قبول عرض مقاول q3 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟', reason: 'starts today');
+      expect(await asked(_listedByAccount('q4', startsOn: quoteDayPlus(today, 1), endsOn: quoteDayPlus(today, 30))),
+          'سيتم قبول عرض مقاول q4 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟', reason: 'starts tomorrow');
+      expect(await asked(_listedByAccount('q5')), 'سيتم قبول عرض مقاول q5 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟',
+          reason: 'no period');
+    });
+
+    // Last in the file on purpose: the app's font, once loaded, stays loaded for every test after it. Each text size is a test
+    // of its own (docs/LESSONS.md, 15 Nov 2026: an overflow is reported once per render object).
+    for (final double scale in <double>[1.0, 1.3, 2.0]) {
+      testWidgets('THE LONGEST HIRE QUESTION CAN BE READ WHOLE ON A SMALL SCREEN at text $scale: milestones, the dates moving and '
+          'the other offers, at the question\'s largest size in a 360x640 window and the app\'s own font: nothing overflows, no '
+          'line is cut off, its last line can be scrolled to above the answers, and «قبول» and «إلغاء» stay on the screen',
+          (WidgetTester tester) async {
+        // The app's own Arabic font, as negotiation_screens_test.dart loads it: the test font draws every glyph a full square.
+        final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+        for (final String family in <String>['font', 'Roboto']) {
+          await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+        }
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        userPhone = _customer;
+        final String today = riyadhToday();
+        final ServiceApplication late =
+            _listedByAccount('q2', staged: true, startsOn: quoteDayPlus(today, -20), endsOn: quoteDayPlus(today, 10));
+        await _pump(tester, _ownApiRow(), _Cubit(_Store(rows: <ServiceApplication>[late, _listedByAccount('q9')]), _customer),
+            size: const Size(360, 640));
+        // The question's style keeps the size of the first screen that read it (a static field, «15.r», read once ScreenUtil
+        // knows the screen): 15 px wherever that screen was 400x800 or larger, 12 px where it was this window. Pinned at its
+        // largest before the question is drawn, so the measure does not hang on which test read it first, and the case is the
+        // hardest one: a 400-wide phone's text in a window this small.
+        final TextStyle style = MyStyles.textsmall;
+        MyStyles.textsmall = style.copyWith(fontSize: 15);
+        addTearDown(() => MyStyles.textsmall = style);
+        await _tap(tester, find.byKey(ValueKey<String>('offerAccept-${late.quoteKey}')));
+        expect(tester.takeException(), isNull, reason: 'nothing overflows');
+        final Finder question = find.descendant(of: find.byType(AlertDialog), matching: find.textContaining(_movesDates));
+        expect(question, findsOneWidget, reason: 'control: the question says the dates move');
+        expect(tester.widget<Text>(question).data, contains('سيتم الاعتذار عن بقية العروض'),
+            reason: 'control: the longest question, the other offers\' sentence too');
+        expect(tester.widget<Text>(question).style?.fontSize, 15, reason: 'control: at its largest');
+        // A text with no maxLines laid out shorter than its lines is cut off with no exception and no didExceedMaxLines: its
+        // box is held to the height its lines need at its width.
+        final RenderParagraph p = tester.renderObject<RenderParagraph>(question);
+        expect(p.size.height, greaterThanOrEqualTo(p.getMaxIntrinsicHeight(p.size.width) - 0.5),
+            reason: 'no line of the question is cut off');
+        Rect answer(String words) => tester.getRect(find.descendant(of: find.byType(AlertDialog), matching: find.text(words)));
+        for (final String words in <String>['قبول', 'إلغاء']) {
+          final Rect r = answer(words);
+          expect(<bool>[r.top >= 0, r.bottom <= 640, r.left >= 0, r.right <= 360], <bool>[true, true, true, true],
+              reason: '«$words» on the screen: $r');
+        }
+        // Scrolled to its end, the question's last line stands above the answers.
+        final Finder scroller = find.descendant(of: find.byType(AlertDialog), matching: find.byType(Scrollable));
+        if (scroller.evaluate().isNotEmpty) {
+          final ScrollPosition at = tester.state<ScrollableState>(scroller.first).position;
+          at.jumpTo(at.maxScrollExtent);
+          await _frames(tester);
+        }
+        expect(tester.getRect(question).bottom, lessThanOrEqualTo(answer('قبول').top + 0.5),
+            reason: 'its last line can be brought above the answers');
+      });
+    }
   });
 }
