@@ -3534,3 +3534,28 @@ history, and the mutant that used it was killed by the same test.
 The rule: a sheet with typed fields and a picker unfocuses the focused field (`primaryFocus`) before the picker opens.
 Test it after a control arm (the field holds the focus and `tester.testTextInput.isVisible` is true): after «تم», no
 `EditableText` holds the focus and `tester.testTextInput.isVisible` is false.
+
+## 2026-11-22 — A fit test measures the text size of whichever test first read the app's styles, and a text cut off by its box raises nothing: pin the style, and hold the paragraph to the height its lines need (donelabel, the hire question's late-start sentence)
+
+The hire question («قبول المقاول») grew a sentence for an offer whose start has passed (df21c3a70), and a test measured its
+longest form (milestones, the dates moving, the other offers declined) in a 360x640 window in the app's own font. Run
+alone it passed at text 1.0, 1.3 and 2.0; in the full suite it failed at 2.0. `MyStyles`' styles are static fields
+(`static TextStyle textsmall = TextStyle(fontSize: 15.r, …)`), computed once, at the first read in the run, from the
+screen ScreenUtil has then. Alone, the test's own 360x640 window read it first: 12 px, and the question needed 340 px
+of lines. In its file an earlier test at 400x900 had read it: 15 px, and the question needed 559 px where the dialog had
+432. A phone does the same: the app keeps the size of the first screen it drew, so a window that shrinks later (split
+screen) keeps the larger text.
+
+What was cut raised nothing. An `AlertDialog` that is not `scrollable` gives its content the height that is left, and a
+`Text` with no `maxLines` laid out shorter than its lines stops drawing them: 432 px drawn of 559 at text 2.0, the
+test's own `tester.takeException()` check passing before its height check failed. With the question made eight
+sentences long on purpose, 439.8 of 462.0 at 1.3 and 440.0 of 1054.0 at 2.0: `takeException()` null and
+`didExceedMaxLines` false at both. `find.text` finds a cut text, as the 2026-11-15 entry says, and `didExceedMaxLines`
+speaks only for a text that sets `maxLines` or an ellipsis, as that entry's pill did.
+
+The rule: a fit test pins the styles it measures (`MyStyles.textsmall = style.copyWith(fontSize: 15)`, put back in a
+`tearDown`), so its result does not hang on the tests before it, and pins them at their largest; an «it all shows» check
+of a text in a bounded box holds `p.size.height >= p.getMaxIntrinsicHeight(p.size.width) - 0.5`, `p` its
+`RenderParagraph`, in the phone's own font, each text size a test of its own (the 2026-11-15 entry); and a dialog whose
+text can outgrow a small window is `scrollable: true`, its answers staying on the screen under it (the hire question,
+df21c3a70; mobile-app/test/price_talks_test.dart, «THE LONGEST HIRE QUESTION CAN BE READ WHOLE ON A SMALL SCREEN»).
