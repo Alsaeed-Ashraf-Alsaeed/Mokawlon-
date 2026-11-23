@@ -1,0 +1,222 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+/**
+ * A saved location, shown (the app's `SavedLocationMap`, saved_location_map.dart; pathwalk F28, 23 Nov 2026: «no map on
+ * the page»; the owner: «the whole map thing has to work perfectly»): a picture of the pin, and a press that opens the
+ * map itself, read-only, in Arabic.
+ *
+ * ## Why a picture first
+ *
+ * A live map on a page that is mostly text is a script of 230 kB, a style download and a gesture fight with the scroll,
+ * on the phones this ships to. So nothing of Mapbox GL is fetched until the reader asks: the page paints a Mapbox Static
+ * Images picture of the pin (one lazy image, satellite, so it has no Latin place names to be wrong in an Arabic page:
+ * `staticMapUrl`), and «عرض الخريطة» opens it in a sheet, where the map is built on the client and nowhere else. The
+ * picture is also the maps link, so a visitor without scripts, or on a device that cannot draw the map (no WebGL), or who
+ * opens it in a new tab, goes to the maps app, as the app's phone that cannot draw the map does.
+ *
+ * Draws nothing without a token or for a point outside the Kingdom.
+ */
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import type { Map as GLMap } from "mapbox-gl";
+import { MAP_STYLE, loadMapboxGL } from "@/lib/mapbox/gl";
+import { BOARD_CORNERS } from "@/components/map/mapLayout";
+import { MAP_LANGUAGE, insideKingdom, mapsConfigured, staticMapUrl } from "@/lib/maps";
+import { SAVED_LOCATION as WORDS, mapOpensAt, opensTheMap, savedLocationTitle } from "@/lib/models/savedLocation";
+import { Sheet } from "@/components/ui/Sheet";
+
+let drawable: boolean | null = null;
+/** Whether this browser can draw a Mapbox GL map at all: a WebGL context. Asked once. */
+function canDrawMaps(): boolean {
+  if (drawable === null) {
+    try {
+      const probe = document.createElement("canvas");
+      drawable = Boolean(probe.getContext("webgl2") || probe.getContext("webgl"));
+    } catch {
+      drawable = false;
+    }
+  }
+  return drawable;
+}
+const noSubscription = () => () => {};
+/** True on the server and until the browser says otherwise: the chip is part of the first paint, and goes if the device cannot draw. */
+const useCanDrawMaps = (): boolean => useSyncExternalStore(noSubscription, canDrawMaps, () => true);
+
+export function SavedLocationMap({
+  lat,
+  lng,
+  mapsUrl = "",
+  subject = WORDS.subject,
+  title,
+  zoom = 16,
+  alt,
+  className = "",
+}: {
+  lat: number | null | undefined;
+  lng: number | null | undefined;
+  /** The link the maps app opens (the pasted one, else one built from the pin; already checked); "" for none. */
+  mapsUrl?: string;
+  /** What the pin marks: «العقار» or «المشروع». */
+  subject?: string;
+  /** Words laid on the picture and heading the map it opens, where «موقع <subject>» is not what the pin says. None: no
+   *  label on the picture (the card around it has a heading) and «موقع <subject>» on the map. */
+  title?: string | null;
+  /** How close the picture is: 16, a street, for something that stands somewhere; 13, a district, for a wanted advert. */
+  zoom?: number;
+  alt?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const live = useCanDrawMaps();
+  if (!mapsConfigured() || !insideKingdom(lat, lng)) return null;
+  const la = lat as number;
+  const lo = lng as number;
+  const heading = savedLocationTitle(subject, title);
+
+  function press(e: MouseEvent<HTMLElement>) {
+    // A new tab, a window, a download: the browser's own, to the link. A press where the map cannot be drawn is the link's too.
+    if (!opensTheMap(e, canDrawMaps())) return;
+    e.preventDefault();
+    setOpen(true);
+  }
+
+  const face = (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={staticMapUrl({ lat: la, lng: lo, zoom })}
+        alt={alt ?? `${heading} على الخريطة`}
+        width={400}
+        height={170}
+        loading="lazy"
+        decoding="async"
+        className="aspect-[400/170] w-full bg-tint object-cover"
+      />
+      {title && (
+        <span
+          data-saved-location-title
+          className="pointer-events-none absolute start-3 top-3 rounded-full bg-surface/95 px-3 py-1 text-xs font-bold text-ink shadow-soft"
+        >
+          {title}
+        </span>
+      )}
+      {live && (
+        <span className="pointer-events-none absolute bottom-3 start-3 inline-flex items-center gap-1.5 rounded-full bg-surface/95 px-3 py-1 text-xs font-bold text-accent shadow-soft">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 9V3h6M21 15v6h-6M21 9V3h-6M3 15v6h6" />
+          </svg>
+          {WORDS.open}
+        </span>
+      )}
+    </>
+  );
+  const frame = `lift relative block overflow-hidden rounded-panel border border-card-edge shadow-soft ${className}`;
+
+  return (
+    <>
+      {mapsUrl ? (
+        <a
+          href={mapsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-saved-location
+          onClick={press}
+          className={frame}
+        >
+          {face}
+        </a>
+      ) : (
+        <button type="button" data-saved-location onClick={press} disabled={!live} className={`${frame} w-full text-start`}>
+          {face}
+        </button>
+      )}
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={heading}
+        size="lg"
+        footer={
+          mapsUrl ? (
+            <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline w-full py-3 text-sm sm:w-auto">
+              {WORDS.external}
+            </a>
+          ) : undefined
+        }
+      >
+        <ReadOnlyPinMap lat={la} lng={lo} zoom={mapOpensAt(zoom)} />
+      </Sheet>
+    </>
+  );
+}
+
+/**
+ * The map the sheet holds: Mapbox GL on the pin, in Arabic, that pans and zooms and places nothing (pin_map.dart's
+ * `readOnly`: no rotation, no tilt, no hint to place a pin). Built here, on the client, when the sheet has opened and not
+ * before; the module's one way to Mapbox GL is `loadMapboxGL`, a dynamic import.
+ */
+function ReadOnlyPinMap({ lat, lng, zoom }: { lat: number; lng: number; zoom: number }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+
+  useEffect(() => {
+    let map: GLMap | null = null;
+    let cancelled = false;
+    let watch: ResizeObserver | null = null;
+    void loadMapboxGL()
+      .then((gl) => {
+        if (cancelled || !frame.current) return;
+        try {
+          map = new gl.Map({
+            container: frame.current,
+            style: MAP_STYLE,
+            center: [lng, lat],
+            zoom,
+            // Flat and north-up, as the app's: this map is for looking at one point.
+            pitch: 0,
+            maxPitch: 0,
+            dragRotate: false,
+            language: MAP_LANGUAGE,
+            attributionControl: false,
+            logoPosition: BOARD_CORNERS.logo,
+          });
+        } catch {
+          setState("failed");
+          return;
+        }
+        map.touchZoomRotate.disableRotation();
+        map.addControl(new gl.NavigationControl({ showCompass: false }), BOARD_CORNERS.zoom);
+        map.addControl(new gl.AttributionControl({ compact: true }), BOARD_CORNERS.credit);
+        new gl.Marker({ color: "#306543" }).setLngLat([lng, lat]).addTo(map);
+        map.once("load", () => {
+          if (!cancelled) setState("ready");
+        });
+        // The sheet slides in while the map is made: its box is not its final one until it has stopped.
+        if (typeof ResizeObserver !== "undefined") {
+          const built = map;
+          watch = new ResizeObserver(() => built.resize());
+          watch.observe(frame.current);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setState("failed");
+      });
+    return () => {
+      cancelled = true;
+      watch?.disconnect();
+      map?.remove();
+    };
+  }, [lat, lng, zoom]);
+
+  return (
+    <div className="relative h-[min(60dvh,32rem)] overflow-hidden rounded-2xl bg-[#E8EFE9]">
+      <div ref={frame} className="absolute inset-0" />
+      {state !== "ready" && (
+        <div className="absolute inset-0 grid place-items-center bg-[#E8EFE9] px-6 text-center text-sm text-ink-muted">
+          {state === "failed" ? WORDS.failed : "جارٍ تحميل الخريطة…"}
+        </div>
+      )}
+    </div>
+  );
+}

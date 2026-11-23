@@ -118,7 +118,7 @@ const NONE = { count: 0, avg: null };
 const CORE_DETAIL: CoreDetail = {
   id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "villa-sale-riyadh-7h3k9q", title: "فيلا للبيع", description: "",
   propertyType: "villa", offerType: "sale", offerGroup: "sale", advertiserRole: "owner", cityId: 1, regionId: 1,
-  districtId: null, districtRaw: null, nationalAddress: "", locationUrl: "", area: 400, price: 2_500_000,
+  districtId: null, districtRaw: null, nationalAddress: "", locationUrl: "", lat: null, lng: null, area: 400, price: 2_500_000,
   priceNegotiable: false, dealStatus: "available", adLicenseNumber: "7200012345", adLicenseExpiry: "2099-01-01",
   falLicenseNumber: "", extraLicenseNumber: "", adLicenceChecked: true, falVerified: false, extraLicensed: false,
   hasDisputes: false, rightsNotes: "", specs: {}, images: ["https://files.invalid/a.jpg"],

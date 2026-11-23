@@ -105,7 +105,7 @@ const NONE = { count: 0, avg: null };
 const core = (over: Partial<PropertyDetail> = {}): PropertyDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "hotel-apartment-c2", title: "شقة فندقية",
   description: "", propertyType: "hotelApartment", offerType: "dailyRent", offerGroup: "rent", advertiserRole: "broker",
-  cityId: 1, regionId: 1, districtId: null, districtRaw: null, nationalAddress: "", locationUrl: "", area: 120,
+  cityId: 1, regionId: 1, districtId: null, districtRaw: null, nationalAddress: "", locationUrl: "", lat: null, lng: null, area: 120,
   price: 400, priceNegotiable: false, dealStatus: "available", adLicenseNumber: "7200012345",
   adLicenseExpiry: "2099-01-01", falLicenseNumber: "", extraLicenseNumber: "", adLicenceChecked: true,
   falVerified: true, extraLicensed: true, hasDisputes: false, rightsNotes: "",

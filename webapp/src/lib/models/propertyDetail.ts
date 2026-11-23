@@ -30,8 +30,10 @@
  *    props and so into the HTML (`mokawlon-e6`, AR). The Postgres page has no such
  *    number to ship, and sends `""`.
  *
- * `lat`/`lng` are Firestore's too: G5 withholds the coordinate on purpose (G3 publishes
- * pins, with a bbox and a cap), so a Postgres page shows the maps link and no map.
+ * `lat`/`lng` are on both pages since 23 Nov 2026 (the owner: «a saved location is shown to viewers … the whole map thing
+ * has to work perfectly»; pathwalk F28: a viewer's page drew no map because the detail carried no pin). Core's G5 serves
+ * them as the pin the map already publishes for every live advert, both numbers or neither, and the page draws them as
+ * `SavedLocationMap` (a picture of the pin that opens a read-only map). The raw coordinate column never travels.
  *
  * ## One field is Postgres's
  *
@@ -287,6 +289,13 @@ export function detailFromProperty(p: Property): PropertyDetailView {
   };
 }
 
+/** The advert's pin: both numbers or neither, a half pin is no pin (the app's `propertyJsonFromApi` reads the detail's lat and lng so). */
+export function pinOf(lat: unknown, lng: unknown): { lat: number | null; lng: number | null } {
+  return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng)
+    ? { lat, lng }
+    : { lat: null, lng: null };
+}
+
 /** A Postgres listing (core's G5), as its page: with its place names, its Firestore id, and its publisher as their public
  *  profile shows them through this ad (core's publicProfile, door `property`; null when it was not read or answered). */
 export function detailFromCore(
@@ -319,8 +328,7 @@ export function detailFromCore(
     district: place.district,
     locationUrl: d.locationUrl,
     nationalAddress: d.nationalAddress ?? "",
-    lat: null,
-    lng: null,
+    ...pinOf(d.lat, d.lng),
     specs: licences.specs,
     price: d.price !== null && d.price > 0 ? d.price : null,
     area: d.area,

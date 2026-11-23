@@ -49,9 +49,9 @@ export function propertyFromMine(
  * the board does not show, as the app's API build opens it from the list with its pill. The page's fields as Firestore's
  * page reads them (detailFromProperty over propertyFromMine), and `hidden` saying why (whyPropertyHidden), never null:
  * this read is reached only once the board has declined the address. Nothing the public page on the new backend would
- * not draw, and nothing that writes: no pin (G5 withholds it, so that page shows the maps link and no map), no save,
- * no view counted, no report menu, no «مراسلة» (`writeId` and `saveKey` null) — the count is shown, the database's own,
- * as the public page now shows it (rev11's FEATURE REVIEW 27, F-2) — and no call or
+ * not draw, and nothing that writes: no save, no view counted, no report menu, no «مراسلة» (`writeId` and `saveKey` null) —
+ * the count is shown, the database's own, as the public page now shows it (rev11's FEATURE REVIEW 27, F-2); the pin is
+ * shown too, the one its own read carries (the public page draws it since 23 Nov 2026, pathwalk F28) — and no call or
  * WhatsApp button to the owner's own number: the view has no field for a number (contact through the app only), and the
  * app's own page draws no contact bar for its owner (property_page.dart `_isMine`; rev11, PILL-SIBLINGS F3).
  *
@@ -71,8 +71,6 @@ export function ownPropertyDetail(
     canonicalPath: `/properties/${encodeURIComponent(mine.slug)}`,
     writeId: null,
     saveKey: null,
-    lat: null,
-    lng: null,
     views: mine.views,
     reportedPhone: "",
     // The day as core gives it (Riyadh's, to_char), as the public Postgres page prints it — not the instant

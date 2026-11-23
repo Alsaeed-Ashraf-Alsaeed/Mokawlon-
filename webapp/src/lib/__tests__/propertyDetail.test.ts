@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { propertyFromJson } from "@/lib/models/property";
 import {
-  detailFromCore, detailFromProperty, pageWidgets, PROPERTY_HIDDEN_NOTICE, whyPropertyHidden,
+  detailFromCore, detailFromProperty, pageWidgets, pinOf, PROPERTY_HIDDEN_NOTICE, whyPropertyHidden,
 } from "@/lib/models/propertyDetail";
 import { ownPropertyDetail } from "@/lib/data/myPropertyDetail";
 import { WITHHELD, raw } from "./property-card-oracle";
@@ -44,7 +44,7 @@ const core = (over: Partial<PropertyDetail> = {}): PropertyDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "villa-sale-riyadh-7h3k9q", title: "فيلا للبيع",
   description: "وصف", propertyType: "villa", offerType: "sale", offerGroup: "sale", advertiserRole: "broker",
   cityId: 1, regionId: 1, districtId: 7, districtRaw: RAW_DISTRICT,
-  nationalAddress: NATIONAL_ADDRESS, locationUrl: "https://maps.app.goo.gl/x", area: 400, price: 2500000,
+  nationalAddress: NATIONAL_ADDRESS, locationUrl: "https://maps.app.goo.gl/x", lat: 24.7136448, lng: 46.6752448, area: 400, price: 2500000,
   priceNegotiable: true, dealStatus: "reserved", adLicenseNumber: "7200012345", adLicenseExpiry: "2027-01-01",
   falLicenseNumber: "", extraLicenseNumber: "", adLicenceChecked: true, falVerified: true, extraLicensed: false,
   hasDisputes: false, rightsNotes: "", specs: { bathrooms: 4 },
@@ -91,7 +91,8 @@ describe("the page's public surface, from both databases", () => {
     expect(saveKey).toBe("01890a5d-ac96-774b-bcce-b302099a9001");
     expect(text).not.toContain("01890a5d-ac96-774b-bcce-b302099a9001");
     expect(view.reportedPhone).toBe("");
-    expect(view).toMatchObject({ lat: null, lng: null, city: "الرياض", district: "العليا" });
+    // The pin rides the detail since 23 Nov 2026 (pathwalk F28): the viewer's page draws a map of it.
+    expect(view).toMatchObject({ lat: 24.7136448, lng: 46.6752448, city: "الرياض", district: "العليا" });
   });
 });
 
@@ -127,8 +128,8 @@ describe("a Postgres page's values", () => {
       district: "العليا",
       locationUrl: "https://maps.app.goo.gl/x",
       nationalAddress: NATIONAL_ADDRESS,
-      lat: null,
-      lng: null,
+      lat: 24.7136448,
+      lng: 46.6752448,
       specs: { bathrooms: 4 },
       price: 2500000,
       area: 400,
@@ -251,8 +252,8 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       district: "العليا",
       locationUrl: "https://maps.app.goo.gl/x",
       nationalAddress: "NATIONAL-ADDRESS-SENTINEL-4475",
-      lat: null,
-      lng: null,
+      lat: 24.7136448,
+      lng: 46.6752448,
       specs: { bathrooms: 4 },
       price: 2500000,
       area: 400,
@@ -319,5 +320,32 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       ended: "انتهت مدة عرض هذا الإعلان فتوقف ظهوره — عدّله وأعد إرساله للمراجعة ليُعرض من جديد.",
       held: "هذا الإعلان لا يظهر للزوار الآن",
     });
+  });
+});
+
+describe("THE PIN rides the page (23 Nov 2026, pathwalk F28: «no map on the page»; the owner: «the whole map thing has to work perfectly»)", () => {
+  it("core's detail carries it as lat and lng, which the page draws; no pin, half a pin or a non-number is none", () => {
+    expect(detailFromCore(core(), PLACE, null)).toMatchObject({ lat: 24.7136448, lng: 46.6752448 });
+    for (const over of [{ lat: null, lng: null }, { lat: 24.7, lng: null }, { lat: null, lng: 46.6 }]) {
+      expect(detailFromCore(core(over), PLACE, null), JSON.stringify(over)).toMatchObject({ lat: null, lng: null });
+    }
+    expect(pinOf(24.8075, 46.6355)).toEqual({ lat: 24.8075, lng: 46.6355 });
+    expect(pinOf("24.8", "46.6")).toEqual({ lat: null, lng: null });
+    expect(pinOf(Number.NaN, 46.6)).toEqual({ lat: null, lng: null });
+    expect(pinOf(undefined, undefined)).toEqual({ lat: null, lng: null });
+    // Longitude is longitude: the two are not swapped on the way (a swap puts the pin in the Arabian Sea).
+    expect(pinOf(24.8075, 46.6355).lat).toBe(24.8075);
+  });
+
+  it("the owner's own page off the board keeps the pin its own read carries; one with none shows none", () => {
+    const mine = { id: "x", slug: "s", status: "pending", reviewNote: "", dealStatus: "available", isActive: true, ownerVisible: true,
+      postedAt: "2026-03-04T09:00:00.000Z", expiresAt: null, licenceLapsed: false, title: "t", description: "", propertyType: "villa",
+      offerType: "sale", offerGroup: "sale", advertiserRole: "owner", contactPhone: null, cityId: 1, districtId: null, lat: 24.8075,
+      lng: 46.6355, locationUrl: "", nationalAddress: "", area: 100, price: 1, priceNegotiable: false, adLicenseNumber: "",
+      adLicenseExpiry: null, falLicenseNumber: "", extraLicenseNumber: "", hasDisputes: false, rightsNotes: "", specs: {}, photos: [],
+      views: 0, checks: null };
+    const at = (over: Record<string, unknown>) => ownPropertyDetail({ ...mine, ...over } as never, { city: "الرياض", district: null }, Date.UTC(2026, 10, 1));
+    expect(at({})).toMatchObject({ lat: 24.8075, lng: 46.6355 });
+    expect(at({ lat: null, lng: null })).toMatchObject({ lat: null, lng: null });
   });
 });

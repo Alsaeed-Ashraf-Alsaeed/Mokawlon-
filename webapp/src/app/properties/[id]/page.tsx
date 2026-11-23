@@ -22,7 +22,9 @@ import { liveOf } from "@/lib/models/propertyLive";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { perMeterBy, propertyFacts, viewsWords } from "@/lib/models/propertyFacts";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
-import { staticMapUrl } from "@/lib/maps";
+import { insideKingdom, mapsConfigured } from "@/lib/maps";
+import { savedLocationOf } from "@/lib/models/savedLocation";
+import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import { ogImages } from "@/lib/og";
 import { PropertyCard } from "@/components/PropertyCard";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
@@ -111,7 +113,10 @@ export default async function PropertyPage({ params }: Params) {
   // stands in the licence strip.
   const facts = propertyFacts(p);
   const maps = mapsHrefOf(p);
-  const mapImage = staticMapUrl({ lat: p.lat, lng: p.lng });
+  // The pin, shown: drawn when there is a token and the pin is inside the Kingdom, as the app's `SavedLocationMap` does. A
+  // «مطلوب» advert draws its pin too, as the district it looks in and titled «الموقع المطلوب» (property_page.dart's `_mapPreview`).
+  const pinShown = mapsConfigured() && insideKingdom(p.lat, p.lng);
+  const savedLocation = savedLocationOf(p.offerGroup);
   // Every licence as a badge, never its number — but the ad licence's own, which every viewer reads while it is live
   // (REGA; the owner, 18 Nov 2026). The numbers and the expiry are the moderators', in their queue.
   // What follows the advert while it is open (PropertyLive): drawn here first, read again in the browser.
@@ -342,28 +347,19 @@ export default async function PropertyPage({ params }: Params) {
               </DetailSection>
             )}
 
-            {mapImage && (
+            {pinShown && (
               <DetailSection title="الموقع">
-                {/* The pin, drawn — see `lib/maps.ts` for why this is a
-                    rendered image and not an embedded map. Wrapped in the same
-                    "open in maps" link the header carries, because a picture of
-                    a map invites a click. */}
-                <a
-                  href={maps || undefined}
-                  target={maps ? "_blank" : undefined}
-                  rel={maps ? "noopener noreferrer" : undefined}
-                  className="lift block overflow-hidden rounded-panel border border-card-edge shadow-soft"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={mapImage}
-                    alt={`موقع ${p.title} على الخريطة`}
-                    width={1200}
-                    height={600}
-                    loading="lazy"
-                    className="h-auto w-full"
-                  />
-                </a>
+                {/* The pin: a picture of it, one lazy image (`lib/maps.ts` says why not a map on first paint), that is the
+                    «open in maps» link the header carries and, where the browser can draw a map, opens one, read-only, in
+                    Arabic (`SavedLocationMap`: Mapbox GL is fetched then, not before). */}
+                <SavedLocationMap
+                  lat={p.lat}
+                  lng={p.lng}
+                  mapsUrl={maps}
+                  title={savedLocation.title}
+                  zoom={savedLocation.zoom}
+                  alt={`موقع ${p.title} على الخريطة`}
+                />
               </DetailSection>
             )}
 

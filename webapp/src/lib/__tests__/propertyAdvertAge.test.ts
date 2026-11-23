@@ -21,7 +21,7 @@ const NONE = { count: 0, avg: null };
 const core = (over: Partial<PropertyDetail> = {}): PropertyDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "villa-c9", title: "فيلا", description: "", propertyType: "villa",
   offerType: "sale", offerGroup: "sale", advertiserRole: "owner", cityId: 1, regionId: 1, districtId: null, districtRaw: null,
-  nationalAddress: "", locationUrl: "", area: 300, price: 900000, priceNegotiable: false, dealStatus: "available",
+  nationalAddress: "", locationUrl: "", lat: null, lng: null, area: 300, price: 900000, priceNegotiable: false, dealStatus: "available",
   adLicenseNumber: "7200012345", adLicenseExpiry: "2099-01-01", falLicenseNumber: "", extraLicenseNumber: "",
   adLicenceChecked: true, falVerified: false, extraLicensed: false, hasDisputes: false, rightsNotes: "", specs: {},
   images: ["https://files.invalid/1.jpg"], postedAt: "2026-03-04T09:00:00.000Z", advertiserName: "مالك", advertiserImageUrl: null,
