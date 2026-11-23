@@ -7,6 +7,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/company_model.dart';
 import '../../../styles/app_theme.dart';
 
+/// The badge's whole sentence, from [UserModel.responseLabel] («خلال 3 أيام»): «يرد عادةً خلال 3 أيام» — «usually answers within
+/// three days». «عادةً» because the figure is an average over the projects he answered, not a promise. One sentence on the
+/// card and on the profile page, so the same contractor reads the same in both.
+String responseBadgeWords(String label) => 'يرد عادةً $label';
+
 /// "يرد عادةً خلال ساعة" — how quickly this contractor answers a project.
 ///
 /// The other half of a decision that until now rested entirely on a star
@@ -27,7 +32,9 @@ class ResponseBadge extends StatelessWidget {
 
   final UserModel user;
 
-  /// The card-sized version: no leading words, smaller type.
+  /// The card-sized version: smaller type and padding, the same words. It used to drop «يرد عادةً» to save width, which left
+  /// a card with a bare «خلال 47 يومًا» and nothing to say what happens within 47 days (pathwalk F04, owner 23 Nov 2026: «fix
+  /// it»). The number is the average time this contractor takes to send his first offer on a published project.
   final bool compact;
 
   @override
@@ -62,7 +69,7 @@ class ResponseBadge extends StatelessWidget {
           SizedBox(width: 3.w),
           Flexible(
             child: Text(
-              compact ? label : 'يرد عادةً $label',
+              responseBadgeWords(label),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
