@@ -486,6 +486,9 @@ describe('the negotiation is append-only and closes with the quote', () => {
   });
 
   test('a proposed stage key is unique within its quote', async () => {
+    // The test before this one refused the quote, and since 0510 a refused quote's milestones are closed (quote_closed): undecided
+    // again first, so what is tested here is the key and nothing else.
+    await db.query("UPDATE applications SET status='pending', decided_at=NULL WHERE id=$1", [app_]);
     // The offer is the contractor's to write, so it is written as them: the
     // customer could re-price it, add to it and delete it before this.
     await db.query("SELECT set_config('app.account_id',$1,false)", [contractor]);

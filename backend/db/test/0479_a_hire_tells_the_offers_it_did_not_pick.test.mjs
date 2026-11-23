@@ -7,7 +7,7 @@
 //      invited too), an invitee who never quoted, an invitee who saved the project, a rival who saved it, a saver with no quote,
 //      a saver whose quote was refused before (0472's); nothing to a quote refused before, a withdrawn one, or the customer; the
 //      winner's own visit kept.
-//   L  the mark: a hire's rivals carry lost_to_hire_at, a single «رفض» does not and keeps Firebase's words; a marked quote is
+//   L  the mark: a hire's rivals carry lost_to_hire_at, a single «رفض» does not, and says it closed the quote (0510); a marked quote is
 //      not re-filed (0485), and keeps its mark through an un-hire; one the customer moves back to pending and one an owner's
 //      UPDATE approves lose it (it goes with the state); the
 //      CHECK refuses it written alone on a quote that is not rejected; the app role reads it on its own quote, never writes it.
@@ -173,14 +173,15 @@ describe('0479 a hire tells every other offer it was not picked', () => {
     assert.deepEqual(rows[q.gone], ['withdrawn', false, 'none', false]);
   });
 
-  test('L: a single «رفض» keeps Firebase\'s words and no mark; a marked quote is not re-filed (0485); moving back clears it; the CHECK; the app reads it, never writes it', async () => {
+  test('L: a single «رفض» says the quote is closed (0510) and leaves no mark; a marked quote is not re-filed (0485); moving back clears it; the CHECK; the app reads it, never writes it', async () => {
     const customer = await mk(NAME, false), a = await mk('مقاول أ'), b = await mk('مقاول ب'), c = await mk('مقاول ج');
     const req = await project(customer);
     const qa = await quote(a, req), qb = await quote(b, req), qc = await quote(c, req);
     await quiet([customer, a, b, c]);
-    // Refused on its own: Firebase's words, and no mark.
+    // Refused on its own: Firebase's words, and since 0510 (the owner, 23 Nov 2026) that the quote is closed with it; no mark.
     await decide(customer, qc, 'rejected');
-    assert.deepEqual(await inbox(c), [['applicationUpdate', 'لم يتم قبول عرضك', `اعتذر ${NAME} عن عرضك على هذا الطلب`, 'request', req, customer, false]]);
+    assert.deepEqual(await inbox(c), [['applicationUpdate', 'لم يتم قبول عرضك',
+      `اعتذر ${NAME} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب`, 'request', req, customer, false]]);
     assert.deepEqual(await mark(qc), ['rejected', false]);
     // The hire turns b out; c, refused already, is left as it was.
     await decide(customer, qa, 'approved');

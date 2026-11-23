@@ -414,6 +414,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'already_approved': return fail(reply, 409, 'conflict', { reason: 'already_approved' });
       // The customer picked another quote on this project (0485): this one is closed for good, whatever the project's state.
       case 'not_picked': return fail(reply, 409, 'conflict', { reason: 'not_picked' });
+      // The customer refused this quote, or its contractor withdrew it (0510; the owner, 23 Nov 2026): closed for good, and no
+      // other quote is sent on the project, whatever its state.
+      case 'quote_refused': return fail(reply, 409, 'conflict', { reason: 'quote_refused' });
+      case 'quote_withdrawn': return fail(reply, 409, 'conflict', { reason: 'quote_withdrawn' });
       // The price the two agreed in the talk stands (0489): an edit that moves it is refused, and so are milestones that no
       // longer add up to it.
       case 'already_agreed': return fail(reply, 409, 'conflict', { reason: 'already_agreed' });

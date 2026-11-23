@@ -252,7 +252,7 @@ export interface MyOffer extends QuoteRow {
  *                  breath (`trg_application_approval`, which marks it so since 0479: `lost_to_hire_at`);
  *  - `notAccepted` «مرفوض»: turned down on its own, by the customer's «رفض» (or, loaded from Firebase, which never said
  *                  why);
- *  - `withdrawn`   «مسحوب»: the contractor took it back (a re-sent one is `pending` again, so «نشط»);
+ *  - `withdrawn`   «مسحوب»: the contractor took it back, closed for good on its project (0510: never sent again);
  *  - `cancelled`   «ملغي»: accepted, then the customer cancelled the project. A hired project is `closed` by its
  *                  cancel alone (`request_cancel`, 0390): the customer's own close refuses one in progress
  *                  (`request_set_open`), and a leaving customer's closes only their open ones (0428);

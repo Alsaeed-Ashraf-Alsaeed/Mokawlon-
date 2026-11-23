@@ -140,6 +140,8 @@ export interface QuoteDraft {
 
 export type Refusal =
   | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_picked' | 'already_agreed' | 'stages_mismatch'
+  // 0510 (the owner, 23 Nov 2026): a quote the customer refused, or its contractor withdrew, is closed for good on its project.
+  | 'quote_refused' | 'quote_withdrawn'
   | 'not_a_contractor'
   | 'duplicate_stage' | 'too_many_stages'
   // 0501: an edit that moves a price, a line's amount or a milestone's amount while a price round waits for an answer.
@@ -211,9 +213,11 @@ const values = (d: QuoteDraft, t: Terms): unknown[] => [
  *     contractor is told why instead of receiving a constraint violation.
  *   * a quote a hire of ANOTHER quote turned out (`lost_to_hire_at`, 0479) is not re-filed at all (0485):
  *     `not_picked`, whatever the project's state;
- *   * a REJECTED or WITHDRAWN quote goes back to `pending` through `application_requote`,
- *     which also clears `decided_at` and `withdrawn_at` — a pending row still carrying
- *     `decided_at` reads as decided to anything that asks (`mokawlon-2f`).
+ *   * a quote the customer REFUSED on its own, or its contractor WITHDREW, is not re-filed either (0510; the owner,
+ *     23 Nov 2026: «if the offer is refused the contractor can't edit it anymore and send other offers», and a withdrawal
+ *     «will not be able to apply again»): `quote_refused`, `quote_withdrawn`, whatever the project's state. One quote per
+ *     contractor per project, so «another offer» is this row filed again, and it is refused with it. `application_requote`,
+ *     which used to put them back to pending, answers the same names and is no longer called from here;
  *   * a PENDING quote is simply updated.
  *
  * WHAT A REFILE KEEPS is as important as what it replaces: `visit_at`, `visit_status`,
@@ -277,6 +281,10 @@ export async function fileQuote(
   // own and does not change if an un-hire puts the project back to open. A quote refused on its own carries no mark and
   // keeps today's rule: re-filed while the project is open.
   if (existing?.not_picked === true) return { outcome: 'not_picked' };
+  // 0510: A REFUSED OR WITHDRAWN QUOTE STAYS CLOSED (the owner, 23 Nov 2026), asked here for the same reason: the answer is the
+  // quote's own, so the contractor is told it rather than «not open», and it does not change if the project reopens.
+  if (existing?.status === 'rejected') return { outcome: 'quote_refused' };
+  if (existing?.status === 'withdrawn') return { outcome: 'quote_withdrawn' };
   if (String(r.status) !== 'open') return { outcome: 'not_open' };
   // AN AGREED PRICE STANDS (0489; the owner, 18 Nov 2026: «till one agrees»): once the two have agreed a price in the talk, an
   // edit that moves it is refused; the message, the days and the rest may still be edited.
@@ -335,11 +343,7 @@ export async function fileQuote(
         [requestId, ...values(draft, terms)]);
       filed = { id: String(made.id), isNew: true, status: String(made.status) };
     } else {
-      if (existing.status === 'rejected' || existing.status === 'withdrawn') {
-        // Back to undecided FIRST, then the new terms — `application_requote` refuses anything
-        // that is not rejected or withdrawn, so it is also the check that the row is refilable.
-        await tx.query('SELECT application_requote($1)', [existing.id]);
-      }
+      // Only a PENDING quote reaches here: approved, not picked, refused and withdrawn were answered above (0510).
       const { rows: [saved] } = await tx.query(
         `UPDATE applications SET ${WRITTEN} WHERE id = $1 RETURNING status::text AS status`,
         [existing.id, ...values(draft, terms)]);
@@ -384,18 +388,13 @@ export async function fileQuote(
 
     // THE CUSTOMER IS TOLD OF A NEW QUOTE (0307), with its price — inside the savepoint, so a save
     // refused above has told nobody — and, since NOTIFY-ALL B1 (0376; owner, 6 Nov: every action tells
-    // everyone it affects), of a re-file: the terms, the milestones, or a rejected or withdrawn quote put
-    // back, once per save and once a quarter hour per quote. The phone announced a new quote only; the
-    // new quote's own answer (`customer_told_at`, 0308) still holds that one to once for ever.
-    // A RE-OFFER AFTER A WITHDRAWAL IS NEW NEWS (0489, phone's audit B9): the customer saw the offer go, so its return is told
-    // as an offer, in the first filing's words, and answered isNew. A rejected quote filed again stays an update.
-    // 0501: the re-file's words carry the price, and a save that MOVED the price is told every time (the price before is
-    // passed), so a price set after a site visit always reaches the customer.
-    const reoffered = existing?.status === 'withdrawn';
+    // everyone it affects), of a re-file: the terms or the milestones, once per save and once a quarter hour per quote. The
+    // phone announced a new quote only; the new quote's own answer (`customer_told_at`, 0308) still holds that one to once
+    // for ever. 0501: the re-file's words carry the price, and a save that MOVED the price is told every time (the price
+    // before is passed), so a price set after a site visit always reaches the customer. (0489's re-offer after a withdrawal,
+    // `quote_reoffered_tells_customer`, has no caller since 0510: a withdrawn quote is never filed again.)
     if (filed.isNew) await tx.query('SELECT quote_filed_tells_customer($1) AS told', [filed.id]);
-    else if (reoffered) await tx.query('SELECT quote_reoffered_tells_customer($1) AS told', [filed.id]);
     else await tx.query('SELECT quote_refiled_tells_customer($1, $2) AS told', [filed.id, existing?.price ?? null]);
-    if (reoffered) filed = { ...filed, isNew: true };
     await tx.query('RELEASE SAVEPOINT quote_file');
     return { outcome: 'filed', ...filed };
   } catch (err) {

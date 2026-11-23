@@ -3226,6 +3226,7 @@ describe('nothing is declared and then forgotten', () => {
       'conversation_advert_label', 'trg_conversation_names_its_advert',   // a chat filed under an advert names it (0439)
       'trg_conversation_opened_by',                      // 0477: a chat names who opened it, so the sweep can tell the other
       'trg_applications_lost_to_hire_follows',           // 0479: a quote's hire mark goes with its state
+      'trg_applications_closed_terms',                   // 0510: a refused or withdrawn quote keeps the terms it was closed on
       'trg_applications_period_days',                    // 0501: an offer's days follow its period
       'trg_quote_price_lines_offer',                     // 0501: a quote's price lines are its contractor's, frozen once hired
       'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
@@ -4096,10 +4097,8 @@ describe('a grant cannot be talked into anything', () => {
         // keeps — `trg_applications_count` maintains the project's count and the contractor's
         // quote-response timing, so a new body must not recompute either.
         'application_withdraw',
-        // 30: and the undo of a decision — back to `pending` with `decided_at` and
-        // `withdrawn_at` cleared. Core calls it and then writes the new terms itself, so what
-        // it wrote is the row's STANDING and nothing else (0257).
-        'application_requote',
+        // 30: the undo of a decision, `application_requote`, was declared here while core called it (0257). Since 0510 it
+        // moves nothing (a refused or withdrawn quote stays closed) and core no longer calls it, so no writer does.
         // 35: a round writes its own row AND the quote's summary (`negotiation`, and the
         // contractor's number) — the summary is a DERIVATION of the rounds, maintained by the
         // door, so a new body must not recompute it from the rows (0262). A visit writes the
@@ -4146,8 +4145,8 @@ describe('a grant cannot be talked into anything', () => {
         'quote_filed_tells_customer',
         // NOTIFY-ALL B1: the re-file's door, the same — a count nothing keeps (0376).
         'quote_refiled_tells_customer',
-        // B9: the re-offer's door, the same — a count nothing keeps (0489).
-        'quote_reoffered_tells_customer',
+        // B9: the re-offer's door, `quote_reoffered_tells_customer` (0489), was declared here while core called it; since
+        // 0510 a withdrawn quote is never filed again, core no longer calls it, and no writer does.
         // NOTIFY-ALL C2/C3: a takedown's and a restore's notice to the owner, written in the moderator's transaction;
         // it returns nothing (0377).
         'report_tells_owner',

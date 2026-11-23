@@ -13,7 +13,9 @@
 //   O  a project that takes no offers, and a block, end the talk.
 //   N  every notice says the price and the message, read by value in the receiver's inbox; the actor is told nothing; ETL
 //      mode tells nobody.
-//   R  the re-offer after a withdrawal (B9) is told as a new offer, once a quarter hour, by its contractor alone.
+//   R  the re-offer door (B9) tells a quote back to pending as a new offer, every time, by its contractor alone. Since 0510 a
+//      withdrawn quote is never filed again, so the way back here is the customer's reconsidering, and production's order
+//      (filed, withdrawn, filed again) now ends at the refused re-file, with no re-offer told.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -282,14 +284,16 @@ describe('0489 a price talk carries a message each way', () => {
     assert.deepEqual(await inbox(t.customer), []);
   });
 
-  test('R the re-offer (B9): «عرض جديد على طلبك» with the price, every time (each follows a metered withdrawal), by its contractor alone', async () => {
+  test('R the re-offer (B9): «عرض جديد على طلبك» with the price, every time, by its contractor alone; never of a withdrawn quote', async () => {
     const t = await talk(200000);
     const stranger = await mk('مقاول آخر');
     const tell = (who) => asApp(who, 'SELECT quote_reoffered_tells_customer($1) AS told', [t.q]).then((r) => r.rows[0].told);
     const news = async () => (await inbox(t.customer)).filter((x) => x.title === 'عرض جديد على طلبك').map((x) => [x.body, x.actor_id, x.target_id]);
-    await asApp(t.contractor, 'SELECT application_withdraw($1)', [t.q]);
+    // Back to pending the one way 0510 leaves: the customer refuses it and reconsiders. The new price is written once it is
+    // pending again, because a refused quote's terms do not change (0510's applications_closed_terms).
+    await asApp(t.customer, "SELECT application_decide($1, 'rejected')", [t.q]);
+    await asApp(t.customer, "SELECT application_decide($1, 'pending')", [t.q]);
     await db.query('UPDATE applications SET price = 185000 WHERE id = $1', [t.q]);
-    await asApp(t.contractor, 'SELECT application_requote($1)', [t.q]);
     assert.equal(await tell(t.contractor), 1);
     assert.deepEqual(await news(), [[`${NAMES.contractor} قدّم عرضًا بـ 185,000 ريال على طلبك`, t.contractor, t.req]]);
     // No quarter-hour dedupe (it swallowed the re-offer after a first filing, «R as production makes it»): every re-offer
@@ -298,21 +302,26 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal((await news()).length, 2);
     assert.deepEqual(await refusal(() => tell(stranger)), named('23503', 'quote_is_yours'));
     assert.deepEqual(await refusal(() => tell(t.customer)), named('23503', 'quote_is_yours'));
+    // A withdrawn quote is not filed again (0510), and the door does not announce it either.
+    await asApp(t.contractor, 'SELECT application_withdraw($1)', [t.q]);
+    assert.deepEqual(await refusal(() => asApp(t.contractor, 'SELECT application_requote($1)', [t.q])), named('23514', 'quote_withdrawn'));
+    assert.deepEqual(await refusal(() => tell(t.contractor)), named('23514', 'quote_undecided'));
+    assert.equal((await news()).length, 2, 'a withdrawn quote was announced as a new offer');
     const { rows } = await db.query(`SELECT r AS role, has_function_privilege(r, 'quote_reoffered_tells_customer(uuid)', 'EXECUTE') AS can
       FROM unnest(ARRAY['mokawlon_app','mokawlon_worker','mokawlon_ro']) r ORDER BY r`);
     assert.deepEqual(rows.map((x) => `${x.role}:${x.can}`), ['mokawlon_app:true', 'mokawlon_ro:false', 'mokawlon_worker:false']);
     assert.equal((await db.query("SELECT has_function_privilege('public', 'quote_reoffered_tells_customer(uuid)', 'EXECUTE') AS p")).rows[0].p, false);
   });
 
-  test('R as production makes it: filed and told, withdrawn, filed again — the customer is told of the re-offer', async () => {
-    // The order core's fileQuote runs: the first filing tells the customer (quote_filed_tells_customer), the withdrawal tells
-    // them the offer went (application_withdraw), and the re-offer must tell them it is back.
+  test('R as production makes it since 0510: filed and told, withdrawn and told, the re-file refused — no re-offer is told', async () => {
+    // The order core's fileQuote ran before 0510: the first filing tells the customer (quote_filed_tells_customer), the
+    // withdrawal tells them the offer went (application_withdraw), and a re-offer told them it was back. Since 0510 the
+    // withdrawn quote stays closed (the owner, 23 Nov 2026), so the customer's inbox ends at the withdrawal.
     const t = await talk(200000);
     assert.equal((await asApp(t.contractor, 'SELECT quote_filed_tells_customer($1) AS told', [t.q])).rows[0].told, 1);
     await asApp(t.contractor, 'SELECT application_withdraw($1)', [t.q]);
-    await asApp(t.contractor, 'SELECT application_requote($1)', [t.q]);
-    const told = (await asApp(t.contractor, 'SELECT quote_reoffered_tells_customer($1) AS told', [t.q])).rows[0].told;
-    const news = (await inbox(t.customer)).filter((x) => x.title === 'عرض جديد على طلبك');
-    assert.deepEqual([told, news.length], [1, 2], 'the re-offer inside a quarter hour of the first filing told nobody');
+    assert.deepEqual(await refusal(() => asApp(t.contractor, 'SELECT application_requote($1)', [t.q])), named('23514', 'quote_withdrawn'));
+    assert.deepEqual((await inbox(t.customer)).map((x) => x.title), ['عرض جديد على طلبك', 'تم سحب أحد العروض'],
+      'the customer was not told of the filing and the withdrawal, or was told of something after them');
   });
 });

@@ -11,7 +11,9 @@
 //   C  created: each new publication and each new contact is refused to an unverified account (42501 nafath_required) and let
 //      through for a verified one; with the switch off, nobody is asked.
 //   P  put back before the public by its own account: a project reopened or sent back, a good, a property advert or a sponsored
-//      ad edited, switched back on or taken back from sold or closed, a quote re-filed, a visit proposed or confirmed.
+//      ad edited, switched back on or taken back from sold or closed, a quote put back to pending by its contractor, a visit
+//      proposed or confirmed. (Since 0510 the re-file door moves nothing: a withdrawn quote is answered `quote_withdrawn`, by
+//      its own name and never by Nafath, and the guard is measured on the row as the other table writes are.)
 //   N  not asked: the ETL, a session that names no account, a moderator's decision, the other party's move, a take-down.
 //
 // The table writes are made on the owner's connection with the actor set, as 0245 does: they measure the triggers. The doors
@@ -338,10 +340,18 @@ describe('0498 nobody publishes anything or contacts anyone without Nafath', () 
     for (const [t, id] of [['listings', liveGoodS], ['properties', liveAdvertS], ['sponsored_ads', liveAdS]]) {
       assert.equal((await db.query(`SELECT status::text AS s FROM ${t} WHERE id = $1`, [id])).rows[0].s, 'pending', `${t}: the edit`);
     }
-    // A quote re-filed after its contractor withdrew it.
+    // A quote its contractor withdrew. Since 0510 the re-file door moves nothing (a withdrawn quote stays closed, the owner,
+    // 23 Nov 2026), so it writes nothing for the guard to ask about: both contractors are answered by the quote's own name,
+    // never sent to Nafath for a move nobody can make, and nothing moves.
     const requote = (whom, id) => asApp(whom, 'SELECT application_requote($1)', [id]);
-    assert.deepEqual(await refusal(() => requote(builder, goneP)), NAFATH, 'a quote re-filed by an unverified contractor');
-    assert.equal(await refusal(() => requote(sureBuilder, goneS)), null, 'a quote re-filed by a verified contractor');
+    const WITHDRAWN = { code: '23514', constraint: 'quote_withdrawn' };
+    assert.deepEqual(await refusal(() => requote(builder, goneP)), WITHDRAWN, 'a re-file by an unverified contractor');
+    assert.deepEqual(await refusal(() => requote(sureBuilder, goneS)), WITHDRAWN, 'a re-file by a verified contractor');
+    // The guard under the door is still armed: the row put back to pending as its contractor, written as the table writes
+    // above are, is asked.
+    const back = (whom, id) => asActor(whom, "UPDATE applications SET status = 'pending' WHERE id = $1", [id]);
+    assert.deepEqual(await refusal(() => back(builder, goneP)), NAFATH, 'a quote put back to pending by its unverified contractor');
+    assert.equal(await refusal(() => back(sureBuilder, goneS)), null, 'a quote put back to pending by its verified contractor');
     // A site visit proposed by the contractor, and one the customer proposes and the contractor confirms.
     const soon = new Date(Date.now() + 3 * 86400e3).toISOString();
     const visit = (whom, id, status, at = null) =>

@@ -90,16 +90,23 @@ describe('0257 the oracle, on both doors this batch uses', () => {
     const fresh = await quote(contractor, p2);
     const notRefilable = await refusalOf(contractor, 'SELECT application_requote($1)', [fresh]);
     assert.deepEqual([notRefilable.code, notRefilable.constraint], ['23514', 'quote_refilable']);
-    // requote: the project must still be open
+    // requote (0510): a withdrawn quote stays closed, and a refused one too. Each is answered by its own name, about the
+    // quote, even on a closed project (0510 no longer reads the project), and nothing moves.
     await db.query(`UPDATE requests SET status = 'closed' WHERE id = $1`, [p]);
-    const closed = await refusalOf(contractor, 'SELECT application_requote($1)', [mine]);
-    assert.deepEqual([closed.code, closed.constraint], ['23514', 'project_open']);
+    const withdrawn = await refusalOf(contractor, 'SELECT application_requote($1)', [mine]);
+    assert.deepEqual([withdrawn.code, withdrawn.constraint], ['23514', 'quote_withdrawn']);
+    assert.equal(await statusOf(mine), 'withdrawn');
+    await asApp(customer, `SELECT application_decide($1, 'rejected')`, [fresh]);
+    await db.query(`UPDATE requests SET status = 'closed' WHERE id = $1`, [p2]);
+    const refused = await refusalOf(contractor, 'SELECT application_requote($1)', [fresh]);
+    assert.deepEqual([refused.code, refused.constraint], ['23514', 'quote_refused']);
+    assert.equal(await statusOf(fresh), 'rejected');
     // and a NULL id
     const nul = await refusalOf(contractor, 'SELECT application_withdraw(NULL)');
     assert.deepEqual([nul.code, nul.constraint], ['22023', 'quote_id_required']);
 
     for (const name of ['quote_is_yours', 'quote_id_required', 'quote_undecided',
-                        'quote_refilable', 'project_open']) {
+                        'quote_refilable', 'project_open', 'quote_withdrawn', 'quote_refused']) {
       assert.equal(Number((await db.query(
         'SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0,
         `a real constraint called ${name} now exists and would collide with the raise`);

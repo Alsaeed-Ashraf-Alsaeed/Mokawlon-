@@ -1,0 +1,255 @@
+// منصة مقاولون — 0510: an offer the customer refused on its own, and an offer its contractor withdrew, are closed for good.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The owner, 23 Nov 2026, first-hand: «if the offer is refused the contractor can't edit it anymore and send other offers», and of
+// a withdrawal, that the contractor «will not be able to apply again for this». Every decision through the customer's door, every
+// withdrawal and re-filing through the contractor's, every edit as the contractor's own UPDATE: the app role, signed in.
+//
+//   D  the re-file door: a withdrawn quote is `quote_withdrawn`, one refused on its own `quote_refused`, on an open, a closed and
+//      a hired project alike (the reason is the quote's own; the door reads no project). The row keeps its status, decided_at,
+//      withdrawn_at and terms, and nobody is told.
+//   O  the answers it gave before stay: a stranger and the customer `quote_is_yours` (on a withdrawn quote too: the new names are
+//      no oracle), a pending or an approved quote `quote_refilable`, a quote a hire turned out `quote_not_picked`.
+//   N  the customer's «رفض» tells the contractor the quote is closed, read by value in the contractor's inbox.
+//   T  a closed quote's terms do not change: an edit of a withdrawn, a refused or a turned-out quote by its contractor is
+//      `quote_closed`. The customer's reconsidering (its status alone) still moves a refused quote, whose terms then change
+//      again; a pending quote's terms change; the loader is exempt.
+//   R  the door is still the app's alone; the trigger's function is nobody's; the trigger is armed on a closed quote's update;
+//      no real constraint carries the three new names.
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
+
+const OWNER_URL = databaseUrl();
+const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
+// No phone at all: the accounts are found by a tag in `legacy_phone`, so no number is written down or built here.
+const TAG = `q506-${process.pid}-`;
+const NAME = 'سالم العتيبي';
+// The refusal's notice in the owner's sense of 23 Nov 2026, written out here apart from the migration.
+const REFUSED_BODY = `اعتذر ${NAME} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب`;
+let db, app, n = 0;
+
+const inEtl = async (sql, params = []) => {
+  await db.query('BEGIN');
+  try { await db.query("SELECT set_config('app.role','etl',true)"); const r = await db.query(sql, params); await db.query('COMMIT'); return r; }
+  catch (e) { await db.query('ROLLBACK'); throw e; }
+};
+const asApp = async (who, sql, params = []) => {
+  await app.query('BEGIN');
+  try {
+    await app.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who]);
+    const r = await app.query(sql, params); await app.query('COMMIT'); return r;
+  } catch (e) { await app.query('ROLLBACK'); throw e; }
+};
+/** null when the call went through, else what refused it. */
+const refusal = async (fn) => { try { await fn(); return null; } catch (e) { return { code: e.code, constraint: e.constraint ?? null }; } };
+
+const mine = `SELECT id FROM accounts WHERE legacy_phone LIKE '${TAG}%'`;
+async function cleanup() {
+  for (const sql of [
+    `DELETE FROM outbox WHERE payload->>'account' IN (SELECT id::text FROM (${mine}) m)`,
+    `DELETE FROM notifications WHERE account_id IN (${mine})`,
+    `DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM (${mine}) m)`,
+    // The withdrawal meter (0307) is keyed by the QUOTE.
+    `DELETE FROM rate_limits WHERE scope = 'quote_withdraw' AND key IN (SELECT id::text FROM applications WHERE contractor_id IN (${mine}))`,
+    `DELETE FROM conversations WHERE party_low IN (${mine}) OR party_high IN (${mine})`,
+    `DELETE FROM requests WHERE customer_id IN (${mine})`,
+    `DELETE FROM accounts WHERE legacy_phone LIKE '${TAG}%'`,
+  ]) await inEtl(sql);
+}
+before(async () => {
+  db = new pg.Client({ connectionString: OWNER_URL }); app = new pg.Client({ connectionString: APP_URL });
+  await db.connect(); await app.connect();
+  assert.equal((await app.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_app');
+  await cleanup();
+});
+after(async () => { if (db) await cleanup(); await db?.end(); await app?.end(); });
+
+const mk = async (name, contractor = true) => {
+  const id = (await inEtl('INSERT INTO accounts (legacy_phone, name, is_canary) VALUES ($1, $2, true) RETURNING id',
+    [`${TAG}${++n}`, name])).rows[0].id;
+  if (contractor) await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+  return id;
+};
+const project = async (customer) => (await db.query(
+  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+   VALUES ($1, $2, 'تشطيب شقة من ثلاث غرف', 'open', now(), now()) RETURNING id`, [customer, `${TAG}${++n}`])).rows[0].id;
+const quote = async (who, req, price = 10000) => (await db.query(
+  `INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', $3) RETURNING id`,
+  [req, who, price])).rows[0].id;
+const decide = (who, id, status) => asApp(who, 'SELECT application_decide($1, $2::application_status)', [id, status]);
+const requote = (who, id) => asApp(who, 'SELECT application_requote($1)', [id]);
+const withdraw = (who, id) => asApp(who, 'SELECT application_withdraw($1)', [id]);
+/** The contractor's own edit of a term, as core writes one: the app role's UPDATE, through row security. Returns rows touched. */
+const edit = async (who, id, set, params = []) => (await asApp(who, `UPDATE applications SET ${set} WHERE id = $1`, [id, ...params])).rowCount;
+/** What a refusal must not move: [status, decided_at, withdrawn_at, turned out by a hire?, price, message]. */
+const row = async (id) => {
+  const r = (await db.query(
+    `SELECT status::text AS s, decided_at, withdrawn_at, lost_to_hire_at IS NOT NULL AS lost, price, message
+       FROM applications WHERE id = $1`, [id])).rows[0];
+  return [r.s, r.decided_at?.toISOString() ?? null, r.withdrawn_at?.toISOString() ?? null, r.lost, Number(r.price), r.message];
+};
+const projectState = async (id) => (await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s;
+const NOTICE = 'type::text AS type, title, body, target_type::text AS target_type, target_id, actor_id, by_system';
+const inbox = async (who) => (await db.query(`SELECT ${NOTICE} FROM notifications WHERE account_id = $1 ORDER BY created_at, id`, [who])).rows;
+const inboxSizes = async (...who) => Promise.all(who.map(async (w) => (await inbox(w)).length));
+
+const WITHDRAWN = { code: '23514', constraint: 'quote_withdrawn' };
+const REFUSED = { code: '23514', constraint: 'quote_refused' };
+const NOT_PICKED = { code: '23514', constraint: 'quote_not_picked' };
+const REFILABLE = { code: '23514', constraint: 'quote_refilable' };
+const NOT_YOURS = { code: '23503', constraint: 'quote_is_yours' };
+const CLOSED = { code: '23514', constraint: 'quote_closed' };
+
+describe('0510 a refused or withdrawn offer stays closed', () => {
+  test('D: a withdrawn quote is quote_withdrawn, a refused one quote_refused, on an open, a closed and a hired project; nothing moves, nobody is told', async () => {
+    const customer = await mk(NAME, false), gone = await mk('مقاول أ'), refused = await mk('مقاول ب'), winner = await mk('مقاول ج');
+    const req = await project(customer);
+    const qg = await quote(gone, req, 9000), qr = await quote(refused, req, 9500), qw = await quote(winner, req);
+    await withdraw(gone, qg);
+    await decide(customer, qr, 'rejected');
+    const kept = { g: await row(qg), r: await row(qr) };
+    assert.deepEqual([kept.g[0], kept.r[0]], ['withdrawn', 'rejected'], 'the fixture');
+    assert.ok(kept.g[2] && kept.r[1], 'the fixture: the moments a refusal must keep are not set, so «kept» would compare nulls');
+
+    const ask = async (state) => {
+      const told = await inboxSizes(customer, gone, refused);
+      assert.deepEqual(await refusal(() => requote(gone, qg)), WITHDRAWN, `a withdrawn quote, the project ${state}`);
+      assert.deepEqual(await refusal(() => requote(refused, qr)), REFUSED, `a refused quote, the project ${state}`);
+      assert.deepEqual([await row(qg), await row(qr)], [kept.g, kept.r], `a refusal moved the quote, the project ${state}`);
+      assert.deepEqual(await inboxSizes(customer, gone, refused), told, `a refused re-file told somebody, the project ${state}`);
+    };
+    await ask('open');
+    await db.query("UPDATE requests SET status = 'closed' WHERE id = $1", [req]);
+    await ask('closed');
+    await db.query("UPDATE requests SET status = 'open' WHERE id = $1", [req]);
+    await decide(customer, qw, 'approved');
+    assert.equal(await projectState(req), 'inProgress', 'the fixture: the hire did not take the project');
+    await ask('hired');
+  });
+
+  test('O: the answers it gave before stay: quote_is_yours to a stranger and the customer, quote_refilable, quote_not_picked', async () => {
+    const customer = await mk(NAME, false), winner = await mk('مقاول أ'), lost = await mk('مقاول ب');
+    const waiting = await mk('مقاول ج'), stranger = await mk('مقاول غريب');
+    const req = await project(customer), req2 = await project(customer);
+    const qw = await quote(winner, req), ql = await quote(lost, req), qp = await quote(waiting, req2);
+    // Pending: nothing to re-file.
+    assert.deepEqual(await refusal(() => requote(waiting, qp)), REFILABLE, 'a pending quote');
+    await decide(customer, qw, 'approved');
+    const lostRow = await row(ql);
+    assert.deepEqual([lostRow[0], lostRow[3]], ['rejected', true], 'the fixture: the hire did not turn this quote out');
+    // Approved: nothing to re-file either. Turned out by the hire: rejected too, and answered by its mark, asked first.
+    assert.deepEqual(await refusal(() => requote(winner, qw)), REFILABLE, 'an approved quote');
+    assert.deepEqual(await refusal(() => requote(lost, ql)), NOT_PICKED, 'a quote the hire turned out');
+    // Not the caller's: ONE answer, whatever the quote's state, the new ones included.
+    await withdraw(waiting, qp);
+    for (const [who, id, what] of [[stranger, ql, 'a stranger, a turned-out quote'], [customer, ql, 'the customer, a turned-out quote'],
+                                   [stranger, qp, 'a stranger, a withdrawn quote'], [customer, qw, 'the customer, an approved quote'],
+                                   [stranger, '01890a5d-ac96-774b-bcce-b30209a00999', 'a stranger, no such quote']]) {
+      assert.deepEqual(await refusal(() => requote(who, id)), NOT_YOURS, what);
+    }
+    assert.deepEqual(await refusal(() => requote(waiting, qp)), WITHDRAWN, 'the control: the withdrawn quote answers its own contractor by name');
+    assert.equal((await row(qw))[0], 'approved');
+    assert.deepEqual(await row(ql), lostRow, 'a refusal moved the turned-out quote');
+  });
+
+  test('N: the customer\'s «رفض» tells the contractor, in the contractor\'s inbox, that the quote is closed and no other is sent', async () => {
+    const customer = await mk(NAME, false), c = await mk('مقاول');
+    const req = await project(customer);
+    const q = await quote(c, req);
+    assert.deepEqual(await inbox(c), [], 'the fixture: the contractor\'s inbox is not empty');
+    await decide(customer, q, 'rejected');
+    assert.deepEqual(await inbox(c), [{
+      type: 'applicationUpdate', title: 'لم يتم قبول عرضك', body: REFUSED_BODY,
+      target_type: 'request', target_id: req, actor_id: customer, by_system: false,
+    }]);
+    assert.deepEqual(await inbox(customer), [], 'the customer who refused was told');
+  });
+
+  test('T: a closed quote\'s terms do not change: a withdrawn, a refused and a turned-out quote\'s edit by its contractor is quote_closed', async () => {
+    const customer = await mk(NAME, false), a = await mk('مقاول أ'), b = await mk('مقاول ب'), c = await mk('مقاول ج'), w = await mk('مقاول د');
+    const req = await project(customer);
+    const qa = await quote(a, req), qb = await quote(b, req), qc = await quote(c, req), qw = await quote(w, req);
+    await withdraw(a, qa);
+    await decide(customer, qb, 'rejected');
+    await decide(customer, qw, 'approved');
+    for (const [who, id, what] of [[a, qa, 'withdrawn'], [b, qb, 'refused on its own'], [c, qc, 'turned out by a hire']]) {
+      const was = await row(id);
+      assert.deepEqual(await refusal(() => edit(who, id, 'price = $2', [12000])), CLOSED, `the price of a quote ${what}`);
+      assert.deepEqual(await refusal(() => edit(who, id, 'message = $2', ['عرض معدّل'])), CLOSED, `the message of a quote ${what}`);
+      assert.deepEqual(await row(id), was, `an edit of a quote ${what} moved it`);
+    }
+  });
+
+  test('T: the customer\'s reconsidering still moves a refused quote, whose terms then change; a pending quote\'s terms change; the loader is exempt', async () => {
+    const customer = await mk(NAME, false), b = await mk('مقاول ب'), p = await mk('مقاول ج');
+    const req = await project(customer);
+    const qb = await quote(b, req), qp = await quote(p, req);
+    // The control, and what makes the refusals above more than a row the contractor cannot see: a pending quote's edit lands.
+    assert.equal(await edit(p, qp, 'price = $2', [15000]), 1);
+    assert.equal((await row(qp))[4], 15000);
+    await decide(customer, qb, 'rejected');
+    assert.deepEqual(await refusal(() => edit(b, qb, 'price = $2', [11000])), CLOSED, 'the fixture: the refused quote is not closed');
+    // A move of the status alone passes the trigger: the customer's reconsidering, the one way back 0510 leaves.
+    await decide(customer, qb, 'pending');
+    assert.deepEqual((await row(qb)).slice(0, 3), ['pending', null, null]);
+    assert.equal(await edit(b, qb, 'price = $2', [11000]), 1, 'a reconsidered quote\'s terms did not change');
+    assert.equal((await row(qb))[4], 11000);
+    // The loader writes history: a closed quote's terms as they were in Firebase.
+    await withdraw(p, qp);
+    await inEtl('UPDATE applications SET price = 16000 WHERE id = $1', [qp]);
+    assert.deepEqual((await row(qp)).filter((_, i) => i === 0 || i === 4), ['withdrawn', 16000]);
+  });
+
+  // 4 (the review of 0510): the app role writes proposed_stages directly; a closed quote's milestones are refused like its terms.
+  test('M: a closed quote\'s milestones do not change: added, edited or removed by its contractor on a withdrawn or a refused quote is quote_closed; a pending quote\'s still do', async () => {
+    const customer = await mk(NAME, false), a = await mk('مقاول أ'), b = await mk('مقاول ب'), p = await mk('مقاول ج');
+    const req = await project(customer);
+    const qa = await quote(a, req), qb = await quote(b, req), qp = await quote(p, req);
+    const stages = async (id) => Number((await db.query('SELECT count(*) AS n FROM proposed_stages WHERE application_id = $1', [id])).rows[0].n);
+    const add = (who, id, k) => asApp(who,
+      `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount) VALUES ($1, $2, $3, 'مرحلة', 1000)`, [id, k, `s${k}`]);
+    // Each quote starts with one milestone, added while it waits (the control: a pending quote's milestones are its contractor's).
+    for (const [who, id] of [[a, qa], [b, qb], [p, qp]]) await add(who, id, 1);
+    assert.deepEqual([await stages(qa), await stages(qb), await stages(qp)], [1, 1, 1], 'the fixture: a pending quote\'s milestone was refused');
+    await withdraw(a, qa);
+    await decide(customer, qb, 'rejected');
+    for (const [who, id, what] of [[a, qa, 'withdrawn'], [b, qb, 'refused']]) {
+      assert.deepEqual(await refusal(() => add(who, id, 2)), CLOSED, `a milestone added to a ${what} quote`);
+      assert.deepEqual(await refusal(() => asApp(who, "UPDATE proposed_stages SET title = 'معدّلة' WHERE application_id = $1", [id])),
+        CLOSED, `a milestone of a ${what} quote edited`);
+      assert.deepEqual(await refusal(() => asApp(who, 'DELETE FROM proposed_stages WHERE application_id = $1', [id])),
+        CLOSED, `a milestone of a ${what} quote removed`);
+      assert.equal(await stages(id), 1, `a ${what} quote\'s milestones moved`);
+    }
+    // The pending one still takes a second.
+    await add(p, qp, 2);
+    assert.equal(await stages(qp), 2);
+  });
+
+  test('R: the door is the app\'s alone, the trigger\'s function nobody\'s; the trigger is armed on a closed quote\'s update; no real constraint has the names', async () => {
+    const { rows } = await db.query(
+      `SELECT p.oid::regprocedure::text AS sig, p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.proconfig AS config,
+              has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker,
+              has_function_privilege('mokawlon_ro', p.oid, 'EXECUTE') AS ro, has_function_privilege('public', p.oid, 'EXECUTE') AS public
+         FROM pg_proc p
+        WHERE p.oid IN ('application_requote(uuid)'::regprocedure, 'trg_applications_closed_terms()'::regprocedure) ORDER BY 1`);
+    assert.deepEqual(rows, [
+      { sig: 'application_requote(uuid)', definer: true, owner: 'mokawlon_owner', config: ['search_path=public'], app: true, worker: false, ro: false, public: false },
+      { sig: 'trg_applications_closed_terms()', definer: true, owner: 'mokawlon_owner', config: ['search_path=public'], app: false, worker: false, ro: false, public: false },
+    ]);
+    const { rows: triggers } = await db.query(
+      `SELECT c.relname AS t, (t.tgtype & 2 = 2) AS before, (t.tgtype & 16 = 16) AS upd, (t.tgtype & 4 = 4) AS ins, (t.tgtype & 1 = 1) AS per_row,
+              pg_get_triggerdef(t.oid) AS def
+         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+        WHERE NOT t.tgisinternal AND t.tgfoid = 'trg_applications_closed_terms()'::regprocedure`);
+    assert.deepEqual(triggers.map(({ def, ...r }) => r), [{ t: 'applications', before: true, upd: true, ins: false, per_row: true }]);
+    assert.match(triggers[0].def, /WHEN \(\(old\.status = ANY \(ARRAY\['rejected'::application_status, 'withdrawn'::application_status\]\)\)\)/);
+    for (const name of ['quote_withdrawn', 'quote_refused', 'quote_closed']) {
+      assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0,
+        `a real constraint called ${name} exists and would collide with the raise`);
+    }
+  });
+});

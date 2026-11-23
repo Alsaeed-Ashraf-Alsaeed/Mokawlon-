@@ -163,7 +163,8 @@ const JOBS = [
   'تركيب واجهات زجاجية للمحل التجاري مع باب أوتوماتيكي',
   // One more for 0485: a quote another was picked over stays closed.
   'ترميم دورات مياه الدور الأرضي وتغيير التمديدات الصحية',
-  // Two more for 0489: a re-offer after a withdrawal, and an agreed price that stands.
+  // Two more: a withdrawn quote and a refused one stay closed (0510; they held 0489's re-offer after a withdrawal), and an agreed
+  // price that stands (0489).
   'تركيب مظلات قماشية للجلسة الخارجية مع إنارة',
   'تكسية درج المنزل بالرخام وتركيب درابزين',
 ];
@@ -207,10 +208,14 @@ const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
 /** Approve through the existing door, as the customer. D16 has no route yet (batch 30 built
  *  D12–D14 deliberately ahead of it), so the fixture calls the door the route will call. */
 async function approve(applicationId: string): Promise<void> {
+  await decide(applicationId, 'approved');
+}
+/** The customer's decision on a quote, through the door D16's route calls, as the customer. */
+async function decide(applicationId: string, status: 'approved' | 'rejected' | 'pending'): Promise<void> {
   await owner!.query('BEGIN');
   await owner!.query("SELECT set_config('app.role', 'user', true)");
   await owner!.query("SELECT set_config('app.account_id', $1, true)", [customer.id]);
-  await owner!.query("SELECT application_decide($1, 'approved'::application_status)", [applicationId]);
+  await owner!.query('SELECT application_decide($1, $2::application_status)', [applicationId, status]);
   await owner!.query('COMMIT');
 }
 
@@ -351,45 +356,67 @@ describe('filing a quote (D13)', () => {
     await app.close();
   });
 
-  test('a withdrawn quote is re-filed, and comes back undecided', async (t) => {
+  // 0510 (the owner, 23 Nov 2026, first-hand: a withdrawing contractor «will not be able to apply again for this»): one quote per
+  // contractor per project, so «apply again» is this row filed again, and it is refused by name, whatever the project's state.
+  test('A WITHDRAWN QUOTE STAYS CLOSED (0510): its re-file is 409 quote_withdrawn, and nothing moves', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     const id = await openProject(app);
-    assert.equal((await quote(app, contractor, id)).statusCode, 200);
+    assert.equal((await quote(app, contractor, id, { price: 15000 })).statusCode, 200);
     assert.equal((await withdraw(app, contractor, id)).statusCode, 204);
-    const back = await quote(app, contractor, id, { price: 9000 });
-    assert.equal(back.statusCode, 200, JSON.stringify(back.json()));
-    assert.equal(back.json().status, 'pending');
-    const row = (await owner!.query(
-      `SELECT status::text AS status, decided_at, withdrawn_at, price
+    const row = async () => (await owner!.query(
+      `SELECT status::text AS status, decided_at IS NULL AS undecided, withdrawn_at IS NOT NULL AS withdrawn, price
          FROM applications WHERE request_id = $1`, [id])).rows[0];
-    // `application_requote` clears both stamps. A pending row still carrying `decided_at`
-    // reads as decided to anything that asks.
-    assert.equal(row.status, 'pending');
-    assert.equal(row.decided_at, null, 'a pending quote still carries the moment it was decided');
-    assert.equal(row.withdrawn_at, null);
-    assert.equal(Number(row.price), 9000);
+    const before = await row();
+    assert.deepEqual([before.status, before.withdrawn], ['withdrawn', true], 'the fixture: the quote was not withdrawn');
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 9000 })),
+      { status: 409, code: 'conflict', reason: 'quote_withdrawn' });
+    // AND NOTHING MOVED: still withdrawn, its moment kept, the price as it was.
+    const after = await row();
+    assert.deepEqual([after.status, after.undecided, after.withdrawn, Number(after.price)], ['withdrawn', true, true, 15000]);
+    // The customer was told of the withdrawal and of nothing since.
+    const told = (await owner!.query(
+      'SELECT title FROM notifications WHERE account_id = $1 AND target_id = $2 ORDER BY created_at', [customer.id, id])).rows
+      .map((r) => r.title as string);
+    assert.deepEqual(told, ['عرض جديد على طلبك', 'تم سحب أحد العروض']);
     await app.close();
   });
 
-  // 0489 (phone's audit B9): the customer saw the offer go, so its return is told as the new offer it is, in the first
-  // filing's words, and answered isNew — never as «an update» of an offer they were told had gone.
-  test('a re-file after a withdrawal is new: isNew, and the customer is told «عرض جديد على طلبك», not of an update', async (t) => {
+  // 0510 (the owner, 23 Nov 2026, first-hand: «if the offer is refused the contractor can't edit it anymore and send other
+  // offers»): a quote the customer refused on its own is closed for good, and its own reason is answered before the project's —
+  // here a hire of another quote has taken the project off the market, which would otherwise say `not_open`.
+  test('A REFUSED QUOTE STAYS CLOSED (0510): 409 quote_refused, before not_open, and the refusal\'s notice says so', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     const id = await openProject(app);
-    const told = async (title: string) => (await owner!.query(
-      'SELECT body FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = $3 ORDER BY created_at', [customer.id, id, title])).rows.map((r) => r.body as string);
-    assert.equal((await quote(app, contractor, id, { price: 42000 })).json().isNew, true);
-    assert.equal((await told('عرض جديد على طلبك')).length, 1, 'the first filing told nobody');
-    assert.equal((await withdraw(app, contractor, id)).statusCode, 204);
-    const back = await quote(app, contractor, id, { price: 38000 });
-    assert.equal(back.statusCode, 200, JSON.stringify(back.json()));
-    assert.equal(back.json().isNew, true, 'a re-offer after a withdrawal answered as an edit');
-    const news = await told('عرض جديد على طلبك');
-    assert.equal(news.length, 2, `the re-offer was not told as a new offer: ${JSON.stringify(news)}`);
-    assert.equal(news[1], 'مقاول قدّم عرضًا بـ 38,000 ريال على طلبك');
-    assert.deepEqual(await told('تم تحديث عرض سعر على مشروعك'), [], 'the re-offer was told as an update');
+    assert.equal((await quote(app, contractor, id, { price: 42000 })).statusCode, 200);
+    assert.equal((await quote(app, rival, id, { price: 50000 })).statusCode, 200);
+    const ids = (await owner!.query(
+      'SELECT contractor_id::text AS who, id FROM applications WHERE request_id = $1', [id])).rows;
+    const mineId = ids.find((r) => r.who === contractor.id)!.id;
+    const rivals = ids.find((r) => r.who === rival.id)!.id;
+    await decide(mineId, 'rejected');
+    // The contractor is told, in the words that say the quote is closed.
+    const inbox = (await owner!.query(
+      `SELECT body FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = 'لم يتم قبول عرضك'`,
+      [contractor.id, id])).rows.map((r) => r.body as string);
+    assert.equal(inbox.length, 1, `the refusal told the contractor ${inbox.length} times`);
+    assert.match(inbox[0], /عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب$/);
+    // Refused while the project is open.
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 38000 })),
+      { status: 409, code: 'conflict', reason: 'quote_refused' });
+    // And after a hire of another took the project off the market: the quote's own reason, not the project's.
+    await approve(rivals);
+    assert.equal((await owner!.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s, 'inProgress');
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 38000 })),
+      { status: 409, code: 'conflict', reason: 'quote_refused' });
+    // AND NOTHING MOVED, and the customer heard of no re-file.
+    const after = (await owner!.query(
+      'SELECT status::text AS s, lost_to_hire_at IS NULL AS own, price FROM applications WHERE id = $1', [mineId])).rows[0];
+    assert.deepEqual([after.s, after.own, Number(after.price)], ['rejected', true, 42000]);
+    assert.deepEqual((await owner!.query(
+      `SELECT 1 FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = 'تم تحديث عرض سعر على مشروعك'`,
+      [customer.id, id])).rows, [], 'a refused re-file told the customer of an update');
     await app.close();
   });
 
@@ -554,7 +581,9 @@ describe('reading and taking back your own quote (D12, D14)', () => {
     await app.close();
   });
 
-  test('THE CUSTOMER IS TOLD of every withdrawal — and a fifth inside the hour is 429 withdraw_limit (0307)', async (t) => {
+  // 0307's notice on every withdrawal. Its budget (four an hour) bounded a withdraw-and-re-file cycle, which 0510 ended: a
+  // withdrawn quote is never filed again, so one quote is withdrawn once, and the budget is the database suite's to prove.
+  test('THE CUSTOMER IS TOLD of the withdrawal, once; the quote is not filed again to be withdrawn again (0307, 0510)', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     const id = await openProject(app);
@@ -562,15 +591,13 @@ describe('reading and taking back your own quote (D12, D14)', () => {
       `SELECT body FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = 'تم سحب أحد العروض'`,
       [customer.id, id])).rows;
     await quote(app, contractor, id);
-    for (let i = 1; i <= 4; i++) {
-      assert.equal((await withdraw(app, contractor, id)).statusCode, 204, `withdrawal ${i}`);
-      assert.equal((await quote(app, contractor, id)).statusCode, 200, `re-file ${i}`);
-    }
-    assert.deepEqual((await taken()).map((r) => r.body), Array(4).fill('سحب مقاول عرضه على طلبك'));
-    assert.deepEqual(refusal(await withdraw(app, contractor, id)), { status: 429, code: 'withdraw_limit' });
-    assert.equal((await taken()).length, 4, 'a refused withdrawal told the customer');
+    assert.equal((await withdraw(app, contractor, id)).statusCode, 204);
+    assert.deepEqual((await taken()).map((r) => r.body), ['سحب مقاول عرضه على طلبك']);
+    assert.deepEqual(refusal(await quote(app, contractor, id)), { status: 409, code: 'conflict', reason: 'quote_withdrawn' });
+    assert.deepEqual(refusal(await withdraw(app, contractor, id)), { status: 409, code: 'conflict', reason: 'not_undecided' });
+    assert.equal((await taken()).length, 1, 'a refused withdrawal told the customer');
     assert.equal((await owner!.query('SELECT status::text AS s FROM applications WHERE request_id = $1', [id])).rows[0].s,
-      'pending', 'a refused withdrawal took the quote back anyway');
+      'withdrawn');
     await app.close();
   });
 

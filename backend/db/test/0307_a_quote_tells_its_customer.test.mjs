@@ -88,6 +88,11 @@ const file = (who, p, price) => asApp(id[who], async (c) => {
 const tellFiled = async (who, a) => (await call(id[who], 'SELECT quote_filed_tells_customer($1) AS told', [a])).rows[0].told;
 const withdraw = (who, a) => call(id[who], 'SELECT application_withdraw($1)', [a]);
 const requote = (who, a) => call(id[who], 'SELECT application_requote($1)', [a]);
+const decide = (who, a, status) => call(id[who], 'SELECT application_decide($1, $2::application_status)', [a, status]);
+const statusOf = async (a) => (await db.query('SELECT status::text AS s FROM applications WHERE id = $1', [a])).rows[0].s;
+/** 0510: a withdrawn quote is never filed again by any door, so where a test needs it pending again to withdraw it again,
+ *  the loader puts it back. The withdrawal under test is still the app role's own call. */
+const putBack = (a) => asEtl("UPDATE applications SET status = 'pending', withdrawn_at = NULL WHERE id = $1", [a]);
 
 /** Every notice in an inbox about project `p`, oldest first — read as the owner. */
 const inbox = async (who, p) => (await db.query(
@@ -106,9 +111,15 @@ describe('a new quote tells the customer (quote_filed_tells_customer)', () => {
     }]);
     // For ever: the same quote announced again — a retry, a re-file reaching the door — tells nobody.
     assert.equal(await tellFiled('first', a), 0, 'a second «عرض جديد» for the same quote');
-    // And a quote withdrawn and filed again is not new: the customer hears of the withdrawal, not of its return.
-    await withdraw('first', a); await requote('first', a);
-    assert.equal(await tellFiled('first', a), 0, 'a quote back after a withdrawal was announced as new');
+    // And a quote back to pending is not new: the customer who refused it and took it back themselves (0510: the one move
+    // back to pending there is) is not told of it as a new quote.
+    await decide('customer', a, 'rejected'); await decide('customer', a, 'pending');
+    assert.equal(await tellFiled('first', a), 0, 'a quote back after its customer reconsidered was announced as new');
+    // A withdrawn one does not come back at all (0510): the re-file is refused by name, and the door then refuses it as taken back.
+    await withdraw('first', a);
+    assert.deepEqual(await refusalOf(() => requote('first', a)), { code: '23514', constraint: 'quote_withdrawn' });
+    assert.equal(await statusOf(a), 'withdrawn');
+    assert.deepEqual(await refusalOf(() => tellFiled('first', a)), { code: '23514', constraint: 'quote_undecided' });
     assert.equal((await titled('customer', p, FILED)).length, 1);
     // To the customer alone.
     for (const who of ['first', 'second', 'stranger']) assert.deepEqual(await titled(who, p, FILED), [], `${who} was told`);
@@ -157,17 +168,22 @@ describe('a new quote tells the customer (quote_filed_tells_customer)', () => {
 });
 
 describe('a withdrawal tells the customer, every time, within a budget (application_withdraw)', () => {
-  test('withdraw, re-file, withdraw: two notices, each naming the contractor', async () => {
+  test('two withdrawals on one project: two notices, each naming its contractor; the re-file of one is refused (0510) and tells nobody', async () => {
     const p = await project();
     const { a } = await file('first', p, 2000);
+    const { a: b } = await file('second', p, 2500);
     await withdraw('first', a);
     assert.deepEqual(await titled('customer', p, TAKEN), [{
       type: 'applicationUpdate', title: TAKEN, body: 'سحب مقاول أول عرضه على طلبك',
       target_type: 'request', target_id: p, actor_id: id.first, by_system: false,
     }]);
-    await requote('first', a); await withdraw('first', a);
-    assert.equal((await titled('customer', p, TAKEN)).length, 2, 'the second withdrawal was coalesced away');
-    for (const who of ['first', 'stranger']) assert.deepEqual(await titled(who, p, TAKEN), [], `${who} was told`);
+    assert.deepEqual(await refusalOf(() => requote('first', a)), { code: '23514', constraint: 'quote_withdrawn' });
+    await withdraw('second', b);
+    assert.deepEqual((await titled('customer', p, TAKEN)).map((n) => [n.actor_id, n.body]), [
+      [id.first, 'سحب مقاول أول عرضه على طلبك'],
+      [id.second, 'سحب مقاول ثان عرضه على طلبك'],
+    ], 'the second withdrawal was coalesced away, or the refused re-file told the customer');
+    for (const who of ['first', 'second', 'stranger']) assert.deepEqual(await titled(who, p, TAKEN), [], `${who} was told`);
   });
 
   test('the budget: four an hour per quote — the fifth is refused by name, changes nothing and tells nobody', async () => {
@@ -175,7 +191,7 @@ describe('a withdrawal tells the customer, every time, within a budget (applicat
     const { a } = await file('first', p, 750);
     for (let i = 1; i <= 4; i++) {
       await withdraw('first', a);
-      await requote('first', a);
+      await putBack(a);
     }
     assert.equal((await titled('customer', p, TAKEN)).length, 4, 'a withdrawal inside the budget was not told');
     assert.deepEqual(await refusalOf(() => withdraw('first', a)), { code: '54000', constraint: 'withdraw_limit' });

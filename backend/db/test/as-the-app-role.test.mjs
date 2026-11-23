@@ -1152,17 +1152,20 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     });
   });
 
-  test('a turned-down contractor quotes again, as production lets them', async () => {
-    // Locking `status` made `rejected` and `withdrawn` terminal for the
-    // contractor, which `firestore.rules` never was (`mokawlon-3a`, by value).
+  test('a turned-down contractor does not quote again, nor one who withdrew (0510), and nothing moves', async () => {
+    // Locking `status` made `rejected` and `withdrawn` terminal for the contractor's own UPDATE,
+    // which `firestore.rules` never was (`mokawlon-3a`, by value), and the re-file door was the
+    // way back. Since 0510 (the owner, 23 Nov 2026) a refused or a withdrawn quote is closed for
+    // good: the door answers each by its own name, and the row keeps its standing and its moment.
     await asApp(fixture.stranger, 'user', async (q) => {
-      await q('SELECT application_requote($1)', [rivalApp]);
-      // Undecided again, so without the decision's moment either (`mokawlon-2f`).
-      const back = (await q('SELECT status::text AS s, decided_at FROM applications WHERE id=$1',
+      await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
+        (e) => e.code === '23514' && e.constraint === 'quote_refused');
+      const kept = (await q('SELECT status::text AS s, decided_at FROM applications WHERE id=$1',
         [rivalApp])).rows[0];
-      assert.deepEqual([back.s, back.decided_at], ['pending', null]);
+      assert.equal(kept.s, 'rejected');
+      assert.ok(kept.decided_at, 'a refused re-file cleared the moment of the refusal');
     });
-    // And a contractor who withdrew by mistake is not locked out either.
+    // And a contractor who withdrew is not let back either.
     const another = (await owner.query(
       `INSERT INTO requests (customer_id, slug, details, status, published_at)
        VALUES ($1, 'دهان-فيلا-' || substr(md5(random()::text), 1, 6), 'دهان فيلا', 'open', now())
@@ -1172,10 +1175,12 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       [another, fixture.contractor])).rows[0].id;
     await asApp(fixture.contractor, 'user', async (q) => {
       await q('SELECT application_withdraw($1)', [q3]);
-      await q('SELECT application_requote($1)', [q3]);
-      const back = (await q('SELECT status::text AS s, withdrawn_at FROM applications WHERE id=$1',
+      await assert.rejects(() => q('SELECT application_requote($1)', [q3]),
+        (e) => e.code === '23514' && e.constraint === 'quote_withdrawn');
+      const kept = (await q('SELECT status::text AS s, withdrawn_at FROM applications WHERE id=$1',
         [q3])).rows[0];
-      assert.deepEqual([back.s, back.withdrawn_at], ['pending', null]);
+      assert.equal(kept.s, 'withdrawn');
+      assert.ok(kept.withdrawn_at, 'a refused re-file cleared the moment of the withdrawal');
     });
   });
 
@@ -1191,12 +1196,12 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     });
   });
 
-  test('and not onto a project that has already hired', async () => {
+  test('and on a project that has already hired, it is still the quote\'s own answer (0510 reads no project)', async () => {
     await asApp(fixture.customer, 'user', async (q) => {
       await q(`SELECT application_decide($1, 'approved')`, [mine]);
       await q("SELECT set_config('app.account_id',$1,true)", [fixture.stranger]);
       await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
-        (e) => e.code === '23514' && e.constraint === 'project_open');
+        (e) => e.code === '23514' && e.constraint === 'quote_refused');
     });
   });
 
@@ -1250,7 +1255,7 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       await q(`SELECT application_decide($1, 'approved')`, [mine]);
       await q("SELECT set_config('app.account_id',$1,true)", [fixture.contractor]);
       await assert.rejects(() => q('UPDATE applications SET price = 900000 WHERE id = $1', [mine]),
-        (e) => e.code === '23514' && /terms no longer change/.test(e.message));
+        (e) => e.code === '23514' && /hired quote is the deal that was agreed/.test(e.message));
       await assert.rejects(() => q(
         `INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount)
          VALUES ($1, 1, 'extra', 'دفعة إضافية', 1)`, [mine]),

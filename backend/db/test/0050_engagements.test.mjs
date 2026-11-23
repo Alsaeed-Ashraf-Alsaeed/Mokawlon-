@@ -164,7 +164,7 @@ describe('approving a quote lands as one transaction', () => {
     // which was only worth showing because the quote could still be edited
     // after the hire — and it should not have been (`mokawlon-e6`).
     await assert.rejects(() => db.query('UPDATE applications SET price = 999999 WHERE id=$1', [s.app]),
-      (e) => e.code === '23514' && /terms no longer change/.test(e.message));
+      (e) => e.code === '23514' && /hired quote is the deal that was agreed/.test(e.message));
     // The loader is the one writer the freeze lets through, and even then the
     // engagement keeps what was agreed.
     await db.query('BEGIN');

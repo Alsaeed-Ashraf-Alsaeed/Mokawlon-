@@ -3,9 +3,9 @@
 // door and every re-filing through the contractor's, as the app role, signed in.
 //
 //   N  a turned-out quote is refused `quote_not_picked` while the hire stands AND after an un-hire puts the project back to open;
-//      its mark and its terms stay. Beside it, a quote refused on its own re-files while the project is open (the owner's pick:
-//      «رفض» alone keeps today's rule), a withdrawn one too, and on a hired project an unmarked quote still answers `project_open`
-//      (the order: the quote's own mark first, then the project).
+//      its mark and its terms stay. Beside it, a quote refused on its own and a withdrawn one: 0485 kept them re-fileable while the
+//      project was open (the owner's pick of 18 Nov); since 0510 (the owner, 23 Nov 2026) they are closed too, and answer by their
+//      own names, `quote_refused` and `quote_withdrawn`, on the hired project and the reopened one alike.
 //   C  the customer bringing the quote back themselves clears the mark (0479's follower), and a pending quote is then simply
 //      pending: the refusal is the contractor's door only.
 //   O  the order of the three refusals a turned-out quote could meet: a stranger is answered `quote_is_yours` (one answer, no
@@ -77,9 +77,11 @@ const row = async (id) => {
 };
 const projectState = async (id) => (await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s;
 const NOT_PICKED = { code: '23514', constraint: 'quote_not_picked' };
+const REFUSED = { code: '23514', constraint: 'quote_refused' };
+const WITHDRAWN = { code: '23514', constraint: 'quote_withdrawn' };
 
 describe('0485 an offer another was picked over stays closed', () => {
-  test('N: refused while the hire stands and after an un-hire; a quote refused alone, and a withdrawn one, still re-file', async () => {
+  test('N: refused while the hire stands and after an un-hire; a quote refused alone, and a withdrawn one, are closed too (0510)', async () => {
     const customer = await mk('عميل', false), winner = await mk('مقاول أ'), lost = await mk('مقاول ب');
     const alone = await mk('مقاول ج'), gone = await mk('مقاول د');
     const req = await project(customer);
@@ -93,9 +95,9 @@ describe('0485 an offer another was picked over stays closed', () => {
 
     // While the hire stands: the quote's own reason, not the project's.
     assert.deepEqual(await refusal(() => requote(lost, ql)), NOT_PICKED);
-    // An unmarked quote on the same hired project still meets the project's answer (the order).
-    assert.deepEqual(await refusal(() => requote(alone, qa)), { code: '23514', constraint: 'project_open' });
-    assert.deepEqual(await refusal(() => requote(gone, qg)), { code: '23514', constraint: 'project_open' });
+    // An unmarked quote on the same hired project meets its own answer too (0510 reads no project).
+    assert.deepEqual(await refusal(() => requote(alone, qa)), REFUSED);
+    assert.deepEqual(await refusal(() => requote(gone, qg)), WITHDRAWN);
 
     // The un-hire puts the project back to open. The turned-out quote is still closed, its mark and terms kept.
     await decide(customer, qw, 'pending');
@@ -103,10 +105,11 @@ describe('0485 an offer another was picked over stays closed', () => {
     assert.deepEqual(await refusal(() => requote(lost, ql)), NOT_PICKED);
     assert.deepEqual(await row(ql), ['rejected', true, 9000]);
 
-    // The owner's pick: a quote refused on its own re-files while the project is open, and so does a withdrawn one.
-    await requote(alone, qa);
-    await requote(gone, qg);
-    assert.deepEqual([(await row(qa))[0], (await row(qg))[0]], ['pending', 'pending']);
+    // 0510 (the owner, 23 Nov 2026), over the pick of 18 Nov: a quote refused on its own, and a withdrawn one, stay closed while
+    // the project is open again.
+    assert.deepEqual(await refusal(() => requote(alone, qa)), REFUSED);
+    assert.deepEqual(await refusal(() => requote(gone, qg)), WITHDRAWN);
+    assert.deepEqual([await row(qa), await row(qg)], [['rejected', false, 10000], ['withdrawn', false, 10000]]);
   });
 
   test('C: the customer bringing it back clears the mark; the refusal is the contractor\'s door only', async () => {
