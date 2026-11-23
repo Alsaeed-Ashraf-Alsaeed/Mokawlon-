@@ -88,6 +88,7 @@ import { MAX_REQUEST_IMAGES } from "@/lib/models/askedService";
 import { ImagePicker } from "@/components/ImagePicker";
 import { keepDigits } from "@/lib/digits";
 import { wallRefusal } from "@/components/auth/wallChecks";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 import { DETAILS_FLOOR, detailsTooShort, loadQuoteEngine } from "@/components/quote/quoteChoice";
 import type { Channel } from "@/components/auth/signInEngine";
 import { OtpChannelPicker, SmsAnchor } from "@/components/auth/OtpChannelPicker";
@@ -440,6 +441,9 @@ export function QuoteRequestForm({
         return;
       }
     }
+    // Nafath before the write (requireNafath; 0498): signed in here or just now, the sheet over the form; closed unverified,
+    // nothing is sent and the request waits on its details, as typed.
+    if (!(await requireNafath())) return setStep("details");
     const photos = images.slice(0, MAX_REQUEST_IMAGES)
       .map((local) => staged.current.get(local))
       .filter((file): file is File => Boolean(file));
