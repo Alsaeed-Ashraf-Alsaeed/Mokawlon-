@@ -553,6 +553,15 @@ describe("the button as drawn", () => {
     expect(await html({ saved: true, look: "page" })).toContain("محفوظ");
   });
 
+  it("is the app's red (0xFFD1435B) once saved on a card and on the page, and not before", async () => {
+    expect(heartDart).toContain("? const Color(0xFFD1435B)");
+    const tokens = async (saved: boolean, look: string) => (/<button[^>]* class="([^"]*)"/.exec(await html({ saved, look }))?.[1] ?? "").split(" ");
+    for (const look of ["card", "page"]) {
+      expect(await tokens(true, look), `${look} saved`).toContain("text-[#D1435B]");
+      expect(await tokens(false, look), `${look} unsaved`).not.toContain("text-[#D1435B]");
+    }
+  });
+
   it("a press while one is under way is refused by the button itself", async () => {
     expect(await html({ saved: false, busy: true, look: "card" })).toContain("disabled");
     expect(await html({ saved: false, busy: false, look: "card" })).not.toContain("disabled");
