@@ -223,7 +223,7 @@ export function ChatRoomApi({
   if (rater.current === null) {
     rater.current = new RoomRating({ on: rating, about: initialAbout, gone: closure.gone }, {
       page: () => readMilestones(chatId),
-      rateCustomer: (requestId, stars, body) => sendCustomerRating(requestId, stars, body),
+      rateCustomer: (requestId, stars, body, criteria) => sendCustomerRating(requestId, stars, body, criteria),
     }, setRate);
   }
   if (closer.current === null) {
@@ -765,7 +765,7 @@ export function ChatRoomApi({
         otherName={name}
         projectTitle={about?.title || about?.summary || ""}
         onClose={() => r.closed()}
-        onRate={(stars, body) => void r.rate(stars, body)}
+        onRate={(stars, body, criteria) => void r.rate(stars, body, criteria)}
         onReviewed={() => r.reviewed()}
         onReviewRefused={(refused) => void r.reviewRefused(refused)}
         onReviewSending={(settled) => void r.reviewSending(settled)}

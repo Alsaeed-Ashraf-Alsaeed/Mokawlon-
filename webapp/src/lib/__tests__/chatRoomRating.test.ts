@@ -206,7 +206,11 @@ function rating(initial: { on?: RateView["on"]; about?: RoomAbout | null; gone?:
   const views: RateView[] = [];
   const doors: RateDoors = {
     page: () => { calls.push("page"); return new Promise((resolve) => pages.push(resolve as (a: unknown) => void)); },
-    rateCustomer: (id, stars, body) => { calls.push(`F4 ${id} ${stars} «${body}»`); return new Promise((resolve) => sends.push(resolve)); },
+    // The customer's scores ride after the words, only when some were chosen.
+    rateCustomer: (id, stars, body, criteria) => {
+      calls.push(`F4 ${id} ${stars} «${body}»${Object.keys(criteria).length > 0 ? ` ${JSON.stringify(criteria)}` : ""}`);
+      return new Promise((resolve) => sends.push(resolve));
+    },
   };
   const r = new RoomRating({ on: initial.on ?? null, about: initial.about ?? aboutOf("done"), gone: initial.gone ?? false }, doors, (v) => views.push(v));
   const page1 = async (a: unknown, n = 0) => { pages.splice(n, 1)[0](a); await settle(); };
@@ -315,6 +319,19 @@ describe("the flow: «قيّم …», the box, and what is said once it closes",
     // Not offered again in this room, whatever is opened.
     t.r.open();
     expect(t.v().box).toBeNull();
+  });
+
+  it("THE CONTRACTOR'S SCORES of the customer ride with the stars and the words to F4; none chosen, none sent (an empty set)", async () => {
+    const four = { paymentCommitment: 5, responsiveness: 3 };
+    const t = rating({ on: CONTRACTOR });
+    t.r.open();
+    void t.r.rate(4, "عميل ملتزم", four);
+    expect(t.calls).toEqual([`F4 req-1 4 «عميل ملتزم» ${JSON.stringify(four)}`]);
+    await t.send1({ taken: true });
+    const none = rating({ on: CONTRACTOR });
+    none.r.open();
+    void none.r.rate(4, "");
+    expect(none.calls).toEqual(["F4 req-1 4 «»"]);
   });
 
   it("ALREADY: «سبق أن قيّمت هذا المشروع», the box closed, and the page read again so the card says what the store says", async () => {
@@ -520,6 +537,17 @@ describe("the contractor's box over the wire: F4 by the project, and what its an
     expect(sent).toEqual([{ url: "/api/v1/requests/req-1/reviews", body: { rate: 4, body: "عميل ملتزم" } }]);
   });
 
+  it("the customer's scores go by name in the same POST, F4's `criteria`; a send with none carries no such key", async () => {
+    answer(201, { id: "rv-1" });
+    const four = { requirementsClarity: 4, paymentCommitment: 5, responsiveness: 3, agreementCommitment: 2 };
+    expect(await sendCustomerRating("req-1", 5, "عميل ملتزم", four)).toEqual({ taken: true });
+    expect(await sendCustomerRating("req-1", 5, "عميل ملتزم", {})).toEqual({ taken: true });
+    expect(sent).toEqual([
+      { url: "/api/v1/requests/req-1/reviews", body: { rate: 5, body: "عميل ملتزم", criteria: four } },
+      { url: "/api/v1/requests/req-1/reviews", body: { rate: 5, body: "عميل ملتزم" } },
+    ]);
+  });
+
   it("already: its words, never tried again", async () => {
     answer(409, { error: { code: "already_reviewed" } });
     expect(await sendCustomerRating("req-1", 4, "")).toEqual({ taken: false, already: true, message: RATE_CUSTOMER_ALREADY, again: false });
@@ -548,7 +576,7 @@ describe("the contractor's box over the wire: F4 by the project, and what its an
     const { readMilestones } = await vi.importActual<typeof import("@/lib/api/milestones")>("@/lib/api/milestones");
     const views: RateView[] = [];
     const r = new RoomRating({ on: null, about: aboutOf("cancelled"), gone: false }, {
-      page: () => readMilestones(T), rateCustomer: (id, s, b) => sendCustomerRating(id, s, b),
+      page: () => readMilestones(T), rateCustomer: (id, s, b, c) => sendCustomerRating(id, s, b, c),
     }, (v) => views.push(v));
     await r.thread(aboutOf("cancelled"), false);
     expect(asked).toEqual([`/api/v1/chats/${T}/milestones`]);
@@ -670,6 +698,22 @@ describe("the room: R3 at the foot of the conversation", () => {
     // Filed reads nothing more; a box closed by hand reads nothing either.
     (box().props.onClose as () => void)();
     expect(api.calls).toEqual(["page"]);
+  });
+
+  it("THE CONTRACTOR'S BOX sends from the room with its scores: the room's `onRate` reaches F4 with the customer's four, and the thanks follow", async () => {
+    const wireSent: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      wireSent.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null });
+      return new Response(JSON.stringify({ id: "rv-1" }), { status: 201, headers: { "Content-Type": "application/json" } });
+    });
+    open({ rating: CONTRACTOR });
+    (foot().props.onOpen as () => void)();
+    expect((box().props.view as RateView).box).toEqual(CONTRACTOR);
+    const four = { requirementsClarity: 4, paymentCommitment: 5, responsiveness: 3, agreementCommitment: 2 };
+    (box().props.onRate as (s: number, b: string, c: typeof four) => void)(5, "عميل ملتزم", four);
+    await vi.waitFor(() => expect(wireSent).toHaveLength(1));
+    expect(wireSent).toEqual([{ url: "/api/v1/requests/req-1/reviews", body: { rate: 5, body: "عميل ملتزم", criteria: four } }]);
+    await vi.waitFor(() => expect(foot().props.view).toMatchObject({ on: null, box: null, thanked: true }));
   });
 
   it("THE CUSTOMER'S SEND OUT when its box closes: the card waits for the form's answer, and opens nothing until it comes", async () => {

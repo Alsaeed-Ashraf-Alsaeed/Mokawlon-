@@ -23,6 +23,7 @@ import {
   type ProjectRole,
 } from "./projectMilestones";
 import { ABOUT_LEAD, ABOUT_UNTITLED, type AdvertKind } from "./chatCard";
+import type { ReviewCriteria } from "./reviewCompose";
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The thread's `about`, as the room's top card reads it
@@ -530,8 +531,8 @@ export type RateSent = { taken: true } | { taken: false; already: boolean; messa
 export interface RateDoors {
   /** GET /chats/:id/milestones: the hire's page, whose `canReview` says whether this person may rate the other now. */
   page(): Promise<ApiResult<MilestonesPage>>;
-  /** F4 from the contractor's box: the stars and the words about the customer, by the project. */
-  rateCustomer(requestId: string, stars: number, body: string): Promise<RateSent>;
+  /** F4 from the contractor's box: the stars, the words and the customer's four scores about the customer, by the project. */
+  rateCustomer(requestId: string, stars: number, body: string, criteria: ReviewCriteria): Promise<RateSent>;
 }
 
 /** What the room draws of R3. */
@@ -621,14 +622,14 @@ export class RoomRating {
     this.set({ box: this.v.on, boxSaid: null, said: null });
   }
 
-  /** The contractor's box: «أرسل التقييم» with the stars and the words. */
-  async rate(stars: number, body: string): Promise<void> {
+  /** The contractor's box: «أرسل التقييم» with the stars, the words and the customer's scores (none chosen: `{}`). */
+  async rate(stars: number, body: string, criteria: ReviewCriteria = {}): Promise<void> {
     const box = this.v.box;
     if (box === null || box.role !== "contractor" || this.v.sending) return;
     this.set({ sending: true, boxSaid: null });
     let sent: RateSent;
     try {
-      sent = await this.doors.rateCustomer(box.requestId, stars, body);
+      sent = await this.doors.rateCustomer(box.requestId, stars, body, criteria);
     } catch {
       sent = { taken: false, already: false, message: RATE_SEND_FAILED, again: true };
     }

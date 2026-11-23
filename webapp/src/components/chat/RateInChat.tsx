@@ -9,9 +9,11 @@
  * تعاملك مع …؟» for as long as the hire's page says this person may rate the other side (`RoomRating`, chatAbout.ts, which the room
  * keeps). «قيّم …» opens the box the project's page opens:
  *
- *  - the contractor's of the customer: the stars and the words (the completion card's RatingForm, the contractor's hint), sent by
- *    the project through F4 (RateCustomerCard's sendRating) — `sendCustomerRating`, which also says whether a refusal may be tried
- *    again, in the box, or is said by the room once the box closes;
+ *  - the contractor's of the customer: the box of the project's page («قيّم العميل», RateCustomerCard's CustomerRatingBox: the stars,
+ *    the customer's four detailed scores, the words, the note and the «أقر…» confirmation; a tap with no star or no confirmation
+ *    says which over the button), sent by the project through F4 with the four (reviews.ts's fileCustomerReview) —
+ *    `sendCustomerRating`, which also says whether a refusal may be tried again, in the box (over its button, as the app's
+ *    SendsFromBox says it), or is said by the room once the box closes;
  *  - the customer's of the contractor: the review form of the contractor's page (ReviewFormLive: the stars, the detailed scores, the
  *    words), filed by the contractor's account through F1 on THIS project — handed it, so nothing is asked and no job picker is drawn
  *    (the app's `_rate` opens the composer on the chat's project). It tells the room what its send came to, as the app's
@@ -29,13 +31,13 @@ import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { DELIBERATE, EASE, FAST, MEDIUM, STAGGER, seconds } from "@/lib/motion";
 import type { ApiResult } from "@/lib/api/client";
-import { rateOtherParty } from "@/lib/api/plans";
+import { fileCustomerReview } from "@/lib/api/reviews";
 import {
   RATE_THANKS, RATE_TITLE, chatRateLabel, chatRateQuestion, mayBeTriedAgain, type RateOn, type RateSent, type RateView,
 } from "@/lib/models/chatAbout";
 import { BACK_LABEL } from "@/lib/models/projectMilestones";
-import { RatingForm } from "@/components/me/PlanCompletionCard";
-import { RATE_CUSTOMER_TITLE } from "@/components/RateCustomerCard";
+import type { ReviewCriteria } from "@/lib/models/reviewCompose";
+import { CustomerRatingBox, RATE_CUSTOMER_TITLE, type RateCustomer } from "@/components/RateCustomerCard";
 import { MilestoneButton } from "@/components/milestones/MilestoneButton";
 import { MilestoneDialog, useDialogId } from "@/components/milestones/MilestoneDialog";
 import type { ReviewRefused } from "@/components/ReviewFormLive";
@@ -46,21 +48,26 @@ const ReviewFormLive = dynamic(() => import("@/components/ReviewFormLive").then(
 /** The app's star gold (review_widgets.dart's kStarGold). */
 export const STAR_GOLD = "#E8A33D";
 
+/** F4 as the chat's box files it: the stars, the words and the customer's scores by name, by the project (reviews.ts's
+ *  fileCustomerReview; plans.ts's rateOtherParty cannot carry scores). */
+const fileByProject: RateCustomer = (project, rate, body, criteria) => fileCustomerReview(project, { rate, body, criteria });
+
 /**
  * F4 from the chat's box, by the project: RateCustomerCard's sendRating — taken, already on record («سبق أن قيّمت هذا المشروع»), or
  * refused in the API's sentence («تعذر إضافة التقييم، حاول مرة أخرى» for no answer at all) — and whether a refusal may be tried
- * again (`mayBeTriedAgain`): no answer, the server's own failure, the meter. Loaded at the send, so the room's first paint carries
- * none of it. Never throws.
+ * again (`mayBeTriedAgain`): no answer, the server's own failure, the meter. The customer's four scores ride with the stars and the
+ * words (`criteria`, none when none were chosen). Loaded at the send, so the room's first paint carries none of it. Never throws.
  */
 export async function sendCustomerRating(
   requestId: string,
   stars: number,
   body: string,
-  rate: (project: string, rate: number, body?: string) => Promise<ApiResult<{ id: string }>> = rateOtherParty,
+  criteria: ReviewCriteria = {},
+  rate: RateCustomer = fileByProject,
 ): Promise<RateSent> {
   const seen: { answer: ApiResult<{ id: string }> | null } = { answer: null };
   const { sendRating } = await import("@/components/RateCustomerCard");
-  const sent = await sendRating(requestId, stars, body, async (project, r, b) => (seen.answer = await rate(project, r, b)));
+  const sent = await sendRating(requestId, stars, body, async (project, r, b, c) => (seen.answer = await rate(project, r, b, c)), criteria);
   if (sent.ok) return { taken: true };
   if (sent.already) return { taken: false, already: true, message: sent.message, again: false };
   const answer = seen.answer;
@@ -239,8 +246,8 @@ export interface RateBoxProps {
   /** The project's title, shown at the top of the customer's box as the app's composer shows it. */
   projectTitle: string;
   onClose: () => void;
-  /** The contractor's «أرسل التقييم». */
-  onRate: (stars: number, body: string) => void;
+  /** The contractor's «أرسل التقييم»: the stars, the words and the customer's scores by name (none chosen: `{}`). */
+  onRate: (stars: number, body: string, criteria: ReviewCriteria) => void;
   /** The customer's review filed (the app's `outcome.taken`): the room closes the box and thanks, for good. */
   onReviewed: () => void;
   /** The customer's review refused by name (`outcome.already`, `outcome.refused`): the room closes the box and says it. */
@@ -283,7 +290,6 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 export function RateBoxBody({
   view, box, headingId, otherId, otherName, projectTitle, onClose, onRate, onReviewed, onReviewRefused, onReviewSending,
 }: RateBoxProps & { box: RateOn; headingId: string }) {
-  const reduced = useReducedMotion() ?? false;
   let body: ReactNode;
   if (box.role === "contractor") {
     body = (
@@ -292,24 +298,11 @@ export function RateBoxBody({
           <h2 id={headingId} className="text-h3 font-extrabold text-ink">{RATE_CUSTOMER_TITLE}</h2>
           <CloseButton onClose={onClose} />
         </div>
+        {/* The project page's own box, as the app's CustomerReviewSheet is the one box wherever it opens. A failure worth another
+            try is its line over the button, where the reader is looking, and the box stays open with everything written. */}
         <div className="mt-4">
-          <RatingForm role="contractor" busy={view.sending} onRate={onRate} />
+          <CustomerRatingBox busy={view.sending} error={view.boxSaid} onRate={onRate} />
         </div>
-        <AnimatePresence initial={false}>
-          {view.boxSaid && (
-            <motion.p
-              key={view.boxSaid}
-              role="alert"
-              initial={reduced ? false : { opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: seconds(FAST), ease: EASE.enter }}
-              className="mt-3 text-center text-[0.85rem] font-semibold leading-relaxed text-[#c62828]"
-            >
-              {view.boxSaid}
-            </motion.p>
-          )}
-        </AnimatePresence>
       </div>
     );
   } else {
