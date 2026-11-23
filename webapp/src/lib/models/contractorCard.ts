@@ -34,6 +34,12 @@ import type { ContractorCard as CoreCard } from "../../../../backend/core/src/co
 export interface ContractorCardView {
   /** The contractor's page, which is also the card's React key. */
   href: string;
+  /**
+   * The contractor's own account id, what the heart saves by (L2 takes this and nothing else: the app's `SavedContractors.idOf`,
+   * «the API's own id; a row with none offers no heart»). `null` on a Firestore card, whose address is a phone and names nothing
+   * the API serves. An account id is not a phone, and the directory already answers it to anybody (C1).
+   */
+  saveId: string | null;
   name: string;
   imageUrl: string;
   verified: boolean;
@@ -63,6 +69,7 @@ export interface ContractorCardView {
 export function cardFromUser(u: UserModel): ContractorCardView {
   return {
     href: `/contractor/${encodeURIComponent(u.phone)}`,
+    saveId: null,
     // The live card's own fallback. The Postgres card has no number to fall back to.
     name: u.name || u.phone,
     imageUrl: u.imageUrl,
@@ -99,6 +106,7 @@ export function contractorCardFromCore(
   const joined = riyadhDay(c.joinedAt);
   return {
     href: `/contractor/${encodeURIComponent(c.slug ?? c.id)}`,
+    saveId: c.id,
     name: c.name.trim() || "مقاول",
     imageUrl: c.imageUrl,
     verified: c.verified,

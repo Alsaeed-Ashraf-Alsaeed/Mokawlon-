@@ -128,13 +128,16 @@ describe("the directory's filters reach core translated", () => {
     expect(down.seen).toHaveLength(1);
   });
 
-  it("each card is the card: trade labels in the contractor's order, the city's name, no phone, no ids", async () => {
+  it("each card is the card: trade labels in the contractor's order, the city's name, no phone, and the account's id in ONE place: `saveId`, what the heart saves by", async () => {
     const { db } = fakeDb([row()]);
     const { cards } = await contractorCardsFromPostgres(db, places, trades, {});
     expect(cards[0].trades).toEqual(["كهربائي", "سباك"]);
     expect(cards[0].city).toBe("الخرج");
     expect(cards[0].href).toBe("/contractor/moassasat-albinaa-7h3k");
-    expect(JSON.stringify(cards)).not.toMatch(/SENTINEL|9665|01890a5d/);
+    // The id the heart saves by (L2 takes the API's own id and nothing else; C1 serves it to anybody, and the profile page
+    // already carries it): in `saveId` alone, never in an address, a name or another field.
+    expect(cards[0].saveId).toBe("01890a5d-ac96-774b-bcce-b302099d0001");
+    expect(JSON.stringify(cards).replace(cards[0].saveId ?? "", "")).not.toMatch(/SENTINEL|9665|01890a5d/);
   });
 });
 

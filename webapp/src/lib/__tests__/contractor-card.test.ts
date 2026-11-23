@@ -29,7 +29,7 @@ import type { ContractorCard as CoreCard } from "../../../../backend/core/src/co
 /** THE DIRECTORY CARD'S PUBLIC SURFACE (8a), written out: editing it changes what the directory publishes. */
 const CARD_KEYS = [
   "available", "city", "href", "imageUrl", "joinedAt", "name", "portfolioCount", "rating", "respondsFast",
-  "response", "trades", "verified",
+  "response", "saveId", "trades", "verified",
 ];
 
 const PHONE = "+9665XXXXXXXX";
@@ -245,7 +245,7 @@ describe("the card as it renders", () => {
 
   it("an empty card prints no 'null', no NaN and no phone", () => {
     const empty: ContractorCardView = {
-      href: "/contractor/x", name: "مقاول", imageUrl: "", verified: false, city: null, rating: null, available: true,
+      href: "/contractor/x", saveId: null, name: "مقاول", imageUrl: "", verified: false, city: null, rating: null, available: true,
       trades: [], portfolioCount: 0, response: null, respondsFast: false, joinedAt: null,
     };
     const html = render(empty);

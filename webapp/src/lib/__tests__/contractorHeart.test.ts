@@ -1,0 +1,605 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE HEART ON A CONTRACTOR (the app's SaveContractorButton, on the directory's card, the home's strip and the contractor's own
+// page): its words held to the Dart, its rules (nothing on one's own card, nothing for a row with no account id, a guest's kept in
+// this browser), the ONE read a page makes for every heart on it, and what a press does. The components run as functions, their
+// state held by stand-ins for React's hooks, as saveToggle.test.ts does, so a press is the handler the browser calls.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0 }));
+vi.mock("react", async (original) => ({
+  ...(await original<object>()),
+  useState: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = typeof initial === "function" ? (initial as () => unknown)() : initial;
+    return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
+  },
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+}));
+vi.mock("@/components/nav/CardLink", async () => {
+  const react = await import("react");
+  return { CardLink: ({ href, className, children }: { href: string; className?: string; children?: React.ReactNode }) => react.createElement("a", { href, className }, children) };
+});
+vi.mock("next/image", async () => {
+  const react = await import("react");
+  return { default: ({ src, alt }: { src: string; alt: string }) => react.createElement("img", { src, alt }) };
+});
+
+import {
+  HEART_SAID,
+  HEART_SAID_MS,
+  HEART_TIP,
+  dropped,
+  guestContractorsStore,
+  heartState,
+  pressHeart,
+  sayHeart,
+  sendContractor,
+  signedInContractors,
+  viewerAccountStore,
+  type IdsStore,
+  type Sent,
+  type SignedInDeps,
+  type ViewerStore,
+} from "@/components/contractors/savedContractors";
+import { contractorCardFromCore, cardFromUser, type ContractorCardView } from "@/lib/models/contractorCard";
+import { userFromJson } from "@/lib/models/user";
+import type { ContractorCard as CoreCard } from "../../../../backend/core/src/contractors.ts";
+
+const SRC = join(__dirname, "..", "..");
+const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
+const site = (p: string) => readFileSync(join(SRC, p), "utf8");
+const heartDart = repo("mobile-app/lib/ui/widgets/request/save_contractor_button.dart");
+
+const C1 = "01890a5d-ac96-774b-bcce-b302099d0001";
+const C2 = "01890a5d-ac96-774b-bcce-b302099d0002";
+const C3 = "01890a5d-ac96-774b-bcce-b302099d0003";
+const ME = "01890a5d-ac96-774b-bcce-b302099d00aa";
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+type El = { type: unknown; props: Record<string, unknown> };
+function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
+  if (Array.isArray(node)) { for (const n of node) all(n, pick, out); return out; }
+  if (!node || typeof node !== "object" || !("props" in node)) return out;
+  const el = node as El;
+  if (pick(el)) out.push(el);
+  all(el.props.children, pick, out);
+  return out;
+}
+
+beforeEach(() => { hooks.states = []; hooks.i = 0; });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
+
+describe("the heart says what the app's says", () => {
+  it("its tooltips, word for word: «حفظ في المفضلة» and, once saved, «إزالة من المفضلة»", () => {
+    expect(heartDart).toContain(`tooltip: saved ? '${HEART_TIP.on}' : '${HEART_TIP.off}',`);
+    expect([HEART_TIP.on, HEART_TIP.off]).toEqual(["إزالة من المفضلة", "حفظ في المفضلة"]);
+  });
+
+  it("its confirmation, word for word, for the app's two seconds, as the site's toast", () => {
+    expect(heartDart).toContain(`nowSaved ? '${HEART_SAID.on}' : '${HEART_SAID.off}',`);
+    expect(heartDart).toContain("duration: const Duration(seconds: 2),");
+    expect([HEART_SAID.on, HEART_SAID.off, HEART_SAID_MS]).toEqual(["تمت الإضافة إلى المفضلة", "تمت الإزالة من المفضلة", 2000]);
+    const said: unknown[][] = [];
+    sayHeart(true, (...a) => said.push(a));
+    sayHeart(false, (...a) => said.push(a));
+    expect(said).toEqual([
+      ["تمت الإضافة إلى المفضلة", { tone: "success", duration: 2000 }],
+      ["تمت الإزالة من المفضلة", { tone: "info", duration: 2000 }],
+    ]);
+  });
+
+  it("a filled heart in the app's red once saved, an outline before; the site draws the same two states", () => {
+    expect(heartDart).toContain("saved ? Icons.favorite : Icons.favorite_border,");
+    expect(heartDart).toContain("? const Color(0xFFD1435B)");
+    const src = site("components/contractors/ContractorHeart.tsx");
+    expect(src).toContain('fill={saved ? "currentColor" : "none"}');
+    expect(src).toContain("text-[#D1435B]");
+  });
+});
+
+describe("the heart's rules, as the app's", () => {
+  it("none for a row with no account id of its own, and none on the visitor's own card", () => {
+    expect(heartDart).toContain("final String id = SavedContractors.idOf(contractor);\n    if (id.isEmpty) return const SizedBox.shrink();");
+    expect(heartDart).toContain("if (viewerIsContractor(context, contractor)) return const SizedBox.shrink();");
+    const src = site("components/contractors/ContractorHeart.tsx");
+    expect(src).toContain('if (builtSignIn !== "api" || !id) return null;');
+    const list = new Set([C1]);
+    expect(heartState(list, null, C1)).toBe(true);
+    expect(heartState(list, null, C2)).toBe(false);
+    // Their own: the account arrives, and the heart leaves.
+    expect(heartState(list, C1, C1)).toBeNull();
+    expect(heartState(list, ME, C1)).toBe(true);
+    // Nothing until the list is read.
+    expect(heartState(null, null, C1)).toBeNull();
+  });
+
+  it("works for a guest, saving on this device alone: no account's phone is sent, the list is this browser's", () => {
+    expect(heartDart).toContain("ownerPhone: isGuestUser ? '' : (userPhone ?? ''),");
+    const src = site("components/contractors/ContractorHeart.tsx");
+    expect(src).toContain("<HeartLive id={id} look={look} store={guestContractors} send={null} viewer={NOBODY} />");
+    expect(src).toContain("useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false)");
+  });
+
+  it("is on the directory's card and the home's strip in the app, and on every site card (the one ContractorCard) that names an account", () => {
+    expect(repo("mobile-app/lib/ui/widgets/contractor_card.dart")).toContain("SaveContractorButton(contractor: worker, size: 18.r),");
+    expect(repo("mobile-app/lib/ui/widgets/home/rated_workers_carousel.dart")).toContain("child: SaveContractorButton(");
+    expect(site("components/ContractorCard.tsx")).toContain("{worker.saveId && <ContractorHeart id={worker.saveId} />}");
+  });
+});
+
+describe("a signed-in visitor's list: ONE read for the page, however many hearts ask", () => {
+  const ok = (ids: string[]) => ({ ok: true as const, status: 200, data: { ids } });
+  function world(first: string[] = [C1, C3]) {
+    const log = { order: [] as string[], reads: 0, watches: 0, stops: 0 };
+    const w = { list: first, answer: null as null | (() => ReturnType<SignedInDeps["read"]>), again: null as null | (() => void), log };
+    const deps: SignedInDeps = {
+      hand: async () => (log.order.push("hand"), 0),
+      read: () => { log.order.push("read"); log.reads += 1; return w.answer ? w.answer() : Promise.resolve(ok(w.list)); },
+      watch: (again) => { log.watches += 1; w.again = again; return () => { log.stops += 1; w.again = null; }; },
+    };
+    return { w, deps };
+  }
+
+  it("the guest's list joins the account first, then one L1 read serves twelve hearts; one later asks nothing", async () => {
+    const { w, deps } = world();
+    const store = signedInContractors(deps);
+    expect(store.snapshot()).toBeNull();
+    const offs = Array.from({ length: 12 }, () => store.subscribe(() => {}));
+    await vi.waitFor(() => expect(store.snapshot()).not.toBeNull());
+    expect(w.log.order).toEqual(["hand", "read"]);
+    expect([...(store.snapshot() ?? [])]).toEqual([C1, C3]);
+    store.subscribe(() => {});
+    expect(w.log.reads).toBe(1);
+    // One watch for the page, however many hearts.
+    expect(w.log.watches).toBe(1);
+    offs.forEach((off) => off());
+  });
+
+  it("read again when the page is shown again, keeping the copy until the answer", async () => {
+    const { w, deps } = world();
+    const store = signedInContractors(deps);
+    store.subscribe(() => {});
+    await vi.waitFor(() => expect(store.snapshot()).not.toBeNull());
+    w.list = [C2];
+    w.again?.();
+    expect([...(store.snapshot() ?? [])]).toEqual([C1, C3]);
+    await vi.waitFor(() => expect([...(store.snapshot() ?? [])]).toEqual([C2]));
+    expect(w.log.reads).toBe(2);
+  });
+
+  it("the page's last heart gone, the copy is forgotten: the next page, or another account, reads its own list afresh", async () => {
+    const { w, deps } = world([C1]);
+    const store = signedInContractors(deps);
+    const off = store.subscribe(() => {});
+    await vi.waitFor(() => expect(store.snapshot()).not.toBeNull());
+    off();
+    expect(store.snapshot()).toBeNull();
+    expect(w.log.stops).toBe(1);
+    w.list = [C2];
+    store.subscribe(() => {});
+    await vi.waitFor(() => expect([...(store.snapshot() ?? [])]).toEqual([C2]));
+    expect(w.log.reads).toBe(2);
+  });
+
+  it("an answer to a read begun before the copy was forgotten is dropped, not drawn for the next page", async () => {
+    const { w, deps } = world();
+    let release: (v: ReturnType<typeof ok>) => void = () => {};
+    w.answer = () => new Promise((r) => { release = r; });
+    const store = signedInContractors(deps);
+    const off = store.subscribe(() => {});
+    await settle();
+    off();
+    release(ok([C1]));
+    await settle();
+    expect(store.snapshot()).toBeNull();
+  });
+
+  it("nobody signed in (L1's 401) takes the copy away; any other failure keeps what the page had", async () => {
+    const { w, deps } = world();
+    const store = signedInContractors(deps);
+    store.subscribe(() => {});
+    await vi.waitFor(() => expect(store.snapshot()).not.toBeNull());
+    w.answer = async () => ({ ok: false, status: 503, error: { code: "unavailable" } });
+    w.again?.();
+    await vi.waitFor(() => expect(w.log.reads).toBe(2));
+    await settle();
+    expect([...(store.snapshot() ?? [])]).toEqual([C1, C3]);
+    w.answer = async () => ({ ok: false, status: 401, error: { code: "unauthenticated" } });
+    w.again?.();
+    await vi.waitFor(() => expect(store.snapshot()).toBeNull());
+  });
+
+  it("the visitor's own press is kept in the copy at once, so every heart of the contractor agrees, and tells the page's hearts", async () => {
+    const { w, deps } = world();
+    const store = signedInContractors(deps);
+    let heard = 0;
+    store.subscribe(() => { heard += 1; });
+    await vi.waitFor(() => expect(store.snapshot()).not.toBeNull());
+    const before = heard;
+    store.set(C2, true);
+    expect(store.snapshot()?.has(C2)).toBe(true);
+    store.set(C1, false);
+    expect(store.snapshot()?.has(C1)).toBe(false);
+    expect(heard).toBe(before + 2);
+    expect(w.log.reads).toBe(1);
+  });
+});
+
+describe("a guest's list: this browser's storage, with no request at all", () => {
+  function browser(start: string[] = []) {
+    const b = { stored: start, reads: 0, writes: [] as string[][], heard: null as null | (() => void), stops: 0 };
+    const store = guestContractorsStore({
+      read: () => (b.reads += 1, [...b.stored]),
+      write: (ids) => { b.writes.push(ids); b.stored = ids; },
+      hear: (changed) => { b.heard = changed; return () => { b.stops += 1; b.heard = null; }; },
+    });
+    return { b, store };
+  }
+
+  it("read from storage when the first heart asks, once for the page; null before, so no heart is drawn empty and then filled", () => {
+    const { b, store } = browser([C1]);
+    expect(store.snapshot()).toBeNull();
+    const offs = [store.subscribe(() => {}), store.subscribe(() => {}), store.subscribe(() => {})];
+    expect([...(store.snapshot() ?? [])]).toEqual([C1]);
+    expect(b.reads).toBe(1);
+    offs.forEach((off) => off());
+    expect(b.stops).toBe(1);
+    expect(store.snapshot()).toBeNull();
+  });
+
+  it("a press is written to storage and kept in the copy; another tab's save is heard", async () => {
+    const { b, store } = browser();
+    let heard = 0;
+    store.subscribe(() => { heard += 1; });
+    store.set(C1, true);
+    store.set(C2, true);
+    store.set(C1, false);
+    expect(b.writes).toEqual([[C1], [C1, C2], [C2]]);
+    expect([...(store.snapshot() ?? [])]).toEqual([C2]);
+    const before = heard;
+    b.stored = [C3];
+    b.heard?.();
+    expect([...(store.snapshot() ?? [])]).toEqual([C3]);
+    expect(heard).toBe(before + 1);
+  });
+
+  it("the live one reads and writes the app's key for the list, and hears that key's change alone", () => {
+    const src = site("components/contractors/savedContractors.ts");
+    expect(src).toContain("read: () => readGuestSaved(browserStorage(), GUEST_CONTRACTORS_KEY),");
+    expect(src).toContain("write: (ids) => writeGuestSaved(ids, browserStorage(), GUEST_CONTRACTORS_KEY),");
+    expect(src).toContain("if (e.key === GUEST_CONTRACTORS_KEY) changed();");
+  });
+});
+
+describe("the visitor's own account: ONE read for the page", () => {
+  it("asked once however many hearts ask, answered to each; read again when the page is shown again; forgotten with the last heart", async () => {
+    let asks = 0;
+    let answer: string | null = ME;
+    let again: (() => void) | null = null;
+    const store = viewerAccountStore({ ask: async () => (asks += 1, answer), watch: (a) => { again = a; return () => { again = null; }; } });
+    expect(store.snapshot()).toBeNull();
+    const offs = Array.from({ length: 12 }, () => store.subscribe(() => {}));
+    await vi.waitFor(() => expect(store.snapshot()).toBe(ME));
+    expect(asks).toBe(1);
+    answer = C1;
+    again?.();
+    await vi.waitFor(() => expect(store.snapshot()).toBe(C1));
+    expect(asks).toBe(2);
+    offs.forEach((off) => off());
+    expect(store.snapshot()).toBeNull();
+    expect(again).toBeNull();
+  });
+
+  it("an answer that says nothing (a refusal, no network) is «not theirs»; a refusal as one's own profile teaches it", async () => {
+    const store = viewerAccountStore({ ask: async () => null, watch: () => () => {} });
+    store.subscribe(() => {});
+    await settle();
+    expect(store.snapshot()).toBeNull();
+    store.learn(C2);
+    expect(store.snapshot()).toBe(C2);
+  });
+
+  it("an answer begun before the last heart left is dropped", async () => {
+    let release: (v: string | null) => void = () => {};
+    const store = viewerAccountStore({ ask: () => new Promise((r) => { release = r; }), watch: () => () => {} });
+    const off = store.subscribe(() => {});
+    off();
+    release(ME);
+    await settle();
+    expect(store.snapshot()).toBeNull();
+  });
+
+  it("is the profile's own read: GET /me, by the path askIfMine shares, answering the account's id alone", async () => {
+    const { askMyAccountId } = await import("@/lib/api/ownAdvert");
+    const sent: string[] = [];
+    const fetcher = vi.fn(async (url: string) => {
+      sent.push(url);
+      return new Response(JSON.stringify({ id: ME, role: "contractor" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as unknown as typeof fetch;
+    vi.stubGlobal("document", { cookie: "mk_in=1" });
+    const [a, b] = await Promise.all([askMyAccountId(fetcher), askMyAccountId(fetcher)]);
+    expect([a, b]).toEqual([ME, ME]);
+    expect(sent).toEqual(["/api/v1/me"]);
+    vi.stubGlobal("document", { cookie: "" });
+    expect(await askMyAccountId(fetcher)).toBeNull();
+  });
+});
+
+describe("what a press does", () => {
+  function parts(sendAnswer: Sent | null, start: string[] = [C1]) {
+    const log: string[] = [];
+    let ids: Set<string> = new Set(start);
+    const store: IdsStore = {
+      subscribe: () => () => {},
+      snapshot: () => ids,
+      set: (id, on) => { log.push(`${on ? "save" : "unsave"} ${id}`); const n = new Set(ids); if (on) n.add(id); else n.delete(id); ids = n; },
+      reset: () => {},
+    };
+    const learned: string[] = [];
+    const viewer: ViewerStore = { subscribe: () => () => {}, snapshot: () => null, learn: (id) => learned.push(id), reset: () => {} };
+    const sent: Array<[string, boolean]> = [];
+    const send = sendAnswer === null ? null : async (id: string, on: boolean) => (log.push("send"), sent.push([id, on]), sendAnswer);
+    const said: boolean[] = [];
+    return { store, viewer, send, log, learned, sent, said, ids: () => ids, run: (id: string, on: boolean) => pressHeart(id, on, { store, send, viewer, say: (o) => said.push(o) }) };
+  }
+
+  it("the heart changes at once, then the press is sent, and the word is said for a press the list took", async () => {
+    const p = parts("taken");
+    expect(await p.run(C2, true)).toBe("taken");
+    expect(p.log).toEqual([`save ${C2}`, "send"]);
+    expect(p.sent).toEqual([[C2, true]]);
+    expect(p.said).toEqual([true]);
+    expect(p.ids().has(C2)).toBe(true);
+    await p.run(C1, false);
+    expect(p.said).toEqual([true, false]);
+    expect(p.ids().has(C1)).toBe(false);
+  });
+
+  it("a guest's press is this browser's alone: nothing is sent, and the word is said", async () => {
+    const p = parts(null);
+    expect(await p.run(C2, true)).toBe("taken");
+    expect(p.sent).toEqual([]);
+    expect(p.said).toEqual([true]);
+    expect(p.ids().has(C2)).toBe(true);
+  });
+
+  it("a refusal puts the heart back and says nothing; a refusal as one's own profile also teaches the page whose it is", async () => {
+    const refused = parts("refused");
+    expect(await refused.run(C2, true)).toBe("refused");
+    expect(refused.ids().has(C2)).toBe(false);
+    expect(refused.said).toEqual([]);
+    expect(refused.learned).toEqual([]);
+    const unsave = parts("refused", [C1]);
+    await unsave.run(C1, false);
+    expect(unsave.ids().has(C1)).toBe(true);
+    const own = parts("self");
+    expect(await own.run(C2, true)).toBe("self");
+    expect(own.ids().has(C2)).toBe(false);
+    expect(own.said).toEqual([]);
+    expect(own.learned).toEqual([C2]);
+  });
+
+  it("L2 saves by the account's id and L3 unsaves it; 409 `self` is the visitor's own profile, 404 and any failure leave the list as it was", async () => {
+    const calls: string[] = [];
+    const answer = (r: unknown) => async (kind: string, id: string) => (calls.push(`${kind} ${id}`), r as never);
+    const send = (save: unknown, unsave: unknown) => ({ save: answer(save) as never, unsave: answer(unsave) as never });
+    expect(await sendContractor(C1, true, send({ ok: true, status: 204, data: null }, null))).toBe("taken");
+    expect(await sendContractor(C1, false, send(null, { ok: true, status: 204, data: null }))).toBe("taken");
+    expect(calls).toEqual([`contractor ${C1}`, `contractor ${C1}`]);
+    const self = { ok: false, status: 409, error: { code: "conflict", reason: "self" } };
+    expect(await sendContractor(C1, true, send(self, null))).toBe("self");
+    expect(await sendContractor(C1, true, send({ ok: false, status: 409, error: { code: "conflict", reason: "other" } }, null))).toBe("refused");
+    expect(await sendContractor(C1, true, send({ ok: false, status: 404, error: { code: "not_found" } }, null))).toBe("refused");
+    expect(await sendContractor(C1, false, send(null, { ok: false, status: 500, error: { code: "internal" } }))).toBe("refused");
+  });
+
+  it("the live press goes to PUT and DELETE /me/saved/contractor/:id, by the API's own id", async () => {
+    const sent: string[] = [];
+    vi.stubGlobal("document", { cookie: "mk_in=1" });
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      sent.push(`${init?.method ?? "GET"} ${url}`);
+      return new Response(null, { status: 204 });
+    }));
+    expect(await sendContractor(C1, true)).toBe("taken");
+    expect(await sendContractor(C1, false)).toBe("taken");
+    expect(sent).toEqual([`PUT /api/v1/me/saved/contractor/${C1}`, `DELETE /api/v1/me/saved/contractor/${C1}`]);
+  });
+});
+
+describe("the heart over its stores (HeartLive), and the choice between a guest's and a signed-in visitor's", () => {
+  async function load(cookie: string) {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    vi.stubGlobal("document", { cookie });
+    vi.resetModules();
+    const heart = await import("@/components/contractors/ContractorHeart");
+    const stores = await import("@/components/contractors/savedContractors");
+    return { ...heart, ...stores };
+  }
+  const fakeStore = (ids: string[]) => {
+    let set = new Set(ids);
+    const calls: Array<[string, boolean]> = [];
+    const store: IdsStore = {
+      subscribe: () => () => {},
+      snapshot: () => set,
+      set: (id, on) => { calls.push([id, on]); const n = new Set(set); if (on) n.add(id); else n.delete(id); set = n; },
+      reset: () => {},
+    };
+    return { store, calls, now: () => set };
+  };
+  const nobody: ViewerStore = { subscribe: () => () => {}, snapshot: () => null, learn: () => {}, reset: () => {} };
+
+  it("a guest gets the browser's list and sends nothing; a signed-in visitor gets the account's list, sent to L2/L3", async () => {
+    const guest = await load("");
+    const g = guest.ContractorHeart({ id: C1 }) as unknown as El;
+    expect([g.props.store === guest.guestContractors, g.props.send, g.props.viewer === guest.NOBODY]).toEqual([true, null, true]);
+    const member = await load("mk_in=1");
+    const m = member.ContractorHeart({ id: C1 }) as unknown as El;
+    expect([m.props.store === member.savedContractors, m.props.send === member.sendContractor, m.props.viewer === member.viewerAccount]).toEqual([true, true, true]);
+    expect(member.ContractorHeart({ id: "" })).toBeNull();
+  });
+
+  it("draws nothing on a Firebase build, where a card is addressed by a phone that names nothing the API serves", async () => {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "");
+    vi.stubGlobal("document", { cookie: "mk_in=1" });
+    vi.resetModules();
+    const { ContractorHeart } = await import("@/components/contractors/ContractorHeart");
+    expect(ContractorHeart({ id: C1 })).toBeNull();
+  });
+
+  it("draws the saved heart for a saved contractor, the outline for another, and nothing on the visitor's own card or before the list is read", async () => {
+    const { HeartLive, HeartButton } = await load("mk_in=1");
+    const draw = (ids: string[] | null, id: string, viewer: ViewerStore = nobody) => {
+      hooks.i = 0;
+      const f = fakeStore(ids ?? []);
+      const store = ids === null ? { ...f.store, snapshot: () => null } : f.store;
+      const tree = HeartLive({ id, look: "card", store, send: null, viewer });
+      return all(tree, (e) => e.type === HeartButton)[0]?.props ?? null;
+    };
+    expect(draw([C1], C1)?.saved).toBe(true);
+    expect(draw([C1], C2)?.saved).toBe(false);
+    expect(draw(null, C1)).toBeNull();
+    expect(draw([C1], C1, { ...nobody, snapshot: () => C1 })).toBeNull();
+    expect(draw([C1], C1, { ...nobody, snapshot: () => ME })?.saved).toBe(true);
+  });
+
+  it("a press toggles through pressHeart: the heart fills at once, sends, and a second press unfills it", async () => {
+    const { HeartLive, HeartButton } = await load("mk_in=1");
+    const f = fakeStore([]);
+    const sent: Array<[string, boolean]> = [];
+    const send = async (id: string, on: boolean): Promise<Sent> => (sent.push([id, on]), "taken");
+    const draw = () => {
+      hooks.i = 0;
+      return all(HeartLive({ id: C1, look: "card", store: f.store, send, viewer: nobody }), (e) => e.type === HeartButton)[0].props;
+    };
+    expect([draw().saved, draw().busy]).toEqual([false, false]);
+    await (draw().onPress as () => Promise<void>)();
+    expect(f.now().has(C1)).toBe(true);
+    expect(sent).toEqual([[C1, true]]);
+    expect([draw().saved, draw().busy]).toEqual([true, false]);
+    await (draw().onPress as () => Promise<void>)();
+    expect(sent).toEqual([[C1, true], [C1, false]]);
+    expect(draw().saved).toBe(false);
+  });
+
+  it("a press while the last is under way is not taken twice", async () => {
+    const { HeartLive, HeartButton } = await load("mk_in=1");
+    const f = fakeStore([]);
+    let release: (v: Sent) => void = () => {};
+    const sent: boolean[] = [];
+    const send = (_id: string, on: boolean) => new Promise<Sent>((r) => { sent.push(on); release = r; });
+    const draw = () => {
+      hooks.i = 0;
+      return all(HeartLive({ id: C1, look: "card", store: f.store, send, viewer: nobody }), (e) => e.type === HeartButton)[0].props;
+    };
+    const first = (draw().onPress as () => Promise<void>)();
+    expect(draw().busy).toBe(true);
+    await (draw().onPress as () => Promise<void>)();
+    expect(sent).toEqual([true]);
+    release("taken");
+    await first;
+    expect(draw().busy).toBe(false);
+  });
+});
+
+describe("the button as drawn", () => {
+  async function html(props: Record<string, unknown>) {
+    const { HeartButton } = await import("@/components/contractors/ContractorHeart");
+    return renderToStaticMarkup(createElement(HeartButton, props as never));
+  }
+
+  it("says its tooltip in its label and title, and whether it is pressed", async () => {
+    const off = await html({ saved: false, look: "card" });
+    expect(off).toContain('aria-pressed="false"');
+    expect(off).toContain(`aria-label="${HEART_TIP.off}"`);
+    expect(off).toContain(`title="${HEART_TIP.off}"`);
+    expect(off).toContain('fill="none"');
+    const on = await html({ saved: true, look: "card" });
+    expect(on).toContain('aria-pressed="true"');
+    expect(on).toContain(`aria-label="${HEART_TIP.on}"`);
+    expect(on).toContain('fill="currentColor"');
+  });
+
+  it("on a card it is a corner button the card's name row makes room for (`data-save`); on the page it is a labelled button with no corner", async () => {
+    const card = await html({ saved: false, look: "card" });
+    expect(card).toContain('data-save=""');
+    expect(card).toContain("absolute end-2.5 top-2.5 z-30");
+    expect(card).not.toContain("حفظ<");
+    const page = await html({ saved: false, look: "page" });
+    expect(page).not.toContain("data-save");
+    expect(page).toContain("حفظ");
+    expect(await html({ saved: true, look: "page" })).toContain("محفوظ");
+  });
+
+  it("a press while one is under way is refused by the button itself", async () => {
+    expect(await html({ saved: false, busy: true, look: "card" })).toContain("disabled");
+    expect(await html({ saved: false, busy: false, look: "card" })).not.toContain("disabled");
+  });
+});
+
+describe("the card", () => {
+  const core = (over: Partial<CoreCard> = {}): CoreCard => ({
+    id: C1, slug: "moassasat-albinaa-7h3k", name: "مؤسسة البناء", imageUrl: "", aboutMe: "", cityId: 1, regionId: 1, verified: true,
+    isAvailable: true, ratingCount: 0, ratingAvg: null, overall: { count: 0, avg: null }, trades: [], portfolioCount: 0,
+    responseMinutes: null, joinedAt: "2025-01-02", ...over,
+  });
+  const names = { trades: [] as string[], city: null };
+  const draw = async (worker: ContractorCardView, dropWhenUnsaved = false) => {
+    const { ContractorCard } = await import("@/components/ContractorCard");
+    return (ContractorCard as unknown as (p: unknown) => unknown)({ worker, dropWhenUnsaved });
+  };
+
+  it("a Postgres card names the contractor's account for the heart; a Firestore card, addressed by a phone, names none", () => {
+    expect(contractorCardFromCore(core(), names).saveId).toBe(C1);
+    const fs = cardFromUser(userFromJson({ name: "مؤسسة البناء" }, "+9665XXXXXXXX"));
+    expect(fs.saveId).toBeNull();
+  });
+
+  it("the heart is a SIBLING of the card's link, in the card's own wrapper, handed the account's id — never inside the link", async () => {
+    const { ContractorHeart } = await import("@/components/contractors/ContractorHeart");
+    const { CardLink } = await import("@/components/nav/CardLink");
+    const tree = await draw(contractorCardFromCore(core(), names));
+    const hearts = all(tree, (e) => e.type === ContractorHeart);
+    expect(hearts.map((h) => h.props.id)).toEqual([C1]);
+    const links = all(tree, (e) => e.type === CardLink);
+    expect(links).toHaveLength(1);
+    expect(all(links[0].props.children, (e) => e.type === ContractorHeart)).toEqual([]);
+    const wrapper = all(tree, (e) => e.type === "div" && String(e.props.className).includes("group/ctr"))[0];
+    expect(String(wrapper.props.className)).toContain("relative");
+    expect(all(wrapper.props.children, (e) => e.type === ContractorHeart || e.type === CardLink)).toHaveLength(2);
+  });
+
+  it("a card with no account id draws no heart, and the name's row makes room only once a heart is drawn", async () => {
+    const { ContractorHeart } = await import("@/components/contractors/ContractorHeart");
+    const tree = await draw(cardFromUser(userFromJson({ name: "مؤسسة البناء" }, "+9665XXXXXXXX")));
+    expect(all(tree, (e) => e.type === ContractorHeart)).toEqual([]);
+    expect(site("components/ContractorCard.tsx")).toContain("group-has-[[data-save]]/ctr:pe-8");
+  });
+
+  it("the saved list's card leaves with its heart (`dropWhenUnsaved`); every other list's stays", async () => {
+    const { DropWhenUnsaved } = await import("@/components/contractors/DropWhenUnsaved");
+    const view = contractorCardFromCore(core(), names);
+    const saved = await draw(view, true) as El;
+    expect(saved.type).toBe(DropWhenUnsaved);
+    expect(saved.props.id).toBe(C1);
+    expect((await draw(view, false) as El).type).toBe("li");
+    expect((await draw(cardFromUser(userFromJson({ name: "x" }, "+9665XXXXXXXX")), true) as El).type).toBe("li");
+    expect(dropped(new Set([C2]), C1)).toBe(true);
+    expect(dropped(new Set([C1]), C1)).toBe(false);
+    expect(dropped(null, C1)).toBe(false);
+  });
+
+  it("the card's markup around the link is its wrapper alone: no heart is in the server's HTML (it draws on the client, once the list is read)", async () => {
+    vi.stubGlobal("document", { cookie: "" });
+    const { ContractorCard } = await import("@/components/ContractorCard");
+    const html = renderToStaticMarkup(createElement("ul", null, createElement(ContractorCard, { worker: contractorCardFromCore(core(), names) })));
+    expect(html).not.toContain('data-save=""');
+    expect(html).toContain('<ul><li class="rise-in" style="--i:0"><div class="group/ctr relative h-full"><a href="/contractor/moassasat-albinaa-7h3k"');
+  });
+});

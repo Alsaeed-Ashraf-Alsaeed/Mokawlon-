@@ -10,6 +10,8 @@ import {
   BUSY_NOW, NEW_CONTRACTOR, cardStarsWords, type CardStars, type ContractorCardView,
 } from "@/lib/models/contractorCard";
 import { responseBadgeWords } from "@/lib/models/user";
+import { ContractorHeart } from "@/components/contractors/ContractorHeart";
+import { DropWhenUnsaved } from "@/components/contractors/DropWhenUnsaved";
 
 /**
  * One contractor in a list.
@@ -29,117 +31,128 @@ import { responseBadgeWords } from "@/lib/models/user";
  *
  * It takes a `ContractorCardView`, not a `UserModel` (8a): both databases map into that
  * shape, and on the new platform no address carries a phone (`contractorCard.ts`).
+ *
+ * The heart (the app's `SaveContractorButton`, drawn on its card at the end of the top row) is a sibling of the link, never
+ * inside it, over the card's end corner, and makes the name's row room once it is drawn. It draws on the new backend's cards
+ * alone (the card names the contractor's account, `saveId`) and costs the page no read of its own per card
+ * (`ContractorHeart`). `dropWhenUnsaved` is the saved list's: the row leaves as its heart is taken off.
  */
 export function ContractorCard({
   worker,
   index = 0,
+  dropWhenUnsaved = false,
 }: {
   worker: ContractorCardView;
   index?: number;
+  dropWhenUnsaved?: boolean;
 }) {
   const response = worker.response;
   const joined = agoLabel(worker.joinedAt);
   const works = worker.portfolioCount;
 
-  return (
+  const row = (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
-      <CardLink
-        href={worker.href}
-        className="group panel lift relative flex h-full flex-col overflow-hidden p-5"
-      >
-        {/* A wash of the brand tint that rises behind the card on hover: opacity only, so it costs no layout. */}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-accent-soft/70 to-transparent opacity-0 transition-opacity duration-medium group-hover:opacity-100"
-        />
-        <div className="relative flex gap-4">
-          <Image
-            src={personPhoto(worker.imageUrl, "contractor")}
-            alt=""
-            width={96}
-            height={96}
-            className="size-20 shrink-0 rounded-2xl bg-tint object-cover ring-2 ring-transparent transition-[transform,scale,box-shadow] duration-medium ease-out group-hover:scale-[1.04] group-hover:ring-accent/30 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+      <div className="group/ctr relative h-full">
+        <CardLink
+          href={worker.href}
+          className="group panel lift relative flex h-full flex-col overflow-hidden p-5"
+        >
+          {/* A wash of the brand tint that rises behind the card on hover: opacity only, so it costs no layout. */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-accent-soft/70 to-transparent opacity-0 transition-opacity duration-medium group-hover:opacity-100"
           />
+          <div className="relative flex gap-4">
+            <Image
+              src={personPhoto(worker.imageUrl, "contractor")}
+              alt=""
+              width={96}
+              height={96}
+              className="size-20 shrink-0 rounded-2xl bg-tint object-cover ring-2 ring-transparent transition-[transform,scale,box-shadow] duration-medium ease-out group-hover:scale-[1.04] group-hover:ring-accent/30 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+            />
 
-          <div className="min-w-0 flex-1">
-            {/* The name whole on up to two lines, then cut: one cut line said «مؤسسة ضحـ…» at three cards to a row (V6's look
-                pass, 19 Nov 2026). The badge sits on its first line. */}
-            <div className="flex items-start gap-1.5">
-              <h3 data-card-name className="line-clamp-2 min-w-0 text-[17px] font-bold leading-snug text-ink">
-                {worker.name}
-              </h3>
-              {worker.verified && (
-                <span className="mt-[3px] flex shrink-0">
-                  <VerifiedBadge />
+            <div className="min-w-0 flex-1">
+              {/* The name whole on up to two lines, then cut: one cut line said «مؤسسة ضحـ…» at three cards to a row (V6's look
+                  pass, 19 Nov 2026). The badge sits on its first line. */}
+              <div className="flex items-start gap-1.5 transition-[padding] duration-fast group-has-[[data-save]]/ctr:pe-8">
+                <h3 data-card-name className="line-clamp-2 min-w-0 text-[17px] font-bold leading-snug text-ink">
+                  {worker.name}
+                </h3>
+                {worker.verified && (
+                  <span className="mt-[3px] flex shrink-0">
+                    <VerifiedBadge />
+                  </span>
+                )}
+              </div>
+
+              {/* The city, and beside it the «busy» pill: under the name, where its words show whole (the app's 15 Nov 2026
+                  move); no city, no pin. */}
+              {(worker.city || !worker.available) && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {worker.city && (
+                    <p className="flex min-w-0 items-center gap-1.5 truncate text-sm text-ink-muted">
+                      <PinIcon />
+                      {worker.city}
+                    </p>
+                  )}
+                  {!worker.available && <BusyPill />}
+                </div>
+              )}
+
+              {/* The stars under the name, not at the card's end: there they left the name 69–92px in a phone's snap card (88%
+                  of 390) and cut «مؤسسة فوز…»; under it the name has the whole column, 147–170px (V8's measure, 19 Nov 2026). */}
+              <RatingPill stars={worker.rating} />
+            </div>
+          </div>
+
+          {worker.trades.length > 0 && (
+            <ul className="relative mt-4 flex flex-wrap gap-1.5">
+              {worker.trades.slice(0, 3).map((s) => (
+                <li
+                  key={s}
+                  className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent"
+                >
+                  {s}
+                </li>
+              ))}
+              {worker.trades.length > 3 && (
+                <li className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">
+                  +{worker.trades.length - 3}
+                </li>
+              )}
+            </ul>
+          )}
+
+          {(response || works > 0 || joined) && (
+            <div className="relative mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/60 pt-3.5 text-xs text-ink-faint">
+              {response && (
+                <span
+                  className={
+                    worker.respondsFast ? "font-semibold text-accent" : undefined
+                  }
+                >
+                  {responseBadgeWords(response)}
                 </span>
               )}
+              {works > 0 && (
+                <span>
+                  {works}{" "}
+                  {works === 1
+                    ? "عمل سابق"
+                    : works === 2
+                      ? "عملان سابقان"
+                      : "أعمال سابقة"}
+                </span>
+              )}
+              {joined && <span className="ms-auto">انضم {joined}</span>}
             </div>
-
-            {/* The city, and beside it the «busy» pill: under the name, where its words show whole (the app's 15 Nov 2026
-                move); no city, no pin. */}
-            {(worker.city || !worker.available) && (
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                {worker.city && (
-                  <p className="flex min-w-0 items-center gap-1.5 truncate text-sm text-ink-muted">
-                    <PinIcon />
-                    {worker.city}
-                  </p>
-                )}
-                {!worker.available && <BusyPill />}
-              </div>
-            )}
-
-            {/* The stars under the name, not at the card's end: there they left the name 69–92px in a phone's snap card (88%
-                of 390) and cut «مؤسسة فوز…»; under it the name has the whole column, 147–170px (V8's measure, 19 Nov 2026). */}
-            <RatingPill stars={worker.rating} />
-          </div>
-        </div>
-
-        {worker.trades.length > 0 && (
-          <ul className="relative mt-4 flex flex-wrap gap-1.5">
-            {worker.trades.slice(0, 3).map((s) => (
-              <li
-                key={s}
-                className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent"
-              >
-                {s}
-              </li>
-            ))}
-            {worker.trades.length > 3 && (
-              <li className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">
-                +{worker.trades.length - 3}
-              </li>
-            )}
-          </ul>
-        )}
-
-        {(response || works > 0 || joined) && (
-          <div className="relative mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/60 pt-3.5 text-xs text-ink-faint">
-            {response && (
-              <span
-                className={
-                  worker.respondsFast ? "font-semibold text-accent" : undefined
-                }
-              >
-                {responseBadgeWords(response)}
-              </span>
-            )}
-            {works > 0 && (
-              <span>
-                {works}{" "}
-                {works === 1
-                  ? "عمل سابق"
-                  : works === 2
-                    ? "عملان سابقان"
-                    : "أعمال سابقة"}
-              </span>
-            )}
-            {joined && <span className="ms-auto">انضم {joined}</span>}
-          </div>
-        )}
-      </CardLink>
+          )}
+        </CardLink>
+        {worker.saveId && <ContractorHeart id={worker.saveId} />}
+      </div>
     </li>
   );
+  return dropWhenUnsaved && worker.saveId ? <DropWhenUnsaved id={worker.saveId}>{row}</DropWhenUnsaved> : row;
 }
 
 /**

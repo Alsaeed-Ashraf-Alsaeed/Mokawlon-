@@ -25,3 +25,14 @@ export function askIfMine(o: Owned, fetcher: typeof fetch = fresh): Promise<ApiR
   asking.set(path, read);
   return read;
 }
+
+/**
+ * The visitor's own account id (B1, GET /me), or null when nothing says it (nobody signed in, a refusal, no network): what a
+ * list of contractor cards compares each card's account with, to leave the heart off the visitor's own (the app's
+ * `viewerIsContractor`). The same read as a profile's `askIfMine`, by the same path, so a page that holds both asks once.
+ */
+export async function askMyAccountId(fetcher: typeof fetch = fresh): Promise<string | null> {
+  const r = await askIfMine({ accountId: "" }, fetcher);
+  const id = r.ok && r.status === 200 ? (r.data as { id?: unknown } | null)?.id : null;
+  return typeof id === "string" && id !== "" ? id : null;
+}
