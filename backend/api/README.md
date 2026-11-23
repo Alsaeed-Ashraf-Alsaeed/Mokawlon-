@@ -486,13 +486,12 @@ boards will not expect:
   still saves.
 * **No publish trigger.** `requests` carries three triggers and none guards status; a project
   is born `pending` by the column DEFAULT.
-* **An edit tells the applicants — from a door, once a quarter hour** (H4g-1c, 0299). Every
-  contractor with a pending quote or the hire priced it against the old content, and the phone
-  used to write `requestEdited` into their inboxes itself. `editRequest` calls
-  `request_edit_tells_applicants` in its own transaction — a refused edit tells nobody — and the
-  door re-derives the actor (not yours and not there are one refusal), never tells the customer,
-  and tells each applicant once per quarter hour, so three saves fixing typos are one edit to
-  them. Its "told already" check has its own partial index, measured like 0298's.
+* **No edit tells the applicants any more** (0511). Since 0511 nobody edits a project in place:
+  `editRequest` refuses `edit_locked` unless a moderator refused or took the project down, and
+  then `request_replace` makes a NEW pending project and soft-deletes the old one, ending its
+  offers and telling each contractor once with the deletion notice. So `editRequest` no longer
+  calls `request_edit_tells_applicants` (H4g-1c, 0299) or `request_resubmit` (0486); both stay in
+  SQL with EXECUTE revoked from the app-facing roles.
 * **Two galleries.** `siteUploadIds` is what the place looks like now, `inspirationUploadIds`
   what the customer wants — six EACH, ordinals restarting per kind, and they are one save.
   A picture may not appear in both, which `uniqueItems` cannot catch because it guards each
