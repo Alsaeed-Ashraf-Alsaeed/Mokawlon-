@@ -26,6 +26,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Sheet } from "@/components/ui/Sheet";
 import { REMOVE_FAILED, UPDATE_FAILED, type MyPropertyRow } from "./myPropertyEngine";
 import { sayAlert } from "./sayToast";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 type Open = "deal" | "remove" | null;
 
@@ -60,6 +61,9 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
   }, [settled]);
 
   async function write(flags: PropertyFlags, otherwise: string = UPDATE_FAILED) {
+    // Switched back on, or taken back from closed, it is offered again: Nafath first (requireNafath; 0498). Pausing,
+    // reserving and closing are never asked.
+    if ((flags.isActive === true || (flags.dealStatus !== undefined && property.dealStatus === "closed")) && !(await requireNafath())) return;
     setBusy(true);
     try {
       const done = await (await loadMyPropertyEngine()).setFlags(property.id, flags);
