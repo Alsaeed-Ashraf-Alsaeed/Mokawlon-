@@ -95,9 +95,17 @@ export function geocodeUrl(query: string, params: Record<string, string>): strin
 
 const spots = new Map<string, Centre | null>();
 
+/**
+ * The lookups that are out, by district: a second ask while the first is out JOINS it instead of starting its own (place_geo.dart's
+ * `_inFlight`; the review of the app's 2068655fd: a rebuild that removed the pin AND changed the place, and a place picked
+ * while the map was still being made, each asked the geocoder twice for the same spot).
+ */
+const inFlight = new Map<string, Promise<Centre | null>>();
+
 /** Forgets every answer; for tests. */
 export function forgetDistrictSpots(): void {
   spots.clear();
+  inFlight.clear();
 }
 
 const keyOf = (city: string, district: string) => `${city.trim()}|${district.trim()}`;
@@ -128,17 +136,31 @@ function pick(body: unknown, district: string, cityCentre: Centre, radius: numbe
 /**
  * The spot of `district` of `city`; null when it is not known (no centre for the city, the geocoder does not name it, it
  * answered a district of another place, or the request failed). Cached either way, except an outage.
+ *
+ * ONE request per district at a time: a second ask while the first is out joins it (`inFlight`) instead of starting its own, and
+ * a lookup that ends, answered or failed, gives up its place in line, so the next ask after a failure asks again.
  */
-export async function districtCentre(city: string, district: string): Promise<Centre | null> {
+export function districtCentre(city: string, district: string): Promise<Centre | null> {
   const c = city.trim();
   const d = district.trim();
-  if (!c || !d || !mapsConfigured()) return null;
+  if (!c || !d || !mapsConfigured()) return Promise.resolve(null);
   const key = keyOf(c, d);
-  if (spots.has(key)) return spots.get(key) ?? null;
+  if (spots.has(key)) return Promise.resolve(spots.get(key) ?? null);
   // Its own centre: boxing the search round the REGION's capital for a town the site has no centre for would look for
   // the district in the wrong place.
   const cityCentre = ownCentre(c);
-  if (!cityCentre) return null;
+  if (!cityCentre) return Promise.resolve(null);
+  const joined = inFlight.get(key);
+  if (joined) return joined;
+  const lookup = lookUp(c, d, key, cityCentre).finally(() => {
+    inFlight.delete(key);
+  });
+  inFlight.set(key, lookup);
+  return lookup;
+}
+
+/** One request for the spot of a district, asked once and answered once (`districtCentre` shares it). */
+async function lookUp(c: string, d: string, key: string, cityCentre: Centre): Promise<Centre | null> {
   let found: Centre | null = null;
   let answered = false;
   const stop = new AbortController();
