@@ -172,10 +172,13 @@ export function PlanCompletionCard({
     void settle(stars, body, criteria);
   };
   // The customer's box files by the plan's own door too (F4, by the project): a failure worth another try is the form's own to say inside
-  // itself (`again`), and a refusal for good closes it (`again: false`: the form tells its opener, which closes the box).
+  // itself (`again`), and a refusal for good closes it (`again: false`: the form tells its opener, which closes the box). A refusal is
+  // said by the PAGE, once, as the box closes on it (`settle`), so the form is handed no sentence of its own: the closing box is kept
+  // on screen for its exit (MilestoneDialog's 260 ms), and would repeat the toast in red while it fades (the Opus review of hH, L1).
   const fileFromBox = async (stars: number, body: string, criteria: ReviewCriteria): Promise<ReviewFiled> => {
     const came = await settle(stars, body, criteria);
-    return came.kind === "taken" ? { ok: true } : { ok: false, message: came.say, again: came.kind === "retry" };
+    if (came.kind === "taken") return { ok: true };
+    return came.kind === "retry" ? { ok: false, message: came.say, again: true } : { ok: false, message: "", again: false };
   };
   const view: RateView = { on: null, box: open ? { requestId, role: role === "contractor" ? "contractor" : "customer" } : null, sending: busy, boxSaid: said, thanked: false, said: null };
 

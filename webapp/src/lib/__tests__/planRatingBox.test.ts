@@ -305,7 +305,8 @@ describe("what a send comes to: the box says a retry, the page says the rest, ea
     // The form says it inside itself (`again`), the card's box sentence is the contractor's box's: said once, and the page says nothing.
     expect(card.told).toEqual(["thanks"]);
     card.answer.next.push(refused("لا تملك صلاحية هذا الإجراء"));
-    expect(await file(3, "", {})).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء", again: false });
+    // A refusal for good is said by the page, once, so the form is handed no sentence (see «the fading box repeats nothing», below).
+    expect(await file(3, "", {})).toEqual({ ok: false, message: "", again: false });
     expect(card.told).toEqual(["thanks", "not: لا تملك صلاحية هذا الإجراء"]);
     expect(card.box().props.view).toMatchObject({ box: null });
     expect(card.asked).toEqual([[5, "ممتاز", { workmanship: 4, cleanliness: 2 }], [3, "", {}], [3, "", {}]]);
@@ -394,6 +395,45 @@ describe("the form's own door: `file` in place of the engine's F1, nothing named
     await form.tap();
     expect(told).toEqual(["sent"]);
     expect(answers).toEqual([]);
+  });
+
+  it("the fading box repeats nothing: a refusal for good is the page's toast alone, and the box says no line of its own while it fades (the Opus review of hH, L1)", async () => {
+    for (const say of ["لا تملك صلاحية هذا الإجراء", PLAN_RATING_ALREADY]) {
+      const card = mountCard();
+      (card.button().props.onClick as () => void)();
+      card.answer.next.push(refused(say));
+      const file = card.box().props.file as (s: number, b: string, c: Record<string, number>) => Promise<{ ok: boolean; message?: string; again?: boolean }>;
+      const filed = await file(4, "", {});
+      expect(filed, say).toEqual({ ok: false, message: "", again: false });
+      // The form, handed that answer as its own door's: it tells its opener it was refused (which closes the box), and draws no red line.
+      const told: Array<[string, string?]> = [];
+      const form = mountForm({
+        subjectName: "مؤسسة السباكة", projectId: "req-1", subject: undefined, file: async () => filed,
+        onSent: () => told.push(["sent"]), onRefused: (r: { message: string }) => told.push(["refused", r.message]),
+      });
+      form.press("4 من ٥");
+      form.swear();
+      await form.tap();
+      expect(form.lines(), say).toEqual([]);
+      expect(told, say).toEqual([["refused", ""]]);
+      // The page says it once.
+      expect(card.told, say).toEqual([`not: ${say}`]);
+    }
+  });
+
+  it("CONTROL: a failure worth another try is still said inside the box, over the button", async () => {
+    const card = mountCard();
+    (card.button().props.onClick as () => void)();
+    card.answer.next.push(retry());
+    const file = card.box().props.file as (s: number, b: string, c: Record<string, number>) => Promise<unknown>;
+    const filed = await file(4, "", {});
+    expect(filed).toEqual({ ok: false, message: RATE_SEND_FAILED, again: true });
+    const form = mountForm({ subjectName: "مؤسسة السباكة", projectId: "req-1", subject: undefined, file: async () => filed });
+    form.press("4 من ٥");
+    form.swear();
+    await form.tap();
+    expect(form.lines()).toEqual([RATE_SEND_FAILED]);
+    expect(card.told).toEqual([]);
   });
 
   it("with no door and no contractor named, a send says the app's catch-all and files nothing", async () => {
