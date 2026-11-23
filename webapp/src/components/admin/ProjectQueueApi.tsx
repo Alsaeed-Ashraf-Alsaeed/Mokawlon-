@@ -120,7 +120,7 @@ export function ProjectQueueApi({ initial }: { initial: ProjectRowApi[] }) {
             <div className="mt-3 rounded-card bg-tint/40 p-3 text-xs leading-relaxed text-ink-muted">
               <p>العميل: {r.customerName || COPY.noName}</p>
               {r.budget && <p>{budgetLine(r.budget)}</p>}
-              {r.previousNote && <p>سبب الرفض السابق: {r.previousNote}</p>}
+              {r.previousLine && <p>{r.previousLine}</p>}
             </div>
 
             <div className="mt-3 flex flex-wrap gap-1.5">

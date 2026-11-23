@@ -26,6 +26,7 @@ const QUEUED = vi.hoisted((): QueuedRequest => ({
   customerId: "01890a5d-ac96-774b-bcce-b302099d0022", customerName: "أبو فهد", customerImageUrl: null,
   // 22:30 UTC is the next day in Riyadh (+03): the row's day is Riyadh's, as the Firebase half's stamp is.
   postedAt: "2026-10-26T22:30:00.000Z", updatedAt: "2026-10-26T22:30:00.000Z",
+  previous: null,
 }));
 vi.mock("../../../../backend/core/src/request-admin.ts", () => ({
   requestQueue: async (_tx: unknown, opts: unknown) => (core.asked.push(opts), [QUEUED]),
@@ -52,14 +53,14 @@ describe("what a row carries to the browser", () => {
     expect(row).toEqual({
       id: QUEUED.id, place: "الرياض", day: "2026-10-27", isUrgent: true, details: QUEUED.details,
       services: ["سباكة", "بلاط"], photos: ["https://files.example/s1.webp", "https://files.example/i1.webp"],
-      customerName: "أبو فهد", budget: { min: 15000, max: 0 }, previousNote: "أضف صوراً للموقع",
+      customerName: "أبو فهد", budget: { min: 15000, max: 0 }, previousLine: "سبب الرفض السابق: أضف صوراً للموقع",
     });
     for (const withheld of [QUEUED.customerId, QUEUED.slug, "renovation", "labourAndMaterials"]) {
       expect(JSON.stringify(row)).not.toContain(withheld);
     }
     expect(budgetLine({ min: 15000, max: 0 })).toBe("الميزانية: 15000 – — ريال");
     const bare = projectRow({ ...QUEUED, budgetMin: 0, budgetMax: 0, reviewNote: " ", isUrgent: false }, { place: null, services: [] });
-    expect([bare.budget, bare.previousNote, bare.place, bare.isUrgent]).toEqual([null, null, null, false]);
+    expect([bare.budget, bare.previousLine, bare.place, bare.isUrgent]).toEqual([null, null, null, false]);
   });
 
   it("fifty at most, each city and its trades by name; no sign-in reads nothing", async () => {

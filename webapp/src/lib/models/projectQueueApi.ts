@@ -28,8 +28,26 @@ export interface ProjectRowApi {
   customerName: string;
   /** The budget line's two ends; null where the customer stated neither. */
   budget: { min: number; max: number } | null;
-  /** The previous refusal's note, which the customer has since answered with an edit; null where there is none. */
-  previousNote: string | null;
+  /** The line about an earlier refusal, whole, or null where there is none (`previousLine`): «أُعيد إرساله بعد رفض سابق: …» on a project that
+   *  REPLACES a refused or taken-down one (0511, M9), «سبب الرفض السابق: …» on one refused in place. */
+  previousLine: string | null;
+}
+
+/** The moderators' card of a project that replaces a refused one (`kResentAfterRefusalLine`, request_queue_api_page.dart, 0511). */
+export const RESENT_AFTER_REFUSAL = "أُعيد إرساله بعد رفض سابق";
+
+/**
+ * What the card says of an earlier refusal (request_queue_api_page.dart, 0511): on a project that REPLACES a refused or taken-down one
+ * (D20's `previous` is not null) «أُعيد إرساله بعد رفض سابق: <what that refusal said>», and just «أُعيد إرساله بعد رفض سابق» when it said
+ * nothing (a refusal that carried no reason); on one refused in place, as before, «سبب الرفض السابق: <note>» while it has a note.
+ */
+export function previousLine(previous: { reviewNote: string } | null | undefined, reviewNote: string): string | null {
+  if (previous) {
+    const said = previous.reviewNote.trim();
+    return said === "" ? RESENT_AFTER_REFUSAL : `${RESENT_AFTER_REFUSAL}: ${said}`;
+  }
+  const kept = given(reviewNote);
+  return kept === null ? null : `سبب الرفض السابق: ${kept}`;
 }
 
 const given = (s: string | null | undefined): string | null => (s && s.trim() ? s.trim() : null);
@@ -39,6 +57,8 @@ export function projectRow(
   r: {
     id: string; details: string; reviewNote: string; budgetMin: number; budgetMax: number; isUrgent: boolean;
     sitePhotos: string[]; inspirationPhotos: string[]; customerName: string; postedAt: string;
+    /** 0511 (M9), through `replaces`: what the refusal this project answers said, or null for any other project. */
+    previous: { reviewNote: string } | null;
   },
   names: { place: string | null; services: string[] },
 ): ProjectRowApi {
@@ -52,7 +72,7 @@ export function projectRow(
     photos: [...r.sitePhotos, ...r.inspirationPhotos],
     customerName: r.customerName,
     budget: r.budgetMin > 0 || r.budgetMax > 0 ? { min: r.budgetMin, max: r.budgetMax } : null,
-    previousNote: given(r.reviewNote),
+    previousLine: previousLine(r.previous, r.reviewNote),
   };
 }
 
