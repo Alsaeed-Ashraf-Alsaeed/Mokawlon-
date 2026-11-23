@@ -18,12 +18,9 @@
 
 /* --------------------------------------------------------- bid defaults */
 
-export type Materials = "unspecified" | "included" | "excluded";
-
 export interface BidDefaults {
   message: string;
   validDays: number;
-  materials: Materials;
 }
 
 /** `BidDefaults.maxMessageLength`. */
@@ -32,6 +29,9 @@ export const MAX_BID_MESSAGE = 500;
 const BID_KEYS = {
   message: "bidDefaultMessage",
   validDays: "bidDefaultValidDays",
+  // «شروط السعر» left the offer sheet (the owner, 20 Nov 2026: «pricing constraints toggel now remove it»; the app's
+  // 945127ae0), so «عرضي الافتراضي» asks no materials answer any more. The key is never read: a value an older version saved
+  // is removed on the next save, as `BidDefaults.save` removes it, and by «مسح الافتراضيات».
   materials: "bidDefaultMaterials",
 } as const;
 
@@ -51,12 +51,10 @@ export const MAX_BID_VALID_DAYS = 3650;
 const DEFAULT_BIDS: BidDefaults = {
   message: "",
   validDays: 0,
-  materials: "unspecified",
 };
 
 export function readBidDefaults(): BidDefaults {
   try {
-    const materials = localStorage.getItem(BID_KEYS.materials) as Materials | null;
     const days = Number(localStorage.getItem(BID_KEYS.validDays));
     return {
       message: localStorage.getItem(BID_KEYS.message) ?? DEFAULT_BIDS.message,
@@ -64,10 +62,6 @@ export function readBidDefaults(): BidDefaults {
         Number.isFinite(days) && days > 0
           ? Math.min(Math.trunc(days), MAX_BID_VALID_DAYS)
           : DEFAULT_BIDS.validDays,
-      materials:
-        materials === "included" || materials === "excluded" || materials === "unspecified"
-          ? materials
-          : DEFAULT_BIDS.materials,
     };
   } catch {
     return DEFAULT_BIDS;
@@ -87,7 +81,7 @@ export function writeBidDefaults(v: BidDefaults): void {
       BID_KEYS.validDays,
       String(Math.min(Math.max(Math.trunc(v.validDays) || 0, 0), MAX_BID_VALID_DAYS)),
     );
-    localStorage.setItem(BID_KEYS.materials, v.materials);
+    localStorage.removeItem(BID_KEYS.materials);
   } catch {
     /* A refused write is a setting that does not persist, not a broken page. */
   }

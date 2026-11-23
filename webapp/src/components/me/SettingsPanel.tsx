@@ -20,16 +20,8 @@ import {
   saveMuted,
   subscribePrefs,
   type BidDefaults,
-  type Materials,
   type NotificationChannel,
 } from "@/lib/prefs";
-
-/** `QuoteMaterials.label`, word for word. */
-const MATERIALS_LABEL: Record<Materials, string> = {
-  unspecified: "لم يحدد",
-  included: "شامل المواد",
-  excluded: "مصنعية فقط",
-};
 
 /**
  * Notification channels and quote defaults — both device-local, both restored
@@ -59,7 +51,7 @@ export function SettingsPanel() {
     // Must match `DEFAULT_BIDS`: this is what the server renders and what the
     // client renders while hydrating, so a different number here is a
     // hydration mismatch as well as a wrong default.
-    : { message: "", validDays: 0, materials: "unspecified" };
+    : { message: "", validDays: 0 };
 
   function toggle(channel: NotificationChannel) {
     if (!canMute(channel)) return;
@@ -145,33 +137,13 @@ export function SettingsPanel() {
             onChange={(e) => edit({ ...bids, message: e.target.value })}
             maxLength={MAX_BID_MESSAGE}
             rows={5}
-            placeholder="خبرتك، وطريقة تنفيذك، وما يشمله السعر عادة"
+            placeholder="خبرتك، وطريقة تنفيذك، وما يشمله السعر وما لا يشمله عادة"
             className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent leading-relaxed"
           />
           <span className="mt-1 block text-xs text-ink-faint tabular-nums">
             {bids.message.length} / {MAX_BID_MESSAGE}
           </span>
         </label>
-
-
-        <div className="mt-4">
-          <span className="mb-1.5 block font-medium">المواد</span>
-          <div className="flex flex-wrap gap-2">
-            {(Object.keys(MATERIALS_LABEL) as Materials[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={bids.materials === m}
-                onClick={() => edit({ ...bids, materials: m })}
-                className={`relative rounded-pill px-3 py-1.5 text-sm max-sm:min-w-11 max-sm:py-[9px] before:absolute before:inset-x-0 before:inset-y-[calc(50%-1.375rem)] before:content-[''] transition-colors duration-fast ${
-                  bids.materials === m ? "bg-accent text-white" : "bg-tint text-accent"
-                }`}
-              >
-                {MATERIALS_LABEL[m]}
-              </button>
-            ))}
-          </div>
-        </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button type="button" onClick={saveBids} disabled={!ready} className="btn btn-primary px-5 py-2 text-sm disabled:opacity-50">
