@@ -30,9 +30,9 @@ describe("the tabs and a row", () => {
   it("a published row links its page and carries the hide; a rejected one its reason and nothing to do; a pending one its badge", () => {
     const ID = "01890a5d-ac96-774b-bcce-b302099e0001";
     expect(historyRow("listing", { id: ID, status: "approved", reviewNote: "قديم", title: "أسمنت" }))
-      .toEqual({ id: ID, title: "أسمنت", status: "approved", badge: "منشور", reason: "", href: `/marketplace/${ID}`, hide: true });
+      .toEqual({ id: ID, title: "أسمنت", status: "approved", badge: "منشور", reason: "", href: `/marketplace/${ID}`, hide: true, pin: null });
     expect(historyRow("property", { id: ID, status: "rejected", reviewNote: "  الصور غير واضحة ", title: "فيلا" }))
-      .toEqual({ id: ID, title: "فيلا", status: "rejected", badge: "مرفوض", reason: "الصور غير واضحة", href: null, hide: false });
+      .toEqual({ id: ID, title: "فيلا", status: "rejected", badge: "مرفوض", reason: "الصور غير واضحة", href: null, hide: false, pin: null });
     expect(historyRow("ad", { id: ID, status: "pending", reviewNote: "", title: "خصم" })).toMatchObject({ badge: "قيد المراجعة", reason: "", href: null, hide: false });
     const long = "ت".repeat(80);
     expect(historyRow("request", { id: ID, status: "open", reviewNote: "", details: `${long}\nسطر ثان` }))

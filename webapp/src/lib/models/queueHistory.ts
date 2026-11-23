@@ -8,6 +8,7 @@
 // carries G3's «إخفاء المحتوى»; a rejected row its reason; no decision outside «قيد المراجعة».
 import { STATUS_LABEL } from "./askedService";
 import type { TakedownKind } from "./moderatorTakedown";
+import { savedPinOf, type SavedPin } from "./savedLocation";
 
 export type QueueTab = "all" | "pending" | "published" | "rejected";
 export type HistoryTab = Exclude<QueueTab, "pending">;
@@ -71,6 +72,9 @@ export interface HistoryRow {
   href: string | null;
   /** G3's hide, on a published row only. */
   hide: boolean;
+  /** Where the advertisement is, on a property's row (the app's history row opens the advert's page, which draws its
+   *  saved-location map, a rejected advert's included); null where none was placed, and on every other queue's. */
+  pin: SavedPin | null;
 }
 
 const PUBLIC: Record<QueueKind, (id: string) => string> = {
@@ -87,7 +91,7 @@ function projectTitle(details: string): string {
 /** One row of core's history (listingHistory, propertyHistory, adHistory, requestHistory) as the list draws it. */
 export function historyRow(
   kind: QueueKind,
-  r: { id: string; status: string; reviewNote: string; title?: string; details?: string },
+  r: { id: string; status: string; reviewNote: string; title?: string; details?: string; lat?: number | null; lng?: number | null; offerGroup?: string },
 ): HistoryRow {
   const live = isPublished(kind, r.status);
   return {
@@ -98,5 +102,6 @@ export function historyRow(
     reason: r.status === "rejected" ? r.reviewNote.trim() : "",
     href: live ? PUBLIC[kind](r.id) : null,
     hide: live,
+    pin: kind === "property" ? savedPinOf(r.lat, r.lng, r.offerGroup) : null,
   };
 }

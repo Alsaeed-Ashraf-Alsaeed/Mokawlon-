@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
+import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import {
   HISTORY_COPY, QUEUE_TABS, queueHref, type HistoryRow, type QueueKind, type QueueTab,
 } from "@/lib/models/queueHistory";
@@ -45,6 +46,20 @@ export function QueueHistory({ kind, tab, rows, next, paged }: {
               </div>
               {r.reason !== "" && (
                 <p className="mt-2 text-sm text-ink-muted"><span className="font-medium">{HISTORY_COPY.reason}</span> {r.reason}</p>
+              )}
+              {/* Where the advertisement is, on a property's row, as the queue's own rows draw it: the picture of its pin, and a press
+                  that opens the map, read-only, in Arabic (the app's history row opens the advert's page, which draws the same widget).
+                  A rejected advert has no public page to open, so this is where its pin is seen. */}
+              {r.pin && (
+                <SavedLocationMap
+                  lat={r.pin.lat}
+                  lng={r.pin.lng}
+                  mapsUrl={r.pin.mapsUrl}
+                  title={r.pin.title}
+                  zoom={r.pin.zoom}
+                  alt={`موقع ${r.title} على الخريطة`}
+                  className="mt-3"
+                />
               )}
               {(r.href || r.hide) && (
                 <div className="mt-3 flex flex-wrap items-start gap-4">

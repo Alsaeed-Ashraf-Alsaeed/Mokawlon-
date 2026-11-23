@@ -29,6 +29,20 @@ export function pinOf(lat: unknown, lng: unknown): { lat: number | null; lng: nu
     : { lat: null, lng: null };
 }
 
+/** An advert's pin as a moderator's row carries it: the pin, what its offer says of it, and the link built from it. */
+export interface SavedPin { lat: number; lng: number; title: string | null; zoom: number; mapsUrl: string }
+
+/**
+ * The pin of a queue row (the review queue's and its history's: the app opens the advert's page from either, and that page draws
+ * the saved-location map), or null where none was placed. A «مطلوب» is the district it looks in, titled «الموقع المطلوب».
+ */
+export function savedPinOf(lat: unknown, lng: unknown, offerGroup: string | null | undefined): SavedPin | null {
+  const at = pinOf(lat, lng);
+  return at.lat === null || at.lng === null
+    ? null
+    : { lat: at.lat, lng: at.lng, ...savedLocationOf(offerGroup), mapsUrl: pinMapsUrl(at.lat, at.lng) };
+}
+
 /** The maps link built from a pin: the one the advert's page and the app's `propertyMapsUrl` fall back to when the author pasted none. */
 export function pinMapsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/search/?api=1&query=${lat}%2C${lng}`;
