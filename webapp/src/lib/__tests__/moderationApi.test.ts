@@ -376,19 +376,23 @@ describe("the gate, the half and the pages", () => {
 
   it("the four pages that name nobody report and block by their content's id on the new backend, hidden from the advert's own publisher", () => {
     const page = (f: string) => readFileSync(join(SRC, "app", f), "utf8");
-    const cases: [string, string, string, string][] = [
-      ["properties/[id]/page.tsx", 'signIn === "api" && p.saveKey', '{ content: { kind: "property", id: p.saveKey } }', "{ propertyId: p.saveKey }"],
-      ["marketplace/[slug]/page.tsx", 'signInFrom(process.env) === "api" && l.advertKey', '{ content: { kind: "listing", id: l.advertKey } }', "{ listingId: l.advertKey }"],
-      ["ads/[id]/page.tsx", 'signInFrom(process.env) === "api" && ad.advertKey', '{ content: { kind: "sponsoredAd", id: ad.advertKey } }', "{ adId: ad.advertKey }"],
-      ["requests/[slug]/page.tsx", 'signIn === "api" && request.quoteKey', '{ content: { kind: "request", id: request.quoteKey } }', "{ requestId: request.quoteKey }"],
+    // The report menu waits for the owner-only read (up to 3 s) on the three adverts' pages, as the app's `!ownHeld && !_own` does;
+    // the project's does not, as the app's project `ModerationMenu` is not held (the hold's own clock: ownHold.test.ts).
+    const cases: [string, string, string, string, boolean][] = [
+      ["properties/[id]/page.tsx", 'signIn === "api" && p.saveKey', '{ content: { kind: "property", id: p.saveKey } }', "{ propertyId: p.saveKey }", true],
+      ["marketplace/[slug]/page.tsx", 'signInFrom(process.env) === "api" && l.advertKey', '{ content: { kind: "listing", id: l.advertKey } }', "{ listingId: l.advertKey }", true],
+      ["ads/[id]/page.tsx", 'signInFrom(process.env) === "api" && ad.advertKey', '{ content: { kind: "sponsoredAd", id: ad.advertKey } }', "{ adId: ad.advertKey }", true],
+      ["requests/[slug]/page.tsx", 'signIn === "api" && request.quoteKey', '{ content: { kind: "request", id: request.quoteKey } }', "{ requestId: request.quoteKey }", false],
     ];
-    for (const [f, gate, subject, owned] of cases) {
+    for (const [f, gate, subject, owned, held] of cases) {
       const src = page(f);
-      const at = src.indexOf(`{${gate} && (`);
+      // The gate nearest above the menu: a page's earlier blocks behind the same gate («مراسلة», the heart) are not the menu's own.
+      const menu = src.indexOf("<ReportOrBlock");
+      const at = src.lastIndexOf(`{${gate} && (`, menu);
       expect(at, f).toBeGreaterThan(-1);
-      const block = src.slice(at, src.indexOf(")}", src.indexOf("<ReportOrBlock", at)));
+      const block = src.slice(at, src.indexOf(")}", menu));
       expect(block, f).toContain(`<ReportOrBlock subject={${subject}} />`);
-      if (owned) expect(block, f).toContain(`<HiddenFromOwner owned={${owned}}>`);
+      if (owned) expect(block, f).toContain(`<HiddenFromOwner owned={${owned}}${held ? " waits" : ""}>`);
       // The Firebase menu stays on its own build, beside it.
       expect(src, f).toContain("<ModerationMenu");
     }
