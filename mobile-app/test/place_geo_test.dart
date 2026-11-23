@@ -7,6 +7,7 @@
 // word. Held here: the district's own spot is asked of the geocoder (named, inside the city, cached), the camera falls
 // back to the CITY's frame and never to the city's centre at a district's zoom, and a pin far from the picked place is
 // judged so the form can ask.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -103,6 +104,45 @@ void main() {
       PlaceGeo.client = () => _answering(<Map<String, dynamic>>[], seen: seen);
       expect(await PlaceGeo.districtCentre('الرياض', 'الملقا'), isNull);
       expect(seen, isEmpty, reason: 'an answered «not named» was asked again');
+    });
+
+    test('TWO ASKS FOR ONE DISTRICT while the first is out are ONE request: the second joins it (review of 2068655fd, F2)', () async {
+      final Completer<void> gate = Completer<void>();
+      int calls = 0;
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            calls++;
+            await gate.future;
+            return http.Response(jsonEncode(<String, dynamic>{'features': <Map<String, dynamic>>[_feature('الملقا', 46.5975, 24.7990)]}), 200,
+                headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+          });
+      final Future<PlaceCentre?> a = PlaceGeo.districtCentre('الرياض', 'الملقا');
+      final Future<PlaceCentre?> b = PlaceGeo.districtCentre('الرياض', ' الملقا ');
+      gate.complete();
+      final List<PlaceCentre?> both = await Future.wait(<Future<PlaceCentre?>>[a, b]);
+      expect(calls, 1);
+      expect(both[0]!.lat, 24.7990);
+      expect(both[1]!.lat, 24.7990);
+      // A DIFFERENT district is its own request.
+      PlaceGeo.client = () => _answering(<Map<String, dynamic>>[_feature('النرجس', 46.627, 24.921)]);
+      expect((await PlaceGeo.districtCentre('الرياض', 'النرجس'))!.lat, 24.921);
+    });
+
+    test('an ask that FAILED releases its place in line: the next one asks again, and joiners of the failed one all get «no spot»', () async {
+      final Completer<void> gate = Completer<void>();
+      int calls = 0;
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            calls++;
+            await gate.future;
+            return http.Response('{}', 500);
+          });
+      final Future<PlaceCentre?> a = PlaceGeo.districtCentre('الرياض', 'الملقا');
+      final Future<PlaceCentre?> b = PlaceGeo.districtCentre('الرياض', 'الملقا');
+      gate.complete();
+      expect(await a, isNull);
+      expect(await b, isNull);
+      expect(calls, 1);
+      expect(await PlaceGeo.districtCentre('الرياض', 'الملقا'), isNull);
+      expect(calls, 2, reason: 'a failure stayed in line and was never asked again');
     });
 
     test('nothing asked for no city, no district or a city the app has no centre for', () async {

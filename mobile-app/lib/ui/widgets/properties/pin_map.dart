@@ -150,16 +150,17 @@ class _PinMapState extends State<PinMap> {
     super.didUpdateWidget(old);
     // A suggestion picked above moves the pin from outside; follow it. A tap
     // on the map itself also lands here, harmlessly re-centring on the pin.
+    bool follow = false;
     if (old.lat != widget.lat || old.lng != widget.lng) {
       _syncPin(recentre: true);
       // The pin was taken away (the author answered «إزالة الدبوس» after changing the place, or removed it): the camera
       // is still over where it stood, and `_followPlace` was refused while the pin was there. It follows the CURRENT
       // place now (pathwalk, 23 Nov 2026: with الملقا chosen after العليا the camera stayed over العليا مول).
-      if (MapsConfig.insideKingdom(old.lat, old.lng) && !_hasPin && !widget.readOnly) unawaited(_followPlace());
+      if (MapsConfig.insideKingdom(old.lat, old.lng) && !_hasPin && !widget.readOnly) follow = true;
     }
-    if (old.city != widget.city || old.district != widget.district) {
-      _followPlace();
-    }
+    if (old.city != widget.city || old.district != widget.district) follow = true;
+    // Once per update, however many reasons there are: a rebuild that removes the pin AND changes the place flew twice.
+    if (follow) unawaited(_followPlace());
   }
 
 

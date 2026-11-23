@@ -83,7 +83,10 @@ class PlaceGeo {
   static final Map<String, PlaceCentre?> _cache = <String, PlaceCentre?>{};
 
   /// Forgets every answer; for tests.
-  static void forget() => _cache.clear();
+  static void forget() {
+    _cache.clear();
+    _inFlight.clear();
+  }
 
   static String _key(String city, String district) => '${city.trim()}|${district.trim()}';
 
@@ -112,15 +115,29 @@ class PlaceGeo {
 
   /// The spot of [district] of [city]; null when it is not known (no centre for the city, the geocoder does not name
   /// it, it answered a district of another place, or the request failed). Cached either way.
-  static Future<PlaceCentre?> districtCentre(String city, String district) async {
+  ///
+  /// ONE request per district at a time: a second ask while the first is out joins it ([_inFlight]) instead of starting
+  /// its own (review of 2068655fd: a rebuild that removed the pin AND changed the place, and a place picked while the
+  /// map was still being made, each asked the geocoder twice for the same spot).
+  static Future<PlaceCentre?> districtCentre(String city, String district) {
     final String c = city.trim(), d = district.trim();
-    if (c.isEmpty || d.isEmpty || !MapsConfig.configured) return null;
+    if (c.isEmpty || d.isEmpty || !MapsConfig.configured) return Future<PlaceCentre?>.value(null);
     final String key = _key(c, d);
-    if (_cache.containsKey(key)) return _cache[key];
+    if (_cache.containsKey(key)) return Future<PlaceCentre?>.value(_cache[key]);
     // Its own centre: boxing the search round the REGION's capital for a town the app has no centre for would look for
     // the district in the wrong place.
     final PlaceCentre? cityCentre = ownCentre(c);
-    if (cityCentre == null) return null;
+    if (cityCentre == null) return Future<PlaceCentre?>.value(null);
+    return _inFlight[key] ??= _lookup(c, d, key, cityCentre).whenComplete(() {
+      // A block, not `=> remove(key)`: `remove` returns the very future this callback belongs to, and a callback that
+      // returns a future is WAITED for, so the lookup would wait on itself for ever.
+      _inFlight.remove(key);
+    });
+  }
+
+  static final Map<String, Future<PlaceCentre?>> _inFlight = <String, Future<PlaceCentre?>>{};
+
+  static Future<PlaceCentre?> _lookup(String c, String d, String key, PlaceCentre cityCentre) async {
     PlaceCentre? found;
     bool answered = false;
     final http.Client http_ = client();

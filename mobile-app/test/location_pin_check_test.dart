@@ -68,12 +68,14 @@ Future<GlobalKey<_HostState>> _pump(WidgetTester tester, PropertyLocation value,
 }
 
 /// A geocoder that knows the spot of each district named in the request («حي <district>، <city>»).
-http.Client _geocoder(Map<String, List<double>> spots) => MockClient((http.Request r) async {
+http.Client _geocoder(Map<String, List<double>> spots, {List<String>? asked, Completer<void>? gate}) => MockClient((http.Request r) async {
       // `pathSegments` are decoded already.
-      final String asked = r.url.pathSegments.last;
+      final String asked_ = r.url.pathSegments.last;
+      asked?.add(asked_);
+      if (gate != null) await gate.future;
       final List<Map<String, dynamic>> features = <Map<String, dynamic>>[
         for (final MapEntry<String, List<double>> e in spots.entries)
-          if (asked.contains(e.key)) <String, dynamic>{'text': e.key, 'center': e.value},
+          if (asked_.contains(e.key)) <String, dynamic>{'text': e.key, 'center': e.value},
       ];
       return http.Response(jsonEncode(<String, dynamic>{'features': features}), 200,
           headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
@@ -262,6 +264,48 @@ void main() {
       expect(followed, isNotEmpty, reason: 'the pin is gone and the camera stayed where it was');
       expect(followed.last.lat, closeTo(24.7990, 1e-6), reason: 'it follows الملقا, the CURRENT district, not العليا');
       expect(followed.last.lng, closeTo(46.5975, 1e-6));
+    });
+
+    testWidgets('a NEW PIN placed while the spot is still being looked up is not flown away from (review of 2068655fd, F1)', (WidgetTester tester) async {
+      final Completer<void> gate = Completer<void>();
+      final List<String> asked = <String>[];
+      PlaceGeo.client = () => _geocoder(<String, List<double>>{'الملقا': <double>[46.5975, 24.7990]}, asked: asked, gate: gate);
+      final List<PlaceCentre> followed = <PlaceCentre>[];
+      PinMap.debugFollowed = followed.add;
+      addTearDown(() => PinMap.debugFollowed = null);
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'الملقا', lat: 24.80, lng: 46.60);
+      await _pump(tester, v, showPlaceField: true);
+      await tester.tap(find.widgetWithText(TextButton, 'إزالة'));
+      await tester.pump();
+      expect(asked, hasLength(1), reason: 'the spot was not cached, so the follow is waiting on the geocoder');
+      // The author places a new pin while the lookup is out.
+      await tester.widget<PinMap>(find.byType(PinMap)).onPinned(24.801, 46.601);
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(v.hasPin, isTrue);
+      expect(followed, isEmpty, reason: 'the camera flew away from the pin the author had just placed');
+    });
+
+    testWidgets('a rebuild that removes the pin AND changes the place follows ONCE, with one request (review of 2068655fd, F2)', (WidgetTester tester) async {
+      final List<String> asked = <String>[];
+      PlaceGeo.client = () => _geocoder(<String, List<double>>{'العليا': <double>[46.6845, 24.6931], 'الملقا': <double>[46.5975, 24.7990]}, asked: asked);
+      await PlaceGeo.districtCentre('الرياض', 'العليا');
+      asked.clear();
+      final List<PlaceCentre> followed = <PlaceCentre>[];
+      PinMap.debugFollowed = followed.add;
+      addTearDown(() => PinMap.debugFollowed = null);
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا', lat: 24.6931, lng: 46.6845);
+      final GlobalKey<_HostState> host = await _pump(tester, v, showPlaceField: true);
+      v
+        ..district = 'الملقا'
+        ..lat = null
+        ..lng = null;
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(followed, hasLength(1), reason: 'two flights to the same spot');
+      expect(followed.single.lat, closeTo(24.7990, 1e-6));
+      expect(asked, hasLength(1), reason: 'two requests for one district');
     });
 
     testWidgets('and «إزالة» on the pin row (no place change) does the same: the camera goes to the place', (WidgetTester tester) async {
