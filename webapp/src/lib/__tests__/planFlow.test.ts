@@ -1345,6 +1345,16 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(rate).toContain("} finally {\n      setBusy(false);\n    }");
     expect(rate).not.toMatch(/setError\((?!null)/);
     expect(rate).not.toContain("run(");
+    // L4 (the review): a throw anywhere on the way — the engine's chunk failing to load included — is the cubit's catch, «تعذر إتمام العملية،
+    // حاول مرة أخرى» (`_describeError`, held to the Dart in planRatingCriteria.test.ts), said once in the box and by the page when the box is
+    // gone; the board's «تعذر الحفظ، برجاء المحاولة مرة أخرى» of its other actions (`run`'s catch) is never said beside it.
+    expect(rate.indexOf("try {")).toBeGreaterThan(-1);
+    expect(rate.indexOf("loadPlanEngine()")).toBeGreaterThan(rate.indexOf("try {"));
+    expect(rate.indexOf("} catch {")).toBeGreaterThan(rate.indexOf("loadPlanEngine()"));
+    expect(rate.slice(rate.indexOf("} catch {"))).toContain('return { kind: "retry", say: PLAN_RATING_FAILED };');
+    expect(rate).not.toContain("تعذر الحفظ");
+    expect(board.slice(board.indexOf("async function run("), board.indexOf("async function create(")))
+      .toContain('setError("تعذر الحفظ، برجاء المحاولة مرة أخرى");');
     expect(rate).not.toContain("confirm(");
     expect(board).toContain("plan={rated ? { ...plan, canReview: false } : plan}");
     expect(board).toContain("requestId={project.id}");
