@@ -12,12 +12,15 @@
  *
  * The page mounts it only while the quote may still be edited (not hired, not passed over for another, the project still
  * taking offers): the app's `apply`, null otherwise. A filed quote the read could not bring back opens no empty form —
- * an empty form sent would overwrite the offer — but the failure and «إعادة المحاولة».
+ * an empty form sent would overwrite the offer — but the failure and «إعادة المحاولة». A quote that read as standing when the
+ * page was drawn and is closed by now (refused, withdrawn, passed over, hired) opens no sheet either: the press says why, in the
+ * app's sentence for that refusal, and reads the page again (the site has no push to do it, as the app's page has).
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import { requireNafath } from "@/components/me/nafath/requireNafath";
+import { sayAlert } from "@/components/properties/sayToast";
 import { loadQuoteEngine } from "@/components/offers/quoteChoice";
 import type { QuoteProject } from "@/components/offers/quoteEngine";
 import type { QuoteDraft } from "@/lib/api/quotes";
@@ -26,7 +29,7 @@ import { riyadhToday } from "@/lib/models/quoteTerms";
 import { readBidDefaults } from "@/lib/prefs";
 import { QuoteSheet, type QuoteSent, type SheetContext } from "./QuoteSheet";
 import { QuoteIcon } from "./quoteIcons";
-import { BAR } from "./myQuoteStanding";
+import { BAR, closedQuoteReason } from "./myQuoteStanding";
 import {
   SHEET,
   forgetQuoteDraft,
@@ -73,6 +76,19 @@ export function EditMyOffer({ requestId, filed, budgetMin = 0, budgetMax = 0, st
         return;
       }
       const mine = opened.existing;
+      // A quote the server has closed since this page was drawn (the customer refused it, its contractor withdrew it, another was
+      // hired over it, or it was hired itself): no sheet is built on it. The sheet that opened to read it closes, the app's
+      // refusal for that state is said, and the page is read again, so the bar loses its door and the lock line stands where it
+      // was (the app's page after a read: `apply` is null while `myQuoteLockLine` says one). The words load on this one path only,
+      // from the engine's own chunk (it is loaded already).
+      const closed = closedQuoteReason(mine);
+      if (closed !== null) {
+        const { apiMessage } = await import("@/lib/api/messages");
+        setOpen(false);
+        sayAlert(apiMessage(closed));
+        router.refresh();
+        return;
+      }
       const base = quoteDraftBase(mine);
       setMine(mine);
       setContext({

@@ -27,6 +27,17 @@ export type WithLostToHire = Application & { lostToHire?: boolean };
 /** Whether a hire of another quote turned this one out: a refused quote with the mark (the app's notPicked). */
 export const notPicked = (a: WithLostToHire): boolean => a.status === "rejected" && a.lostToHire === true;
 
+/** The reason D13's 409 `conflict` gives for an edit of a quote that no longer stands, or null while it may be edited: hired
+ *  (`already_approved`), passed over for another hire (`not_picked`, 0485), refused by the customer (`quote_refused`) or
+ *  withdrawn by its contractor (`quote_withdrawn`, 0510) — each a reason `apiMessage` has the app's sentence for. */
+export function closedQuoteReason(a: WithLostToHire | null): "already_approved" | "not_picked" | "quote_refused" | "quote_withdrawn" | null {
+  if (a === null) return null;
+  if (a.status === "approved") return "already_approved";
+  if (notPicked(a)) return "not_picked";
+  if (a.status === "rejected") return "quote_refused";
+  return a.status === "withdrawn" ? "quote_withdrawn" : null;
+}
+
 /** The quote's standing on the bar: `myQuoteStatus`, in its order. */
 export function quoteStanding(a: WithLostToHire): { tone: QuoteTone; label: string; icon: QuoteIconName } {
   if (a.status === "approved") return { tone: "accepted", label: "تم قبول عرضك", icon: "checkCircle" };
