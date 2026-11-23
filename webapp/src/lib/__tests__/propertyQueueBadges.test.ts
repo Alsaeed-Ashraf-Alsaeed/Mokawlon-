@@ -20,7 +20,7 @@ vi.mock("next/image", async () => {
 });
 
 import { PropertyQueueApi } from "@/components/admin/PropertyQueueApi";
-import { VERIFIED_BY_REGA } from "@/components/properties/PropertyLiveParts";
+import { VERIFIED_BY_REGA, drawLicenceBadges } from "@/components/properties/PropertyLiveParts";
 import { VERIFIED_AD } from "@/lib/models/licenceBadges";
 import { withAdLicenceBadge } from "@/lib/models/propertyDetail";
 import {
@@ -103,6 +103,10 @@ describe("a moderator reads every number AND every badge in the queue (040b565c2
     expect(number).toContain(licenceLine(LIVE));
     expect(number, "the seal alone, no word").not.toContain("mk-official-word");
     expect(html).toContain(`data-badge="verifiedAd"`);
+    // The page's chips, closer inside the facts' box than under the advert's strip (whose room stays the page's).
+    expect(html).toContain('<ul class="my-1.5 flex flex-wrap gap-2" data-licence-badges="true">');
+    expect(renderToStaticMarkup(h("div", null, drawLicenceBadges([{ key: "verifiedAd", label: VERIFIED_AD }]))))
+      .toContain('<ul class="mt-4 flex flex-wrap gap-2" data-licence-badges="true">');
     expect(html).toContain(VERIFIED_AD);
     expect(html).toContain("<p>فال: 1100012345</p>");
     expect([marks(html, "rega"), marks(html, "fal")]).toEqual([2, 1]);
