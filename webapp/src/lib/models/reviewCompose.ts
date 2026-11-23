@@ -59,9 +59,6 @@ export const RATE_CONTRACTOR_TITLE = "قيّم المقاول";
 export const RATING_HINT_FOR_CONTRACTOR = "كيف كان التواصل والالتزام بالدفعات؟";
 export const RATING_FINAL = "يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.";
 
-/** `kRateSendFailed`: a rating that did not land and said nothing more, said inside the box that stays open. */
-export const RATE_SEND_FAILED = "تعذر إضافة التقييم، حاول مرة أخرى";
-
 /** `labelForScore`: what a whole-star score is called, so the number means something as it is chosen. */
 export function scoreLabel(score: number): string {
   if (score >= 5) return "ممتاز";

@@ -8,7 +8,10 @@ import { useRouter } from "next/navigation";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
   canAcceptPlan,
-  criteriaToFile,
+  ratingToFile,
+  PLAN_RATING_REFUSED,
+  PLAN_RATING_FAILED,
+  type RatingSent,
   canAnswerClose,
   canAskClosePlan,
   canClosePlan,
@@ -38,7 +41,7 @@ import { photoRetry } from "@/lib/photoRetry";
 import { loadPlanEngine } from "./planChoice";
 import type { MoveStep, PlanEngine, PlanStep, StageDraft } from "./planEngine";
 import { toast } from "@/components/ui/toastStore";
-import { RATE_SEND_FAILED, type ReviewCriteria } from "@/lib/models/reviewCompose";
+import type { ReviewCriteria } from "@/lib/models/reviewCompose";
 import { PLAN_RATED_TOAST, PlanCompletionCard } from "./PlanCompletionCard";
 import { StageStepForm } from "./StageStepForm";
 
@@ -426,26 +429,31 @@ export function PlanBoard({
     if (!answered) router.refresh();
   }
 
-  /// F4 (the app's PlanCompletionCard and submitRating, project_plan_page.dart's `_rate`): on a finished schedule, the reader rates
-  /// the other party from the one rating box the card opens — the stars they chose, what they wrote and the rated side's four
-  /// detailed scores, sent by «أرسل التقييم». The role is the plan's and re-checked here, so the board never files a rating in the
-  /// other party's name or on a job still open; the other side's scores are dropped and a score outside one to five refuses
-  /// (the cubit's `_submitRating`). Null once it lands — the card thanks them, the page says «شكرا على تقييمك» and reads again —
-  /// else the sentence the box says while it stays open for another try: the store's own refusal when it gave one (the page's
-  /// alert paints the same words), else «تعذر إضافة التقييم، حاول مرة أخرى».
-  async function rate(stars: number, body: string, criteria: ReviewCriteria): Promise<string | null> {
-    const scores = plan ? criteriaToFile(role, plan, rated, stars, criteria) : null;
-    if (scores === null) return RATE_SEND_FAILED;
-    const refused = { said: null as string | null };
-    const landed = await run(async (engine) => {
-      const step = await engine.rate(project, stars, body, scores);
-      if (!step.ok) refused.said = step.message;
-      return step;
-    });
-    if (!landed) return refused.said ?? RATE_SEND_FAILED;
-    setRated(true);
-    toast(PLAN_RATED_TOAST);
-    return null;
+  /// F4 (the app's PlanCompletionCard and `ProjectPlanCubit.sendRating`, project_plan_page.dart's `_rate`): on a finished schedule, the
+  /// reader rates the other party from the one rating box the card opens — the stars they chose, what they wrote and the rated side's
+  /// four detailed scores, sent by «أرسل التقييم». The role is the plan's and re-checked here (`ratingToFile`), so the board never files
+  /// a rating in the other party's name or on a job still open; the other side's scores are dropped and a score outside one to five
+  /// refuses, as the cubit does, said as «سبق أن قيّمت هذا المشروع» for a rating already on record and «تعذر إضافة هذا التقييم» for any
+  /// other. What it came to goes back to the card, which closes the box on it (on record, refused for good) or keeps it open to say a
+  /// failure worth another try itself; and the page says each of them ONCE (the card's `onRated`, `onNotTaken`): a rating's failure
+  /// never goes through the board's own alert, which would say it a second time beside the box's line. On record, the card thanks them
+  /// and the page reads again.
+  async function rate(stars: number, body: string, criteria: ReviewCriteria): Promise<RatingSent> {
+    const filing = plan ? ratingToFile(role, plan, rated, stars, body, criteria) : { ok: false as const, say: PLAN_RATING_REFUSED };
+    if (!filing.ok) return { kind: "refused", say: filing.say };
+    setBusy(true);
+    setError(null);
+    try {
+      const step = await (await loadPlanEngine()).rate(project, stars, body, filing.criteria);
+      if (!step.ok) return { kind: step.again ? "retry" : "refused", say: step.message };
+      setRated(true);
+      router.refresh();
+      return { kind: "taken" };
+    } catch {
+      return { kind: "retry", say: PLAN_RATING_FAILED };
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (!plan) {
@@ -539,6 +547,8 @@ export function PlanBoard({
         requestId={project.id}
         busy={busy}
         onRate={rate}
+        onRated={() => toast(PLAN_RATED_TOAST)}
+        onNotTaken={(say) => toast(say, { tone: "error" })}
       />
 
       {(role === "customer" || role === "contractor") && plan.acceptedByContractor !== undefined && (

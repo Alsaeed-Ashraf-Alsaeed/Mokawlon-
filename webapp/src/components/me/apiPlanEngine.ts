@@ -7,6 +7,11 @@ import { PLAN_REFUSALS, PLAN_STAGE_AMOUNT_TOO_LARGE, PLAN_TOO_MANY_STAGES, planM
 import { acceptPlan, answerPlanClose, askPlanClose, closePlan, moveStage, rateOtherParty, savePlan, setStagePhotos, stagesBody, withdrawPlanClose } from "@/lib/api/plans";
 import { MAX_PLAN_STAGES, MAX_STAGE_AMOUNT, type PlanEngine } from "./planEngine";
 
+/** api_client.dart's `sendMayBeTriedAgain`: no answer at all (status 0), the server's own fault, or a meter is worth another try from the
+ *  box; a refusal by name (already rated, not yours, gone, not allowed) would say the same again. */
+export const ratingMayBeTriedAgain = (r: { status: number; error: { code: string } }): boolean =>
+  r.status === 0 || r.status >= 500 || r.error.code === "rate_limited";
+
 export const apiPlanEngine: PlanEngine = {
   // E2's two caps are refused here too, in the plan's words, before anything is sent — as the app's save does: a draft
   // past them would otherwise meet E2's validator, whose 400 is the generic «أحد الحقول غير صحيح».
@@ -81,6 +86,8 @@ export const apiPlanEngine: PlanEngine = {
   async rate(project, stars, body = "", criteria = {}) {
     const sent = await rateOtherParty(project.id, stars, body, criteria);
     if (sent.ok || sent.error.code === "already_reviewed") return { ok: true };
-    return { ok: false, message: planMessage(sent.error) };
+    // A refusal by name (403, a 409 other than already_reviewed, any other 4xx) closes the box and the page says it (the app's
+    // RatingRefusedException); the rest stays in the box, which says it and keeps everything written (its StateError).
+    return { ok: false, message: planMessage(sent.error), again: ratingMayBeTriedAgain(sent) };
   },
 };

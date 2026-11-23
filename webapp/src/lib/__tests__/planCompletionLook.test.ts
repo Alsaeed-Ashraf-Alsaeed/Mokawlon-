@@ -16,7 +16,7 @@ const done = {
   stages: [{ id: "s1", title: "الهدم", amount: 5000, status: "paid", updatedAt: "", note: "", dueAt: "", photos: [] }],
 } as never;
 const card = (role: "customer" | "contractor" = "customer") =>
-  renderToStaticMarkup(createElement(PlanCompletionCard, { role, plan: done, requestId: "p", busy: false, onRate: async () => null }));
+  renderToStaticMarkup(createElement(PlanCompletionCard, { role, plan: done, requestId: "p", busy: false, onRate: async () => ({ kind: "taken" as const }), onRated: () => {}, onNotTaken: () => {} }));
 const classes = (html: string, re: RegExp) => (html.match(re)?.[1] ?? "").split(/\s+/);
 
 describe("«اكتمل المشروع»: the app's verified mark", () => {

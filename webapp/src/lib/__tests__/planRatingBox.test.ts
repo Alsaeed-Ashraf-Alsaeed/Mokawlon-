@@ -8,7 +8,9 @@
 // project's other pages open: the customer's ReviewFormLive, handed the project and the plan's own door (F4, by the project: the app's
 // ApiPlanStore.rate), and the contractor's CustomerRatingBox. What is held here:
 //  - the card: its button per side, no box fetched before a press, one box however many presses, the wait while a send is out;
-//  - what a send comes to: the box closes once it is on record; else it stays open with the sentence, and the second try goes through;
+//  - what a send comes to (the app's RatingSend, the review of 23 Nov): on record or refused for good closes the box and the PAGE says it,
+//    once, after it; a failure worth another try is the BOX's to say, once, and the page says nothing; a box closed while its send is out
+//    still ends in its answer, and the page says a failure the box can no longer say;
 //    (what the board files, the rated side's four only, is planRatingCriteria.test.ts);
 //  - the form's own door: `file` in place of the engine's F1, and nothing named when it is handed.
 // The card and the form run as functions, their state held by stand-ins for React's hooks.
@@ -51,9 +53,9 @@ import { PlanCompletionCard } from "@/components/me/PlanCompletionCard";
 import { RateBoxBody } from "@/components/chat/RateInChat";
 import { ReviewFormLive } from "@/components/ReviewFormLive";
 import { CustomerRatingBox } from "@/components/RateCustomerCard";
-import { rateStart, type RateOn } from "@/lib/models/chatAbout";
-import type { ProjectPlan } from "@/lib/models/projectPlan";
-import { RATE_CONTRACTOR_TITLE, RATE_CUSTOMER_TITLE, RATE_SEND_FAILED } from "@/lib/models/reviewCompose";
+import { RATE_SEND_FAILED, rateStart, type RateOn } from "@/lib/models/chatAbout";
+import { PLAN_RATING_FAILED, type ProjectPlan, type RatingSent } from "@/lib/models/projectPlan";
+import { RATE_CONTRACTOR_TITLE, RATE_CUSTOMER_TITLE } from "@/lib/models/reviewCompose";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const repo = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -82,25 +84,34 @@ beforeEach(() => { hooks.states = []; hooks.refs = []; hooks.i = 0; hooks.r = 0;
 
 type Asked = [number, string, Record<string, number>];
 
-/** The card mounted once, with each send it was asked to make, the answer it is given, and a hand for each control. */
+/** The card mounted once, with each send it was asked to make, what the page was told besides the box, the answer a send is given
+ *  (a held one comes through `hold`), and a hand for each control. */
 function mountCard(over: { role?: "customer" | "contractor" | "observer"; busy?: boolean; plan?: ProjectPlan } = {}) {
   hooks.states = []; hooks.refs = [];
   const asked: Asked[] = [];
-  const answer = { next: [] as Array<string | null | "throw"> };
+  const told: string[] = [];
+  const answer = { next: [] as Array<RatingSent | "throw" | Promise<RatingSent>> };
   const props = {
     role: "customer", plan: PLAN(), requestId: "req-1", busy: false, ...over,
-    onRate: async (s: number, b: string, c: Record<string, number>): Promise<string | null> => {
+    onRate: async (s: number, b: string, c: Record<string, number>): Promise<RatingSent> => {
       asked.push([s, b, { ...c }]);
-      const a = answer.next.shift() ?? null;
+      const a = answer.next.shift() ?? { kind: "taken" as const };
       if (a === "throw") throw new Error("boom");
       return a;
     },
+    onRated: () => told.push("thanks"),
+    onNotTaken: (say: string) => told.push(`not: ${say}`),
   };
   const draw = () => { hooks.i = 0; hooks.r = 0; return (PlanCompletionCard as unknown as Fn)(props) as unknown; };
   const button = () => all(draw(), (e) => "data-plan-rate" in e.props)[0];
   const box = () => all(draw(), (e) => (e.type as { name?: string }).name === "DynamicLoader")[0];
-  return { draw, button, box, asked, answer, props };
+  return { draw, button, box, asked, told, answer, props };
 }
+
+const taken: RatingSent = { kind: "taken" };
+const retry = (say = RATE_SEND_FAILED): RatingSent => ({ kind: "retry", say });
+const refused = (say: string): RatingSent => ({ kind: "refused", say });
+type Send = (s: number, b: string, c: Record<string, number>) => void;
 
 describe("the card: one button per side, and the box is fetched when it is pressed", () => {
   it("the customer's is «قيّم المقاول», the contractor's «قيّم العميل», each at rest and ready; no box is drawn before a press", () => {
@@ -141,13 +152,13 @@ describe("the card: one button per side, and the box is fetched when it is press
     const card = mountCard({ role: "contractor" });
     const press = card.button().props.onClick as () => void;
     press();
-    card.answer.next.push("تعذر إضافة التقييم، حاول مرة أخرى");
-    (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(4, "", {});
+    card.answer.next.push(retry());
+    (card.box().props.onRate as Send)(4, "", {});
     await settle();
-    expect(card.box().props.view).toMatchObject({ boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" });
+    expect(card.box().props.view).toMatchObject({ boxSaid: RATE_SEND_FAILED });
     // The press the first draw handed out, pressed again: nothing opens, and the sentence is still in the box.
     press();
-    expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" });
+    expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: RATE_SEND_FAILED });
   });
 
   it("while a rating is out the button cannot open a box, and a press that gets through (a tap on a disabled button) opens none", () => {
@@ -176,63 +187,126 @@ describe("the card: one button per side, and the box is fetched when it is press
   });
 });
 
-describe("what a send comes to", () => {
-  it("the contractor's: the stars, the words and the customer's four go to the board; on record, the box closes", async () => {
+describe("what a send comes to: the box says a retry, the page says the rest, each once", () => {
+  const open = (card: ReturnType<typeof mountCard>) => (card.button().props.onClick as () => void)();
+
+  it("on record: the stars, the words and the customer's four go to the board, the box closes, and the page thanks once, after it", async () => {
     const card = mountCard({ role: "contractor" });
-    (card.button().props.onClick as () => void)();
-    (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(4, "عميل ملتزم", { paymentCommitment: 5, responsiveness: 3 });
+    open(card);
+    (card.box().props.onRate as Send)(4, "عميل ملتزم", { paymentCommitment: 5, responsiveness: 3 });
     await settle();
     expect(card.asked).toEqual([[4, "عميل ملتزم", { paymentCommitment: 5, responsiveness: 3 }]]);
     expect(card.box().props.view).toMatchObject({ box: null, boxSaid: null });
     expect(card.button().props).toMatchObject({ disabled: false });
+    expect(card.told).toEqual(["thanks"]);
   });
 
-  it("a failure stays in the box with its sentence, the box open for another try, which goes through and closes it", async () => {
+  it("worth another try: the box stays open with its sentence and the page says NOTHING; the second try goes through, closes it, and the page thanks", async () => {
     const card = mountCard({ role: "contractor" });
-    (card.button().props.onClick as () => void)();
-    const send = () => (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(5, "ممتاز", { requirementsClarity: 4 });
-    card.answer.next.push("تعذر إضافة التقييم، حاول مرة أخرى");
+    open(card);
+    const send = () => (card.box().props.onRate as Send)(5, "ممتاز", { requirementsClarity: 4 });
+    card.answer.next.push(retry("تعذر إضافة التقييم، حاول مرة أخرى"));
     send();
     await settle();
     expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" });
+    expect(card.told, "the box says it: the page does not say it a second time").toEqual([]);
     send();
     await settle();
     expect(card.asked).toHaveLength(2);
     expect(card.asked[1]).toEqual([5, "ممتاز", { requirementsClarity: 4 }]);
     expect(card.box().props.view).toMatchObject({ box: null, boxSaid: null });
+    expect(card.told, "said once, after the box has closed").toEqual(["thanks"]);
   });
 
-  it("a send that threw says the app's catch-all inside the box, which stays open", async () => {
+  it("a retry that fails again says it again, still once, still in the box", async () => {
     const card = mountCard({ role: "contractor" });
-    (card.button().props.onClick as () => void)();
-    card.answer.next.push("throw");
-    (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(3, "", {});
-    await settle();
-    expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: RATE_SEND_FAILED });
+    open(card);
+    for (const say of ["الأولى", "الثانية"]) {
+      card.answer.next.push(retry(say));
+      (card.box().props.onRate as Send)(3, "", {});
+      await settle();
+      expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: say });
+    }
+    expect(card.told).toEqual([]);
   });
 
-  it("the customer's box files by the plan's own door: on record is ok, and anything else is worth another try, said inside the box", async () => {
+  it("refused for good (the store refused it by name, or the schedule no longer owes it): the box closes — a retry could never succeed — and the page says it once", async () => {
+    for (const say of ["لا تملك صلاحية هذا الإجراء", "سبق أن قيّمت هذا المشروع", "تعذر إضافة هذا التقييم"]) {
+      const card = mountCard({ role: "contractor" });
+      open(card);
+      card.answer.next.push(refused(say));
+      (card.box().props.onRate as Send)(4, "", {});
+      await settle();
+      expect(card.box().props.view, say).toMatchObject({ box: null, boxSaid: null });
+      expect(card.told, say).toEqual([`not: ${say}`]);
+      // Nothing was taken: the card is as it was, and its button is back.
+      expect(card.button().props, say).toMatchObject({ disabled: false });
+    }
+  });
+
+  it("a send that threw says nothing of its own: it is worth another try, said in the box, and the page says nothing", async () => {
+    const card = mountCard({ role: "contractor" });
+    open(card);
+    card.answer.next.push("throw");
+    (card.box().props.onRate as Send)(3, "", {});
+    await settle();
+    expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: PLAN_RATING_FAILED });
+    expect(card.told).toEqual([]);
+  });
+
+  it("a box closed while its send is out still ends in its answer: a retry is said by the page (the box is gone), once; the thanks and a refusal when it answers", async () => {
+    for (const [arm, came, wants] of [
+      ["retry", retry("تعذر إضافة التقييم، حاول مرة أخرى"), ["not: تعذر إضافة التقييم، حاول مرة أخرى"]],
+      ["refused", refused("سبق أن قيّمت هذا المشروع"), ["not: سبق أن قيّمت هذا المشروع"]],
+      ["taken", taken, ["thanks"]],
+    ] as const) {
+      const card = mountCard({ role: "contractor" });
+      open(card);
+      let answer = (_: RatingSent) => {};
+      card.answer.next.push(new Promise<RatingSent>((resolve) => { answer = resolve; }));
+      (card.box().props.onRate as Send)(4, "", {});
+      // The box is closed (the ground, Escape, its ✕) while the send is out: nothing is said yet.
+      (card.box().props.onClose as () => void)();
+      await settle();
+      expect(card.told, arm).toEqual([]);
+      answer(came);
+      await settle();
+      expect(card.told, arm).toEqual(wants);
+      expect(card.box().props.view, arm).toMatchObject({ box: null, boxSaid: null });
+    }
+  });
+
+  it("the customer's box files by the plan's own door: on record is ok, a retry is the form's to say, a refusal closes it; the page's words are the card's", async () => {
     const card = mountCard();
-    (card.button().props.onClick as () => void)();
+    open(card);
     const file = card.box().props.file as (s: number, b: string, c: Record<string, number>) => Promise<unknown>;
     expect(await file(5, "ممتاز", { workmanship: 4, cleanliness: 2 })).toEqual({ ok: true });
-    card.answer.next.push("لا تملك صلاحية هذا الإجراء");
-    expect(await file(3, "", {})).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء", again: true });
-    expect(card.asked).toEqual([[5, "ممتاز", { workmanship: 4, cleanliness: 2 }], [3, "", {}]]);
+    expect(card.told).toEqual(["thanks"]);
+    expect(card.box().props.view).toMatchObject({ box: null });
+    card.answer.next.push(retry("تعذر إضافة التقييم، حاول مرة أخرى"));
+    open(card);
+    expect(await file(3, "", {})).toEqual({ ok: false, message: "تعذر إضافة التقييم، حاول مرة أخرى", again: true });
+    // The form says it inside itself (`again`), the card's box sentence is the contractor's box's: said once, and the page says nothing.
+    expect(card.told).toEqual(["thanks"]);
+    card.answer.next.push(refused("لا تملك صلاحية هذا الإجراء"));
+    expect(await file(3, "", {})).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء", again: false });
+    expect(card.told).toEqual(["thanks", "not: لا تملك صلاحية هذا الإجراء"]);
+    expect(card.box().props.view).toMatchObject({ box: null });
+    expect(card.asked).toEqual([[5, "ممتاز", { workmanship: 4, cleanliness: 2 }], [3, "", {}], [3, "", {}]]);
   });
 
   it("the box's own ways out close it, and a sentence it was saying goes with it", async () => {
     for (const way of ["onClose", "onReviewed", "onReviewRefused"] as const) {
       const card = mountCard({ role: "contractor" });
-      (card.button().props.onClick as () => void)();
-      card.answer.next.push("تعذر إضافة التقييم، حاول مرة أخرى");
-      (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(4, "", {});
+      open(card);
+      card.answer.next.push(retry());
+      (card.box().props.onRate as Send)(4, "", {});
       await settle();
       (card.box().props[way] as () => void)();
       expect(card.box().props.view, way).toMatchObject({ box: null, boxSaid: null });
       expect(card.button().props, way).toMatchObject({ disabled: false });
       // Opened again, it opens empty of the old sentence.
-      (card.button().props.onClick as () => void)();
+      open(card);
       expect(card.box().props.view, way).toMatchObject({ box: { role: "contractor" }, boxSaid: null });
     }
   });

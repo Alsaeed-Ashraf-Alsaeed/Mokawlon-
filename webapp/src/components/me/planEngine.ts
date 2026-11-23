@@ -22,6 +22,10 @@ export interface StageDraft {
 
 export type PlanStep = { ok: true } | { ok: false; message: string };
 
+/** What a rating's send came to at the engine (the app's ApiPlanStore.rate): on record, or not, in the plan's words, and whether it is
+ *  worth another try (no answer, the server's own fault, a meter: `again`) or a refusal by name, which would say the same again. */
+export type RatingStep = { ok: true } | { ok: false; message: string; again: boolean };
+
 /** What a move carries besides its status: the note, and a submission's evidence as E5's upload ids. */
 export interface MoveStep {
   note: string;
@@ -58,7 +62,7 @@ export interface PlanEngine {
    *  the detailed scores of the rated side's box (the caller keeps only that side's four: `ratingCriteriaFor`); the door
    *  tells them. A rating already on record (written through the profile's composer, or from a page left open) is a
    *  success: the say is on record. The new backend's alone. */
-  rate(project: PlanProject, stars: number, body?: string, criteria?: ReviewCriteria): Promise<PlanStep>;
+  rate(project: PlanProject, stars: number, body?: string, criteria?: ReviewCriteria): Promise<RatingStep>;
 }
 
 /** The plan's cap on milestones (ProjectPlan.maxStages, E2's maxItems) and on one milestone's amount (ProjectStage's). */

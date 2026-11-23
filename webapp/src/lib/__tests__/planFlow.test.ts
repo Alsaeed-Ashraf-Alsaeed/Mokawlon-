@@ -1276,15 +1276,19 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(dart).toContain("isCustomer ? kRateContractorTitle : kRateCustomerTitle,");
     expect(dart).toContain("icon: Icon(Icons.rate_review_outlined, size: 17.r),");
     expect(dart).toContain("? ReviewComposerSheet(");
-    expect(dart).toContain(": CustomerReviewSheet(raterName: widget.viewerName, onSend: widget.onRate),");
+    expect(dart).toContain(": CustomerReviewSheet(raterName: widget.viewerName, onSend: _sendFromBox),");
     for (const form of ["StarInput(", "TextField(", "labelForScore(", "kMaxReviewBodyChars", "أرسل التقييم", "اكتب تجربتك", "يُنشر تقييمك"]) {
       expect(dart, form).not.toContain(form);
     }
     const reviews = repo("mobile-app/lib/ui/widgets/reviews/review_widgets.dart");
     expect(reviews).toContain(`const String kRateContractorTitle = '${box.RATE_CONTRACTOR_TITLE}';`);
     expect(reviews).toContain(`const String kRateCustomerTitle = '${box.RATE_CUSTOMER_TITLE}';`);
-    // The page's toast once a rating is on record (project_plan_page.dart's `_rate`), and the box's words the cap and the score's word.
-    expect(repo("mobile-app/lib/ui/pages/project_plan_page.dart")).toContain(`showDoneToast('${card.PLAN_RATED_TOAST}', context);`);
+    // The page's toast once a rating is on record and its box has closed (project_plan_page.dart's `onRated`, with the tanween: the review's
+    // F4), the page's word on what the box could not say, and the box's words the cap and the score's word.
+    const page = repo("mobile-app/lib/ui/pages/project_plan_page.dart");
+    expect(page).toContain(`onRated: () => _said('${card.PLAN_RATED_TOAST}', ok: true),`);
+    expect(page).toContain("onNotTaken: (String say) => _said(say, ok: false),");
+    expect(page).toContain("ok ? showDoneToast(say, context) : showAlertToast(say, context);");
     const { MAX_RATING_BODY } = await import("@/lib/models/projectPlan");
     expect(repo("mobile-app/lib/data/models/rate__model.dart")).toContain(`const int kMaxReviewBodyChars = ${MAX_RATING_BODY};`);
     for (const n of [1, 2, 3, 4, 5]) expect(reviews).toContain(`if (score >= ${n}) return '${box.scoreLabel(n)}';`);
@@ -1296,7 +1300,7 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
   it("the card's button: one for each side, outlined with the rate_review mark; it waits while a send is out, and the box is not fetched on the first paint", async () => {
     const card = await vi.importActual<typeof import("@/components/me/PlanCompletionCard")>("@/components/me/PlanCompletionCard");
     const draw = (role: "customer" | "contractor" | "observer", busy: boolean) => renderToStaticMarkup(createElement(card.PlanCompletionCard, {
-      role, plan: plan({ myRole: role, completedAt: DONE, canReview: true }) as never, requestId: P, busy, onRate: async () => null,
+      role, plan: plan({ myRole: role, completedAt: DONE, canReview: true }) as never, requestId: P, busy, onRate: async () => ({ kind: "taken" as const }), onRated: () => {}, onNotTaken: () => {},
     }));
     const idle = draw("customer", false);
     const button = rateButton(idle)!;
@@ -1326,24 +1330,34 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(idle).not.toContain("<form");
   });
 
-  it("a rating is filed from the box: the board re-checks the role, the stars and the rated side's four before a byte, and says the store's sentence inside the box", () => {
+  it("a rating is filed from the box: the board re-checks the role, the stars and the rated side's four before a byte, and tells the card what it came to — its alert says nothing of it", () => {
     const board = read("components/me/PlanBoard.tsx");
     const rate = board.slice(board.indexOf("async function rate("), board.indexOf("if (!plan) {"));
-    expect(rate).toContain("async function rate(stars: number, body: string, criteria: ReviewCriteria): Promise<string | null> {");
-    expect(rate).toContain("const scores = plan ? criteriaToFile(role, plan, rated, stars, criteria) : null;");
-    expect(rate).toContain("if (scores === null) return RATE_SEND_FAILED;");
-    expect(rate).toContain("const step = await engine.rate(project, stars, body, scores);");
-    expect(rate).toContain("if (!step.ok) refused.said = step.message;");
-    expect(rate).toContain("if (!landed) return refused.said ?? RATE_SEND_FAILED;");
-    expect(rate).toContain("setRated(true);\n    toast(PLAN_RATED_TOAST);\n    return null;");
+    expect(rate).toContain("async function rate(stars: number, body: string, criteria: ReviewCriteria): Promise<RatingSent> {");
+    expect(rate).toContain("const filing = plan ? ratingToFile(role, plan, rated, stars, body, criteria) : { ok: false as const, say: PLAN_RATING_REFUSED };");
+    expect(rate).toContain('if (!filing.ok) return { kind: "refused", say: filing.say };');
+    expect(rate).toContain("const step = await (await loadPlanEngine()).rate(project, stars, body, filing.criteria);");
+    expect(rate).toContain('if (!step.ok) return { kind: step.again ? "retry" : "refused", say: step.message };');
+    expect(rate).toContain('setRated(true);\n      router.refresh();\n      return { kind: "taken" };');
+    expect(rate).toContain('return { kind: "retry", say: PLAN_RATING_FAILED };');
+    // A rating's failure never goes through the board's own alert (the app: never through `actionError`): the box says a retry itself and
+    // the page toasts the rest once. So the board's `rate` sets no error, and clears the old one as the cubit does.
+    expect(rate).toContain("setBusy(true);\n    setError(null);\n    try {");
+    expect(rate).toContain("} finally {\n      setBusy(false);\n    }");
+    expect(rate).not.toMatch(/setError\((?!null)/);
+    expect(rate).not.toContain("run(");
     expect(rate).not.toContain("confirm(");
     expect(board).toContain("plan={rated ? { ...plan, canReview: false } : plan}");
     expect(board).toContain("requestId={project.id}");
     expect(board).toContain("onRate={rate}");
+    expect(board).toContain("onRated={() => toast(PLAN_RATED_TOAST)}");
+    expect(board).toContain('onNotTaken={(say) => toast(say, { tone: "error" })}');
   });
 
   it("F4: POST the project's reviews with the stars, the words when there are any, and the detailed scores when any is chosen; already on record is a success; refused in the plan's words", async () => {
     const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    const { PLAN_REFUSALS } = await import("@/lib/api/planMessages");
+    const { apiMessage } = await import("@/lib/api/messages");
     let calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [200, { id: "r1" }] });
     expect(await apiPlanEngine.rate(project, 4)).toEqual({ ok: true });
     expect(await apiPlanEngine.rate(project, 5, "  \n ")).toEqual({ ok: true });
@@ -1365,14 +1379,24 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     ]);
     calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [409, { error: { code: "already_reviewed" } }] });
     expect(await apiPlanEngine.rate(project, 5)).toEqual({ ok: true });
-    for (const [answer, words] of [
-      [[403, { error: { code: "not_hired" } }], "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة"],
-      [[400, { error: { code: "validation_failed" } }], "أحد الحقول غير صحيح"],
-      [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
+    // A refusal by name closes the box and the page says it (the app's RatingRefusedException: a 403, a 409 other than already_reviewed, any
+    // other 4xx); no answer, the server's own fault and a meter are worth another try, which the box says itself (its StateError).
+    for (const [answer, words, again] of [
+      [[403, { error: { code: "not_hired" } }], "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة", false],
+      [[403, { error: { code: "forbidden" } }], "لا تملك صلاحية هذا الإجراء", false],
+      [[409, { error: { code: "conflict", reason: "finished" } }], PLAN_REFUSALS.finished, false],
+      [[400, { error: { code: "validation_failed" } }], "أحد الحقول غير صحيح", false],
+      [[404, { error: { code: "not_found" } }], "العنصر غير موجود", false],
+      [[500, { error: { code: "internal" } }], apiMessage({ code: "internal" }), true],
+      [[503, { error: { code: "unavailable" } }], apiMessage({ code: "unavailable" }), true],
+      [[429, { error: { code: "rate_limited" } }], apiMessage({ code: "rate_limited" }), true],
     ] as const) {
       api({ [`POST /api/v1/requests/${P}/reviews`]: answer as unknown as Answer });
-      expect(await apiPlanEngine.rate(project, 3), words).toEqual({ ok: false, message: words });
+      expect(await apiPlanEngine.rate(project, 3), words).toEqual({ ok: false, message: words, again });
     }
+    // No answer at all: worth another try, in the API's own sentence for it.
+    api({ [`POST /api/v1/requests/${P}/reviews`]: "throws" });
+    expect(await apiPlanEngine.rate(project, 3)).toEqual({ ok: false, message: apiMessage({ code: "network" }), again: true });
     // The route, and the body it takes: the stars, one to five, nothing naming anybody.
     const routes = repo("backend/api/src/review-routes.ts");
     const f4 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/reviews'"));
@@ -1384,10 +1408,13 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(dart).toContain("await _client.postJson('/requests/${Uri.encodeComponent(requestId)}/reviews', <String, dynamic>{\n        'rate': review.rate,");
     expect(dart).toContain("if (review.criteria.isNotEmpty)\n          'criteria': <String, dynamic>{for (final MapEntry<ReviewCriterion, double> e in review.criteria.entries) e.key.name: e.value},");
     expect(dart).toContain("if (e.code == 'already_reviewed') throw const AlreadyReviewedException();");
+    expect(dart).toContain("if (!sendMayBeTriedAgain(e)) throw RatingRefusedException(planRefusal(e));\n      throw StateError(planRefusal(e));");
+    expect(repo("mobile-app/lib/data/api/api_client.dart"))
+      .toContain("bool sendMayBeTriedAgain(Object error) =>\n    error is! ApiException || error.isNetwork || error.status >= 500 || error.code == 'rate_limited';");
     // Firebase's schedule says nothing of reviews: nothing is sent there.
     const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
     calls = api({});
-    expect(await firebasePlanEngine.rate(project, 4)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    expect(await firebasePlanEngine.rate(project, 4)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء", again: false });
     expect(calls).toEqual([]);
     expect(fb.writes).toEqual([]); expect(fb.calls).toEqual([]);
   });

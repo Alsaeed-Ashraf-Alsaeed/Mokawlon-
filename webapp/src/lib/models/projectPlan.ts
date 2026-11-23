@@ -264,23 +264,44 @@ export function ratingCriteriaFor(role: PlanRole, scores: ReviewCriteria): Revie
   return Object.values(kept).every((v) => Number.isFinite(v) && v >= 1 && v <= 5) ? kept : null;
 }
 
+/** The rating's own refusals (project_plan_cubit.dart's `kPlanRatingAlready` and `kPlanRatingRefused`), said once on the page when the
+ *  box closes on them. «سبق أن قيّمت هذا المشروع» is `kApiMessages`' `already_reviewed`; the second is a rating this schedule no longer
+ *  asks for (another side, not completed any more, nothing loaded). */
+export const PLAN_RATING_ALREADY = "سبق أن قيّمت هذا المشروع";
+export const PLAN_RATING_REFUSED = "تعذر إضافة هذا التقييم";
+/** What a send that threw, and said nothing of its own, comes to (the cubit's `_describeError` for anything but a refusal): worth another try. */
+export const PLAN_RATING_FAILED = "تعذر إتمام العملية، حاول مرة أخرى";
+
+/** What one rating's send came to, for the card that opened the box to act on (the cubit's `RatingSend`): on record, which closes the
+ *  box; refused for good (the store refused it by name, or the schedule no longer owes it), which closes it too and the page says;
+ *  or worth another try (no answer, the server's own fault, a meter), which the box says itself while it stays open with everything
+ *  written in it. */
+export type RatingSent = { kind: "taken" } | { kind: "refused"; say: string } | { kind: "retry"; say: string };
+
 /**
- * What the board may file when «أرسل التقييم» is pressed in the finished plan's box (the app cubit's `_submitRating`), or null when
- * it files nothing: the reader's own role re-checked against the plan (a party, on a finished job E1 still lets them review, and not
- * already thanked here), the stars a whole number from one to five, and the detailed scores of the rated side's box
- * (`ratingCriteriaFor`). The board never files a rating in the other party's name or on a job still open, whatever the page
- * handed it.
+ * What the board may file when «أرسل التقييم» is pressed in the finished plan's box (the app cubit's `_submitRating`), or the sentence
+ * it refuses with before a byte: the reader's own role re-checked against the plan (a party, on a finished job E1 still lets them
+ * review, and not already thanked here), the stars a whole number from one to five, the words within their cap in code points, and the
+ * detailed scores of the rated side's box (`ratingCriteriaFor`). A party whose rating is already on record, on a finished schedule,
+ * is told so («سبق أن قيّمت هذا المشروع», as the store would say it, and never sent); any other refusal says «تعذر إضافة هذا
+ * التقييم». The board never files a rating in the other party's name or on a job still open, whatever the page handed it.
  */
-export function criteriaToFile(
+export function ratingToFile(
   role: PlanRole,
   plan: Pick<ProjectPlan, "completedAt" | "stages" | "canReview">,
   rated: boolean,
   stars: number,
+  body: string,
   scores: ReviewCriteria,
-): ReviewCriteria | null {
-  if (rated || !owesRating(role, plan)) return null;
-  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return null;
-  return ratingCriteriaFor(role, scores);
+): { ok: true; criteria: ReviewCriteria } | { ok: false; say: string } {
+  const no = { ok: false as const, say: PLAN_RATING_REFUSED };
+  if (role !== "customer" && role !== "contractor") return no;
+  if (rated || !owesRating(role, plan)) return isPlanComplete(plan) ? { ok: false, say: PLAN_RATING_ALREADY } : no;
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return no;
+  // F4 caps the words at 400 CODE POINTS (the cubit's codePointCount over the trimmed words).
+  if (Array.from(body.trim()).length > MAX_RATING_BODY) return no;
+  const criteria = ratingCriteriaFor(role, scores);
+  return criteria === null ? no : { ok: true, criteria };
 }
 
 const DEFAULT_TITLES = [
