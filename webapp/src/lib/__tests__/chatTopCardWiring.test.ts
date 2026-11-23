@@ -94,10 +94,32 @@ describe("the top card's rows, pressed", () => {
   it("the milestones row opens its page as a link, with no read", async () => {
     const all = await rows({
       about: { kind: "request", line: "بخصوص المشروع: فيلا", href: "/me/requests/r1", reads: [{ read: "/me/requests/r1", href: "/me/requests/r1" }] },
-      second: { row: "milestones", title: "المراحل", line: "لا مراحل بعد", waiting: false, href: "/me/chats/c-1/milestones" },
+      second: {
+        row: "milestones", title: "المراحل", line: "لا مراحل بعد", waiting: false, href: "/me/chats/c-1/milestones",
+        period: { line: "مدة التنفيذ: من 1 ديسمبر إلى 31 ديسمبر", moved: "" },
+      },
     });
+    // The period row under it opens nothing: no link of its own (the app's `onTap: null`).
     expect(all.map((r) => r.props.href)).toEqual(["/me/requests/r1", "/me/chats/c-1/milestones"]);
     expect(typeof all[0].props.onOpen).toBe("function");
     expect(all[1].props.onOpen).toBeUndefined();
+  });
+
+  it("the hire's period under it (0503): its line and why its dates moved, in a row that opens nothing; none without a period", async () => {
+    const { ChatAboutBand, Row } = await import("@/components/chat/ChatAboutBand");
+    const band = (period: { line: string; moved: string } | null): BandView => ({
+      about: { kind: "request", line: "بخصوص المشروع: فيلا", href: "/me/requests/r1", reads: [] },
+      second: { row: "milestones", title: "المراحل", line: "الجارية: التبليط", waiting: false, href: "/me/chats/c-1/milestones", period },
+    });
+    const drawn = (b: BandView) => elements(ChatAboutBand({ band: b }));
+    const moved = "نُقل إلى هذا التاريخ لأن العرض قُبل في 10 ديسمبر";
+    const tree = drawn(band({ line: "مدة التنفيذ: من 10 ديسمبر إلى 9 يناير 2027", moved }));
+    const row = tree.find((e) => e.props["data-band"] === "period-row")!;
+    const inside = elements(row.props.children);
+    expect(inside.some((e) => e.props.text === "مدة التنفيذ: من 10 ديسمبر إلى 9 يناير 2027")).toBe(true);
+    expect(inside.find((e) => e.props["data-band"] === "period-moved")!.props.children).toBe(moved);
+    expect(inside.some((e) => e.type === Row || typeof e.props.href === "string")).toBe(false);
+    expect(drawn(band({ line: "مدة التنفيذ: من 1 ديسمبر إلى 31 ديسمبر", moved: "" })).some((e) => e.props["data-band"] === "period-moved")).toBe(false);
+    expect(drawn(band(null)).some((e) => e.props["data-band"] === "period-row")).toBe(false);
   });
 });

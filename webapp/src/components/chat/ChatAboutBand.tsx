@@ -7,8 +7,9 @@
  * THE ROOM'S TOP CARD (the app's ChatAboutBand, chat_about.dart; the owner, 12, 13 and 17 Nov 2026): what the conversation is
  * about — «بخصوص المشروع: …» and its kin — opening the advert's page; under it, on a project, the OFFER row («عرضي على هذا
  * المشروع», «العرض المقبول», «عرض المقاول», with the hire's «مقبول - جارٍ · السعر المتفق عليه …» in it), or once the pair has a
- * hire the MILESTONES row («المراحل», the one at hand, «طلب بانتظارك» while the hire is under way) opening «مراحل المشروع». Drawn
- * from the thread the room already reads (`bandView`): no read on opening.
+ * hire the MILESTONES row («المراحل», the one at hand, «طلب بانتظارك» while the hire is under way) opening «مراحل المشروع», and
+ * while that hire is under way its PERIOD under it («مدة التنفيذ: من … إلى …», 0503), with why its dates moved where the offer was
+ * accepted after its start; that row opens nothing. Drawn from the thread the room already reads (`bandView`): no read on opening.
  *
  * Every row opens something, with its chevron, as the app's three taps are always set. The first row and the offer row read what
  * they are about first (the app's `_openAdvert` and `_openOffer`; `RowOpener`): one or two reads on the tap, a spinner in the
@@ -35,7 +36,7 @@ import { MILESTONE_AMBER_GROUND, MILESTONE_AMBER_INK, MILESTONE_GREEN } from "@/
 import { STEP_SAID_MS } from "./chatRoomEngine";
 import { RowOpener, keptByBrowser, type OpenRow } from "./rowOpener";
 
-type Mark = "request" | "property" | "listing" | "sponsoredAd" | "quote" | "hired" | "flag";
+type Mark = "request" | "property" | "listing" | "sponsoredAd" | "quote" | "hired" | "flag" | "period";
 
 const PATHS: Record<Mark, string> = {
   request: "M9 4h6v3H9zM7 5.5H5.5v15h13v-15H17M8.5 11h7M8.5 14.5h7M8.5 18h4",
@@ -45,6 +46,7 @@ const PATHS: Record<Mark, string> = {
   quote: "M6 3.5h9l4 4v13H6zM15 3.5v4h4M9.5 12h6M9.5 15.5h6",
   hired: "M3 12.5 7 9l3.5 1.5L14 8l7 4.5M7 9l-2 5 4.5 4 2-1.5 2 1.5 3.5-3M10.5 10.5 13 13",
   flag: "M5.5 21V4M5.5 4.5h11l-2 4 2 4h-11",
+  period: "M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4M8 14h3M8 17h6",
 };
 
 function RowMark({ name }: { name: Mark }) {
@@ -175,6 +177,35 @@ export function ChatAboutBand({ band, deal = null, children = null }: { band: Ba
             </AnimatePresence>
           </span>
         </Row>
+      )}
+      {second?.row === "milestones" && (
+        // The hire's period (0503): no link, no chevron — the app's `onTap: null`. Its words cross-fade when a read moves them; the
+        // row itself fades in when a read first brings a period (opacity only; none under reduced motion).
+        <AnimatePresence initial={false}>
+          {second.period && (
+            <motion.div
+              key="period"
+              data-band="period-row"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: reduced ? 0 : seconds(MEDIUM) } }}
+              transition={{ duration: reduced ? 0 : seconds(MEDIUM), ease: EASE.enter }}
+            >
+              <div aria-hidden="true" className="mx-4 h-px bg-accent/15" />
+              <div className="flex flex-col gap-1 px-4 py-2.5">
+                <span className="flex items-center gap-2.5">
+                  <RowMark name="period" />
+                  <Fading text={second.period.line} className="text-[13px] font-semibold text-ink" testid="period" />
+                </span>
+                {second.period.moved !== "" && (
+                  <span className="line-clamp-2 ps-7 text-[11.5px] leading-snug" style={{ color: MILESTONE_AMBER_INK }} data-band="period-moved">
+                    {second.period.moved}
+                  </span>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       )}
       {second?.row === "offer" && (
         <Row

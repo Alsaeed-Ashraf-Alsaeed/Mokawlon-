@@ -17,7 +17,8 @@
  */
 import type { ApiResult } from "@/lib/api/client";
 import {
-  ASK_ENDED_LINE, askIsEnd, formatRiyals, milestoneDay, milestonesHref, movedLine, offerDayLabel, unfinishedMilestoneLine,
+  ASK_ENDED_LINE, askIsEnd, formatRiyals, milestoneDay, milestonesHref, movedLine, offerDayLabel, offerMovedHint, offerPeriodLabel,
+  unfinishedMilestoneLine,
   type AskKind, type AskState, type ConfirmWords, type Day, type MessageAsk, type MilestonesPage, type OfferMilestones, type OpenAsk,
   type ProjectRole,
 } from "./projectMilestones";
@@ -31,6 +32,9 @@ import { ABOUT_LEAD, ABOUT_UNTITLED, type AdvertKind } from "./chatCard";
 export interface MilestoneNow { id: string; title: string; startsOn: Day; endsOn: Day; agreed: boolean }
 /** The top card's milestones row (0482, design D): never a count. */
 export interface AboutMilestones { current: MilestoneNow | null; allDone: boolean; waitsForMe: boolean }
+/** The pair's hire's period (`about.agreedPeriod`, 0503; the app's ChatAgreedPeriod): the accepted offer's, moved forward when it
+ *  was accepted after its start; how many days it moved (0: none); the hire's day in Riyadh, which the hint names ('' for none). */
+export interface AgreedPeriod { startsOn: Day; endsOn: Day; shiftDays: number; hiredOn: Day | "" }
 /** Where the contractor party of this chat stands on the project. */
 export interface AboutRequest {
   /** Their quote (the application's status), '' for none. */
@@ -41,6 +45,9 @@ export interface AboutRequest {
   agreedPrice: number | null;
   /** This pair's hire's milestones; null with no hire, and from a server before milestones. */
   milestones: AboutMilestones | null;
+  /** This pair's hire's period (0503); null with no hire, for a hire whose offer had no period, and from a server before it.
+   *  Absent reads as null (a value built by hand, not read). */
+  agreedPeriod?: AgreedPeriod | null;
 }
 /** What the room is about: the advert, as the thread names it, and a project's offer and hire. */
 export interface RoomAbout {
@@ -89,6 +96,20 @@ function milestonesOf(v: unknown): AboutMilestones | null {
   return { current, allDone: r.allDone === true, waitsForMe: r.waitsForMe === true };
 }
 
+/** `about.agreedPeriod` as sent, or null: none sent, or a day that is no day (the app's ChatAgreedPeriod.fromWire). A shift that is
+ *  not a finite number above zero is none, a fraction cut to its whole days. */
+function agreedPeriodOf(v: unknown): AgreedPeriod | null {
+  const r = obj(v);
+  if (!r) return null;
+  const startsOn = milestoneDay(r.startsOn), endsOn = milestoneDay(r.endsOn);
+  if (startsOn === null || endsOn === null) return null;
+  const shift = r.shiftDays;
+  return {
+    startsOn, endsOn, shiftDays: typeof shift === "number" && Number.isFinite(shift) && shift > 0 ? Math.trunc(shift) : 0,
+    hiredOn: milestoneDay(r.hiredOn) ?? "",
+  };
+}
+
 /** J3's thread (core's Thread on the server page, its JSON in the browser), as the room's top card reads it; null for the pair's
  *  general chat, which is about no advert (a kind this build knows AND an id, or none: the app's `isAboutAdvert`). */
 export function roomAboutOf(thread: unknown): RoomAbout | null {
@@ -110,7 +131,10 @@ export function roomAboutOf(thread: unknown): RoomAbout | null {
     mine: own?.mine === true,
     gone,
     request: kind === "request" && own !== null && !gone
-      ? { quote: oneOf(QUOTES, own.quote), hire: oneOf(HIRES, own.hire), agreedPrice: price, milestones: milestonesOf(own.milestones) }
+      ? {
+        quote: oneOf(QUOTES, own.quote), hire: oneOf(HIRES, own.hire), agreedPrice: price, milestones: milestonesOf(own.milestones),
+        agreedPeriod: agreedPeriodOf(own.agreedPeriod),
+      }
       : null,
     cancelled: kind === "request" && own?.status === "cancelled",
   };
@@ -166,6 +190,23 @@ export function chatMilestonesLine(a: RoomAbout, today: Day): string {
     return now.endsOn < today ? `متأخرة: ${now.title}` : `الجارية: ${now.title}`;
   }
   return m.allDone ? "اكتملت كل المراحل" : "لا مراحل بعد";
+}
+
+/** The period of the pair's hire while it is under way; null otherwise (a finished or cancelled project's dates are history). */
+const hirePeriod = (a: RoomAbout): AgreedPeriod | null => (a.request?.hire === "hired" ? a.request.agreedPeriod ?? null : null);
+
+/** The top card's period row, under the milestones row while the pair's hire is under way (the offer plan, §14.10): «مدة التنفيذ:
+ *  من 1 ديسمبر إلى 31 ديسمبر»; '' where the card draws none (chatPeriodLine). `today` is Riyadh's day. */
+export function chatPeriodLine(a: RoomAbout, today: Day): string {
+  const p = hirePeriod(a);
+  return p === null ? "" : `مدة التنفيذ: ${offerPeriodLabel(p.startsOn, p.endsOn, today)}`;
+}
+
+/** Under the period, where the hire moved its dates (and the day that moved them is known): why; '' otherwise
+ *  (chatPeriodMovedLine). */
+export function chatPeriodMovedLine(a: RoomAbout, today: Day): string {
+  const p = hirePeriod(a);
+  return p === null || p.shiftDays <= 0 || p.hiredOn === "" ? "" : offerMovedHint(p.hiredOn, today);
 }
 
 /** The second row is the milestones row rather than the offer row (chatHasMilestonesRow). */
@@ -236,7 +277,12 @@ export function offerReads(a: RoomAbout, otherId: string): RowOpen[] {
 export interface BandView {
   about: { kind: AdvertKind; line: string; href: string; reads: RowOpen[] };
   second:
-    | { row: "milestones"; title: string; line: string; waiting: boolean; href: string }
+    | {
+      row: "milestones"; title: string; line: string; waiting: boolean; href: string;
+      /** The hire's period under it (chatPeriodLine) and why its dates moved ('' for none); null where none is drawn. It opens
+       *  nothing. */
+      period: { line: string; moved: string } | null;
+    }
     | { row: "offer"; label: string; hire: string; href: string; reads: RowOpen[] }
     | null;
 }
@@ -245,7 +291,14 @@ export function bandView(a: RoomAbout, o: { chatId: string; otherId: string; tod
   const about = { kind: a.kind, line: chatAboutLine(a), href: aboutHref(a), reads: aboutReads(a, o.seesBoard === true) };
   const line = chatMilestonesLine(a, o.today);
   if (line !== "") {
-    return { about, second: { row: "milestones", title: CHAT_MILESTONES_TITLE, line, waiting: milestonesWaiting(a), href: milestonesHref(o.chatId) } };
+    const period = chatPeriodLine(a, o.today);
+    return {
+      about,
+      second: {
+        row: "milestones", title: CHAT_MILESTONES_TITLE, line, waiting: milestonesWaiting(a), href: milestonesHref(o.chatId),
+        period: period === "" ? null : { line: period, moved: chatPeriodMovedLine(a, o.today) },
+      },
+    };
   }
   const label = chatOfferLabel(a);
   const href = offerHref(a, o.otherId);

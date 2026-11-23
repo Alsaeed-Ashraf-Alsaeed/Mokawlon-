@@ -9,7 +9,8 @@ import {
   CHAT_ACCEPTED_OFFER, CHAT_CONTRACTOR_OFFER, CHAT_MILESTONES_TITLE, CHAT_MILESTONES_WAITING, CHAT_MY_OFFER, HIRE_DONE, HIRE_UNDER_WAY,
   PLAN_ADD, PLAN_CLOSE, PLAN_PLUS_TIP, RATE_THANKS, RATE_TITLE, WITHDRAW_LABEL, DONE_QUESTION, ADVERT_GONE,
   aboutHref, answerLabels, askStateLine, bandView, cardHolding, chatAboutLine, chatHireLine, chatMilestonesLine, chatOfferLabel,
-  chatRateLabel, chatRateQuestion, closeAskWarning, closeAskWords, closeNote, closeWaitsLine, hireEndedOf, landedStep,
+  chatPeriodLine, chatPeriodMovedLine, chatRateLabel, chatRateQuestion, closeAskWarning, closeAskWords, closeNote, closeWaitsLine,
+  hireEndedOf, landedStep,
   milestoneCardHeading, milestoneEndLine, milestoneRefuseHeading, offerHref, planAddSub, planCloseSub, plansLive, rateStart, roomAboutOf,
   roomCards, type RateView, type RoomAbout,
 } from "@/lib/models/chatAbout";
@@ -145,10 +146,46 @@ describe("the top card", () => {
     expect(at("2026-12-15T21:00:00Z")).toBe("الجارية: التبليط");
     const waits = (hire: string) => bandView(about({ hire, quote: "approved", milestones: { current: null, allDone: true, waitsForMe: true } }),
       { chatId: "c-1", otherId: "acc-b", today }).second;
-    expect(waits("hired")).toEqual({ row: "milestones", title: "المراحل", line: "اكتملت كل المراحل", waiting: true, href: "/me/chats/c-1/milestones" });
+    expect(waits("hired")).toEqual({
+      row: "milestones", title: "المراحل", line: "اكتملت كل المراحل", waiting: true, href: "/me/chats/c-1/milestones", period: null,
+    });
     expect(waits("done")).toMatchObject({ row: "milestones", waiting: false });
     expect(bandView(about({ quote: "pending" }), { chatId: "c-1", otherId: "acc-b", today }).second).toMatchObject({ row: "offer" });
     expect(bandView(about(), { chatId: "c-1", otherId: "acc-b", today }).second).toBeNull();
+  });
+
+  it("0503: the hire's period under the milestones row while it is under way, and why its dates moved; read as sent", () => {
+    const today = "2026-12-15";
+    const m = { current: null, allDone: false, waitsForMe: false };
+    const period = (p: unknown, hire = "hired") => about({ hire, quote: "approved", milestones: m, agreedPeriod: p });
+    const P = { startsOn: "2026-12-10", endsOn: "2027-01-09", shiftDays: 9, hiredOn: "2026-12-10" };
+    expect(period(P).request!.agreedPeriod).toEqual(P);
+    expect(period({ ...P, shiftDays: 2.7 }).request!.agreedPeriod!.shiftDays).toBe(2);
+    for (const bad of [0, -3, "9", Number.NaN, null]) expect(period({ ...P, shiftDays: bad }).request!.agreedPeriod!.shiftDays, String(bad)).toBe(0);
+    expect(period({ ...P, hiredOn: "10 ديسمبر" }).request!.agreedPeriod!.hiredOn).toBe("");
+    for (const bad of [{ ...P, startsOn: "2026-12-32" }, { ...P, endsOn: null }, "P", null]) expect(period(bad).request!.agreedPeriod, String(bad)).toBeNull();
+    expect(chatPeriodLine(period(P), today)).toBe("مدة التنفيذ: من 10 ديسمبر إلى 9 يناير 2027");
+    expect(chatPeriodMovedLine(period(P), today)).toBe("نُقل إلى هذا التاريخ لأن العرض قُبل في 10 ديسمبر");
+    // Nothing moved, or the day that moved them unknown: no hint. A finished or cancelled hire's dates are history: no row.
+    expect(chatPeriodMovedLine(period({ ...P, shiftDays: 0 }), today)).toBe("");
+    expect(chatPeriodMovedLine(period({ ...P, hiredOn: "" }), today)).toBe("");
+    for (const hire of ["done", "cancelled"]) {
+      expect(chatPeriodLine(period(P, hire), today)).toBe("");
+      expect(chatPeriodMovedLine(period(P, hire), today)).toBe("");
+    }
+    expect(chatPeriodLine(period(null), today)).toBe("");
+    const band = (a: RoomAbout) => bandView(a, { chatId: "c-1", otherId: "acc-b", today }).second;
+    expect(band(period(P))).toMatchObject({ row: "milestones", period: { line: "مدة التنفيذ: من 10 ديسمبر إلى 9 يناير 2027", moved: chatPeriodMovedLine(period(P), today) } });
+    expect(band(period({ ...P, shiftDays: 0 }))).toMatchObject({ period: { moved: "" } });
+    expect(band(period(null))).toMatchObject({ row: "milestones", period: null });
+    // The app's words and rules (chat_about.dart, chat_about_model.dart, quote_terms.dart).
+    expect(ABOUT).toContain("return 'مدة التنفيذ: ${quotePeriodLabel(period.startsOn, period.endsOn, today: today ?? riyadhToday())}';");
+    expect(ABOUT).toContain("if (period == null || !period.moved) return '';");
+    expect(ABOUT).toContain("return about is ChatAboutRequest && about.hire == 'hired' ? about.agreedPeriod : null;");
+    const model = dart("data/models/chat_about_model.dart");
+    expect(model).toContain("bool get moved => shiftDays > 0 && hiredOn.isNotEmpty;");
+    expect(model).toContain("shiftDays: shift is num && shift.isFinite && shift > 0 ? shift.toInt() : 0,");
+    expect(dart("ui/widgets/quotes/quote_terms.dart")).toContain("'من ${quoteDayLabel(from, today: today)} إلى ${quoteDayLabel(to, today: today)}';");
   });
 
   it("milestones are asked here only on a project chat whose hire is under way, both here, the chat open", () => {
