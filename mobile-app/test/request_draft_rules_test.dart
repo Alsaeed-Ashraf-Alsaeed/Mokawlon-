@@ -205,7 +205,9 @@ void main() {
         .firstWhere((String k) => !asked.contains(k));
     final Map<String, dynamic> sent = requestSpecsToSend(bathroom, ProjectScope.supplyAndInstall,
         <String, dynamic>{..._specs(), foreign: 3, 'hardDeadline': '  ', 'notAQuestion': 'x'});
-    expect(sent, _specs());
+    // «توريد المواد» stays behind too: «توريد وتنفيذ» is its answer, and the form does not ask it (pathwalk F05).
+    expect(sent, <String, dynamic>{..._specs()}..remove('materialsBy'));
+    expect(requestSpecsToSend(bathroom, ProjectScope.supplyAndInstall, _specs()), isNot(contains('materialsBy')));
   });
 
   group('THE SERVER\'S REFUSAL, on the field it names', () {

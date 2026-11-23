@@ -153,7 +153,9 @@ void main() {
       expect(card.top, greaterThan(tester.getRect(find.text('وصف المشروع')).bottom), reason: '$who: below the description');
       // Right under it: nothing between the description's card and this one but the gap between cards.
       expect(card.top - description.bottom, lessThan(30), reason: '$who: the next card after the description');
-      for (final String words in <String>['حمام عائلي مشترك', 'دش', 'على المقاول بالكامل']) {
+      // «على المقاول بالكامل» (`materialsBy`) is not among them since 22 Nov 2026: under «توريد وتنفيذ» the scope is that
+      // answer, and the page, like the form, no longer asks it a second time (pathwalk F05).
+      for (final String words in <String>['حمام عائلي مشترك', 'دش', 'الدخول من الباب الخلفي']) {
         expect(find.descendant(of: specs, matching: find.text(words)), findsOneWidget, reason: '$who: $words');
       }
     }

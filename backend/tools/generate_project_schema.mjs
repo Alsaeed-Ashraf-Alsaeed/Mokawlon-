@@ -224,6 +224,19 @@ const professionalFields = blockOf('kProfessionalFields');
 
 const maxSpecEntries = intConst(src, 'kMaxProjectSpecEntries');
 
+// The contracts whose own words say who supplies the materials, so the contract step does not ask «توريد المواد» under
+// them (`kScopesNamingTheSupplier` and `_answeredByTheScope` in the Dart; pathwalk F05, 22 Nov 2026). Read, not retyped,
+// and checked: a scope that is not one, or a block that lost the question, would leave the two forms asking different
+// things.
+const scopesNamingTheSupplier = namedScopeLists.kScopesNamingTheSupplier ??
+    (() => { throw new Error('kScopesNamingTheSupplier not found'); })();
+for (const s of scopesNamingTheSupplier) {
+  if (!allScopes.includes(s)) throw new Error(`kScopesNamingTheSupplier names ${s}, which is no scope`);
+}
+if (!executionFields.some((f) => f.key === 'materialsBy')) {
+  throw new Error('kExecutionFields no longer asks materialsBy, which kScopesNamingTheSupplier leaves out');
+}
+
 // A type's `shared` names questions of the shared blocks. A key that is in none of them would silently ask nothing —
 // a typo that drops a question from every form of that type — so it stops the build instead.
 {
@@ -331,6 +344,9 @@ export const PROJECT_SCOPE_HINT: Record<ProjectScope, string> = ${
 export const PROJECT_SCOPE_GROUP: Record<ProjectScope, ProjectScopeGroup> = ${
   json(Object.fromEntries(allScopes.map((s) => [s, scopeGroupOf[s]])))};
 
+/** The contracts whose own words say who supplies the materials: «توريد المواد» is not asked under them. Mirrors \`kScopesNamingTheSupplier\`. */
+export const SCOPES_NAMING_THE_SUPPLIER: ProjectScope[] = ${json(scopesNamingTheSupplier)};
+
 export const PROJECT_COMMON_FIELDS: SpecField[] = ${json(commonFields)};
 
 export const SITE_FIELDS: SpecField[] = ${json(siteFields)};
@@ -403,8 +419,13 @@ export function sectionsFor(
     { title: ${JSON.stringify(sectionTitles[2])}, hint: ${JSON.stringify(sectionHints[2])},
       fields: sharedFieldsOf(spec, TIMELINE_FIELDS) },
     { title: ${JSON.stringify(sectionTitles[3])}, hint: ${JSON.stringify(sectionHints[3])},
-      fields: sharedFieldsOf(spec, contractFieldsFor(scope)) },
+      fields: sharedFieldsOf(spec, contractFieldsFor(scope)).filter((f) => !answeredByTheScope(f, scope)) },
   ];
+}
+
+/** Whether \`scope\` already answers \`field\`. Mirrors \`_answeredByTheScope\`. */
+function answeredByTheScope(field: SpecField, scope: ProjectScope): boolean {
+  return field.key === "materialsBy" && SCOPES_NAMING_THE_SUPPLIER.includes(scope);
 }
 
 /**

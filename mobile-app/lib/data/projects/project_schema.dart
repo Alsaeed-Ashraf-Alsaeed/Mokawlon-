@@ -617,10 +617,16 @@ const SpecField _finishLevel = SpecField(
     options: <String>['اقتصادي', 'عادي', 'فاخر', 'فندقي'],
     hint: 'يحدد نوع المواد ودقة العمل، ومعهما السعر');
 
-/// The building's form and use (B6 D1: `structure` and `turnkey`; `designSupervision` in D3). Optional on these
-/// types: each already asks `propertyKind`, which this refines but does not replace.
+/// The building's form and use (B6 D1: `structure` and `turnkey`; `designSupervision` in D3; `siteSupervision` and
+/// `soilTesting` since 20 Nov).
+///
+/// THE ONE BUILDING QUESTION OF THESE TYPES, AND REQUIRED (pathwalk F05, 22 Nov 2026; the owner: «fix it»). Until then
+/// each also asked «نوع العقار» (`propertyKind`), and the walk of «بناء عظم» read the two as one question asked twice.
+/// A type that asks this one does not ask that one (its `shared` list leaves it out), so this one is required as that
+/// one was: a building nobody named cannot be priced. «أخرى» answers it like any choice.
 const SpecField _buildingSubType = SpecField(
     key: 'buildingSubType', label: 'نوع المبنى', kind: SpecKind.choice,
+    required: true,
     options: <String>[
       'فيلا أو قصر مستقل',
       'دوبلكس أو تاون هاوس',
@@ -635,7 +641,7 @@ const SpecField _buildingSubType = SpecField(
       'فندق أو شقق مخدومة',
       'قاعة أو مطعم أو منشأة ترفيهية',
     ],
-    hint: 'المبنى بتفصيل أكثر من نوع العقار — مثال: عمارة شقق سكنية');
+    hint: 'المبنى الذي يشمله العمل واستخدامه — مثال: عمارة شقق سكنية');
 
 // --- build family ---------------------------------------------------
 
@@ -648,7 +654,7 @@ const List<SpecField> _structureFields = <SpecField>[
   SpecField(
       key: 'slabsCount', label: 'عدد الأسقف', kind: SpecKind.integer,
       min: 0, max: 60,
-      hint: 'كم سقفًا خرسانيًا سيُصب، مع سقف الملحق'),
+      hint: 'سقف لكل دور، مع سقف الملحق — مثال: أرضي وأول وملحق = 3'),
   SpecField(
       key: 'roofType', label: 'نوع السقف', kind: SpecKind.choice,
       options: <String>['مصمت', 'هوردي', 'مفرغ', 'حديد ومظلة'],
@@ -828,8 +834,10 @@ const List<SpecField> _finishingFields = <SpecField>[
         'ورق جدران',
       ],
       hint: 'اختر كل الأعمال التي يشملها التشطيب'),
+  // Relabelled 22 Nov 2026 (pathwalk F05): «الحالة الحالية» beside the shared «حالة العقار» read as one question
+  // asked twice. This one says how far the finishing is; that one whether the place is lived in.
   SpecField(
-      key: 'currentState', label: 'الحالة الحالية', kind: SpecKind.choice,
+      key: 'currentState', label: 'وضع التشطيب الحالي', kind: SpecKind.choice,
       options: <String>['عظم', 'تشطيب قديم', 'مشطب جزئياً'],
       hint: 'عظم: هيكل بلا لياسة ولا تمديدات'),
 ];
@@ -906,8 +914,10 @@ const List<SpecField> _bathroomFields = <SpecField>[
       key: 'fixturesBy', label: 'الأطقم والخلاطات على', kind: SpecKind.choice,
       options: <String>['المقاول', 'المالك'],
       hint: 'من يشتري المغاسل والكراسي والخلاطات'),
+  // Relabelled 22 Nov 2026 (pathwalk F05): «نوع الحمام» was this question's label AND `bathroomSubType`'s, two
+  // questions with one name in one step. The key and the options are stored and stay.
   SpecField(
-      key: 'showerType', label: 'نوع الحمام', kind: SpecKind.choice,
+      key: 'showerType', label: 'طريقة الاستحمام', kind: SpecKind.choice,
       options: <String>['دش', 'بانيو', 'الاثنان'],
       hint: 'ما يُركب للاستحمام: دش أو بانيو أو كلاهما'),
 ];
@@ -1181,8 +1191,10 @@ const List<SpecField> _movingFields = <SpecField>[
 ];
 
 const List<SpecField> _designSupervisionFields = <SpecField>[
-  // B6 D3 (owner, 11 Nov): the proposal's 4.15, the building list D1 gave بناء عظم and تسليم مفتاح, asked first and optional.
-  // The free text `buildingType` below stays: old projects answered it, and removing a question is its own decision.
+  // B6 D3 (owner, 11 Nov): the proposal's 4.15, the building list D1 gave بناء عظم and تسليم مفتاح, asked first.
+  // The free text `buildingType` («نوع المبنى المطلوب تصميمه — مثال: فيلا دورين وملحق») is asked no more (pathwalk F05,
+  // 22 Nov 2026; the owner: «fix it»): it was «نوع المبنى» a second time, and its example the floors «عدد الأدوار
+  // المشمولة» asks. Its key is not reused; a project that answered it keeps the answer in its record.
   _buildingSubType,
   _landArea,
   SpecField(
@@ -1195,10 +1207,6 @@ const List<SpecField> _designSupervisionFields = <SpecField>[
         'تنفيذ جارٍ',
       ],
       hint: 'أين وصل مشروعك الآن'),
-  SpecField(
-      key: 'buildingType', label: 'نوع المبنى المطلوب تصميمه',
-      kind: SpecKind.text,
-      hint: 'مثال: فيلا دورين وملحق، أو عمارة 4 أدوار'),
 ];
 
 /// The work, then what it is priced by (20 Nov 2026, batch 3; until then it asked only the work): a fence or a wall by
@@ -2980,6 +2988,15 @@ const List<String> _outdoorShared = <String>[
   'materialGrade', 'warrantyExpected',
 ];
 
+/// A pool's care: [_outdoorShared] without «المساحة المشمولة بالعمل», which its own «مساحة المسبح» is (22 Nov 2026,
+/// pathwalk F05).
+const List<String> _poolCareShared = <String>[
+  'propertyKind', 'propertyStatus',
+  'parking', 'floorLevel', 'hasElevator', 'workingHours', 'accessNotes',
+  'startWindow', 'siteVisitWelcome',
+  'materialGrade', 'warrantyExpected',
+];
+
 /// A truck coming to load at the site (moving house, carrying rubble away): how it gets in, from which floor, when,
 /// for how long, and how it is paid. A machine and a crew have their own lists below.
 const List<String> _transportShared = <String>[
@@ -3013,6 +3030,15 @@ const List<String> _consultancyShared = <String>[
   'deliverables', 'authorityApproval', 'visitsPerMonth',
 ];
 
+/// Designing a building or supervising its work: [_consultancyShared] without «نوع العقار». Both ask «نوع المبنى»,
+/// which is that question (22 Nov 2026, pathwalk F05). The interior designer, who asks no «نوع المبنى», keeps it.
+const List<String> _buildingConsultancyShared = <String>[
+  'propertyStatus', 'builtArea', 'floors', 'hasDrawings', 'decisionMaker',
+  'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline',
+  'deliverables', 'authorityApproval', 'visitsPerMonth',
+];
+
 /// A survey or a soil test: a crew with instruments on a plot, a report at the end. The design deliverables list does
 /// not apply; each type asks its own.
 const List<String> _fieldTestShared = <String>[
@@ -3022,10 +3048,28 @@ const List<String> _fieldTestShared = <String>[
   'authorityApproval',
 ];
 
+/// A soil or materials test: [_fieldTestShared] without «نوع العقار». It asks «نوع المبنى», which is that question
+/// (22 Nov 2026, pathwalk F05).
+const List<String> _soilTestShared = <String>[
+  'propertyStatus',
+  'accessRoad', 'truckAccess', 'accessNotes',
+  'startWindow', 'hardDeadline',
+  'authorityApproval',
+];
+
 /// A system installed in a building (cameras, fire alarm, networks, solar, a lift, a generator, gas).
 const List<String> _systemInstallShared = <String>[
   'propertyKind', 'propertyStatus', 'builtArea', 'floors',
   'floorLevel', 'hasElevator', 'utilitiesOnSite', 'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'siteVisitWelcome',
+  'materialsBy', 'materialGrade', 'permitStatus', 'warrantyExpected', 'paymentPreference',
+];
+
+/// A lift: [_systemInstallShared] without «الدور» and «يوجد مصعد» (22 Nov 2026, pathwalk F05). A lift runs through
+/// every floor, which «عدد الأدوار المشمولة» counts, and «يوجد مصعد» asks about the very lift the work is on.
+const List<String> _elevatorShared = <String>[
+  'propertyKind', 'propertyStatus', 'builtArea', 'floors',
+  'utilitiesOnSite', 'workingHours', 'accessNotes',
   'startWindow', 'durationExpectation', 'siteVisitWelcome',
   'materialsBy', 'materialGrade', 'permitStatus', 'warrantyExpected', 'paymentPreference',
 ];
@@ -3049,23 +3093,60 @@ const List<String> _demolitionShared = <String>[
   'permitStatus', 'debrisRemoval', 'paymentPreference', 'contractorRequirements',
 ];
 
-/// A new building, or the skin of a whole one (structure, turnkey, a façade): every shared question but «الدور» and
-/// «يوجد مصعد», which ask where in a standing building the work is and how its materials go up. The work here is
-/// every floor; «عدد الأدوار المشمولة» says how many (owner, 20 Nov 2026: «accurately related only to the service
-/// picked»).
-const List<String> _wholeBuildingShared = <String>[
-  'propertyKind', 'propertyStatus', 'builtArea', 'floors', 'hasDrawings', 'decisionMaker',
+// A new building, or the skin of a whole one (structure, turnkey, a façade): every shared question but «الدور» and
+// «يوجد مصعد», which ask where in a standing building the work is and how its materials go up. The work here is
+// every floor; «عدد الأدوار المشمولة» says how many (owner, 20 Nov 2026: «accurately related only to the service
+// picked»). Since 22 Nov 2026 (pathwalk F05: the walk of «بناء عظم» met one fact asked twice and a question that
+// cannot apply; the owner: «fix it») each of the three has its own list, below.
+
+/// «بناء عظم»: the whole-building questions without «نوع العقار» (its «نوع المبنى» is that question), without «حالة
+/// العقار» (nobody lives in a building not yet built: «مسكون حالياً» cannot apply), and without «عدد الأدوار
+/// المشمولة» (its «عدد الأسقف» counts the same floors, a slab each).
+const List<String> _structureShared = <String>[
+  'builtArea', 'hasDrawings', 'decisionMaker',
   'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'siteStorage', 'workingHours', 'accessNotes',
   'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
   'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
   'contractorRequirements',
 ];
 
+/// «مبنى تسليم مفتاح»: the whole-building questions without «نوع العقار» and «حالة العقار», as [_structureShared] and for
+/// the same reasons, and without «مستوى المواد المطلوب», which its «مستوى التشطيب» answers (the two could disagree: a
+/// «فاخر» finish in «اقتصادي» materials). «عدد الأدوار المشمولة» stays: this type counts no slabs.
+const List<String> _turnkeyShared = <String>[
+  'builtArea', 'floors', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'siteStorage', 'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
+  'contractorRequirements',
+];
+
+/// A façade: the whole-building questions without «المساحة المشمولة بالعمل», which its own «مساحة الواجهة» is. The
+/// building stands and may be lived in, so «نوع العقار» and «حالة العقار» stay.
+const List<String> _facadeShared = <String>[
+  'propertyKind', 'propertyStatus', 'floors', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'siteStorage', 'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
+  'contractorRequirements',
+];
+
+/// «تشطيب داخلي»: every shared question but «مستوى المواد المطلوب», which its «مستوى التشطيب» answers (22 Nov 2026,
+/// pathwalk F05). Until then it asked them all (`shared: null`).
+const List<String> _finishingShared = <String>[
+  'propertyKind', 'propertyStatus', 'builtArea', 'floors', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'floorLevel', 'hasElevator', 'utilitiesOnSite', 'siteStorage',
+  'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference', 'contractorRequirements',
+];
+
 /// Gardens and pools (landscape): every shared question but «عدد الأدوار المشمولة». None of its eleven kinds has floors
 /// to count, a roof garden included (one floor, which «الدور» says). «الدور» and «يوجد مصعد» stay, for the roof garden
-/// and the soil and plants carried up to it (20 Nov 2026, found by the check after batch 3).
+/// and the soil and plants carried up to it (20 Nov 2026, found by the check after batch 3). No «المساحة المشمولة بالعمل»
+/// either since 22 Nov 2026 (pathwalk F05): its own «مساحة الحديقة» is that area.
 const List<String> _landscapeShared = <String>[
-  'propertyKind', 'propertyStatus', 'builtArea', 'hasDrawings', 'decisionMaker',
+  'propertyKind', 'propertyStatus', 'hasDrawings', 'decisionMaker',
   'accessRoad', 'truckAccess', 'parking', 'floorLevel', 'hasElevator', 'utilitiesOnSite', 'siteStorage',
   'workingHours', 'accessNotes',
   'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
@@ -3091,6 +3172,17 @@ const List<String> _steelStructureShared = <String>[
 /// whole-building list without «عدد الأدوار المشمولة» too. There is no floor to stand on, to reach or to count.
 const List<String> _groundWorksShared = <String>[
   'propertyKind', 'propertyStatus', 'builtArea', 'hasDrawings', 'decisionMaker',
+  'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'siteStorage', 'workingHours', 'accessNotes',
+  'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
+  'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
+  'contractorRequirements',
+];
+
+/// Digging, levelling and foundations BEFORE a building: [_groundWorksShared] without «حالة العقار». Its choices
+/// describe a building («مسكون حالياً»، «قديم يحتاج ترميم»), and this work is on a plot with none yet (22 Nov 2026,
+/// pathwalk F05: «مسكون حالياً» asked of a new build).
+const List<String> _siteworkShared = <String>[
+  'propertyKind', 'builtArea', 'hasDrawings', 'decisionMaker',
   'accessRoad', 'truckAccess', 'parking', 'utilitiesOnSite', 'siteStorage', 'workingHours', 'accessNotes',
   'startWindow', 'durationExpectation', 'hardDeadline', 'siteVisitWelcome',
   'materialsBy', 'materialGrade', 'permitStatus', 'debrisRemoval', 'warrantyExpected', 'paymentPreference',
@@ -3261,7 +3353,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _structureFields,
     trades: <String>['مقاول عام', 'عظم بالمواد', 'نجار مسلح', 'حداد مسلح', 'صب خرسانة و مضخات'],
     scopes: _executionOnly,
-    shared: _wholeBuildingShared,
+    shared: _structureShared,
     keywords: <String>['عظم', 'هيكل', 'خرسانة', 'مسلح', 'فلة', 'عمارة', 'بيت'],
   ),
   'turnkey': ProjectTypeSpec(
@@ -3272,7 +3364,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _turnkeyFields,
     trades: <String>['تسليم مفتاح', 'مقاول عام'],
     scopes: _executionOnly,
-    shared: _wholeBuildingShared,
+    shared: _turnkeyShared,
     keywords: <String>['فيلا', 'فلة', 'بناء بيت', 'عمارة', 'مقاول'],
   ),
   'extension': ProjectTypeSpec(
@@ -3293,7 +3385,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _siteworkFields,
     trades: <String>['حفر و أساسات', 'هدم و إزالة', 'أسفلت و رصف', 'نقل مخلفات بناء', 'فحص تربة و مختبرات'],
     scopes: _executionOnly,
-    shared: _groundWorksShared,
+    shared: _siteworkShared,
     keywords: <String>['حفر', 'ردم', 'دك', 'أساسات', 'تسوية'],
   ),
   'steelStructure': ProjectTypeSpec(
@@ -3372,6 +3464,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _finishingFields,
     trades: <String>['تشطيب', 'مليس', 'دهان', 'مبلط', 'معلم جبس'],
     scopes: _executionOnly,
+    shared: _finishingShared,
     keywords: <String>['تشطيب', 'تشطيبات'],
   ),
   'renovation': ProjectTypeSpec(
@@ -3478,7 +3571,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _facadeFields,
     trades: <String>['كلادينج و واجهات', 'ألمينيوم', 'أعمال زجاج و سيكوريت', 'معلم حجر و رخام', 'كهربائي'],
     scopes: _executionOnly,
-    shared: _wholeBuildingShared,
+    shared: _facadeShared,
     keywords: <String>['واجهة', 'واجهات', 'كلادينج', 'حجر'],
   ),
   'landscape': ProjectTypeSpec(
@@ -3723,7 +3816,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _poolCareFields,
     trades: <String>['مسابح و نوافير'],
     scopes: _serviceScopes,
-    shared: _outdoorShared,
+    shared: _poolCareShared,
     keywords: <String>['مسبح', 'مسابح', 'فلتر', 'كلور'],
   ),
   'gardenCare': ProjectTypeSpec(
@@ -3833,7 +3926,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _elevatorsFields,
     trades: <String>['مصاعد'],
     scopes: _serviceScopes,
-    shared: _systemInstallShared,
+    shared: _elevatorShared,
     keywords: <String>['مصعد', 'اصنصير', 'سلم كهربائي'],
   ),
   'generators': ProjectTypeSpec(
@@ -3908,7 +4001,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _designSupervisionFields,
     trades: <String>['مكاتب هندسية', 'إشراف هندسي', 'تصميم', 'أعمال مساحة', 'مهندس تصميم'],
     scopes: _professionalOnly,
-    shared: _consultancyShared,
+    shared: _buildingConsultancyShared,
     keywords: <String>['مهندس', 'مكتب هندسي', 'مخطط', 'مخططات', 'تصميم', 'رخصة بناء'],
   ),
   'siteSupervision': ProjectTypeSpec(
@@ -3919,7 +4012,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _siteSupervisionFields,
     trades: <String>['إشراف ومتابعة', 'مهندس موقع', 'مهندس إستشاري', 'مهندس مكتب فني', 'إشراف هندسي'],
     scopes: _supervisionOnly,
-    shared: _consultancyShared,
+    shared: _buildingConsultancyShared,
     keywords: <String>['إشراف', 'مهندس موقع', 'متابعة', 'استلام'],
   ),
   'interiorDesign': ProjectTypeSpec(
@@ -3952,7 +4045,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     fields: _soilTestingFields,
     trades: <String>['فحص تربة و مختبرات'],
     scopes: _designOnlyScope,
-    shared: _fieldTestShared,
+    shared: _soilTestShared,
     keywords: <String>['تربة', 'جسات', 'مختبر', 'اختبار خرسانة'],
   ),
   'materialsSupply': ProjectTypeSpec(
@@ -4120,7 +4213,8 @@ class SpecSection {
 /// Every question this project must answer, grouped.
 ///
 /// The order is deliberate: what the customer came to describe first, the
-/// paperwork last. Each shared block is cut to the type's [ProjectTypeSpec.shared]: filtered, never reordered.
+/// paperwork last. Each shared block is cut to the type's [ProjectTypeSpec.shared]: filtered, never reordered. The
+/// contract step also leaves out the one question its scope already answers ([kScopesNamingTheSupplier]).
 List<SpecSection> sectionsFor(ProjectTypeSpec spec, ProjectScope scope) {
   return <SpecSection>[
     SpecSection(
@@ -4138,9 +4232,28 @@ List<SpecSection> sectionsFor(ProjectTypeSpec spec, ProjectScope scope) {
     SpecSection(
         title: 'التعاقد',
         hint: 'ما الذي يشمله السعر وكيف يُدفع — يجعل العروض قابلة للمقارنة',
-        fields: sharedFieldsOf(spec, _contractFieldsFor(scope))),
+        fields: <SpecField>[
+          for (final SpecField f in sharedFieldsOf(spec, _contractFieldsFor(scope)))
+            if (!_answeredByTheScope(f, scope)) f,
+        ]),
   ];
 }
+
+/// The contracts whose own words already say who supplies the materials: «توريد وتنفيذ» («المواد والتنفيذ على
+/// المقاول») and «مصنعية فقط» («المواد على المالك»). Under them «توريد المواد» (`materialsBy`) is not asked again.
+///
+/// Pathwalk F05, 22 Nov 2026 (the owner: «fix it»): the form asked «نطاق التعاقد» on its first step and «توريد المواد»
+/// on its fifth, and the second could only repeat the first or contradict it («مصنعية فقط» and then «على المقاول
+/// بالكامل»). A maintenance contract names no supplier of its parts, so it still asks. The site's mirror reads this
+/// list (backend/tools/generate_project_schema.mjs), so the two forms leave out the same question.
+const List<ProjectScope> kScopesNamingTheSupplier = <ProjectScope>[
+  ProjectScope.supplyAndInstall,
+  ProjectScope.labourOnly,
+];
+
+/// Whether [scope] already answers [field] ([kScopesNamingTheSupplier]).
+bool _answeredByTheScope(SpecField field, ProjectScope scope) =>
+    field.key == 'materialsBy' && kScopesNamingTheSupplier.contains(scope);
 
 /// [block] cut to the questions [spec] asks of it ([ProjectTypeSpec.shared]), in the block's own order.
 List<SpecField> sharedFieldsOf(ProjectTypeSpec spec, List<SpecField> block) {

@@ -190,13 +190,25 @@ void main() {
     });
 
     test('work inside a standing building still asks the whole of every shared block', () {
-      for (final String key in <String>['finishing', 'renovation', 'extension', 'systems']) {
+      // All but «توريد المواد», which the scope answers under «توريد وتنفيذ» and «مصنعية فقط» (22 Nov 2026, pathwalk
+      // F05). «تشطيب داخلي» left this list the same day: its «مستوى التشطيب» answers «مستوى المواد المطلوب».
+      for (final String key in <String>['renovation', 'extension', 'systems']) {
         final ProjectTypeSpec t = kProjectTypes[key]!;
         expect(t.shared, isNull, reason: key);
         final List<String> asked = fieldsFor(t, t.scopes.first).map((SpecField f) => f.key).toList();
-        expect(asked, containsAll(<String>[..._constructionOnly, ..._whereInTheBuilding]),
-            reason: '$key lost a shared question');
+        expect(asked, containsAll(<String>[
+          for (final String q in _constructionOnly) if (q != 'materialsBy') q,
+          ..._whereInTheBuilding, 'materialGrade',
+        ]), reason: '$key lost a shared question');
+        expect(asked, isNot(contains('materialsBy')), reason: '$key/${t.scopes.first.name}: the scope said it');
       }
+      final List<String> finishing =
+          fieldsFor(kProjectTypes['finishing']!, ProjectScope.labourOnly).map((SpecField f) => f.key).toList();
+      expect(finishing, containsAll(<String>[
+        for (final String q in _constructionOnly) if (q != 'materialsBy') q,
+        ..._whereInTheBuilding, 'finishLevel',
+      ]));
+      expect(finishing, isNot(contains('materialGrade')));
     });
 
     test('a new building, a façade, open ground and civil works are never asked where in a building the work is', () {
@@ -211,7 +223,11 @@ void main() {
           for (final String q in _whereInTheBuilding) {
             expect(asked, isNot(contains(q)), reason: '$key/${scope.name} still asks $q');
           }
-          if (_wholeBuilding.contains(key)) {
+          if (key == 'structure') {
+            // Its «عدد الأسقف» counts the floors, a slab each (22 Nov 2026, pathwalk F05).
+            expect(asked, contains('slabsCount'), reason: key);
+            expect(asked, isNot(contains('floors')), reason: '$key/${scope.name}: «عدد الأسقف» is that question');
+          } else if (_wholeBuilding.contains(key)) {
             expect(asked, contains('floors'), reason: '$key: how many floors the work covers is the question here');
           }
           if (_openGround.contains(key) || _civilWorks.contains(key)) {
@@ -270,12 +286,17 @@ void main() {
             ])
               f.key,
           ];
-      for (final (String key, String gone) in <(String, String)>[('landscape', 'floors'), ('steelStructure', 'hasElevator')]) {
+      // Since 22 Nov 2026 (pathwalk F05) the garden also leaves out «المساحة المشمولة بالعمل» (its «مساحة الحديقة» is
+      // that area), and both leave out «توريد المواد» where the scope is its answer.
+      for (final (String key, Set<String> gone) in <(String, Set<String>)>[
+        ('landscape', <String>{'floors', 'builtArea'}), ('steelStructure', <String>{'hasElevator'}),
+      ]) {
         final ProjectTypeSpec t = kProjectTypes[key]!;
         for (final ProjectScope scope in t.scopes) {
+          final Set<String> out = <String>{...gone, if (kScopesNamingTheSupplier.contains(scope)) 'materialsBy'};
           expect(fieldsFor(t, scope).map((SpecField f) => f.key).toList(),
-              everything(t, scope).where((String k) => k != gone).toList(),
-              reason: '$key/${scope.name}: exactly «$gone» left out, everything else asked in its order');
+              everything(t, scope).where((String k) => !out.contains(k)).toList(),
+              reason: '$key/${scope.name}: exactly $out left out, everything else asked in its order');
         }
       }
       expect(kProjectTypes['steelStructure']!.scopes, contains(ProjectScope.supplyOnly),
@@ -286,11 +307,12 @@ void main() {
       // Work inside a standing building, where every shared question can apply (finishing, renovation, an extension, a
       // bathroom, a kitchen, a building's systems); insulation and openings, whose kinds run from the roof to every floor;
       // and the six catch-alls, which cannot know the work. A type that joins this list is a decision, made here.
+      // «تشطيب داخلي» left it on 22 Nov 2026 (pathwalk F05): its «مستوى التشطيب» answers «مستوى المواد المطلوب».
       expect(<String>[
         for (final ProjectTypeSpec t in kProjectTypes.values)
           if (t.offered && t.shared == null) t.key,
       ], unorderedEquals(<String>[
-        'extension', 'finishing', 'renovation', 'bathroom', 'kitchenCloset', 'systems', 'waterproofing', 'openings',
+        'extension', 'renovation', 'bathroom', 'kitchenCloset', 'systems', 'waterproofing', 'openings',
         'otherBuild', 'otherImprove', 'otherService', 'otherTechnical', 'otherProfessional', 'otherCivil',
       ]));
     });

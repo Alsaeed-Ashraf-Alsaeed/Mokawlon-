@@ -111,8 +111,9 @@ Future<void> _walkToPhotos(WidgetTester tester) async {
   await tapText('توريد وتنفيذ');
   await next();
 
-  await tapText('فيلا');
-  await tapText('تحت الإنشاء');
+  // «نوع المبنى», the one required question of the step since 22 Nov 2026 (pathwalk F05): a new building is not asked
+  // «نوع العقار» or «حالة العقار».
+  await tapText('فيلا أو قصر مستقل');
   await next();
 
   await tapText('شارع رئيسي');
@@ -121,7 +122,7 @@ Future<void> _walkToPhotos(WidgetTester tester) async {
   await tapText('فوراً');
   await next();
 
-  await tapText('على المقاول بالكامل');
+  // Nothing to answer on the contract step: under «توريد وتنفيذ» the scope says who supplies the materials.
   await next();
 }
 

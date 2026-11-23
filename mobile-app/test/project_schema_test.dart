@@ -315,7 +315,9 @@ void main() {
     final List<String> execution = fieldsFor(build, ProjectScope.supplyAndInstall)
         .map((SpecField f) => f.key)
         .toList();
-    expect(execution, contains('materialsBy'));
+    // «توريد المواد» is the scope's own answer here (kScopesNamingTheSupplier); the rest of the block is asked.
+    expect(execution, containsAll(<String>['materialGrade', 'permitStatus', 'paymentPreference']));
+    expect(execution, isNot(contains('materialsBy')));
     expect(execution, isNot(contains('deliverables')));
 
     final ProjectTypeSpec design = kProjectTypes['designSupervision']!;
@@ -333,23 +335,25 @@ void main() {
     expect(supply, isNot(contains('materialsBy')));
   });
 
-  test('THE FIVE BUILD TYPES GAIN THEIR SUB-TYPE (B6 D1): asked first, OPTIONAL, one shared building list, sitework\'s rows appended', () {
-    // Named here and not derived: each existing build type and the question it gained, which never blocks a post
-    // (proposal section 3, rule 8: these types already ask a required question or propertyKind).
-    const Map<String, String> asks = <String, String>{
-      'structure': 'buildingSubType',
-      'turnkey': 'buildingSubType',
-      'extension': 'extensionSubType',
-      'steelStructure': 'steelStructureSubType',
+  test('THE FIVE BUILD TYPES GAIN THEIR SUB-TYPE (B6 D1): asked first, one shared building list, sitework\'s rows appended', () {
+    // Named here and not derived: each existing build type and the question it gained (proposal section 3, rule 8:
+    // these types already asked a required question or propertyKind). Optional, except «نوع المبنى»: since 22 Nov 2026
+    // (pathwalk F05) structure and turnkey ask it INSTEAD of «نوع العقار», so it is required as that one was.
+    const Map<String, (String, bool)> asks = <String, (String, bool)>{
+      'structure': ('buildingSubType', true),
+      'turnkey': ('buildingSubType', true),
+      'extension': ('extensionSubType', false),
+      'steelStructure': ('steelStructureSubType', false),
     };
-    asks.forEach((String type, String key) {
+    asks.forEach((String type, (String, bool) want) {
       final ProjectTypeSpec spec = kProjectTypes[type]!;
       final SpecField ask = spec.fields.first;
-      expect(ask.key, key, reason: '$type asks its sub-type first');
-      expect(ask.required, isFalse, reason: '$type: an existing type must still post without its sub-type');
+      expect(ask.key, want.$1, reason: '$type asks its sub-type first');
+      expect(ask.required, want.$2, reason: type);
       expect(ask.kind, SpecKind.choice, reason: '$type: one answer (rule 1)');
       for (final ProjectScope scope in spec.scopes) {
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), isNot('أدخل ${ask.label}'), reason: '$type/${scope.name}');
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0) == 'أدخل ${ask.label}', want.$2,
+            reason: '$type/${scope.name}');
       }
     });
     // structure and turnkey ask the SAME question: one declaration, so the two cannot drift into two lists.
@@ -408,30 +412,35 @@ void main() {
     }
   });
 
-  test('THE SERVICE TYPES (B6 D3): moving and design gain their sub-type (first, OPTIONAL, one answer, design the SAME building list); '
+  test('THE SERVICE TYPES (B6 D3): moving and design gain their sub-type (first, one answer, design the SAME building list); '
       'systems and maintenance grow their own question by appending; no trade seed moves', () {
     final ProjectTypeSpec moving = kProjectTypes['moving']!, design = kProjectTypes['designSupervision']!;
     final SpecField structureAsk = kProjectTypes['structure']!.fields.first;
     // Design moved to «هندسة وتوريد وتأجير» on 20 Nov 2026 (six families); the family is never stored.
-    for (final (ProjectTypeSpec spec, String key, int count, ProjectFamily family)
-        in <(ProjectTypeSpec, String, int, ProjectFamily)>[
-      (moving, 'movingSubType', 8, ProjectFamily.service),
-      (design, 'buildingSubType', 12, ProjectFamily.professional),
+    // Design's «نوع المبنى» is required since 22 Nov 2026 (pathwalk F05): it is asked instead of «نوع العقار».
+    for (final (ProjectTypeSpec spec, String key, int count, ProjectFamily family, bool required)
+        in <(ProjectTypeSpec, String, int, ProjectFamily, bool)>[
+      (moving, 'movingSubType', 8, ProjectFamily.service, false),
+      (design, 'buildingSubType', 12, ProjectFamily.professional, true),
     ]) {
       expect(spec.family, family, reason: spec.key);
       final SpecField ask = spec.fields.first;
       expect(ask.key, key, reason: '${spec.key} asks its sub-type first');
       expect(ask.options.length, count, reason: spec.key);
-      expect(ask.required, isFalse, reason: '${spec.key}: an existing type must still post without its sub-type');
+      expect(ask.required, required, reason: spec.key);
       expect(ask.kind, SpecKind.choice, reason: '${spec.key}: one answer (rule 1)');
       for (final ProjectScope scope in spec.scopes) {
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), isNot('أدخل ${ask.label}'), reason: '${spec.key}/${scope.name}');
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0) == 'أدخل ${ask.label}', required,
+            reason: '${spec.key}/${scope.name}');
       }
     }
     expect(identical(design.fields.first, structureAsk), isTrue, reason: 'design asks the ONE building list D1 declared');
-    // design's old free text stays, for the projects that answered it
-    final SpecField old = design.fields.firstWhere((SpecField f) => f.key == 'buildingType');
-    expect(<Object>[old.label, old.kind, old.required], <Object>['نوع المبنى المطلوب تصميمه', SpecKind.text, false]);
+    // design's old free text «نوع المبنى المطلوب تصميمه» is asked no more (pathwalk F05, 22 Nov 2026): it was «نوع المبنى»
+    // a second time. Its key is never given to another question.
+    expect(design.fields.map((SpecField f) => f.key), <String>['buildingSubType', 'landArea', 'designStage']);
+    for (final ProjectTypeSpec t in kProjectTypes.values) {
+      expect(t.fields.map((SpecField f) => f.key), isNot(contains('buildingType')), reason: t.key);
+    }
 
     // systems: the eight it had, in their order, then the eleven; still required (it was).
     final SpecField system = kProjectTypes['systems']!.fields.firstWhere((SpecField f) => f.key == 'systemKind');
@@ -582,8 +591,13 @@ void main() {
           'أدخل الوصول للموقع');
       expect(validateProjectSpecsSection(bathroom, scope, empty, 2),
           'أدخل موعد البدء');
-      expect(validateProjectSpecsSection(bathroom, scope, empty, 3),
-          'أدخل توريد المواد');
+      // The contract step's one required question, «توريد المواد», is the scope's own answer under «توريد وتنفيذ»
+      // (kScopesNamingTheSupplier), so it asks nothing that blocks; a maintenance contract, which names no supplier,
+      // still does (a technical system's).
+      expect(validateProjectSpecsSection(bathroom, scope, empty, 3), isNull);
+      final ProjectTypeSpec cctv = kProjectTypes['cctv']!;
+      expect(validateProjectSpecsSection(cctv, ProjectScope.maintenanceContract, empty, 3), 'أدخل توريد المواد');
+      expect(validateProjectSpecsSection(cctv, ProjectScope.labourOnly, empty, 3), isNull);
     });
 
     test('an index off either end is not an error', () {
