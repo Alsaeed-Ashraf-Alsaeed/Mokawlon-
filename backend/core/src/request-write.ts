@@ -538,14 +538,22 @@ const HIRE_CHAT = `(SELECT c.id FROM engagements e
                                           AND c.party_high = greatest(e.customer_id, e.contractor_id)
                      WHERE e.request_id = r.id AND e.cancelled_at IS NULL) AS hire_chat_id`;
 
-/**
- * D10. One of them, by id. `null` is "not yours or not there" — one answer.
- *
- * ONE HIDDEN BY A REPORT'S TAKEDOWN THAT STILL STANDS IS READ TOO (0511, M14): its customer may replace it, and the form opens
- * prefilled from this read, so it answers its owner with `takenDown: true` (the list says the same, 0384). One its customer
- * REPLACED is not read: it answers null, and [replacementOf] says where it went.
- */
+/** D10. One of them, by id. `null` is "not yours or not there" — one answer. A project a report's takedown hid is not read here:
+ *  [myRequestOrTakedownById] reads it, for the one door that replaces it (the website's pages that stand in this statement by its text
+ *  — the offers and the plan — never need a hidden project). */
 export async function myRequestById(tx: Queryer, id: string): Promise<MyRequestDetail | null> {
+  const { rows: [row] } = await tx.query(
+    `SELECT ${MY_COLUMNS}, ${HIRE_CHAT} FROM requests r
+      WHERE r.id = $1 AND r.customer_id = app_account_id() AND r.deleted_at IS NULL`, [id]);
+  return row ? { ...myRequest(row), hireChatId: row.hire_chat_id === null || row.hire_chat_id === undefined ? null : String(row.hire_chat_id) } : null;
+}
+
+/**
+ * D10's route, and the edit form's read (0511, M14). [myRequestById]'s answer, and ALSO one hidden by a report's takedown that still
+ * stands: its customer may replace it, and the form opens prefilled from this read, so it answers its owner with `takenDown: true`
+ * (the list says the same, 0384). One its customer REPLACED is not read: it answers null, and [replacementOf] says where it went.
+ */
+export async function myRequestOrTakedownById(tx: Queryer, id: string): Promise<MyRequestDetail | null> {
   const { rows: [row] } = await tx.query(
     `SELECT ${MY_COLUMNS}, r.deleted_at IS NOT NULL AS taken_down, ${HIRE_CHAT} FROM requests r
       WHERE r.id = $1 AND r.customer_id = app_account_id()

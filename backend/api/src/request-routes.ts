@@ -22,7 +22,7 @@ import type { HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, cancelRequest, completeRequest, createRequest, editRequest, myRequestById, myRequests, replacementOf, withdrawRequest,
+  BadCursorError, cancelRequest, completeRequest, createRequest, editRequest, myRequestOrTakedownById, myRequests, replacementOf, withdrawRequest,
   type RequestDraft,
 } from '../../core/src/request-write.ts';
 import {
@@ -295,7 +295,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const { id } = req.params as { id: string };
     // One transaction: the read, and on a miss the one more key read that says where a REPLACED project went (0511).
     const read = await withActor(r.tx, r.actor, async (tx) => {
-      const row = await myRequestById(tx, id);
+      const row = await myRequestOrTakedownById(tx, id);
       return row ? { row, replacedBy: null } : { row: null, replacedBy: await replacementOf(tx, id) };
     });
     if (read.row) return reply.code(200).send(read.row);
