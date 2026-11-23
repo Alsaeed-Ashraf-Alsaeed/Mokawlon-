@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { RUN_ENDED_NOTICE } from "@/lib/models/listing";
 import { loadMyListingEngine } from "./myListingChoice";
 import { RUN_FAILED, type MyListingEngine, type MyListingResult, type MyListingRow } from "./myListingEngine";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /**
  * What a seller may do to their own listing without an admin.
@@ -72,9 +73,11 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
         type="button"
         disabled={busy}
         className="btn btn-outline px-3 py-1.5 text-xs"
-        onClick={() =>
-          run((engine) => engine.setAvailability(listing.id, { dealStatus: sold ? "available" : "sold" }))
-        }
+        onClick={async () => {
+          // Taken back from sold, it is on sale again: Nafath first (requireNafath; 0498). Marking it sold is never asked.
+          if (sold && !(await requireNafath())) return;
+          await run((engine) => engine.setAvailability(listing.id, { dealStatus: sold ? "available" : "sold" }));
+        }}
       >
         {sold ? "إعادة العرض" : "تعليم كمباع"}
       </button>
@@ -87,7 +90,11 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
           type="button"
           disabled={busy}
           className="btn btn-outline px-3 py-1.5 text-xs"
-          onClick={() => run((engine) => engine.setAvailability(listing.id, { isActive: !listing.isActive }))}
+          onClick={async () => {
+            // Switched back on, it is shown again: Nafath first (requireNafath; 0498). A pause is never asked.
+            if (!listing.isActive && !(await requireNafath())) return;
+            await run((engine) => engine.setAvailability(listing.id, { isActive: !listing.isActive }));
+          }}
         >
           {listing.isActive ? "إيقاف مؤقت" : "إعادة التشغيل"}
         </button>
