@@ -624,6 +624,17 @@ export function LocationPicker({
             </div>
           )}
 
+          {/* The foot hint, over the map, on the inline map and the full-screen one alike (pin_map.dart's, drawn `if (!widget.readOnly)`
+              in the one `map` both come from): where to press, with the form's subject, or that another press moves the pin. It
+              rides above Mapbox's furniture and the size pair at the foot, which are required on screen and pressed, and a press goes
+              through it (the app's `IgnorePointer`). */}
+          <p
+            data-pin-hint
+            className="pointer-events-none absolute inset-x-2 bottom-[3.75rem] rounded-xl bg-surface/90 px-2.5 py-1.5 text-center text-[11.5px] leading-snug text-ink"
+          >
+            {pinHint(subject, hasPin)}
+          </p>
+
           <button
             type="button"
             onClick={locateMe}
@@ -664,10 +675,9 @@ export function LocationPicker({
           </div>
         </div>
 
+        {/* The site's own keyboard hint, not the app's words: its sentence is the pill over the map. */}
         {size === "full" && (
-          <p className="mt-2 shrink-0 text-center text-xs text-ink-faint">
-            {pinHint(subject, hasPin)} · Esc للخروج
-          </p>
+          <p className="mt-2 shrink-0 text-center text-xs text-ink-faint">Esc للخروج</p>
         )}
       </div>
 
