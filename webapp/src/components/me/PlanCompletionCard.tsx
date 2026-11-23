@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { RateBoxProps } from "@/components/chat/RateInChat";
+import { LazyBoxBoundary } from "@/components/LazyBoxBoundary";
 import type { ReviewFiled } from "@/components/reviewForm/reviewFormEngine";
 import { MorphButton } from "@/components/ui/MorphButton";
 import type { RateView } from "@/lib/models/chatAbout";
@@ -48,8 +49,10 @@ type LoadedProps = RateBoxProps & { onShellReady: () => void };
 
 /** The app's one rating box, in the chat's own shell: fetched the first time it opens, never on the board's first paint. The first
  *  press has to wait for that code, which on a slow network is long enough to read as a dead button, so the card shows the button's
- *  spinner until the shell tells it (`onShellReady`) that it is up (the Opus review of hH, L5). A chunk that failed is never fetched
- *  again by the bundler: it is «cannot draw», not «try again on the next press». */
+ *  spinner until the shell tells it (`onShellReady`) that it is up (the Opus review of hH, L5). If the code cannot be fetched at all,
+ *  `next/dynamic` (React.lazy) rethrows while the page renders; the card's LazyBoxBoundary catches it, closes the box (which ends the
+ *  spinner) and says `PLAN_RATING_FAILED`, and the rest of the page stays. It is not a retry: the bundler never fetches a failed chunk
+ *  again, so a press after a failure fails at once and says it again. */
 export const RateBox = dynamic<LoadedProps>(
   () =>
     import("@/components/chat/RateInChat").then((m) => {
@@ -160,6 +163,12 @@ export function PlanCompletionCard({
     setOpen(false);
     setSaid(null);
   };
+  // The box's code could not be fetched (or the box threw while it drew): it is closed, and the page says so, as it says a send
+  // that failed and has no box to say it in (`settle`).
+  const boxFailed = () => {
+    closeBox();
+    onNotTaken(PLAN_RATING_FAILED);
+  };
   const openBox = () => {
     if (up.current || busy) return;
     up.current = true;
@@ -237,18 +246,20 @@ export function PlanCompletionCard({
         )}
       </section>
       {wanted && (
-        <RateBox
-          view={view}
-          otherName={plan.contractorName}
-          projectTitle=""
-          file={fileFromBox}
-          onShellReady={() => setShellReady(true)}
-          onClose={closeBox}
-          onRate={sendFromBox}
-          onReviewed={closeBox}
-          onReviewRefused={closeBox}
-          onReviewSending={() => {}}
-        />
+        <LazyBoxBoundary open={open} onFailed={boxFailed}>
+          <RateBox
+            view={view}
+            otherName={plan.contractorName}
+            projectTitle=""
+            file={fileFromBox}
+            onShellReady={() => setShellReady(true)}
+            onClose={closeBox}
+            onRate={sendFromBox}
+            onReviewed={closeBox}
+            onReviewRefused={closeBox}
+            onReviewSending={() => {}}
+          />
+        </LazyBoxBoundary>
       )}
     </>
   );

@@ -44,7 +44,7 @@ import { toast } from "@/components/ui/toastStore";
 import type { MorphState } from "@/components/ui/logic";
 import { openChat } from "@/lib/api/chat";
 import { answerProjectAsk, askProjectClose, readMilestones, withdrawProjectAsk } from "@/lib/api/milestones";
-import { RATE_THANKS, STEP_DONE_MS, rateStart } from "@/lib/models/chatAbout";
+import { RATE_SEND_FAILED, RATE_THANKS, STEP_DONE_MS, rateStart } from "@/lib/models/chatAbout";
 import type { ChatWith } from "@/lib/models/chatOpen";
 import {
   FINISH_ALONE_WORDS, HIRE_CLOSE_LABELS, HIRE_CLOSE_TITLE, HIRE_ENDED_TITLE, RATE_CONTRACTOR, hireCloseLine, hireCloseOf,
@@ -57,8 +57,11 @@ import {
   acceptCloseSteps, askCloseSteps, finishAloneSteps, withdrawCloseSteps, type AskOutcome, type HireCloseDoors, type HireCloseHands,
 } from "./hireCloseSteps";
 import type { RateBoxProps } from "@/components/chat/RateInChat";
+import { LazyBoxBoundary } from "@/components/LazyBoxBoundary";
 
-/** The review's box, the chat's own: fetched the first time it opens, never on the page's first paint. */
+/** The review's box, the chat's own: fetched the first time it opens, never on the page's first paint. If its code cannot be fetched,
+ *  `next/dynamic` (React.lazy) rethrows while the page renders; the card's LazyBoxBoundary catches it, so the page stays: the box
+ *  closes and the card says the box's own failure sentence (`RATE_SEND_FAILED`). Not a retry: a failed chunk is never fetched again. */
 const RateBox = dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat").then((m) => m.RateBox), { ssr: false });
 
 /** What the server read of the hire for the card (the new backend's alone). */
@@ -198,7 +201,7 @@ function useReviewDoor(review: ReviewOnCard, asked = false): [ReviewDoor, (event
 }
 
 /** «قيّم المقاول» while the review may be written, and its box (the app's `_openReviewComposer`). */
-function ReviewDoorView({ door, act, review, name, projectId, projectTitle }: {
+export function ReviewDoorView({ door, act, review, name, projectId, projectTitle }: {
   door: ReviewDoor;
   act: (event: ReviewEvent) => void;
   review: ReviewOnCard;
@@ -229,28 +232,36 @@ function ReviewDoorView({ door, act, review, name, projectId, projectTitle }: {
         </div>
       )}
       {wanted && account !== null && (
-        <RateBox
-          view={{ ...rateStart(null), box: door.open ? { requestId: projectId, role: "customer" } : null, sending: door.sending }}
-          otherId={account}
-          otherName={name}
-          projectTitle={projectTitle}
-          onClose={() => act("close")}
-          onRate={() => {}}
-          onReviewed={() => {
-            act("reviewed");
-            toast(RATE_THANKS, { duration: SAID_MS });
+        <LazyBoxBoundary
+          open={door.open}
+          onFailed={() => {
+            act("close");
+            toast(RATE_SEND_FAILED, { tone: "error", duration: SAID_MS });
           }}
-          onReviewRefused={(refused) => {
-            act("refused");
-            toast(refused.message, { tone: "error", duration: SAID_MS });
-            // «already»: the store says what that review is now (shown, or taken down), never «written» on the refusal's word.
-            if (refused.already) router.refresh();
-          }}
-          onReviewSending={(settled) => {
-            act("sending");
-            void settled.then(() => act("settled"));
-          }}
-        />
+        >
+          <RateBox
+            view={{ ...rateStart(null), box: door.open ? { requestId: projectId, role: "customer" } : null, sending: door.sending }}
+            otherId={account}
+            otherName={name}
+            projectTitle={projectTitle}
+            onClose={() => act("close")}
+            onRate={() => {}}
+            onReviewed={() => {
+              act("reviewed");
+              toast(RATE_THANKS, { duration: SAID_MS });
+            }}
+            onReviewRefused={(refused) => {
+              act("refused");
+              toast(refused.message, { tone: "error", duration: SAID_MS });
+              // «already»: the store says what that review is now (shown, or taken down), never «written» on the refusal's word.
+              if (refused.already) router.refresh();
+            }}
+            onReviewSending={(settled) => {
+              act("sending");
+              void settled.then(() => act("settled"));
+            }}
+          />
+        </LazyBoxBoundary>
       )}
     </>
   );
