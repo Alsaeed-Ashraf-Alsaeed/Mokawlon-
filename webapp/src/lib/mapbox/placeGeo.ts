@@ -102,8 +102,12 @@ const spots = new Map<string, Centre | null>();
  */
 const inFlight = new Map<string, Promise<Centre | null>>();
 
+/** Bumped by `forgetDistrictSpots`: a lookup started before it must not write its answer into the cache after it. */
+let generation = 0;
+
 /** Forgets every answer; for tests. */
 export function forgetDistrictSpots(): void {
+  generation++;
   spots.clear();
   inFlight.clear();
 }
@@ -152,8 +156,10 @@ export function districtCentre(city: string, district: string): Promise<Centre |
   if (!cityCentre) return Promise.resolve(null);
   const joined = inFlight.get(key);
   if (joined) return joined;
-  const lookup = lookUp(c, d, key, cityCentre).finally(() => {
-    inFlight.delete(key);
+  const lookup: Promise<Centre | null> = lookUp(c, d, key, cityCentre).finally(() => {
+    // Only its OWN place in line: a lookup that outlived a `forget` must not take the place of the one started after it
+    // (place_geo.dart's `identical(_inFlight[key], lookup)`; the app's review of 53d9fe11a, L1).
+    if (inFlight.get(key) === lookup) inFlight.delete(key);
   });
   inFlight.set(key, lookup);
   return lookup;
@@ -161,6 +167,7 @@ export function districtCentre(city: string, district: string): Promise<Centre |
 
 /** One request for the spot of a district, asked once and answered once (`districtCentre` shares it). */
 async function lookUp(c: string, d: string, key: string, cityCentre: Centre): Promise<Centre | null> {
+  const started = generation;
   let found: Centre | null = null;
   let answered = false;
   const stop = new AbortController();
@@ -189,8 +196,9 @@ async function lookUp(c: string, d: string, key: string, cityCentre: Centre): Pr
   } finally {
     clearTimeout(timer);
   }
-  // A failed request is not cached (the next try may answer); a «not named» answer is.
-  if (answered) spots.set(key, found);
+  // A failed request is not cached (the next try may answer); a «not named» answer is. Nor is the answer of a lookup that was
+  // started before a `forget`: it would replace the newer one's.
+  if (answered && started === generation) spots.set(key, found);
   return found;
 }
 
