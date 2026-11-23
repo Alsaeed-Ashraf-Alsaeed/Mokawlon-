@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import type { CSSProperties, ReactNode } from "react";
 import { StepGlyph } from "@/components/me/myQuote/icons";
-import { TONE } from "@/components/me/myQuote/QuoteJourney";
+import { TONE } from "@/components/me/myQuote/tone";
 import type { StepIcon, StepTone } from "@/lib/models/quoteJourney";
 
 /** The bubble's leading edge keeps its step's colour at half strength (the app: the step's colour at alpha 0.5). */

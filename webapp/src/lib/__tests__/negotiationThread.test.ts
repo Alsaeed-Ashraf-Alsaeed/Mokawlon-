@@ -435,3 +435,19 @@ describe("the path's dots and lines, step by step (path_step.dart, negotiation_t
     }
   });
 });
+
+// PathStep is drawn by the customer's offers list, a client component: it reads its colours from a small module, not from
+// QuoteJourney, the server page's component, whose imports (CountUp, the rail, the standing) it would pull into that graph
+// (the second review of push #6, L6).
+describe("PathStep takes its colours from the shared module, not from the server component", () => {
+  const src = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
+  it("PathStep and QuoteJourney both import TONE from myQuote/tone, which imports nothing but a type", () => {
+    expect(src("components/offers/PathStep.tsx")).toContain('import { TONE } from "@/components/me/myQuote/tone";');
+    expect(src("components/offers/PathStep.tsx")).not.toContain("QuoteJourney");
+    expect(src("components/me/myQuote/QuoteJourney.tsx")).toContain('import { TONE } from "./tone";');
+    expect(src("components/me/myQuote/QuoteJourney.tsx")).not.toContain("export const TONE");
+    const tone = src("components/me/myQuote/tone.ts");
+    expect([...tone.matchAll(/^import .*$/gm)].map((m) => m[0])).toEqual(['import type { StepTone } from "@/lib/models/quoteJourney";']);
+    expect(tone).toContain("export const TONE");
+  });
+});
