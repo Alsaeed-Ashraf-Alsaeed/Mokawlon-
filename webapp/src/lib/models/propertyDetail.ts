@@ -5,7 +5,7 @@
  * A property's own page, as both databases give it (5e).
  *
  * The page used to take the whole Firestore `Property` — forty fields, among them
- * `ownerPhone`, `nationalAddress`, the review state and the status. Core's G5
+ * `ownerPhone`, the review state and the status. Core's G5
  * (`backend/core/src/property-detail.ts`) has a different forty: ids instead of
  * names, no coordinate, no owner. So both map INTO this shape and the page reads
  * nothing else. What is not a field here cannot be rendered, or serialised into the
@@ -107,6 +107,9 @@ export interface PropertyDetailView {
   city: string | null;
   district: string | null;
   locationUrl: string;
+  /** An older advert's SPL short address, drawn as a row of «المواصفات» («العنوان الوطني», the app's `propertyFacts`): the form
+   *  asks none today, but what a publisher gave is shown. `""` for none. */
+  nationalAddress: string;
   lat: number | null;
   lng: number | null;
   specs: Record<string, unknown>;
@@ -259,6 +262,7 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     city: given(p.city),
     district: given(p.district),
     locationUrl: p.locationUrl,
+    nationalAddress: p.nationalAddress,
     lat: p.lat,
     lng: p.lng,
     specs: licences.specs,
@@ -314,6 +318,7 @@ export function detailFromCore(
     city: place.city,
     district: place.district,
     locationUrl: d.locationUrl,
+    nationalAddress: d.nationalAddress ?? "",
     lat: null,
     lng: null,
     specs: licences.specs,

@@ -51,12 +51,16 @@ vi.mock("@/lib/api/client", async (original) => ({
 import {
   LiveAdLicence, LiveDealChips, LiveGallery, LiveLicenceBadges, LiveOfferRega, LivePrice, PropertyLiveIsland, readLiveAgain,
 } from "@/components/properties/PropertyLive";
-import { drawAdLicence, drawDealChips, drawOfferRega, drawPrice, VERIFIED_BY_REGA } from "@/components/properties/PropertyLiveParts";
+import {
+  drawAdLicence, drawDealChips, drawOfferRega, drawPrice, VERIFIED_BY_REGA, type PriceFrame,
+} from "@/components/properties/PropertyLiveParts";
 import { liveFromMine, liveFromPublic, liveOf, sameLive, type PropertyLive } from "@/lib/models/propertyLive";
 import { VERIFIED_AD } from "@/lib/models/licenceBadges";
 import { Morph } from "@/components/motion/Morph";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
+/** What the page hands the island beside the price: no area, so no price by the metre. */
+const FRAME: PriceFrame = { unit: "ريال", area: null, by: "", wanted: false };
 const APP_PAGE = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_page.dart"), "utf8");
 const SITE_PAGE = readFileSync(join(__dirname, "..", "..", "app/properties/[id]/page.tsx"), "utf8");
 
@@ -161,8 +165,15 @@ describe("the read again (readLiveAgain): the visitor's own first, then the publ
     expect(reads.asked).toEqual(["own p-1", "own p-1"]);
   });
 
-  it("the app's order: an advert handed in whole is read as its owner's first, then the public read", () => {
-    expect(APP_PAGE).toContain(": (isApiId(id) ? await cubit.mineDetail(id) : null) ?? await cubit.loadById(id);");
+  it("the app's order: an advert is read as its owner's first where it can be the viewer's, then the public read (`_readWhole`)", () => {
+    // The app asks the owner's door first for an advert handed in whole and for a row it knows is the viewer's (`_own`); a
+    // board's card that is not the viewer's goes straight to the public read, so a stranger's advert costs no second request.
+    // The site asks the owner's door first whenever the visitor is signed in, which costs no request more: HiddenFromOwner asks
+    // the same read at the same moment and the two share it while it is in flight (askIfMine).
+    expect(APP_PAGE).toContain("Future<Property?> _readWhole(PropertiesCubit cubit) async {");
+    expect(APP_PAGE).toContain("final bool mineFirst = isApiId(id) && (!widget.property.isCard || _own);");
+    expect(APP_PAGE).toContain("return (mineFirst ? await cubit.mineDetail(id) : null) ?? await cubit.loadById(id);");
+    expect(APP_PAGE).toContain("final Property? whole = await _readWhole(context.read<PropertiesCubit>());");
     expect(APP_PAGE).toContain("if (whole != null && mounted) setState(() => _whole = whole);");
   });
 });
@@ -190,7 +201,7 @@ describe("the island over the page", () => {
   };
   const arrive = () => { draw(); for (const fn of hooks.effects) fn(); };
   const parts = () => ({
-    price: LivePrice({ unit: "ريال", children: CHILD } as never) as unknown as El,
+    price: LivePrice({ frame: FRAME, children: CHILD } as never) as unknown as El,
     chips: LiveDealChips({ children: CHILD } as never) as unknown as El,
     gallery: LiveGallery({ title: "فيلا", children: CHILD } as never) as unknown as El,
     licence: LiveAdLicence({ children: CHILD } as never) as unknown as El,
@@ -217,8 +228,8 @@ describe("the island over the page", () => {
     expect(text(price.props.children)).toContain("1,700,000");
     // What a square metre costs follows the price, over the area the page handed the island (property_page.dart's
     // `pricePerMeter`, the app's price row).
-    const priced = LivePrice({ unit: "ريال", area: 400, children: CHILD } as never) as unknown as El;
-    expect(text(priced.props.children)).toContain("4250 ريال/م²");
+    const priced = LivePrice({ frame: { ...FRAME, area: 400, by: "" }, children: CHILD } as never) as unknown as El;
+    expect(text(priced.props.children)).toContain("4,250 ريال/م²");
     expect(text(price.props.children)).not.toContain("ريال/م²");
     expect(text(chips.props.children)).toContain("محجوز");
     expect(text(licence.props.children)).toContain("7200077777");
@@ -311,11 +322,11 @@ describe("the island over the page", () => {
       "<LiveAdLicence>{drawAdLicence(live)}</LiveAdLicence>",
       "<LiveOfferRega>{drawOfferRega(live)}</LiveOfferRega>",
       "<LiveLicenceBadges others={otherLicenceBadges(p)}>{drawLicenceBadges(licenceBadgesOf(p))}</LiveLicenceBadges>",
-      "<LivePrice unit={priceUnitLabel(p)} area={counts.area}>{drawPrice(live, priceUnitLabel(p), counts.area)}</LivePrice>",
+      "<LivePrice frame={frame}>{drawPrice(live, frame)}</LivePrice>",
     ]) expect(SITE_PAGE, part).toContain(part);
     expect(SITE_PAGE.indexOf("<PropertyLiveIsland")).toBeLessThan(SITE_PAGE.indexOf("<LiveGallery"));
     expect(SITE_PAGE.indexOf("</PropertyLiveIsland>")).toBeGreaterThan(SITE_PAGE.indexOf("<LivePrice"));
-    expect(text(drawPrice(DRAWN, "ريال"))).toContain("1,500,000");
+    expect(text(drawPrice(DRAWN, FRAME))).toContain("1,500,000");
     expect(drawAdLicence({ ...DRAWN, adLicence: "" })).toBeNull();
     expect(drawOfferRega({ ...DRAWN, adLicence: "" })).toBeNull();
     expect(JSON.stringify(drawOfferRega(DRAWN))).toContain(VERIFIED_BY_REGA);

@@ -20,8 +20,7 @@ import {
 } from "@/lib/models/propertyDetail";
 import { liveOf } from "@/lib/models/propertyLive";
 import { signInFrom } from "@/lib/auth/signInMode";
-import { typeSpec, type SpecField } from "@/lib/generated/propertySchema";
-import { askedFields } from "@/lib/models/propertyAsked";
+import { perMeterBy, propertyFacts, viewsWords } from "@/lib/models/propertyFacts";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
 import { staticMapUrl } from "@/lib/maps";
 import { ogImages } from "@/lib/og";
@@ -42,7 +41,7 @@ import {
   LiveAdLicence, LiveDealChips, LiveGallery, LiveLicenceBadges, LiveOfferRega, LivePrice, PropertyLiveIsland, type LiveTarget,
 } from "@/components/properties/PropertyLive";
 import {
-  drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawOfferRega, drawPrice, Fact,
+  drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawOfferRega, drawPrice, Fact, type PriceFrame,
 } from "@/components/properties/PropertyLiveParts";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
@@ -50,6 +49,10 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Section } from "@/components/layout/Section";
 
 export const revalidate = 900;
+
+/** The disclosure of disputes: its label (property_page.dart's `_disclosureRow`), and what an advert that declared none says. */
+const DISPUTES_LABEL = "نزاع أو حقوق على العقار";
+const NO_DISPUTES = "لا يوجد — بإفصاح المعلن";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -87,39 +90,6 @@ function mapsHrefOf(p: PropertyDetailView): string {
   return "";
 }
 
-/** The answered questions, in the catalogue's own order — only what the form asks this type under this offer
- *  (property_page.dart's `_answeredSpecs`, `askedFields`): an answer the advert still holds from an offer it no longer
- *  has, or under a «نعم» since turned «لا», is not drawn. Booleans render only when true — "لا" rows are noise the
- *  absence already carries. */
-function answeredSpecs(p: PropertyDetailView): { field: SpecField; value: string }[] {
-  const spec = p.propertyType ? typeSpec(p.propertyType) : undefined;
-  if (!spec) return [];
-  const rows: { field: SpecField; value: string }[] = [];
-  for (const field of askedFields(spec, p.offerType ?? "", p.specs)) {
-    const raw = p.specs[field.key];
-    if (raw === null || raw === undefined) continue;
-    if (typeof raw === "boolean") {
-      if (raw) rows.push({ field, value: "نعم" });
-      continue;
-    }
-    if (Array.isArray(raw)) {
-      const joined = raw.filter((v) => typeof v === "string").join("، ");
-      if (joined) rows.push({ field, value: joined });
-      continue;
-    }
-    if (typeof raw === "number" && Number.isFinite(raw)) {
-      rows.push({
-        field,
-        value: `${raw}${field.unit ? ` ${field.unit}` : ""}`,
-      });
-      continue;
-    }
-    const text = String(raw).trim();
-    if (text) rows.push({ field, value: text });
-  }
-  return rows;
-}
-
 export default async function PropertyPage({ params }: Params) {
   const segment = (await params).id;
   const result = await load(segment);
@@ -136,7 +106,10 @@ export default async function PropertyPage({ params }: Params) {
   // Firebase's document id otherwise.
   const itemId = signIn === "api" ? p.saveKey : p.writeId;
 
-  const specs = answeredSpecs(p);
+  // «المواصفات»: the area in the type's own words, then every answered question in words (property_page.dart's `_facts`, from
+  // property_facts.dart's `propertyFacts`). A licence's number is no viewer's: the view holds none (`licenceSpecsOf`), the badge
+  // stands in the licence strip.
+  const facts = propertyFacts(p);
   const maps = mapsHrefOf(p);
   const mapImage = staticMapUrl({ lat: p.lat, lng: p.lng });
   // Every licence as a badge, never its number — but the ad licence's own, which every viewer reads while it is live
@@ -166,6 +139,14 @@ export default async function PropertyPage({ params }: Params) {
   // The counts and the area as the card reads them: no area of a type the form asks none (a bed, a parking bay).
   const counts = roomCountsOf({ propertyType: p.propertyType ?? "", specs: p.specs, area: p.area ?? 0 });
   const meta = formatMetaLine(counts);
+  // What the price row is made of beside the price: its unit, the area it is by the metre over, what that figure is by (a sale
+  // and a yearly rent only), and whether the amount is a seeker's budget. The island follows the price with them.
+  const frame: PriceFrame = {
+    unit: priceUnitLabel(p),
+    area: counts.area,
+    by: perMeterBy(p.offerType, p.offerGroup),
+    wanted: p.offerGroup === "wanted",
+  };
   // The board filtered to this listing's offer and city, for the breadcrumb and the rail.
   const boardHref = `/properties?${new URLSearchParams({
     ...(p.offerGroup ? { offer: p.offerGroup } : {}),
@@ -241,7 +222,7 @@ export default async function PropertyPage({ params }: Params) {
           <aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             <div className="panel p-6 shadow-lift">
               {offer && <p className="text-sm text-ink-faint">{offer}</p>}
-              <LivePrice unit={priceUnitLabel(p)} area={counts.area}>{drawPrice(live, priceUnitLabel(p), counts.area)}</LivePrice>
+              <LivePrice frame={frame}>{drawPrice(live, frame)}</LivePrice>
 
               <div className="mt-6 space-y-2.5">
                 {/* Not to the ad's own publisher (PRE-2): on the new backend the visitor's browser asks whether it is
@@ -277,7 +258,7 @@ export default async function PropertyPage({ params }: Params) {
                   </svg>
                   {age}
                 </span>
-                {p.views !== null && <span className="tabular-nums">{p.views} مشاهدة</span>}
+                {p.views !== null && <span className="tabular-nums">{viewsWords(p.views)}</span>}
               </p>
             </div>
           </aside>
@@ -327,15 +308,16 @@ export default async function PropertyPage({ params }: Params) {
           </header>
 
           <div className="min-w-0 space-y-9 lg:col-start-1 lg:row-start-2">
-            {specs.length > 0 && (
+            {facts.length > 0 && (
               <DetailSection title="المواصفات">
                 <dl className="grid grid-cols-1 gap-x-8 gap-y-0 sm:grid-cols-2">
-                  {specs.map(({ field, value }) => (
+                  {facts.map(({ key, label, value }) => (
                     <div
-                      key={field.key}
+                      key={key}
+                      data-spec={key}
                       className="flex items-baseline justify-between gap-3 border-b border-line/60 py-3"
                     >
-                      <dt className="text-sm text-ink-muted">{field.label}</dt>
+                      <dt className="text-sm text-ink-muted">{label}</dt>
                       <dd className="font-bold">{value}</dd>
                     </div>
                   ))}
@@ -407,6 +389,10 @@ export default async function PropertyPage({ params }: Params) {
                 </Fact>
                 {/* REGA's mark beside the number (the owner, 19 Nov 2026), the seal alone. */}
                 <LiveAdLicence>{drawAdLicence(live)}</LiveAdLicence>
+                {/* The advertiser's disclosure of disputes and rights, said whichever way it went (Art. 5; pathwalk F28, item 20:
+                    the page drew it only when there was one, so an advert that declared none said nothing). Not for a «مطلوب»
+                    ad, which has no property; the declared case is the red note below. */}
+                {p.offerGroup !== "wanted" && !p.hasDisputes && <Fact label={DISPUTES_LABEL}>{NO_DISPUTES}</Fact>}
               </dl>
               <LiveLicenceBadges others={otherLicenceBadges(p)}>{drawLicenceBadges(licenceBadgesOf(p))}</LiveLicenceBadges>
               <p className="mt-4 text-xs text-ink-faint">
@@ -418,8 +404,8 @@ export default async function PropertyPage({ params }: Params) {
 
             {p.hasDisputes && (
               <div className="rounded-panel border border-red-200 bg-red-50 p-5 text-sm leading-relaxed text-red-900">
-                {p.rightsNotes
-                  ? `نزاع أو حقوق على العقار: ${p.rightsNotes}`
+                {p.rightsNotes.trim() !== ""
+                  ? `${DISPUTES_LABEL}: ${p.rightsNotes}`
                   : "أفصح المعلن عن وجود نزاع أو حقوق مرتبطة بهذا العقار."}
               </div>
             )}

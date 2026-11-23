@@ -49,7 +49,7 @@ describe("an advert's page, on a phone and at lg", () => {
   it("the price and «مراسلة» first after the photos, then the title, the details, the invitation and the reports: DOM order is reading order (V8)", () => {
     const order = [
       at("<aside "),
-      at("<LivePrice unit="),
+      at("<LivePrice frame="),
       at(">\n                      مراسلة\n"),
       at('<header className="min-w-0 lg:col-start-1 lg:row-start-1">'),
       at('<DetailSection title="المواصفات">'),

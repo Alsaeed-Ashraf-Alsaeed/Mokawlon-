@@ -20,7 +20,8 @@ import { formatMetaLine, propertyFromJson, roomCountsOf } from "@/lib/models/pro
 import { detailFromCore, detailFromProperty } from "@/lib/models/propertyDetail";
 import { cardFromCore } from "@/lib/models/propertyCard";
 import { propertyRow } from "@/lib/models/propertyQueueApi";
-import { drawPrice, pricePerMetreLabel } from "@/components/properties/PropertyLiveParts";
+import { drawPrice, type PriceFrame } from "@/components/properties/PropertyLiveParts";
+import { perMeterWords } from "@/lib/models/propertyFacts";
 import { liveOf } from "@/lib/models/propertyLive";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -49,7 +50,12 @@ describe("the app's rule", () => {
     const model = dart("data/models/property_model.dart");
     expect(model).toContain("if (price <= 0 || area <= 0 || !hasAreaQuestion) return null;");
     expect(model).toContain("return spec == null || spec.area != null;");
-    expect(dart("ui/pages/property_page.dart")).toContain("'${property.pricePerMeter!.round()} ريال/م²',");
+    // The page says it through `pricePerMeterWords` (property_facts.dart), which stands on `pricePerMeter` and so on
+    // `hasAreaQuestion`: «4,722 ريال/م²», and « سنويًا» after it for a yearly rent.
+    expect(dart("ui/pages/property_page.dart")).toContain("if (pricePerMeterWords(property) case final String perMeter)");
+    const facts = dart("ui/widgets/properties/property_facts.dart");
+    expect(facts).toContain("final num? perMeter = property.pricePerMeter;");
+    expect(facts).toContain("return perMeter == null ? null : '${groupThousands(perMeter.round())} ريال/م²$perYear';");
   });
 });
 
@@ -112,16 +118,30 @@ describe("the price by the metre, at the end of the advert's price row", () => {
     price, priceNegotiable: false, dealStatus: null, images: [], adLicenseNumber: "", adLicenseExpiry: "", offerGroup: "sale",
   }) });
 
-  it("rounded, while both are stated", () => {
-    expect(pricePerMetreLabel(2_500_000, 400)).toBe("6250 ريال/م²");
-    expect(pricePerMetreLabel(1_000_000, 3)).toBe("333333 ريال/م²");
-    expect(pricePerMetreLabel(1_000_000, 6)).toBe("166667 ريال/م²");
-    expect(pricePerMetreLabel(null, 400)).toBeNull();
-    expect(pricePerMetreLabel(2_500_000, null)).toBeNull();
-    expect(pricePerMetreLabel(2_500_000, 0)).toBeNull();
-    expect(text(drawPrice(live(2_500_000), "ريال", 400))).toContain("6250 ريال/م²");
-    expect(text(drawPrice(live(2_500_000), "ريال", null))).not.toContain("ريال/م²");
-    expect(text(drawPrice(live(null), "ريال", 400))).not.toContain("ريال/م²");
+  const frame = (area: number | null, by: PriceFrame["by"] = ""): PriceFrame => ({ unit: "ريال", area, by, wanted: false });
+
+  it("rounded and grouped, while both are stated", () => {
+    expect(perMeterWords(2_500_000, 400, "")).toBe("6,250 ريال/م²");
+    expect(perMeterWords(1_000_000, 3, "")).toBe("333,333 ريال/م²");
+    expect(perMeterWords(1_000_000, 6, "")).toBe("166,667 ريال/م²");
+    expect(perMeterWords(850_000, 180, "")).toBe("4,722 ريال/م²");
+    expect(perMeterWords(null, 400, "")).toBeNull();
+    expect(perMeterWords(2_500_000, null, "")).toBeNull();
+    expect(perMeterWords(2_500_000, 0, "")).toBeNull();
+    expect(text(drawPrice(live(2_500_000), frame(400)))).toContain("6,250 ريال/م²");
+    expect(text(drawPrice(live(2_500_000), frame(null)))).not.toContain("ريال/م²");
+    expect(text(drawPrice(live(null), frame(400)))).not.toContain("ريال/م²");
+  });
+
+  it("by the year after a yearly rent's, and none where the offer is not priced by the metre", () => {
+    expect(text(drawPrice(live(450_000), frame(100, " سنويًا")))).toContain("4,500 ريال/م² سنويًا");
+    expect(text(drawPrice(live(450_000), frame(100, null)))).not.toContain("ريال/م²");
+  });
+
+  it("a «مطلوب» ad's amount is called «الميزانية»; nothing is called that while the price is on request", () => {
+    expect(text(drawPrice(live(450_000), { ...frame(100, null), wanted: true }))).toContain("الميزانية450,000");
+    expect(JSON.stringify(drawPrice(live(null), { ...frame(100, null), wanted: true }))).not.toContain("الميزانية");
+    expect(JSON.stringify(drawPrice(live(450_000), frame(100)))).not.toContain("الميزانية");
   });
 
   const page = async (propertyType: string, offerType: string, offerGroup: string, area: number) => {
@@ -137,14 +157,30 @@ describe("the price by the metre, at the end of the advert's price row", () => {
     };
     const tree = await (await import("@/app/properties/[id]/page")).default({ params: Promise.resolve({ id: "x" }) } as never);
     const [price] = all(tree, (el) => typeof el.type === "function" && el.type.name === "LivePrice");
-    return { drawn: text(price.props.children), area: price.props.area, all: JSON.stringify(text(tree)) };
+    return { drawn: text(price.props.children), area: (price.props.frame as PriceFrame).area, all: JSON.stringify(text(tree)) };
   };
   beforeEach(() => { state.found = null; });
 
   it("on the page, and handed to the island to follow the price; none for a bed, and its scan line takes no area", async () => {
     const villa = await page("villa", "sale", "sale", 400);
-    expect([villa.drawn.includes("6250 ريال/م²"), villa.area, villa.all.includes("400 م²")]).toEqual([true, 400, true]);
+    expect([villa.drawn.includes("6,250 ريال/م²"), villa.area, villa.all.includes("400 م²")]).toEqual([true, 400, true]);
     const bed = await page("bedSpace", "monthlyRent", "rent", 12);
     expect([bed.drawn.includes("ريال/م²"), bed.area, bed.all.includes("12 م²")]).toEqual([false, null, false]);
+  });
+
+  it("the page hands the island the offer's own rule: «سنويًا» after a yearly rent's, none for a monthly rent or a «مطلوب» ad, whose amount is «الميزانية»", async () => {
+    const frameOf = async (type: string, offer: string, group: string) => {
+      const drawn = await page(type, offer, group, 400);
+      return drawn.drawn;
+    };
+    expect(await frameOf("villa", "yearlyRent", "rent")).toContain("6,250 ريال/م² سنويًا");
+    expect(await frameOf("villa", "investment", "rent")).toContain("6,250 ريال/م² سنويًا");
+    expect(await frameOf("villa", "auction", "sale")).toContain("6,250 ريال/م²");
+    const monthly = await frameOf("villa", "monthlyRent", "rent");
+    expect(monthly).not.toContain("ريال/م²");
+    expect(monthly).not.toContain("الميزانية");
+    const wanted = await frameOf("villa", "wantedBuy", "wanted");
+    expect(wanted).not.toContain("ريال/م²");
+    expect(wanted).toContain("الميزانية");
   });
 });

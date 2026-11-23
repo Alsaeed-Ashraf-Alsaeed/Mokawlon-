@@ -93,7 +93,10 @@ describe("which address serves the page", () => {
     });
     expect(r.similar.map((c) => [c.href, c.city, c.district])).toEqual([["/properties/villa-riyadh-2b", "الخرج", "السلام"]]);
     expect(JSON.stringify(r)).not.toContain(DESCRIPTION_OF_SIMILAR);
-    expect(JSON.stringify(r)).not.toContain("RRRD2929");
+    // The advert's own national address is a row of its page («المواصفات»: «العنوان الوطني», the app's property_facts.dart; the
+    // owner's answer AN, «the national address is part of the advert — show it»); the similar rail's cards never carry it.
+    expect(r.view.nationalAddress).toBe("RRRD2929");
+    expect(JSON.stringify(r.similar)).not.toContain("RRRD2929");
   });
 
   it("the publisher's «نفاذ» and «حساب موثق» come from their profile read through THIS ad, once (a6d676a3)", async () => {

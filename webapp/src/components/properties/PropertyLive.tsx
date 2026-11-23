@@ -31,7 +31,9 @@ import { askIfMine } from "@/lib/api/ownAdvert";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { withAdLicenceBadge } from "@/lib/models/propertyDetail";
 import { liveFromMine, liveFromPublic, sameLive, type PropertyLive } from "@/lib/models/propertyLive";
-import { drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawOfferRega, drawPrice } from "./PropertyLiveParts";
+import {
+  drawAdLicence, drawDealChips, drawGallery, drawLicenceBadges, drawOfferRega, drawPrice, type PriceFrame,
+} from "./PropertyLiveParts";
 
 /** Which advert the island reads again: its id, and whether only its owner can read it (their own page, off the board). */
 export interface LiveTarget {
@@ -140,10 +142,11 @@ export function LiveDealChips({ children }: { children: ReactNode }) {
   return <>{s.own ? drawDealChips(s.live, s.mine, s.drawn) : children}</>;
 }
 
-/** The price, its unit and what a square metre costs; `area` is the page's, which no read changes. */
-export function LivePrice({ unit, area = null, children }: { unit: string; area?: number | null; children: ReactNode }) {
+/** The price, its unit and what a square metre costs; `frame` is the page's (the unit, the area, what the figure is by), which
+ *  no read changes. */
+export function LivePrice({ frame, children }: { frame: PriceFrame; children: ReactNode }) {
   const s = useShown();
-  return <>{s.own ? drawPrice(s.live, unit, area, s.drawn) : children}</>;
+  return <>{s.own ? drawPrice(s.live, frame, s.drawn) : children}</>;
 }
 
 /** REGA's mark and «موثّق من الهيئة العامة للعقار» beside the offer's word, while the ad licence is live. */

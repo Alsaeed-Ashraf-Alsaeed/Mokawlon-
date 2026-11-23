@@ -25,12 +25,18 @@ const DETAIL_KEYS = [
   // the «المعلن» row (property_page.dart's propertyPublisherAvatar: the detail's advertiserImageUrl, S-C3), "" for none.
   "adLicenseExpiry", "adLicenseNumber", "advertiserImageUrl", "advertiserName", "advertiserRatings", "advertiserRole", "area", "canonicalPath",
   "city", "dealStatus", "description", "district", "extraLicensed",
-  "falVerified", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
+  "falVerified", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl",
+  // nationalAddress: the SPL short address an older advert holds, a row of «المواصفات» («العنوان الوطني»; property_facts.dart's
+  // `propertyFacts`, the app's 76c05aa7c; the owner, 23 Nov 2026: «anything the user adds to the property has to be displayed»,
+  // and his answer AN, docs/YOUR-STEPS.md: «the national address is part of the advert — show it»). It describes the property
+  // advertised, not its publisher, and the page's map pin says as much.
+  "nationalAddress", "offerGroup", "offerType",
   "postedAt", "price", "priceNegotiable", "propertyType", "publisherNafath", "publisherVerified", "reportedPhone", "rightsNotes", "saveKey", "specLicences",
   "specs", "title", "views", "writeId",
 ];
 
-// Sentinels on what G5 carries and the page must not publish.
+// Sentinels on what G5 carries: the typed district the page must not publish (the catalogue's name stands), and the national
+// address, which it does (an older advert's row of «المواصفات»).
 const NATIONAL_ADDRESS = "NATIONAL-ADDRESS-SENTINEL-5E";
 const RAW_DISTRICT = "RAW-DISTRICT-SENTINEL-5E";
 const NONE = { count: 0, avg: null };
@@ -58,26 +64,28 @@ describe("the page's public surface, from both databases", () => {
     expect(Object.keys(detailFromCore(core(), PLACE, "FsAutoId")).sort()).toEqual(DETAIL_KEYS);
   });
 
-  it("from Firestore: nothing of the review state, the region, the owner's photo or the national address", () => {
+  it("from Firestore: nothing of the review state, the region or the owner's photo; the national address is the advert's own", () => {
     const text = JSON.stringify(detailFromProperty(propertyFromJson(raw(), "prop-4488")));
     // No FAL or extra licence NUMBER either (the owner, 13 and 18 Nov 2026): their badges are marks.
     // No contact number (the owner, 10 Nov 2026: contact through the app only): «مراسلة» is the page's one door.
     for (const field of [
-      "reviewNote", "reviewedBy", "region", "ownerImageUrl", "nationalAddress", "falLicenseNumber", "extraLicenseNumber",
+      "reviewNote", "reviewedBy", "region", "ownerImageUrl", "falLicenseNumber", "extraLicenseNumber",
       "contactPhone",
     ] as const) {
       expect(text, `${field} reached the page`).not.toContain(String(WITHHELD[field]));
     }
+    expect(detailFromProperty(propertyFromJson(raw(), "prop-4488")).nationalAddress).toBe(WITHHELD.nationalAddress);
     // DECLARED, not missed: the Firestore page has always sent the owner's login number
     // to the report menu (AR). The Postgres page does not; see below.
     expect(text).toContain(WITHHELD.ownerPhone);
   });
 
-  it("from Postgres: no national address, the id in `saveKey` alone, no typed district when a catalogue one exists, no login number", () => {
+  it("from Postgres: the national address is the advert's own, the id in `saveKey` alone, no typed district when a catalogue one exists, no login number", () => {
     const view = detailFromCore(core(), PLACE, "FsAutoId");
     const { saveKey, ...rest } = view;
     const text = JSON.stringify(rest);
-    expect(text).not.toContain(NATIONAL_ADDRESS);
+    expect(view.nationalAddress).toBe(NATIONAL_ADDRESS);
+    expect(detailFromCore(core({ nationalAddress: "" }), PLACE, "FsAutoId").nationalAddress).toBe("");
     expect(text).not.toContain(RAW_DISTRICT);
     // The listing's id, which the board's API answers to anybody, is the save's key (W-2v) and nothing else's.
     expect(saveKey).toBe("01890a5d-ac96-774b-bcce-b302099a9001");
@@ -118,6 +126,7 @@ describe("a Postgres page's values", () => {
       city: "الرياض",
       district: "العليا",
       locationUrl: "https://maps.app.goo.gl/x",
+      nationalAddress: NATIONAL_ADDRESS,
       lat: null,
       lng: null,
       specs: { bathrooms: 4 },
@@ -241,6 +250,7 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       city: "الرياض",
       district: "العليا",
       locationUrl: "https://maps.app.goo.gl/x",
+      nationalAddress: "NATIONAL-ADDRESS-SENTINEL-4475",
       lat: null,
       lng: null,
       specs: { bathrooms: 4 },
@@ -261,7 +271,8 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       reportedPhone: "",
       hidden: { status: "ended", reviewNote: "" },
     });
-    expect(JSON.stringify(view)).not.toContain("NATIONAL-ADDRESS-SENTINEL-4475");
+    // The owner's own row carries the national address, and it is a row of their page as of a buyer's (a row of «المواصفات»).
+    expect(view.nationalAddress).toBe("NATIONAL-ADDRESS-SENTINEL-4475");
     expect(JSON.stringify(view)).not.toContain("FAL-NUMBER-SENTINEL-C2");
     expect(pageWidgets(view, "api")).toEqual({ save: false, countView: false, report: false, chat: false });
   });

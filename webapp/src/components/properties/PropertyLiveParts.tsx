@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { Morph } from "@/components/motion/Morph";
 import { priceLabel } from "@/lib/models/property";
+import { perMeterWords, type PerMeterBy } from "@/lib/models/propertyFacts";
 import type { PropertyLive } from "@/lib/models/propertyLive";
 import { safeImageUrl } from "@/lib/safe";
 
@@ -145,28 +146,41 @@ export function drawDealChips(live: PropertyLive, mine: boolean, drawn: Property
   );
 }
 
+/** What a «مطلوب» ad's amount is called, as the form asked it (property_page.dart's `_priceRow`). */
+export const BUDGET = "الميزانية";
+
 /**
- * Riyals per square metre, as the app's price row ends (property_model.dart's `pricePerMeter`, rounded): none while either
- * is unstated. `area` is the one the page draws, already none for a type the form asks no area of (`roomCountsOf`): a
- * bed's price is not priced by the metre.
+ * What the price row is made of beside the price itself, none of which a read of the advert changes: its unit («ريال»,
+ * «ريال / سنويًا»), the area the price is by the metre over (already none for a type the form asks no area of: a bed's price is
+ * not priced by the metre), what that figure is by (`perMeterBy`: a sale and a yearly rent only), and whether the amount is a
+ * seeker's budget (a «مطلوب» ad, property_page.dart's `_priceRow`).
  */
-export function pricePerMetreLabel(price: number | null, area: number | null): string | null {
-  return price !== null && price > 0 && area !== null && area > 0 ? `${Math.round(price / area)} ريال/م²` : null;
+export interface PriceFrame {
+  unit: string;
+  area: number | null;
+  by: PerMeterBy;
+  wanted: boolean;
 }
 
-/** The price, large, its unit beside it while there is a price, and at the row's end what a square metre costs. */
-export function drawPrice(live: PropertyLive, unit: string, area: number | null = null, drawn: PropertyLive = live): ReactNode {
+/**
+ * The price, large, its unit beside it while there is a price, and at the row's end what a square metre costs («4,722
+ * ريال/م²», «4,722 ريال/م² سنويًا»; propertyFacts.ts's `perMeterWords`). A «مطلوب» ad's amount is what the seeker can spend, not an
+ * asking price: said, as the form asked it («الميزانية»), before it while there is an amount. The row wraps (flex-wrap), so
+ * each goes whole to the next line at a large text size.
+ */
+export function drawPrice(live: PropertyLive, frame: PriceFrame, drawn: PropertyLive = live): ReactNode {
   const label = priceLabel(live);
-  const perMetre = pricePerMetreLabel(live.price, area);
+  const perMetre = perMeterWords(live.price, frame.area, frame.by);
   return (
     <p className="mt-1 flex flex-wrap items-baseline gap-2">
+      {frame.wanted && live.price !== null && <span data-price-budget className="text-sm text-ink-faint">{BUDGET}</span>}
       <span key={label} className={`${rise(label !== priceLabel(drawn))}text-3xl font-extrabold text-accent`}>{label}</span>
-      {live.price !== null && <span className="text-sm text-ink-faint">{unit}</span>}
+      {live.price !== null && <span className="text-sm text-ink-faint">{frame.unit}</span>}
       {perMetre && (
         <span
           key={perMetre}
           data-price-per-metre
-          className={`${rise(perMetre !== pricePerMetreLabel(drawn.price, area))}ms-auto text-xs tabular-nums text-ink-faint`}
+          className={`${rise(perMetre !== perMeterWords(drawn.price, frame.area, frame.by))}ms-auto text-xs tabular-nums text-ink-faint`}
         >
           {perMetre}
         </span>
