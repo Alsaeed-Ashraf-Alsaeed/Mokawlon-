@@ -205,6 +205,21 @@ describe("B1 is asked beside the owner-only read, not after it", () => {
     await answer("/me", stranger);
     expect(buttonDrawn()).toBe(false);
   });
+
+  it("an answer of the earlier sign-in that lands after a new one began is dropped (only the latest account's counts)", async () => {
+    render();
+    const first = rt.asks.find((a) => a.path === "/me")!;
+    rt.marked = false;
+    render();
+    rt.marked = true;
+    render();
+    first.resolve(moderator);
+    await settle();
+    await answer(OWNER_READ, notMine);
+    expect(buttonDrawn(), "the dropped answer says nothing").toBe(false);
+    await answer("/me", stranger);
+    expect(buttonDrawn()).toBe(false);
+  });
 });
 
 describe("where nothing stands above it, the button asks for itself", () => {
