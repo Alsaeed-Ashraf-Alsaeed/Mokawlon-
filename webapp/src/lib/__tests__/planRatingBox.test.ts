@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const hooks = vi.hoisted(() => ({ states: [] as unknown[], refs: [] as Array<{ current: unknown }>, i: 0, r: 0, effects: [] as Array<() => unknown> }));
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], refs: [] as Array<{ current: unknown }>, i: 0, r: 0, effects: [] as Array<() => unknown>, deps: [] as unknown[] }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
   useState: (initial: unknown) => {
@@ -33,7 +33,7 @@ vi.mock("react", async (original) => ({
   },
   useId: () => "box",
   // An effect is kept for the test to run by hand (the card's own has none; the loaded shell's tells the card it is up).
-  useEffect: (run: () => unknown) => { hooks.effects.push(run); },
+  useEffect: (run: () => unknown, deps?: unknown[]) => { hooks.effects.push(run); hooks.deps.push(deps); },
 }));
 // The box's code is fetched when it is first wanted; the loader is stood in for, so what the card hands it is read as drawn.
 vi.mock("next/dynamic", () => ({ default: (loader: unknown) => Object.assign(function DynamicLoader() { return null; }, { loader }) }));
@@ -81,7 +81,7 @@ const PLAN = (extra: Partial<ProjectPlan> = {}): ProjectPlan => ({
   stages: [{ id: "s1", title: "الهدم", amount: 5000, status: "paid", updatedAt: "", note: "", dueAt: "", photos: [] }], ...extra,
 });
 
-beforeEach(() => { hooks.states = []; hooks.refs = []; hooks.i = 0; hooks.r = 0; hooks.effects = []; engine.filed = []; });
+beforeEach(() => { hooks.states = []; hooks.refs = []; hooks.i = 0; hooks.r = 0; hooks.effects = []; hooks.deps = []; engine.filed = []; });
 
 type Asked = [number, string, Record<string, number>];
 
@@ -191,11 +191,14 @@ describe("the card: one button per side, and the box is fetched when it is press
     const Shell = await (handed.type as unknown as { loader: () => Promise<Fn> }).loader();
     const spy = vi.fn();
     hooks.effects = [];
+    hooks.deps = [];
     const tree = Shell({ ...handed.props, onShellReady: spy }) as El;
     expect(tree.type).toBe(ChatRateBox);
     expect(tree.props).not.toHaveProperty("onShellReady");
     expect(tree.props).toMatchObject({ otherName: "مؤسسة السباكة", file: handed.props.file, onClose: handed.props.onClose });
     expect(spy).not.toHaveBeenCalled();
+    // One effect, with an empty list of dependencies: it runs when the shell mounts and never again.
+    expect(hooks.deps).toEqual([[]]);
     for (const run of hooks.effects) run();
     expect(spy).toHaveBeenCalledTimes(1);
   });
