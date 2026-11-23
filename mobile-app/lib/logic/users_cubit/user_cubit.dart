@@ -2796,6 +2796,10 @@ class UsersCubit extends Cubit<UserStates> {
   /// old project and the next read of «مشاريعي» brings the new one).
   AskedService? lastReplacement;
 
+  /// True when [lastReplacement] was learned by READING, after the save's answer never came (a timeout, a server fault): the
+  /// replacement had gone through. The page then says «تم الإرسال», not the save's own line (APP-FAIL-TIMEOUT, 0511).
+  bool lastReplacementRecovered = false;
+
   /// «عدّل وأعد الإرسال» (D4, 0511; the owner, 23 Nov 2026): saves an edited project a moderator refused or took down — which MAKES A
   /// NEW PROJECT and deletes the old one, in one transaction. Nobody edits any other project; the door answers `edit_locked`.
   ///
@@ -2817,6 +2821,7 @@ class UsersCubit extends Cubit<UserStates> {
     lastRequestFailure = null;
     lastRequestError = null;
     lastReplacement = null;
+    lastReplacementRecovered = false;
     try {
       // Through the seam (H4g-2): D4, which answers the NEW project's address.
       final String newId = await _requests.updateContent(edited);
@@ -2824,30 +2829,59 @@ class UsersCubit extends Cubit<UserStates> {
       // either way, because it is deleted.
       final AskedService? made = await mineDetailById(newId);
       lastReplacement = made;
-
-      for (final List<AskedService> list in <List<AskedService>>[askedServices, myAskedServices]) {
-        // By the project's address, as every sibling loop here compares (O-4).
-        list.removeWhere((AskedService s) => s.isSameRequest(edited));
-      }
-      if (made != null) {
-        myAskedServices.removeWhere((AskedService s) => s.isSameRequest(made));
-        myAskedServices.add(made);
-        myAskedServices.sort((AskedService b, AskedService a) => postedInstant(a.date).compareTo(postedInstant(b.date)));
-      }
-      _safeEmit(CustomersAskedServices(
-          askedServices, _completedFor(_currentAskedServicesKey),
-          filter: askedServicesFilter));
-      _emitMyAskedServices();
-
+      _swapReplacement(edited, made);
       return true;
     } catch (e, s) {
       _logError('updateAskedServiceFromCubit', e, s);
+      if (e is ApiException) {
+        // NO ANSWER (a timeout, a server fault): the replacement may have gone through (APP-FAIL-TIMEOUT, 0511). The app READS BEFORE
+        // IT SPEAKS: the old address answers 404 naming its replacement when it did, and the owner's read follows it to the new
+        // project; the save is then a success, and the page opens the new project. Anything else — the old project itself, or nothing
+        // — is the error's own sentence.
+        if (e.isNetwork || e.status >= 500) {
+          final AskedService? replaced = await _replacementAfterNoAnswer(edited);
+          if (replaced != null) {
+            lastReplacement = replaced;
+            lastReplacementRecovered = true;
+            _swapReplacement(edited, replaced);
+            return true;
+          }
+        } else if (e.status == 409) {
+          // EVERY 409 READS AGAIN (the project is not what the page held: put back, hired, already replaced), and NEVER A 429 (a wait,
+          // not a change). One read of the project, taken into the copy the page holds and the lists.
+          await refreshMyProjectState(edited);
+        }
+      }
       // The form says why, in its own line (H4g-2) — the toast that used to
       // go here said only that, and the form then closed on top of it.
       lastRequestFailure = _failureToken(e);
       lastRequestError = e is ApiException ? e : null;
       return false;
     }
+  }
+
+  /// The old project leaves both lists and its replacement, when it could be read, takes its place in «مشاريعي»'s (newest first).
+  void _swapReplacement(AskedService edited, AskedService? made) {
+    for (final List<AskedService> list in <List<AskedService>>[askedServices, myAskedServices]) {
+      // By the project's address, as every sibling loop here compares (O-4).
+      list.removeWhere((AskedService s) => s.isSameRequest(edited));
+    }
+    if (made != null) {
+      myAskedServices.removeWhere((AskedService s) => s.isSameRequest(made));
+      myAskedServices.add(made);
+      myAskedServices.sort((AskedService b, AskedService a) => postedInstant(a.date).compareTo(postedInstant(b.date)));
+    }
+    _safeEmit(CustomersAskedServices(askedServices, _completedFor(_currentAskedServicesKey), filter: askedServicesFilter));
+    _emitMyAskedServices();
+  }
+
+  /// The replacement of [edited] when a save that got no answer had made it: the owner's read of the OLD address follows `replacedBy`
+  /// once, so a project answering with another address than the one asked is its replacement. Null when it answers itself, answers
+  /// nothing, or the read fails.
+  Future<AskedService?> _replacementAfterNoAnswer(AskedService edited) async {
+    if (edited.apiId.isEmpty) return null;
+    final AskedService? now = await mineDetailById(edited.apiId);
+    return now != null && now.apiId != edited.apiId ? now : null;
   }
 
   /// Returns `true` only when the delete landed.

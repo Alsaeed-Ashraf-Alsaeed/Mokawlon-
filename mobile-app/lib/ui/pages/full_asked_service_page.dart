@@ -58,6 +58,10 @@ const Color kProjectPageGround = Color(0xFFF6F7F6);
 /// is a27b4b633). [before] is the project's state when the form opened, kept for the callers that name it.
 String editSavedLine(AskedServiceStatus before) => kEditResubmittedLine;
 
+/// What the page says when the save's answer never came and the page READ that the replacement had gone through (APP-FAIL-TIMEOUT,
+/// 0511): it opens the new project and says only that it was sent.
+const String kReplaceSentLine = 'تم الإرسال';
+
 /// The toast after a refused or taken-down project's edit is saved: its replacement went to the moderators as new.
 const String kEditResubmittedLine = 'أُعيد إرسال طلبك للمراجعة';
 
@@ -1000,7 +1004,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     // The old project is deleted and its replacement is a new row with a new address (0511): the page opens THAT one, in this
     // page's place, so the back button leads to the list and not to a project that answers «not found».
     final AskedService? made = usersCubit.lastReplacement;
-    showDoneToast(said, context);
+    showDoneToast(usersCubit.lastReplacementRecovered ? kReplaceSentLine : said, context);
     if (made == null) {
       Navigator.of(context).maybePop();
       return;

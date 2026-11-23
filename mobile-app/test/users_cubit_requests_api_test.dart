@@ -95,6 +95,22 @@ class _Owner implements RequestsOwnerReads {
   Future<AskedService?> fetchMineDetail({required String phone, required String id}) async => id == detail?.apiId ? detail : null;
 }
 
+/// The owner seam as the server answers it after a replacement: the OLD address answers with the NEW project (the owner's read
+/// follows `error.replacedBy` once, requests_owner.dart), the new address with itself; each read recorded.
+class _Follows implements RequestsOwnerReads {
+  _Follows({required this.oldId, this.replacement, this.old});
+  final String oldId;
+  final AskedService? replacement, old;
+  final List<String> reads = <String>[];
+  @override
+  Future<AskedService?> fetchMineDetail({required String phone, required String id}) async {
+    reads.add(id);
+    return id == oldId ? (replacement ?? old) : (replacement != null && id == replacement!.apiId ? replacement : null);
+  }
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// The owner seam with the network gone.
 class _DownOwner implements RequestsOwnerReads {
   @override
@@ -264,6 +280,63 @@ void main() {
     limited.myAskedServices.add(old);
     expect(await limited.updateAskedServiceFromCubit(old, _Ctx()), isFalse);
     expect(<Object?>[limited.lastRequestFailure, limited.lastRequestError?.status], <Object?>['replace_limit', 429]);
+  });
+
+  test('APP-FAIL-TIMEOUT (0511, LOW-10): a save that WROTE and then timed out is read before the app speaks — the old address answers with its replacement, '
+      'so the save is a success: the new project takes its place, the cubit says it was learned by reading; one read, and the failure stays empty', () async {
+    const String fresh = '01a0c1d2-0000-7000-8000-00000000bb02';
+    // The write reached the server and the answer never came back: the seam records the write, then times out.
+    final _ApiWrites api = _ApiWrites(refuse: const ApiException(0, 'network'));
+    final _Follows owner = _Follows(oldId: _id, replacement: _one(apiId: fresh, date: '2026-11-23T12:00:00.000Z'));
+    final UsersCubit c = _cubit(writes: api, owner: owner);
+    final AskedService old = _one(apiId: _id, date: 'D2', status: 'rejected');
+    c.myAskedServices.add(old);
+    expect(await c.updateAskedServiceFromCubit(old, _Ctx()), isTrue, reason: 'it was sent: the page must not say it failed');
+    expect(owner.reads, <String>[_id], reason: 'read once, by the OLD address, before saying anything');
+    expect(<Object?>[c.lastReplacement?.apiId, c.lastReplacementRecovered, c.lastRequestFailure], <Object?>[fresh, true, null]);
+    expect(<String>[for (final AskedService r in c.myAskedServices) r.apiId], <String>[fresh], reason: 'the old project left, the new took its place');
+    // A 5xx is no answer either.
+    final UsersCubit down = _cubit(writes: _ApiWrites(refuse: const ApiException(503, 'unavailable')),
+        owner: _Follows(oldId: _id, replacement: _one(apiId: fresh)));
+    final AskedService old2 = _one(apiId: _id, date: 'D2', status: 'rejected');
+    down.myAskedServices.add(old2);
+    expect(await down.updateAskedServiceFromCubit(old2, _Ctx()), isTrue);
+    expect(down.lastReplacementRecovered, isTrue);
+  });
+
+  test('APP-FAIL-TIMEOUT: a save that timed out WITHOUT writing says its own sentence — the old address answers as itself (or nothing), nothing is swapped, '
+      'and nothing is claimed', () async {
+    for (final AskedService? still in <AskedService?>[_one(apiId: _id, date: 'D2', status: 'rejected'), null]) {
+      final _Follows owner = _Follows(oldId: _id, old: still);
+      final UsersCubit c = _cubit(writes: _ApiWrites(refuse: const ApiException(0, 'network')), owner: owner);
+      final AskedService old = _one(apiId: _id, date: 'D2', status: 'rejected');
+      c.myAskedServices.add(old);
+      expect(await c.updateAskedServiceFromCubit(old, _Ctx()), isFalse, reason: 'not replaced: the error');
+      expect(<Object?>[owner.reads, c.lastRequestFailure, c.lastReplacement, c.lastReplacementRecovered, c.myAskedServices.single.apiId],
+          <Object?>[<String>[_id], 'network', null, false, _id]);
+    }
+  });
+
+  test('EVERY 409 READS AGAIN, NEVER A 429 (0511, LOW-10): `edit_locked` and `edit_hired` read the project once and say their sentence; `replace_limit` reads nothing '
+      'and says its own', () async {
+    for (final ApiException refusal in const <ApiException>[
+      ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'edit_locked'}),
+      ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'edit_hired'}),
+    ]) {
+      final _Follows owner = _Follows(oldId: _id, old: _one(apiId: _id, date: 'D2', status: 'open'));
+      final UsersCubit c = _cubit(writes: _ApiWrites(refuse: refusal), owner: owner);
+      final AskedService old = _one(apiId: _id, date: 'D2', status: 'rejected');
+      c.myAskedServices.add(old);
+      expect(await c.updateAskedServiceFromCubit(old, _Ctx()), isFalse, reason: refusal.reason);
+      expect(<Object?>[owner.reads, c.lastRequestFailure], <Object?>[<String>[_id], refusal.reason], reason: '${refusal.reason}: one read');
+      expect(old.status.name, 'open', reason: '${refusal.reason}: the read moved the copy the page holds to what the server now says');
+    }
+    final _Follows quiet = _Follows(oldId: _id, old: _one(apiId: _id, date: 'D2', status: 'rejected'));
+    final UsersCubit limited = _cubit(writes: _ApiWrites(refuse: const ApiException(429, 'replace_limit')), owner: quiet);
+    final AskedService old = _one(apiId: _id, date: 'D2', status: 'rejected');
+    limited.myAskedServices.add(old);
+    expect(await limited.updateAskedServiceFromCubit(old, _Ctx()), isFalse);
+    expect(<Object?>[quiet.reads, limited.lastRequestFailure], <Object?>[<String>[], 'replace_limit'], reason: 'a 429 is a wait: nothing was read');
   });
 
   test('WHOSE FAILURE (R22-P45-3): the API\'s own `unavailable` is named as the API\'s', () async {

@@ -893,7 +893,7 @@ class _RequestCardState extends State<_RequestCard> {
         ),
       ),
     );
-    if (saved == true) widget.say(said);
+    if (saved == true) widget.say(usersCubit.lastReplacementRecovered ? kReplaceSentLine : said);
   }
 
   Future<void> _delete() async {

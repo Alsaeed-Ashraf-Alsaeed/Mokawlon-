@@ -240,6 +240,10 @@ void main() {
     expect(kApiMessages['replace_limit'], 'أعدت إرسال المشروع مرات كثيرة. حاول مرة أخرى بعد قليل');
     expect(apiMessage(const ApiException(429, 'replace_limit')), 'أعدت إرسال المشروع مرات كثيرة. حاول مرة أخرى بعد قليل');
     expect(kApiMessages['edit_locked'], isNot(kApiMessages['edit_hired']), reason: 'two refusals, two sentences: a hired project keeps its own');
+    // The moderator's restore of a takedown whose project was replaced (a 409 reason; no client has the door yet, so no main-table twin).
+    const String restored = 'لا يمكن إعادة هذا المشروع: أعاد صاحبه إرساله كمشروع جديد';
+    expect(kApiConflictMessages['restore_replaced'], restored);
+    expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'restore_replaced'})), restored);
   });
 
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {

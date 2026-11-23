@@ -570,6 +570,45 @@ void main() {
     }
   });
 
+  testWidgets('APP-FAIL-TIMEOUT (0511): a save that timed out and was READ to have gone through — the project page says «تم الإرسال» (not the save\'s own line) '
+      'and opens the NEW project in its own place, so Back leads to the list and not to a project that answers «not found»', (WidgetTester tester) async {
+    final AskedService old = _project('rejected');
+    final AskedService made = AskedService.fromJson(<String, dynamic>{
+      'apiId': '01a0c1d2-0000-7000-8000-00000000bb09', 'customerPhone': _customer, 'date': '2026-11-23T12:00:00.000Z',
+      'serviceDetails': 'مشروع جديد أُرسل بعد انقطاع الرد', 'status': 'pending', 'isOpen': false, 'services': <String>['سباكة'],
+    });
+    tester.view.physicalSize = const Size(400, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final _PageCubit cubit = _PageCubit()
+      ..lastReplacement = made
+      ..lastReplacementRecovered = true;
+    await tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: BlocProvider<UsersCubit>.value(
+            value: cubit,
+            child: BlocProvider<ChatCubit>(create: (_) => ChatCubit(), child: FullAskedServcePoge(askedService: old)),
+          ),
+        ),
+      ),
+    ));
+    await _settle(tester);
+    expect((tester.widget(find.byType(FullAskedServcePoge)) as FullAskedServcePoge).askedService.apiId, old.apiId, reason: 'CONTROL: the old project is open');
+    await tester.tap(find.byTooltip(kEditAndResendLabel));
+    await _settle(tester);
+    // The form closes answering true, as RequestFormPage does once its (recovered) write is a success.
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop(true);
+    await _settle(tester);
+    expect(find.text(kReplaceSentLine), findsOneWidget, reason: 'said once, in the words of a send that was read');
+    expect(find.text(kEditResubmittedLine), findsNothing, reason: 'not the save\'s own line');
+    expect((tester.widget(find.byType(FullAskedServcePoge)) as FullAskedServcePoge).askedService.apiId, made.apiId, reason: 'the NEW project is open');
+    expect(find.text('مشروع جديد أُرسل بعد انقطاع الرد'), findsWidgets);
+    await _toastGone(tester);
+  });
+
   testWidgets('THE HIRE\'S CARD on the project page sits right under its status, above the poster and every specification (the '
       'owner, 22 Nov 2026, «4-fix it»: it was the last thing on the page), for its customer; a contractor\'s page draws none',
       (WidgetTester tester) async {

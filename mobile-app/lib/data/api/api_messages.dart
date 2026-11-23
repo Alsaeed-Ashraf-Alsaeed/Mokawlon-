@@ -273,6 +273,10 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'request_cancelled': 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.',
   // 0511: D4's refusal of an edit nobody may make, a conflict reason, word for word as kApiMessages.
   'edit_locked': 'لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره',
+  // 0511: a moderator's restore of a report's takedown (POST /admin/reports/:id/restore) is refused for a project its customer
+  // replaced with a new one: the old project stays deleted for good. No client has the restore door yet (the app and the site
+  // only resolve); this is the sentence apiMessage gives a 409 `restore_replaced` for whichever one does.
+  'restore_replaced': 'لا يمكن إعادة هذا المشروع: أعاد صاحبه إرساله كمشروع جديد',
   // A message into a conversation that closed when its advert closed (0448, J5 `409 conflict {reason: 'advert_closed'}`; the
   // owner's approved chats plan, 13 Nov 2026): only the two who agreed on the advert keep writing. The room says it in its own
   // words, by the advert's kind, and keeps what was typed; this is the line for anywhere else the refusal is said. The site's
