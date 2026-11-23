@@ -79,6 +79,15 @@ http.Client _geocoder(Map<String, List<double>> spots) => MockClient((http.Reque
           headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
     });
 
+/// A tap that must be taken with NO question: if a dialog opens the test FAILS, instead of waiting for an answer nobody
+/// will give (a mutant that asks would otherwise hang the run).
+Future<bool> _tapNoQuestion(WidgetTester tester, double lat, double lng, {String? reason}) async {
+  final Future<bool> taken = _tap(tester)(lat, lng);
+  await tester.pumpAndSettle();
+  expect(find.byType(AlertDialog), findsNothing, reason: reason ?? 'a pin that fits was asked about');
+  return taken;
+}
+
 Future<bool> Function(double, double) _tap(WidgetTester tester) {
   final PinMap map = tester.widget<PinMap>(find.byType(PinMap));
   return (double lat, double lng) async => await map.onPinned(lat, lng);
@@ -94,7 +103,7 @@ void main() {
     testWidgets('IN the picked city: taken, nobody asked', (WidgetTester tester) async {
       final PropertyLocation v = PropertyLocation(city: 'جدة');
       await _pump(tester, v);
-      expect(await _tap(tester)(21.55, 39.20), isTrue);
+      expect(await _tapNoQuestion(tester, 21.55, 39.20), isTrue);
       expect(v.lat, 21.55);
       expect(v.lng, 39.20);
       expect(find.byType(AlertDialog), findsNothing);
@@ -108,8 +117,7 @@ void main() {
       ]) {
         final PropertyLocation v = PropertyLocation(city: c[0] as String);
         await _pump(tester, v);
-        expect(await _tap(tester)(c[1] as double, c[2] as double), isTrue, reason: '${c[0]}');
-        expect(find.byType(AlertDialog), findsNothing, reason: '${c[0]}');
+        expect(await _tapNoQuestion(tester, c[1] as double, c[2] as double, reason: '${c[0]} was asked about'), isTrue, reason: '${c[0]}');
         expect(v.hasPin, isTrue);
       }
     });
@@ -163,7 +171,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(await asked, isFalse);
       // And a pin in the district goes through.
-      expect(await _tap(tester)(24.8075, 46.6355), isTrue);
+      expect(await _tapNoQuestion(tester, 24.8075, 46.6355), isTrue);
     });
 
     testWidgets('a project\'s map says «المشروع», not «العقار» (F06)', (WidgetTester tester) async {
@@ -369,8 +377,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<PinMap>(find.byType(PinMap)).district, '', reason: 'a hidden district leaked into the full-screen title');
         // A tap 14 km from النرجس but well inside the city: «يبعد بنحو 14 كم عن حي النرجس» on a form that never asked for one.
-        expect(await _tap(tester)(24.8075, 46.6355), isTrue);
-        expect(find.byType(AlertDialog), findsNothing);
+        expect(await _tapNoQuestion(tester, 24.8075, 46.6355, reason: 'a hidden district policed the tap'), isTrue);
       });
       expect(v.district, '');
     });
