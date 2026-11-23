@@ -40,7 +40,9 @@ import type { SavedKind } from "@/lib/models/saved";
 export type { SavedKind } from "@/lib/models/saved";
 
 const TITLE: Record<SavedKind, { on: string; off: string }> = {
-  saved: { on: "إزالة من المقاولين المحفوظين", off: "حفظ هذا المقاول" },
+  // The app's SaveContractorButton tooltip, word for word (save_contractor_button.dart): the new backend's build draws the
+  // contractor's heart from `ContractorHeart`, this one is the Firebase build's.
+  saved: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },
   savedProperties: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },
   // The app's SaveListingButton tooltip, word for word (SITE-SAVE-LISTING).
   savedGoods: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },

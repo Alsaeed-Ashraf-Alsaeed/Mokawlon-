@@ -134,6 +134,17 @@ describe("the heart's rules, as the app's", () => {
   });
 });
 
+describe("the contractor's own page", () => {
+  it("the app draws the heart in the profile's bar, never on one's own profile; the site's rail draws it by the account id, hidden from its owner, in the profile's look", () => {
+    expect(repo("mobile-app/lib/ui/pages/each_worker_page.dart")).toContain("if (!isViewingSelf)\n            SaveContractorButton(contractor: eachWorker!),");
+    const page = site("app/contractor/[address]/page.tsx");
+    expect(page).toMatch(/<HiddenFromOwner owned=\{signIn === "api" && worker\.saveKey \? \{ accountId: worker\.saveKey \} : null\}>\s+\{actions\.save && saveId && <SaveToggle kind="saved" itemId=\{saveId\} \/>\}\s+<\/HiddenFromOwner>/);
+    const gate = site("components/SaveToggle.tsx");
+    expect(gate).toContain('if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <Heart id={props.itemId} look="page" /> : null;');
+    expect(gate).toContain('() => import("./contractors/ContractorHeart").then((m) => m.ContractorHeart),');
+  });
+});
+
 describe("a signed-in visitor's list: ONE read for the page, however many hearts ask", () => {
   const ok = (ids: string[]) => ({ ok: true as const, status: 200, data: { ids } });
   function world(first: string[] = [C1, C3]) {
@@ -282,19 +293,19 @@ describe("the visitor's own account: ONE read for the page", () => {
   it("asked once however many hearts ask, answered to each; read again when the page is shown again; forgotten with the last heart", async () => {
     let asks = 0;
     let answer: string | null = ME;
-    let again: (() => void) | null = null;
-    const store = viewerAccountStore({ ask: async () => (asks += 1, answer), watch: (a) => { again = a; return () => { again = null; }; } });
+    const hold = { again: null as null | (() => void) };
+    const store = viewerAccountStore({ ask: async () => (asks += 1, answer), watch: (a) => { hold.again = a; return () => { hold.again = null; }; } });
     expect(store.snapshot()).toBeNull();
     const offs = Array.from({ length: 12 }, () => store.subscribe(() => {}));
     await vi.waitFor(() => expect(store.snapshot()).toBe(ME));
     expect(asks).toBe(1);
     answer = C1;
-    again?.();
+    hold.again?.();
     await vi.waitFor(() => expect(store.snapshot()).toBe(C1));
     expect(asks).toBe(2);
     offs.forEach((off) => off());
     expect(store.snapshot()).toBeNull();
-    expect(again).toBeNull();
+    expect(hold.again).toBeNull();
   });
 
   it("an answer that says nothing (a refusal, no network) is «not theirs»; a refusal as one's own profile teaches it", async () => {

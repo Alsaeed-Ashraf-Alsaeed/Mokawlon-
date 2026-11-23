@@ -283,13 +283,13 @@ describe("the toggle asks only its engine (SaveToggleLive)", () => {
 });
 
 describe("the gate in front of the toggle (SaveToggle)", () => {
-  async function gate(built: string | undefined) {
+  async function gate(built: string | undefined, kind = "savedProperties") {
     vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
     vi.stubGlobal("document", { get cookie() { return cookie.document; } });
     vi.resetModules();
     const { SaveToggle } = await import("@/components/SaveToggle");
     hooks.i = 0;
-    return SaveToggle({ kind: "saved", itemId: C });
+    return SaveToggle({ kind, itemId: C } as never) as unknown as { props: Record<string, unknown> } | null;
   }
   it("in a build for the new backend, the API's sign-in mark opens it; Firebase's cookie does not", async () => {
     cookie.uid = "+966590008011";
@@ -300,8 +300,30 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
   it("in a Firebase build, Firebase's cookie opens it, as before; the mark alone does not", async () => {
     cookie.document = "mk_in=1";
     expect(await gate("")).toBeNull();
+    expect(await gate("", "saved")).toBeNull();
     cookie.uid = "+966590008011";
     expect(await gate("")).not.toBeNull();
+    expect(await gate("", "saved")).not.toBeNull();
+  });
+  it("a contractor's heart, in a build for the new backend, is the app's one heart: drawn for a guest too (no mark needed), by the contractor's account id, in the profile's look", async () => {
+    for (const mark of ["", "mk_in=1"]) {
+      cookie.document = mark;
+      const h = await gate("api", "saved");
+      expect(h?.props, `mark ${JSON.stringify(mark)}`).toEqual({ id: C, look: "page" });
+    }
+    // The other three kinds keep their mark; a contractor's with no id draws nothing.
+    cookie.document = "";
+    expect(await gate("api", "savedRequests")).toBeNull();
+    expect(await gate("api", "savedGoods")).toBeNull();
+    const { SaveToggle } = await import("@/components/SaveToggle");
+    hooks.i = 0;
+    expect(SaveToggle({ kind: "saved", itemId: "" })).toBeNull();
+  });
+  it("and the Firebase build's toggle for that kind says the app's words, word for word (save_contractor_button.dart)", () => {
+    const dart = repo("mobile-app/lib/ui/widgets/request/save_contractor_button.dart");
+    const [, on, off] = /tooltip: saved \? '([^']+)' : '([^']+)'/.exec(dart) ?? [];
+    expect([on, off]).toEqual(["إزالة من المفضلة", "حفظ في المفضلة"]);
+    expect(read("components/SaveToggleLive.tsx")).toContain(`saved: { on: "${on}", off: "${off}" },`);
   });
 });
 

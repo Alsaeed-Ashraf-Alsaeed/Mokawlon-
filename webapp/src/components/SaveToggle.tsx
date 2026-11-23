@@ -12,6 +12,10 @@
  * In a build for the new backend (W-2u) the cookie read is the API's sign-in
  * mark (`mk_in`, `@/lib/auth/signedInMark`), as the offer form's gate reads it,
  * and the Live half asks the API — no Firebase at all.
+ *
+ * A CONTRACTOR'S heart there is not this toggle's (`ContractorHeart`): it is the app's one heart (`SaveContractorButton`), which
+ * works for a guest too, keeps a guest's in this browser, shares one copy of the list with the cards on the same page, and
+ * says the app's words. So for that kind the mark does not gate it: the heart itself draws for a guest and for an account.
  */
 import { useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
@@ -25,6 +29,12 @@ const Live = dynamic(
   { ssr: false },
 );
 
+// Drawn on the client alone (it reads the page's saved list), so nothing of it is in the page's HTML either way.
+const Heart = dynamic(
+  () => import("./contractors/ContractorHeart").then((m) => m.ContractorHeart),
+  { ssr: false },
+);
+
 export function SaveToggle(props: {
   kind: SavedKind;
   itemId: string;
@@ -33,6 +43,7 @@ export function SaveToggle(props: {
 }) {
   const uid = useUidCookie();
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <Heart id={props.itemId} look="page" /> : null;
   if (builtSignIn === "api" ? !marked : !uid) return null;
   return <Live {...props} />;
 }
