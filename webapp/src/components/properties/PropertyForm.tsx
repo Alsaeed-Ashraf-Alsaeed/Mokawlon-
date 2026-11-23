@@ -771,6 +771,12 @@ export function PropertyForm({
           district={district}
           required={!isWanted}
           disabled={busy}
+          // «إزالة», as the app's pin row has it, and what «إزالة الدبوس» does when the place picked above changes under
+          // a pin that no longer fits (location_picker.dart's `_pinRow` and `_recheckPin`).
+          onClear={() => {
+            setLat(null);
+            setLng(null);
+          }}
           onChange={(picked) => {
             setLat(picked.lat);
             setLng(picked.lng);

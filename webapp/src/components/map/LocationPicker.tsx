@@ -13,10 +13,20 @@ import {
   suggestPlaces,
   type PlaceSuggestion,
 } from "@/lib/mapbox/searchBox";
-import { insideKingdom, mapsConfigured } from "@/lib/maps";
-import { placeCentreFor } from "@/lib/cities";
+import {
+  centreFor,
+  farQuestion,
+  fullScreenTitle,
+  movedQuestion,
+  nearOf,
+  pinHint,
+  queryFor,
+  type PinQuestion,
+} from "@/lib/mapbox/placeGeo";
+import { MAP_LANGUAGE, insideKingdom, mapsConfigured } from "@/lib/maps";
 import { Spinner } from "@/components/Busy";
 import { TAP_BAND } from "@/components/boards/tapBand";
+import { Dialog } from "@/components/ui/Dialog";
 
 /**
  * How much room the map gets, and how the two buttons step through it.
@@ -74,6 +84,7 @@ export function LocationPicker({
   lng,
   city = "",
   district = "",
+  subject = "العقار",
   disabled = false,
   required = false,
   hint,
@@ -83,17 +94,22 @@ export function LocationPicker({
   lat: number | null;
   lng: number | null;
   /** The place the author picked above. The camera follows it — see the effect
-   *  that flies to it, and `placeCentreFor` for how a centre is resolved. */
+   *  that flies to it, and `centreFor` for how a centre is resolved — and a pin far from it is asked about
+   *  (`placeGeo.ts`'s `verdict`). */
   city?: string;
   district?: string;
+  /** What the pin marks, in the words of the form that owns the map: «العقار» on the property form, «المشروع» on the
+   *  project's (location_picker.dart's `subject`; pathwalk F06: the project form's map said «لتحديد موقع العقار»). */
+  subject?: string;
   disabled?: boolean;
   /** Marks the field and explains why an unset pin will block the submit. */
   required?: boolean;
   /** The line under the map, placed and not: the property form's own when none is given. The project form passes the
    *  app's (location_picker.dart's), which say nothing of the properties' map. */
   hint?: { placed: string; empty: string };
-  /** «إزالة» beside the placed line, as the app's pin row has it (location_picker.dart's `_pinRow`): where the pin is
-   *  optional the author can take it off again, not only move it. The project form passes it; none, no button. */
+  /** «إزالة» beside the placed line, as the app's pin row has it (location_picker.dart's `_pinRow`): the author can take
+   *  the pin off again, not only move it, and it is what «إزالة الدبوس» does when the place picked changes under a pin
+   *  that no longer fits. Both forms pass it; none, no button, and that question is not asked. */
   onClear?: () => void;
   onChange: (picked: PickedLocation) => void;
 }) {
@@ -112,6 +128,20 @@ export function LocationPicker({
   useEffect(() => {
     onChangeRef.current = onChange;
   });
+  // What the map's listeners and the questions read, held the same way and for the same reason: a question asked
+  // seconds after the click must be about the place and the pin as they are THEN, not as they were when the map was
+  // built. Declared before every other effect, so each of them sees this render's values.
+  const now = useRef({ lat, lng, city, district, disabled, onClear });
+  useEffect(() => {
+    now.current = { lat, lng, city, district, disabled, onClear };
+  });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const [ready, setReady] = useState(false);
   /** How much room the map gets. See `SIZES` and the note on `grow`. */
@@ -129,6 +159,83 @@ export function LocationPicker({
 
   const configured = mapsConfigured();
 
+  // ---- the two questions ---------------------------------------------------
+  //
+  // A pin far from the place picked above it is told and asked, never silently taken (placeGeo.ts says why the district
+  // does not simply follow the pin). One dialog, two uses: its `no` is the safe answer and resolves false (a pin not
+  // taken; a pin kept), its `yes` resolves true (a pin taken anyway; a pin removed). Escape answers `no`. A question
+  // asked while another is open answers the first `no`, so no promise is left waiting on a dialog that was replaced.
+  const [question, setQuestion] = useState<PinQuestion | null>(null);
+  const [asking, setAsking] = useState(false);
+  const pending = useRef<((yes: boolean) => void) | null>(null);
+  const ask = useCallback((q: PinQuestion): Promise<boolean> => {
+    pending.current?.(false);
+    return new Promise<boolean>((resolve) => {
+      pending.current = resolve;
+      setQuestion(q);
+      setAsking(true);
+    });
+  }, []);
+  const answer = useCallback((yes: boolean) => {
+    const resolve = pending.current;
+    pending.current = null;
+    setAsking(false);
+    resolve?.(yes);
+  }, []);
+  useEffect(
+    () => () => {
+      pending.current?.(false);
+      pending.current = null;
+    },
+    [],
+  );
+
+  /**
+   * Whether a pin at `la`,`lo` is taken, asking the author first when it is far from the place picked above it
+   * (location_picker.dart's `_acceptPin`; pathwalk F25, 23 Nov 2026: «a tap there pins the ad in the wrong district
+   * with no warning»). Only the district's spot already looked up is used, so a tap never waits on the network.
+   */
+  async function acceptPin(la: number, lo: number): Promise<boolean> {
+    const q = farQuestion({ city: now.current.city, district: now.current.district, lat: la, lng: lo, subject });
+    return q === null ? true : ask(q);
+  }
+
+  /** A pin the author refused is neither saved nor drawn: the marker goes back to the pin the form holds, or off the map. */
+  function putMarkerBack() {
+    const m = map.current;
+    const mk = marker.current;
+    if (!m || !mk) return;
+    const { lat: la, lng: lo } = now.current;
+    if (insideKingdom(la, lo)) mk.setLngLat([lo as number, la as number]).addTo(m);
+    else mk.remove();
+  }
+
+  /** The one door a pin comes in by — a tap, a dragged marker, «موقعي الحالي», a chosen search result (which also
+   *  carries what Mapbox knew of the place, for the form to prefill from). */
+  async function placePin(la: number, lo: number, named?: Pick<PickedLocation, "place" | "neighborhood">): Promise<boolean> {
+    // Outside the Kingdom the API refuses the write, so refusing the pin here is the same rule said early enough to be useful.
+    if (!insideKingdom(la, lo)) {
+      putMarkerBack();
+      return false;
+    }
+    const taken = await acceptPin(la, lo);
+    if (!mounted.current) return false;
+    if (!taken) {
+      putMarkerBack();
+      return false;
+    }
+    const m = map.current;
+    const mk = marker.current;
+    if (m && mk) mk.setLngLat([lo, la]).addTo(m);
+    onChangeRef.current({ lat: la, lng: lo, ...named });
+    return true;
+  }
+  // The map's listeners are registered once; they call the current one.
+  const placeRef = useRef(placePin);
+  useEffect(() => {
+    placeRef.current = placePin;
+  });
+
   // ---- the map -----------------------------------------------------------
   useEffect(() => {
     if (!configured || !container.current || map.current) return;
@@ -141,7 +248,7 @@ export function LocationPicker({
         style: MAP_STYLE,
         center: hasPin ? [lng as number, lat as number] : DEFAULT_CENTER,
         zoom: hasPin ? 15 : 5.2,
-        language: "ar",
+        language: MAP_LANGUAGE,
         cooperativeGestures: true,
         attributionControl: false,
         // Mapbox's furniture on the right, the page's own on the left. RTL puts
@@ -157,12 +264,11 @@ export function LocationPicker({
       if (hasPin) mk.setLngLat([lng as number, lat as number]).addTo(m);
       mk.on("dragend", () => {
         const p = mk.getLngLat();
-        onChangeRef.current({ lat: p.lat, lng: p.lng });
+        void placeRef.current(p.lat, p.lng);
       });
       m.on("click", (e) => {
-        if (disabled) return;
-        mk.setLngLat(e.lngLat).addTo(m);
-        onChangeRef.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+        if (now.current.disabled) return;
+        void placeRef.current(e.lngLat.lat, e.lngLat.lng);
       });
 
       map.current = m;
@@ -211,17 +317,55 @@ export function LocationPicker({
   // address. Opening on Riyadh for an author in جازان meant a thousand
   // kilometres of panning before the map was any use at all, so it goes where
   // they said they are as soon as they say it.
+  //
+  // To the DISTRICT's own spot when the geocoder names it (`centreFor`: one request per district, cached), else the
+  // city's frame, never the city's centre at a district's zoom, which said «here is the district» over the middle of the
+  // city (pathwalk F25: after «الرياض / حي الملقا» the map opened over Al-Wurud/Olaya). The lookup takes a moment, so
+  // the answer is dropped when the author picked another place, placed a pin or left in the meantime.
   useEffect(() => {
     if (!ready || hasPinRef.current) return;
-    const centre = placeCentreFor(city, district);
-    if (!centre) return;
-    map.current?.flyTo({
-      center: [centre[1], centre[0]],
-      zoom: centre[2],
-      duration: 1200,
-      essential: true,
+    let current = true;
+    void centreFor(city, district).then((centre) => {
+      if (!current || !centre || hasPinRef.current) return;
+      map.current?.flyTo({
+        center: [centre[1], centre[0]],
+        zoom: centre[2],
+        duration: 1200,
+        essential: true,
+      });
     });
+    return () => {
+      current = false;
+    };
   }, [city, district, ready]);
+
+  // ---- the place changes under a pin ---------------------------------------
+  //
+  // The pin that fitted «الملقا» does not fit «الورود» (location_picker.dart's `_recheckPin`): when the place picked
+  // above changes and the pin that stands is now far from the new one, the author is asked whether to keep it. The new
+  // district's spot is waited for (one request, cached), and the question is dropped when the pin moved or the place
+  // changed again in the meantime: the newer answer is the author's. Not asked where the form gave no way to remove it.
+  const placeSeen = useRef(`${city}|${district}`);
+  useEffect(() => {
+    const key = `${city}|${district}`;
+    if (key === placeSeen.current) return;
+    placeSeen.current = key;
+    const la = now.current.lat;
+    const lo = now.current.lng;
+    if (!insideKingdom(la, lo) || !now.current.onClear) return;
+    const same = () =>
+      mounted.current &&
+      now.current.city === city &&
+      now.current.district === district &&
+      now.current.lat === la &&
+      now.current.lng === lo;
+    void (async () => {
+      const q = await movedQuestion({ city, district, lat: la as number, lng: lo as number, same });
+      if (q === null) return;
+      const remove = await ask(q);
+      if (remove && same()) now.current.onClear?.();
+    })();
+  }, [city, district, ask]);
 
   // ---- room to work ------------------------------------------------------
   //
@@ -271,7 +415,11 @@ export function LocationPicker({
     const t = window.setTimeout(async () => {
       setSearching(true);
       try {
-        setRows(await suggestPlaces(q, session.current, ctl.signal));
+        // It leans on the picked place and names the picked city (placeGeo.ts's `nearOf` and `queryFor`): «الملز» typed
+        // by someone in جدة found the Riyadh one, and «النرجس» alone is a district of more than one city (pathwalk F25/c).
+        const { city: c, district: d } = now.current;
+        const near = nearOf(c, d);
+        setRows(await suggestPlaces(queryFor(q, c), session.current, ctl.signal, near ? [near[1], near[0]] : null));
       } catch {
         // An aborted or failed search is an empty list — the step works
         // without search at all.
@@ -285,20 +433,19 @@ export function LocationPicker({
     };
   }, [query, configured]);
 
+  /**
+   * A chosen search result is a pin like any other: far from the place picked above, it is asked about, and declined it
+   * is not taken, the list staying so another result can be (location_picker.dart's `_pickSuggestion`).
+   */
   async function pick(s: PlaceSuggestion) {
-    setRows([]);
-    chosen.current = s.name;
-    setQuery(s.name);
     const place = await retrievePlace(s, session.current);
     // One retrieve closes the billing session; the next search opens a new one.
     session.current = newSessionToken();
-    if (!place) return;
-    onChangeRef.current({
-      lat: place.lat,
-      lng: place.lng,
-      place: place.place,
-      neighborhood: place.neighborhood,
-    });
+    if (!place || !mounted.current) return;
+    if (!(await placePin(place.lat, place.lng, { place: place.place, neighborhood: place.neighborhood }))) return;
+    setRows([]);
+    chosen.current = s.name;
+    setQuery(s.name);
     map.current?.flyTo({ center: [place.lng, place.lat], zoom: 15, duration: 900 });
   }
 
@@ -310,8 +457,9 @@ export function LocationPicker({
         setLocating(false);
         const { latitude: la, longitude: lo } = pos.coords;
         if (!insideKingdom(la, lo)) return;
-        onChangeRef.current({ lat: la, lng: lo });
-        map.current?.flyTo({ center: [lo, la], zoom: 16, duration: 900 });
+        void placePin(la, lo).then((taken) => {
+          if (taken) map.current?.flyTo({ center: [lo, la], zoom: 16, duration: 900 });
+        });
       },
       () => setLocating(false),
       { enableHighAccuracy: true, timeout: 10000 },
@@ -321,6 +469,7 @@ export function LocationPicker({
   if (!configured) return null;
 
   const hasPin = insideKingdom(lat, lng);
+  const fullTitle = fullScreenTitle(subject, city, district);
 
   return (
     <div className="mt-4">
@@ -404,9 +553,7 @@ export function LocationPicker({
       >
         {size === "full" && (
           <div className="mb-3 flex items-center justify-between gap-3">
-            <p className="text-sm font-bold">
-              حدّد موقع العقار{city ? ` في ${city}` : ""}
-            </p>
+            <p className="text-sm font-bold">{fullTitle}</p>
             <button
               type="button"
               onClick={() => setSize("large")}
@@ -474,7 +621,7 @@ export function LocationPicker({
 
         {size === "full" && (
           <p className="mt-2 shrink-0 text-center text-xs text-ink-faint">
-            اضغط على الخريطة لوضع الدبوس · Esc للخروج
+            {pinHint(subject, hasPin)} · Esc للخروج
           </p>
         )}
       </div>
@@ -494,6 +641,28 @@ export function LocationPicker({
           )}
         </p>
       )}
+
+      {/* The two questions about a pin far from the place picked (`ask`). Alert dialog: only an answer closes it, but Escape
+          is the safe answer, as a tap outside is in the app. */}
+      <Dialog
+        open={asking}
+        onClose={() => answer(false)}
+        role="alertdialog"
+        title={question?.title ?? ""}
+        description={question?.body}
+        actions={
+          question && (
+            <>
+              <button type="button" onClick={() => answer(false)} className="btn btn-primary px-5 py-2.5 text-sm max-sm:min-h-11">
+                {question.no}
+              </button>
+              <button type="button" onClick={() => answer(true)} className="btn btn-quiet px-5 py-2.5 text-sm max-sm:min-h-11">
+                {question.yes}
+              </button>
+            </>
+          )
+        }
+      />
 
       <style jsx global>{`
         /* An opened attribution is as wide as its links, and on a phone Mapbox's

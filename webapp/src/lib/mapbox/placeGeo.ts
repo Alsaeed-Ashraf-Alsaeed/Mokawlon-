@@ -275,6 +275,72 @@ export function movedBody(a: { verdict: PinVerdict; city: string; district: stri
   return `الدبوس الحالي يبعد${away} عن ${placeNamed(ofDistrict, a.city, a.district)}. هل تريد إزالته وتحديد الموقع من جديد؟`;
 }
 
+/** A question for the author: the dialog's heading and sentence, `no` the safe answer (false) and `yes` the other (true). */
+export interface PinQuestion {
+  title: string;
+  body: string;
+  no: string;
+  yes: string;
+}
+
+/**
+ * The question a pin at `lat`,`lng` raises, or null when it fits the place picked (location_picker.dart's `_acceptPin`).
+ * Only the district's spot already looked up is used, so a tap never waits on the network. «اختيار نقطة أخرى» (false)
+ * leaves the pin unset; «تثبيت هنا» (true) takes it.
+ */
+export function farQuestion(a: { city: string; district: string; lat: number; lng: number; subject: string }): PinQuestion | null {
+  const v = verdict({ city: a.city, district: a.district, lat: a.lat, lng: a.lng, districtSpot: cachedDistrictSpot(a.city, a.district) });
+  if (v === "fits") return null;
+  return {
+    title: PIN_FAR.title,
+    body: farBody({ ...a, verdict: v, spot: referenceSpot(a.city, a.district) }),
+    no: PIN_FAR.elsewhere,
+    yes: PIN_FAR.keep,
+  };
+}
+
+/**
+ * The question the place picked above changing raises about the pin that already stands, or null (location_picker.dart's
+ * `_recheckPin`): the pin that fitted «الملقا» does not fit «الورود». The new district's spot is waited for (one request,
+ * cached), and the answer is null when `same()` says the pin moved or the place changed again in the meantime: a newer
+ * answer is the author's, not to be judged by this one's question. «إبقاء الدبوس» (false) keeps it; «إزالة الدبوس» (true)
+ * removes it.
+ */
+export async function movedQuestion(a: {
+  city: string;
+  district: string;
+  lat: number;
+  lng: number;
+  same: () => boolean;
+}): Promise<PinQuestion | null> {
+  const spot = a.district.trim() === "" ? null : await districtCentre(a.city, a.district);
+  if (!a.same()) return null;
+  const v = verdict({ city: a.city, district: a.district, lat: a.lat, lng: a.lng, districtSpot: spot });
+  if (v === "fits") return null;
+  const from = spot ?? ownCentre(a.city);
+  if (!from) return null;
+  return {
+    title: PIN_MOVED.title,
+    body: movedBody({ verdict: v, city: a.city, district: a.district, lat: a.lat, lng: a.lng, spot: from }),
+    no: PIN_MOVED.keep,
+    yes: PIN_MOVED.remove,
+  };
+}
+
+/**
+ * The full-screen map's heading, as the app's: «موقع المشروع في حي النرجس — الرياض», the district first when the form asks
+ * for one (pin_map.dart's `_FullScreenPinMap`).
+ */
+export function fullScreenTitle(subject: string, city: string, district: string): string {
+  const where = district.trim() ? `${district} — ${city}` : city;
+  return where.trim() === "" ? `موقع ${subject}` : `موقع ${subject} في ${where}`;
+}
+
+/** The hint in the full-screen map (pin_map.dart): where to tap, or that another tap moves the pin. */
+export function pinHint(subject: string, hasPin: boolean): string {
+  return hasPin ? "اضغط في مكان آخر لنقل الدبوس" : `اضغط على الخريطة لتحديد موقع ${subject}`;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The address search (place_geo.dart's `PlaceSearch`)
 // ---------------------------------------------------------------------------------------------------------------

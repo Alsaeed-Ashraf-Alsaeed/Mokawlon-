@@ -542,8 +542,10 @@ describe("the project form's pin, as the app's form takes it", () => {
     expect(src).toMatch(/if \(!insideKingdom\(lat, lng\)\) \{\s*mk\.remove\(\);\s*return;\s*\}\s*mk\.setLngLat/);
     const picker = FORM().match(/<LocationPicker[\s\S]*?\/>/)?.[0] ?? "";
     expect(picker).toMatch(/onClear=\{\(\) => \{\s*setLat\(null\);\s*setLng\(null\);\s*\}\}/);
-    // The property form's pin is its own matter: it passes none, so it draws no «إزالة».
-    expect(readFileSync(join(SRC_DIR, "components/properties/PropertyForm.tsx"), "utf8")).not.toMatch(/<LocationPicker[^>]*onClear=/);
+    // The property form passes it too (23 Nov 2026, the maps batch): the app's pin row is one widget on both forms, and it is
+    // what «إزالة الدبوس» does when the district picked above changes under a pin that no longer fits it.
+    const property = readFileSync(join(SRC_DIR, "components/properties/PropertyForm.tsx"), "utf8").match(/<LocationPicker[\s\S]*?\n        \/>/)?.[0] ?? "";
+    expect(property).toMatch(/onClear=\{\(\) => \{\s*setLat\(null\);\s*setLng\(null\);\s*\}\}/);
   });
 
   it("the form: the map under the city, its camera on the city, optional, the app's line; a pick sets the pin alone", () => {

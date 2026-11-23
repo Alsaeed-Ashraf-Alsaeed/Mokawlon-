@@ -78,15 +78,22 @@ function rowToSuggestion(r: SuggestRow): PlaceSuggestion {
   };
 }
 
+/**
+ * `near` is `[longitude, latitude]`: where the ranking leans (the picked district's spot, else the picked city's frame:
+ * `placeGeo.ts`'s `nearOf`), so «الملز» typed by someone in جدة finds the one in their city, not a lookalike four
+ * regions away. None: no lean.
+ */
 export async function suggestPlaces(
   query: string,
   sessionToken: string,
   signal?: AbortSignal,
+  near?: readonly [number, number] | null,
 ): Promise<PlaceSuggestion[]> {
   const q = query.trim();
   if (!MAPBOX_TOKEN || q.length < 2) return [];
   const url =
     `${BASE}/suggest?q=${encodeURIComponent(q)}&language=ar&country=sa` +
+    (near ? `&proximity=${near[0]},${near[1]}` : "") +
     `&bbox=${bbox}&limit=6&types=place,locality,neighborhood,street,address` +
     `&session_token=${encodeURIComponent(sessionToken)}` +
     `&access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;

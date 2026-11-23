@@ -30,12 +30,16 @@ import {
   districtCentre,
   distanceKm,
   farBody,
+  farQuestion,
   forgetDistrictSpots,
+  fullScreenTitle,
   geocodeUrl,
   kmText,
   movedBody,
+  movedQuestion,
   nameKey,
   nearOf,
+  pinHint,
   queryFor,
   verdict,
   verdictFor,
@@ -45,6 +49,8 @@ const REPO = join(__dirname, "../../../../");
 const DART = (p: string) => readFileSync(join(REPO, "mobile-app/lib", p), "utf8");
 const GEO = DART("data/properties/place_geo.dart");
 const PICKER = DART("ui/widgets/properties/location_picker.dart");
+const PINMAP = DART("ui/widgets/properties/pin_map.dart");
+const WEB = (p: string) => readFileSync(join(__dirname, "../../", p), "utf8");
 
 const feature = (text: string, lng: number, lat: number) => ({
   text,
@@ -363,5 +369,111 @@ describe("the address search", () => {
     answering([feature("الملقا", 46.5975, 24.799)]);
     await districtCentre("الرياض", "الملقا");
     expect(nearOf("الرياض", "الملقا")![0]).toBe(24.799);
+  });
+});
+
+describe("the questions the picker raises", () => {
+  it("a pin far from the picked CITY is asked about, in the subject's words; one that fits is not", () => {
+    const q = farQuestion({ city: "جدة", district: "", lat: 24.7136, lng: 46.6753, subject: "المشروع" })!;
+    expect([q.title, q.no, q.yes]).toEqual(["الموقع بعيد عن المكان المختار", "اختيار نقطة أخرى", "تثبيت هنا"]);
+    expect(q.body).toContain("إن كان المشروع هناك فعلًا فغيّر المدينة أولًا");
+    expect(q.body).not.toContain("العقار");
+    expect(farQuestion({ city: "جدة", district: "", lat: 21.55, lng: 39.2, subject: "العقار" })).toBeNull();
+  });
+
+  it("a pin far from the DISTRICT is asked about once the district's spot has been looked up, and a tap never waits for it", async () => {
+    const at = { city: "الرياض", district: "الملقا", lat: 24.7136, lng: 46.6753, subject: "العقار" };
+    // Not looked up yet: «الرياض» is a region, never judged as a city, and nothing is asked of the network.
+    expect(farQuestion(at)).toBeNull();
+    answering([feature("الملقا", 46.5975, 24.799)]);
+    await districtCentre("الرياض", "الملقا");
+    const q = farQuestion(at)!;
+    expect(q.body).toContain("عن حي الملقا في الرياض.");
+    expect(q.body).toContain("فغيّر الحي أولًا");
+    expect(farQuestion({ ...at, lat: 24.8075, lng: 46.6355 })).toBeNull();
+  });
+
+  it("the place changing under a pin: the pin that no longer fits is asked about; one that fits the new district is left alone", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      const q = decodeURIComponent(new URL(url).pathname);
+      const spot = q.includes("العليا") ? feature("العليا", 46.6845, 24.6931) : feature("الملقا", 46.5975, 24.799);
+      return new Response(JSON.stringify({ features: [spot] }), { status: 200 });
+    });
+    const pin = { lat: 24.7, lng: 46.69 };
+    const yes = () => true;
+    expect(await movedQuestion({ city: "الرياض", district: "العليا", ...pin, same: yes })).toBeNull();
+    expect(cachedDistrictSpot("الرياض", "العليا"), "the spot was not looked up, so «fits» proves nothing").not.toBeNull();
+    const q = (await movedQuestion({ city: "الرياض", district: "الملقا", ...pin, same: yes }))!;
+    expect([q.title, q.no, q.yes]).toEqual(["الدبوس بعيد عن المكان الجديد", "إبقاء الدبوس", "إزالة الدبوس"]);
+    expect(q.body).toContain("عن حي الملقا في الرياض.");
+    // The city changed (no district): جدة is judged as a city, الدمام too; a region never.
+    expect((await movedQuestion({ city: "جدة", district: "", ...pin, same: yes }))!.body).toContain("عن جدة.");
+    expect(await movedQuestion({ city: "الرياض", district: "", ...pin, same: yes })).toBeNull();
+  });
+
+  it("A PIN MOVED WHILE THE NEW DISTRICT IS LOOKED UP is not judged by the old question (review of e8029e847)", async () => {
+    let release: () => void = () => {};
+    const slow = new Promise<void>((r) => (release = r));
+    vi.stubGlobal("fetch", async () => {
+      await slow;
+      return new Response(JSON.stringify({ features: [feature("الملقا", 46.5975, 24.799)] }), { status: 200 });
+    });
+    let current = true;
+    const asked = movedQuestion({ city: "الرياض", district: "الملقا", lat: 24.7, lng: 46.69, same: () => current });
+    // While the spot is awaited the author places a better pin, inside الملقا.
+    current = false;
+    release();
+    expect(await asked).toBeNull();
+    expect(PICKER).toContain("bool same() => mounted && v.city == city && _district == district && v.lat == lat && v.lng == lng;");
+  });
+
+  it("the full-screen map's heading and hint are the app's, with the form's subject", () => {
+    for (const w of [
+      "? 'موقع ${widget.source.subject}'",
+      ": 'موقع ${widget.source.subject} في $where'",
+      "'${widget.source.district} — ${widget.source.city}'",
+      "'اضغط في مكان آخر لنقل الدبوس'",
+      "'اضغط على الخريطة لتحديد موقع ${widget.subject}'",
+    ]) {
+      expect(PINMAP, w).toContain(w);
+    }
+    expect(fullScreenTitle("المشروع", "الرياض", "")).toBe("موقع المشروع في الرياض");
+    expect(fullScreenTitle("العقار", "الرياض", "النرجس")).toBe("موقع العقار في النرجس — الرياض");
+    expect(fullScreenTitle("العقار", "", "")).toBe("موقع العقار");
+    expect(fullScreenTitle("العقار", " ", " ")).toBe("موقع العقار");
+    expect(pinHint("المشروع", false)).toBe("اضغط على الخريطة لتحديد موقع المشروع");
+    expect(pinHint("المشروع", true)).toBe("اضغط في مكان آخر لنقل الدبوس");
+  });
+});
+
+describe("WIRED: the picker takes every pin through the question (code only: a line in a comment must not satisfy a check)", () => {
+  const code = (p: string) =>
+    WEB(p)
+      .split("\n")
+      .filter((l) => !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*") && !l.trimStart().startsWith("/*"))
+      .join("\n");
+  const picker = code("components/map/LocationPicker.tsx");
+
+  it("a tap, a dragged marker, a chosen result and «موقعي الحالي» all come in by placePin, which asks first", () => {
+    expect(picker).toContain("const q = farQuestion({");
+    expect(picker).toMatch(/m\.on\("click", \(e\) => \{\s*if \(now\.current\.disabled\) return;\s*void placeRef\.current\(e\.lngLat\.lat, e\.lngLat\.lng\);/);
+    expect(picker).toMatch(/mk\.on\("dragend", \(\) => \{\s*const p = mk\.getLngLat\(\);\s*void placeRef\.current\(p\.lat, p\.lng\);/);
+    expect(picker).toContain("placePin(place.lat, place.lng, { place: place.place, neighborhood: place.neighborhood })");
+    expect(picker).toContain("void placePin(la, lo).then((taken) => {");
+    // Nothing else calls the form's onChange with a pin before the question has been answered.
+    expect(picker.match(/onChangeRef\.current\(/g)).toHaveLength(1);
+    // A refused pin is neither saved nor drawn.
+    expect(picker).toMatch(/if \(!taken\) \{\s*putMarkerBack\(\);\s*return false;/);
+  });
+
+  it("the camera follows the district through the geocoder, the search leans on the place, and the project form's subject is passed", () => {
+    expect(picker).toContain("void centreFor(city, district).then((centre) => {");
+    expect(picker).not.toContain("placeCentreFor");
+    expect(picker).toContain("suggestPlaces(queryFor(q, c), session.current, ctl.signal, near ? [near[1], near[0]] : null)");
+    expect(picker).toContain("language: MAP_LANGUAGE,");
+    expect(picker).toContain("const fullTitle = fullScreenTitle(subject, city, district);");
+    expect(code("components/me/RequestForm.tsx")).toContain("subject={PIN.subject}");
+    expect(code("components/properties/PropertyForm.tsx")).not.toContain("subject=");
+    expect(code("lib/mapbox/searchBox.ts")).toContain("(near ? `&proximity=${near[0]},${near[1]}` : \"\")");
   });
 });
