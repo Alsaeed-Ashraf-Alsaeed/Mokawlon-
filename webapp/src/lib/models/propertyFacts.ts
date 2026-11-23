@@ -159,7 +159,7 @@ function specFacts(a: FactsOf, spec: PropertyTypeSpec, licenceNumbers: boolean):
   return rows;
 }
 
-/** What follows «ريال/م²»: «» for a sale, « سنويًا» for a yearly rent; null for an offer that is not priced by the metre. */
+/** What follows «ريال/م²»: «» for a sale, an off-plan sale and an auction, « سنويًا» for a yearly rent and an investment; null for any other offer. */
 export type PerMeterBy = "" | " سنويًا" | null;
 
 /**
@@ -184,8 +184,9 @@ export function perMeterBy(offerType: string | null, offerGroup: string | null):
 }
 
 /**
- * «4,722 ريال/م²» for a sale and «4,722 ريال/م² سنويًا» for a yearly rent — the asking price by the metre, or null when the
- * advert has none to give: no price, no area, or a type that asks no area (a bed's price is not priced by the metre).
+ * «4,722 ريال/م²» for a sale, an off-plan sale and an auction, and «4,722 ريال/م² سنويًا» for a yearly rent and an investment —
+ * the asking price by the metre, or null when the advert has none to give: no price, no area, or a type that asks no area (a
+ * bed's price is not priced by the metre).
  * `area` is the one the page draws, already none for such a type (`roomCountsOf`).
  */
 export function perMeterWords(price: number | null, area: number | null, by: PerMeterBy): string | null {
