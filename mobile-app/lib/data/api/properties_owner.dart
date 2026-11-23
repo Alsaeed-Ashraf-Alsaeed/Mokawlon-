@@ -55,7 +55,9 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
     final List<Property> items = raw
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
-        .map((Map<String, dynamic> m) => Property.fromJson(propertyJsonFromMine(m, names, phone: phone), id: '${m['id']}'))
+        // A card, as a board's is: «عقاراتي»'s row carries no description, no specs, no district and one photograph, so the page
+        // it opens reads the advert whole (the owner's own door first) instead of drawing the row (pathwalk F27, item 18).
+        .map((Map<String, dynamic> m) => Property.fromJson(propertyJsonFromMine(m, names, phone: phone), id: '${m['id']}', isCard: true))
         .toList();
     final PageCursor? next = ownerNextCursor(json);
     return PropertiesPage(properties: items, cursor: next, exhausted: next == null);

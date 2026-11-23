@@ -13,6 +13,7 @@ import '../../data/models/content_report_model.dart';
 import '../../data/advert_age.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/maps_config.dart';
+import '../../data/properties/property_facts.dart';
 import '../../data/properties/property_schema.dart';
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../logic/chat_cubit/chat_cubit.dart';
@@ -87,12 +88,19 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// A read that answers nothing (gone, hidden, failed) keeps what is drawn.
   @override
   Future<void> readAgain() async {
-    final PropertiesCubit cubit = context.read<PropertiesCubit>();
-    final String id = widget.property.id;
-    final Property? whole = widget.property.isCard
-        ? await cubit.loadById(id)
-        : (isApiId(id) ? await cubit.mineDetail(id) : null) ?? await cubit.loadById(id);
+    final Property? whole = await _readWhole(context.read<PropertiesCubit>());
     if (whole != null && mounted) setState(() => _whole = whole);
+  }
+
+  /// The advert whole: the reader's own first when it can be the viewer's — an advert handed in whole (a notice's), or a row
+  /// the page knows is theirs ([_own]: «عقاراتي»'s card, which carries no description, no specs, no district,
+  /// one photograph) — then the public read. A board's card that is not the viewer's goes straight to the public read, as it
+  /// always did: no second request for a stranger's advert. Null when neither answers (gone, hidden, failed): the page keeps
+  /// what it draws.
+  Future<Property?> _readWhole(PropertiesCubit cubit) async {
+    final String id = widget.property.id;
+    final bool mineFirst = isApiId(id) && (!widget.property.isCard || _own);
+    return (mineFirst ? await cubit.mineDetail(id) : null) ?? await cubit.loadById(id);
   }
 
   late final PublicProfileStore _profiles = widget.profiles ?? PublicProfileApi.fromEnvironment();
@@ -141,7 +149,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // keeps drawing the card: the page never goes blank.
     if (widget.property.isCard) {
       _readingWhole = true;
-      cubit.loadById(widget.property.id).then((Property? whole) {
+      _readWhole(cubit).then((Property? whole) {
         if (!mounted) return;
         setState(() {
           _readingWhole = false;
@@ -163,8 +171,14 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
 
   bool get _isMine {
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
-    return cubit.phone.isNotEmpty && cubit.phone == property.ownerPhone;
+    // The row handed in counts as well as what is drawn: an advert read whole by the public door names no owner, and the page
+    // must not stop being its owner's because a second read answered from there.
+    return cubit.phone.isNotEmpty && (cubit.phone == property.ownerPhone || cubit.phone == widget.property.ownerPhone);
   }
+
+  /// The viewer's own advert, by the row or by the server's word ([_mineOnServer]): the page offers them what a buyer is
+  /// offered, less what makes no sense on one's own ad — the heart, «إخفاء المحتوى», «مراسلة», the report menu.
+  bool get _own => _isMine || _mineOnServer;
 
   /// The signed-in account, which names the viewer on their own advert's «المعلن» row; null with nobody signed in, and in
   /// a tree that holds no [UsersCubit].
@@ -184,21 +198,25 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         context,
         property.typeLabel,
         actions: <Widget>[
-          SavePropertyButton(property: property),
+          // Not on your own advert: nobody saves their own listing to a shortlist (the owner, 23 Nov 2026, pathwalk item 19).
+          if (!_own) SavePropertyButton(property: property),
           IconButton(
             tooltip: 'مشاركة',
             icon: Icon(Icons.share_outlined,
                 size: 20.r, color: AppTheme.textPrimary),
             onPressed: _share,
           ),
-          // G3: a listed moderator takes a live property down from here (the review door's rejection).
-          ModeratorTakedownButton(
-            live: propertyIsLive(property),
-            hide: (String note) => PropertyQueueApi.fromEnvironment().decide(property.id, approve: false, note: note),
-          ),
+          // G3: a listed moderator takes a live property down from here (the review door's rejection). Never on his OWN
+          // advert, where the red «إخفاء المحتوى» hid his own ad from himself (the owner, 23 Nov 2026, item 19; the walk's
+          // owner was also a listed moderator). The owner's own switch for pausing an ad is «عقاراتي»'s.
+          if (!_own)
+            ModeratorTakedownButton(
+              live: propertyIsLive(property),
+              hide: (String note) => PropertyQueueApi.fromEnvironment().decide(property.id, approve: false, note: note),
+            ),
           // By the property's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).
-          if (!_isMine && !_mineOnServer)
+          if (!_own)
             ModerationMenu(
               authorPhone: property.ownerPhone,
               authorName: property.ownerName,
@@ -219,7 +237,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         padding: EdgeInsets.only(bottom: 20.h),
         children: <Widget>[
           // «إعلانك», to the publisher only: by the row or by the server's word, as the contact bar and the report menu are.
-          if (_isMine || _mineOnServer) const OwnContentBanner.advert(),
+          if (_own) const OwnContentBanner.advert(),
           if (property.hasImages) _gallery(),
           Padding(
             padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
@@ -230,7 +248,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                 // To its owner, opened from «عقاراتي»: who took it, the chat, the rating it earned (0424), on a line that starts at the
                 // title, so nothing stands between them. Read from the row handed in, never from the advert read whole: only the
                 // owner's list serves the two fields.
-                if ((_isMine || _mineOnServer) && showsDealOutcome(widget.property))
+                if (_own && showsDealOutcome(widget.property))
                   DealOutcome(property: widget.property, margin: EdgeInsets.only(bottom: 12.h))
                 else
                   SizedBox(height: 10.h),
@@ -244,7 +262,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                   SizedBox(height: 12.h),
                   _disputesNote(),
                 ],
-                if (_answeredSpecs().isNotEmpty) ...<Widget>[
+                if (_facts().isNotEmpty) ...<Widget>[
                   SizedBox(height: 18.h),
                   _sectionTitle('المواصفات'),
                   SizedBox(height: 8.h),
@@ -294,7 +312,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           ],
         ],
       ),
-      bottomNavigationBar: widget.reviewBar ?? (_isMine || _mineOnServer ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),
     );
   }
 
@@ -415,6 +433,15 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: <Widget>[
+        // A «مطلوب» ad's amount is what the seeker can spend, not an asking price: said, as the form asked it («الميزانية»).
+        if (property.offerGroup == PropertyOfferGroup.wanted && !property.priceOnRequest) ...<Widget>[
+          Padding(
+            padding: EdgeInsets.only(bottom: 3.h),
+            child: Text('الميزانية', key: const ValueKey<String>('propertyBudget'),
+                style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          ),
+          SizedBox(width: 6.w),
+        ],
         Text(
           propertyPriceLabel(property),
           style: TextStyle(
@@ -448,9 +475,10 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           ),
         ],
         const Spacer(),
-        if (property.pricePerMeter != null)
+        if (pricePerMeterWords(property) case final String perMeter)
           Text(
-            '${property.pricePerMeter!.round()} ريال/م²',
+            perMeter,
+            key: const ValueKey<String>('propertyPricePerMeter'),
             style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
           ),
       ],
@@ -591,7 +619,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         const AppChip(key: ValueKey<String>('propertyPublisherVerified'), label: kPublicVerified, icon: Icons.verified),
     ];
     // The viewer, on their own advert only: the «المعلن» row below names them from their account.
-    final bool mine = _isMine || _mineOnServer;
+    final bool mine = _own;
     final UserModel? me = mine ? _me : null;
     // The advert's own copy of its publisher's picture (S-C3, the detail's advertiserImageUrl): drawn as soon as the advert
     // whole is in hand, before the profile's read below lands; a board's card carries none.
@@ -682,6 +710,13 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
             _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber.trim(),
                 lead: OfficialBadge(OfficialMark.rega,
                     key: const ValueKey<String>('propertyAdLicenceRega'), size: 18.r, labelled: false)),
+          ],
+          // The advertiser's disclosure of disputes and rights, said whichever way it went (Art. 5; pathwalk F28, item 20: the
+          // page drew it only when there was one, so an advert that declared none said nothing). Not from a board's card,
+          // which carries no such field and would be claiming «لا يوجد» for it; not for a «مطلوب» ad, which has no property.
+          if (!wanted && !property.isCard && !property.hasDisputes) ...<Widget>[
+            SizedBox(height: 8.h),
+            _disclosureRow(Icons.gavel_outlined, 'نزاع أو حقوق على العقار', 'لا يوجد — بإفصاح المعلن'),
           ],
           if (badges.isNotEmpty) ...<Widget>[
             SizedBox(height: 8.h),
@@ -827,46 +862,15 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     );
   }
 
-  /// The answered questions, in the catalogue's own order — so two listings
-  /// of the same type always read in the same order. Only what the form asks
-  /// this type under this offer ([askedFields]): an answer the advert still
-  /// holds from an offer it no longer has, or under a «نعم» since turned «لا»,
-  /// is not drawn.
-  List<MapEntry<SpecField, String>> _answeredSpecs() {
-    final PropertyTypeSpec? spec = property.typeSpec;
-    if (spec == null) return const <MapEntry<SpecField, String>>[];
-    final List<MapEntry<SpecField, String>> rows =
-        <MapEntry<SpecField, String>>[];
-    for (final SpecField field in askedFields(spec, property.offerType, property.specs)) {
-      final dynamic value = property.specs[field.key];
-      if (value == null) continue;
-      // A licence's number, to a viewer: its badge in the licence strip instead ([_specLicenceBadges]).
-      if (!_moderating && kLicenceSpecBadges.containsKey(field.key) && licenceNumberGiven(value)) continue;
-      String label;
-      if (value is bool) {
-        if (!value) continue; // "لا" rows are noise; absence says it.
-        label = 'نعم';
-      } else if (value is List) {
-        final String joined = value.whereType<String>().join('، ');
-        if (joined.isEmpty) continue;
-        label = joined;
-      } else if (value is num) {
-        label = value == value.roundToDouble()
-            ? '${value.toInt()}${field.unit == null ? '' : ' ${field.unit}'}'
-            : '$value${field.unit == null ? '' : ' ${field.unit}'}';
-      } else {
-        final String text = '$value'.trim();
-        if (text.isEmpty) continue;
-        label = text;
-      }
-      rows.add(MapEntry<SpecField, String>(field, label));
-    }
-    return rows;
-  }
+  /// The rows of the card: the area the publisher typed, then each answered question, in the catalogue's own order
+  /// ([propertyFacts], which says each in words). A licence's number is a moderator's alone ([_moderating]); a viewer reads its
+  /// badge in the licence strip instead ([_specLicenceBadges]).
+  List<PropertyFact> _facts() => propertyFacts(property, licenceNumbers: _moderating);
 
   Widget _specsGrid() {
-    final List<MapEntry<SpecField, String>> rows = _answeredSpecs();
+    final List<PropertyFact> rows = _facts();
     return Container(
+      key: const ValueKey<String>('propertySpecs'),
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 4.h),
       decoration: BoxDecoration(
         color: AppTheme.card,
@@ -880,11 +884,12 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
             Padding(
               padding: EdgeInsets.symmetric(vertical: 9.h),
               child: Row(
+                key: ValueKey<String>('propertySpec-${rows[i].key}'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      rows[i].key.label,
+                      rows[i].label,
                       textAlign: TextAlign.start,
                       style: TextStyle(
                         fontSize: 12.r,

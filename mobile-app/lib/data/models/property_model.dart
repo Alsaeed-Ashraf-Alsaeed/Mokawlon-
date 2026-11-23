@@ -261,8 +261,9 @@ class Property {
   /// A board's card (G1, G2, G6): the fields a card needs and
   /// not the advert — no contact number, one photograph, no advertiser, no
   /// disputes. The page it opens reads the advert whole by its id (rev22,
-  /// O-2). Set only by the API's board reader, never read from a document (the
-  /// reader's argument to [Property.fromJson]), never written.
+  /// O-2). Set only by the API's readers of cards — the board's, and «عقاراتي»'s list, whose rows carry no description, specs
+  /// or district either (pathwalk F27, 23 Nov 2026; the page then reads the owner's own door first) — never read from a
+  /// document (the reader's argument to [Property.fromJson]), never written.
   final bool isCard;
 
   /// A pasted maps link, host-whitelisted through

@@ -96,6 +96,9 @@ void main() {
     expect(page.properties.map((Property p) => p.isActive), <bool>[true, false, false]);
     expect(page.properties[2].adLicenseExpiry, '2020-01-01');
     expect(page.properties.first.images, <String>['https://files.mokawlon.com/public/images/t2_p1.webp']);
+    // A card, like a board's: its row carries no description, specs or district and one photograph, so the page it opens reads the
+    // advert whole by the owner's own door instead of drawing the row (pathwalk F27, item 18).
+    expect(page.properties.map((Property p) => p.isCard).toSet(), <bool>{true});
     expect(<Object?>[page.exhausted, page.cursor], <Object?>[true, null]);
   });
 
@@ -103,6 +106,7 @@ void main() {
     final _Server s = _Server();
     final Property whole = (await s.api().fetchMineDetail(_id, phone: '+966552170078'))!;
     expect(whole.ownerPhone, '+966552170078', reason: 'an owner row left the owner empty — the advertiser is a stranger on their own page');
+    expect(whole.isCard, isFalse, reason: 'the advert whole is not read again');
     expect(s.requests.last.url.path, '/api/v1/me/properties/$_id');
     expect(<Object?>[whole.status.name, whole.isActive, whole.lat, whole.lng], <Object?>['rejected', false, 24.7136, 46.6753]);
     expect(whole.images.length, 3);
