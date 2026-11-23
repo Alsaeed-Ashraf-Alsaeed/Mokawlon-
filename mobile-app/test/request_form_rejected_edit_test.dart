@@ -13,6 +13,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/requests_owner.dart';
+import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/projects/project_schema.dart';
@@ -22,7 +25,30 @@ import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966500000001';
+const String _lockedSentence = 'لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره';
 const String _reason = 'الصور المرفقة لا تخص موقع المشروع، أضف صور الحمامات نفسها';
+
+/// The API as a stale form meets it: the save answers [refuse], each save and each read of the project recorded.
+class _Server implements RequestsWrites, RequestsOwnerReads {
+  _Server(this.refuse, this.project);
+  final ApiException refuse;
+  final AskedService project;
+  final List<String> sent = <String>[], reads = <String>[];
+  @override
+  Future<String> updateContent(AskedService request) async {
+    sent.add(request.apiId);
+    throw refuse;
+  }
+
+  @override
+  Future<AskedService?> fetchMineDetail({required String phone, required String id}) async {
+    reads.add(id);
+    return project;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// Every edit saved, as the cubit receives it.
 class _Editor extends UsersCubit {
@@ -61,13 +87,12 @@ void main() {
   tearDown(() => userPhone = wasPhone);
 
   /// The form opened over a page, as «مشاريعي» opens it, so its save can close it.
-  Future<_Editor> open(WidgetTester tester, AskedService existing) async {
+  Future<UsersCubit> openWith(WidgetTester tester, AskedService existing, UsersCubit users) async {
     userPhone = _phone;
     SharedPreferences.setMockInitialValues(<String, Object>{});
     tester.view.physicalSize = const Size(1600, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    final _Editor users = _Editor();
     addTearDown(users.close);
     users.currentUserModel = UserModel.fromJson(<String, dynamic>{'phone': _phone, 'name': 'سلطان', 'location': 'الرياض'});
     await tester.pumpWidget(ScreenUtilInit(
@@ -91,6 +116,8 @@ void main() {
     expect(find.textContaining('الخطوة 1 من 6'), findsOneWidget);
     return users;
   }
+
+  Future<_Editor> open(WidgetTester tester, AskedService existing) async => await openWith(tester, existing, _Editor()) as _Editor;
 
   Future<void> toLastStep(WidgetTester tester) async {
     for (int step = 1; step < 6; step++) {
@@ -138,20 +165,50 @@ void main() {
     expect(find.text(RequestFormRejectedEdit.resubmit), findsOneWidget);
   });
 
+  // A form opened on a project that is NOT refused or taken down is a STALE form (the app draws no edit for it: a project that was refused,
+  // put back on the board by a moderator, and the card not read again; or the customer's other phone). The server answers 409
+  // `edit_locked`: the form says the sentence, the project is read again once, and nothing changes in the lists.
   for (final AskedServiceStatus status in <AskedServiceStatus>[AskedServiceStatus.open, AskedServiceStatus.pending]) {
-    testWidgets('(0511: the app opens no form for a ${status.name} project, and the server refuses its save `edit_locked`) a form opened on one still draws no reason and says «حفظ التعديلات»', (WidgetTester tester) async {
-      // A note left on a project the moderators later approved is not a refusal any more.
-      final _Editor users = await open(tester, _project(status, note: _reason));
+    testWidgets('A STALE FORM on a ${status.name} project (0511): the save meets 409 `edit_locked` — the sentence shows, the project is read again once, '
+        'nothing changes in the lists, and nothing is said to be saved', (WidgetTester tester) async {
+      final AskedService shown = _project(status, note: _reason);
+      final _Server server = _Server(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'edit_locked'}), shown);
+      final UsersCubit users = UsersCubit()
+        ..requestsWrites = server
+        ..requestsOwner = server;
+      users.myAskedServices.add(shown);
+      await openWith(tester, shown, users);
+      // A note left on a project the moderators later approved is not a refusal, and the form says «حفظ التعديلات» only because it was drawn for one.
       expect(find.byKey(banner), findsNothing);
-      expect(find.text(_reason), findsNothing);
       await toLastStep(tester);
-      expect(find.text('حفظ التعديلات'), findsOneWidget);
       expect(find.text(RequestFormRejectedEdit.resubmit), findsNothing);
       await tester.tap(find.text('حفظ التعديلات'));
       await tester.pumpAndSettle();
-      expect(users.saved, hasLength(1));
+      expect(server.sent, <String>['p-1'], reason: 'the save was sent once');
+      expect(find.text(_lockedSentence), findsOneWidget, reason: 'the refusal is said in its own words');
+      expect(server.reads, <String>['p-1'], reason: 'a 409 reads the project again, once');
+      expect(<String>[for (final AskedService r in users.myAskedServices) r.apiId], <String>['p-1'], reason: 'nothing changed in the list');
+      expect(find.textContaining('الخطوة 6 من 6'), findsOneWidget, reason: 'the form stays open on its sentence');
     });
   }
+
+  testWidgets('A FIFTH REPLACEMENT IN AN HOUR (0511): the save meets 429 `replace_limit` — its sentence shows and NOTHING is read again; the project stays in the list',
+      (WidgetTester tester) async {
+    final AskedService shown = _project(AskedServiceStatus.rejected, note: _reason);
+    final _Server server = _Server(const ApiException(429, 'replace_limit'), shown);
+    final UsersCubit users = UsersCubit()
+      ..requestsWrites = server
+      ..requestsOwner = server;
+    users.myAskedServices.add(shown);
+    await openWith(tester, shown, users);
+    await toLastStep(tester);
+    await tester.tap(find.text(RequestFormRejectedEdit.resubmit));
+    await tester.pumpAndSettle();
+    expect(server.sent, <String>['p-1']);
+    expect(find.text('أعدت إرسال المشروع مرات كثيرة. حاول مرة أخرى بعد قليل'), findsOneWidget);
+    expect(server.reads, isEmpty, reason: 'a 429 is a wait, not a change: no read');
+    expect(<String>[for (final AskedService r in users.myAskedServices) r.apiId], <String>['p-1']);
+  });
 
   testWidgets('APP-REQ-SEND-ONCE-NOTE (0511; the owner, 23 Nov 2026: «a user can\'t edit a project unless a moderator took it down»): the LAST step '
       'says «بعد الإرسال لا يُعدَّل المشروع إلا إذا رفضه المشرف» before the send, and no earlier step does; a refused project\'s says what its save does '
