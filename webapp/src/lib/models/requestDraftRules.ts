@@ -187,7 +187,7 @@ export function requestProblems(d: {
     const asked = new Set(fieldsFor(spec, scope).map((f) => f.key));
     for (const section of sectionsFor(spec, scope)) {
       for (const field of section.fields) {
-        // A follow-up the form does not draw holds no problem the customer could see or fix (`_hiddenFollowUp`).
+        // A follow-up the form does not draw holds no problem the customer could see or fix (`followUpHidden`).
         if (hiddenFollowUp(field, specs)) continue;
         const value = specs[field.key];
         let said = validateSpecField(field, value, { allowOther: true });

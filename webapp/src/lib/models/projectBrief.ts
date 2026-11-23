@@ -143,7 +143,7 @@ export function validateProjectSpecsSection(
   return null;
 }
 
-/** Whether [field] follows a yes/no question (`whenTrue`) not answered yes (`_hiddenFollowUp`, project_schema.dart): the
+/** Whether [field] follows a yes/no question (`whenTrue`) not answered yes (`followUpHidden`, project_schema.dart): the
  *  form does not draw it and does not send it (`requestSpecsToSend`), so it is not checked either. Only `true` is a yes:
  *  «نعم» is stored as a boolean, and anything else — false, nothing, a string — leaves the follow-up unasked. */
 export const hiddenFollowUp = (field: SpecField & { whenTrue?: string | null }, specs: SpecAnswers): boolean =>

@@ -25,13 +25,17 @@ const followUps = Object.values(PROJECT_TYPES).flatMap((t) =>
   t.fields.filter((f) => f.whenTrue).map((f) => ({ t, f })));
 
 describe("a follow-up asked only after «نعم»", () => {
-  it("the Dart's rule, where the app keeps it", () => {
-    expect(repo("mobile-app/lib/data/projects/project_schema.dart"))
-      .toContain("field.whenTrue != null && specs[field.whenTrue] != true;");
-    expect(repo("mobile-app/lib/data/projects/request_draft_rules.dart"))
-      .toContain("if (f.whenTrue == null || specs[f.whenTrue] == true) f.key,");
-    expect(repo("mobile-app/lib/ui/pages/request_form_page.dart"))
-      .toContain("if (field.whenTrue == null || _specs[field.whenTrue] == true) ...<Widget>[");
+  it("the Dart's rule, where the app keeps it: ONE predicate, `followUpHidden`, that the form draws by, the send filters by and both checks skip by (0a4ffe8de)", () => {
+    const schema = repo("mobile-app/lib/data/projects/project_schema.dart");
+    expect(schema).toContain("bool followUpHidden(SpecField field, Map<String, dynamic> specs) =>\n    field.whenTrue != null && specs[field.whenTrue] != true;");
+    // The two validators the catalogue owns skip a hidden follow-up by it.
+    expect(schema.split("if (followUpHidden(field, specs)) continue;").length - 1).toBe(2);
+    const rules = repo("mobile-app/lib/data/projects/request_draft_rules.dart");
+    // What is sent …
+    expect(rules).toContain("if (!followUpHidden(f, specs)) f.key,");
+    // … and what holds a step: `requestProblems` skips it too, since 23 Nov (a «لا» never holds a step the customer cannot see).
+    expect(rules).toContain("if (followUpHidden(field, specs)) continue;");
+    expect(repo("mobile-app/lib/ui/pages/request_form_page.dart")).toContain("if (!followUpHidden(field, _specs)) ...<Widget>[");
   });
 
   it("the catalogue has one, and it follows a yes/no question of the same type", () => {
