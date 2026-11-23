@@ -3639,3 +3639,62 @@ reading each door (here: decide, the withdrawal, the price talk, the hire trigge
 lock in that order; a claim about "the doors that close it" names them. A race test MAKES the overlap and PROVES it (the
 second door seen queued in `pg_locks`, not granted, and on which table) before the first commits, for each closer and for
 the other order too (backend/db/test/0510_*.test.mjs, «I (the race)»).
+
+## 2026-11-23 — A row of a list is a card, and a page that draws a card shows a fraction of what the publisher typed (fixG, pathwalk items 18 and 20)
+
+On the live server (22 Nov) the owner's own property page, opened from «عقاراتي», had no description, no specs, no
+district, no «قابل للتفاوض» and one photograph, while the buyer's page of the same ad had them all. «عقاراتي»'s row (MY_PROPERTY)
+is a list row: it carries the fields a card needs. Only the board's rows were marked `isCard`, so the page drew the owner's
+row as if it were the advert. The viewer's page also lacked the area (typed at the top of «المواصفات», stored in `area`, not
+in `specs`), said «عمر العقار 0 سنة» and printed «4722» for a number of thousands. Every test of the page had been written
+with a whole advert in hand, so «the page draws what the form asked» was only ever asked of data that had everything.
+
+The rules: a list row that is not the advert is a card (`isCard: true`), whoever reads it, and the page it opens reads the
+advert whole — by the owner's own door first when it is theirs; and «every field the form asks is on the page» is held by a
+walk of the CATALOGUE (every type under every offer, each question answered with a value that can be told by its words),
+not by a handful of fixtures: `test/property_page_fields_test.dart`. The words live in one pure builder
+(`lib/data/properties/property_facts.dart`), so a question added to a type is on its page the day it is asked.
+
+### A sha of nine digits in a message is a phone number to the push scan, and a fixture phone must be a declared one
+
+The hook's «numbers in the pushed range» reads a nine-digit run in a COMMIT MESSAGE or a comment as a phone number: a git sha prefix
+that happened to be all digits refused a push. Name a commit in words, or by a sha with a letter in it. A fixture phone number in a
+NEW test must be one already in `backend/etl/fixtures/known-numbers.txt` (the national number, without the country code): pick one
+declared there, never invent one; an invented one refused the same push. Removing it in a later commit does not help, because the
+scan reads every commit of the range, so the commit that added it has to be rewritten (and only over YOUR unpushed range).
+
+### A test that must tell `context.select` from `context.watch` counts the button's own rebuilds, after pumping twice
+
+It cannot ask the element's `dirty` flag between the emit and the pump (the provider scope marks its dependents inside the frame).
+Count the button's own rebuilds with `debugOnRebuildDirtyWidget` after pumping, and pump TWICE after an emit: the cubit's stream is
+asynchronous, so one pump sees nothing yet.
+
+### A held control needs a timeout of its own
+
+The ownership hold (a heart or a takedown kept off a page until the server has said whose item it is) must not outlive its
+question: the client's request timeout is 20 s, 40 s with a token refresh, so a hold that ended only with the answer would leave a
+stranger's advert without its heart for that long on a dead or hanging network. The hold ends by the answer or by its own, much
+shorter limit (`kOwnHoldFor`, three seconds, in `lib/ui/widgets/own_hold.dart`), after which the page draws as for a stranger's, and
+a late «it is yours» hides the controls again.
+
+### Edit Arabic in byte mode: `perl -CSD -Mutf8` with a value from the environment double-encodes it
+
+A one-line edit that took its Arabic replacement from an environment variable, with `perl -CSD -Mutf8`, wrote every letter twice
+encoded: the shell hands perl bytes, `-Mutf8` and `-CSD` then treat them as characters and encode them again, and the file reads as
+mojibake. Edit in byte mode (`perl -pi -e`, no `-C`, no `-Mutf8`): the bytes in are the bytes out. After any scripted edit of an
+Arabic file, read the changed lines back before committing.
+
+### Scan a range before handing it to the lane that pushes it
+
+`node backend/etl/scripts/scan-pushed-range.mjs` answers what a PUSH will put into the history, not what the tip holds, and the hook
+runs it only at the push. A lane that builds a range for another lane to push (the site's half of an app change, picked onto the
+app's branch) runs it on that range first: revs as arguments (`<what origin has>..<the range's tip>`), or `--stdin` with the hook's
+own lines. Otherwise the refusal comes at the moment of the push, with the lane that could have fixed it gone.
+
+### A chunk that failed to load is not drawn again by pressing again: on the shipped site it is «cannot draw»
+
+The site's Next 16 (Turbopack) never fetches a chunk again once it has failed, so a dynamic `import()` that rejected rejects the
+same way on every later press. «Retry the import on the next press» therefore does nothing in the shipped site, and a unit test that
+re-mocks the module (`vi.doMock`) and imports it again proves nothing about the runtime: it passes on a mock that the real loader
+never behaves like. Design the control for the failure that will happen: a chunk that failed ends what needed it for the page
+(say so, draw the fallback), and test THAT.
