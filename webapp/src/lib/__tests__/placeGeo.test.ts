@@ -472,6 +472,8 @@ describe("WIRED: the picker takes every pin through the question (code only: a l
     expect(picker).toContain("suggestPlaces(queryFor(q, c), session.current, ctl.signal, near ? [near[1], near[0]] : null)");
     expect(picker).toContain("language: MAP_LANGUAGE,");
     expect(picker).toContain("const fullTitle = fullScreenTitle(subject, city, district);");
+    // The dialog comes with the first question: a picker that has asked nothing renders no portal (boardTargets.test.ts renders it).
+    expect(picker).toMatch(/\{question && \(\s*<Dialog\s+open=\{asking\}/);
     expect(code("components/me/RequestForm.tsx")).toContain("subject={PIN.subject}");
     expect(code("components/properties/PropertyForm.tsx")).not.toContain("subject=");
     expect(code("lib/mapbox/searchBox.ts")).toContain("(near ? `&proximity=${near[0]},${near[1]}` : \"\")");

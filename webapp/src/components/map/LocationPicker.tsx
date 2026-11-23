@@ -643,15 +643,16 @@ export function LocationPicker({
       )}
 
       {/* The two questions about a pin far from the place picked (`ask`). Alert dialog: only an answer closes it, but Escape
-          is the safe answer, as a tap outside is in the app. */}
-      <Dialog
-        open={asking}
-        onClose={() => answer(false)}
-        role="alertdialog"
-        title={question?.title ?? ""}
-        description={question?.body}
-        actions={
-          question && (
+          is the safe answer, as a tap outside is in the app. Mounted with the first question and kept after it, so its exit
+          is animated; a picker that has asked nothing carries no dialog at all. */}
+      {question && (
+        <Dialog
+          open={asking}
+          onClose={() => answer(false)}
+          role="alertdialog"
+          title={question.title}
+          description={question.body}
+          actions={
             <>
               <button type="button" onClick={() => answer(false)} className="btn btn-primary px-5 py-2.5 text-sm max-sm:min-h-11">
                 {question.no}
@@ -660,9 +661,9 @@ export function LocationPicker({
                 {question.yes}
               </button>
             </>
-          )
-        }
-      />
+          }
+        />
+      )}
 
       <style jsx global>{`
         /* An opened attribution is as wide as its links, and on a phone Mapbox's
