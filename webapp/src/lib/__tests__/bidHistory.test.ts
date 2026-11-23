@@ -27,14 +27,16 @@ beforeEach(() => rememberOffers([], true));
 describe("the app's words and rules", () => {
   it("the hint's lines, the two-offer minimum, the price and the acceptance it weighs, and its feed", () => {
     const form = dart("ui/widgets/quotes/quote_form.dart");
-    // The new sheet (945127ae0): each line one string, the hint under the price's choice and over «السعر الإجمالي».
+    // The new sheet (945127ae0): each line one string, the hint under the price's choice and over «السعر الإجمالي»; the
+    // words are the Dart's, on one line each.
     expect(form).toContain("'عروضك السابقة: من ${formatAmount(h.lowest)} إلى ${formatRiyals(h.highest)}',");
     expect(form).toContain("? 'المقبولة منها: ${formatRiyals(h.wonLowest)}'");
     expect(form).toContain(": 'المقبولة منها: من ${formatAmount(h.wonLowest)} إلى ${formatRiyals(h.wonHighest)}',");
     expect(form).toContain("if (h.hasWon) ...<Widget>[");
-    const at = ["if (widget.history != null && widget.history!.isUseful) ...<Widget>[", "_historyHint(),", "_totalLabel(),", "_lockedTotal(v.linesTotal)"]
+    // In «السعر», under the choice «سعر إجمالي» | «سعر بالبنود», then the hint, then the total's label and its box (945127ae0).
+    const at = ["_choiceRow<QuotePriceMode>(", "if (widget.history != null && widget.history!.isUseful) ...<Widget>[", "_historyHint(),", "_totalLabel(),", "_lockedTotal(v.linesTotal)"]
       .map((w) => form.indexOf(w));
-    expect(at.every((i) => i > 0) && at[0] < at[1] && at[1] < at[2] && at[2] < at[3]).toBe(true);
+    expect(at.every((i) => i > 0) && at[0] < at[1] && at[1] < at[2] && at[2] < at[3] && at[3] < at[4]).toBe(true);
     const model = dart("data/models/my_offer.dart");
     expect(model).toContain("bool get isUseful => pricedCount >= 2;");
     expect(model).toContain("if (!application.hasPrice) continue;");
