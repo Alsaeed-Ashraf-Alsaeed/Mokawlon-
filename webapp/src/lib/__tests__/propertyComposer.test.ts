@@ -560,7 +560,9 @@ describe("the page, run with its server reads stood in", () => {
   function database(mine: boolean) {
     server.answer = (text) => {
       if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: true, has_profile: false, verification_status: "none" }];
-      if (text.includes("FROM app_config")) return [{ required: true }];
+      // The server's switch, as core's nafathGate asks it since 0498 (05a176a4d): the database's own nafath_required(),
+      // which reads app_config's `nafath` row; before, core read that row itself («FROM app_config»).
+      if (text.includes("SELECT nafath_required() AS required")) return [{ required: true }];
       if (text.includes("FROM properties p")) {
         return mine ? [{
           id: "01a166ce-1795-78d1-bffa-4be68e098eb7", slug: "شقة-p1", status: "rejected", review_note: "الصور غير واضحة", deal_status: "available", is_active: true,
