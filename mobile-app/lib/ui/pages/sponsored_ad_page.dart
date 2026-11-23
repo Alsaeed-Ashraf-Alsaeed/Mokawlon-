@@ -276,7 +276,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
       // reachable however long the body or the gallery runs.
       // No number, no buttons: a new-backend advert published without one has
       // none to dial (the owner's answer BC), and its form says so (P-26).
-      bottomNavigationBar: widget.reviewBar ?? (ownHeld || _own ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),
       // Reads top to bottom the way a reader actually takes an ad in: who is
       // speaking, the proof (photos), then the claim and its details. The
       // publisher used to sit *under* the gallery, so the first thing on

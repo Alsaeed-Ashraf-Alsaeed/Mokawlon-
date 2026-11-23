@@ -38,7 +38,8 @@ const String _id = '01a0c1d2-0000-7000-8000-00000000aa01';
 
 const Key _takedown = ValueKey<String>('moderator-takedown');
 
-/// What a stranger's advert offers a viewer beyond the heart: the report menu and «مراسلة»; none on one's own.
+/// What a stranger's advert offers a viewer beyond the heart: the report menu and «مراسلة»; none on one's own. The report menu waits
+/// for the server's answer; «مراسلة» does not (a buyer's main action: drawn at once, hidden when the server says «yours»).
 final Finder _report = find.byType(ModerationMenu);
 final Finder _contact = find.text('مراسلة');
 
@@ -132,6 +133,35 @@ Future<void> _pump(WidgetTester tester, Widget page,
   for (int i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+}
+
+/// The page, signed in as [_viewer], with ONE frame pumped: the first, before anything the server says could have arrived.
+Future<void> _pumpFirstFrame(WidgetTester tester, Widget page, {Completer<bool>? ownsGate}) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  isGuestUser = false;
+  userPhone = _viewer;
+  _listingReads.clear();
+  ModeratorSession.instance.standing(listed: true, elevated: false);
+  final ChatCubit chat = ChatCubit(store: _Chat());
+  final UsersCubit users = UsersCubit();
+  addTearDown(chat.close);
+  addTearDown(users.close);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: MultiBlocProvider(
+        providers: <BlocProvider<dynamic>>[
+          BlocProvider<NotificationsCubit>(create: (_) => NotificationsCubit()),
+          BlocProvider<UsersCubit>.value(value: users),
+          BlocProvider<PropertiesCubit>(create: (_) => PropertiesCubit()..phone = _viewer),
+          BlocProvider<ListingsCubit>(create: (_) => _Listings(false, ownsGate: ownsGate)..phone = _viewer),
+          BlocProvider<SponsoredCubit>(create: (_) => _Sponsored(false, ownsGate: ownsGate)..phone = _viewer),
+          BlocProvider<ChatCubit>.value(value: chat),
+        ],
+        child: Directionality(textDirection: TextDirection.rtl, child: page),
+      ),
+    ),
+  ));
 }
 
 void main() {
@@ -291,7 +321,7 @@ void main() {
         expect(heart, findsNothing, reason: 'still inside the hold');
         expect(find.byKey(_takedown), findsNothing);
         expect(_report, findsNothing, reason: 'the report menu waits too');
-        expect(_contact, findsNothing, reason: 'and «مراسلة»');
+        expect(_contact, findsOneWidget, reason: '«مراسلة» does not: a buyer\'s main action is drawn at once');
         await _past(tester, const Duration(seconds: 2));
         expect(heart, findsOneWidget, reason: 'the hold is over: a stranger\'s advert');
         expect(find.byKey(_takedown), findsOneWidget);
@@ -301,20 +331,29 @@ void main() {
         await _past(tester, const Duration(milliseconds: 200));
         expect(heart, findsNothing, reason: 'the server later says it is his');
         expect(find.byKey(_takedown), findsNothing);
-        expect(_contact, findsNothing);
+        expect(_contact, findsNothing, reason: '«yours» hides «مراسلة» again');
         expect(find.byType(OwnContentBanner), findsOneWidget);
       });
 
-      testWidgets('$what: the report menu and «مراسلة» wait for the answer, then draw for «no» and not for «yes»',
-          (WidgetTester tester) async {
+      testWidgets('$what: «مراسلة» is drawn on the FIRST frame of a stranger\'s advert, before the server has said anything; the report '
+          'menu waits for «no»; «yes» takes «مراسلة» away', (WidgetTester tester) async {
+        isGuestUser = false;
         final Completer<bool> no = Completer<bool>();
-        await _pump(tester, page(), ownsGate: no);
-        expect(_report, findsNothing);
-        expect(_contact, findsNothing);
+        await _pumpFirstFrame(tester, page(), ownsGate: no);
+        expect(_contact, findsOneWidget, reason: 'the first frame, with the server silent');
+        expect(_report, findsNothing, reason: 'the report menu is still held');
         no.complete(false);
         await _past(tester, const Duration(milliseconds: 200));
         expect(_report, findsOneWidget);
         expect(_contact, findsOneWidget);
+
+        final Completer<bool> yes = Completer<bool>();
+        await _pumpFirstFrame(tester, page(), ownsGate: yes);
+        expect(_contact, findsOneWidget);
+        yes.complete(true);
+        await _past(tester, const Duration(milliseconds: 200));
+        expect(_contact, findsNothing);
+        expect(_report, findsNothing);
       });
     }
   });

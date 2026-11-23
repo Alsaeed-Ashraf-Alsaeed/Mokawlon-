@@ -319,7 +319,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           ],
         ],
       ),
-      bottomNavigationBar: widget.reviewBar ?? (ownHeld || _own ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),
     );
   }
 

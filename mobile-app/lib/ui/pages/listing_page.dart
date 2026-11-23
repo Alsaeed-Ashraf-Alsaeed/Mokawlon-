@@ -258,7 +258,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           ),
         ],
       ),
-      bottomNavigationBar: widget.reviewBar ?? (ownHeld || _own ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),
     );
   }
 

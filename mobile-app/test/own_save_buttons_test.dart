@@ -24,6 +24,8 @@ import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/widgets/contractor_card.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
+import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
+import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -58,6 +60,10 @@ class _Account extends UsersCubit {
     currentUserModel = me;
     emit(UserDataStates(userModel: me));
   }
+
+  /// A state of the cubit that has nothing to do with whose account it is (a page of lists, a write's answer): a new state, the
+  /// account field left exactly as it was.
+  void emitUnrelated() => emit(UserDataStates(userModel: _viewer()));
 }
 
 Future<void> _pump(WidgetTester tester, Widget child, {UserModel? me, UserStates? states, bool tree = true, _Account? account}) async {
@@ -190,21 +196,42 @@ void main() {
       expect(_bookmark, findsNothing);
     });
 
-    testWidgets('the cards do not rebuild with every state the cubit emits: only when the account they select changes',
-        (WidgetTester tester) async {
-      final _Account account = _Account(_viewer());
-      int builds = 0;
-      await _pump(tester, Builder(builder: (BuildContext context) {
-        builds++;
-        return ContractorCard(worker: _worker(), onTap: () {});
-      }), account: account);
-      final int before = builds;
-      account.signIn(_viewer());
-      await _arrives(tester);
-      account.signIn(_viewer());
-      await _arrives(tester);
-      expect(find.byType(ContractorCard), findsOneWidget);
-      expect(builds, before, reason: 'the wrapper above the card is not rebuilt by the cubit\'s states');
-    });
+    // THE BUTTONS SELECT THE ACCOUNT, they do not watch the cubit: the cubit emits for every list it pages and every write, and a
+    // board of cards that rebuilt with each of them would rebuild for nothing. Measured on the button itself, by the framework's own
+    // report of each dirty element it rebuilds (`debugOnRebuildDirtyWidget`): a state that leaves `currentUserModel` alone is
+    // emitted, two frames are pumped (the cubit's stream is asynchronous), and the button must not have been rebuilt — a `watch`
+    // rebuilds it for every state. (The earlier version of this test counted the builds of an ancestor, which neither a `watch`
+    // nor a `select` ever rebuilds, so it passed for both; and the element is not marked dirty until the frame, so it cannot be
+    // asked between the emit and the pump.)
+    for (final (String what, Widget Function() card, Type button) in <(String, Widget Function(), Type)>[
+      ('a contractor card\'s heart', () => ContractorCard(worker: _worker(), onTap: () {}), SaveContractorButton),
+      ('a project card\'s bookmark', () => ProjectCard(askedService: _request(), onTap: () {}), SaveRequestButton),
+    ]) {
+      testWidgets('$what is NOT rebuilt by a state of the cubit that leaves the account alone — and IS by the account changing',
+          (WidgetTester tester) async {
+        int rebuilt = 0;
+        debugOnRebuildDirtyWidget = (Element element, bool builtOnce) {
+          if (element.widget.runtimeType == button) rebuilt++;
+        };
+        addTearDown(() => debugOnRebuildDirtyWidget = null);
+
+        final _Account account = _Account(_viewer());
+        await _pump(tester, card(), account: account);
+        rebuilt = 0;
+        account.emitUnrelated();
+        await _arrives(tester);
+        account.emitUnrelated();
+        await _arrives(tester);
+        expect(rebuilt, 0, reason: 'a state that names the same account must not rebuild the button (that is a watch)');
+
+        // CONTROL: the probe can see a rebuild at all — an account arriving after the card was drawn rebuilds it.
+        final _Account later = _Account(null);
+        await _pump(tester, card(), account: later);
+        rebuilt = 0;
+        later.signIn(_viewer());
+        await _arrives(tester);
+        expect(rebuilt, greaterThan(0), reason: 'CONTROL: the account it selected changed, so it is rebuilt');
+      });
+    }
   });
 }

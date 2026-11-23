@@ -541,8 +541,8 @@ void main() {
       expect(find.byType(OwnContentBanner), findsOneWidget);
     });
 
-    testWidgets('the hold: the report menu and «مراسلة» wait with the heart; «no» draws them, and silence for 3 s draws them as for a '
-        'stranger\'s — a late «yes» takes them all away again', (WidgetTester tester) async {
+    testWidgets('the hold: the report menu waits with the heart, «مراسلة» does not; «no» draws the menu, and silence for 3 s draws '
+        'the rest as for a stranger\'s — a late «yes» takes them all away again, «مراسلة» too', (WidgetTester tester) async {
       ModeratorSession.instance.standing(listed: true, elevated: false);
       final Completer<bool> gate = Completer<bool>();
       await _pump(tester, _ad(flat, PropertyOfferType.sale, card: true, specs: const <String, dynamic>{}), ownsGate: gate);
@@ -550,7 +550,7 @@ void main() {
       expect(find.byType(SavePropertyButton), findsNothing, reason: 'inside the hold');
       expect(find.byKey(const ValueKey<String>('moderator-takedown')), findsNothing);
       expect(find.byType(ModerationMenu), findsNothing);
-      expect(find.text('مراسلة'), findsNothing);
+      expect(find.text('مراسلة'), findsOneWidget, reason: '«مراسلة» is a buyer\'s main action: not held');
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
       expect(find.byType(SavePropertyButton), findsOneWidget, reason: 'the server is silent: a dead network must not hold a stranger\'s ad back');
@@ -565,11 +565,50 @@ void main() {
       expect(find.byType(OwnContentBanner), findsOneWidget);
     });
 
-    testWidgets('the answer «no» inside the hold draws the report menu and «مراسلة» at once', (WidgetTester tester) async {
+    testWidgets('«مراسلة» is drawn on the FIRST frame of a stranger\'s advert opened from the board, before the server says anything; '
+        'the report menu comes with «no», and «yes» takes «مراسلة» away', (WidgetTester tester) async {
+      final Completer<bool> gate = Completer<bool>();
+      userPhone = '+966552160051';
+      isGuestUser = false;
+      final _Properties properties = _Properties(ownsGate: gate)..bind('+966552160051');
+      final UsersCubit users = UsersCubit();
+      final ChatCubit chat = ChatCubit(store: _Chat());
+      addTearDown(chat.close);
+      addTearDown(properties.close);
+      addTearDown(users.close);
+      tester.view.physicalSize = const Size(400 * 3, 7000 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: MultiBlocProvider(
+              providers: <BlocProvider<dynamic>>[
+                BlocProvider<PropertiesCubit>.value(value: properties),
+                BlocProvider<UsersCubit>.value(value: users),
+                BlocProvider<ChatCubit>.value(value: chat),
+              ],
+              child: PropertyPage(property: _ad(flat, PropertyOfferType.sale, card: true, specs: const <String, dynamic>{}), profiles: _Profiles()),
+            ),
+          ),
+        ),
+      ));
+      // ONE frame: nothing the server could have said has arrived.
+      expect(find.text('مراسلة'), findsOneWidget, reason: 'the first frame, with the server silent');
+      expect(find.byType(ModerationMenu), findsNothing, reason: 'the report menu is still held');
+      gate.complete(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('مراسلة'), findsNothing, reason: 'the server says it is his');
+    });
+
+    testWidgets('the answer «no» inside the hold draws the report menu at once, and «مراسلة» stays', (WidgetTester tester) async {
       final Completer<bool> gate = Completer<bool>();
       await _pump(tester, _ad(flat, PropertyOfferType.sale, card: true, specs: const <String, dynamic>{}), ownsGate: gate);
       expect(find.byType(ModerationMenu), findsNothing);
-      expect(find.text('مراسلة'), findsNothing);
+      expect(find.text('مراسلة'), findsOneWidget);
       gate.complete(false);
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(ModerationMenu), findsOneWidget);
