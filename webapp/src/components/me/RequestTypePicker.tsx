@@ -51,7 +51,7 @@ export function TypeSearch({
   const reduced = useReducedMotion();
   const away = reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6 };
   return (
-    <div className={`relative ${className}`}>
+    <div className={"relative " + className}>
       <svg
         aria-hidden
         viewBox="0 0 24 24"
@@ -89,7 +89,7 @@ export function TypeSearch({
             animate={{ opacity: 1, scale: 1 }}
             exit={away}
             transition={{ duration: seconds(FAST), ease: EASE.enter }}
-            className="absolute end-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-ink-faint transition-colors duration-fast hover:bg-tint hover:text-accent"
+            className="absolute end-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-ink-faint transition-[color,background-color,translate] duration-fast hover:bg-tint hover:text-accent"
           >
             <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round">
               <path d="M6 6l12 12M18 6L6 18" />
@@ -129,7 +129,7 @@ export function FamilyTiles({
             disabled={disabled}
             data-family={f}
             onClick={() => onPick(f)}
-            className={`group relative isolate flex min-h-11 flex-col items-center justify-center rounded-2xl border px-2 py-3 text-center transition-[border-color,transform,box-shadow] duration-fast active:scale-[0.98] ${
+            className={`group relative isolate flex min-h-11 flex-col items-center justify-center rounded-2xl border px-2 py-3 text-center transition-[border-color,box-shadow,translate,scale] duration-fast active:scale-[0.98] ${
               on ? "border-accent shadow-soft" : "border-line bg-surface hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-soft"
             }`}
           >
@@ -209,7 +209,7 @@ export function ChoiceCards({
               disabled={disabled}
               data-choice={item.key}
               onClick={() => onPick(item.key)}
-              className={`flex min-h-11 w-full items-start gap-3 rounded-2xl border px-4 py-3 text-start transition-[border-color,background-color,transform,box-shadow] duration-fast active:scale-[0.99] ${
+              className={`flex min-h-11 w-full items-start gap-3 rounded-2xl border px-4 py-3 text-start transition-[border-color,background-color,box-shadow,scale] duration-fast active:scale-[0.99] ${
                 on ? "border-accent bg-accent-soft shadow-soft" : "border-line bg-surface hover:border-accent/50 hover:shadow-soft"
               }`}
             >
