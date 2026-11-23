@@ -128,7 +128,8 @@ describe("the form's wait", () => {
   });
 
   it("the label and each form's line are the Dart's, word for word", () => {
-    expect(dart("ui/pages/request_form_page.dart")).toContain(`(_photosUploading ? '${PHOTOS_UPLOADING}' :`);
+    // The Dart breaks the line since a27b4b633 (the refused edit's resubmit label); the words and their order are the same.
+    expect(dart("ui/pages/request_form_page.dart")).toMatch(new RegExp(`\\(_photosUploading\\s*\\?\\s*'${PHOTOS_UPLOADING}'\\s*:`));
     expect(dart("ui/pages/request_form_page.dart")).toContain(`static const String text = '${UPLOAD_WAIT.request}';`);
     expect(dart("ui/pages/listing_form_page.dart")).toContain(`static const String text = '${UPLOAD_WAIT.listing}';`);
     expect(dart("ui/pages/sponsored_ad_form_page.dart")).toContain(`static const String text = '${UPLOAD_WAIT.advert}';`);
