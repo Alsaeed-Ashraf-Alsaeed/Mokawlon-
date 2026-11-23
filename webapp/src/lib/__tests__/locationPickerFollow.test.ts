@@ -168,8 +168,11 @@ const pressRemove = (tree: unknown) => {
 
 // The geocoder names الملقا and العليا of الرياض at their own spots (longitude, latitude), as it answers a district.
 const SPOTS: Record<string, [number, number]> = { الملقا: [46.5975, 24.799], العليا: [46.6845, 24.6931] };
+/** Every request the geocoder was sent. */
+const requests: string[] = [];
 const geocoder = () =>
   vi.stubGlobal("fetch", async (url: string) => {
+    requests.push(String(url));
     const asked = decodeURIComponent(String(url));
     const name = Object.keys(SPOTS).find((n) => asked.includes(n));
     return new Response(JSON.stringify({ features: name ? [{ text: name, center: SPOTS[name] }] : [] }), { status: 200 });
@@ -209,6 +212,7 @@ async function mounted(f: ReturnType<typeof form>) {
 beforeEach(() => {
   h.reset();
   gl.flights.length = 0;
+  requests.length = 0;
   forgetDistrictSpots();
   geocoder();
 });
@@ -268,6 +272,19 @@ describe("the camera follows the place when its pin is taken away (the app's Pin
     await settle();
     const frame = placeCentre("الرياض")!;
     expect(gl.flights).toEqual([{ center: [frame[1], frame[0]], zoom: frame[2] }]);
+  });
+
+  it("a pin that stands makes the place's change cost nothing: no lookup is made for a camera that will not move", async () => {
+    // No way to remove the pin (no `onClear`), so the place-changed question is not asked either: the follow is the only reader.
+    const f = form({ city: "الرياض", district: "العليا", ...OLAYA_PIN });
+    delete f.props.onClear;
+    await mounted(f);
+    requests.length = 0;
+    f.props.district = "الملقا";
+    f.show();
+    await settle();
+    expect(requests, "the pin wins over the place: the lookup is not made").toEqual([]);
+    expect(gl.flights).toEqual([]);
   });
 
   it("a pin that only MOVES is no pin taken away: the camera is not yanked back to the place mid-drag", async () => {
