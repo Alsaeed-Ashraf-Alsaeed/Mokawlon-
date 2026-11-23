@@ -27,6 +27,7 @@ import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/ui/widgets/marketplace/save_listing_button.dart';
+import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/own_content_banner.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart' show ShownPageNudge;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,6 +37,16 @@ const String _viewer = '+966552160053', _stranger = '+966552160051';
 const String _id = '01a0c1d2-0000-7000-8000-00000000aa01';
 
 const Key _takedown = ValueKey<String>('moderator-takedown');
+
+/// What a stranger's advert offers a viewer beyond the heart: the report menu and «مراسلة»; none on one's own.
+final Finder _report = find.byType(ModerationMenu);
+final Finder _contact = find.text('مراسلة');
+
+/// The hold on a page that does not yet know whose the advert is, past its [kOwnHoldFor] (3 s) with the server silent.
+Future<void> _past(WidgetTester tester, Duration d) async {
+  await tester.pump(d);
+  await tester.pump();
+}
 
 class _Chat implements ChatStore {
   @override
@@ -266,5 +277,45 @@ void main() {
       expect(find.byType(OwnContentBanner), findsOneWidget);
       expect(find.byKey(_takedown), findsNothing);
     });
+  });
+  group('the hold ends by itself when the server is silent (a dead or hanging network), and a late «yours» hides it all again', () {
+    for (final (String what, Widget Function() page, Finder heart) in <(String, Widget Function(), Finder)>[
+      ('the goods listing\'s page', () => ListingPage(listing: _listing()), find.byType(SaveListingButton)),
+      ('the sponsored advert\'s page', () => SponsoredAdPage(ad: _ad()), find.byKey(_takedown)),
+    ]) {
+      testWidgets('$what: held back at 2 s of silence; drawn as for a stranger\'s at 4 s; «yours» later takes them away',
+          (WidgetTester tester) async {
+        final Completer<bool> gate = Completer<bool>();
+        await _pump(tester, page(), ownsGate: gate);
+        await _past(tester, const Duration(seconds: 2));
+        expect(heart, findsNothing, reason: 'still inside the hold');
+        expect(find.byKey(_takedown), findsNothing);
+        expect(_report, findsNothing, reason: 'the report menu waits too');
+        expect(_contact, findsNothing, reason: 'and «مراسلة»');
+        await _past(tester, const Duration(seconds: 2));
+        expect(heart, findsOneWidget, reason: 'the hold is over: a stranger\'s advert');
+        expect(find.byKey(_takedown), findsOneWidget);
+        expect(_report, findsOneWidget);
+        expect(_contact, findsOneWidget);
+        gate.complete(true);
+        await _past(tester, const Duration(milliseconds: 200));
+        expect(heart, findsNothing, reason: 'the server later says it is his');
+        expect(find.byKey(_takedown), findsNothing);
+        expect(_contact, findsNothing);
+        expect(find.byType(OwnContentBanner), findsOneWidget);
+      });
+
+      testWidgets('$what: the report menu and «مراسلة» wait for the answer, then draw for «no» and not for «yes»',
+          (WidgetTester tester) async {
+        final Completer<bool> no = Completer<bool>();
+        await _pump(tester, page(), ownsGate: no);
+        expect(_report, findsNothing);
+        expect(_contact, findsNothing);
+        no.complete(false);
+        await _past(tester, const Duration(milliseconds: 200));
+        expect(_report, findsOneWidget);
+        expect(_contact, findsOneWidget);
+      });
+    }
   });
 }

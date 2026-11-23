@@ -157,6 +157,23 @@ void main() {
     expect(find.byKey(_takedown), findsNothing);
   });
 
+  testWidgets('the hold ends by itself when the server is silent: drawn as for a stranger\'s at 3 s; a late «yes» takes both away',
+      (WidgetTester tester) async {
+    final Completer<bool> gate = Completer<bool>();
+    await _pump(tester, _row(), ownsGate: gate);
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(_bookmark, findsNothing, reason: 'inside the hold (the pump above took a second of it)');
+    expect(find.byKey(_takedown), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(_bookmark, findsOneWidget, reason: 'a dead network must not hold a stranger\'s project back for the client\'s 20 s');
+    expect(find.byKey(_takedown), findsOneWidget);
+    gate.complete(true);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(_bookmark, findsNothing);
+    expect(find.byKey(_takedown), findsNothing);
+  });
+
   testWidgets('a guest has nothing of his own to wait for: the bookmark is drawn at once', (WidgetTester tester) async {
     isGuestUser = true;
     ModeratorSession.instance.forget();

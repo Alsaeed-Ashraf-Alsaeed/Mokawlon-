@@ -52,9 +52,15 @@ class _Account extends UsersCubit {
     currentUserModel = me;
     if (initial != null) emit(initial);
   }
+
+  /// The launch's read of «me» answering: the account is set, then the state is emitted, as `_readCurrentUserData` does.
+  void signIn(UserModel me) {
+    currentUserModel = me;
+    emit(UserDataStates(userModel: me));
+  }
 }
 
-Future<void> _pump(WidgetTester tester, Widget child, {UserModel? me, UserStates? states, bool tree = true}) async {
+Future<void> _pump(WidgetTester tester, Widget child, {UserModel? me, UserStates? states, bool tree = true, _Account? account}) async {
   tester.view.physicalSize = const Size(360 * 3, 2400);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -62,10 +68,20 @@ Future<void> _pump(WidgetTester tester, Widget child, {UserModel? me, UserStates
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
     builder: (BuildContext context, Widget? _) => MaterialApp(
-      home: tree ? BlocProvider<UsersCubit>(create: (_) => _Account(me, states), child: body) : body,
+      home: !tree
+          ? body
+          : account != null
+              ? BlocProvider<UsersCubit>.value(value: account, child: body)
+              : BlocProvider<UsersCubit>(create: (_) => _Account(me, states), child: body),
     ),
   ));
   await tester.pump(const Duration(milliseconds: 100));
+}
+
+/// The cubit's stream is asynchronous: its state reaches a widget that selected from it one frame later.
+Future<void> _arrives(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump();
 }
 
 void main() {
@@ -144,6 +160,51 @@ void main() {
       isGuestUser = true;
       await _pump(tester, ProjectCard(askedService: _request(customer: _me), onTap: () {}), me: _viewer());
       expect(_bookmark, findsOneWidget);
+    });
+  });
+  group('a card drawn before the account has loaded', () {
+    testWidgets('an own contractor card loses its heart the moment the account arrives, not at the next rebuild of its list',
+        (WidgetTester tester) async {
+      final _Account account = _Account(null);
+      await _pump(tester, ContractorCard(worker: _worker(account: _myAccount), onTap: () {}), account: account);
+      expect(_contractorHeart, findsOneWidget, reason: 'nothing says it is his yet');
+      account.signIn(_viewer());
+      await _arrives(tester);
+      expect(_contractorHeart, findsNothing);
+    });
+
+    testWidgets('CONTROL: another account arriving changes nothing on someone else\'s card', (WidgetTester tester) async {
+      final _Account account = _Account(null);
+      await _pump(tester, ContractorCard(worker: _worker(), onTap: () {}), account: account);
+      account.signIn(_viewer());
+      await _arrives(tester);
+      expect(_contractorHeart, findsOneWidget);
+    });
+
+    testWidgets('an own project\'s bookmark goes the same way', (WidgetTester tester) async {
+      final _Account account = _Account(null);
+      await _pump(tester, ProjectCard(askedService: _request(customer: _me), onTap: () {}), account: account);
+      expect(_bookmark, findsOneWidget);
+      account.signIn(_viewer());
+      await _arrives(tester);
+      expect(_bookmark, findsNothing);
+    });
+
+    testWidgets('the cards do not rebuild with every state the cubit emits: only when the account they select changes',
+        (WidgetTester tester) async {
+      final _Account account = _Account(_viewer());
+      int builds = 0;
+      await _pump(tester, Builder(builder: (BuildContext context) {
+        builds++;
+        return ContractorCard(worker: _worker(), onTap: () {});
+      }), account: account);
+      final int before = builds;
+      account.signIn(_viewer());
+      await _arrives(tester);
+      account.signIn(_viewer());
+      await _arrives(tester);
+      expect(find.byType(ContractorCard), findsOneWidget);
+      expect(builds, before, reason: 'the wrapper above the card is not rebuilt by the cubit\'s states');
     });
   });
 }

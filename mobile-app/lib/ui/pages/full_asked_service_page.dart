@@ -39,6 +39,7 @@ import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import '../widgets/own_hold.dart';
 import 'package:real_state/ui/widgets/project_card.dart'
     show
         kFirstOfferInvite,
@@ -91,7 +92,7 @@ class FullAskedServcePoge extends StatefulWidget {
   State<FullAskedServcePoge> createState() => _FullAskedServcePogeState();
 }
 
-class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAgainWhenShown<FullAskedServcePoge> {
+class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAgainWhenShown<FullAskedServcePoge>, OwnHold<FullAskedServcePoge> {
   /// Shown again (a page above it popped), or a push heard while it is on screen: the opening read, again. A board's row
   /// is read whole again ([_loadWhole]), so a project closed or hired since shows its state. The owner's own row has no
   /// opening read, but its state is read again all the same ([UsersCubit.refreshProjectState]) — a close the contractor
@@ -130,24 +131,17 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     // No «إبلاغ» or «حظر» on your own request (REPORT-BY-CONTENT). A board's row names no customer, so the
     // viewer's own door is asked once; only its 200 takes the menu away.
     if (_isPublicApiRow && !_isOwner) {
+      // Nobody signed in has no project of his own to wait for.
+      if (!isGuestUser) startOwnHold();
       usersCubit.ownsRequestOnServer(widget.askedService.apiId).then((bool mine) {
         if (!mounted) return;
         setState(() {
-          _ownAnswered = true;
+          releaseOwnHold();
           if (mine) _mineOnServer = true;
         });
       });
     }
   }
-
-  /// True once the viewer's own door has answered, whichever way ([_ownKnown]).
-  bool _ownAnswered = false;
-
-  /// Whether it is known if this project is the viewer's: by the row, because the row names a customer who is not the viewer, by
-  /// the server's answer, or because nobody is signed in to own anything. The bookmark and the moderator's «إخفاء المحتوى» wait
-  /// for it, so a project of one's own opened from the board (a row that names no customer) never draws them for the moment
-  /// before the server answers.
-  bool get _ownKnown => _isOwner || !_isPublicApiRow || _ownAnswered || isGuestUser;
 
   /// The server's word that this request is the viewer's, where the row cannot say ([_isOwner]).
   bool _mineOnServer = false;
@@ -374,14 +368,14 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
             // is past it, and the door refuses it. Never on his OWN project, by the row or by the server's word: the red
             // «إخفاء المحتوى» would hide his own project from himself (the owner, 23 Nov 2026, pathwalk item 19). Someone
             // else's keeps it.
-            if (_ownKnown && !(_isOwner || _mineOnServer))
+            if (!ownHeld && !(_isOwner || _mineOnServer))
               ModeratorTakedownButton(
                 live: requestIsLive(widget.askedService),
                 hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, note: note),
               ),
             // Bookmarking your own request is nonsense — you already have "طلباتي"; for everyone else this is how the
             // job gets kept for tomorrow's quoting session.
-            if (_ownKnown && !(_isOwner || _mineOnServer)) SaveRequestButton(askedService: widget.askedService, size: 21.r),
+            if (!ownHeld && !(_isOwner || _mineOnServer)) SaveRequestButton(askedService: widget.askedService, size: 21.r),
             // E-a: no edit once an offer is accepted (in progress, completed, cancelled); D4 refuses it `edit_hired`.
             if (_isOwner && ownerMayEdit(widget.askedService))
               IconButton(

@@ -39,6 +39,7 @@ import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data.dart' show Moderators;
 import 'package:real_state/data/api/property_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import '../widgets/own_hold.dart';
 import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 import '../widgets/nafath/nafath_guard.dart';
@@ -79,7 +80,7 @@ class PropertyPage extends StatefulWidget {
   State<PropertyPage> createState() => _PropertyPageState();
 }
 
-class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<PropertyPage> {
+class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<PropertyPage>, OwnHold<PropertyPage> {
   /// Shown again (a page above it popped), or a push heard while it is on screen: the advert read again. A board's card
   /// is read whole again, so a price, a photograph or a closed deal changed since shows. An advert handed in whole (the
   /// viewer's own, a notice's) is read again the way a notice reads it — the reader's own first, then the public read —
@@ -163,23 +164,17 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // No «مراسلة», call or WhatsApp on your own advert (the owner, 2 Nov 2026). The row names
     // no author, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
+      // Nobody signed in has no advert of his own to wait for.
+      if (cubit.phone.isNotEmpty) startOwnHold();
       cubit.ownsOnServer(property.id).then((bool mine) {
         if (!mounted) return;
         setState(() {
-          _ownAnswered = true;
+          releaseOwnHold();
           if (mine) _mineOnServer = true;
         });
       });
     }
   }
-
-  /// True once the viewer's own door has answered, whichever way ([_ownKnown]).
-  bool _ownAnswered = false;
-
-  /// Whether it is known if this advert is the viewer's: by the row, by the server's answer, or because nobody is signed in to
-  /// own anything. The heart and the moderator's «إخفاء المحتوى» wait for it, so an advert of one's own opened from the board
-  /// (a row that names no owner) never draws them for the moment before the server answers (the review of 23 Nov 2026).
-  bool get _ownKnown => _isMine || _ownAnswered || context.read<PropertiesCubit>().phone.isEmpty;
 
   bool get _isMine {
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
@@ -211,7 +206,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         property.typeLabel,
         actions: <Widget>[
           // Not on your own advert: nobody saves their own listing to a shortlist (the owner, 23 Nov 2026, pathwalk item 19).
-          if (_ownKnown && !_own) SavePropertyButton(property: property),
+          if (!ownHeld && !_own) SavePropertyButton(property: property),
           IconButton(
             tooltip: 'مشاركة',
             icon: Icon(Icons.share_outlined,
@@ -221,14 +216,14 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // G3: a listed moderator takes a live property down from here (the review door's rejection). Never on his OWN
           // advert, where the red «إخفاء المحتوى» hid his own ad from himself (the owner, 23 Nov 2026, item 19; the walk's
           // owner was also a listed moderator). The owner's own switch for pausing an ad is «عقاراتي»'s.
-          if (_ownKnown && !_own)
+          if (!ownHeld && !_own)
             ModeratorTakedownButton(
               live: propertyIsLive(property),
               hide: (String note) => PropertyQueueApi.fromEnvironment().decide(property.id, approve: false, note: note),
             ),
           // By the property's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).
-          if (!_own)
+          if (!ownHeld && !_own)
             ModerationMenu(
               authorPhone: property.ownerPhone,
               authorName: property.ownerName,
@@ -324,7 +319,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           ],
         ],
       ),
-      bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (ownHeld || _own ? null : _contactBar()),
     );
   }
 

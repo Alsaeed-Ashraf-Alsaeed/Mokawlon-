@@ -32,6 +32,7 @@ import 'chat_room_page.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/listing_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import '../widgets/own_hold.dart';
 import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 import '../widgets/nafath/nafath_guard.dart';
@@ -85,7 +86,7 @@ class ListingPage extends StatefulWidget {
   State<ListingPage> createState() => _ListingPageState();
 }
 
-class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<ListingPage> {
+class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<ListingPage>, OwnHold<ListingPage> {
   /// Shown again (a page above it popped), or a push heard while it is on screen: the listing read again. A board's card
   /// is read whole again; a listing handed in whole (the viewer's own, a notice's) is read again the way a notice reads
   /// it — the reader's own first, then the public read — so a decision, a deal answer or an edit that lands while it is
@@ -130,23 +131,17 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     // No «مراسلة», call or WhatsApp on your own advert (the owner, 2 Nov 2026). The row names
     // no seller, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
+      // Nobody signed in has no listing of his own to wait for.
+      if (cubit.phone.isNotEmpty) startOwnHold();
       cubit.ownsOnServer(listing.id).then((bool mine) {
         if (!mounted) return;
         setState(() {
-          _ownAnswered = true;
+          releaseOwnHold();
           if (mine) _mineOnServer = true;
         });
       });
     }
   }
-
-  /// True once the viewer's own door has answered, whichever way ([_ownKnown]).
-  bool _ownAnswered = false;
-
-  /// Whether it is known if this listing is the viewer's: by the row, by the server's answer, or because nobody is signed in to
-  /// own anything. The heart and the moderator's «إخفاء المحتوى» wait for it, so a listing of one's own opened from the board
-  /// never draws them for the moment before the server answers.
-  bool get _ownKnown => _isMine || _ownAnswered || context.read<ListingsCubit>().phone.isEmpty;
 
   bool get _isMine {
     final ListingsCubit cubit = context.read<ListingsCubit>();
@@ -169,7 +164,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
         listing.typeLabel,
         actions: <Widget>[
           // Not on your own listing: nobody saves their own item to a shortlist.
-          if (_ownKnown && !_own) SaveListingButton(listing: listing),
+          if (!ownHeld && !_own) SaveListingButton(listing: listing),
           IconButton(
             tooltip: 'مشاركة',
             icon: Icon(Icons.share_outlined,
@@ -178,14 +173,14 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           ),
           // G3: a listed moderator takes a live listing down from here (the review door's rejection). Never on his OWN listing:
           // the red «إخفاء المحتوى» would hide his own item from himself. Someone else's keeps it.
-          if (_ownKnown && !_own)
+          if (!ownHeld && !_own)
             ModeratorTakedownButton(
               live: listingIsLive(listing),
               hide: (String note) => ListingQueueApi.fromEnvironment().decide(listing.id, approve: false, note: note),
             ),
           // By the listing's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).
-          if (!_own)
+          if (!ownHeld && !_own)
             ModerationMenu(
               authorPhone: listing.ownerPhone,
               authorName: listing.ownerName,
@@ -263,7 +258,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           ),
         ],
       ),
-      bottomNavigationBar: widget.reviewBar ?? (_isMine || _mineOnServer ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (ownHeld || _own ? null : _contactBar()),
     );
   }
 

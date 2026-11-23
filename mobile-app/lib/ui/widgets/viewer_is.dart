@@ -15,10 +15,15 @@ import '../../main.dart' show isGuestUser;
 // the control stays — the server's own door is asked once on a PAGE (`ownsOnServer`), never once per card of a list.
 
 /// The signed-in account's model, or null for a guest, while it is still loading, and in a tree that holds no [UsersCubit].
+///
+/// SELECTED, not read: a card drawn before the account has loaded (the launch's read is still on its way) must lose its heart
+/// when the account arrives, not at the next rebuild of its list. `select` rebuilds the widget that asked only when the model
+/// it selects changes, never on the cubit's other states, so the many cards of a board do not rebuild with every emission. Only
+/// call it from a `build`.
 UserModel? viewerOf(BuildContext context) {
   if (isGuestUser) return null;
   try {
-    return context.read<UsersCubit>().currentUserModel;
+    return context.select<UsersCubit, UserModel?>((UsersCubit cubit) => cubit.currentUserModel);
   } on ProviderNotFoundException {
     return null;
   }

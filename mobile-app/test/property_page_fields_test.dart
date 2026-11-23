@@ -37,6 +37,7 @@ import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/property_page.dart';
+import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/own_content_banner.dart';
 import 'package:real_state/ui/widgets/properties/save_property_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -538,6 +539,41 @@ void main() {
       expect(find.byType(SavePropertyButton), findsNothing);
       expect(find.byKey(const ValueKey<String>('moderator-takedown')), findsNothing);
       expect(find.byType(OwnContentBanner), findsOneWidget);
+    });
+
+    testWidgets('the hold: the report menu and «مراسلة» wait with the heart; «no» draws them, and silence for 3 s draws them as for a '
+        'stranger\'s — a late «yes» takes them all away again', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, _ad(flat, PropertyOfferType.sale, card: true, specs: const <String, dynamic>{}), ownsGate: gate);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byType(SavePropertyButton), findsNothing, reason: 'inside the hold');
+      expect(find.byKey(const ValueKey<String>('moderator-takedown')), findsNothing);
+      expect(find.byType(ModerationMenu), findsNothing);
+      expect(find.text('مراسلة'), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(find.byType(SavePropertyButton), findsOneWidget, reason: 'the server is silent: a dead network must not hold a stranger\'s ad back');
+      expect(find.byKey(const ValueKey<String>('moderator-takedown')), findsOneWidget);
+      expect(find.byType(ModerationMenu), findsOneWidget);
+      expect(find.text('مراسلة'), findsOneWidget);
+      gate.complete(true);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(SavePropertyButton), findsNothing, reason: 'the server later says it is his');
+      expect(find.byKey(const ValueKey<String>('moderator-takedown')), findsNothing);
+      expect(find.text('مراسلة'), findsNothing);
+      expect(find.byType(OwnContentBanner), findsOneWidget);
+    });
+
+    testWidgets('the answer «no» inside the hold draws the report menu and «مراسلة» at once', (WidgetTester tester) async {
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, _ad(flat, PropertyOfferType.sale, card: true, specs: const <String, dynamic>{}), ownsGate: gate);
+      expect(find.byType(ModerationMenu), findsNothing);
+      expect(find.text('مراسلة'), findsNothing);
+      gate.complete(false);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(ModerationMenu), findsOneWidget);
+      expect(find.text('مراسلة'), findsOneWidget);
     });
 
     testWidgets('nobody signed in has no advert of his own to wait for: the heart is drawn at once', (WidgetTester tester) async {

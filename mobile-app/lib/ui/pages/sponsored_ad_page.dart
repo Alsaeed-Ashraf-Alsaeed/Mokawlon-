@@ -19,6 +19,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/own_content_banner.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/own_hold.dart';
 import 'chat_room_page.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/home/remote_image.dart';
@@ -54,7 +55,7 @@ class SponsoredAdPage extends StatefulWidget {
   State<SponsoredAdPage> createState() => _SponsoredAdPageState();
 }
 
-class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenShown<SponsoredAdPage> {
+class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenShown<SponsoredAdPage>, OwnHold<SponsoredAdPage> {
   /// The advert as last read: the one handed in, then each read again ([readAgain]).
   late SponsoredAd _ad = widget.ad;
 
@@ -96,23 +97,17 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
     // No call or WhatsApp on your own advert (the owner, 2 Nov 2026). An API advert names no
     // publisher, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
+      // Nobody signed in has no advert of his own to wait for.
+      if (cubit.phone.isNotEmpty) startOwnHold();
       cubit.ownsOnServer(ad.id).then((bool mine) {
         if (!mounted) return;
         setState(() {
-          _ownAnswered = true;
+          releaseOwnHold();
           if (mine) _mineOnServer = true;
         });
       });
     }
   }
-
-  /// True once the viewer's own door has answered, whichever way ([_ownKnown]).
-  bool _ownAnswered = false;
-
-  /// Whether it is known if this advert is the viewer's: by the advert, by the server's answer, or because nobody is signed in
-  /// to own anything. The moderator's «إخفاء المحتوى» waits for it, so an advert of one's own whose row names no publisher never
-  /// draws it for the moment before the server answers.
-  bool get _ownKnown => _isMine || _ownAnswered || context.read<SponsoredCubit>().phone.isEmpty;
 
   // ------------------------------------------------------------------ actions
 
@@ -242,7 +237,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
           // G3: a listed moderator takes a live ad down from here (the review door's rejection). Never on his OWN advert: the
           // red «إخفاء المحتوى» would hide his own item from himself, and its publisher has «حذف» beside it. Someone else's
           // keeps it.
-          if (_ownKnown && !_own)
+          if (!ownHeld && !_own)
             ModeratorTakedownButton(
               live: adIsLive(ad),
               hide: (String note) => AdQueueApi.fromEnvironment().decide(ad.id, approve: false, note: note),
@@ -256,7 +251,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
             ),
           // By the advert's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).
-          if (!_own)
+          if (!ownHeld && !_own)
             ModerationMenu(
               authorPhone: ad.publisherPhone,
               authorName: ad.publisherName,
@@ -281,7 +276,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
       // reachable however long the body or the gallery runs.
       // No number, no buttons: a new-backend advert published without one has
       // none to dial (the owner's answer BC), and its form says so (P-26).
-      bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (ownHeld || _own ? null : _contactBar()),
       // Reads top to bottom the way a reader actually takes an ad in: who is
       // speaking, the proof (photos), then the claim and its details. The
       // publisher used to sit *under* the gallery, so the first thing on
