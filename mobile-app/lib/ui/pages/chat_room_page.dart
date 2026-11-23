@@ -1446,14 +1446,15 @@ class _PersonAvatar extends StatelessWidget {
 /// to the contractor offer card»), read on tap, the way a notice opens a project: to the contractor, «عرضي على هذا المشروع» over
 /// the board's row (D2); to the project's customer, their own project (D10) on «العرض المقبول» once this contractor is the hire,
 /// and before that on «العروض على هذا المشروع» with this contractor's offer in view ([otherKey], the account the room is with).
-/// Null where the row draws nothing, and where the project cannot be read now (gone, taken down, or no longer theirs).
+/// Null where the row draws nothing, and where the project cannot be read now (gone, or no longer theirs) or is taken down: D10 reads a
+/// standing takedown to its owner since 0511, to be replaced, and a taken-down project has no offers to open.
 Future<Widget?> resolveChatOffer(BuildContext context, ChatThreadModel thread, String otherKey) async {
   final ChatAbout? about = thread.about;
   if (chatOfferLabel(thread).isEmpty || about is! ChatAboutRequest || !isApiId(thread.advertId)) return null;
   final UsersCubit users = context.read<UsersCubit>();
   if (about.mine) {
     final AskedService? mine = await users.mineDetailById(thread.advertId);
-    if (mine == null) return null;
+    if (mine == null || mine.takenDown) return null;
     return about.hire.isEmpty
         ? ProjectOffersPage(askedService: mine, focusContractorId: otherKey)
         : AcceptedOfferPage(askedService: mine);

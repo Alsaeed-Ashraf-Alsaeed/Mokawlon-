@@ -97,7 +97,8 @@ ChatThreadModel _thread({
     );
 
 /// The project as each side reads it: the customer's own (D10) names its customer; the board's row (D2) does not.
-AskedService _projectAs({required bool own, String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
+AskedService _projectAs({required bool own, String status = 'open', bool takenDown = false}) => AskedService.fromJson(<String, dynamic>{
+      'takenDown': takenDown,
       'apiId': _project, 'customerPhone': own ? _customer : '', 'date': '2026-11-10T10:00:00.000Z',
       'serviceDetails': 'ترميم مطبخ كامل', 'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'],
       'applicationsCount': 8, 'posterFirstName': 'خالد',
@@ -471,6 +472,14 @@ void main() {
     final (Widget? offers, _) = await resolve(_Users(_customer, own: _projectAs(own: true)), _thread(quote: 'pending'));
     expect(offers, isA<ProjectOffersPage>());
     expect((offers! as ProjectOffersPage).focusContractorId, _account('7'), reason: 'this contractor\'s offer in view');
+
+    // 0511 (L3): D10 reads a project a report's takedown hid to its owner, to be replaced — and it has no offers to open: the row draws nothing.
+    final (Widget? hidden, List<String> hiddenAsked) =
+        await resolve(_Users(_customer, own: _projectAs(own: true, takenDown: true)), _thread(quote: 'pending'));
+    expect(<Object?>[hidden, hiddenAsked], <Object?>[null, <String>['D10 $_project']], reason: 'read once, and nothing opened');
+    final (Widget? hiddenHire, _) =
+        await resolve(_Users(_customer, own: _projectAs(own: true, takenDown: true)), _thread(quote: 'approved', hire: 'hired'));
+    expect(hiddenHire, isNull, reason: 'the accepted-offer page is no way in either');
 
     // Nothing: no offer (nothing read), the customer's project gone, the board's row gone.
     final (Widget? none, List<String> noneAsked) = await resolve(_Users(_customer, own: _projectAs(own: true)), _thread());

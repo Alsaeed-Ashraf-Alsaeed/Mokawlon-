@@ -28,6 +28,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
+import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -242,6 +243,32 @@ void main() {
     // The order turned on 9 Nov (walk N1-N3): the reader's own first, as a property's, because D2's
     // row names no customer and a customer's own project read from it opened the stranger's view.
     // D2 is a contractor's: see the next test for a customer and an account not read yet.
+    testWidgets('A TAKEN-DOWN PROJECT (0511, L3): D10 reads it to its owner, and a notice about its offers opens its READ-ONLY page — never the offers, which '
+        'a live project\'s notice opens (the control)', (WidgetTester tester) async {
+      final AskedService hidden = AskedService.fromJson(<String, dynamic>{
+        'apiId': _id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': _phone, 'serviceDetails': 'مشروع أُخفي بعد بلاغ',
+        'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open', 'services': <String>['سباكة'], 'takenDown': true,
+      });
+      final AskedService live = AskedService.fromJson(<String, dynamic>{
+        'apiId': _id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': _phone, 'serviceDetails': 'مشروع ظاهر',
+        'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open', 'services': <String>['سباكة'],
+      });
+      NotificationModel about(NotificationType type) => NotificationModel(
+          id: '01a0c1d2-0000-7000-8000-0000000000e8', type: type, title: 'عرض جديد', body: 'نص', read: true,
+          createdAt: DateTime.utc(2026, 10, 27), targetType: 'request', targetId: _id);
+      final _Page page = _Page()
+        ..users.mine = live
+        ..users.currentUserModel = _worker;
+      final dynamic state = await page.pump(tester);
+      expect(await state.resolveTarget(about(NotificationType.applicationUpdate)), isA<ProjectOffersPage>(), reason: 'CONTROL: a live project\'s offer notice opens its offers');
+      page.users.mine = hidden;
+      for (final NotificationType type in <NotificationType>[NotificationType.applicationUpdate, NotificationType.moderation, NotificationType.system]) {
+        final Widget? opened = await state.resolveTarget(about(type)) as Widget?;
+        expect(opened, isA<FullAskedServcePoge>(), reason: type.name);
+        expect((opened! as FullAskedServcePoge).askedService.takenDown, isTrue, reason: '${type.name}: the page is the read-only one');
+      }
+    });
+
     testWidgets("a project opens as the customer's own first, then by D2; a D2 that failed opens nothing and throws nothing", (WidgetTester tester) async {
       final _Page page = _Page()
         ..users.mine = _project

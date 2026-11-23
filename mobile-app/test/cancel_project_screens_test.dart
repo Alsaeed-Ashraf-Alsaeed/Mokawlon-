@@ -40,6 +40,7 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/widgets/taken_down.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:real_state/ui/widgets/milestones/milestone_chat_cards.dart' show closeAskWarning;
@@ -564,8 +565,17 @@ void main() {
       expect(find.byTooltip(kEditAndResendLabel), mayEdit ? findsOneWidget : findsNothing, reason: '${e.key}: the top bar\'s edit');
       expect(find.byTooltip('تعديل'), findsNothing, reason: '${e.key}: the old name of the edit is gone');
       expect(find.text('أضف صورًا'), findsNothing, reason: '${e.key}: the «أضف صورًا» card is gone, its hint is in the post form');
-      expect(find.byTooltip('حذف'), e.key.endsWith('in progress') ? findsNothing : findsOneWidget,
+      // A project a report's takedown hid is READ-ONLY (0511, L3): its takedown line, no offers door, no hire card, no «حذف» — and only the edit.
+      expect(find.byTooltip('حذف'), (e.key.endsWith('in progress') || project.takenDown) ? findsNothing : findsOneWidget,
           reason: '${e.key}: the top bar\'s «حذف»');
+      expect(find.byType(TakenDownPill), project.takenDown ? findsOneWidget : findsNothing, reason: '${e.key}: the takedown line');
+      if (e.key == 'open') {
+        expect(find.byKey(const ValueKey<String>('projectAllOffers'), skipOffstage: false), findsOneWidget, reason: 'CONTROL: a live project draws its offers door, so the absence below measures something');
+      }
+      if (project.takenDown) {
+        expect(find.byKey(const ValueKey<String>('projectAllOffers'), skipOffstage: false), findsNothing, reason: '${e.key}: a hidden project has no offers door');
+        expect(find.byKey(const ValueKey<String>('projectAcceptedOffer'), skipOffstage: false), findsNothing);
+      }
       expect(find.byTooltip('رجوع'), findsOneWidget, reason: '${e.key}: CONTROL, the top bar is drawn');
     }
   });

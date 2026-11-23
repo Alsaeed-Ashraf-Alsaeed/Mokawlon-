@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/widgets/taken_down.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
@@ -67,13 +68,22 @@ class _ProjectOffersPageState extends State<ProjectOffersPage> with ReadsAgainWh
         key: const ValueKey<String>('projectOffersList'),
         padding: EdgeInsets.only(bottom: 16.h),
         children: <Widget>[
-          // An acceptance here moves the project on (open → قيد التنفيذ); the project page draws that when shown again.
-          ApplicationsSection(
-            askedService: widget.askedService,
-            readsAgain: _reads,
-            drawsHire: false,
-            focusContractorId: widget.focusContractorId,
-          ),
+          // A project a report's takedown hid (0511: D10 reads it to its owner) has offers nobody can act on: no list, no buttons, only
+          // why. Nothing here opens it (a notice opens its page, the chat's offer row draws nothing); this is the floor under a stale route.
+          if (widget.askedService.takenDown)
+            const Padding(
+              key: ValueKey<String>('projectOffersTakenDown'),
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Align(alignment: AlignmentDirectional.centerStart, child: TakenDownPill()),
+            )
+          else
+            // An acceptance here moves the project on (open → قيد التنفيذ); the project page draws that when shown again.
+            ApplicationsSection(
+              askedService: widget.askedService,
+              readsAgain: _reads,
+              drawsHire: false,
+              focusContractorId: widget.focusContractorId,
+            ),
         ],
       ),
     );

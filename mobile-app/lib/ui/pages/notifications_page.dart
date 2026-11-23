@@ -707,7 +707,8 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       // Not the reader's own project, so read from the board: a notice about the contractor's quote opens the quote.
       if (mine == null && await opensMyQuote(users, type, request)) return MyQuotePage(askedService: request);
       // The reader's own: a notice about one of its offers opens the offers, on their own page since 17 Nov 2026.
-      if (mine != null && opensProjectOffers(type, mine)) return ProjectOffersPage(askedService: mine);
+      // A project a report's takedown hid is read to its owner (0511), read-only: its page, never its offers (it has none to act on).
+      if (mine != null && !mine.takenDown && opensProjectOffers(type, mine)) return ProjectOffersPage(askedService: mine);
       return FullAskedServcePoge(askedService: request);
     case NotificationTarget.sponsoredAd:
       // Both cubits are read *before* the await, not after: this widget can

@@ -172,9 +172,11 @@ class AskedService {
   /// Never written by [toJson].
   final String? previousRefusal;
 
-  /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
-  /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
-  final bool takenDown;
+  /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own list (0384) and, since 0511, by
+  /// D10 (its detail), so the form can open prefilled. It is READ-ONLY: no offers, no delete, no close, no cancel — the one write its
+  /// owner has on it is «عدّل وأعد الإرسال», which replaces it with a new project. Mutable only so a read again can mark a project
+  /// taken down while its page is open ([UsersCubit.refreshMyProjectState]).
+  bool takenDown;
 
   /// When the decision was taken, as the same ISO-ish stamp everything else
   /// here uses. Empty until a decision exists.

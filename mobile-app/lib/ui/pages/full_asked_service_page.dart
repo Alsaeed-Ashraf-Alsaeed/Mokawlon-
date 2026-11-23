@@ -10,6 +10,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
+import 'package:real_state/ui/widgets/taken_down.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
@@ -301,14 +302,17 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                   // The hire's card — «تم إنجاز المشروع» and «إلغاء المشروع» while the work is under way, the rating once it has
                   // ended — right under the project's status, to its customer (the owner, 22 Nov 2026, «4-fix it»: it was the
                   // last thing on the page, after every specification, six screens down). The section draws nothing else here.
-                  if (_isOwner) section,
+                  // A project a report's takedown hid (D10 reads it to its owner, 0511) is READ-ONLY: its takedown line, no hire card,
+                  // no offers; the one thing its owner can do is «عدّل وأعد الإرسال», in the top bar.
+                  if (_isOwner && s.takenDown) const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Align(alignment: AlignmentDirectional.centerStart, child: TakenDownPill())),
+                  if (_isOwner && !s.takenDown) section,
                   FadeSlideIn(child: _posterBlock()),
                   // «عرض كل العروض على هذا المشروع», where «تم العثور على مقاول» was (the owner, 17 Nov 2026, first-hand:
                   // «remove done found a contractor , because if the user accepted an offer now they found a contractor
                   // and close the project», «make a button call it see all the offers to this project», then «make a new
                   // page for the offers»): the offers are on their own page. None while an admin still has the project,
                   // where nobody can offer yet.
-                  if (_isOwner && !s.status.awaitingReview)
+                  if (_isOwner && !s.status.awaitingReview && !s.takenDown)
                     Padding(
                       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
                       child: _allOffersButton(),
@@ -388,7 +392,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
               ),
             // Not while the work is under way: the server refuses it (`request_hired`, «ألغِ المشروع أولًا»), and the hire's
             // card at the top offers «إلغاء المشروع» (the owner, 22 Nov 2026, «4-fix it»).
-            if (_isOwner && !widget.askedService.isInProgress)
+            if (_isOwner && !widget.askedService.isInProgress && !widget.askedService.takenDown)
               IconButton(
                 tooltip: 'حذف',
                 onPressed: _confirmDelete,

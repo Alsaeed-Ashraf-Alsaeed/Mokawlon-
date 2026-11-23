@@ -2256,7 +2256,11 @@ class UsersCubit extends Cubit<UserStates> {
     // A-a: the chat the close is asked in, taken from every read that names one, the state moved or not (a chat opened since is
     // how the project page learns a close waits there). A read that names none takes nothing away: a hire's chat never moves.
     if (now.hireChatId.isNotEmpty) askedService.hireChatId = now.hireChatId;
-    if (now.status == askedService.status && now.cancelledAt == askedService.cancelledAt) return false;
+    // A report's takedown (D10 reads it to its owner, 0511): the page that held this project live is read-only from here, and a project
+    // put back is live again. It moves the state like a status does, and a project page open on it repaints.
+    final bool takenDownMoved = now.takenDown != askedService.takenDown;
+    if (takenDownMoved) askedService.takenDown = now.takenDown;
+    if (now.status == askedService.status && now.cancelledAt == askedService.cancelledAt) return takenDownMoved;
     askedService
       ..status = now.status
       ..completedAt = now.completedAt
