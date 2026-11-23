@@ -35,7 +35,8 @@
  * none it draws nothing, and the bar says the project is closed.
  *
  * Read cost: one D12 when the page opens, and one more each time the tab comes back into view; the write is D13 and its
- * read-back, on the press.
+ * read-back, on the press, and the press is also where the account the draft is kept under is read (`draftAccountOf`: one GET /me
+ * on the new backend, at EVERY press and never on a look at the page).
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -62,7 +63,9 @@ import { requireNafath } from "@/components/me/nafath/requireNafath";
 /**
  * Whose drafts this browser keeps for the sheet: the number the engine says on Firebase, else the account the API's own read
  * names (B1, shared with the page's other asks while one is in flight) — the page is one cached render for everybody, so it
- * cannot hand the form an account. '' when nobody can be named: no draft is kept then.
+ * cannot hand the form an account. Asked at the press on «تقديم عرض سعر», every press, and never kept for the next: the
+ * browser can be another account's by then (a sign-in in a second tab), and a draft is the account's whose it was when the
+ * sheet opened. '' when nobody can be named: no draft is kept then.
  */
 async function draftAccountOf(me: string | null | undefined): Promise<string> {
   if (typeof me === "string" && me !== "") return me;
@@ -88,7 +91,6 @@ export function OfferFormLive({
   budgetMin = 0,
   budgetMax = 0,
   startWindow = null,
-  draftAccount = "",
 }: {
   /** The customer's number on Firebase; "" on the new backend. */
   customerPhone: string;
@@ -104,8 +106,6 @@ export function OfferFormLive({
   budgetMin?: number | null;
   budgetMax?: number | null;
   startWindow?: string | null;
-  /** Whose draft the sheet keeps in this browser (`quoteDraft|<account>|<project>`); '' keeps none. */
-  draftAccount?: string;
 }) {
   const router = useRouter();
   // Who is signed in, as the build's engine says once it has looked: undefined until then, null for nobody; the number
@@ -119,8 +119,9 @@ export function OfferFormLive({
   const [context, setContext] = useState<SheetContext>({ today: riyadhToday(), lockLine: null, wasDays: 0 });
   const [told, setTold] = useState(false);
   const [failed, setFailed] = useState(false);
-  // Whose draft the sheet keeps: given, or learned when the sheet opens (draftAccountOf).
-  const [account, setAccount] = useState(draftAccount);
+  // Whose draft the sheet keeps (`quoteDraft|<account>|<project>`): the account of the LAST press, read at that press
+  // (draftAccountOf), for the sheet that press opened.
+  const [account, setAccount] = useState("");
   const project: QuoteProject = { customerPhone, id: serviceDate, customerName, projectSummary, projectLocation };
   const key = standingKey({ customerPhone, serviceDate });
 
@@ -132,8 +133,6 @@ export function OfferFormLive({
       });
       if (first) setMe(opened ? opened.me : null);
       if (opened) setExisting(opened.existing);
-      // Learned now, quietly, so the press on «تقديم عرض سعر» has it already (and asked again there if this had not answered).
-      if (first && opened && !draftAccount) void draftAccountOf(opened.me).then((who) => who && setAccount((had) => had || who), () => {});
       setFailed(false);
       tellStanding(key, opened?.existing ? "mine" : "none");
     } catch {
@@ -199,7 +198,9 @@ export function OfferFormLive({
     if (!(await requireNafath())) return;
     // A new offer opens on the contractor's standing message and the two first lines' names; on its draft, where one is
     // kept in this browser for this project (begun over no offer: base '').
-    const who = account || (await draftAccountOf(me).catch(() => ""));
+    // Whose draft it is is read NOW, at every press: the account an earlier press (or the page's first read) saw may not be
+    // the one signed in here any more.
+    const who = await draftAccountOf(me).catch(() => "");
     setAccount(who);
     setInitial(initialValues(null, readBidDefaults().message));
     setContext({

@@ -3,9 +3,12 @@
 // المؤلف: السيد بدير
 // منصة مقاولون — the offer sheet on the project page keeps its draft under the signed-in account and the project
 // (`quoteDraft|<account>|<project>`; quote_draft.dart), and opens with the budget and the start the page gave it (4c4af9409). The
-// public page is one cached render for everybody, so it cannot hand the form an account: the form learns it (B1, GET /me) when
-// its first read is done — on Firebase the engine's own number — and asks again at the press if that had not answered. No account
-// named, no draft kept. The components run as functions, their state held by stand-ins for React's hooks (as offerFormFlow.test.ts).
+// public page is one cached render for everybody, so it cannot hand the form an account: the form asks at the PRESS on «تقديم عرض
+// سعر» (B1, GET /me; on Firebase the engine's own number), at every press and never on a look at the page, so a draft is never kept
+// under the account of an earlier press (the review of push #6, S4 and L2). No account named, no draft kept. The components run as
+// functions, their state held by stand-ins for React's hooks (as offerFormFlow.test.ts).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, effects: new Set<number>(), e: 0 }));
@@ -99,8 +102,33 @@ describe("the sheet opens with the budget and the start the page gave it", () =>
   });
 });
 
+const OTHER = "01a1bbbb-c0c0-7000-8000-000000000002";
+
+describe("a look at the page asks nobody who is signed in (the press does)", () => {
+  // The page is read by everybody who opens a project, a contractor who filed already and a project that takes no offers among
+  // them: none of them has pressed anything, so none pays a GET /me (S4 of the review of push #6).
+  it("a contractor who only looks at the page: no GET /me", async () => {
+    await form();
+    expect(ask.fn).not.toHaveBeenCalled();
+  });
+  it("a contractor whose offer is filed already (the bar says how it stands): no GET /me", async () => {
+    engine.opened = { me: "", existing: { status: "pending" } };
+    await form();
+    expect(ask.fn).not.toHaveBeenCalled();
+  });
+  it("a project that takes no offers, none filed (the form draws nothing): no GET /me", async () => {
+    const draw = await form({ takesOffers: false });
+    expect(draw()).toBeNull();
+    expect(ask.fn).not.toHaveBeenCalled();
+  });
+  it("CONTROL: the press on «تقديم عرض سعر» is what asks, once", async () => {
+    await press(await form());
+    expect(ask.fn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the draft is the signed-in account's, for this project", () => {
-  it("learns the account from B1 once, at its first read: a draft kept for it opens with the sheet, and a change is kept under it", async () => {
+  it("learns the account from B1 at the press: a draft kept for it opens with the sheet, and a change is kept under it", async () => {
     writeQuoteDraft(ACCOUNT, P, "", DRAFT);
     const { context } = await press(await form());
     expect(ask.fn).toHaveBeenCalledTimes(1);
@@ -117,12 +145,37 @@ describe("the draft is the signed-in account's, for this project", () => {
     expect(context.draft).toBeNull();
   });
 
-  it("a read that had not answered at the press is asked again there, so the sheet is not left without its draft", async () => {
+  it("asks at EVERY press: a second press, after another account signed in from another tab, keeps its draft under the NEW account", async () => {
+    writeQuoteDraft(ACCOUNT, P, "", DRAFT);
+    const draw = await form();
+    const first = await press(draw);
+    expect(first.context.draft).toEqual(DRAFT);
+    // The browser is now OTHER's (a sign-in in a second tab): the first tab's next press asks again.
+    ask.fn.mockReset().mockImplementation(async () => me200(OTHER));
+    const second = await press(draw);
+    expect(ask.fn).toHaveBeenCalledTimes(1);
+    // The earlier account's draft is not OTHER's to open, and what OTHER types is kept under OTHER's key alone.
+    expect(second.context.draft).toBeNull();
+    (second.context.onDraft as (v: unknown) => void)({ ...DRAFT, total: 13000 });
+    expect(JSON.parse(kept.get(quoteDraftKey(OTHER, P))!).values.total).toBe(13000);
+    expect(JSON.parse(kept.get(quoteDraftKey(ACCOUNT, P))!).values.total).toBe(12500);
+    // ...and an offer sent from that sheet forgets OTHER's draft, not the first account's.
+    const terms = quoteDraftOf({ ...DRAFT, startsOn: "2026-12-01", endsOn: "2026-12-10" }, null);
+    expect(await second.send(terms)).toEqual({ ok: true });
+    expect([...kept.keys()]).toEqual([quoteDraftKey(ACCOUNT, P)]);
+  });
+
+  it("a read that fails at the press names nobody (no draft read, none kept); the next press asks again and finds the account", async () => {
     ask.fn.mockReset().mockRejectedValueOnce(new Error("offline")).mockImplementation(async () => me200(ACCOUNT));
     writeQuoteDraft(ACCOUNT, P, "", DRAFT);
-    const { context } = await press(await form());
+    const draw = await form();
+    const failed = await press(draw);
+    expect(failed.context.draft).toBeNull();
+    (failed.context.onDraft as (v: unknown) => void)({ ...DRAFT, total: 99 });
+    expect(JSON.parse(kept.get(quoteDraftKey(ACCOUNT, P))!).values.total).toBe(12500);
+    const again = await press(draw);
     expect(ask.fn).toHaveBeenCalledTimes(2);
-    expect(context.draft).toEqual(DRAFT);
+    expect(again.context.draft).toEqual(DRAFT);
   });
 
   it("nobody named — a refusal, a lapsed sign-in: no draft is read and none is kept", async () => {
@@ -141,11 +194,10 @@ describe("the draft is the signed-in account's, for this project", () => {
     expect(context.draft).toEqual(DRAFT);
   });
 
-  it("an account the page gave is used, and nobody is asked", async () => {
-    writeQuoteDraft("01a1cccc-c0c0-7000-8000-000000000003", P, "", DRAFT);
-    const { context } = await press(await form({ draftAccount: "01a1cccc-c0c0-7000-8000-000000000003" }));
-    expect(ask.fn).not.toHaveBeenCalled();
-    expect(context.draft).toEqual(DRAFT);
+  it("the page hands the form no account (the page is one cached render for everybody): the form takes no `draftAccount`", () => {
+    for (const file of ["components/OfferFormLive.tsx", "components/OfferForm.tsx"]) {
+      expect(readFileSync(join(__dirname, "..", "..", file), "utf8"), file).not.toMatch(/\bdraftAccount\b/);
+    }
   });
 
   it("an offer sent keeps no draft", async () => {

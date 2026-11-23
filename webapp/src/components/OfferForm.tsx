@@ -43,8 +43,6 @@ export function OfferForm(props: {
   budgetMin?: number | null;
   budgetMax?: number | null;
   startWindow?: string | null;
-  /** Whose draft the sheet keeps in this browser; '' or absent keeps none. */
-  draftAccount?: string;
 }) {
   const takesOffers = props.takesOffers ?? true;
   const uid = useUidCookie();
