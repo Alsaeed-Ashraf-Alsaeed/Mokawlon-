@@ -99,9 +99,9 @@ export function StartChatApi({
 
   async function open() {
     if (state !== "idle") return;
-    // Contact: Nafath first (requireNafath; the app's c4013f8db, 0498).
-    if (!(await requireNafath())) return;
     setState("busy");
+    // Contact: Nafath first (requireNafath; the app's c4013f8db, 0498). Closed unverified, the button is at rest again.
+    if (!(await requireNafath())) return setState("idle");
     const out = openedTo(await openChat(to, projectSummary), to);
     if ("go" in out) {
       setState("done");
