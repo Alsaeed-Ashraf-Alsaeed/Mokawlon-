@@ -210,9 +210,11 @@ describe("the advert's page", () => {
   };
 
   it("REGA beside «للبيع» (a717ef3c): the word, the mark to its left, «موثّق من الهيئة العامة للعقار» to the mark's left", async () => {
-    // The app's rule and place: an offer whose ad licence is live, to anyone but a moderator; right after the offer's chip.
+    // The app's rule and place: an offer whose ad licence is live, to every viewer, a moderator and the review queue's page
+    // included (040b565c2; the owner, 21 Nov 2026: «every one who sees the listing should see the badges»); right after the
+    // offer's chip.
     const app = dart("ui/pages/property_page.dart");
-    expect(app).toMatch(/bool get _adLicenceLive =>\s+!_moderating &&\s+property\.offerGroup != PropertyOfferGroup\.wanted &&\s+property\.adLicenseNumber\.trim\(\)\.isNotEmpty &&\s+!property\.isLicenceExpired;/);
+    expect(app).toMatch(/bool get _adLicenceLive =>\s+property\.offerGroup != PropertyOfferGroup\.wanted &&\s+property\.adLicenseNumber\.trim\(\)\.isNotEmpty &&\s+!property\.isLicenceExpired;/);
     expect(app).toMatch(/PropertyOfferChip\(offerType: property\.offerType\),\s+(?:\/\/[^\n]*\n\s+)*if \(_adLicenceLive\)\s+OfficialBadge\(OfficialMark\.rega,\s+key: const ValueKey<String>\('propertyOfferRega'\), size: 20\.r, text: kVerifiedByRega\),/);
     const view = detailFromCore(core(), PLACE, null);
     state.found = { kind: "page", view, similar: [] };
@@ -237,6 +239,41 @@ describe("the advert's page", () => {
       const [rega] = headerRow(await page()).filter((e) => (e.type as { name?: string }).name === "LiveOfferRega");
       expect(rega.props.children === null, why).toBe(why !== "CONTROL: live");
     }
+  });
+
+  // The owner, 20 Nov 2026: «for the fal badge it does not appear for other user» (7ce9abb88); 21 Nov: «why the verification
+  // badge beside the title in the other user not the publisher is not displayed» (ad011fe1f), then «every one who sees the
+  // listing should see the badges» (040b565c2). The app's page drew a moderator the numbers in the badges' place; now every
+  // badge stands for every viewer, and a moderator reads the numbers beside them (the site's moderators: in their queue).
+  it("every badge to every viewer, a moderator too (7ce9abb88, ad011fe1f, 040b565c2): the public detail's shape, FAL and extra numbers '' and their marks set, reads «فال», the extra licence's badge, REGA beside the offer and «إعلان موثّق»", async () => {
+    const app = dart("ui/pages/property_page.dart");
+    // The app guards no badge on who views: not the ad licence's two, not the extra one, not the specs', not «فال».
+    const live = app.slice(app.indexOf("bool get _adLicenceLive =>"), app.indexOf("Widget _headline()"));
+    expect(live).toContain("property.adLicenseNumber.trim().isNotEmpty");
+    expect(live).not.toMatch(/_moderating|reviewBar/);
+    expect(app).toMatch(/if \(extraBadge != null\)\s+AppChip\(\s+key: const ValueKey<String>\('propertyExtraLicensed'\)/);
+    expect(app).toMatch(/\),\s+for \(final MapEntry<String, String> licence in _specLicenceBadges\(shown: extraBadge\)\)\s+AppChip\(/);
+    expect(app).toMatch(/if \(property\.falVerified\)\s+OfficialBadge\(OfficialMark\.fal, key: const ValueKey<String>\('propertyFalLicensed'\)/);
+    for (const gone of ["_falNumberDrawn", "_extraNumberDrawn", "if (!moderating)"]) expect(app, gone).not.toContain(gone);
+    // The site's page asks nothing of who views it before it draws them, so a moderator reads what every viewer reads.
+    const src = readFileSync(join(ROOT, "webapp/src/app/properties/[id]/page.tsx"), "utf8");
+    for (const ask of ["adminGate", "isModerator", "currentMe", "asVisitor"]) expect(src, ask).not.toContain(ask);
+    const c = core();
+    expect([c.falLicenseNumber, c.extraLicenseNumber, c.falVerified, c.extraLicensed], "the public detail's shape").toEqual(["", "", true, true]);
+    state.found = { kind: "page", view: detailFromCore(c, PLACE, null), similar: [] };
+    const tree = await page();
+    expect(marksIn(tree, "المعلن")).toEqual([["fal", 16, true]]);
+    const text = strings(tree);
+    for (const badge of [VERIFIED_AD, "مرخّص من وزارة السياحة"]) expect(text, badge).toContain(badge);
+    const [rega] = headerRow(tree).filter((e) => (e.type as { name?: string }).name === "LiveOfferRega");
+    expect(rega.props.children, "REGA beside the offer").not.toBeNull();
+    expect(text.join("\n"), "no FAL row with nothing in it").not.toContain("رخصة فال");
+    // CONTROL: the marks unset, no badge: the badge is the server's mark, never the viewer's standing.
+    state.found = { kind: "page", view: detailFromCore(core({ falVerified: false, extraLicensed: false, specs: {} }), PLACE, null), similar: [] };
+    const bare = await page();
+    expect(marksIn(bare, "المعلن")).toEqual([]);
+    expect(strings(bare)).not.toContain("مرخّص من وزارة السياحة");
+    expect(strings(bare), "CONTROL: the strip is drawn").toContain(VERIFIED_AD);
   });
 
   it("each mark from its own state: no Nafath without the profile's, no «فال» without the server's mark", async () => {
