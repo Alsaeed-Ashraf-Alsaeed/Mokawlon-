@@ -231,9 +231,12 @@ function groupedInput(e: ChangeEvent<HTMLInputElement>, onChange: (v: string) =>
   const next = groupedEdit(input.value, input.selectionStart ?? input.value.length, AMOUNT_DIGITS);
   if (next === null) return;
   onChange(next.text);
-  requestAnimationFrame(() => {
-    if (document.activeElement === input) input.setSelectionRange(next.caret, next.caret);
-  });
+  // After React has written the grouped text, the caret goes back after the digit it followed (a browser only).
+  if (typeof requestAnimationFrame === "function" && typeof input.setSelectionRange === "function") {
+    requestAnimationFrame(() => {
+      if (document.activeElement === input) input.setSelectionRange(next.caret, next.caret);
+    });
+  }
 }
 
 /** A number field: an amount grouped as typed, with its unit at its end. */

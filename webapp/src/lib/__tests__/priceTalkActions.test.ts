@@ -197,13 +197,15 @@ describe("«قبول السعر»", () => {
     let sheet = sheetOf(draw());
     expect(text(sheet)).toContain("عدّل مبالغ المراحل");
     expect(text(sheet)).toContain("عدّل مبالغ المراحل لتطابق السعر الجديد: 190,000 ريال");
-    expect(fields(sheet).map((f) => f.props.value)).toEqual(["100000", "100000"]);
+    // Grouped as the offer's sheet shows an amount (a86f48bd7's quoteAmountText).
+    expect(fields(sheet).map((f) => f.props.value)).toEqual(["100,000", "100,000"]);
     expect(text(sheet)).toContain("المجموع 200,000 من 190,000 ريال");
     expect(button(sheet, "حفظ وقبول السعر").props.disabled).toBe(true);
     // The answers wait behind the open sheet.
     expect(buttons(draw()).filter((b) => ["رفض السعر", "سعر آخر"].includes(text(b))).map((b) => b.props.disabled)).toEqual([true, true]);
-    // Typed on an Arabic keyboard: the digits folded to ASCII.
+    // Typed on an Arabic keyboard: the digits folded to ASCII, and grouped as typed.
     type(fields(sheet)[1], "٩٠٠٠٠");
+    expect(fields(sheetOf(draw()))[1].props.value).toBe("90,000");
     sheet = sheetOf(draw());
     expect(text(sheet)).toContain("المجموع 190,000 من 190,000 ريال");
     expect(button(sheet, "حفظ وقبول السعر").props.disabled).toBe(false);
@@ -237,6 +239,8 @@ describe("«قبول السعر»", () => {
   });
 });
 
+// a86f48bd7: a round is about the price. The sheet asks no days and the round sends none (durationDays 0, which the
+// round's body leaves out), whatever days the offer has (45 here).
 describe("«سعر جديد», either side's", () => {
   it("asks the door's rules first, in the app's order and words, sending nothing until all hold; then the round with its message and the contractor's milestones re-split", async () => {
     const o = customersWaits({ proposedStages: STAGES });
@@ -245,7 +249,9 @@ describe("«سعر جديد», either side's", () => {
     let sheet = sheetOf(draw());
     expect(text(sheet)).toContain("سعر جديد");
     expect(text(sheet)).toContain("السعر الحالي 190,000 ريال");
-    expect(fieldNamed(sheet, "-days").props.value).toBe("45");
+    // No days field: a round is about the price (a86f48bd7).
+    expect(fieldNamed(sheet, "-days")).toBeUndefined();
+    expect(text(sheet)).not.toContain("مدة التنفيذ");
     expect(text(sheet)).toContain("عدّل مبالغ المراحل لتساوي السعر الجديد");
     const said: string[] = [];
     const send = async () => {
@@ -256,9 +262,7 @@ describe("«سعر جديد», either side's", () => {
     type(fieldNamed(sheetOf(draw()), "-price"), "190000");
     await send();
     type(fieldNamed(sheetOf(draw()), "-price"), "195000");
-    type(fieldNamed(sheetOf(draw()), "-days"), "5000");
-    await send();
-    type(fieldNamed(sheetOf(draw()), "-days"), "40");
+    expect(fieldNamed(sheetOf(draw()), "-price").props.value).toBe("195,000");
     type(fieldNamed(sheetOf(draw()), "-note"), "  \n ");
     await send();
     // Blank by the app's trim, which takes U+0085 as JavaScript's does not.
@@ -274,7 +278,6 @@ describe("«سعر جديد», either side's", () => {
     expect(said).toEqual([
       "اكتب سعرًا صحيحًا بالأرقام",
       "هذا هو السعر الحالي، اكتب سعرًا مختلفًا",
-      "اكتب مدة صحيحة بالأيام",
       "اكتب رسالة مع السعر",
       "اكتب رسالة مع السعر",
       "الرسالة أطول من 280 حرفًا",
@@ -286,7 +289,7 @@ describe("«سعر جديد», either side's", () => {
     await send();
     expect(engines.quote.respond).toHaveBeenCalledTimes(1);
     expect(engines.quote.respond.mock.calls[0][2]).toEqual({
-      kind: "counter", price: 195000, durationDays: 40, note: "آخر سعر لدي",
+      kind: "counter", price: 195000, durationDays: 0, note: "آخر سعر لدي",
       proposedStages: [{ ...STAGES[0], amount: 100000 }, { ...STAGES[1], amount: 95000 }],
     });
     expect([router.refresh.mock.calls.length, onDone.mock.calls.length]).toEqual([1, 1]);
@@ -299,7 +302,7 @@ describe("«سعر جديد», either side's", () => {
     type(fieldNamed(sheetOf(draw()), "-note"), `${"ب".repeat(279)}😀`);
     expect(text(sheetOf(draw()))).toContain("280 / 280");
     await press(sheetOf(draw()), "إرسال السعر");
-    expect(engines.offers.respond!.mock.calls[0][2]).toEqual({ kind: "counter", price: 192000, durationDays: 45, note: `${"ب".repeat(279)}😀` });
+    expect(engines.offers.respond!.mock.calls[0][2]).toEqual({ kind: "counter", price: 192000, durationDays: 0, note: `${"ب".repeat(279)}😀` });
   });
 
   it("the customer's «سعر مقابل»: no milestones on their sheet, even on a staged offer, and none sent", async () => {
@@ -308,9 +311,8 @@ describe("«سعر جديد», either side's", () => {
     const sheet = sheetOf(draw());
     expect(text(sheet)).toContain("سعر جديد");
     expect(text(sheet)).not.toContain("عدّل مبالغ المراحل");
-    expect(fields(sheet).map((f) => String(f.props.id).replace(/^price-talk-new-q1/, ""))).toEqual(["-price", "-days", "-note"]);
+    expect(fields(sheet).map((f) => String(f.props.id).replace(/^price-talk-new-q1/, ""))).toEqual(["-price", "-note"]);
     type(fieldNamed(sheet, "-price"), "180000");
-    type(fieldNamed(sheetOf(draw()), "-days"), "");
     type(fieldNamed(sheetOf(draw()), "-note"), "ميزانيتي أقل");
     await press(sheetOf(draw()), "إرسال السعر");
     expect(engines.offers.respond!.mock.calls[0][2]).toEqual({ kind: "counter", price: 180000, durationDays: 0, note: "ميزانيتي أقل" });
@@ -322,7 +324,7 @@ describe("«سعر جديد», either side's", () => {
     type(fieldNamed(sheetOf(draw()), "-price"), "197000");
     type(fieldNamed(sheetOf(draw()), "-note"), "بعد مراجعة الكميات");
     await press(sheetOf(draw()), "إرسال السعر");
-    expect(engines.quote.respond.mock.calls[0][2]).toEqual({ kind: "counter", price: 197000, durationDays: 45, note: "بعد مراجعة الكميات" });
+    expect(engines.quote.respond.mock.calls[0][2]).toEqual({ kind: "counter", price: 197000, durationDays: 0, note: "بعد مراجعة الكميات" });
   });
 
   it("filed: the sheet's check, then it closes after a beat; the answers stay down with the check on «سعر آخر» until the page reads again", async () => {
@@ -430,7 +432,7 @@ describe("a Firebase build's engine, which has the customer's counter only", () 
     type(fieldNamed(sheetOf(draw()), "-price"), "191000");
     type(fieldNamed(sheetOf(draw()), "-note"), "عرضي الأخير");
     await press(sheetOf(draw()), "إرسال السعر");
-    expect(counter.mock.calls[0]).toEqual([{ customerPhone: "", id: P, customerName: "أبو محمد" }, expect.anything(), { kind: "counter", price: 191000, durationDays: 45, note: "عرضي الأخير" }]);
+    expect(counter.mock.calls[0]).toEqual([{ customerPhone: "", id: P, customerName: "أبو محمد" }, expect.anything(), { kind: "counter", price: 191000, durationDays: 0, note: "عرضي الأخير" }]);
     H.store = new Map();
     await press(draw(), "قبول السعر 195,000 ريال");
     expect(alerts(draw())).toEqual(["تعذر إرسال ردك، حاول مرة أخرى"]);

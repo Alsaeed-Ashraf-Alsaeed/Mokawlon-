@@ -932,15 +932,15 @@ describe("the offers' components, after the W-2o review", () => {
     expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("// closed — said as it is, and the list read again, since what it refused has changed.");
   });
 
-  it("a counter past D15's days is refused before sending, in the app's words (N3)", async () => {
-    // price talks (owner 18 Nov): the counter is «سعر جديد»'s now, whose rules are asked before a byte (priceTalkRules.ts,
-    // the app's price_talk_sheets.dart: priceTalkWords.test.ts holds its words to the Dart, priceTalkActions.test.ts its
-    // press). Past the bound refused in the app's line; the bound itself goes.
+  it("a counter asks no days since a86f48bd7 (a round is about the price), and sends none: N3's bound has no field left to guard", async () => {
+    // price talks (owner 18 Nov): the counter is «سعر جديد»'s, whose rules are asked before a byte (priceTalkRules.ts, the
+    // app's price_talk_sheets.dart). The app dropped its days field (the offer plan §6: a period is two dates and a round
+    // moves none of them), so the site's refusal of days past D15's bound went with it; D15 still bounds what it takes.
     const { newPriceProblem } = await import("@/components/offers/priceTalkRules");
-    const draft = (days: string) => ({ price: "14000", days, note: "أقل قليلاً", amounts: null });
-    expect(newPriceProblem(draft("3651"), 15000)).toBe("اكتب مدة صحيحة بالأيام");
-    expect(newPriceProblem(draft("3650"), 15000)).toBeNull();
-    expect(read("components/offers/priceTalkRules.ts")).toContain("if (days < 0 || days > MAX_QUOTE_DURATION_DAYS) return DAYS_INVALID_LINE;");
+    expect(newPriceProblem({ price: "14000", note: "أقل قليلاً", amounts: null }, 15000)).toBeNull();
+    expect(read("components/offers/priceTalkRules.ts")).not.toContain("DAYS_INVALID_LINE");
+    expect(read("components/offers/PriceTalkSheets.tsx")).toContain("durationDays: 0,");
+    expect(repo("mobile-app/lib/ui/widgets/quotes/price_talk_sheets.dart")).not.toContain("'اكتب مدة صحيحة بالأيام'");
     // D15's own body: the days it takes, the bound the form now refuses past.
     const routes = repo("backend/api/src/request-routes.ts");
     const d15 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/applications/:appId/rounds'"));
