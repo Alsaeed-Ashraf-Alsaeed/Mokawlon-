@@ -59,6 +59,7 @@ import { TAP_BAND } from "@/components/tapBand";
 import { searchProjectTypes } from "@/lib/models/projectTypeSearch";
 import { TYPE_STEP, typeCardHint, typesShown } from "@/lib/models/requestTypeStep";
 import { ChoiceCards, FamilyTiles, StepLabel, TypeSearch } from "./RequestTypePicker";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 const MAX_TRADES = 5;
 
@@ -469,6 +470,9 @@ export function RequestForm({
       if (existing && offers > 0 && !window.confirm(`${OFFERS_BEFORE_EDIT_TITLE}\n\n${offersBeforeEditLine(offers)}`)) {
         return;
       }
+      // Nafath before the write (requireNafath; 0498): a new project and an edit alike, the sheet over the form, which goes on
+      // once verified. Closed unverified, nothing is sent and the form stays as it is.
+      if (!(await requireNafath())) return;
 
       // A new project keeps a photo only by an upload of the customer's own: one carried in by its address (an idea's or
       // a book's, through «اطلب هذا», or an old draft's) is fetched and sent up as theirs first (the app's _copyUnsent,
