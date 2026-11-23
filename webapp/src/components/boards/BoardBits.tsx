@@ -4,7 +4,7 @@
 "use client";
 
 import { useId } from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { MEDIUM, seconds } from "@/lib/motion";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { useBoard } from "./BoardScope";
@@ -23,14 +23,38 @@ const plainClick = (e: React.MouseEvent) =>
   !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
 
 /**
- * The offer tabs — the board's primary tab, a page each with its own canonical, so real links a crawler follows —
- * with one underline that slides to the tab chosen. The other filters ride along, as the app's tab keeps them.
+ * The offer tabs — the board's primary tab, a page each with its own canonical, so real links a crawler follows. The
+ * other filters ride along, as the app's tab keeps them.
+ *
+ * Two looks. `tabs` (the goods board): one underline that slides to the tab chosen. `chips` (the property board, the
+ * app's a153f1b03; owner, 20 Nov 2026: «the selections for sale for rent required smaller too»): the app's smaller
+ * chips, 32px where the tabs are 48, and no ✓ — the chosen one is its tint fill, which slides to it, and its bold accent
+ * label, the others outlined in their own weight. Every chip keeps the same padding chosen or not, so choosing one never
+ * widens it (the app's ✓ made the chosen chip half as wide again). Each answers a 44px finger through its band
+ * (`TAP_BAND`), and the scroller keeps 6px above and below the chips so it does not clip the band it holds.
  */
-export function BoardTabs({ label, tabs }: { label: string; tabs: { key: string; label: string; href: string; active: boolean }[] }) {
+export function BoardTabs({
+  label,
+  tabs,
+  look = "tabs",
+}: {
+  label: string;
+  tabs: { key: string; label: string; href: string; active: boolean }[];
+  look?: "tabs" | "chips";
+}) {
   const { navigate } = useBoard();
   const id = useId();
+  const still = useReducedMotion();
+  const chips = look === "chips";
   return (
-    <nav aria-label={label} className="flex gap-1 overflow-x-auto border-b border-line/70 pt-6 [scrollbar-width:none]">
+    <nav
+      aria-label={label}
+      className={
+        chips
+          ? "-mx-1 flex gap-1.5 overflow-x-auto px-1 py-1.5 [scrollbar-width:none]"
+          : "flex gap-1 overflow-x-auto border-b border-line/70 pt-6 [scrollbar-width:none]"
+      }
+    >
       {tabs.map((tab) => (
         <a
           key={tab.key}
@@ -41,19 +65,31 @@ export function BoardTabs({ label, tabs }: { label: string; tabs: { key: string;
             e.preventDefault();
             if (!tab.active) navigate(tab.href);
           }}
-          className={`relative shrink-0 rounded-t-2xl px-5 py-3 text-[15px] font-semibold transition-colors duration-(--duration-fast) ${
-            tab.active ? "text-accent" : "text-ink-muted hover:bg-ground hover:text-ink"
-          }`}
+          className={
+            chips
+              ? `relative inline-flex h-8 shrink-0 items-center rounded-full border px-3.5 text-[13px] ${TAP_BAND} transition-[color,border-color,transform,scale] duration-(--duration-fast) active:scale-95 ${
+                  tab.active
+                    ? "border-transparent font-bold text-accent"
+                    : "border-line font-medium text-ink-muted hover:border-accent/40 hover:text-ink"
+                }`
+              : `relative shrink-0 rounded-t-2xl px-5 py-3 text-[15px] font-semibold transition-colors duration-(--duration-fast) ${
+                  tab.active ? "text-accent" : "text-ink-muted hover:bg-ground hover:text-ink"
+                }`
+          }
         >
-          {tab.label}
           {tab.active && (
             <motion.span
               layoutId={`${id}-tab`}
-              transition={spring}
+              transition={still ? { duration: 0 } : spring}
               aria-hidden="true"
-              className="absolute inset-x-3 -bottom-px h-[3px] rounded-t-full bg-accent"
+              className={
+                chips
+                  ? "absolute -inset-px rounded-full bg-tint"
+                  : "absolute inset-x-3 -bottom-px h-[3px] rounded-t-full bg-accent"
+              }
             />
           )}
+          {chips ? <span className="relative">{tab.label}</span> : tab.label}
         </a>
       ))}
     </nav>
@@ -90,23 +126,28 @@ export function SearchBox({ placeholder }: { placeholder: string }) {
   );
 }
 
-/** The board's two views, stated rather than hidden: «قائمة» here, «خريطة» a link away (the app's switch). */
+/**
+ * The board's two views, stated rather than hidden: «قائمة» here, «خريطة» a link away (the app's switch). Lower since
+ * the app's a153f1b03 (owner, 20 Nov 2026: «make the toggle bewlo it has a lower hight»): 32px where it was 44 (the
+ * app's 43 -> 29), a 2px rim round 28px segments, a 12px label and a 14px icon. «خريطة» still answers a 44px finger
+ * through its band (`TAP_BAND`); «قائمة» is where the reader already is, and no target.
+ */
 export function ViewSwitch({ list, map, mapHref }: { list: string; map: string; mapHref: string }) {
   return (
-    <div className="flex shrink-0 items-center rounded-full bg-tint/45 p-1">
+    <div className="flex shrink-0 items-center rounded-full bg-tint/45 p-0.5">
       <span
         aria-current="page"
-        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-bold text-accent shadow-soft"
+        className="inline-flex h-7 items-center gap-1 rounded-full bg-white px-3 text-[12px] font-bold text-accent shadow-soft"
       >
-        <ListIcon size={16} />
+        <ListIcon size={14} />
         {list}
       </span>
       <Link
         href={mapHref}
         spinner={false}
-        className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold text-ink-muted transition-colors duration-(--duration-fast) hover:text-accent"
+        className={`relative inline-flex h-7 items-center gap-1 rounded-full px-3 text-[12px] font-bold text-ink-muted ${TAP_BAND} transition-colors duration-(--duration-fast) hover:text-accent`}
       >
-        <MapIcon size={16} />
+        <MapIcon size={14} />
         {map}
       </Link>
     </div>

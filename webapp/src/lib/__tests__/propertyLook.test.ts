@@ -29,8 +29,10 @@ const cls = (el: El) => String(el.props.className ?? "");
 describe("the board's heading", () => {
   it("is the offer's own title, a noun in each, as its <title> and its list say it", () => {
     const board = site("app/properties/(board)/page.tsx");
-    expect(board).toContain("title={OFFER_SEO[offerGroup].title}");
-    expect(board).not.toContain("title={`${OFFER_GROUP_LABEL[offerGroup]} في السعودية`}");
+    // No title row since the app's a153f1b03 (owner, 20 Nov 2026): the heading is a crawler's and a screen reader's,
+    // and still the offer's own title (propertyBoardTop.test.ts holds the rest of the board's top).
+    expect(board).toContain('<h1 className="sr-only">{OFFER_SEO[offerGroup].title}</h1>');
+    expect(board).not.toContain("{`${OFFER_GROUP_LABEL[offerGroup]} في السعودية`}");
     expect(board).toContain('title: "عقارات للبيع في السعودية"');
     expect(board).toContain('title: "عقارات للإيجار في السعودية"');
   });

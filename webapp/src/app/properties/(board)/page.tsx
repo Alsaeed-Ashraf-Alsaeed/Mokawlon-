@@ -6,7 +6,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { listPropertyCards, type PropertyCardsPage } from "@/lib/data/propertyCards";
 import { PropertyCard } from "@/components/PropertyCard";
 import { PropertyFilters } from "@/components/properties/PropertyFilters";
-import { PageHero } from "@/components/layout/PageHero";
+import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { Toolbar } from "@/components/layout/Toolbar";
 import { AppendList, type MorePage } from "@/components/layout/AppendList";
@@ -24,6 +24,7 @@ import { MAP_WORDS, PROPERTY_BOARD } from "@/lib/models/boardWords";
 import { BoardScope } from "@/components/boards/BoardScope";
 import { BoardResults } from "@/components/boards/BoardResults";
 import { BoardEmpty, BoardTabs, ClearFiltersAndSearch, ViewSwitch } from "@/components/boards/BoardBits";
+import { TAP_BAND } from "@/components/boards/tapBand";
 import { BOARD_GRID, BoardSkeleton } from "@/components/boards/BoardSkeleton";
 
 /**
@@ -35,8 +36,14 @@ import { BOARD_GRID, BoardSkeleton } from "@/components/boards/BoardSkeleton";
  * The URL is the state (`boardFilters.ts`): a filter applied is one navigation and one board read, and the same string
  * takes the filters to the map and back.
  *
- * Read cost: one G1 page per render (Postgres: a keyset query, ~a few hundred buffers) plus the place index, held;
- * «عرض المزيد» one page more; coming back to the tab reads the board again, quietly (`BoardScope`).
+ * Its top is the app's (a153f1b03; owner, 20 Nov 2026: «in the properties page remove the title properites and make the
+ * toggle bewlo it has a lower hight and the selections for sale for rent required smaller too»): no title row — the
+ * heading stays, for a crawler and a screen reader, as the map's does — then one low row: from sm the trail home at its
+ * start (the app's back arrow; on a phone the site's header is the way back), the lower list/map switch and «أضف عقارك»
+ * at its end; then the offer as smaller chips; then the bar. The same order at every width, as the app's.
+ *
+ * Read cost: one G1 page per render (Postgres: `property_board_page`, ~a few hundred buffers) plus the place index,
+ * held; «عرض المزيد» one page more; coming back to the tab reads the board again, quietly (`BoardScope`).
  */
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -145,42 +152,47 @@ export default async function PropertiesPage({ searchParams }: { searchParams: S
           dangerouslySetInnerHTML={{ __html: jsonLdScript(propertiesItemList(cards, OFFER_SEO[offerGroup].title)) }}
         />
       )}
-      <PageHero
-        crumbs={[{ label: "الرئيسية", href: "/" }, { label: "العقارات" }]}
-        eyebrow="لوحة العقارات"
-        // The offer's own words, a noun in each («عقارات للبيع في السعودية»), as its <title> and its list say them.
-        title={OFFER_SEO[offerGroup].title}
-        lede="إعلانات عقارية مرخّصة من ملاك ووسطاء، تتم مراجعتها قبل النشر — من الغرفة إلى المجمع التجاري."
-        action={
-          <Link href="/me/properties/new" className="btn btn-primary">
-            {PROPERTY_BOARD.addProperty}
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </Link>
-        }
-      />
-
       <Container width="wide">
         <BoardScope>
-          <BoardTabs
-            label="نوع العرض"
-            tabs={OFFER_TABS.map((tab) => ({
-              key: tab,
-              label: OFFER_GROUP_LABEL[tab],
-              // Through the one rule: a tab drops the type it cannot hold and the type's filters it does not ask.
-              href: boardHref("/properties", boardWith(filters, { offerGroup: tab })),
-              active: tab === offerGroup,
-            }))}
-          />
+          {/* No title row (the owner, 20 Nov): the offer's own title, the one its <title> and its list say, for a
+              crawler and a screen reader only. */}
+          <h1 className="sr-only">{OFFER_SEO[offerGroup].title}</h1>
 
-          {/* On a phone the two views' switch has a row of its own above the bar, as the app's sits at the top. */}
-          <div className="flex justify-center pt-4 sm:hidden">
+          {/* One low row: the trail at its start, the two views' switch and «أضف عقارك» at its end. On a phone the
+              trail gives its place to them (the header is the way back there); its markup stays for a crawler. */}
+          <div className="rise-in flex items-center gap-3 pt-4 sm:pt-6">
+            <div className="hidden min-w-0 flex-1 sm:block">
+              <Breadcrumbs items={[{ label: "الرئيسية", href: "/" }, { label: "العقارات" }]} />
+            </div>
             <ViewSwitch list={PROPERTY_BOARD.listView} map={PROPERTY_BOARD.mapView} mapHref={boardHref("/properties/map", filters)} />
+            {/* As low as the switch beside it on a phone too: its band, not the buttons' 44px floor, takes the finger. */}
+            <Link
+              href="/me/properties/new"
+              className={`btn btn-primary relative ms-auto h-8 shrink-0 gap-1.5 px-4 py-0 text-[13px] font-bold max-sm:min-h-0 sm:ms-0 ${TAP_BAND}`}
+            >
+              {PROPERTY_BOARD.addProperty}
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </Link>
+          </div>
+
+          <div className="mt-2">
+            <BoardTabs
+              label="نوع العرض"
+              look="chips"
+              tabs={OFFER_TABS.map((tab) => ({
+                key: tab,
+                label: OFFER_GROUP_LABEL[tab],
+                // Through the one rule: a tab drops the type it cannot hold and the type's filters it does not ask.
+                href: boardHref("/properties", boardWith(filters, { offerGroup: tab })),
+                active: tab === offerGroup,
+              }))}
+            />
           </div>
 
           <Toolbar>
-            <PropertyFilters filters={filters} mapHref={boardHref("/properties/map", filters)} />
+            <PropertyFilters filters={filters} />
           </Toolbar>
 
           <div className="pb-[var(--section-y)] pt-9">

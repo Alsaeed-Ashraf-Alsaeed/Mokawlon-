@@ -11,25 +11,24 @@ import {
 import { PROPERTY_BOARD } from "@/lib/models/boardWords";
 import { useBoard } from "@/components/boards/BoardScope";
 import { AppliedPills, FiltersButton } from "@/components/boards/AppliedPills";
-import { SearchBox, ViewSwitch } from "@/components/boards/BoardBits";
+import { SearchBox } from "@/components/boards/BoardBits";
 import { PropertyFiltersSheet } from "./PropertyFiltersSheet";
 
 /**
  * The property board's bar (owner, 17 Nov 2026): the search box and, beside it, «الفلاتر» with the count of what
- * narrows or orders the board, so nothing applied is ever out of sight; the list/map switch; and under them a pill
- * for each filter applied. «الفلاتر» and a pill's label open the one drawer (`PropertyFiltersSheet`); a pill's «×»
- * lifts that one filter, «مسح الكل» every one but the offer — each ONE navigation and one board read.
+ * narrows or orders the board, so nothing applied is ever out of sight; and under them a pill for each filter
+ * applied. «الفلاتر» and a pill's label open the one drawer (`PropertyFiltersSheet`); a pill's «×» lifts that one
+ * filter, «مسح الكل» every one but the offer — each ONE navigation and one board read.
  *
- * [base] is the view the filters apply to. On a phone the list/map switch sits above the bar, out of its sticky row
- * (the page draws it); the map draws its own bar over the streets and opens the same drawer.
+ * [base] is the view the filters apply to. The list/map switch is not here: it sits in the board's top row at every
+ * width, above the offer chips, as the app's (a153f1b03). The map draws its own bar over the streets and opens the
+ * same drawer.
  */
 export function PropertyFilters({
   filters,
-  mapHref,
   base = "/properties",
 }: {
   filters: BoardFilters;
-  mapHref: string;
   base?: string;
 }) {
   const { navigate } = useBoard();
@@ -42,9 +41,6 @@ export function PropertyFilters({
       <div className="flex items-center gap-2.5">
         <SearchBox placeholder={PROPERTY_BOARD.search} />
         <FiltersButton active={activeCount(filters)} open={open} onClick={() => setOpen(true)} />
-        <div className="hidden sm:block">
-          <ViewSwitch list={PROPERTY_BOARD.listView} map={PROPERTY_BOARD.mapView} mapHref={mapHref} />
-        </div>
       </div>
       <div className="flex items-start gap-3 [&:has(li)]:mt-3">
         <div className="min-w-0 flex-1">

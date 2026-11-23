@@ -41,8 +41,40 @@ export function BoardSkeleton({ count = 8 }: { count?: number }) {
   );
 }
 
-/** A board page while it loads: the header band, the tabs, the bar, then the cards. */
-export function BoardPageSkeleton({ tabs = 4 }: { tabs?: number }) {
+/**
+ * A board page while it loads, shaped like the page it stands for. `hero` (the goods board): the header band, the
+ * underlined tabs, the bar, then the cards. `compact` (the property board since the app's a153f1b03): no header band —
+ * the low top row (from sm the trail, then the switch and «أضف عقارك»), the offer chips, the bar with no switch in it,
+ * then the cards.
+ */
+export function BoardPageSkeleton({ tabs = 4, look = "hero" }: { tabs?: number; look?: "hero" | "compact" }) {
+  if (look === "compact") {
+    return (
+      <div aria-busy="true" aria-label="جاري التحميل">
+        <div className="mx-auto max-w-wide px-5 pb-20 sm:px-8 lg:px-10">
+          <div className="flex items-center gap-3 pt-4 sm:pt-6">
+            <div className="hidden flex-1 sm:block">
+              <div className="shimmer h-3 w-28 rounded-full opacity-50" />
+            </div>
+            <div className="shimmer h-8 w-36 rounded-full opacity-40" />
+            <div className="shimmer ms-auto h-8 w-28 rounded-full opacity-50 sm:ms-0" />
+          </div>
+          <div className="mt-2 flex gap-1.5 py-1.5">
+            {Array.from({ length: tabs }, (_, i) => (
+              <div key={i} className="shimmer h-8 w-16 rounded-full opacity-40" />
+            ))}
+          </div>
+          <div className="flex items-center gap-2.5 border-b border-line/70 py-4">
+            <div className="shimmer h-11 flex-1 rounded-full opacity-30" />
+            <div className="shimmer h-11 w-28 rounded-full opacity-40" />
+          </div>
+          <div className="pt-9">
+            <BoardSkeleton />
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div aria-busy="true" aria-label="جاري التحميل">
       <div className="border-b border-line/60 bg-ground">

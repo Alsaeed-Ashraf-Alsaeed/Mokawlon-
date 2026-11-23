@@ -12,9 +12,9 @@ import { BoardPageSkeleton } from "@/components/boards/BoardSkeleton";
  * before a byte is sent; on a client navigation `AppLink`'s spinner and the progress bar cover the wait.
  * `loadingBoundary.test.ts` holds every `loading.tsx` to this.
  *
- * Cards shaped like the board's own, in the board's grid, under the tabs and the bar: nothing moves when the real
- * page replaces it.
+ * Cards shaped like the board's own, in the board's grid, under the board's low top row, its offer chips and the bar
+ * (`compact`: no header band since the app's a153f1b03): nothing moves when the real page replaces it.
  */
 export default function Loading() {
-  return <BoardPageSkeleton />;
+  return <BoardPageSkeleton look="compact" />;
 }
