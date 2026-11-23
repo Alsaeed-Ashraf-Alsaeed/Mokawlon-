@@ -315,7 +315,7 @@ const plain = "w-full min-w-0 rounded-xl px-3 py-2 text-[14px] text-black/85 out
 function RemoveButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
   return (
     <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onPress}
-      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-black/45 transition-[background-color,transform] duration-fast hover:bg-black/5 active:scale-95 disabled:opacity-40">
+      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-black/45 transition-[background-color,transform,scale] duration-fast hover:bg-black/5 active:scale-95 disabled:opacity-40">
       <QuoteIcon name="close" className="h-[18px] w-[18px]" />
     </button>
   );
