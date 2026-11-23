@@ -498,29 +498,34 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   }
 
   Widget _suggestionsList() {
+    // A Material, not a coloured Container: the rows are ListTiles, which paint their ink on the nearest Material, so a
+    // painted box between them hid the tap's splash (and Flutter's own check says so).
     return Container(
       margin: EdgeInsets.only(top: 6.h),
-      decoration: BoxDecoration(
+      child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14.r),
-        border: Border.all(color: AppTheme.border),
-      ),
-      child: Column(
-        children: <Widget>[
-          for (final _PlaceSuggestion suggestion in _suggestions)
-            ListTile(
-              dense: true,
-              leading: Icon(Icons.place_outlined,
-                  size: 18.r, color: AppTheme.accent),
-              title: Text(
-                suggestion.description,
-                style: TextStyle(fontSize: 12.5.r),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14.r),
+          side: BorderSide(color: AppTheme.border),
+        ),
+        child: Column(
+          children: <Widget>[
+            for (final _PlaceSuggestion suggestion in _suggestions)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.place_outlined,
+                    size: 18.r, color: AppTheme.accent),
+                title: Text(
+                  suggestion.description,
+                  style: TextStyle(fontSize: 12.5.r),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () => _pickSuggestion(suggestion),
               ),
-              onTap: () => _pickSuggestion(suggestion),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

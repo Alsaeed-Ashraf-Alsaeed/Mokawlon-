@@ -22,9 +22,10 @@ import 'package:real_state/ui/widgets/properties/location_picker.dart';
 import 'package:real_state/ui/widgets/properties/pin_map.dart';
 
 class _Host extends StatefulWidget {
-  const _Host({super.key, required this.value, this.subject = 'العقار'});
+  const _Host({super.key, required this.value, this.subject = 'العقار', this.showPlaceField = false});
   final PropertyLocation value;
   final String subject;
+  final bool showPlaceField;
   @override
   State<_Host> createState() => _HostState();
 }
@@ -37,7 +38,7 @@ class _HostState extends State<_Host> {
         body: SingleChildScrollView(
           child: PropertyLocationPicker(
             value: widget.value,
-            showPlaceField: false,
+            showPlaceField: widget.showPlaceField,
             subject: widget.subject,
             pinRequired: true,
             onChanged: (PropertyLocation _) {},
@@ -46,7 +47,8 @@ class _HostState extends State<_Host> {
       );
 }
 
-Future<GlobalKey<_HostState>> _pump(WidgetTester tester, PropertyLocation value, {String subject = 'العقار'}) async {
+Future<GlobalKey<_HostState>> _pump(WidgetTester tester, PropertyLocation value,
+    {String subject = 'العقار', bool showPlaceField = false}) async {
   MapsConfig.debugCanRenderMaps = true;
   addTearDown(() => MapsConfig.debugCanRenderMaps = null);
   tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
@@ -57,7 +59,7 @@ Future<GlobalKey<_HostState>> _pump(WidgetTester tester, PropertyLocation value,
     designSize: const Size(400, 800),
     builder: (BuildContext context, Widget? _) => MaterialApp(
       locale: const Locale('ar'),
-      home: Directionality(textDirection: TextDirection.rtl, child: _Host(key: key, value: value, subject: subject)),
+      home: Directionality(textDirection: TextDirection.rtl, child: _Host(key: key, value: value, subject: subject, showPlaceField: showPlaceField)),
     ),
   ));
   await tester.pump();
@@ -235,6 +237,75 @@ void main() {
       expect(PlaceSearch.cityIn('الرياض'), 'الرياض');
       expect(PlaceSearch.cityIn('مكة المكرمة'), 'مكـة المكرمة');
       expect(PlaceSearch.cityIn('مدينة لا وجود لها'), '');
+    });
+  });
+
+  group('choosing a search result (the geocoder answered over HTTP)', () {
+    Map<String, dynamic> result(String text, double lng, double lat, {String type = 'locality', String city = 'الرياض'}) =>
+        <String, dynamic>{
+          'place_name': '$text، $city، السعودية',
+          'text': text,
+          'place_type': <String>[type],
+          'center': <double>[lng, lat],
+          'context': <Map<String, String>>[
+            <String, String>{'id': 'place.1', 'text': city},
+          ],
+        };
+
+    Future<void> search(WidgetTester tester, PropertyLocation v, List<Map<String, dynamic>> features,
+        {List<Uri>? seen, bool showPlaceField = false, required Future<void> Function() then}) async {
+      await http.runWithClient(() async {
+        await _pump(tester, v, showPlaceField: showPlaceField);
+        await tester.enterText(find.byType(TextField).last, 'النرجس');
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+        await then();
+      }, () => MockClient((http.Request r) async {
+            seen?.add(r.url);
+            return http.Response(jsonEncode(<String, dynamic>{'features': features}), 200,
+                headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+          }));
+    }
+
+    testWidgets('asked once-encoded, with the picked city, leaning on it; a result that IS a district fills the district', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      final List<Uri> seen = <Uri>[];
+      await search(tester, v, <Map<String, dynamic>>[result('حي النرجس', 46.627, 24.921)], seen: seen, then: () async {
+        expect(seen, isNotEmpty);
+        expect(Uri.decodeComponent(seen.last.path), endsWith('/النرجس، الرياض.json'));
+        expect(seen.last.path, isNot(contains('%25')));
+        final List<String> near = seen.last.queryParameters['proximity']!.split(',');
+        expect(double.parse(near[1]), closeTo(PlaceCentres.of('الرياض')!.lat, 0.5), reason: 'it leaned on the picked city');
+        await tester.tap(find.textContaining('النرجس، الرياض').last);
+        await tester.pumpAndSettle();
+      });
+      expect(v.district, 'النرجس', reason: 'a search for a district answers with the district itself, in the list\'s spelling');
+      expect(v.lat, 24.921);
+      expect(v.lng, 46.627);
+    });
+
+    testWidgets('a result far from the picked city is asked about, and declined it is not taken', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await search(tester, v, <Map<String, dynamic>>[result('الروضة', 39.19, 21.49, city: 'جدة')], then: () async {
+        await tester.tap(find.textContaining('الروضة').last);
+        await tester.pumpAndSettle();
+        expect(find.text('الموقع بعيد عن المكان المختار'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey<String>('pinFarElsewhere')));
+        await tester.pumpAndSettle();
+      });
+      expect(v.hasPin, isFalse);
+      expect(v.district, '');
+    });
+
+    testWidgets('with no city picked, the result\'s city fills it (the vocabulary\'s spelling)', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation();
+      await search(tester, v, <Map<String, dynamic>>[result('حي النرجس', 46.627, 24.921)], showPlaceField: true, then: () async {
+        await tester.tap(find.textContaining('النرجس، الرياض').last);
+        await tester.pumpAndSettle();
+      });
+      expect(v.city, 'الرياض');
+      expect(v.district, 'النرجس');
+      expect(v.hasPin, isTrue);
     });
   });
 
