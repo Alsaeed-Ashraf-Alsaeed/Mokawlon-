@@ -105,6 +105,15 @@ describe("a visitor who arrives signed out proves their number first, as the app
   });
 });
 
+describe("the project form opens on the funnel's budget", () => {
+  it("a NEW project opens on the page's pair (zero is unstated); an edit opens on its own, whatever the funnel hands (the form's source, since its budget fields are drawn only once a type is chosen)", () => {
+    const form = read("components/me/RequestForm.tsx");
+    expect(form).toContain('existing ? (existing.budgetMin > 0 ? String(existing.budgetMin) : "") : budget && budget.min > 0 ? String(budget.min) : "",');
+    expect(form).toContain('existing ? (existing.budgetMax > 0 ? String(existing.budgetMax) : "") : budget && budget.max > 0 ? String(budget.max) : "",');
+    expect(form).toContain("budget = null,");
+  });
+});
+
 describe("the funnel sends NOTHING of its own: the project form's one D3 carries the full brief", () => {
   it("no `publish` in either engine, no `similarOpen`, no `enrich`, no `?enrich=1`, no edit page of a waiting project to open", () => {
     for (const f of ["components/quote/quoteEngine.ts", "components/quote/apiQuoteEngine.ts", "components/quote/firebaseQuoteEngine.ts", "components/QuoteRequestForm.tsx"]) {

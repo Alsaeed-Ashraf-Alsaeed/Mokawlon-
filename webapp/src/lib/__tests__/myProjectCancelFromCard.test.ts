@@ -272,7 +272,8 @@ describe("the two steps, from the card", () => {
     expect(actions).toContain('} from "@/components/me/CancelProject";');
     expect(actions).toContain("const step = cancelSteps(hired)[cancelStep - 1];");
     expect(actions).toContain("const answer = cancelAnswer(cancelStep, yes);");
-    expect(actions).toContain("const done = await sendCancel(date);");
+    // The same door, told a taken-down project is read-only (0384, 0511): `sendCancel` sends none for it.
+    expect(actions).toContain("const done = await sendCancel(date, { takenDown });");
     expect(actions).toContain("const name = await hiredContractor(date);");
   });
 });

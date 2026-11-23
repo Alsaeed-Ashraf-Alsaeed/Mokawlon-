@@ -117,9 +117,9 @@ describe("the customer's project page, design F", () => {
 
   it("«حذف» at the top, and «عدّل وأعد الإرسال» only on a refused project, by the project's id; «مشروعك» to its publisher", async () => {
     const els = await draw();
-    expect(of(els, ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: null, deletable: true }]);
+    expect(of(els, ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: null, deletable: true, takenDown: false }]);
     stood.found = project({ status: "rejected" });
-    expect(of(await draw(), ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: `/me/requests/${P}/edit`, deletable: true }]);
+    expect(of(await draw(), ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: `/me/requests/${P}/edit`, deletable: true, takenDown: false }]);
     expect(of(els, PageBand).map((e) => e.props.children)).toEqual(["مشروعك"]);
   });
 });

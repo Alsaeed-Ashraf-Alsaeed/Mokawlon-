@@ -230,7 +230,8 @@ describe("a form opened before the hire and sent after it (the edit page, /me/re
     const error = { code: "conflict", reason: "edit_hired" };
     api({ ...CATALOGUES, [`PATCH /api/v1/requests/${P}`]: [409, { error }] });
     const done = await apiRequestEngine.save(askedServiceFromJson({}, { id: P }), FIELDS, null, KEPT);
-    expect(done).toEqual({ ok: false, message: SENTENCE, refusal: { status: 409, error } });
+    // A 409 says the page must read the project again (0511, APP-FAIL-TIMEOUT): the engine's `reread`, which the form acts on.
+    expect(done).toEqual({ ok: false, message: SENTENCE, refusal: { status: 409, error }, reread: true });
     expect(problemsFromApi({ status: 409, error })).toEqual([]);
     // The form says the engine's line when the refusal names no field (RequestForm's submit), and the server answers it so.
     expect(repo("webapp/src/components/me/RequestForm.tsx")).toContain('setError(named.length > 0 ? "" : done.message);');
