@@ -353,3 +353,85 @@ describe("the words are the app's (negotiation_thread.dart at df402eb95)", () =>
     ]) expect(section, w).toContain(w);
   });
 });
+
+// The path's dots and lines as the app draws them (path_step.dart: the dot is the step's colour where the step is `now`, that
+// colour at 12% over white otherwise; the line down from it is every step's but the last's), in the colours of negotiation_thread.dart.
+// The words were pinned, the colours only as Dart text (B1, B2 and C1 of the second review of push #6 kept every test green: the
+// two sides' prices swapped, the visit in the accent, the last step drawing a line down).
+describe("the path's dots and lines, step by step (path_step.dart, negotiation_thread.dart)", () => {
+  /** Each step's dot classes and whether it draws a line down, by the step's key. */
+  const dots = (html: string): Record<string, { dot: string; line: boolean }> => Object.fromEntries(
+    body(html).split('<li data-step="').slice(1).map((chunk) => {
+      const dot = /<span aria-hidden="true" class="absolute start-0 top-0 grid size-8 place-items-center rounded-full ([^"]*)"/.exec(chunk)?.[1] ?? "";
+      return [chunk.slice(0, chunk.indexOf('"')), { dot, line: chunk.includes("absolute bottom-0 start-[15px]") }];
+    }));
+  /** The dot of a step that is `now`: filled; and of one that is not: its colour at 12% over white, the icon in the colour. */
+  const filled = (hex: string) => `bg-[${hex}] text-white shadow-soft`;
+  const AMBER = "B26A00", BLUE = "1565C0";
+  const ACCENT_SOFT = "bg-accent-soft text-accent";
+  const AMBER_SOFT = "bg-[#FBF0E0] text-[#B26A00]";
+  const BLUE_SOFT = "bg-[#E3EDF9] text-[#1565C0]";
+  const AT = "2026-11-20T09:00:00.000Z";
+  const card = createElement("div", { "data-visit-card": "" }, "بطاقة المعاينة");
+
+  it("the colours are the Dart's: amber, blue, green and red as written, the greys and the blue-grey as Material's shades", () => {
+    const d = dart("ui/widgets/quotes/negotiation_thread.dart");
+    for (const w of [
+      "const Color _amber = Color(0xFFB26A00);", "const Color _blue = Color(0xFF1565C0);", "const Color _green = Color(0xFF2E7D32);",
+      "const Color _red = Color(0xFFC62828);",
+      "RoundKind.counter => (Icons.forum, mine ? AppTheme.accent : _amber),",
+      "RoundKind.accepted => (Icons.handshake_outlined, _green),",
+      "RoundKind.declined => (Icons.do_not_disturb_on_outlined, Colors.blueGrey.shade600),",
+      "      icon: Icons.event,\n      colour: _blue,",
+    ]) expect(d, w).toContain(w);
+  });
+
+  it("a price is the viewer's own in the accent and the other side's in amber, to either side; the one that waits is filled", () => {
+    // The customer's 190,000, then the contractor's 195,000, which waits on the customer.
+    const customer = dots(draw(talk(), true, createElement("div", null, "ردود")));
+    expect(customer.talkMove0.dot).toBe(ACCENT_SOFT);
+    expect(customer.talkMove1.dot, "the customer's own price").toBe(ACCENT_SOFT);
+    expect(customer.talkMove2.dot, "the contractor's price waits on the customer: amber, filled").toBe(filled(`#${AMBER}`));
+    const contractor = dots(draw(talk(), false));
+    expect(contractor.talkMove1.dot, "the customer's price, to the contractor").toBe(AMBER_SOFT);
+    expect(contractor.talkMove2.dot, "the contractor's own price").toBe(ACCENT_SOFT);
+  });
+
+  it("an agreement is green and a refusal of a price blue-grey, whoever made it", () => {
+    const agreed = offer([
+      round("customer", "counter", 190000, "2026-11-18T08:00:00.000Z"),
+      round("contractor", "accepted", 190000, "2026-11-18T09:00:00.000Z"),
+    ], { price: 190000 });
+    const declined = offer([
+      round("customer", "counter", 190000, "2026-11-18T08:00:00.000Z"),
+      round("contractor", "declined", 0, "2026-11-18T09:00:00.000Z"),
+    ]);
+    for (const viewer of [true, false]) {
+      expect(dots(draw(agreed, viewer)).talkMove2.dot, `agreed, customer=${viewer}`).toBe("bg-[#E6F2E7] text-[#2E7D32]");
+      expect(dots(draw(declined, viewer)).talkMove2.dot, `declined, customer=${viewer}`).toBe("bg-[#EBEFF1] text-[#546E7A]");
+    }
+  });
+
+  it("the site visit is the app's blue, filled while it waits on the viewer, tinted once confirmed or proposed by the viewer", () => {
+    const theirs = { ...offer([], { visitStatus: "proposed", visitAt: AT }), visitProposedByMe: false };
+    expect(dots(draw(theirs, true, undefined, card)).offerPathVisit.dot, "proposed by the other, waiting on the viewer").toBe(filled(`#${BLUE}`));
+    expect(dots(draw({ ...theirs, visitProposedByMe: true }, true, undefined, card)).offerPathVisit.dot, "proposed by the viewer").toBe(BLUE_SOFT);
+    expect(dots(draw(offer([], { visitStatus: "confirmed", visitAt: AT }), true, undefined, card)).offerPathVisit.dot, "confirmed").toBe(BLUE_SOFT);
+  });
+
+  it("every step draws its line down but the last, however many steps there are", () => {
+    const paths = [
+      draw(offer([]), true),
+      draw(talk(), true),
+      draw(talk(), false),
+      draw({ ...offer([], { visitStatus: "proposed", visitAt: AT }), visitProposedByMe: false }, true, undefined, card),
+      draw(offer([], { status: "rejected" }), false),
+    ];
+    for (const html of paths) {
+      const steps = Object.entries(dots(html));
+      expect(steps.length).toBeGreaterThanOrEqual(2);
+      expect(steps.at(-1)![0]).toBe("offerPathOutcome");
+      expect(steps.map(([, s]) => s.line)).toEqual([...steps.slice(0, -1).map(() => true), false]);
+    }
+  });
+});
