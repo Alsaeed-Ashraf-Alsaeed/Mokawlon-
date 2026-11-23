@@ -165,11 +165,15 @@ export function SavedLocationMap({
           lat={la}
           lng={lo}
           zoom={mapOpensAt(zoom)}
-          onFailed={() => {
-            // Nothing in the app says «failed» for a map: it is drawn or the device is one that cannot. So the sheet closes and the
-            // picture is the maps link, as it is there.
-            drawable = false;
-            setCannotDraw(true);
+          onFailed={(deviceCannotDraw) => {
+            // Nothing in the app says «failed» for a map: it is drawn or the device is one that cannot. So the sheet closes. A
+            // device that cannot draw (the map's constructor threw: no WebGL after all) is remembered for the page, and the
+            // picture is the maps link, as it is there. A download that failed (a dropped chunk on a mobile network) says nothing
+            // about the device: the sheet closes, the chip stays, and the next press asks again.
+            if (deviceCannotDraw) {
+              drawable = false;
+              setCannotDraw(true);
+            }
             setOpen(false);
           }}
         />
@@ -183,7 +187,18 @@ export function SavedLocationMap({
  * `readOnly`: no rotation, no tilt, no hint to place a pin). Built here, on the client, when the sheet has opened and not
  * before; the module's one way to Mapbox GL is `loadMapboxGL`, a dynamic import.
  */
-function ReadOnlyPinMap({ lat, lng, zoom, onFailed }: { lat: number; lng: number; zoom: number; onFailed: () => void }) {
+function ReadOnlyPinMap({
+  lat,
+  lng,
+  zoom,
+  onFailed,
+}: {
+  lat: number;
+  lng: number;
+  zoom: number;
+  /** `true`: the device cannot draw (the map would not construct); `false`: the map could not be fetched. */
+  onFailed: (deviceCannotDraw: boolean) => void;
+}) {
   const frame = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   // The latest `onFailed`, so the effect (which builds the map once per pin) never restarts for a new closure.
@@ -214,7 +229,7 @@ function ReadOnlyPinMap({ lat, lng, zoom, onFailed }: { lat: number; lng: number
             logoPosition: BOARD_CORNERS.logo,
           });
         } catch {
-          failed.current();
+          failed.current(true);
           return;
         }
         map.touchZoomRotate.disableRotation();
@@ -232,7 +247,7 @@ function ReadOnlyPinMap({ lat, lng, zoom, onFailed }: { lat: number; lng: number
         }
       })
       .catch(() => {
-        if (!cancelled) failed.current();
+        if (!cancelled) failed.current(false);
       });
     return () => {
       cancelled = true;

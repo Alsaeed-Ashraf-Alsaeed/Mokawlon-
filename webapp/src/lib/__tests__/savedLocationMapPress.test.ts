@@ -24,34 +24,75 @@ vi.hoisted(() => {
 });
 
 const h = vi.hoisted(() => {
-  const slots: unknown[] = [];
-  let i = 0;
+  interface Store {
+    slots: unknown[];
+    i: number;
+    queue: { slot: number; fn: () => unknown; deps?: unknown[] }[];
+  }
+  const stores = new Map<string, Store>();
+  const store = (owner: string): Store => {
+    let s = stores.get(owner);
+    if (!s) stores.set(owner, (s = { slots: [], i: 0, queue: [] }));
+    return s;
+  };
+  let cur = store("main");
+  let refNode: object | null = null;
+  const same = (a?: unknown[], b?: unknown[]) => !!a && !!b && a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
   return {
-    reset() {
-      slots.length = 0;
-      i = 0;
+    /** What a ref made with `null` holds, for the render that follows (the map's container, which a DOM would give). */
+    setRefNode(n: object | null) {
+      refNode = n;
     },
-    begin() {
-      i = 0;
+    reset() {
+      stores.clear();
+      cur = store("main");
+    },
+    /** A component of its own is mounted anew (the sheet's child, which the sheet mounts only while it is open). */
+    forget(owner: string) {
+      stores.delete(owner);
+    },
+    begin(owner = "main") {
+      cur = store(owner);
+      cur.i = 0;
+      cur.queue = [];
+    },
+    flush() {
+      for (const e of cur.queue) {
+        const prev = cur.slots[e.slot] as { deps?: unknown[]; cleanup?: unknown } | undefined;
+        if (prev && e.deps && same(prev.deps, e.deps)) continue;
+        if (prev && typeof prev.cleanup === "function") (prev.cleanup as () => void)();
+        cur.slots[e.slot] = { deps: e.deps, cleanup: e.fn() };
+      }
     },
     useState<T>(init: T | (() => T)) {
-      const k = i++;
-      if (!(k in slots)) slots[k] = { v: typeof init === "function" ? (init as () => T)() : init };
-      const box = slots[k] as { v: T };
+      const k = cur.i++;
+      if (!(k in cur.slots)) cur.slots[k] = { v: typeof init === "function" ? (init as () => T)() : init };
+      const box = cur.slots[k] as { v: T };
       return [box.v, (n: T | ((p: T) => T)) => (box.v = typeof n === "function" ? (n as (p: T) => T)(box.v) : n)] as const;
+    },
+    useRef<T>(init: T) {
+      const k = cur.i++;
+      if (!(k in cur.slots)) cur.slots[k] = { current: init === null && refNode ? refNode : init };
+      return cur.slots[k] as { current: T };
+    },
+    useEffect(fn: () => unknown, deps?: unknown[]) {
+      const k = cur.i++;
+      cur.queue.push({ slot: k, fn, deps });
     },
     // What React does in the browser: the CLIENT snapshot is read after mount (the server one is for the server render only).
     useSyncExternalStore<T>(_subscribe: unknown, getSnapshot: () => T) {
-      i++;
+      cur.i++;
       return getSnapshot();
     },
   };
 });
+const glm = vi.hoisted(() => ({ load: vi.fn() }));
 
 vi.mock("react", async (original) => {
   const real = await original<typeof import("react")>();
-  return { ...real, useState: h.useState, useSyncExternalStore: h.useSyncExternalStore };
+  return { ...real, useState: h.useState, useRef: h.useRef, useEffect: h.useEffect, useSyncExternalStore: h.useSyncExternalStore };
 });
+vi.mock("@/lib/mapbox/gl", () => ({ MAP_STYLE: "style", loadMapboxGL: glm.load }));
 vi.mock("@/components/ui/Sheet", () => ({ Sheet: function SheetMarker() { return null; } }));
 
 interface Calls {
@@ -122,14 +163,58 @@ async function mount(mapsUrl = "https://maps.example/x") {
   const props = { lat: 24.8075, lng: 46.6355, mapsUrl };
   const draw = () => {
     h.begin();
-    return SavedLocationMap(props);
+    const tree = SavedLocationMap(props);
+    h.flush();
+    return tree;
   };
   const sheet = (tree: unknown) => find(tree, (el) => typeof el.type === "function" && el.type.name === "SheetMarker")!;
   const picture = (tree: unknown) => find(tree, (el) => el.props?.["data-saved-location"] !== undefined)!;
-  return { draw, sheet, picture, fresh: () => h.reset() };
+  /** The sheet's child, run as React would: its effects after it renders (the map is fetched and built there). */
+  const drawMap = (tree: unknown) => {
+    const el = find(tree, (e) => typeof e.type === "function" && e.type.name === "ReadOnlyPinMap")!;
+    h.begin("map");
+    h.setRefNode({});
+    (el.type as (p: unknown) => unknown)(el.props);
+    h.flush();
+    h.setRefNode(null);
+    return el;
+  };
+  return { draw, sheet, picture, drawMap, fresh: () => h.reset(), unmountMap: () => h.forget("map") };
 }
 
+const made: unknown[] = [];
+/** The `mapboxgl` namespace as far as the sheet's map uses it; `Map` throws when the device cannot draw. */
+function fakeGl(deviceCannotDraw = false) {
+  return {
+    Map: class {
+      touchZoomRotate = { disableRotation() {} };
+      constructor(options: unknown) {
+        if (deviceCannotDraw) throw new Error("Failed to initialize WebGL");
+        made.push(options);
+      }
+      addControl() {}
+      once() {}
+      remove() {}
+    },
+    NavigationControl: class {},
+    AttributionControl: class {},
+    Marker: class {
+      setLngLat() {
+        return this;
+      }
+      addTo() {
+        return this;
+      }
+    },
+  };
+}
+const tick = async () => {
+  for (let k = 0; k < 30; k++) await Promise.resolve();
+};
+
 beforeEach(() => {
+  made.length = 0;
+  glm.load.mockReset();
   calls.getContext.length = 0;
   calls.lose = 0;
   vi.stubGlobal("WebGLRenderingContext", class {});
@@ -241,7 +326,7 @@ describe("L7: no site-only words in the sheet; a map that will not draw is the d
     const opened = draw();
     expect(sheet(opened).props!.open).toBe(true);
     const map = find(sheet(opened), (el) => typeof el.type === "function" && el.type.name === "ReadOnlyPinMap")!;
-    (map.props!.onFailed as () => void)();
+    (map.props!.onFailed as (deviceCannotDraw: boolean) => void)(true);
     const after = draw();
     expect(sheet(after).props!.open).toBe(false);
     expect(text(after)).not.toContain("عرض الخريطة");
@@ -252,7 +337,7 @@ describe("L7: no site-only words in the sheet; a map that will not draw is the d
     const { draw, picture, sheet, fresh } = await mount();
     (picture(draw()).props!.onClick as (e: ReturnType<typeof click>) => void)(click());
     const map = find(sheet(draw()), (el) => typeof el.type === "function" && el.type.name === "ReadOnlyPinMap")!;
-    (map.props!.onFailed as () => void)();
+    (map.props!.onFailed as (deviceCannotDraw: boolean) => void)(true);
     const probes = calls.getContext.length;
     fresh(); // another instance of the same page, the same module
     const e = click();
@@ -260,5 +345,59 @@ describe("L7: no site-only words in the sheet; a map that will not draw is the d
     expect(e.preventDefault).not.toHaveBeenCalled();
     expect(sheet(draw()).props!.open).toBe(false);
     expect(calls.getContext.length, "asked WebGL again after a map had failed to draw").toBe(probes);
+  });
+});
+
+describe("R2 (review round 2): a map that could not be FETCHED is not a device that cannot DRAW", () => {
+  const press = (picture: El) => {
+    const e = click();
+    (picture.props!.onClick as (e: ReturnType<typeof click>) => void)(e);
+    return e;
+  };
+
+  it("a download that fails once (a dropped chunk): the sheet closes, the chip stays, and the NEXT press asks again and draws the map", async () => {
+    glm.load.mockRejectedValueOnce(new Error("ChunkLoadError")).mockResolvedValue(fakeGl());
+    const { draw, picture, sheet, drawMap, unmountMap } = await mount();
+    press(picture(draw()));
+    drawMap(draw());
+    await tick();
+    const shut = draw();
+    expect(sheet(shut).props!.open, "the sheet stays open on a blank box").toBe(false);
+    expect(text(shut), "one dropped chunk took the chip off for the whole page").toContain("عرض الخريطة");
+    expect(made).toHaveLength(0);
+    // The next press: the sheet opens afresh (its child is mounted anew), the load is asked for again, and the map is built.
+    unmountMap();
+    const e = press(picture(shut));
+    expect(e.preventDefault, "the second press was the link's").toHaveBeenCalledTimes(1);
+    drawMap(draw());
+    await tick();
+    expect(glm.load).toHaveBeenCalledTimes(2);
+    expect(made, "the map was built on the retry").toHaveLength(1);
+    expect(sheet(draw()).props!.open).toBe(true);
+  });
+
+  it("a map that THROWS when built (no WebGL after all) is the device that cannot draw: the sheet closes, the chip goes, the link stays, and the next picture on the page is the link at once", async () => {
+    glm.load.mockResolvedValue(fakeGl(true));
+    const { draw, picture, sheet, drawMap, fresh } = await mount();
+    press(picture(draw()));
+    drawMap(draw());
+    await tick();
+    const after = draw();
+    expect(sheet(after).props!.open).toBe(false);
+    expect(text(after)).not.toContain("عرض الخريطة");
+    expect(picture(after).props!.href).toBe("https://maps.example/x");
+    fresh(); // another picture of the same page
+    const e = press(picture(draw()));
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(sheet(draw()).props!.open).toBe(false);
+    expect(glm.load, "the map was fetched again for a device that cannot draw").toHaveBeenCalledTimes(1);
+  });
+
+  it("the source says which is which: `onFailed(true)` from the constructor's catch only, `onFailed(false)` from the load's", () => {
+    const src = code(SOURCE);
+    expect(src).toMatch(/\} catch \{\s*failed\.current\(true\);\s*return;\s*\}/);
+    expect(src).toMatch(/\.catch\(\(\) => \{\s*if \(!cancelled\) failed\.current\(false\);\s*\}\);/);
+    expect(src.match(/failed\.current\(/g)).toHaveLength(2);
+    expect(src).toMatch(/if \(deviceCannotDraw\) \{\s*drawable = false;\s*setCannotDraw\(true\);\s*\}\s*setOpen\(false\);/);
   });
 });

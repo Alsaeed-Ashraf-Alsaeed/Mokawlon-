@@ -41,6 +41,11 @@ export function loadMapboxGL(): Promise<MapboxGL> {
         );
       }
       return gl;
+    }).catch((error: unknown) => {
+      // A download that failed once (a dropped chunk on a mobile network) is not the answer for the rest of the page: the next
+      // caller asks again, instead of being handed the same rejection for ever.
+      loading = null;
+      throw error;
     });
   }
   return loading;
