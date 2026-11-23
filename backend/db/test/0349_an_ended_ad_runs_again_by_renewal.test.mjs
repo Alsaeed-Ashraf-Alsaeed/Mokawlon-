@@ -77,9 +77,11 @@ const onTheBoard = async (id) => Number((await db.query(
 const lastNotice = async (who) => (await db.query(
   `SELECT title, body FROM notifications WHERE account_id = $1 AND type = 'moderation'
     ORDER BY created_at DESC, id DESC LIMIT 1`, [who])).rows[0];
+// A renewal is a return to the queue: since 0507 it is told on its own, under its own title (it was the quarter hour's digest,
+// «إعلانات جديدة بانتظار المراجعة»).
 const moderatorsTold = async () => Number((await db.query(
   `SELECT count(*) FROM notifications WHERE account_id = $1 AND type = 'system'
-      AND title = 'إعلانات جديدة بانتظار المراجعة'`, [mod])).rows[0].count);
+      AND title = 'إعلان أُعيد إرساله للمراجعة'`, [mod])).rows[0].count);
 /** The run ends, and the worker's sweep takes it off the strip — the real one, as the worker calls it. */
 const runEnds = async (id) => {
   await db.query("UPDATE sponsored_ads SET expires_at = now() - interval '2 days' WHERE id = $1", [id]);

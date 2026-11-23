@@ -367,7 +367,8 @@ export async function editRequest(tx: Queryer, id: string, draft: RequestDraft):
   // EXCEPT A REFUSED PROJECT, which an edit sends back to the moderators' queue (0486; the audit of 18 Nov, lane 1 F1): its
   // card says «عدّل مشروعك وأعد إرساله» and the refusal's notice «يمكنك تعديله وإعادة إرساله», and no contractor can quote
   // on a project off the board, so nobody is stranded. The door moves `rejected` alone, as the customer's, and answers the
-  // state it leaves; 0373's doorbell tells the moderators.
+  // state it leaves; 0373's doorbell tells the moderators, each with a notice of its own naming the project (0507: a return to
+  // the queue never rides the quarter hour's digest, which a moderator may already have read).
   const { rows: [back] } = await tx.query('SELECT request_resubmit($1) AS status', [id]);
   return { outcome: 'saved', status: String(back?.status ?? row.status) };
 }

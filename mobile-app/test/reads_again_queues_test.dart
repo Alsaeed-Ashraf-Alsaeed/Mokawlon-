@@ -11,7 +11,14 @@
 // decision the moderator takes while that read is out is not undone by its answer: the server may have been read
 // before the decision landed, and the row must not come back. «قيد المراجعة» reads only when it is the tab shown; a
 // history tab reads itself (QueueHistoryList).
+//
+// AND ON A PUSH (the owner, 22 Nov 2026, pathwalk item 5): a moderator's queue on screen reads «قيد المراجعة» again when a
+// moderation push is heard, through PushService's own foreground handler as a real push is — so an item sent back for review
+// (0507's «… أُعيد إرساله للمراجعة») appears without a pull. A queue covered by another page reads nothing on the push, and
+// reads once when it is shown again. The verification and complaint queues hold the same in their own suites.
 import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -30,12 +37,14 @@ import 'package:real_state/data/models/content_report_model.dart' show ReportSta
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/ad_queue_api_page.dart';
 import 'package:real_state/ui/pages/listing_queue_api_page.dart';
 import 'package:real_state/ui/pages/property_queue_api_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
 import 'package:real_state/ui/pages/request_queue_api_page.dart';
 import 'package:real_state/ui/widgets/moderation/property_queue_filters.dart' show propertyQueueShowing;
+import 'package:shared_preferences/shared_preferences.dart';
 
 final GlobalKey<NavigatorState> _nav = GlobalKey<NavigatorState>();
 
@@ -390,5 +399,85 @@ void main() {
     await more();
     expect(queue.asked, <String?>[null, null, 'c2']);
     expect(find.text('بلاغ بعد c2'), findsOneWidget);
+  });
+
+  group('a moderation push heard while the queue is shown (pathwalk item 5)', () {
+    setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+    /// The push of a return to the queue as the worker sends it (worker.ts: `targetType` is the notice's place, no id).
+    RemoteMessage push(String place, String title) => RemoteMessage(
+          data: <String, dynamic>{'type': 'system', 'targetType': place},
+          notification: RemoteNotification(title: title, body: 'أُعيد إرساله وهو بانتظار المراجعة'),
+        );
+
+    /// Shown: the push reads the queue again and draws the item sent back. Covered: the push reads nothing, and showing the
+    /// queue again reads it once.
+    Future<void> heardOn(WidgetTester tester, {required Widget page, required int Function() reads, required RemoteMessage push,
+        required String first, required String back}) async {
+      await _open(tester, page);
+      expect(reads(), 1);
+      expect(find.textContaining(first), findsWidgets);
+      expect(find.textContaining(back), findsNothing, reason: 'CONTROL: the item sent back is not drawn before the push');
+
+      PushService.instance.foregroundForTesting(push);
+      await _settle(tester);
+      expect(reads(), 2, reason: 'the push did not read the queue on screen again');
+      expect(find.textContaining(back), findsWidgets, reason: 'the item sent back did not appear without a pull');
+      expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'a read on a push is quiet');
+
+      await _cover(tester);
+      PushService.instance.foregroundForTesting(push);
+      await _settle(tester);
+      expect(reads(), 2, reason: 'a queue covered by another page read on the push');
+      await _uncover(tester);
+      expect(reads(), 3, reason: 'shown again, the queue reads once');
+    }
+
+    testWidgets('the projects\' queue: «مشروع أُعيد إرساله للمراجعة» reads «قيد المراجعة» again', (WidgetTester tester) async {
+      final _Reads<AskedService> reads = _Reads<AskedService>((int n) => <AskedService>[
+            _project('p1', 'مشروع ينتظر من قبل'),
+            if (n > 1) _project('p2', 'ترميم واجهة فيلا بعد الرفض'),
+          ]);
+      await heardOn(tester, page: RequestQueueApiPage(queue: _RequestQueue(reads)), reads: () => reads.reads,
+          push: push('projectQueue', 'مشروع أُعيد إرساله للمراجعة'), first: 'مشروع ينتظر من قبل', back: 'ترميم واجهة فيلا بعد الرفض');
+    });
+
+    testWidgets('the properties\' queue: «عقار أُعيد إرساله للمراجعة» reads it again under its filter', (WidgetTester tester) async {
+      final _Reads<Property> reads = _Reads<Property>((int n) => <Property>[
+            _property('r1', 'شقة تنتظر من قبل'),
+            if (n > 1) _property('r2', 'فيلا الملقا بعد الرفض'),
+          ]);
+      await heardOn(tester, page: PropertyQueueApiPage(queue: _PropertyQueue(reads, total: (int n) => n > 1 ? 7 : 4)),
+          reads: () => reads.reads, push: push('propertyQueue', 'عقار أُعيد إرساله للمراجعة'),
+          first: 'شقة تنتظر من قبل', back: 'فيلا الملقا بعد الرفض');
+      expect(find.text(propertyQueueShowing(2, 7)), findsOneWidget, reason: 'the count was not read with the rows');
+    });
+
+    testWidgets('the goods\' queue: «عرض أُعيد إرساله للمراجعة» reads «قيد المراجعة» again', (WidgetTester tester) async {
+      final _Reads<Listing> reads = _Reads<Listing>((int n) => <Listing>[
+            _listing('l1', 'سلعة تنتظر من قبل'),
+            if (n > 1) _listing('l2', 'أسمنت مقاوم بعد الرفض'),
+          ]);
+      await heardOn(tester, page: ListingQueueApiPage(queue: _ListingQueue(reads)), reads: () => reads.reads,
+          push: push('listingQueue', 'عرض أُعيد إرساله للمراجعة'), first: 'سلعة تنتظر من قبل', back: 'أسمنت مقاوم بعد الرفض');
+    });
+
+    testWidgets('the sponsored adverts\' queue: «إعلان أُعيد إرساله للمراجعة» reads «قيد المراجعة» again', (WidgetTester tester) async {
+      final _Reads<SponsoredAd> reads = _Reads<SponsoredAd>((int n) => <SponsoredAd>[
+            _ad('a1', 'إعلان ينتظر من قبل'),
+            if (n > 1) _ad('a2', 'تشطيبات بعد الرفض'),
+          ]);
+      await heardOn(tester, page: AdQueueApiPage(queue: _AdQueue(reads)), reads: () => reads.reads,
+          push: push('adQueue', 'إعلان أُعيد إرساله للمراجعة'), first: 'إعلان ينتظر من قبل', back: 'تشطيبات بعد الرفض');
+    });
+
+    testWidgets('the reports\' queue: «بلاغ جديد» reads its tab again', (WidgetTester tester) async {
+      final _Reads<QueuedReport> reads = _Reads<QueuedReport>((int n) => <QueuedReport>[
+            _report('o1', 'بلاغ ينتظر من قبل'),
+            if (n > 1) _report('o2', 'بلاغ وصل الآن'),
+          ]);
+      await heardOn(tester, page: ReportQueueApiPage(queue: _ReportQueue(reads)), reads: () => reads.reads,
+          push: push('reportQueue', 'بلاغ جديد'), first: 'بلاغ ينتظر من قبل', back: 'بلاغ وصل الآن');
+    });
   });
 }

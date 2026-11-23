@@ -313,7 +313,9 @@ const BODIES = {
   trg_properties_void_deals: 'e8f605a3840fe5df5caa0c6e913dbbad', // 0434: + the notice to the person named; 0450: it opens the deal's chat; 0454: its title cut at a word, with «…» (excuse re-read each time)
   trg_rating_delta: '2d4d4bb51d8572af757695f072c77b7d',
   trg_report_closed_lets_held_photos_go: '960b26c992defd96b3acd278169eff3a',
-  trg_submission_tells_moderators: 'ca92ad1748562f3ee09d6f1bcab9953b',
+  // 0507: a return to pending is told on its own, unread, naming the item; TELLS_AGAIN re-read 23 Nov 2026 and it holds as
+  // written: the body still returns at once in ETL mode (`app_is_etl()`) and still writes only notices.
+  trg_submission_tells_moderators: '836af41a0010fdaf90963c8c977f8f1d',
   // 0468, 0471, 0472: each writes only notices and returns at once in ETL mode (the excuses say so).
   trg_advert_reserved_tells: '15bb676094c0675501bf865d79a384da',
   trg_saved_advert_tells_savers: 'f2cbc038e3bcd9496c643fb78592fd46',

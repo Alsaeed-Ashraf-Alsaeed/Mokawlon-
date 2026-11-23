@@ -1,6 +1,7 @@
 // منصة مقاولون — 0298: a submission tells the moderators it is waiting (H4b). Who is told and who
 // is not, the quarter hour one notice stands for, the edit that sends an item back, the doings that
-// are not a submission, and the index the "told already" check reads.
+// are not a submission, and the index the "told already" check reads. Since 0507 the edit that sends an
+// item back is told on its own (`BACK`), never ridden on the digest; 0507's own suite holds the rest of it.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -12,6 +13,15 @@ const PH = { seller: '+966552180158', modA: '+966552180159', modB: '+96655218016
 let db, id, cityId, regionId;
 let seq = 0;
 const TITLE = { listings: 'عروض جديدة بانتظار المراجعة', properties: 'عقارات جديدة بانتظار المراجعة', sponsored_ads: 'إعلانات جديدة بانتظار المراجعة' };
+// 0507: a listing sent back to the queue is told under its own title.
+const BACK = 'عرض أُعيد إرساله للمراجعة';
+/** How many «sent back» notices each fixture account holds. */
+async function back() {
+  const { rows } = await db.query(
+    `SELECT a.phone, count(*)::int AS n FROM notifications n JOIN accounts a ON a.id = n.account_id
+      WHERE a.phone = ANY($1) AND n.type = 'system' AND n.by_system AND n.title = $2 GROUP BY 1`, [Object.values(PH), BACK]);
+  return Object.fromEntries(Object.entries(PH).map(([k, phone]) => [k, rows.find((r) => r.phone === phone)?.n ?? 0]));
+}
 
 before(async () => {
   db = new pg.Client({ connectionString: OWNER_URL });
@@ -116,25 +126,26 @@ describe('0298 a submission tells the moderators', () => {
     // is why this is an UPDATE trigger and not `UPDATE OF status`.
     await as(id.seller, () => db.query("UPDATE listings SET title = 'أسمنت مقاوم للبيع' WHERE id = $1", [l]));
     assert.equal((await db.query('SELECT status::text AS s FROM listings WHERE id = $1', [l])).rows[0].s, 'pending');
-    assert.equal((await told()).modA.listings, 2, 'a listing sent back for review told nobody');
+    // 0507: told on its own, and the digest left as it was.
+    assert.deepEqual([(await back()).modA, (await told()).modA.listings], [1, 1], 'a listing sent back for review told nobody');
     await quarterHourAgo();
     // Withdrawn while waiting: still pending, not a return to the queue.
     await as(id.seller, () => db.query('UPDATE listings SET deleted_at = now() WHERE id = $1', [l]));
     // The ETL's load.
     await listing(id.seller, true, id.seller, true);
-    assert.equal((await told()).modA.listings, 2, 'a withdrawal or the ETL told the moderators');
+    assert.deepEqual([(await back()).modA, (await told()).modA.listings], [1, 1], 'a withdrawal or the ETL told the moderators');
     // A moderator's own submission: the other is told, they are not.
     await listing(id.modA);
     const t = await told();
-    assert.deepEqual([t.modA.listings, t.modB.listings], [2, 3]);
+    assert.deepEqual([t.modA.listings, t.modB.listings], [1, 2]);
     // A moderator putting an item back in the queue is not told of their own doing.
     await quarterHourAgo();
     const m = await listing(id.seller, true);
     await fresh();
     await as(id.modA, () => db.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [m]));
     await as(id.modA, () => db.query("UPDATE listings SET status = 'pending' WHERE id = $1", [m]));
-    const u = await told();
-    assert.deepEqual([u.modA.listings, u.modB.listings], [0, 1]);
+    const u = await back();
+    assert.deepEqual([u.modA, u.modB], [0, 1]);
   });
 
   test('"told already" reads the few RECENT system notices — not a moderator\'s whole inbox, and not a month of old ones', async () => {

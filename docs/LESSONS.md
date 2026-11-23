@@ -3577,3 +3577,24 @@ guest-readable door is enough; here `/contractors` and `/profiles/by-contractor/
 pictures are the app's own. A stock picture says who someone is, so it is chosen in one place by role
 (`personPictureAsset` in `lib/ui/widgets/home/remote_image.dart`), and a pin (`test/person_picture_by_role_test.dart`)
 refuses any page that names either picture's file, and any contractor avatar that draws without the contractor's.
+
+## 2026-11-22 — A coalesced notice stands for its window only until it is read: a return to the queue is told on its own (fixB, pathwalk item 5, 0507)
+
+The moderators' doorbells (0290, 0298, 0373) write one notice per moderator per kind per quarter hour, and «told already»
+asks only whether a notice of that title EXISTS in the window. On the live server, 22 Nov, a moderator refused a project,
+read the inbox, and the customer resubmitted it inside the same quarter hour: the digest he had already read stood for
+the resubmission, so nothing new reached the inbox, no push went out, and the open «مراجعة المشاريع» (which reads again
+on every push) stayed «لا توجد مشاريع بانتظار المراجعة» until he pulled it. A property the same (F32). Every test of the
+digest had cleared the inbox first (`fresh()`, `forget()`), so «is the moderator told?» was only ever asked with no
+digest in the window, and never after a read.
+
+The coalescing was there for a by-system notice no push meter can count (0290: a stranger filing in numbers). A return to
+the queue does not need it: each one follows a decision on that item (an approval, a refusal, an ended run), so the
+moderators hear of it at most once per decision. 0507 tells every return on its own, naming the item, unread, opening the
+queue; a new submission stays on the digest. A verification counts only after a MODERATOR's decision (`decided_by`): the
+format check's own refusal is one the submitter can repeat at will.
+
+The rule: a «told already» check is tested with the earlier notice READ and still inside the window, the case it exists
+to swallow, not only with an empty inbox; and before coalescing a notice, name what bounds its writer. If something
+other than the coalescing bounds it, the coalescing only hides news (backend/db/test/0507_*.test.mjs, «THE WALK»;
+backend/api/test/resubmission-tells-moderators.db.test.ts).

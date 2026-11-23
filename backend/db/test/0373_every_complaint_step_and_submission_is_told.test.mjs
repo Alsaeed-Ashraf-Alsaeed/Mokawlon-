@@ -258,7 +258,8 @@ describe('0373 a project request and a verification request tell the moderators'
     assert.deepEqual(Object.values(await titles()).flat(), []);
     await as(id.modA, "UPDATE requests SET status = 'pending' WHERE id = $1", [r]);
     const t = await titles();
-    assert.deepEqual([t.modA, t.modB], [[], [DIGEST.requests]]);
+    // 0507: a return to the queue is told on its own, under its own title (it was the digest's).
+    assert.deepEqual([t.modA, t.modB], [[], ['مشروع أُعيد إرساله للمراجعة']]);
   });
 
   test('a verification: the first submission and a resubmission tell; a malformed number, rejected at once, and a decision do not', async () => {

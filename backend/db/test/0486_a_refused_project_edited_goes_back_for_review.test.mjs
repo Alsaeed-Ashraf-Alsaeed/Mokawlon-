@@ -1,6 +1,7 @@
 // منصة مقاولون — 0486: a project a moderator refused, edited by its customer, goes back to the moderators' queue
 // (request_resubmit; the 18 Nov audit of the project journey, lane 1 F1). Run as the app role, the way core's editRequest
-// calls it: the customer's own refused project only; the moderators told by 0373's doorbell; nothing else moved.
+// calls it: the customer's own refused project only; the moderators told by 0373's doorbell (on its own since 0507, naming the
+// project: a return to the queue no longer rides the quarter hour's digest); nothing else moved.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -11,7 +12,8 @@ const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const PH = { customer: '+966552190486', stranger: '+966552190487', modA: '+966552190488', modB: '+966552190489' };
 const NAMES = { customer: 'عميل إعادة الإرسال', stranger: 'غريب إعادة الإرسال', modA: 'مشرف أ', modB: 'مشرف ب' };
-const DOORBELL = 'مشاريع جديدة بانتظار المراجعة';
+// 0507: a return to the queue is told on its own, under its own title (it was the digest's, «مشاريع جديدة بانتظار المراجعة»).
+const DOORBELL = 'مشروع أُعيد إرساله للمراجعة';
 const NOTE = 'الوصف لا يذكر المدينة';
 let db, app, ids = {};
 before(async () => {

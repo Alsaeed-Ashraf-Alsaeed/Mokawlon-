@@ -60,13 +60,15 @@ const upload = async () => {
       `https://files.mokawlon.com/public/images/w13c-${process.pid}-${n}.webp`, `public/images/w13c-${process.pid}-${n}.webp`])).rows[0];
 };
 
+// `told`: the doorbell a changed gallery rings. 0507 tells a return to the queue on its own, under its own title; it was the
+// quarter hour's digest («عروض/عقارات/إعلانات جديدة بانتظار المراجعة»).
 const BOARD = {
   listing: { put: 'listing_photos_put', set: 'listing_photos_set', child: 'listing_images', fk: 'listing_id', parent: 'listings',
-    told: 'عروض جديدة بانتظار المراجعة' },
+    told: 'عرض أُعيد إرساله للمراجعة' },
   property: { put: 'property_photos_put', set: 'property_photos_set', child: 'property_images', fk: 'property_id', parent: 'properties',
-    told: 'عقارات جديدة بانتظار المراجعة' },
+    told: 'عقار أُعيد إرساله للمراجعة' },
   ad: { put: 'ad_photos_put', set: 'ad_photos_set', child: 'sponsored_ad_images', fk: 'ad_id', parent: 'sponsored_ads',
-    told: 'إعلانات جديدة بانتظار المراجعة' },
+    told: 'إعلان أُعيد إرساله للمراجعة' },
 };
 const make = {
   listing: () => db.query(
