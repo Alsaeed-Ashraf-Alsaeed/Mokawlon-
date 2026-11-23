@@ -20,6 +20,23 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/navProgress", () => ({ beginNav: () => {}, endNav: () => {} }));
 vi.mock("@/lib/data/propertyCards", () => ({ listPropertyCards: async () => ({ cards: [], nextCursor: null }) }));
 vi.mock("@/lib/data/propertyPlaces", () => ({ MIN_FOR_PAGE: 3, propertyPlaceIndex: async () => ({ cities: [] }) }));
+// The visitor's motion setting, and the transition each sliding mark (a `layoutId` span) is drawn with.
+const motionSeen = vi.hoisted(() => ({ reduced: false, transitions: [] as unknown[] }));
+vi.mock("motion/react", async (original) => {
+  const actual = await original<typeof import("motion/react")>();
+  const { createElement: h } = await import("react");
+  const span = (props: Record<string, unknown>) => {
+    if (!props.layoutId) return h(actual.motion.span, props);
+    motionSeen.transitions.push(props.transition);
+    const { layoutId: _id, transition: _t, ...rest } = props;
+    return h("span", rest);
+  };
+  return {
+    ...actual,
+    useReducedMotion: () => motionSeen.reduced,
+    motion: new Proxy(actual.motion, { get: (t, k) => (k === "span" ? span : Reflect.get(t, k)) }),
+  };
+});
 
 import PropertiesPage from "@/app/properties/(board)/page";
 import PropertiesLoading from "@/app/properties/(board)/loading";
@@ -185,6 +202,21 @@ describe("the offer chips are smaller", () => {
   it("the chosen chip is no wider than when it is not chosen: the same padding and type size, chosen or not", () => {
     const box = (cls: string) => [...classes(cls)].filter((c) => /^(p[xse]?|h|text)-/.test(c) && !/^text-(accent|ink)/.test(c)).sort();
     for (const { cls } of chips) expect(box(cls)).toEqual(box(chips[0].cls));
+  });
+
+  it("the chosen fill slides to the chip chosen, and under reduced motion is there at once", () => {
+    motionSeen.transitions.length = 0;
+    drawTabs("chips");
+    expect(motionSeen.transitions).toHaveLength(1);
+    expect(motionSeen.transitions[0]).toMatchObject({ type: "spring" });
+    motionSeen.transitions.length = 0;
+    motionSeen.reduced = true;
+    try {
+      drawTabs("chips");
+    } finally {
+      motionSeen.reduced = false;
+    }
+    expect(motionSeen.transitions).toEqual([{ duration: 0 }]);
   });
 
   it("the goods board keeps its underlined tabs", () => {
