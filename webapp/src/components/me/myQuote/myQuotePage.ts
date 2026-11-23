@@ -7,6 +7,7 @@
 // my_quote_page.dart and the contractor side of applications_section.dart (74970d0a), with project_strip.dart and
 // project_site_map_card.dart. Pure: no React, no database; the page and its tests both read it.
 import { isLive, visitsOver, canWithdraw } from "@/lib/models/application";
+import { startOf } from "@/lib/models/projectPage";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { insideKingdom } from "@/lib/maps";
 import { safeMapsUrl } from "@/lib/safe";
@@ -106,6 +107,8 @@ export interface Reader {
   contractor: boolean;
   /** The project is the reader's own. */
   own: boolean;
+  /** The reader's account, as the read that answered for them names it: whose draft the quote sheet keeps in this browser. */
+  accountId?: string;
 }
 
 /** The bar fixed at the page's bottom (design C; the app's QuoteBarDoor): «تعديل عرضك» — «تقديم عرض سعر» before a quote
@@ -209,6 +212,9 @@ export interface MyQuotePageView {
   applicationsCount: number;
   /** J2's summary for «فتح المحادثة»: the details on one line, cut at 80 (projectLabelOf). */
   projectSummary: string;
+  /** What the quote sheet is given of the project (EditMyOffer; 4c4af9409): the customer's budget (0 for a bound not stated),
+   *  «موعد البدء» as the customer chose it, and whose draft the sheet keeps in this browser ('' keeps none). */
+  sheet: { budgetMin: number; budgetMax: number; startWindow: string | null; draftAccount: string };
   quote: MyQuote | null;
   pieces: JourneyPieces;
   /** An accepted offer's commission, in its last step. */
@@ -249,6 +255,7 @@ export function myQuotePageOf(p: ProjectRead, quote: MyQuote | null, reader: Rea
     isOpen: p.status === "open",
     applicationsCount: p.applicationsCount,
     projectSummary: projectLabelOf(p.details),
+    sheet: { budgetMin: p.budgetMin ?? 0, budgetMax: p.budgetMax ?? 0, startWindow: startOf(p.specs), draftAccount: reader.accountId ?? "" },
     quote: q,
     pieces,
     commission,

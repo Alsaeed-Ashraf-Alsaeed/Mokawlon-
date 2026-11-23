@@ -85,5 +85,5 @@ export async function readMyQuotePage(id: string): Promise<MyQuoteRead> {
     trades: tradeNames,
   };
   const quote = v.row ? quoteFromCore(v.row as unknown as Record<string, unknown>) : null;
-  return { kind: "page", view: myQuotePageOf(project, quote, { contractor: v.contractor, own: v.own }) };
+  return { kind: "page", view: myQuotePageOf(project, quote, { contractor: v.contractor, own: v.own, accountId: found.accountId }) };
 }

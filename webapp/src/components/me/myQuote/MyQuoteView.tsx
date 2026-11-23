@@ -76,7 +76,7 @@ export function MyQuoteView({ view, now }: { view: MyQuotePageView; now: Date })
       {view.cards.map(card)}
       {bar && (
         <MyQuoteBar
-          apply={bar.apply ? <EditMyOffer requestId={view.requestId} filed={bar.filed} /> : null}
+          apply={bar.apply ? <EditMyOffer requestId={view.requestId} filed={bar.filed} {...view.sheet} /> : null}
           withdraw={
             q && (bar.withdraw || q.status === "withdrawn") ? (
               <WithdrawMyOffer requestId={view.requestId} status={q.status} open={view.isOpen} look="bar" />

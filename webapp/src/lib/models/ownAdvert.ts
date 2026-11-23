@@ -42,3 +42,14 @@ export function isOwnersAnswer(r: ApiResult<unknown>, o: Owned): boolean {
   if (!("accountId" in o)) return true;
   return (r.data as { id?: unknown } | null)?.id === o.accountId;
 }
+
+/**
+ * The account id the visitor's own account (B1, GET /me) names, or '' for any answer that is not a 200 with one — a refusal,
+ * a lapsed sign-in, no answer at all. What the offer sheet keys its draft by (`quoteDraft|<account>|<project>`): ''
+ * keeps no draft, which is the right outcome of every answer that says nothing about who is signed in.
+ */
+export function signedInAccountId(r: ApiResult<unknown>): string {
+  if (!r.ok || r.status !== 200) return "";
+  const id = (r.data as { id?: unknown } | null)?.id;
+  return typeof id === "string" ? id : "";
+}

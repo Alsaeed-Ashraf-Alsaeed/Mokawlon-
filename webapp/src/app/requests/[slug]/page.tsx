@@ -186,6 +186,12 @@ export default async function RequestPage({ params }: Params) {
                 projectLocation={request.city ?? ""}
                 slug={request.canonicalPath.split("/").pop() ?? ""}
                 takesOffers={actions.offer}
+                // What the quote sheet draws of the project (4c4af9409): the customer's budget over «السعر الإجمالي» and the
+                // start they asked for over the period. Both are on this page already. Whose draft the sheet keeps is the
+                // form's to learn: this page is one cached render for everybody and holds no account.
+                budgetMin={request.budgetMin}
+                budgetMax={request.budgetMax}
+                startWindow={request.face.start}
               />
             )}
           </ContractorBar>

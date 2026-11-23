@@ -98,6 +98,13 @@ export interface RequestDetailView {
    */
   posterReviews: { items: PosterReviewView[]; nextCursor: string | null } | null;
   /**
+   * The customer's budget as the page already says it (`budget`, `face.price`), as numbers, for the offer sheet (4c4af9409): beside
+   * its «السعر الإجمالي» as «ميزانية العميل», and under it the verdict the customer reads on that offer's card. 0 for a bound the
+   * customer did not state. Nothing is disclosed that the page does not show.
+   */
+  budgetMin: number;
+  budgetMax: number;
+  /**
    * What design F writes that the fields above do not say (projectPage.ts, requestCard.ts): the title on the photo (the
    * app's `projectCardTitle`: the project type's name, else the trades, else «طلب مشروع»), the price in words («من … إلى
    * … ريال»), the contract's name where it is one this build knows, the district, the poster's picture (D2's
@@ -243,6 +250,7 @@ export function detailFromRequest(r: AskedServiceModel): RequestDetailView {
     poster: null,
     posterRating: null,
     posterReviews: null,
+    budgetMin: r.budgetMin, budgetMax: r.budgetMax,
     face: {
       title: projectCardTitle(r.projectType, r.services), price: priceSentence(r.budgetMin, r.budgetMax),
       scope: scopeLabelOf(r.contractScope), district: null, picture: null, start: startOf(r.specs),
@@ -295,6 +303,7 @@ export function requestDetailFromCore(
     poster: d.posterFirstName || null,
     posterRating: { average: d.posterRating.average, count: d.posterRating.count },
     posterReviews: { items: posterReviewViews(d.posterReviews.items), nextCursor: d.posterReviews.nextCursor },
+    budgetMin: d.budgetMin ?? 0, budgetMax: d.budgetMax ?? 0,
     face: {
       title: projectCardTitle(d.projectTypeKey, names.trades), price: priceSentence(d.budgetMin, d.budgetMax),
       scope: scopeLabelOf(d.contractScope), district: names.district ?? null, picture: d.posterImageUrl || null,

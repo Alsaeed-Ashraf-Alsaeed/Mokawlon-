@@ -53,9 +53,21 @@ import { SentNote } from "@/components/quote/SentNote";
 import type { QuoteDraft } from "@/lib/api/quotes";
 import { formatRiyals } from "@/lib/models/priceTalk";
 import { readBidDefaults } from "@/lib/prefs";
+import { askIfMine } from "@/lib/api/ownAdvert";
+import { signedInAccountId } from "@/lib/models/ownAdvert";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { standingKey, tellStanding } from "@/components/project/barStanding";
 import { requireNafath } from "@/components/me/nafath/requireNafath";
+
+/**
+ * Whose drafts this browser keeps for the sheet: the number the engine says on Firebase, else the account the API's own read
+ * names (B1, shared with the page's other asks while one is in flight) — the page is one cached render for everybody, so it
+ * cannot hand the form an account. '' when nobody can be named: no draft is kept then.
+ */
+async function draftAccountOf(me: string | null | undefined): Promise<string> {
+  if (typeof me === "string" && me !== "") return me;
+  return signedInAccountId(await askIfMine({ accountId: "" }));
+}
 
 /** Each standing's colour (the app's `myQuoteStatus`): green, grey, a quieter grey, red, amber. */
 const TONE: Record<QuoteTone, string> = {
@@ -107,6 +119,8 @@ export function OfferFormLive({
   const [context, setContext] = useState<SheetContext>({ today: riyadhToday(), lockLine: null, wasDays: 0 });
   const [told, setTold] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Whose draft the sheet keeps: given, or learned when the sheet opens (draftAccountOf).
+  const [account, setAccount] = useState(draftAccount);
   const project: QuoteProject = { customerPhone, id: serviceDate, customerName, projectSummary, projectLocation };
   const key = standingKey({ customerPhone, serviceDate });
 
@@ -118,6 +132,8 @@ export function OfferFormLive({
       });
       if (first) setMe(opened ? opened.me : null);
       if (opened) setExisting(opened.existing);
+      // Learned now, quietly, so the press on «تقديم عرض سعر» has it already (and asked again there if this had not answered).
+      if (first && opened && !draftAccount) void draftAccountOf(opened.me).then((who) => who && setAccount((had) => had || who), () => {});
       setFailed(false);
       tellStanding(key, opened?.existing ? "mine" : "none");
     } catch {
@@ -183,6 +199,8 @@ export function OfferFormLive({
     if (!(await requireNafath())) return;
     // A new offer opens on the contractor's standing message and the two first lines' names; on its draft, where one is
     // kept in this browser for this project (begun over no offer: base '').
+    const who = account || (await draftAccountOf(me).catch(() => ""));
+    setAccount(who);
     setInitial(initialValues(null, readBidDefaults().message));
     setContext({
       today: riyadhToday(),
@@ -190,8 +208,8 @@ export function OfferFormLive({
       wasDays: 0,
       budget: { budgetMin: budgetMin ?? 0, budgetMax: budgetMax ?? 0 },
       startWindow,
-      draft: readQuoteDraft(draftAccount, serviceDate, ""),
-      onDraft: (v) => (v ? writeQuoteDraft(draftAccount, serviceDate, "", v) : forgetQuoteDraft(draftAccount, serviceDate)),
+      draft: readQuoteDraft(who, serviceDate, ""),
+      onDraft: (v) => (v ? writeQuoteDraft(who, serviceDate, "", v) : forgetQuoteDraft(who, serviceDate)),
     });
     setOpening((n) => n + 1);
     setTold(false);
@@ -206,7 +224,7 @@ export function OfferFormLive({
       setExisting(filed.quote);
       tellStanding(key, "mine");
       // Sent: no draft is kept of it.
-      forgetQuoteDraft(draftAccount, serviceDate);
+      forgetQuoteDraft(account, serviceDate);
       return { ok: true };
     } catch {
       return { ok: false, message: SHEET.failed };
