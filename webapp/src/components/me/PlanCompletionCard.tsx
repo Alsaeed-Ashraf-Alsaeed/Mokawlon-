@@ -3,11 +3,15 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useId, useState } from "react";
-import { STAR_PATH } from "@/components/Stars";
+import { useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import type { RateBoxProps } from "@/components/chat/RateInChat";
+import type { ReviewFiled } from "@/components/reviewForm/reviewFormEngine";
 import { MorphButton } from "@/components/ui/MorphButton";
-import { allPaid, isPlanComplete, MAX_RATING_BODY, owesRating, type PlanRole, type ProjectPlan } from "@/lib/models/projectPlan";
+import type { RateView } from "@/lib/models/chatAbout";
+import { allPaid, isPlanComplete, owesRating, type PlanRole, type ProjectPlan } from "@/lib/models/projectPlan";
 import { TILE_WORDS } from "@/lib/models/ratings";
+import { RATE_CONTRACTOR_TITLE, RATE_CUSTOMER_TITLE, RATE_SEND_FAILED, type ReviewCriteria } from "@/lib/models/reviewCompose";
 
 /** The app's words for a finished schedule (plan_widgets.dart's PlanCompletionCard, project_plan_model.dart's
  *  kPlanPaidAwaitingAcceptance), each held to the Dart in planFlow.test.ts. */
@@ -19,26 +23,8 @@ export const RATED_CUSTOMER = "شكرًا، تم تسجيل تقييمك لهذ�
 /** What the card says to a reader it asks nothing of. */
 export const PLAN_COMPLETE_FACT = "تم اعتماد كل المراحل وسدادها.";
 export const PLAN_PAID_AWAITING_ACCEPTANCE = "كل الدفعات مسددة، ويكتمل المشروع حين يوافق المقاول على الخطة المعدّلة.";
-
-/** The rating itself, chosen before it is sent (the owner, 8 Nov: "fix them all the best way" — a tap no longer files a
- *  permanent rating): the app's composer's words for the comment and the button (review_widgets.dart's
- *  ReviewComposerSheet), its hint for the customer, and the two lines the card adds — the contractor's hint, and what a
- *  sent rating is. */
-export const RATING_BODY_LABEL = "اكتب تجربتك (اختياري)";
-export const RATING_HINT_FOR_CUSTOMER = "ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟";
-export const RATING_HINT_FOR_CONTRACTOR = "كيف كان التواصل والالتزام بالدفعات؟";
-export const RATING_FINAL = "يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.";
-export const RATING_SEND = "أرسل التقييم";
-
-/** What a whole-star score is called, so the number means something as it is chosen (the app's labelForScore). */
-export function scoreWord(stars: number): string {
-  if (stars >= 5) return "ممتاز";
-  if (stars >= 4) return "جيد جدًا";
-  if (stars >= 3) return "جيد";
-  if (stars >= 2) return "مقبول";
-  if (stars >= 1) return "سيئ";
-  return "";
-}
+/** What the page says (the app's toast, project_plan_page.dart's `_rate`) once a rating is on record. */
+export const PLAN_RATED_TOAST = "شكرا على تقييمك";
 
 /** The card's sentence for this reader (the app's `_subtitle`): the ask, or the thanks once their rating is on record. A
  *  schedule that says nothing of reviews (Firebase's) states the fact and asks for nothing. */
@@ -48,6 +34,13 @@ export function completionLine(role: PlanRole, plan: Pick<ProjectPlan, "canRevie
   if (role === "contractor") return plan.canReview ? RATE_CUSTOMER_ASK : RATED_CUSTOMER;
   return PLAN_COMPLETE_FACT;
 }
+
+/** The button's words for this reader (the app's `isCustomer ? kRateContractorTitle : kRateCustomerTitle`): the customer rates the
+ *  contractor, the contractor the customer. */
+export const rateButtonLabel = (role: PlanRole): string => (role === "customer" ? RATE_CONTRACTOR_TITLE : RATE_CUSTOMER_TITLE);
+
+/** The app's one rating box, in the chat's own shell: fetched the first time it opens, never on the board's first paint. */
+const RateBox = dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat").then((m) => m.RateBox), { ssr: false });
 
 /** The card's mark settles in after the card: a small pop (the plan board's MARK_ENTER), at once under reduced motion. */
 const MARK_ENTER = "transition-[opacity,scale] delay-[var(--duration-fast)] duration-[var(--duration-deliberate)] ease-[var(--ease-pop)] starting:scale-50 starting:opacity-0 motion-reduce:delay-0";
@@ -63,14 +56,30 @@ function VerifiedMark() {
   );
 }
 
+/** The app's rate_review_outlined, before the button's words. */
+function RateIcon() {
+  return (
+    <svg data-icon="rate_review_outlined" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+      strokeLinecap="round" strokeLinejoin="round" className="size-[17px] shrink-0">
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z" />
+      <path d="m12 7 .9 1.9 2.1.3-1.5 1.4.4 2.1-1.9-1-1.9 1 .4-2.1-1.5-1.4 2.1-.3z" />
+    </svg>
+  );
+}
+
 /**
  * Shown once the job is over (the app's PlanCompletionCard): «اكتمل المشروع» behind the app's verified mark, and — to a party
- * who has not rated the other yet — the rating. Five stars CHOOSE a score, which can be changed; what the reader writes is
- * optional; nothing is filed until «أرسل التقييم» (F4), whose door tells the other party. A rating cannot be changed once sent,
- * and the card says so above the button. Asked once: after it, the card thanks them instead of asking again.
+ * who has not rated the other yet — ONE button, «قيّم المقاول» for the customer and «قيّم العميل» for the contractor, that opens the
+ * box the project's other pages open (the owner, 23 Nov 2026: «projetc rating anywhere should be the same with the four criteria»):
+ * the customer's, «قيّم هذا المقاول» (ReviewFormLive: the stars, «تقييم تفصيلي (اختياري)» with the contractor's four, the words,
+ * «أقر…» and «أرسل التقييم»), and the contractor's, «قيّم العميل» (RateCustomerCard's CustomerRatingBox: the customer's four, the
+ * words, the note, «أقر…»), both in the chat's shell (RateInChat's RateBox). Nothing of the form is written here, so its words
+ * cannot drift from the boxes' own. The box's code is fetched when the button is first pressed.
  *
- * The stars ascend in the reading order, as the app's do: the page is right-to-left, so the first star the eye meets —
- * the rightmost — is 1, and choosing it fills it alone.
+ * `onRate` sends what the box composed — the stars, the words and the rated side's four — through F4 (the board's rating) and says
+ * what it came to: null once the rating is on record, and the box closes; else the sentence the box says while it stays open with
+ * everything written in it, for another try. The button waits while the box is up or a send is out (`busy`), so a second press
+ * opens no second box. Asked once: after it, the card thanks them instead of asking again.
  *
  * Every milestone paid on a schedule the database has not completed — redrafted below what the contractor agreed, and
  * not yet accepted — gets the sentence that says what completes it, and no rating.
@@ -78,14 +87,25 @@ function VerifiedMark() {
 export function PlanCompletionCard({
   role,
   plan,
+  requestId,
   busy,
   onRate,
 }: {
   role: PlanRole;
   plan: ProjectPlan;
+  /** The project the schedule is on: what the box rates (F4 reads the other party off the caller's own hire). */
+  requestId: string;
   busy: boolean;
-  onRate: (stars: number, body: string) => void;
+  onRate: (stars: number, body: string, criteria: ReviewCriteria) => Promise<string | null>;
 }) {
+  // The box is up: its button waits. A ref beside the state, so two presses in one tick open one box, not two.
+  const [open, setOpen] = useState(false);
+  const up = useRef(false);
+  // The box's code is fetched once it is first opened, and kept so it can close with its own exit.
+  const [wanted, setWanted] = useState(false);
+  // A failure worth another try, said inside the box, which stays open (the app's BoxSend returns the sentence).
+  const [said, setSaid] = useState<string | null>(null);
+
   if (!isPlanComplete(plan)) {
     if (!allPaid(plan)) return null;
     return (
@@ -94,87 +114,79 @@ export function PlanCompletionCard({
       </div>
     );
   }
-  return (
-    <section className="card flex flex-col gap-2 border-accent/15 bg-tint p-4 sm:p-5" aria-label={PLAN_COMPLETE_TITLE}>
-      <div className="flex items-center gap-3">
-        <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center rounded-full bg-surface text-accent shadow-[var(--shadow-ring)] ${MARK_ENTER}`}>
-          <VerifiedMark />
-        </span>
-        <h2 className="font-extrabold text-ink">{PLAN_COMPLETE_TITLE}</h2>
-      </div>
-      <p className="text-sm leading-relaxed text-ink-muted">{completionLine(role, plan)}</p>
-      {owesRating(role, plan) && <RatingForm role={role} busy={busy} onRate={onRate} />}
-    </section>
-  );
-}
 
-/** A star: 44px to a finger, it lifts under the pointer and gives under a press (A's «قيّم العميل» box's stars). */
-const STAR_BUTTON = "grid size-11 place-items-center rounded-full text-accent transition-[transform,scale,background-color] duration-fast hover:scale-110 hover:bg-surface active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-60";
-/** A star filling pops in from half its size on the site's pop curve (its glyph is drawn anew as it fills). */
-const STAR_FILLS = "transition-[scale] duration-[var(--duration-medium)] ease-[var(--ease-pop)] starting:scale-50";
-/** The score's word rises in each time it changes. */
-const WORD_ENTER = "transition-[opacity,translate] duration-[var(--duration-medium)] ease-[var(--ease-enter)] starting:translate-y-1 starting:opacity-0";
+  const owes = owesRating(role, plan);
+  const closeBox = () => {
+    up.current = false;
+    setOpen(false);
+    setSaid(null);
+  };
+  const openBox = () => {
+    if (up.current || busy) return;
+    up.current = true;
+    setSaid(null);
+    setWanted(true);
+    setOpen(true);
+  };
+  // The contractor's box: «أرسل التقييم» hands out the stars, the words and the customer's four. Null: it is on record, the box closes.
+  const sendFromBox = (stars: number, body: string, criteria: ReviewCriteria) => {
+    setSaid(null);
+    void onRate(stars, body, criteria).then(
+      (sentence) => {
+        if (sentence === null) closeBox();
+        else setSaid(sentence);
+      },
+      () => setSaid(RATE_SEND_FAILED),
+    );
+  };
+  // The customer's box files by the plan's own door too (F4, by the project): any failure is worth another try, said inside the box.
+  const fileFromBox = async (stars: number, body: string, criteria: ReviewCriteria): Promise<ReviewFiled> => {
+    const sentence = await onRate(stars, body, criteria);
+    return sentence === null ? { ok: true } : { ok: false, message: sentence, again: true };
+  };
+  const view: RateView = { on: null, box: open ? { requestId, role: role === "contractor" ? "contractor" : "customer" } : null, sending: busy, boxSaid: said, thanked: false, said: null };
 
-/** The stars, the comment, and the button that files them (the plan's card, and the chat's «قيّم العميل» box, RateInChat). */
-export function RatingForm({ role, busy, onRate }: { role: PlanRole; busy: boolean; onRate: (stars: number, body: string) => void }) {
-  const [stars, setStars] = useState(0);
-  const [body, setBody] = useState("");
-  const id = useId();
   return (
-    <form
-      className="mt-1 flex flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (busy || stars < 1) return;
-        onRate(stars, body.trim());
-      }}
-    >
-      <div className="flex justify-center gap-1">
-        {[1, 2, 3, 4, 5].map((star) => (
-          <button
-            key={star}
-            type="button"
-            title={`${star}`}
-            aria-label={`${star}`}
-            aria-pressed={stars === star}
-            disabled={busy}
-            onClick={() => setStars(star)}
-            className={STAR_BUTTON}
+    <>
+      <section className="card flex flex-col gap-2 border-accent/15 bg-tint p-4 sm:p-5" aria-label={PLAN_COMPLETE_TITLE}>
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center rounded-full bg-surface text-accent shadow-[var(--shadow-ring)] ${MARK_ENTER}`}>
+            <VerifiedMark />
+          </span>
+          <h2 className="font-extrabold text-ink">{PLAN_COMPLETE_TITLE}</h2>
+        </div>
+        <p className="text-sm leading-relaxed text-ink-muted">{completionLine(role, plan)}</p>
+        {owes && (
+          // The offers page's own button (outlined, the rate_review mark), which opens the box. It waits while the box is up, and
+          // shows the spinner while a send the box no longer holds is out (a box closed with its send under way).
+          <MorphButton
+            data-plan-rate=""
+            state={busy && !open ? "busy" : "idle"}
+            busyLabel={TILE_WORDS.sending}
+            doneLabel=""
+            variant="outline"
+            disabled={busy || open}
+            onClick={openBox}
+            className="mt-1 min-h-11 w-full justify-center rounded-2xl px-5 text-sm font-bold sm:w-auto sm:min-w-44 sm:self-start"
           >
-            <svg key={star <= stars ? "on" : "off"} width={28} height={28} viewBox="0 0 24 24" fill={star <= stars ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.6} aria-hidden="true"
-              className={star <= stars ? STAR_FILLS : undefined}>
-              <path d={STAR_PATH} strokeLinejoin="round" />
-            </svg>
-          </button>
-        ))}
-      </div>
-      {stars > 0 && <p key={stars} className={`text-center text-sm font-bold text-accent ${WORD_ENTER}`}>{scoreWord(stars)}</p>}
-      <label htmlFor={`${id}-body`} className="text-sm font-semibold text-ink-muted">{RATING_BODY_LABEL}</label>
-      <textarea
-        id={`${id}-body`}
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        rows={3}
-        maxLength={MAX_RATING_BODY}
-        disabled={busy}
-        placeholder={role === "contractor" ? RATING_HINT_FOR_CONTRACTOR : RATING_HINT_FOR_CUSTOMER}
-        className="w-full resize-y rounded-xl border border-line bg-surface px-3.5 py-3 leading-relaxed outline-none transition-[border-color,box-shadow] duration-fast placeholder:text-ink-faint hover:border-accent/50 focus:border-accent focus:shadow-[0_0_0_3px_rgba(48,101,67,0.14)] disabled:opacity-70"
-      />
-      <span className="self-end text-xs tabular-nums text-ink-faint">{body.length} / {MAX_RATING_BODY}</span>
-      <p className="text-xs leading-relaxed text-ink-muted">{RATING_FINAL}</p>
-      {/* The app's full-width 44px button, its words giving way to the app's spinner while the rating is sent (V's MorphButton:
-          the same width throughout, a second press sends nothing). Nothing to send before a star. A sent rating turns the card
-          to its thanks, so the button has no ✓ of its own. */}
-      <MorphButton
-        type="submit"
-        state={busy ? "busy" : "idle"}
-        busyLabel={TILE_WORDS.sending}
-        doneLabel=""
-        disabled={stars < 1}
-        className="min-h-11 w-full text-sm disabled:opacity-60"
-      >
-        {RATING_SEND}
-      </MorphButton>
-    </form>
+            <RateIcon />
+            {rateButtonLabel(role)}
+          </MorphButton>
+        )}
+      </section>
+      {wanted && (
+        <RateBox
+          view={view}
+          otherName={plan.contractorName}
+          projectTitle=""
+          file={fileFromBox}
+          onClose={closeBox}
+          onRate={sendFromBox}
+          onReviewed={closeBox}
+          onReviewRefused={closeBox}
+          onReviewSending={() => {}}
+        />
+      )}
+    </>
   );
 }

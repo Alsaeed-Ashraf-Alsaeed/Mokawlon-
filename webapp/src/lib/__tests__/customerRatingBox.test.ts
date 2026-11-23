@@ -24,8 +24,12 @@ vi.mock("react", async (original) => ({
 }));
 
 import { CustomerRatingBox } from "@/components/RateCustomerCard";
-import { CUSTOMER_CRITERIA, CONTRACTOR_CRITERIA, REVIEW_COPY } from "@/lib/models/reviewCompose";
-import { RATING_BODY_LABEL, RATING_FINAL, RATING_HINT_FOR_CONTRACTOR, RATING_SEND } from "@/components/me/PlanCompletionCard";
+import { CUSTOMER_CRITERIA, CONTRACTOR_CRITERIA, RATING_FINAL, RATING_HINT_FOR_CONTRACTOR, REVIEW_COPY } from "@/lib/models/reviewCompose";
+
+// The words the box owns now (the finished plan's card holds none of them: fixH): the words' label and «أرسل التقييم» are the one
+// box's REVIEW_COPY, the hint and the note are reviewCompose's own.
+const RATING_BODY_LABEL = REVIEW_COPY.bodyLabel;
+const RATING_SEND = REVIEW_COPY.send;
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const widgets = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/reviews/review_widgets.dart"), "utf8");

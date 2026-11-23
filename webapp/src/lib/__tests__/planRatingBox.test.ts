@@ -1,0 +1,338 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// «اكتمل المشروع» rates in the app's ONE box, with the four criteria (fixH, the app's 265fc7574 and 3926d9461; the owner, 23 Nov 2026,
+// first-hand: «projetc rating anywhere should be the same with the four criteria»). The finished plan's card holds one button,
+// «قيّم المقاول» for the customer and «قيّم العميل» for the contractor, which opens the chat's shell (RateBox) round the box the
+// project's other pages open: the customer's ReviewFormLive, handed the project and the plan's own door (F4, by the project: the app's
+// ApiPlanStore.rate), and the contractor's CustomerRatingBox. What is held here:
+//  - the card: its button per side, no box fetched before a press, one box however many presses, the wait while a send is out;
+//  - what a send comes to: the box closes once it is on record; else it stays open with the sentence, and the second try goes through;
+//    (what the board files, the rated side's four only, is planRatingCriteria.test.ts);
+//  - the form's own door: `file` in place of the engine's F1, and nothing named when it is handed.
+// The card and the form run as functions, their state held by stand-ins for React's hooks.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], refs: [] as Array<{ current: unknown }>, i: 0, r: 0 }));
+vi.mock("react", async (original) => ({
+  ...(await original<object>()),
+  useState: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = typeof initial === "function" ? (initial as () => unknown)() : initial;
+    return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
+  },
+  useRef: (initial: unknown) => {
+    const k = hooks.r++;
+    if (!(k in hooks.refs)) hooks.refs[k] = { current: initial };
+    return hooks.refs[k];
+  },
+  useId: () => "box",
+  useEffect: () => {},
+}));
+// The box's code is fetched when it is first wanted; the loader is stood in for, so what the card hands it is read as drawn.
+vi.mock("next/dynamic", () => ({ default: () => function DynamicLoader() { return null; } }));
+vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh() {} }) }));
+vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ useReadsAgainWhenShown: () => {} }));
+const engine = vi.hoisted(() => ({ filed: [] as Array<{ project: string; rate: number; body: string; criteria: Record<string, number> }> }));
+vi.mock("@/components/reviewForm/reviewFormChoice", () => ({
+  loadReviewFormEngine: async () => ({
+    open: async () => [],
+    file: async (_s: unknown, project: string, rate: number, body: string, criteria: Record<string, number>) => {
+      engine.filed.push({ project, rate, body, criteria: { ...criteria } });
+      return { ok: true };
+    },
+  }),
+}));
+
+import { PlanCompletionCard } from "@/components/me/PlanCompletionCard";
+import { RateBoxBody } from "@/components/chat/RateInChat";
+import { ReviewFormLive } from "@/components/ReviewFormLive";
+import { CustomerRatingBox } from "@/components/RateCustomerCard";
+import { rateStart, type RateOn } from "@/lib/models/chatAbout";
+import type { ProjectPlan } from "@/lib/models/projectPlan";
+import { RATE_CONTRACTOR_TITLE, RATE_CUSTOMER_TITLE, RATE_SEND_FAILED } from "@/lib/models/reviewCompose";
+
+const ROOT = join(__dirname, "..", "..", "..", "..");
+const repo = (p: string) => readFileSync(join(ROOT, p), "utf8");
+
+type El = { type: unknown; props: Record<string, unknown> };
+type Fn = (props: Record<string, unknown>) => unknown;
+function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
+  if (Array.isArray(node)) { for (const n of node) all(n, pick, out); return out; }
+  if (!node || typeof node !== "object" || !("props" in node)) return out;
+  const el = node as El;
+  if (pick(el)) out.push(el);
+  all(el.props.children, pick, out);
+  return out;
+}
+const text = (node: unknown): string => (Array.isArray(node) ? node.map(text).join("")
+  : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : node == null || node === false ? "" : String(node));
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+const DONE = "2026-11-08T12:00:00.000Z";
+const PLAN = (extra: Partial<ProjectPlan> = {}): ProjectPlan => ({
+  contractorPhone: "", contractorName: "مؤسسة السباكة", createdAt: "", completedAt: DONE, canReview: true,
+  stages: [{ id: "s1", title: "الهدم", amount: 5000, status: "paid", updatedAt: "", note: "", dueAt: "", photos: [] }], ...extra,
+});
+
+beforeEach(() => { hooks.states = []; hooks.refs = []; hooks.i = 0; hooks.r = 0; engine.filed = []; });
+
+type Asked = [number, string, Record<string, number>];
+
+/** The card mounted once, with each send it was asked to make, the answer it is given, and a hand for each control. */
+function mountCard(over: { role?: "customer" | "contractor" | "observer"; busy?: boolean; plan?: ProjectPlan } = {}) {
+  hooks.states = []; hooks.refs = [];
+  const asked: Asked[] = [];
+  const answer = { next: [] as Array<string | null | "throw"> };
+  const props = {
+    role: "customer", plan: PLAN(), requestId: "req-1", busy: false, ...over,
+    onRate: async (s: number, b: string, c: Record<string, number>): Promise<string | null> => {
+      asked.push([s, b, { ...c }]);
+      const a = answer.next.shift() ?? null;
+      if (a === "throw") throw new Error("boom");
+      return a;
+    },
+  };
+  const draw = () => { hooks.i = 0; hooks.r = 0; return (PlanCompletionCard as unknown as Fn)(props) as unknown; };
+  const button = () => all(draw(), (e) => "data-plan-rate" in e.props)[0];
+  const box = () => all(draw(), (e) => (e.type as { name?: string }).name === "DynamicLoader")[0];
+  return { draw, button, box, asked, answer, props };
+}
+
+describe("the card: one button per side, and the box is fetched when it is pressed", () => {
+  it("the customer's is «قيّم المقاول», the contractor's «قيّم العميل», each at rest and ready; no box is drawn before a press", () => {
+    const customer = mountCard();
+    expect(text(customer.button())).toBe(RATE_CONTRACTOR_TITLE);
+    expect(customer.button().props).toMatchObject({ state: "idle", disabled: false, variant: "outline" });
+    expect(customer.box()).toBeUndefined();
+    const contractor = mountCard({ role: "contractor" });
+    expect(text(contractor.button())).toBe(RATE_CUSTOMER_TITLE);
+    expect(contractor.box()).toBeUndefined();
+  });
+
+  it("a party who has rated, an onlooker and an unfinished schedule are given no button", () => {
+    expect(mountCard({ plan: PLAN({ canReview: false }) }).button()).toBeUndefined();
+    expect(mountCard({ role: "observer" }).button()).toBeUndefined();
+    expect(mountCard({ plan: PLAN({ completedAt: null }) }).button()).toBeUndefined();
+  });
+
+  it("a press opens the box on this project for this side, titled by the contractor it rates, with the plan's own door", () => {
+    const card = mountCard();
+    (card.button().props.onClick as () => void)();
+    const box = card.box();
+    expect(box.props).toMatchObject({
+      view: { on: null, box: { requestId: "req-1", role: "customer" }, sending: false, boxSaid: null, thanked: false, said: null },
+      otherName: "مؤسسة السباكة", projectTitle: "",
+    });
+    expect(typeof box.props.file).toBe("function");
+    // No contractor's account is named: the plan's door reads the other party off the caller's own hire.
+    expect(box.props.otherId).toBeUndefined();
+    // The button waits while the box is up.
+    expect(card.button().props).toMatchObject({ disabled: true });
+    const contractor = mountCard({ role: "contractor" });
+    (contractor.button().props.onClick as () => void)();
+    expect(contractor.box().props.view).toMatchObject({ box: { requestId: "req-1", role: "contractor" } });
+  });
+
+  it("a second press finds the box already up and opens no second: what the box said is not wiped", async () => {
+    const card = mountCard({ role: "contractor" });
+    const press = card.button().props.onClick as () => void;
+    press();
+    card.answer.next.push("تعذر إضافة التقييم، حاول مرة أخرى");
+    (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(4, "", {});
+    await settle();
+    expect(card.box().props.view).toMatchObject({ boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" });
+    // The press the first draw handed out, pressed again: nothing opens, and the sentence is still in the box.
+    press();
+    expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" });
+  });
+
+  it("while a rating is out the button cannot open a box, and a press that gets through (a tap on a disabled button) opens none", () => {
+    const card = mountCard({ busy: true });
+    expect(card.button().props).toMatchObject({ state: "busy", disabled: true });
+    (card.button().props.onClick as () => void)();
+    expect(card.box()).toBeUndefined();
+  });
+
+  it("a card that owes nothing draws no button to press", () => {
+    expect(mountCard({ plan: PLAN({ canReview: false }) }).button()).toBeUndefined();
+    expect(mountCard({ plan: PLAN({ canReview: false }) }).box()).toBeUndefined();
+  });
+
+  it("the box is told a send is out while the board says busy: the contractor's «أرسل التقييم» waits", () => {
+    const card = mountCard({ role: "contractor", busy: false });
+    (card.button().props.onClick as () => void)();
+    expect(card.box().props.view).toMatchObject({ sending: false });
+    card.props.busy = true;
+    expect(card.box().props.view).toMatchObject({ sending: true });
+    // The box is up, so the button waits, and shows no spinner: the box holds the send.
+    expect(card.button().props).toMatchObject({ state: "idle", disabled: true });
+    // Closed with the send still out (the ground, Escape): the button shows the spinner until it settles.
+    (card.box().props.onClose as () => void)();
+    expect(card.button().props).toMatchObject({ state: "busy", disabled: true });
+  });
+});
+
+describe("what a send comes to", () => {
+  it("the contractor's: the stars, the words and the customer's four go to the board; on record, the box closes", async () => {
+    const card = mountCard({ role: "contractor" });
+    (card.button().props.onClick as () => void)();
+    (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(4, "عميل ملتزم", { paymentCommitment: 5, responsiveness: 3 });
+    await settle();
+    expect(card.asked).toEqual([[4, "عميل ملتزم", { paymentCommitment: 5, responsiveness: 3 }]]);
+    expect(card.box().props.view).toMatchObject({ box: null, boxSaid: null });
+    expect(card.button().props).toMatchObject({ disabled: false });
+  });
+
+  it("a failure stays in the box with its sentence, the box open for another try, which goes through and closes it", async () => {
+    const card = mountCard({ role: "contractor" });
+    (card.button().props.onClick as () => void)();
+    const send = () => (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(5, "ممتاز", { requirementsClarity: 4 });
+    card.answer.next.push("تعذر إضافة التقييم، حاول مرة أخرى");
+    send();
+    await settle();
+    expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: "تعذر إضافة التقييم، حاول مرة أخرى" });
+    send();
+    await settle();
+    expect(card.asked).toHaveLength(2);
+    expect(card.asked[1]).toEqual([5, "ممتاز", { requirementsClarity: 4 }]);
+    expect(card.box().props.view).toMatchObject({ box: null, boxSaid: null });
+  });
+
+  it("a send that threw says the app's catch-all inside the box, which stays open", async () => {
+    const card = mountCard({ role: "contractor" });
+    (card.button().props.onClick as () => void)();
+    card.answer.next.push("throw");
+    (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(3, "", {});
+    await settle();
+    expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: RATE_SEND_FAILED });
+  });
+
+  it("the customer's box files by the plan's own door: on record is ok, and anything else is worth another try, said inside the box", async () => {
+    const card = mountCard();
+    (card.button().props.onClick as () => void)();
+    const file = card.box().props.file as (s: number, b: string, c: Record<string, number>) => Promise<unknown>;
+    expect(await file(5, "ممتاز", { workmanship: 4, cleanliness: 2 })).toEqual({ ok: true });
+    card.answer.next.push("لا تملك صلاحية هذا الإجراء");
+    expect(await file(3, "", {})).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء", again: true });
+    expect(card.asked).toEqual([[5, "ممتاز", { workmanship: 4, cleanliness: 2 }], [3, "", {}]]);
+  });
+
+  it("the box's own ways out close it, and a sentence it was saying goes with it", async () => {
+    for (const way of ["onClose", "onReviewed", "onReviewRefused"] as const) {
+      const card = mountCard({ role: "contractor" });
+      (card.button().props.onClick as () => void)();
+      card.answer.next.push("تعذر إضافة التقييم، حاول مرة أخرى");
+      (card.box().props.onRate as (s: number, b: string, c: Record<string, number>) => void)(4, "", {});
+      await settle();
+      (card.box().props[way] as () => void)();
+      expect(card.box().props.view, way).toMatchObject({ box: null, boxSaid: null });
+      expect(card.button().props, way).toMatchObject({ disabled: false });
+      // Opened again, it opens empty of the old sentence.
+      (card.button().props.onClick as () => void)();
+      expect(card.box().props.view, way).toMatchObject({ box: { role: "contractor" }, boxSaid: null });
+    }
+  });
+});
+
+describe("the form's own door: `file` in place of the engine's F1, nothing named", () => {
+  const CUSTOMER: RateOn = { requestId: "req-1", role: "customer" };
+  const none = () => {};
+  const handed = (extra: Record<string, unknown> = {}) => {
+    const tree = RateBoxBody({
+      view: { ...rateStart(CUSTOMER), box: CUSTOMER }, box: CUSTOMER, headingId: "h", otherName: "مؤسسة السباكة", projectTitle: "",
+      onClose: none, onRate: none, onReviewed: none, onReviewRefused: none, onReviewSending: none, ...extra,
+    });
+    return all(tree, (e) => (e.type as { name?: string }).name === "DynamicLoader")[0].props;
+  };
+
+  it("the chat's box hands the form the project and the opener's door, and names a contractor only when it was given one", () => {
+    const file = async () => ({ ok: true as const });
+    expect(handed({ file })).toMatchObject({ subjectName: "مؤسسة السباكة", projectId: "req-1", file, subject: undefined });
+    // Unchanged for the chat and the hired card: the contractor's account, and no door of its own.
+    const chat = handed({ otherId: "acc-b" });
+    expect(chat.subject).toEqual({ from: "api", account: "acc-b" });
+    expect(chat.file).toBeUndefined();
+  });
+
+  /** The form run in place with a hand for each control. */
+  function mountForm(props: Record<string, unknown>) {
+    hooks.states = [];
+    const draw = () => { hooks.i = 0; return (ReviewFormLive as unknown as Fn)(props) as unknown; };
+    const press = (label: string) => (all(draw(), (e) => e.type === "button" && e.props["aria-label"] === label)[0].props.onClick as () => void)();
+    const swear = () => (all(draw(), (e) => e.type === "input" && e.props.type === "checkbox")[0].props.onChange as (e: unknown) => void)({ target: { checked: true } });
+    const type = (body: string) => (all(draw(), (e) => e.type === "textarea")[0].props.onChange as (e: unknown) => void)({ target: { value: body } });
+    const tap = () => (all(draw(), (e) => e.type === "form")[0].props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} });
+    const lines = () => all(draw(), (e) => e.props.role === "alert").map(text);
+    return { draw, press, swear, type, tap, lines };
+  }
+
+  it("it files what the box composed — the stars, the words, the contractor's four — by `file`, and the engine is never asked", async () => {
+    const filed: Array<[number, string, Record<string, number>]> = [];
+    const told: string[] = [];
+    const form = mountForm({
+      subjectName: "مؤسسة السباكة", projectId: "req-1", subject: undefined,
+      file: async (r: number, b: string, c: Record<string, number>) => (filed.push([r, b, { ...c }]), { ok: true }),
+      onSent: () => told.push("sent"), onRefused: () => told.push("refused"),
+    });
+    form.press("5 من ٥");
+    form.press("جودة التنفيذ: 4 من ٥");
+    form.press("نظافة الموقع: 2 من ٥");
+    form.type("ممتاز");
+    form.swear();
+    await form.tap();
+    expect(filed).toEqual([[5, "ممتاز", { workmanship: 4, cleanliness: 2 }]]);
+    expect(engine.filed).toEqual([]);
+    expect(told).toEqual(["sent"]);
+  });
+
+  it("a failure is said inside the box, over the button, and it stays for another try: nothing is told to the opener as filed or refused", async () => {
+    const told: string[] = [];
+    let answers = [{ ok: false as const, message: "لا تملك صلاحية هذا الإجراء", again: true }, { ok: true as const }];
+    const form = mountForm({
+      subjectName: "مؤسسة السباكة", projectId: "req-1", subject: undefined,
+      file: async () => answers.shift()!, onSent: () => told.push("sent"), onRefused: () => told.push("refused"),
+    });
+    form.press("4 من ٥");
+    form.swear();
+    await form.tap();
+    expect(form.lines()).toEqual(["لا تملك صلاحية هذا الإجراء"]);
+    expect(told).toEqual([]);
+    await form.tap();
+    expect(told).toEqual(["sent"]);
+    expect(answers).toEqual([]);
+  });
+
+  it("with no door and no contractor named, a send says the app's catch-all and files nothing", async () => {
+    const form = mountForm({ subjectName: "مؤسسة السباكة", projectId: "req-1", subject: undefined });
+    form.press("4 من ٥");
+    form.swear();
+    await form.tap();
+    expect(form.lines()).toEqual([RATE_SEND_FAILED]);
+    expect(engine.filed).toEqual([]);
+  });
+
+  it("without `file` the engine's F1 still files, by the contractor's account (the chat and the hired card are unchanged)", async () => {
+    const form = mountForm({ subject: { from: "api", account: "acc-b" }, subjectName: "سلطان", projectId: "req-1" });
+    form.press("5 من ٥");
+    form.press("الالتزام بالمواعيد: 3 من ٥");
+    form.swear();
+    await form.tap();
+    expect(engine.filed).toEqual([{ project: "req-1", rate: 5, body: "", criteria: { punctuality: 3 } }]);
+  });
+
+  it("the contractor's box is the project page's own, handed the board's send and its failure", () => {
+    const CONTRACTOR: RateOn = { requestId: "req-1", role: "contractor" };
+    const onRate = () => {};
+    const tree = RateBoxBody({
+      view: { ...rateStart(CONTRACTOR), box: CONTRACTOR, sending: true, boxSaid: RATE_SEND_FAILED }, box: CONTRACTOR, headingId: "h",
+      otherName: "", projectTitle: "", onClose: none, onRate, onReviewed: none, onReviewRefused: none, onReviewSending: none,
+    });
+    const [held] = all(tree, (e) => e.type === CustomerRatingBox);
+    expect(held.props).toMatchObject({ busy: true, error: RATE_SEND_FAILED });
+    expect(held.props.onRate).toBe(onRate);
+  });
+});

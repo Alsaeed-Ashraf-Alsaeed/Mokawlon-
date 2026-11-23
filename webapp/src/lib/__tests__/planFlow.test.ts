@@ -97,6 +97,9 @@ const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("fir
 const ON_DEMAND: Record<string, string[]> = {
   "components/me/planChoice.ts": ["loadPlanEngine"],
   "components/ImagePicker.tsx": ["uploadToFirebase"],
+  // The finished plan's card opens the app's one rating box (fixH), whose customer's half is the review form, which fetches its
+  // engine when it sends (reviewForm.test.ts holds that loader to import() alone).
+  "components/reviewForm/reviewFormChoice.ts": ["loadReviewFormEngine"],
 };
 
 const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
@@ -1153,8 +1156,14 @@ describe("the plan's engine is the build's", () => {
 
   it("the board asks only the engine, and reaches no Firebase package in a build for the new backend", () => {
     expect(read("components/me/PlanBoard.tsx")).not.toMatch(/firebase\/|@\/lib\/firebase\/client|@\/lib\/notifications\/send|setDoc|httpsCallable/);
-    const { packages } = staticReach(SRC, ["components/me/PlanBoard.tsx"], ON_DEMAND, "api");
+    const { packages, files } = staticReach(SRC, ["components/me/PlanBoard.tsx"], ON_DEMAND, "api");
     expect([...packages.keys()].filter(isFirebase)).toEqual([]);
+    // CONTROL: the walk went through the card to the app's one box and its form (the card reaches them by next/dynamic's import()),
+    // and with the form's loader undeclared the same walk reaches Firestore, through the engine Firebase's build loads.
+    expect(files).toEqual(expect.arrayContaining(["components/me/PlanCompletionCard.tsx", "components/chat/RateInChat.tsx", "components/ReviewFormLive.tsx"]));
+    const { "components/reviewForm/reviewFormChoice.ts": _loader, ...planOnly } = ON_DEMAND;
+    expect(_loader).toEqual(["loadReviewFormEngine"]);
+    expect([...staticReach(SRC, ["components/me/PlanBoard.tsx"], planOnly, "api").packages.keys()].filter(isFirebase)).toContain("firebase/firestore");
   });
 });
 
@@ -1169,8 +1178,10 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     const { PlanBoard } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
     return renderToStaticMarkup(createElement(PlanBoard, { customerPhone: "+966590008020", serviceDate: P, viewer: "+966590008020", ...props } as never));
   }
-  /** The stars drawn, in the page's order: each is a button named by its number. */
+  /** The stars drawn, in the page's order: each is a button named by its number. The card draws none (fixH: the box owns them). */
   const stars = (html: string) => [...html.matchAll(/<button type="button" title="(\d)" aria-label="(\d)"/g)].map((m) => m[2]);
+  /** The card's one button, «قيّم المقاول» / «قيّم العميل»: its opening tag, or null where the card draws none. */
+  const rateButton = (html: string) => /<button [^>]*data-plan-rate=""[^>]*>/.exec(html)?.[0] ?? null;
   const DONE = "2026-11-08T12:00:00.000Z";
 
   it("the job is over on the database's word on the new backend, every milestone paid on Firebase; a party owes stars only then", async () => {
@@ -1207,38 +1218,52 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(repo("backend/core/src/plan.ts")).toContain("canReview: p.can_review === true,");
   });
 
-  it("the card in the app's words: the ask with five stars ascending, the thanks once rated, and each party's own", async () => {
+  it("the card in the app's words: the ask, the thanks once rated, and each party's own button — the rating form is the app's one box, not the card's", async () => {
     const card = await vi.importActual<typeof import("@/components/me/PlanCompletionCard")>("@/components/me/PlanCompletionCard");
+    const box = await import("@/lib/models/reviewCompose");
     const customerAsked = await draw({ initial: plan({ myRole: "customer", completedAt: DONE, canReview: true }) });
     expect(customerAsked).toContain(`>${card.PLAN_COMPLETE_TITLE}</h2>`);
     expect(customerAsked).toContain(card.RATE_CONTRACTOR_ASK);
-    // Ascending in the page's order: the page is right-to-left, so the first star — the rightmost — is 1.
-    expect(stars(customerAsked)).toEqual(["1", "2", "3", "4", "5"]);
+    // ONE button, «قيّم المقاول», and no form of the card's own: no stars, no field, no send (fixH, the owner, 23 Nov 2026).
+    expect(rateButton(customerAsked)).not.toBeNull();
+    expect(customerAsked).toContain(`${box.RATE_CONTRACTOR_TITLE}</span>`);
+    expect(customerAsked).not.toContain(box.RATE_CUSTOMER_TITLE);
+    expect(stars(customerAsked)).toEqual([]);
+    expect(customerAsked).not.toContain("<textarea");
+    expect(customerAsked).not.toContain(box.REVIEW_COPY.send);
     const contractorAsked = await draw({ initial: plan({ myRole: "contractor", completedAt: DONE, canReview: true }) });
     expect(contractorAsked).toContain(card.RATE_CUSTOMER_ASK);
     expect(contractorAsked).not.toContain(card.RATE_CONTRACTOR_ASK);
-    expect(stars(contractorAsked)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(rateButton(contractorAsked)).not.toBeNull();
+    expect(contractorAsked).toContain(`${box.RATE_CUSTOMER_TITLE}</span>`);
+    expect(contractorAsked).not.toContain(box.RATE_CONTRACTOR_TITLE);
+    expect(stars(contractorAsked)).toEqual([]);
     // Rated: thanked, and asked nothing more.
     const customerRated = await draw({ initial: plan({ myRole: "customer", completedAt: DONE, canReview: false }) });
     expect(customerRated).toContain(card.RATED_CONTRACTOR);
-    expect(stars(customerRated)).toEqual([]);
+    expect(rateButton(customerRated)).toBeNull();
     const contractorRated = await draw({ initial: plan({ myRole: "contractor", completedAt: DONE, canReview: false }) });
     expect(contractorRated).toContain(card.RATED_CUSTOMER);
-    expect(stars(contractorRated)).toEqual([]);
-    // Firebase's schedule, all paid: complete, the fact stated, no stars — it says nothing of reviews.
+    expect(rateButton(contractorRated)).toBeNull();
+    // Firebase's schedule, all paid: complete, the fact stated, no button — it says nothing of reviews.
     const firebase = await draw({ initial: plan({ acceptedByContractor: undefined }) });
     expect(firebase).toContain(`>${card.PLAN_COMPLETE_TITLE}</h2>`);
     expect(firebase).toContain(card.PLAN_COMPLETE_FACT);
-    expect(stars(firebase)).toEqual([]);
-    // All paid, and the database holds it open: what completes it, and neither the title nor stars.
+    expect(rateButton(firebase)).toBeNull();
+    // An onlooker is told the fact and asked for nothing.
+    const onlooker = await draw({ initial: plan({ myRole: undefined, completedAt: DONE, canReview: true }), viewer: "+966500000001" });
+    expect(onlooker).toContain(card.PLAN_COMPLETE_FACT);
+    expect(rateButton(onlooker)).toBeNull();
+    // All paid, and the database holds it open: what completes it, and neither the title nor a button.
     const held = await draw({ initial: plan({ myRole: "customer", completedAt: null, canReview: true }) });
     expect(held).toContain(card.PLAN_PAID_AWAITING_ACCEPTANCE);
     expect(held).not.toContain(card.PLAN_COMPLETE_TITLE);
-    expect(stars(held)).toEqual([]);
+    expect(rateButton(held)).toBeNull();
     // Work still going on: no card at all.
     const going = await draw({ initial: plan({ myRole: "customer", completedAt: null, canReview: true, stages: [stage("s1", "paid"), stage("s2", "submitted")] }) });
     expect(going).not.toContain(card.PLAN_COMPLETE_TITLE);
     expect(going).not.toContain(card.PLAN_PAID_AWAITING_ACCEPTANCE);
+    expect(rateButton(going)).toBeNull();
     // The app's words (plan_widgets.dart's PlanCompletionCard, its adjacent literals joined; project_plan_model.dart).
     const widgets = repo("mobile-app/lib/ui/widgets/project_plan/plan_widgets.dart");
     const dart = widgets.slice(widgets.indexOf("class PlanCompletionCard"), widgets.indexOf("Widget _evidence(")).replace(/'\s*\n\s*'/g, "");
@@ -1246,93 +1271,97 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(dart).toContain(`? '${card.RATED_CONTRACTOR}'\n          : '${card.RATE_CONTRACTOR_ASK}';`);
     expect(dart).toContain(`? '${card.RATED_CUSTOMER}'\n          : '${card.RATE_CUSTOMER_ASK}';`);
     expect(dart).toContain(`return '${card.PLAN_COMPLETE_FACT}';`);
-    // The rating, chosen then sent (owner, 8 Nov: "fix them all the best way"): the app's StarInput, its word for the
-    // score, the optional words with each side's hint, what a sent rating is, and the one button that sends.
-    expect(dart).toContain("child: StarInput(");
-    expect(dart).toContain("labelForScore(_stars),");
-    expect(dart).toContain(`'${card.RATING_BODY_LABEL}',`);
-    expect(dart).toContain(`? '${card.RATING_HINT_FOR_CUSTOMER}'\n                : '${card.RATING_HINT_FOR_CONTRACTOR}',`);
-    expect(dart).toContain(`'${card.RATING_FINAL}',`);
-    expect(dart).toContain(`'${card.RATING_SEND}',`);
-    expect(dart).toContain("maxLength: kMaxReviewBodyChars,");
+    // The one button: the customer's «قيّم المقاول», the contractor's «قيّم العميل», outlined, with the rate_review mark, opening the
+    // app's two boxes; and nothing of a form written in the card (fixH 2/2: the box owns the stars, the words and the send).
+    expect(dart).toContain("isCustomer ? kRateContractorTitle : kRateCustomerTitle,");
+    expect(dart).toContain("icon: Icon(Icons.rate_review_outlined, size: 17.r),");
+    expect(dart).toContain("? ReviewComposerSheet(");
+    expect(dart).toContain(": CustomerReviewSheet(raterName: widget.viewerName, onSend: widget.onRate),");
+    for (const form of ["StarInput(", "TextField(", "labelForScore(", "kMaxReviewBodyChars", "أرسل التقييم", "اكتب تجربتك", "يُنشر تقييمك"]) {
+      expect(dart, form).not.toContain(form);
+    }
+    const reviews = repo("mobile-app/lib/ui/widgets/reviews/review_widgets.dart");
+    expect(reviews).toContain(`const String kRateContractorTitle = '${box.RATE_CONTRACTOR_TITLE}';`);
+    expect(reviews).toContain(`const String kRateCustomerTitle = '${box.RATE_CUSTOMER_TITLE}';`);
+    // The page's toast once a rating is on record (project_plan_page.dart's `_rate`), and the box's words the cap and the score's word.
+    expect(repo("mobile-app/lib/ui/pages/project_plan_page.dart")).toContain(`showDoneToast('${card.PLAN_RATED_TOAST}', context);`);
     const { MAX_RATING_BODY } = await import("@/lib/models/projectPlan");
     expect(repo("mobile-app/lib/data/models/rate__model.dart")).toContain(`const int kMaxReviewBodyChars = ${MAX_RATING_BODY};`);
-    const reviews = repo("mobile-app/lib/ui/widgets/reviews/review_widgets.dart");
-    for (const n of [1, 2, 3, 4, 5]) expect(reviews).toContain(`if (score >= ${n}) return '${card.scoreWord(n)}';`);
-    expect([card.scoreWord(0), card.scoreWord(4.5)]).toEqual(["", "جيد جدًا"]);
+    for (const n of [1, 2, 3, 4, 5]) expect(reviews).toContain(`if (score >= ${n}) return '${box.scoreLabel(n)}';`);
+    expect([box.scoreLabel(0), box.scoreLabel(4.5)]).toEqual(["", "جيد جدًا"]);
     expect(repo("mobile-app/lib/data/models/project_plan_model.dart"))
       .toContain(`const String kPlanPaidAwaitingAcceptance = '${card.PLAN_PAID_AWAITING_ACCEPTANCE}';`);
   });
 
-  it("the rating's form: nothing chosen, nothing to send; each side's hint; while it is sent everything waits, as the app's spinner does", async () => {
+  it("the card's button: one for each side, outlined with the rate_review mark; it waits while a send is out, and the box is not fetched on the first paint", async () => {
     const card = await vi.importActual<typeof import("@/components/me/PlanCompletionCard")>("@/components/me/PlanCompletionCard");
-    const draw = (role: "customer" | "contractor", busy: boolean) => renderToStaticMarkup(createElement(card.PlanCompletionCard, {
-      role, plan: plan({ myRole: role, completedAt: DONE, canReview: true }) as never, busy, onRate: () => {},
+    const draw = (role: "customer" | "contractor" | "observer", busy: boolean) => renderToStaticMarkup(createElement(card.PlanCompletionCard, {
+      role, plan: plan({ myRole: role, completedAt: DONE, canReview: true }) as never, requestId: P, busy, onRate: async () => null,
     }));
     const idle = draw("customer", false);
-    expect(stars(idle)).toEqual(["1", "2", "3", "4", "5"]);
-    // None chosen yet: none pressed, none filled, no word for a score, and the button that sends cannot.
-    expect(idle.match(/aria-pressed="true"/g)).toBeNull();
-    expect(idle).not.toContain('fill="currentColor"');
-    // The app's full-width 44px button (V's MorphButton): its words on the face at rest, the spinner's face hidden; it cannot send
-    // before a star.
-    expect(idle).toMatch(new RegExp(`<button type="submit" disabled="" data-state="idle" class="btn btn-primary [^"]*"><span class="grid"><span class="[^"]*">${card.RATING_SEND}</span>`));
-    expect(idle.match(/<button type="submit"[^>]*class="([^"]*)"/)?.[1].split(/\s+/)).toEqual(expect.arrayContaining(["min-h-11", "w-full"]));
-    expect(idle).toMatch(/<span aria-hidden="true" class="[^"]*\bopacity-0\b[^"]*"><span aria-hidden="true" class="[^"]*animate-spin/);
-    expect(idle).toContain(`>${card.RATING_BODY_LABEL}</label>`);
-    expect(idle).toContain(`placeholder="${card.RATING_HINT_FOR_CUSTOMER}"`);
-    expect(idle).toContain(`maxLength="400"`);
-    expect(idle).toContain(card.RATING_FINAL);
-    // The final line comes before the button, as the app draws it.
-    expect(idle.indexOf(card.RATING_FINAL)).toBeLessThan(idle.indexOf(card.RATING_SEND));
-    expect(draw("contractor", false)).toContain(`placeholder="${card.RATING_HINT_FOR_CONTRACTOR}"`);
-    const busy = draw("customer", true);
-    expect(stars(busy)).toEqual(["1", "2", "3", "4", "5"]);
-    expect(busy.match(/<button type="button" title="\d" aria-label="\d" aria-pressed="false" disabled=""/g)).toHaveLength(5);
-    // Sending: the words' face gives way to the app's spinner, read out as the app's kBoxSending, and a second press is not a
-    // second send (MorphButton takes no press until it settles).
-    expect(busy).toMatch(/<button type="submit" disabled="" data-state="busy" aria-disabled="true" aria-busy="true" class="btn btn-primary [^"]*">/);
-    expect(busy).toMatch(new RegExp(`<span class="[^"]*\\bopacity-0\\b[^"]*">${card.RATING_SEND}</span>`));
-    expect(busy).toMatch(/<span aria-hidden="true" class="(?![^"]*opacity-0)[^"]*"><span aria-hidden="true" class="[^"]*animate-spin/);
+    const button = rateButton(idle)!;
+    // Outlined (V's MorphButton, `btn-outline`), the app's 42px button at a finger's 44, at rest and ready: its words on the face.
+    expect(button).toMatch(/class="btn btn-outline [^"]*\bmin-h-11\b[^"]*"/);
+    expect(button).toContain('data-state="idle"');
+    expect(button).not.toContain("disabled");
+    expect(idle).toMatch(new RegExp(`<span class="[^"]*"><svg data-icon="rate_review_outlined"[^>]*>[\\s\\S]*?</svg>${card.rateButtonLabel("customer")}</span>`));
+    expect(card.rateButtonLabel("customer")).toBe("قيّم المقاول");
+    expect(card.rateButtonLabel("contractor")).toBe("قيّم العميل");
+    // A rating is out (the board's busy): the button cannot open a second box, and its spinner says so.
+    const busyHtml = draw("customer", true);
+    const busy = rateButton(busyHtml)!;
+    expect(busy).toContain('disabled=""');
+    expect(busy).toContain('data-state="busy"');
+    expect(busy).toContain('aria-busy="true"');
+    // Read out as the app's kBoxSending while the spinner shows.
     const { TILE_WORDS } = await import("@/lib/models/ratings");
-    expect(busy).toContain(`aria-live="polite">${TILE_WORDS.sending}</span>`);
+    expect(busyHtml).toContain(`aria-live="polite">${TILE_WORDS.sending}</span>`);
+    // An onlooker's card has no button, busy or not.
+    expect(rateButton(draw("observer", false))).toBeNull();
+    // The box is fetched when the button is first pressed, never with the card: its loader is next/dynamic's, and nothing is drawn
+    // for it before a press (the card draws no box on the server).
+    const source = read("components/me/PlanCompletionCard.tsx");
+    expect(source).toContain('const RateBox = dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat").then((m) => m.RateBox), { ssr: false });');
+    expect(source).toContain("{wanted && (");
+    expect(idle).not.toContain("<form");
   });
 
-  it("a star chooses and files nothing; «أرسل التقييم» files the stars chosen and the words, re-checked in the handler; thanked at once when it lands", () => {
-    const card = read("components/me/PlanCompletionCard.tsx");
-    expect(card).toContain("{[1, 2, 3, 4, 5].map((star) => (");
-    // A star only chooses: the one call that files is the form's, and only with a star chosen.
-    expect(card).toContain("onClick={() => setStars(star)}");
-    expect(card.match(/onRate\(/g)).toHaveLength(1);
-    expect(card).toContain("if (busy || stars < 1) return;\n        onRate(stars, body.trim());");
-    expect(card).toContain("aria-pressed={stars === star}");
-    expect(card).toContain('fill={star <= stars ? "currentColor" : "none"}');
-    expect(card).toContain("{stars > 0 && <p key={stars} className={`text-center text-sm font-bold text-accent ${WORD_ENTER}`}>{scoreWord(stars)}</p>}");
-    expect(card).toContain("state={busy ? \"busy\" : \"idle\"}");
-    expect(card).toContain("disabled={stars < 1}");
-    expect(card).not.toContain("confirm(");
+  it("a rating is filed from the box: the board re-checks the role, the stars and the rated side's four before a byte, and says the store's sentence inside the box", () => {
     const board = read("components/me/PlanBoard.tsx");
     const rate = board.slice(board.indexOf("async function rate("), board.indexOf("if (!plan) {"));
-    expect(rate).toContain("if (!plan || rated || !owesRating(role, plan)) return;");
-    expect(rate).toContain("if (!Number.isInteger(stars) || stars < 1 || stars > 5) return;");
-    expect(rate).toContain("if (await run((engine) => engine.rate(project, stars, body))) setRated(true);");
+    expect(rate).toContain("async function rate(stars: number, body: string, criteria: ReviewCriteria): Promise<string | null> {");
+    expect(rate).toContain("const scores = plan ? criteriaToFile(role, plan, rated, stars, criteria) : null;");
+    expect(rate).toContain("if (scores === null) return RATE_SEND_FAILED;");
+    expect(rate).toContain("const step = await engine.rate(project, stars, body, scores);");
+    expect(rate).toContain("if (!step.ok) refused.said = step.message;");
+    expect(rate).toContain("if (!landed) return refused.said ?? RATE_SEND_FAILED;");
+    expect(rate).toContain("setRated(true);\n    toast(PLAN_RATED_TOAST);\n    return null;");
     expect(rate).not.toContain("confirm(");
     expect(board).toContain("plan={rated ? { ...plan, canReview: false } : plan}");
-    expect(board).toContain("onRate={(stars, body) => void rate(stars, body)}");
+    expect(board).toContain("requestId={project.id}");
+    expect(board).toContain("onRate={rate}");
   });
 
-  it("F4: POST the project's reviews with the stars, and the words when there are any; already on record is a success; refused in the plan's words", async () => {
+  it("F4: POST the project's reviews with the stars, the words when there are any, and the detailed scores when any is chosen; already on record is a success; refused in the plan's words", async () => {
     const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
     let calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [200, { id: "r1" }] });
     expect(await apiPlanEngine.rate(project, 4)).toEqual({ ok: true });
     expect(await apiPlanEngine.rate(project, 5, "  \n ")).toEqual({ ok: true });
     expect(await apiPlanEngine.rate(project, 3, "  التزم بالموعد\nوالسعر  ")).toEqual({ ok: true });
     expect(await apiPlanEngine.rate(project, 2, "ب".repeat(401))).toEqual({ ok: true });
+    // The rated side's four go by the names F4 takes (the app's ApiPlanStore.rate: each criterion by name when any is scored); none
+    // chosen is none sent, and the stars alone are a rating.
+    expect(await apiPlanEngine.rate(project, 5, "", { workmanship: 4, punctuality: 5 })).toEqual({ ok: true });
+    expect(await apiPlanEngine.rate(project, 4, " ممتاز ", { requirementsClarity: 3, agreementCommitment: 1 })).toEqual({ ok: true });
+    expect(await apiPlanEngine.rate(project, 3, "", {})).toEqual({ ok: true });
     expect(calls).toEqual([
       { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 4 } },
       { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 5 } },
       { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 3, body: "التزم بالموعد\nوالسعر" } },
       { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 2, body: "ب".repeat(400) } },
+      { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 5, criteria: { workmanship: 4, punctuality: 5 } } },
+      { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 4, body: "ممتاز", criteria: { requirementsClarity: 3, agreementCommitment: 1 } } },
+      { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 3 } },
     ]);
     calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [409, { error: { code: "already_reviewed" } }] });
     expect(await apiPlanEngine.rate(project, 5)).toEqual({ ok: true });
@@ -1353,6 +1382,7 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     // What the app's API build sends there (plans_api.dart, ApiPlanStore.rate), and how it takes already_reviewed.
     const dart = repo("mobile-app/lib/data/api/plans_api.dart");
     expect(dart).toContain("await _client.postJson('/requests/${Uri.encodeComponent(requestId)}/reviews', <String, dynamic>{\n        'rate': review.rate,");
+    expect(dart).toContain("if (review.criteria.isNotEmpty)\n          'criteria': <String, dynamic>{for (final MapEntry<ReviewCriterion, double> e in review.criteria.entries) e.key.name: e.value},");
     expect(dart).toContain("if (e.code == 'already_reviewed') throw const AlreadyReviewedException();");
     // Firebase's schedule says nothing of reviews: nothing is sent there.
     const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");

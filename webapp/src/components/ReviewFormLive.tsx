@@ -43,6 +43,13 @@
  * `onSending`: a send has started, with what settles once it is answered, whatever it came to (the app's RatingBoxOutcome's
  * `settled`): the room's card waits on it, as the app's `_rating` does, when the box is closed while the send is out.
  *
+ * ## Filed by the opener's own door (the finished payment plan)
+ *
+ * The finished plan's card opens this same box (the owner, 23 Nov 2026: «projetc rating anywhere should be the same with the four
+ * criteria»), and the app files the plan's rating by the plan's own door, F4 by the project (ApiPlanStore.rate), not through the
+ * contractor's account. So an opener may hand `file` as well as `projectId`: the box then asks nothing and names no contractor, and
+ * what it composes goes to `file`, which says what it came to. Nothing else in the box changes.
+ *
  * ## Read again when shown
  *
  * On a contractor's page the form reads which jobs may be reviewed again each time the page is shown again (the app's profile
@@ -57,7 +64,7 @@ import { criteriaRows } from "@/components/ratings/criteriaRows";
 import { SendFace, SentMark } from "@/components/ratings/SendFace";
 import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { loadReviewFormEngine } from "./reviewForm/reviewFormChoice";
-import { MAX_BODY, type ReviewProject, type ReviewSubject } from "./reviewForm/reviewFormEngine";
+import { MAX_BODY, type ReviewFile, type ReviewProject, type ReviewSubject } from "./reviewForm/reviewFormEngine";
 import {
   CONTRACTOR_CRITERIA,
   REVIEW_COPY,
@@ -82,14 +89,18 @@ export function ReviewFormLive({
   subject,
   subjectName,
   projectId,
+  file,
   onSent,
   onRefused,
   onSending,
 }: {
-  subject: ReviewSubject;
+  /** Whom the review is of, for the build's engine. Not needed when the opener files by its own door (`file`). */
+  subject?: ReviewSubject;
   subjectName: string;
   /** The job reviewed, when the opener knows it (a project's chat: its project): nothing is asked and no picker is drawn. */
   projectId?: string;
+  /** The opener's own door, in place of the engine's F1 (the finished plan's F4); needs `projectId`. */
+  file?: ReviewFile;
   /** Filed: the opener takes it from here (its box, its page read again); the form does not read the page again itself. */
   onSent?: () => void;
   /** Refused by name: the opener is told, to say it as the app's room does once the box is closed. */
@@ -117,8 +128,9 @@ export function ReviewFormLive({
 
   // Which of the visitor's jobs with this contractor may be reviewed, by the build's engine. Nothing is drawn until it
   // answers, and nothing when it names none — nobody signed in, one's own profile, no hire, a read that failed.
-  const key = subject.from === "api" ? subject.account : subject.phone;
+  const key = subject === undefined ? "" : subject.from === "api" ? subject.account : subject.phone;
   function readOpen(again: boolean) {
+    if (subject === undefined) return;
     const n = ++reads.n;
     loadReviewFormEngine()
       .then((engine) => engine.open(subject))
@@ -144,7 +156,7 @@ export function ReviewFormLive({
     };
     // The subject is a fresh object each render; what it names is the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subject.from, key, given]);
+  }, [subject?.from, key, given]);
   // Shown again: read again, quietly, unless the form was handed its job, a send is out, or the thanks are drawn.
   useReadsAgainWhenShown(() => {
     if (!given && !busy && !done) readOpen(true);
@@ -171,8 +183,12 @@ export function ReviewFormLive({
     });
     if (onSending) onSending(settled);
     try {
-      const engine = await loadReviewFormEngine();
-      const filed = await engine.file(subject, projectDate, rate, body, criteria);
+      // The opener's own door when it handed one; else the build's engine, by the contractor's account.
+      const filed = file
+        ? await file(rate, body, criteria)
+        : subject
+          ? await (await loadReviewFormEngine()).file(subject, projectDate, rate, body, criteria)
+          : { ok: false as const, message: NOT_FILED, again: true };
       if (!filed.ok) {
         setError(filed.message);
         // A refusal by name, for the opener to say once its box closes; a failure worth another try is the form's alone.

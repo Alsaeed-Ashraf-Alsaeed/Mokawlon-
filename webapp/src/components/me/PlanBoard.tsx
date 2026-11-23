@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
   canAcceptPlan,
-  owesRating,
+  criteriaToFile,
   canAnswerClose,
   canAskClosePlan,
   canClosePlan,
@@ -37,7 +37,9 @@ import { refresh } from "@/lib/api/auth";
 import { photoRetry } from "@/lib/photoRetry";
 import { loadPlanEngine } from "./planChoice";
 import type { MoveStep, PlanEngine, PlanStep, StageDraft } from "./planEngine";
-import { PlanCompletionCard } from "./PlanCompletionCard";
+import { toast } from "@/components/ui/toastStore";
+import { RATE_SEND_FAILED, type ReviewCriteria } from "@/lib/models/reviewCompose";
+import { PLAN_RATED_TOAST, PlanCompletionCard } from "./PlanCompletionCard";
 import { StageStepForm } from "./StageStepForm";
 
 /** The app's question before a payment is confirmed (project_plan_page.dart's «تأكيد السداد»): the one move that cannot
@@ -424,14 +426,26 @@ export function PlanBoard({
     if (!answered) router.refresh();
   }
 
-  /// F4 (the app's PlanCompletionCard and submitRating): on a finished schedule, the reader rates the other party — the
-  /// stars they chose and what they wrote, sent by «أرسل التقييم». The role is the plan's and re-checked here, so the board
-  /// never files a rating in the other party's name or on a job still open; once it lands the card thanks them, and the
-  /// page reads again.
-  async function rate(stars: number, body: string) {
-    if (!plan || rated || !owesRating(role, plan)) return;
-    if (!Number.isInteger(stars) || stars < 1 || stars > 5) return;
-    if (await run((engine) => engine.rate(project, stars, body))) setRated(true);
+  /// F4 (the app's PlanCompletionCard and submitRating, project_plan_page.dart's `_rate`): on a finished schedule, the reader rates
+  /// the other party from the one rating box the card opens — the stars they chose, what they wrote and the rated side's four
+  /// detailed scores, sent by «أرسل التقييم». The role is the plan's and re-checked here, so the board never files a rating in the
+  /// other party's name or on a job still open; the other side's scores are dropped and a score outside one to five refuses
+  /// (the cubit's `_submitRating`). Null once it lands — the card thanks them, the page says «شكرا على تقييمك» and reads again —
+  /// else the sentence the box says while it stays open for another try: the store's own refusal when it gave one (the page's
+  /// alert paints the same words), else «تعذر إضافة التقييم، حاول مرة أخرى».
+  async function rate(stars: number, body: string, criteria: ReviewCriteria): Promise<string | null> {
+    const scores = plan ? criteriaToFile(role, plan, rated, stars, criteria) : null;
+    if (scores === null) return RATE_SEND_FAILED;
+    const refused = { said: null as string | null };
+    const landed = await run(async (engine) => {
+      const step = await engine.rate(project, stars, body, scores);
+      if (!step.ok) refused.said = step.message;
+      return step;
+    });
+    if (!landed) return refused.said ?? RATE_SEND_FAILED;
+    setRated(true);
+    toast(PLAN_RATED_TOAST);
+    return null;
   }
 
   if (!plan) {
@@ -522,8 +536,9 @@ export function PlanBoard({
       <PlanCompletionCard
         role={role}
         plan={rated ? { ...plan, canReview: false } : plan}
+        requestId={project.id}
         busy={busy}
-        onRate={(stars, body) => void rate(stars, body)}
+        onRate={rate}
       />
 
       {(role === "customer" || role === "contractor") && plan.acceptedByContractor !== undefined && (

@@ -24,14 +24,15 @@ describe("the card's words", () => {
   it("the app's, each held to its Dart", async () => {
     const card = await import("@/components/RateCustomerCard");
     const plan = await import("@/components/me/PlanCompletionCard");
+    const box = await import("@/lib/models/reviewCompose");
     const { SIGN_IN_MESSAGES } = await import("@/lib/api/messages");
     const widgets = repo("mobile-app/lib/ui/widgets/reviews/review_widgets.dart");
     expect(widgets).toContain(`const String kRateCustomerTitle = '${card.RATE_CUSTOMER_TITLE}';`);
     expect(widgets).toContain(`const String kRateCustomerCompletedBody = '${card.RATE_CUSTOMER_DONE}';`);
     expect(widgets).toContain(`const String kRateCustomerCancelledBody = '${card.RATE_CUSTOMER_CANCELLED}';`);
-    expect(widgets).toContain(`const String kRateCustomerHint = '${plan.RATING_HINT_FOR_CONTRACTOR}';`);
-    expect(widgets).toContain(`const String kRateCustomerNote = '${plan.RATING_FINAL}';`);
-    expect(widgets).toContain(`const String kRateCustomerSend = '${plan.RATING_SEND}';`);
+    expect(widgets).toContain(`const String kRateCustomerHint = '${box.RATING_HINT_FOR_CONTRACTOR}';`);
+    expect(widgets).toContain(`const String kRateCustomerNote = '${box.RATING_FINAL}';`);
+    expect(widgets).toContain(`const String kRateCustomerSend = '${box.REVIEW_COPY.send}';`);
     expect(widgets).toContain(`const String kRateCustomerDone = '${plan.RATED_CUSTOMER}';`);
     expect(widgets).toContain(`const String kRateCustomerAlready = '${card.RATE_CUSTOMER_ALREADY}';`);
     // The button is the title's words (the app's label: Text(kRateCustomerTitle, …)).
@@ -198,19 +199,19 @@ describe("what it draws", () => {
 
   it("owed: the title, the sentence for how it ended, and the button; the stars only once it is pressed", async () => {
     const card = await import("@/components/RateCustomerCard");
-    const plan = await import("@/components/me/PlanCompletionCard");
+    const box = await import("@/lib/models/reviewCompose");
     const done = await view({});
     expect(done).toContain(`<h2 class="font-bold">${card.RATE_CUSTOMER_TITLE}</h2>`);
     expect(done).toContain(card.RATE_CUSTOMER_DONE);
     expect(done).toContain(`>${card.RATE_CUSTOMER_OPEN}</button>`);
-    expect(done).not.toContain(plan.RATING_SEND);
+    expect(done).not.toContain(box.REVIEW_COPY.send);
     expect(done).not.toContain("<textarea");
     expect(await view({ status: "closed" })).toContain(card.RATE_CUSTOMER_CANCELLED);
     const open = await view({ open: true });
-    expect(open).toContain(`placeholder="${plan.RATING_HINT_FOR_CONTRACTOR}"`);
-    expect(open).toContain(plan.RATING_FINAL);
+    expect(open).toContain(`placeholder="${box.RATING_HINT_FOR_CONTRACTOR}"`);
+    expect(open).toContain(box.RATING_FINAL);
     // «أرسل التقييم» is not grey for want of a star (the app's is not, 00a3833af): it says what is missing, in the box.
-    expect(open).toMatch(new RegExp(`<button type="submit" [^>]*><span data-send-face="idle"[^>]*>${plan.RATING_SEND}</span></button>`));
+    expect(open).toMatch(new RegExp(`<button type="submit" [^>]*><span data-send-face="idle"[^>]*>${box.REVIEW_COPY.send}</span></button>`));
     expect(open).not.toMatch(/<button type="submit" disabled/);
     // Five stars, and the customer's four criteria of five each (customerRatingBox.test.ts drives them).
     expect(open.match(/aria-pressed="false"/g)).toHaveLength(5 + 5 * 4);

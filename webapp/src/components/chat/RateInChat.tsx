@@ -22,6 +22,10 @@
  *    (`onReviewSending`), so the card waits for a send still out after the box was closed, as the app's `_rating` waits for
  *    `outcome.settled`.
  *
+ * The same two boxes open from the finished payment plan's card (PlanCompletionCard: «قيّم المقاول» / «قيّم العميل», fixH; the owner, 23 Nov
+ * 2026: «projetc rating anywhere should be the same with the four criteria»), through this shell, which then files by the plan's own door
+ * (F4 by the project: `file` for the customer's form, `onRate` for the contractor's box) and names no contractor's account.
+ *
  * Taken: the card cross-fades into «شكرًا على تقييمك», for good in this room. The card rises in with a soft spring; its star turns
  * and its stars light in a wave under a pointer; the button morphs to its spinner while a send the box no longer holds is out.
  * Transform and opacity only; under reduced motion, nothing travels.
@@ -41,6 +45,7 @@ import { CustomerRatingBox, RATE_CUSTOMER_TITLE, type RateCustomer } from "@/com
 import { MilestoneButton } from "@/components/milestones/MilestoneButton";
 import { MilestoneDialog, useDialogId } from "@/components/milestones/MilestoneDialog";
 import type { ReviewRefused } from "@/components/ReviewFormLive";
+import type { ReviewFile } from "@/components/reviewForm/reviewFormEngine";
 
 /** The customer's box: fetched when it is first opened, never on the room's first paint (ReviewForm.tsx loads it the same way). */
 const ReviewFormLive = dynamic(() => import("@/components/ReviewFormLive").then((m) => m.ReviewFormLive), { ssr: false });
@@ -49,7 +54,7 @@ const ReviewFormLive = dynamic(() => import("@/components/ReviewFormLive").then(
 export const STAR_GOLD = "#E8A33D";
 
 /** F4 as the chat's box files it: the stars, the words and the customer's scores by name, by the project (reviews.ts's
- *  fileCustomerReview; plans.ts's rateOtherParty cannot carry scores). */
+ *  fileCustomerReview; the finished plan's own door, plans.ts's rateOtherParty, carries them the same way). */
 const fileByProject: RateCustomer = (project, rate, body, criteria) => fileCustomerReview(project, { rate, body, criteria });
 
 /**
@@ -240,12 +245,16 @@ export function RateInChat({ view, offered, otherName, onOpen }: RateInChatProps
 
 export interface RateBoxProps {
   view: RateView;
-  /** The other party's account: the contractor F1 rates, when the visitor is the customer. */
-  otherId: string;
+  /** The other party's account: the contractor F1 rates, when the visitor is the customer. None when `file` files by the project
+   *  (the finished plan's card): nothing then names a contractor. */
+  otherId?: string;
   otherName: string;
   /** The project's title, shown at the top of the customer's box as the app's composer shows it. */
   projectTitle: string;
   onClose: () => void;
+  /** The customer's review filed by the opener's own door, in place of F1 by `otherId`: the finished plan's F4, by the project
+   *  (ApiPlanStore.rate). The form says a failure inside the box and stays open with everything written. */
+  file?: ReviewFile;
   /** The contractor's «أرسل التقييم»: the stars, the words and the customer's scores by name (none chosen: `{}`). */
   onRate: (stars: number, body: string, criteria: ReviewCriteria) => void;
   /** The customer's review filed (the app's `outcome.taken`): the room closes the box and thanks, for good. */
@@ -288,7 +297,7 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 
 /** What the box holds, for one side: the contractor's stars and words, or the customer's review of the contractor. */
 export function RateBoxBody({
-  view, box, headingId, otherId, otherName, projectTitle, onClose, onRate, onReviewed, onReviewRefused, onReviewSending,
+  view, box, headingId, otherId, otherName, projectTitle, file, onClose, onRate, onReviewed, onReviewRefused, onReviewSending,
 }: RateBoxProps & { box: RateOn; headingId: string }) {
   let body: ReactNode;
   if (box.role === "contractor") {
@@ -319,9 +328,10 @@ export function RateBoxBody({
             project, it asks nothing first. */}
         <div className="peer/review mt-1 empty:hidden [&>form]:mb-0 [&>form]:shadow-none">
           <ReviewFormLive
-            subject={{ from: "api", account: otherId }}
+            subject={otherId ? { from: "api", account: otherId } : undefined}
             subjectName={otherName}
             projectId={box.requestId}
+            file={file}
             onSent={onReviewed}
             onRefused={onReviewRefused}
             onSending={onReviewSending}

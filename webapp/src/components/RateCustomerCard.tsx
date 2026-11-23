@@ -27,15 +27,14 @@
  */
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { planSideShared, type PlanSide } from "@/components/PlanEntry";
-import {
-  RATED_CUSTOMER, RATING_BODY_LABEL, RATING_FINAL, RATING_HINT_FOR_CONTRACTOR, RATING_SEND, scoreWord,
-} from "@/components/me/PlanCompletionCard";
+import { RATED_CUSTOMER } from "@/components/me/PlanCompletionCard";
 import { STAR_PATH } from "@/components/Stars";
 import { criteriaRows } from "@/components/ratings/criteriaRows";
 import { SendFace, SentMark } from "@/components/ratings/SendFace";
 import { MAX_RATING_BODY } from "@/lib/models/projectPlan";
 import {
-  CUSTOMER_CRITERIA, REVIEW_COPY, hintAfter, pickCriterion, reviewRefusal, type ReviewCriteria,
+  CUSTOMER_CRITERIA, RATE_CUSTOMER_TITLE, RATING_FINAL, RATING_HINT_FOR_CONTRACTOR, REVIEW_COPY, hintAfter, pickCriterion, reviewRefusal,
+  scoreLabel, type ReviewCriteria,
 } from "@/lib/models/reviewCompose";
 import type { ApiResult } from "@/lib/api/client";
 import { apiMessage } from "@/lib/api/messages";
@@ -44,7 +43,7 @@ import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 
 /** The app's words (C2): the card's title and its button, the sentence for each way a project ends, and the line for a
  *  send that broke before any answer (each_worker_page.dart's, the customer's card). */
-export const RATE_CUSTOMER_TITLE = "قيّم العميل";
+export { RATE_CUSTOMER_TITLE };
 export const RATE_CUSTOMER_OPEN = "قيّم العميل";
 export const RATE_CUSTOMER_DONE = "تم إنجاز المشروع. كيف كان التعامل مع العميل؟ تقييمك يساعد المقاولين الآخرين.";
 export const RATE_CUSTOMER_CANCELLED = "أُلغي المشروع. كيف كان التعامل مع العميل؟ تقييمك يساعد المقاولين الآخرين.";
@@ -235,12 +234,12 @@ export function CustomerRatingBox({
           </button>
         ))}
       </div>
-      {stars > 0 && <p className="text-center text-sm font-bold text-accent">{scoreWord(stars)}</p>}
+      {stars > 0 && <p className="text-center text-sm font-bold text-accent">{scoreLabel(stars)}</p>}
       <fieldset>
         <legend className="text-sm font-semibold text-ink-muted">{REVIEW_COPY.criteria}</legend>
         {criteriaRows(CUSTOMER_CRITERIA, criteria, (key, n) => setCriteria((now) => pickCriterion(now, key, n)))}
       </fieldset>
-      <label htmlFor={`${id}-body`} className="text-sm font-semibold text-ink-muted">{RATING_BODY_LABEL}</label>
+      <label htmlFor={`${id}-body`} className="text-sm font-semibold text-ink-muted">{REVIEW_COPY.bodyLabel}</label>
       <textarea
         id={`${id}-body`}
         value={body}
@@ -283,7 +282,7 @@ export function CustomerRatingBox({
         aria-busy={busy || undefined}
         className="btn btn-primary self-start px-5 py-2 text-sm transition-transform duration-fast active:scale-[0.98] disabled:opacity-60"
       >
-        <SendFace sending={busy}>{RATING_SEND}</SendFace>
+        <SendFace sending={busy}>{REVIEW_COPY.send}</SendFace>
       </button>
     </form>
   );

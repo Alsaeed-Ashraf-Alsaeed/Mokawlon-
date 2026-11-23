@@ -14,6 +14,11 @@ export interface ReviewProject { id: string; label: string }
  *  and keeps everything written for; any other is a refusal by name, which an opener may say instead (the app's RatingBoxOutcome). */
 export type ReviewFiled = { ok: true } | { ok: false; message: string; already?: boolean; again?: boolean };
 
+/** The door an opener files by when it has one of its own (the finished payment plan's: F4, by the project, through the plan's engine,
+ *  which reads the contractor off the caller's own hire): the stars, the words and the contractor's four, as the box composed them.
+ *  A failure is `again` — said inside the box, which stays open with everything written. */
+export type ReviewFile = (rate: number, body: string, criteria: ReviewCriteria) => Promise<ReviewFiled>;
+
 export interface ReviewFormEngine {
   /** The jobs that may be reviewed now, at most MAX_PROJECTS; none for nobody, for one's own profile, or when a read
    *  fails — the form is then not drawn, the safe direction. */
