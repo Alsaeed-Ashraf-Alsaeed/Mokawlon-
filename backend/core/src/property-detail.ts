@@ -318,6 +318,9 @@ export interface PropertyDetail {
   districtRaw: string | null;
   nationalAddress: string;
   locationUrl: string;
+  /** The advert's pin, the one the map already publishes for every live advert (pathwalk F28, 23 Nov 2026); null when none was placed. */
+  lat: number | null;
+  lng: number | null;
   area: number | null;
   price: number | null;
   priceNegotiable: boolean;
@@ -382,9 +385,14 @@ function withPublishedCounts(
 }
 
 /**
- * G5's body. `location` — the coordinate — is deliberately absent even here:
- * G3 is the endpoint that publishes pins, with a bbox and a cap, and a detail
- * page that carried a precise point would make G3's limits decorative.
+ * G5's body. The coordinate IS carried, as `lat` and `lng` (the owner, 23 Nov 2026, first-hand: «a saved location is
+ * SHOWN to viewers … the whole map thing has to work perfectly»; pathwalk F28: the page drew no map, because this
+ * body said nothing of the pin). It used to be left out «because G3's limits would be decorative», and
+ * property-pins.ts has since said why that never held: the cap bounds server work, not exposure — anyone who can pass
+ * a bbox collects every live advert's pin, and the map publishes them to anyone. A property's location IS the thing
+ * advertised (a buyer cannot judge a villa without it), so this publishes nothing the map does not already, read from
+ * the same gate (`properties_live`) as one advert's own page. The raw column `location` stays out; a coordinate
+ * never travels as a point string.
  * `location_url` IS carried, because a maps link is what the seller chose to
  * publish and is the thing the current page shows.
  *
@@ -405,7 +413,8 @@ export async function propertyById(
     `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type,
             p.offer_group, p.advertiser_role, p.city_id,
             p.region_id, p.district_id, p.district_raw, p.national_address,
-            p.location_url, p.area, p.price, p.price_negotiable, p.deal_status,
+            p.location_url, (p.location)[1] AS lat, (p.location)[0] AS lng,
+            p.area, p.price, p.price_negotiable, p.deal_status,
             p.ad_license_number,
             -- ::text, for the reason completed_on is read that way in
             -- contractor-reviews.ts: node-postgres parses a DATE into a JS Date at
@@ -442,6 +451,7 @@ export async function propertyById(
     v === null || v === undefined ? null : Number(v);
   const str = (v: unknown): string | null =>
     v === null || v === undefined ? null : String(v);
+  const pinned = r.lat !== null && r.lat !== undefined && r.lng !== null && r.lng !== undefined;
 
   return {
     id: String(r.id),
@@ -458,6 +468,9 @@ export async function propertyById(
     districtRaw: str(r.district_raw),
     nationalAddress: String(r.national_address ?? ''),
     locationUrl: String(r.location_url ?? ''),
+    // A point is (lng, lat): location[0] is the longitude. Both or neither: a half pin is no pin.
+    lat: pinned ? Number(r.lat) : null,
+    lng: pinned ? Number(r.lng) : null,
     area: num(r.area) === 0 ? null : num(r.area),
     // `price` is nullable since `0196`, so it needs no sentinel handling. `area`
     // is still `NOT NULL DEFAULT 0` and does — the asymmetry is argued in G1.
@@ -525,6 +538,8 @@ export const PROPERTY_DETAIL_SCHEMA = {
     districtRaw: { type: ['string', 'null'] },
     nationalAddress: { type: 'string' },
     locationUrl: { type: 'string' },
+    lat: { type: ['number', 'null'] },
+    lng: { type: ['number', 'null'] },
     area: { type: ['number', 'null'] },
     price: { type: ['number', 'null'] },
     priceNegotiable: { type: 'boolean' },

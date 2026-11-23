@@ -299,6 +299,8 @@ describe('the detail body carries what a buyer needs and no handle on the seller
     offer_group: 'sale', advertiser_role: 'owner', contact_phone: '+966500000000',
     city_id: 3, region_id: 1, district_id: 42, district_raw: null,
     national_address: 'RRRD2929', location_url: 'https://maps.example/x',
+    // The pin, as the query selects it (`(p.location)[1] AS lat, (p.location)[0] AS lng`): a point is (lng, lat).
+    lat: 24.8075, lng: 46.6355,
     area: '400.00', price: '2500000.00', price_negotiable: true,
     deal_status: 'available', ad_license_number: '7200012345',
     // What the driver returns for `ad_license_expiry::text`. This was a Date at UTC
@@ -318,7 +320,8 @@ describe('the detail body carries what a buyer needs and no handle on the seller
     async () => {
       // The other half of the split argued in `properties.ts`. Since 10 November the
       // contact number is on NEITHER (owner: contact through the app only), and
-      // `owner_id` and `location` never were, for reasons that do not change.
+      // `owner_id` never was, for reasons that do not change. The coordinate is on the detail since 23 Nov 2026 (the
+      // owner: a saved location is shown to viewers): as `lat` and `lng`, never as the raw `location` point.
       const seen: string[] = [];
       resetSpecCatalogue();
       const inner = answering({
@@ -331,6 +334,8 @@ describe('the detail body carries what a buyer needs and no handle on the seller
       assert.ok(!seen.some((q) => q.includes('contact_phone')), 'the detail query selects the number');
       assert.equal(body.nationalAddress, 'RRRD2929');
       assert.equal(body.adLicenseExpiry, '2027-01-01');
+      assert.equal(body.lat, 24.8075);
+      assert.equal(body.lng, 46.6355);
       const shape = body as unknown as Record<string, unknown>;
       for (const gone of ['contactPhone', 'contact_phone', 'ownerId', 'owner_id', 'location',
                           'legacyKey', 'reviewNote']) {
@@ -341,8 +346,23 @@ describe('the detail body carries what a buyer needs and no handle on the seller
       assert.deepEqual(body.specs, { bathrooms: 4 });
     });
 
-  test('and the response schema names the coordinate nowhere', () => {
+  test('no pin is null and null, and half a pin is none', async () => {
+    resetSpecCatalogue();
+    const read = async (over: Record<string, unknown>) => {
+      const inner = answering({ properties_live: [row(over)], spec_fields: CATALOGUE, property_types: TYPE_GROUPS });
+      return (await propertyById(inner, ID))!;
+    };
+    const bare = await read({ lat: null, lng: null });
+    assert.equal(bare.lat, null);
+    assert.equal(bare.lng, null);
+    const half = await read({ lat: 24.8, lng: null });
+    assert.equal(half.lat, null, 'a half pin reached the page');
+    assert.equal(half.lng, null);
+  });
+
+  test('the response schema names the coordinate as lat and lng, and never as the raw location', () => {
     const declared = Object.keys(PROPERTY_DETAIL_SCHEMA.properties as Record<string, unknown>);
+    assert.ok(declared.includes('lat') && declared.includes('lng'), `the pin is not on the wire: ${declared}`);
     for (const gone of ['contactPhone', 'phone', 'whatsapp', 'location', 'ownerId', 'legacyKey',
                         'reviewNote', 'reviewedBy']) {
       assert.ok(!declared.includes(gone), `the schema names ${gone}`);

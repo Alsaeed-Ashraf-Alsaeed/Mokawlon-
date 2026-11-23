@@ -252,17 +252,17 @@ describe('a legacy address is checked against the view, not just the redirect ta
     const { rows: [own] } = await client.query(
       `INSERT INTO accounts (phone, name, slug) VALUES ($1,'مالك','own-g5') RETURNING id`,
       [OWNER]);
-    const make = async (slug: string) => {
+    const make = async (slug: string, pin: string | null = null) => {
       const { rows: [p] } = await client!.query(
         `INSERT INTO properties (owner_id, slug, title, property_type, offer_type,
                                  offer_group, price, specs, ad_license_number,
-                                 ad_license_expiry, contact_phone, expires_at, legacy_key)
+                                 ad_license_expiry, contact_phone, expires_at, legacy_key, location)
          VALUES ($1,$2,'فيلا للبيع بحي الملقا','villa','sale','sale', 2500000,
                  $3::jsonb, '7200012345', '2027-01-01', '+966500000000',
-                 now() + interval '60 days', $4) RETURNING id`,
+                 now() + interval '60 days', $4, $5::point) RETURNING id`,
         // legacy_key at INSERT: an UPDATE of it is a content edit, which sends the
         // advert back for review and takes it off the board for every test below.
-        [own.id, slug, JSON.stringify({ bathrooms: 4, callMe: '+9665XXXXXXXX' }), `Fs-${slug}-AutoId`]);
+        [own.id, slug, JSON.stringify({ bathrooms: 4, callMe: '+9665XXXXXXXX' }), `Fs-${slug}-AutoId`, pin]);
       await client!.query(
         `INSERT INTO property_images (property_id, ordinal, url) VALUES
            ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`,
@@ -271,7 +271,8 @@ describe('a legacy address is checked against the view, not just the redirect ta
         `UPDATE properties SET status='approved', reviewed_at=now() WHERE id=$1`, [p.id]);
       return p.id as string;
     };
-    liveId = await make('g5-live');
+    // A point is (lng, lat): the live one is pinned in الملقا, the dead one has no pin.
+    liveId = await make('g5-live', '(46.6355,24.8075)');
     deadId = await make('g5-dead');
     // The dead one is taken off the board the way a real one would be, WITHOUT
     // removing its redirect: that is the state the second look exists for.
@@ -330,6 +331,22 @@ describe('a legacy address is checked against the view, not just the redirect ta
     assert.equal(String(rows[0].id), deadId,
       'the redirect row is absent, so the refusal below proves nothing');
     assert.equal(await resolveProperty(via(client!), 'g5-old-dead'), null);
+  });
+
+  test('THE BODY CARRIES THE ADVERT\'S PIN as lat and lng, longitude first in the column; no pin is null, null', async (t) => {
+    if (needDb(t)) return;
+    // The owner, 23 Nov 2026: a saved location is shown to viewers. The point is (lng, lat), so swapping the two reads
+    // the Arabian Sea; the fixture's lat 24.8075 / lng 46.6355 are not interchangeable.
+    const body = (await propertyById(via(client!), liveId))!;
+    assert.equal(body.lat, 24.8075);
+    assert.equal(body.lng, 46.6355);
+    assert.equal((body as unknown as Record<string, unknown>).location, undefined, 'the raw point column was published');
+    // An advert with no pin: the control that the two above are read from the row, not made up.
+    await client!.query(`UPDATE properties SET is_active = true WHERE id = $1`, [deadId]);
+    const bare = (await propertyById(via(client!), deadId))!;
+    assert.equal(bare.lat, null);
+    assert.equal(bare.lng, null);
+    await client!.query(`UPDATE properties SET is_active = false WHERE id = $1`, [deadId]);
   });
 
   test('the body filters specs against the REAL catalogue', async (t) => {
