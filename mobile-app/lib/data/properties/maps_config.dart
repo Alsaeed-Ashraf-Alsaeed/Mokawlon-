@@ -119,6 +119,13 @@ class MapsConfig {
     }
   }
 
+  /// The language every map draws its place names in (pathwalk F06, 23 Nov 2026: «Riyadh», «King Saud University» were
+  /// in English on the pin map; the owner: «the whole map thing has to work perfectly»). The Standard style reads
+  /// `name_en` first and the local name after it, so unless told otherwise a Saudi street shows in Latin letters.
+  /// Set for the whole process in `main` (`MapboxMapsOptions.setLanguage`) and again on each map when its style loads
+  /// (`localizeLabels`, in `map_labels.dart`).
+  static const String language = 'ar';
+
   /// The vector style both apps draw. Mapbox Standard: the same style id the
   /// website sets, which is what makes the two maps recognisably one product.
   static const String styleUri = 'mapbox://styles/mapbox/standard';
@@ -164,6 +171,11 @@ class MapsConfig {
   /// composited on top and the result caches like any other photograph — it
   /// goes through the same `RemoteImage` as every image in the app.
   ///
+  /// SATELLITE, not the street style, on purpose (23 Nov 2026): the Static Images API has no language option (measured:
+  /// `language=ar` and `language=de` return the same English labels), so a street map's names were Latin on a page whose
+  /// every other word is Arabic. The imagery carries no text at all, and for a plot or a building the roofs and the
+  /// neighbours say more than a road name would. The interactive map a tap opens is the native one, in Arabic.
+  ///
   /// `@2x` because every device this ships to is at least 2x, and a 1x tile
   /// stretched across a phone reads as a blurry screenshot of a map.
   static String staticMapUrl({
@@ -177,8 +189,8 @@ class MapsConfig {
     // Longitude first: Mapbox orders coordinates the GeoJSON way, and swapping
     // them lands the pin in the Arabian Sea rather than in الرياض.
     final String pin = 'pin-l+2E7D32($lng,$lat)';
-    return 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/'
+    return 'https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/'
         '$pin/$lng,$lat,$zoom,0/${width}x$height@2x'
-        '?access_token=$token&language=ar';
+        '?access_token=$token';
   }
 }

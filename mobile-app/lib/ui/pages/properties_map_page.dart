@@ -22,6 +22,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/properties/board_filter_bar.dart';
 import '../widgets/properties/board_filters_sheet.dart';
 import '../widgets/properties/map_card_image.dart';
+import '../widgets/properties/map_labels.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/reads_again_when_shown.dart';
@@ -319,6 +320,8 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     if (map == null) return;
     // A style loaded again took every image with it.
     _cards.clear();
+    // Street and place names in Arabic (pathwalk F06).
+    await localizeMapLabels(map);
 
     await map.style.addSource(
       GeoJsonSource(

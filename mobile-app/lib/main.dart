@@ -44,9 +44,9 @@ import 'package:real_state/ui/pages/splash_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // `show`, not a bare import: the package exports its own `Size`, which
-// collides with dart:ui's. Only the token setter is needed here.
+// collides with dart:ui's. Only the token and the language setters are needed here.
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
-    show MapboxOptions;
+    show MapboxMapsOptions, MapboxOptions;
 
 import 'package:real_state/data/api/session_events.dart';
 import 'package:real_state/logic/session/session_teardown.dart';
@@ -80,6 +80,10 @@ void main() async {
   // configured, which is the state that keeps the map features off.
   if (MapsConfig.configured) {
     MapboxOptions.setAccessToken(MapsConfig.token);
+    // Place names in Arabic on every map, from the first frame (pathwalk F06). Experimental in the package, and it is
+    // the switch the Standard style reads; each map also localizes its labels when its style loads.
+    // ignore: experimental_member_use
+    MapboxMapsOptions.setLanguage(MapsConfig.language);
     // Asks the platform whether its GPU can run the map renderer. Awaited
     // because `MapsConfig.canRenderMaps` must be truthful by the time the
     // first screen builds — a push tap can open the map on frame one.
