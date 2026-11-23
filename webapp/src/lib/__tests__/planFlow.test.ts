@@ -1325,7 +1325,9 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     // The box is fetched when the button is first pressed, never with the card: its loader is next/dynamic's, and nothing is drawn
     // for it before a press (the card draws no box on the server).
     const source = read("components/me/PlanCompletionCard.tsx");
-    expect(source).toContain('const RateBox = dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat").then((m) => m.RateBox), { ssr: false });');
+    expect(source).toMatch(/const RateBox = dynamic<LoadedProps>\(\s*\(\) =>\s*import\("@\/components\/chat\/RateInChat"\)\.then\(\(m\) => \{/);
+    expect(source).toContain("return <m.RateBox {...box} />;");
+    expect(source).toContain("{ ssr: false },");
     expect(source).toContain("{wanted && (");
     expect(idle).not.toContain("<form");
   });

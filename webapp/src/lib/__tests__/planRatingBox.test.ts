@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const hooks = vi.hoisted(() => ({ states: [] as unknown[], refs: [] as Array<{ current: unknown }>, i: 0, r: 0 }));
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], refs: [] as Array<{ current: unknown }>, i: 0, r: 0, effects: [] as Array<() => unknown> }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
   useState: (initial: unknown) => {
@@ -32,10 +32,11 @@ vi.mock("react", async (original) => ({
     return hooks.refs[k];
   },
   useId: () => "box",
-  useEffect: () => {},
+  // An effect is kept for the test to run by hand (the card's own has none; the loaded shell's tells the card it is up).
+  useEffect: (run: () => unknown) => { hooks.effects.push(run); },
 }));
 // The box's code is fetched when it is first wanted; the loader is stood in for, so what the card hands it is read as drawn.
-vi.mock("next/dynamic", () => ({ default: () => function DynamicLoader() { return null; } }));
+vi.mock("next/dynamic", () => ({ default: (loader: unknown) => Object.assign(function DynamicLoader() { return null; }, { loader }) }));
 vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh() {} }) }));
 vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ useReadsAgainWhenShown: () => {} }));
 const engine = vi.hoisted(() => ({ filed: [] as Array<{ project: string; rate: number; body: string; criteria: Record<string, number> }> }));
@@ -49,8 +50,8 @@ vi.mock("@/components/reviewForm/reviewFormChoice", () => ({
   }),
 }));
 
-import { PlanCompletionCard } from "@/components/me/PlanCompletionCard";
-import { RateBoxBody } from "@/components/chat/RateInChat";
+import { PlanCompletionCard, SHELL_LOADING } from "@/components/me/PlanCompletionCard";
+import { RateBox as ChatRateBox, RateBoxBody } from "@/components/chat/RateInChat";
 import { ReviewFormLive } from "@/components/ReviewFormLive";
 import { CustomerRatingBox } from "@/components/RateCustomerCard";
 import { RATE_SEND_FAILED, rateStart, type RateOn } from "@/lib/models/chatAbout";
@@ -80,7 +81,7 @@ const PLAN = (extra: Partial<ProjectPlan> = {}): ProjectPlan => ({
   stages: [{ id: "s1", title: "الهدم", amount: 5000, status: "paid", updatedAt: "", note: "", dueAt: "", photos: [] }], ...extra,
 });
 
-beforeEach(() => { hooks.states = []; hooks.refs = []; hooks.i = 0; hooks.r = 0; engine.filed = []; });
+beforeEach(() => { hooks.states = []; hooks.refs = []; hooks.i = 0; hooks.r = 0; hooks.effects = []; engine.filed = []; });
 
 type Asked = [number, string, Record<string, number>];
 
@@ -161,6 +162,44 @@ describe("the card: one button per side, and the box is fetched when it is press
     expect(card.box().props.view).toMatchObject({ box: { role: "contractor" }, boxSaid: RATE_SEND_FAILED });
   });
 
+  it("the first press shows the button's spinner until the box's code has mounted, not a grey button that reads as dead (the Opus review of hH, L5)", () => {
+    const card = mountCard();
+    expect(card.button().props).toMatchObject({ state: "idle", disabled: false });
+    (card.button().props.onClick as () => void)();
+    // Pressed, the shell's code on its way: the spinner, with a loading word read out (not the send's).
+    expect(card.button().props).toMatchObject({ state: "busy", disabled: true, busyLabel: SHELL_LOADING });
+    expect(SHELL_LOADING).toBe("جارٍ التحميل…");
+    // The shell is up: the box is on screen and the button waits behind it, with no spinner of its own.
+    (card.box().props.onShellReady as () => void)();
+    expect(card.button().props).toMatchObject({ state: "idle", disabled: true, busyLabel: "جارٍ الإرسال…" });
+    // Closed and opened again: the code is already fetched, so the spinner is not drawn again.
+    (card.box().props.onClose as () => void)();
+    expect(card.button().props).toMatchObject({ state: "idle", disabled: false });
+    (card.button().props.onClick as () => void)();
+    expect(card.button().props).toMatchObject({ state: "idle", disabled: true });
+  });
+
+  it("a send that is out with no box up is the send's spinner and the send's word, not the loading one", () => {
+    const card = mountCard({ busy: true });
+    expect(card.button().props).toMatchObject({ state: "busy", busyLabel: "جارٍ الإرسال…" });
+  });
+
+  it("the loaded shell is the chat's own box, handed what the card handed it but its own signal, and it says it is up once, when it mounts", async () => {
+    const card = mountCard();
+    (card.button().props.onClick as () => void)();
+    const handed = card.box();
+    const Shell = await (handed.type as unknown as { loader: () => Promise<Fn> }).loader();
+    const spy = vi.fn();
+    hooks.effects = [];
+    const tree = Shell({ ...handed.props, onShellReady: spy }) as El;
+    expect(tree.type).toBe(ChatRateBox);
+    expect(tree.props).not.toHaveProperty("onShellReady");
+    expect(tree.props).toMatchObject({ otherName: "مؤسسة السباكة", file: handed.props.file, onClose: handed.props.onClose });
+    expect(spy).not.toHaveBeenCalled();
+    for (const run of hooks.effects) run();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   it("while a rating is out the button cannot open a box, and a press that gets through (a tap on a disabled button) opens none", () => {
     const card = mountCard({ busy: true });
     expect(card.button().props).toMatchObject({ state: "busy", disabled: true });
@@ -179,7 +218,8 @@ describe("the card: one button per side, and the box is fetched when it is press
     expect(card.box().props.view).toMatchObject({ sending: false });
     card.props.busy = true;
     expect(card.box().props.view).toMatchObject({ sending: true });
-    // The box is up, so the button waits, and shows no spinner: the box holds the send.
+    // The box is up (its shell is on screen), so the button waits, and shows no spinner: the box holds the send.
+    (card.box().props.onShellReady as () => void)();
     expect(card.button().props).toMatchObject({ state: "idle", disabled: true });
     // Closed with the send still out (the ground, Escape): the button shows the spinner until it settles.
     (card.box().props.onClose as () => void)();

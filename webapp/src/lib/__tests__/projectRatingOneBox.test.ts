@@ -143,7 +143,7 @@ describe("a star row, and «أرسل التقييم», are written by the boxes 
     // The one road to the code is the dynamic loader, and it is drawn only once wanted.
     const source = readFileSync(card, "utf8");
     expect(source.match(/import\("@\/components\/chat\/RateInChat"\)/g)).toHaveLength(1);
-    expect(source).toContain('dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat")');
+    expect(source).toMatch(/dynamic<LoadedProps>\(\s*\(\) =>\s*import\("@\/components\/chat\/RateInChat"\)/);
     expect(source).toContain("{wanted && (");
   });
 });

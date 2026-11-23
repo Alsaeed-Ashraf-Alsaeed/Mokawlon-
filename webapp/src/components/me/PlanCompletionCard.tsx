@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { RateBoxProps } from "@/components/chat/RateInChat";
 import type { ReviewFiled } from "@/components/reviewForm/reviewFormEngine";
@@ -40,8 +40,31 @@ export function completionLine(role: PlanRole, plan: Pick<ProjectPlan, "canRevie
  *  contractor, the contractor the customer. */
 export const rateButtonLabel = (role: PlanRole): string => (role === "customer" ? RATE_CONTRACTOR_TITLE : RATE_CUSTOMER_TITLE);
 
-/** The app's one rating box, in the chat's own shell: fetched the first time it opens, never on the board's first paint. */
-const RateBox = dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat").then((m) => m.RateBox), { ssr: false });
+/** What the button says to a screen reader while the box's code is still on its way (the site's own loading word). */
+export const SHELL_LOADING = "جارٍ التحميل…";
+
+/** The shell as the card draws it: the chat's own, and it tells the card the moment it has mounted. */
+type LoadedProps = RateBoxProps & { onShellReady: () => void };
+
+/** The app's one rating box, in the chat's own shell: fetched the first time it opens, never on the board's first paint. The first
+ *  press has to wait for that code, which on a slow network is long enough to read as a dead button, so the card shows the button's
+ *  spinner until the shell tells it (`onShellReady`) that it is up (the Opus review of hH, L5). A chunk that failed is never fetched
+ *  again by the bundler: it is «cannot draw», not «try again on the next press». */
+export const RateBox = dynamic<LoadedProps>(
+  () =>
+    import("@/components/chat/RateInChat").then((m) => {
+      const Shell = ({ onShellReady, ...box }: LoadedProps) => {
+        // Once, when the shell is first on screen.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        useEffect(() => {
+          onShellReady();
+        }, []);
+        return <m.RateBox {...box} />;
+      };
+      return Shell;
+    }),
+  { ssr: false },
+);
 
 /** The card's mark settles in after the card: a small pop (the plan board's MARK_ENTER), at once under reduced motion. */
 const MARK_ENTER = "transition-[opacity,scale] delay-[var(--duration-fast)] duration-[var(--duration-deliberate)] ease-[var(--ease-pop)] starting:scale-50 starting:opacity-0 motion-reduce:delay-0";
@@ -118,6 +141,8 @@ export function PlanCompletionCard({
   const [wanted, setWanted] = useState(false);
   // A failure worth another try, said inside the box, which stays open (the app's BoxSend returns the sentence).
   const [said, setSaid] = useState<string | null>(null);
+  // The shell's code has mounted once (it stays fetched): until then a press that has opened the box is waiting for it.
+  const [shellReady, setShellReady] = useState(false);
 
   if (!isPlanComplete(plan)) {
     if (!allPaid(plan)) return null;
@@ -180,6 +205,7 @@ export function PlanCompletionCard({
     if (came.kind === "taken") return { ok: true };
     return came.kind === "retry" ? { ok: false, message: came.say, again: true } : { ok: false, message: "", again: false };
   };
+  const loadingShell = open && !shellReady;
   const view: RateView = { on: null, box: open ? { requestId, role: role === "contractor" ? "contractor" : "customer" } : null, sending: busy, boxSaid: said, thanked: false, said: null };
 
   return (
@@ -197,8 +223,8 @@ export function PlanCompletionCard({
           // shows the spinner while a send the box no longer holds is out (a box closed with its send under way).
           <MorphButton
             data-plan-rate=""
-            state={busy && !open ? "busy" : "idle"}
-            busyLabel={TILE_WORDS.sending}
+            state={(busy && !open) || loadingShell ? "busy" : "idle"}
+            busyLabel={loadingShell ? SHELL_LOADING : TILE_WORDS.sending}
             doneLabel=""
             variant="outline"
             disabled={busy || open}
@@ -216,6 +242,7 @@ export function PlanCompletionCard({
           otherName={plan.contractorName}
           projectTitle=""
           file={fileFromBox}
+          onShellReady={() => setShellReady(true)}
           onClose={closeBox}
           onRate={sendFromBox}
           onReviewed={closeBox}
