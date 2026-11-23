@@ -20,6 +20,7 @@ import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/ui/pages/properties_map_page.dart';
+import 'package:real_state/ui/widgets/properties/map_ornaments.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -106,6 +107,29 @@ Finder _row(String title) => find.text(title, skipOffstage: false);
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  testWidgets('THE WORDMARK AND THE «i» STAND ABOVE THE IN-VIEW SHEET, and follow it as it is dragged (Mapbox\'s terms; the pathwalk of 23 Nov 2026)',
+      (WidgetTester tester) async {
+    final List<double> lifts = <double>[];
+    PropertiesMapPage.debugOrnamentLift = lifts.add;
+    addTearDown(() => PropertiesMapPage.debugOrnamentLift = null);
+    final _Pins server = _Pins()..pins = <Property>[_pin('a', 'فيلا أ'), _pin('b', 'فيلا ب'), _pin('c', 'فيلا ج')];
+    await _pump(tester, server);
+    final Finder sheet = find.byType(DraggableScrollableSheet);
+    final Finder rows = find.descendant(of: sheet, matching: find.byType(ListView));
+    // The map stands behind the whole page: the sheet's widget fills it, so its bottom is the map's.
+    double covered() => tester.getRect(sheet).bottom - tester.getRect(rows).top;
+    expect(lifts, isNotEmpty, reason: 'the map was never told where its ornaments go');
+    expect(lifts.last, greaterThanOrEqualTo(covered()), reason: 'the sheet covers the wordmark and the «i» (${lifts.last} < ${covered()})');
+    expect(lifts.last, lessThan(covered() + MapOrnaments.breathing + 1), reason: 'lifted higher than the sheet needs');
+    final double before = lifts.last;
+    // Dragged up: the ornaments go up with it, and still clear it.
+    await tester.drag(rows, const Offset(0, -160));
+    await _frames(tester);
+    expect(covered(), greaterThan(before - MapOrnaments.breathing), reason: 'the drag did not move the sheet');
+    expect(lifts.last, greaterThanOrEqualTo(covered()), reason: 'the sheet, dragged up, covers the wordmark and the «i»');
+    expect(lifts.last, greaterThan(before));
+  });
 
   testWidgets('an advertisement opened from the map closed: the pins are read again from the server, and the sheet lists them',
       (WidgetTester tester) async {

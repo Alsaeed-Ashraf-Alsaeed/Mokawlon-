@@ -84,13 +84,24 @@ class SavedLocationMap extends StatelessWidget {
         borderRadius: BorderRadius.circular(12.r),
         child: Stack(children: <Widget>[
           LayoutBuilder(
-            builder: (BuildContext ctx, BoxConstraints box) => RemoteImage(
-              url: MapsConfig.staticMapUrl(lat: la, lng: ln, zoom: zoom.round()),
-              width: box.maxWidth,
-              height: height ?? 160.h,
-              fit: BoxFit.cover,
-              fallbackIcon: Icons.map_outlined,
-            ),
+            builder: (BuildContext ctx, BoxConstraints box) {
+              final double h = height ?? 160.h;
+              return RemoteImage(
+                // Asked at the box's own proportions, so `cover` crops nothing: the picture carries Mapbox's wordmark at
+                // its bottom-left and its attribution at its bottom-right, and both must stay whole (Mapbox's terms).
+                url: MapsConfig.staticMapUrl(
+                  lat: la,
+                  lng: ln,
+                  zoom: zoom.round(),
+                  width: box.maxWidth.round().clamp(200, 640),
+                  height: h.round().clamp(100, 640),
+                ),
+                width: box.maxWidth,
+                height: h,
+                fit: BoxFit.cover,
+                fallbackIcon: Icons.map_outlined,
+              );
+            },
           ),
           // The whole picture is the button: a picture of a map invites a tap, and answering it with nothing is worse
           // than not drawing it.
@@ -120,10 +131,11 @@ class SavedLocationMap extends StatelessWidget {
                 ),
               ),
             ),
+          // At the TOP: the picture's own wordmark and attribution are on its bottom edge and nothing of ours covers them.
           if (live)
             PositionedDirectional(
-              bottom: 8.h,
-              start: 8.w,
+              top: 8.h,
+              end: 8.w,
               child: IgnorePointer(
                 child: Container(
                   padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),

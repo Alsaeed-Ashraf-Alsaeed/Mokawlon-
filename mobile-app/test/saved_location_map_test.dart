@@ -83,7 +83,11 @@ void main() {
     testWidgets('the picture is asked for at the box\'s own size, not 640x320@2x (324 KB in the first viewport), at street zoom', (WidgetTester tester) async {
       await _pump(tester, const SavedLocationMap(lat: 24.8075, lng: 46.6355));
       final String url = tester.widget<RemoteImage>(find.byType(RemoteImage)).url;
-      expect(url, contains('/400x170@2x'));
+      // The box's own proportions (so `cover` crops nothing of Mapbox's own corners), never more than 640 wide.
+      final RegExpMatch m = RegExp(r'/(\d+)x(\d+)@2x').firstMatch(url)!;
+      final Size box = tester.getSize(find.byType(RemoteImage));
+      expect(int.parse(m.group(1)!), box.width.round().clamp(200, 640));
+      expect(int.parse(m.group(2)!), box.height.round().clamp(100, 640));
       expect(url, isNot(contains('640x320')));
       expect(url, contains('/46.6355,24.8075,16,0/'));
       expect(find.byKey(const ValueKey<String>('savedLocationTitle')), findsNothing, reason: 'a plot\'s card has its own heading');

@@ -17,6 +17,7 @@ import '../../../data/properties/maps_config.dart';
 import '../../../data/properties/place_geo.dart';
 import '../../../styles/app_theme.dart';
 import 'map_labels.dart';
+import 'map_ornaments.dart';
 
 /// How much room the map gets inside the form.
 ///
@@ -79,6 +80,10 @@ class PinMap extends StatefulWidget {
   /// «مطلوب» advert, whose pin says where the author is LOOKING, not a plot.
   final double pinZoom;
 
+  /// Test hook: the bottom margin the wordmark and the «i» were given, as the hint's own measured position puts it.
+  @visibleForTesting
+  static void Function(double marginBottom)? debugOrnamentLift;
+
   /// Test hook: the place the camera was told to follow, seen where the map itself cannot be (a platform view has no
   /// camera to read in a widget test). Called with the place it flies to, before the flight.
   @visibleForTesting
@@ -124,6 +129,11 @@ class _PinMapState extends State<PinMap> {
 
   PlaceCentre? get _placeCentre =>
       PlaceCentres.forCityDistrict(widget.city, widget.district);
+
+  /// The foot hint, measured: the wordmark and the «i» stand above it (see [MapOrnaments]). Until it has been measured,
+  /// a margin that clears a one-line hint.
+  final GlobalKey _hintKey = GlobalKey(debugLabel: 'pinMapHint');
+  double _lift = MapOrnaments.above(8 + 40);
 
   MapboxMap? _map;
   PointAnnotationManager? _pins;
@@ -192,15 +202,32 @@ class _PinMapState extends State<PinMap> {
     );
   }
 
+  /// Where the wordmark and the «i» stand: above the hint as it is laid out NOW (its text wraps on a narrow phone, and
+  /// it says something else once there is a pin), or at rest when there is no hint (a read-only map).
+  void _measureHint() {
+    if (!mounted) return;
+    final RenderObject? mine = context.findRenderObject();
+    final RenderObject? hint = _hintKey.currentContext?.findRenderObject();
+    double lift = MapOrnaments.above(0);
+    if (mine is RenderBox && hint is RenderBox && mine.hasSize && hint.hasSize) {
+      final double hintTop = hint.localToGlobal(Offset.zero, ancestor: mine).dy;
+      lift = MapOrnaments.above(mine.size.height - hintTop);
+    }
+    PinMap.debugOrnamentLift?.call(lift);
+    if ((lift - _lift).abs() < 0.5) return;
+    _lift = lift;
+    final MapboxMap? map = _map;
+    if (map != null) unawaited(MapOrnaments.place(map, marginBottom: lift));
+  }
+
   Future<void> _onMapCreated(MapboxMap map) async {
     _map = map;
     // The scale bar is noise on a 220dp map, and the compass has nothing to
     // report while rotation is off.
     await map.scaleBar.updateSettings(ScaleBarSettings(enabled: false));
     await map.compass.updateSettings(CompassSettings(enabled: false));
-    await map.attribution.updateSettings(
-      AttributionSettings(marginBottom: 4, marginLeft: 4),
-    );
+    // Wordmark and «i» above the foot hint, visible and tappable (Mapbox's terms).
+    await MapOrnaments.place(map, marginBottom: _lift);
     await map.gestures.updateSettings(
       GesturesSettings(
         // Read-only when the form is submitting: a map that pans while the
@@ -367,6 +394,9 @@ class _PinMapState extends State<PinMap> {
     // constructing a MapWidget and crashing.
     if (!MapsConfig.canRenderMaps) return const SizedBox.shrink();
 
+    // After this frame's layout: the ornaments follow where the hint actually is.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureHint());
+
     final Widget map = Stack(
       children: <Widget>[
         MapWidget(
@@ -391,7 +421,11 @@ class _PinMapState extends State<PinMap> {
           right: 8.w,
           left: 8.w,
           child: IgnorePointer(
-            child: Container(
+            child: KeyedSubtree(
+              // The measured one (a GlobalKey) around the findable one (a ValueKey: a widget has only one key).
+              key: _hintKey,
+              child: Container(
+              key: const ValueKey<String>('pinMapHint'),
               padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: .92),
@@ -403,6 +437,7 @@ class _PinMapState extends State<PinMap> {
                     : 'اضغط على الخريطة لتحديد موقع ${widget.subject}',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
+              ),
               ),
             ),
           ),

@@ -23,6 +23,7 @@ import '../widgets/properties/board_filter_bar.dart';
 import '../widgets/properties/board_filters_sheet.dart';
 import '../widgets/properties/map_card_image.dart';
 import '../widgets/properties/map_labels.dart';
+import '../widgets/properties/map_ornaments.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/reads_again_when_shown.dart';
@@ -77,6 +78,10 @@ class PropertiesMapPage extends StatefulWidget {
   /// button pops this route instead.
   final VoidCallback? onShowList;
 
+  /// Test hook: the bottom margin the wordmark and the «i» were given, as the in-view sheet's own extent puts it.
+  @visibleForTesting
+  static void Function(double marginBottom)? debugOrnamentLift;
+
   @override
   State<PropertiesMapPage> createState() => _PropertiesMapPageState();
 }
@@ -90,6 +95,12 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
 
   /// The zoom below which a tilt shows distortion rather than shape.
   static const double _minTilt = 12;
+
+  /// The sheet along the map's foot covers the wordmark and the «i» unless they stand above it (Mapbox's terms: both
+  /// visible and tappable): their margin follows the sheet's extent as it is dragged ([_syncOrnaments]).
+  final GlobalKey _stackKey = GlobalKey(debugLabel: 'propertiesMapStack');
+  double _sheetExtent = 0.28;
+  double _lift = MapOrnaments.resting;
 
   MapboxMap? _map;
   List<Property> _pins = <Property>[];
@@ -436,13 +447,25 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     await _openOnKingdom();
   }
 
+  /// Where the wordmark and the «i» stand: above the in-view sheet at its current extent, or at rest while it is not
+  /// there (the pins loading, or failed).
+  void _syncOrnaments() {
+    if (!mounted) return;
+    final RenderObject? stack = _stackKey.currentContext?.findRenderObject();
+    final double height = stack is RenderBox && stack.hasSize ? stack.size.height : 0;
+    final bool sheet = !_loading && !_failed;
+    final double lift = MapOrnaments.above(sheet ? _sheetExtent * height : 0);
+    PropertiesMapPage.debugOrnamentLift?.call(lift);
+    if ((lift - _lift).abs() < 1) return;
+    _lift = lift;
+    final MapboxMap? map = _map;
+    if (map != null) unawaited(MapOrnaments.place(map, marginBottom: lift));
+  }
+
   Future<void> _onMapCreated(MapboxMap map) async {
     _map = map;
     await map.scaleBar.updateSettings(ScaleBarSettings(enabled: false));
-    await map.logo.updateSettings(LogoSettings(marginBottom: 8, marginLeft: 8));
-    await map.attribution.updateSettings(
-      AttributionSettings(marginBottom: 8, marginLeft: 92),
-    );
+    await MapOrnaments.place(map, marginBottom: _lift);
 
     map.addInteraction(
       TapInteraction.onMap((MapContentGestureContext ctx) => _onTap(ctx)),
@@ -850,6 +873,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
               ),
             )
           : Stack(
+              key: _stackKey,
               children: <Widget>[
                 MapWidget(
                   key: const ValueKey<String>('properties-map'),
@@ -971,7 +995,13 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                 // the reader decide the split is the only arrangement that
                 // serves both.
                 if (!_loading && !_failed)
-                  DraggableScrollableSheet(
+                  NotificationListener<DraggableScrollableNotification>(
+                    onNotification: (DraggableScrollableNotification n) {
+                      _sheetExtent = n.extent;
+                      _syncOrnaments();
+                      return false;
+                    },
+                    child: DraggableScrollableSheet(
                     initialChildSize: 0.28,
                     minChildSize: 0.12,
                     maxChildSize: 0.8,
@@ -1003,9 +1033,13 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                         ),
                       );
                     },
+                    ),
                   ),
               ],
             );
+
+    // After this frame's layout (the pins have loaded, the sheet is there): the ornaments follow it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncOrnaments());
 
     // Inside the properties page, its Scaffold holds the map (and its «أضف عقارك»). Opened alone, a bare one: no
     // title row on the map, ever.
