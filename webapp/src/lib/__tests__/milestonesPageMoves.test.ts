@@ -197,6 +197,33 @@ describe("the sheet's days: each a button that opens a month (V11's CalendarPopo
     expect(pickDart).toContain("firstDate: first,\n      lastDate: last,");
   });
 
+  it("a press on a day lets the field typed in last go first, so its keyboard does not rise again when the month closes (1e18f6ba2)", async () => {
+    const { letGoOfTyping } = await import("@/components/milestones/MilestoneSheet");
+    const field = (tag: string) => {
+      const el = { blurred: 0, blur() { el.blurred++; }, matches: (sel: string) => sel.split(",").map((x) => x.trim()).includes(tag) };
+      return el;
+    };
+    const s = (await opened())();
+    // The two days sit in one row whose press, caught before the day's own, lets the focus go.
+    const row = s.all.find((e) => e.type === "div" && typeof e.props.onClickCapture === "function")!;
+    expect(elements(row.props.children).filter((e) => s.days.includes(e))).toHaveLength(2);
+    const amount = field("input"), details = field("textarea"), dayButton = field("button");
+    const was = (globalThis as { document?: unknown }).document;
+    try {
+      for (const held of [amount, details, dayButton]) {
+        (globalThis as { document?: unknown }).document = { activeElement: held };
+        (row.props.onClickCapture as () => void)();
+      }
+    } finally {
+      (globalThis as { document?: unknown }).document = was;
+    }
+    expect([amount.blurred, details.blurred, dayButton.blurred]).toEqual([1, 1, 0]);
+    letGoOfTyping(null);
+    // The app's: the focus is let go before the picker opens.
+    expect(pickDart).toContain("FocusManager.instance.primaryFocus?.unfocus();");
+    expect(pickDart.indexOf("FocusManager.instance.primaryFocus?.unfocus();")).toBeLessThan(pickDart.indexOf("showDatePicker("));
+  });
+
   it("each month opens on the day picked, else (for «إلى») the start, else today — the app's `initial`", async () => {
     const { opensOn } = await import("@/components/ui/calendar");
     const opens = (d: El) => opensOn({

@@ -52,6 +52,15 @@ export function sheetEnterKey(
   else e.currentTarget.blur();
 }
 
+/** A day is not more typing (the app's 1e18f6ba2, the offer walk's F2: `FocusManager.instance.primaryFocus?.unfocus()` before
+ *  `_pick`): the field typed in last — the title, the details or the amount — lets its focus go before a day's month opens, so a
+ *  phone's browser does not raise its keyboard over the sheet again when the month closes. Anything else holding the focus (a
+ *  day's button, a day in the month) keeps it. */
+export function letGoOfTyping(active: Element | null): void {
+  const typing = active as (Element & { blur?: () => void }) | null;
+  if (typing && typeof typing.blur === "function" && typing.matches("input, textarea")) typing.blur();
+}
+
 export interface MilestoneSheetProps {
   /** Shown while true. Each opening starts from `initial` (or empty) again. */
   open: boolean;
@@ -184,7 +193,8 @@ export function MilestoneSheetForm({ mode, otherName, initial, today, onSubmit, 
           {/* «من» and «إلى»: each a button that opens a month (the app's `_dayButton` and `_pick`). Both offer the same days,
               today ∓ (kMilestoneDaysAway − 10), as the app's two pickers do: «إلى» is not held after «من», and an end before the
               start is refused when the sheet is sent (`_check`'s dates_reversed). «إلى» opens on the start while it has no day. */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* A press on either day lets the field typed in last go first (letGoOfTyping), as the app's `_pick` does. */}
+          <div className="grid grid-cols-2 gap-3" onClickCapture={() => letGoOfTyping(document.activeElement)}>
             {(["from", "to"] as const).map((end) => {
               const start = end === "from";
               const bad = !!errors.dates;
