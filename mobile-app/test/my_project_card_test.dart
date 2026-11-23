@@ -316,6 +316,49 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('A SAVED EDIT\'S WORD from «مشاريعي», as the project page says it: «أُعيد إرسال طلبك للمراجعة» after a refused '
+      'project\'s edit (it goes back to the moderators, 0486), «تم تعديل الطلب» after any other; nothing when the form closes '
+      'unsaved', (WidgetTester tester) async {
+    final _Cubit cubit = await _pump(tester, <String>['offers', 'pending', 'rejected']);
+    for (final (String id, String said, String not) in <(String, String, String)>[
+      ('rejected', kEditResubmittedLine, 'تم تعديل الطلب'),
+      ('pending', 'تم تعديل الطلب', kEditResubmittedLine),
+      ('offers', 'تم تعديل الطلب', kEditResubmittedLine),
+    ]) {
+      await tester.ensureVisible(_in(id, find.byKey(const ValueKey<String>('myProjectEdit'))));
+      await tester.pumpAndSettle();
+      await tester.tap(_in(id, find.byKey(const ValueKey<String>('myProjectEdit'))));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final NavigatorState nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      expect(nav.canPop(), isTrue, reason: '$id: CONTROL, the form opened');
+      // The page's read again may land first, the refused project now waiting for review: the word is the one the form
+      // was opened on.
+      if (id == 'rejected') {
+        cubit.rows.firstWhere((AskedService r) => r.apiId == id).status = AskedServiceStatus.pending;
+      }
+      // The form saved: it closes answering true, as RequestFormPage does once its write lands.
+      nav.pop(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(said), findsOneWidget, reason: id);
+      expect(find.text(not), findsNothing, reason: id);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+    // Closed with nothing saved: nothing said.
+    await tester.tap(_in('offers', find.byKey(const ValueKey<String>('myProjectEdit'))));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(<int>[find.text('تم تعديل الطلب').evaluate().length, find.text(kEditResubmittedLine).evaluate().length], <int>[0, 0]);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('CLOSING from the menu asks «إغلاق المشروع؟» first (the owner, 17 Nov 2026), saying what a close does: «لا» '
       'writes nothing, «نعم» closes that project; reopening asks nothing', (WidgetTester tester) async {
     final _Cubit cubit = await _pump(tester, <String>['offers', 'closed']);

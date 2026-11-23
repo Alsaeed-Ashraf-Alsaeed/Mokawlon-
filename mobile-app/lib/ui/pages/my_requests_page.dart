@@ -844,7 +844,12 @@ class _RequestCardState extends State<_RequestCard> {
       showAlertToast('تعذّر فتح المشروع، حاول مرة أخرى', context);
       return;
     }
-    await Navigator.of(context).push(
+    // Said once the form has saved, as the project page says it ([editSavedLine]): «أُعيد إرسال طلبك للمراجعة» for a refused
+    // project, which the save sends back to the moderators (0486), else «تم تعديل الطلب» (the owner, 23 Nov 2026, through the
+    // coordinator: «yes», after item 7). Chosen from the project as the form opens: the page's read again after the form
+    // closes can show it already waiting for review.
+    final String said = editSavedLine(whole.status);
+    final bool? saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (BuildContext ctx) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
@@ -856,6 +861,7 @@ class _RequestCardState extends State<_RequestCard> {
         ),
       ),
     );
+    if (saved == true && mounted) showDoneToast(said, context);
   }
 
   Future<void> _delete() async {
