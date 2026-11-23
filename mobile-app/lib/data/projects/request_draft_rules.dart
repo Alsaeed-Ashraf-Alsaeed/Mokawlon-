@@ -153,7 +153,7 @@ Map<String, dynamic> requestSpecsToSend(ProjectTypeSpec spec, ProjectScope scope
   // goes only then: one given before the customer changed the parent to no is not a fact about this project.
   final Set<String> asked = <String>{
     for (final SpecField f in fieldsFor(spec, scope))
-      if (f.whenTrue == null || specs[f.whenTrue] == true) f.key,
+      if (!followUpHidden(f, specs)) f.key,
   };
   return <String, dynamic>{
     for (final MapEntry<String, dynamic> e in specs.entries)
@@ -200,6 +200,8 @@ List<RequestProblem> requestProblems({
     final Set<String> asked = <String>{for (final SpecField f in fieldsFor(spec, scope)) f.key};
     for (int i = 0; i < sections.length; i++) {
       for (final SpecField field in sections[i].fields) {
+        // Not drawn, not sent, not checked (followUpHidden): a follow-up behind a «لا» never holds a step.
+        if (followUpHidden(field, specs)) continue;
         final Object? value = specs[field.key];
         String? problem = validateSpecField(field, value, allowOther: true);
         if (problem == null && value is String) {

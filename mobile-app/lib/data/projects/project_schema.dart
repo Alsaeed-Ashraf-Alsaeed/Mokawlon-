@@ -4313,7 +4313,7 @@ String? validateProjectSpecs(
     return 'عدد المواصفات أكبر من المسموح';
   }
   for (final SpecField field in fieldsFor(spec, scope)) {
-    if (_hiddenFollowUp(field, specs)) continue;
+    if (followUpHidden(field, specs)) continue;
     final String? problem = validateSpecField(field, specs[field.key], allowOther: true);
     if (problem != null) return problem;
   }
@@ -4325,7 +4325,12 @@ String? validateProjectSpecs(
 
 /// Whether [field] follows a yes/no question ([SpecField.whenTrue]) not answered yes: the form does not draw it and
 /// does not send it (`requestSpecsToSend`), so it is not checked either.
-bool _hiddenFollowUp(SpecField field, Map<String, dynamic> specs) =>
+///
+/// THE ONE PREDICATE for it. The form draws by it, `requestSpecsToSend` sends by it, and both checks skip by it: these
+/// validators and `requestProblems`, which gates the stepper and the publish. That last one checked every question of
+/// a step until 23 Nov 2026 (found by the site lane porting pform), so a required follow-up behind a «لا», or a stale
+/// answer left there, could hold the customer on a step with nothing on screen to fix.
+bool followUpHidden(SpecField field, Map<String, dynamic> specs) =>
     field.whenTrue != null && specs[field.whenTrue] != true;
 
 /// The one rule no single field can see: a binding deadline on a job with no
@@ -4355,7 +4360,7 @@ String? validateProjectSpecsSection(
   final List<SpecSection> sections = sectionsFor(spec, scope);
   if (sectionIndex < 0 || sectionIndex >= sections.length) return null;
   for (final SpecField field in sections[sectionIndex].fields) {
-    if (_hiddenFollowUp(field, specs)) continue;
+    if (followUpHidden(field, specs)) continue;
     final String? problem = validateSpecField(field, specs[field.key], allowOther: true);
     if (problem != null) return problem;
   }

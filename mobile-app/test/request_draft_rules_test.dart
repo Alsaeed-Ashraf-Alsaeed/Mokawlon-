@@ -210,6 +210,57 @@ void main() {
     expect(requestSpecsToSend(bathroom, ProjectScope.supplyAndInstall, _specs()), isNot(contains('materialsBy')));
   });
 
+  group('A FOLLOW-UP NOBODY IS SHOWN never blocks a step (the site lane, porting pform, 23 Nov 2026)', () {
+    // `requestProblems` is what the form gates «التالي» and the publish on. It checked every question of a step, the
+    // follow-ups behind a «لا» too, while the catalogue's own validators skip them (`followUpHidden`): a hidden question
+    // could hold the customer on a step with nothing on screen to fix.
+    const SpecField parent = SpecField(key: 'tFollowParent', label: 'يوجد شيء', kind: SpecKind.boolean, hint: 'سؤال');
+    const SpecField child = SpecField(
+        key: 'tFollowChild', label: 'كم منه', kind: SpecKind.integer, min: 1, max: 9, required: true,
+        whenTrue: 'tFollowParent', hint: 'سؤال يتبعه');
+    const ProjectTypeSpec spec = ProjectTypeSpec(
+        key: 'tFollow', label: 'نوع للاختبار', family: ProjectFamily.service, hint: 'للاختبار',
+        fields: <SpecField>[parent, child], trades: <String>['سباك'], scopes: <ProjectScope>[ProjectScope.labourOnly],
+        shared: <String>['accessNotes', 'startWindow', 'warrantyExpected']);
+    List<RequestProblem> problems(Map<String, dynamic> specs) => requestProblems(
+          spec: spec, scope: ProjectScope.labourOnly, specs: <String, dynamic>{'startWindow': 'فوراً', ...specs},
+          cityChosen: true, lat: null, lng: null, budgetMin: '', budgetMax: '', trades: <String>['سباك'],
+          details: _good, sitePhotos: const <PickedPhoto>[], inspiration: const <PickedPhoto>[], creating: true,
+          rejects: (_) => null);
+    List<String?> keys(Map<String, dynamic> specs) => problems(specs).map((RequestProblem p) => p.specKey).toList();
+
+    test('a REQUIRED follow-up under «لا», or under no answer, is not asked, so it is not missing', () {
+      expect(keys(<String, dynamic>{'tFollowParent': false}), isEmpty);
+      expect(keys(<String, dynamic>{}), isEmpty);
+      // The same validators the stepper's own section check uses agree.
+      expect(validateProjectSpecsSection(spec, ProjectScope.labourOnly, <String, dynamic>{'tFollowParent': false}, 0),
+          isNull);
+    });
+
+    test('a stale answer left behind a «لا» is not checked: it is not sent either', () {
+      expect(keys(<String, dynamic>{'tFollowParent': false, 'tFollowChild': 99}), isEmpty);
+      expect(requestSpecsToSend(spec, ProjectScope.labourOnly, <String, dynamic>{'tFollowParent': false, 'tFollowChild': 3}),
+          isNot(contains('tFollowChild')));
+      // The catalogue's own case: «ساعات التشغيل من البطاريات» (1 to 72) behind «مطلوب بطاريات تخزين: لا».
+      final List<RequestProblem> solar = requestProblems(
+          spec: kProjectTypes['solar'], scope: ProjectScope.supplyAndInstall,
+          specs: <String, dynamic>{
+            'solarSubType': kProjectTypes['solar']!.fields.first.options.first, 'propertyKind': 'فيلا',
+            'propertyStatus': 'مسكون حالياً', 'startWindow': 'فوراً', 'solarBatteries': false, 'solarBackupHours': 500,
+          },
+          cityChosen: true, lat: null, lng: null, budgetMin: '', budgetMax: '', trades: <String>['طاقة شمسية'],
+          details: _good, sitePhotos: const <PickedPhoto>[], inspiration: const <PickedPhoto>[], creating: true,
+          rejects: (_) => null);
+      expect(solar.map((RequestProblem p) => p.specKey), isNot(contains('solarBackupHours')));
+    });
+
+    test('once the parent is «نعم» the follow-up is asked, and checked like any question', () {
+      expect(keys(<String, dynamic>{'tFollowParent': true}), <String>['tFollowChild']);
+      expect(keys(<String, dynamic>{'tFollowParent': true, 'tFollowChild': 99}), <String>['tFollowChild']);
+      expect(keys(<String, dynamic>{'tFollowParent': true, 'tFollowChild': 3}), isEmpty);
+    });
+  });
+
   group('THE SERVER\'S REFUSAL, on the field it names', () {
     test('a 400\'s issues: each path\'s first segment is the field, in the form\'s words', () {
       final List<RequestProblem> p = problemsFromApi(const ApiException(400, 'validation_failed', issues: <String>[

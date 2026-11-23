@@ -1532,7 +1532,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     return <Widget>[
       // A follow-up ([SpecField.whenTrue]) is drawn once the question it follows is answered yes.
       for (final SpecField field in section.fields)
-        if (field.whenTrue == null || _specs[field.whenTrue] == true) ...<Widget>[
+        if (!followUpHidden(field, _specs)) ...<Widget>[
         _framed('spec:${field.key}', SpecFieldInput(
           // Keyed on the pair as well as the field: moving between types must
           // rebuild the control rather than hand the new question the old
