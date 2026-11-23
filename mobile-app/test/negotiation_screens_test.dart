@@ -349,7 +349,9 @@ void main() {
       find.text('سعر آخر').evaluate().length,
       find.text('بانتظار ردك').evaluate().length,
     ], <int>[0, 0, 0, 0]);
-    expect(find.text('تعديل عرضك'), findsOneWidget, reason: 'the way back in is the re-file (D13, back to pending)');
+    // 0510 (the owner, 23 Nov 2026): a refused quote is closed for good — no way back in, and the lock says why.
+    expect(find.text('تعديل عرضك'), findsNothing, reason: 'a refused quote is not edited or sent again');
+    expect(find.text('رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع'), findsOneWidget);
     expect(rejected.rounds, isEmpty);
   });
 

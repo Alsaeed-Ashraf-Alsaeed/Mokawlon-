@@ -248,12 +248,43 @@ typedef QuoteBarDoor = ({ServiceApplication? mine, VoidCallback? apply, VoidCall
 /// 17 Nov 2026, first-hand: «refused or better status (not picked)»).
 /// The last step of «مسار عرضك» on a quote a hire of another turned out ([ServiceApplication.notPicked]), whatever the project's
 /// state (the owner, 18 Nov 2026, first-hand: «if the user picked another offer all the other offers should be closed and can't
-/// be modified»; the server refuses its re-filing, `not_picked`, 0485). One refused on its own keeps «يمكنك تعديل عرضك…» while
-/// the project is open.
+/// be modified»; the server refuses its re-filing, `not_picked`, 0485). One refused on its own, or withdrawn, is closed for good
+/// too (0510): [kRefusedClosedLine], [kWithdrawnClosedLine].
 const String kNotPickedClosedLine = 'شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله';
 
 /// The lock under such a quote, where an open project's quote would draw «تعديل عرضك».
 const String kNotPickedLockLine = 'أُغلق هذا العرض بعد اختيار العميل عرضًا آخر، ولا يمكن تعديله أو إرساله من جديد';
+
+/// A quote the customer refused on its own is closed for good, and so is one its contractor withdrew: neither is edited, and
+/// no other quote is sent on that project (the owner, 23 Nov 2026, first-hand: «if the offer is refused the contractor can't
+/// edit it anymore and send other offers», and of a withdrawal: «they will not be able to apply again for this»; the server's
+/// `quote_refused` and `quote_withdrawn`, 0510). The last step of «مسار عرضك» on a refused quote, and the lock under it.
+const String kRefusedClosedLine = 'أُغلق هذا العرض، فلا يمكنك تعديله أو إرسال عرض آخر على هذا المشروع';
+const String kRefusedLockLine = 'رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع';
+
+/// The same two on a quote its contractor withdrew.
+const String kWithdrawnClosedLine = 'لم يعد العميل يستطيع قبول هذا العرض، ولا يمكنك التقديم على هذا المشروع مرة أخرى';
+const String kWithdrawnLockLine = 'سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى';
+
+/// «سحب العرض»'s question, on «عروضي» and on the quote's own page: what the customer sees, and that it cannot be undone.
+const String kWithdrawConfirmLine = 'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '
+    'لن تتمكن من التقديم على هذا المشروع مرة أخرى بعد سحب عرضك.';
+
+/// «رفض»'s question, to the customer: what refusing does to the offer and to its contractor, and that the project stays open.
+String rejectConfirmLine(String contractorName) => 'سيتم رفض عرض $contractorName وإبلاغه بذلك، ويُغلق العرض: '
+    'لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك. ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟';
+
+/// The lock under the contractor's own quote where none may be filed or edited, or null where one may: a quote closed for good
+/// first (not picked, refused, withdrawn), whatever the project says, then a project off the market.
+String? myQuoteLockLine(ServiceApplication? mine, AskedService project) {
+  if (mine != null && mine.notPicked) return kNotPickedLockLine;
+  if (mine != null && mine.isRejected) return kRefusedLockLine;
+  if (mine != null && mine.isWithdrawn) return kWithdrawnLockLine;
+  if (!project.isOpen) {
+    return project.isCompleted ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا' : 'لم يعد هذا الطلب يستقبل عروضًا';
+  }
+  return null;
+}
 
 ({IconData icon, String label, Color colour}) myQuoteStatus(ServiceApplication mine) {
   if (mine.isApproved) return (icon: Icons.check_circle, label: 'تم قبول عرضك', colour: const Color(0xFF2E7D32));
@@ -679,8 +710,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         child: AlertDialog(
           title: Text('سحب العرض', style: AppTheme.title),
           content: Text(
-            'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '
-            'يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.',
+            kWithdrawConfirmLine,
+            key: const ValueKey<String>('withdrawConfirmLine'),
             textAlign: TextAlign.right,
             style: AppTheme.body,
           ),
@@ -1024,7 +1055,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           title: Text('رفض العرض',
               style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
           content: Text(
-            'سيتم رفض عرض ${application.contractorName} وإبلاغه بذلك، ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟',
+            rejectConfirmLine(application.contractorName),
+            key: const ValueKey<String>('rejectConfirmLine'),
             style: MyStyles.textsmall.copyWith(color: Colors.black87),
           ),
           actions: <Widget>[
@@ -2033,8 +2065,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final bool open = widget.askedService.isOpen;
     return (
       mine: mine,
-      // Never on a quote another was picked over (0485): it is closed for good, even on a project read open.
-      apply: open && !(mine?.isApproved ?? false) && !(mine?.notPicked ?? false) ? _openApplySheet : null,
+      // Never on a quote closed for good — not picked (0485), refused or withdrawn (0510) — even on a project read open.
+      apply: myQuoteLockLine(mine, widget.askedService) == null && !(mine?.isApproved ?? false) ? _openApplySheet : null,
       // «سحب العرض», where the page offers it ([withdrawHere]): a quote still waiting, on a project still open; none
       // while one is under way.
       withdraw: widget.withdrawHere && !_withdrawing && (mine?.canWithdraw ?? false) && open ? _withdrawMine : null,
@@ -2209,14 +2241,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           // Under the offer, unless it was accepted (its door is above it, and the plan and the review under it keep
           // their own margins), in order of precedence:
           //
-          //  * A quote another was picked over (0485) is closed for good, whatever the project says.
+          //  * A quote closed for good — another picked over it (0485), refused, or withdrawn (0510) — whatever the project
+          //    says.
           //  * A request off the market (closed, being built, or finished)
           //    takes no new offers and no edits, and says so instead of
           //    drawing a button whose write the cubit now refuses.
           //  * Otherwise: apply, or edit what was sent.
           if (!hired) ...<Widget>[
             SizedBox(height: 12.h),
-            if (!widget.askedService.isOpen || (_mine?.notPicked ?? false))
+            if (myQuoteLockLine(_mine, widget.askedService) case final String lock)
               Container(
                 padding: EdgeInsets.all(12.r),
                 decoration: BoxDecoration(
@@ -2231,11 +2264,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     SizedBox(width: 8.w),
                     Expanded(
                       child: Text(
-                        (_mine?.notPicked ?? false)
-                            ? kNotPickedLockLine
-                            : widget.askedService.isCompleted
-                                ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا'
-                                : 'لم يعد هذا الطلب يستقبل عروضًا',
+                        lock,
                         key: const ValueKey<String>('myQuoteLock'),
                         textAlign: TextAlign.right,
                         style: TextStyle(
@@ -2643,21 +2672,24 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 Text(application.message,
                     style: MyStyles.textsmall
                         .copyWith(color: Colors.black87, fontSize: 12.r)),
-                if (visitInPlay)
-                  SiteVisitCard(
-                    application: application,
-                    myPhone: userPhone ?? '',
-                    busy: visitBusy,
-                    onPropose: (DateTime at) => _proposeVisit(application, at),
-                    onRespond: (bool accepted) =>
-                        _respondToVisit(application, accepted),
-                  ),
+                // «مسار العرض» (the owner, 23 Nov 2026: «make it like the contractor side»): the offer, the price talk, the
+                // visit in play with its card in its step, and what became of the offer — refused or withdrawn included.
                 NegotiationThread(
                   application: application,
                   viewerIsCustomer: _isOwner,
+                  myPhone: userPhone ?? '',
                   // The contractor's price waits on the customer: the three answers, on this offer's card (0489).
                   answers: _isOwner && application.awaitingRoundFrom == RoundBy.customer && application.canCounter
                       ? _priceAnswers(application)
+                      : null,
+                  visit: visitInPlay
+                      ? SiteVisitCard(
+                          application: application,
+                          myPhone: userPhone ?? '',
+                          busy: visitBusy,
+                          onPropose: (DateTime at) => _proposeVisit(application, at),
+                          onRespond: (bool accepted) => _respondToVisit(application, accepted),
+                        )
                       : null,
                 ),
                 if (application.isApproved && application.hasPrice) ...[

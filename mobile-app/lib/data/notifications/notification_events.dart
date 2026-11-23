@@ -334,7 +334,7 @@ class NotificationEvents {
     return NotificationEvent(
       type: NotificationType.applicationUpdate,
       title: 'لم يتم قبول عرضك',
-      body: 'اعتذر ${_name(customerName)} عن عرضك على هذا الطلب',
+      body: 'اعتذر ${_name(customerName)} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب',
       targetId: NotificationTarget.compose(customerPhone, serviceDate),
       targetType: NotificationTarget.request,
       actorPhone: customerPhone,

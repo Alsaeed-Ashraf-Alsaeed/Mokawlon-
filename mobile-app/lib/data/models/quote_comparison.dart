@@ -212,6 +212,9 @@ List<ServiceApplication> sortApplications(
     final bool aLive = a.isActionableAt(at);
     final bool bLive = b.isActionableAt(at);
     if (aLive != bLive) return aLive ? -1 : 1;
+    // And a withdrawn one last of all, under the refused and the turned-out ones (the owner, 23 Nov 2026, first-hand: «you
+    // have to list them at the end of the user publisher offers page they should be in the buttom»).
+    if (a.isWithdrawn != b.isWithdrawn) return a.isWithdrawn ? 1 : -1;
 
     switch (sort) {
       case QuoteSort.cheapest:

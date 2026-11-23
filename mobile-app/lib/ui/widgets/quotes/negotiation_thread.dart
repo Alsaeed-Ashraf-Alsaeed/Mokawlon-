@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/service_application_model.dart';
+import '../../../data/riyadh_time.dart' show riyadhClock;
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
+import '../applications_section.dart' show kNotPickedClosedLine, kRefusedClosedLine, kWithdrawnClosedLine;
+import 'path_step.dart';
+import 'quote_journey.dart' show quoteDateWord;
 import 'quote_terms.dart';
 
 // The price talk in words, for either side (the owner, 18 Nov 2026, first-hand: «in the offers page of the one who
@@ -84,12 +88,56 @@ String talkAgo(String at, {DateTime? now}) {
   return d == null ? '' : arabicRelativeTime(d, now: now);
 }
 
-/// The price talk on an offer's card: the price that stands now («السعر الحالي»), the offer's first price struck under it
-/// once it moved, where the talk stands, the viewer's answers when a price waits on them, then every move OLDEST FIRST,
-/// each a full sentence with its time and the message under it in a bubble. No round counter.
+/// The last step of the offer's path, to the reader [viewerIsCustomer] names: the customer's decision while it waits, or what
+/// became of the offer — accepted, refused (and closed for good), turned out by the hire of another, or withdrawn by its
+/// contractor (and closed for good). The owner, 23 Nov 2026, first-hand: «when the user refuse you have to show in the stepper
+/// of each side card that the user refused the offer», and of a withdrawal: «the stepper in the user offers card should show it».
+({String title, String sub, IconData icon, Color colour, bool now}) offerOutcomeStep(ServiceApplication q,
+    {required bool viewerIsCustomer}) {
+  switch (q.status) {
+    case ServiceApplicationStatus.pending:
+      return viewerIsCustomer
+          ? (title: 'قرارك', sub: 'اقبل العرض أو ارفضه', icon: Icons.flag_outlined, colour: Colors.grey.shade600, now: false)
+          : (title: 'قرار العميل', sub: 'يقبل العرض أو يختار غيره', icon: Icons.flag_outlined, colour: Colors.grey.shade600, now: false);
+    case ServiceApplicationStatus.approved:
+      return viewerIsCustomer
+          ? (title: 'قبلت هذا العرض', sub: 'تواصل مع المقاول في المحادثة لبدء التنفيذ', icon: Icons.check_circle, colour: _green, now: true)
+          : (title: 'العميل قبل عرضك', sub: 'تواصل مع العميل في المحادثة لبدء التنفيذ', icon: Icons.check_circle, colour: _green, now: true);
+    case ServiceApplicationStatus.rejected:
+      if (q.notPicked) {
+        return viewerIsCustomer
+            ? (title: 'اخترت عرضًا آخر', sub: kCustomerNotPickedLine, icon: Icons.do_not_disturb_on_outlined, colour: Colors.grey.shade700, now: true)
+            : (title: 'اختار العميل عرضًا آخر', sub: kNotPickedClosedLine, icon: Icons.do_not_disturb_on_outlined, colour: Colors.grey.shade700, now: true);
+      }
+      return viewerIsCustomer
+          ? (title: 'رفضت هذا العرض', sub: kCustomerRefusedLine, icon: Icons.cancel_outlined, colour: _red, now: true)
+          : (title: 'رفض العميل عرضك', sub: kRefusedClosedLine, icon: Icons.cancel_outlined, colour: _red, now: true);
+    case ServiceApplicationStatus.withdrawn:
+      return viewerIsCustomer
+          ? (title: 'المقاول سحب عرضه', sub: kCustomerWithdrawnLine, icon: Icons.undo, colour: Colors.blueGrey.shade600, now: true)
+          : (title: 'سحبت العرض', sub: kWithdrawnClosedLine, icon: Icons.undo, colour: Colors.blueGrey.shade600, now: true);
+  }
+}
+
+/// The customer's words under the last step of an offer closed for good (0485, 0510).
+const String kCustomerRefusedLine = 'أُغلق العرض، فلا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك';
+const String kCustomerNotPickedLine = 'أُغلق هذا العرض بعد قبولك عرضًا آخر';
+const String kCustomerWithdrawnLine = 'لم يعد بإمكانك قبول هذا العرض، ولا يمكن للمقاول التقديم على مشروعك مرة أخرى';
+
+const Color _amber = Color(0xFFB26A00);
+const Color _blue = Color(0xFF1565C0);
+const Color _green = Color(0xFF2E7D32);
+const Color _red = Color(0xFFC62828);
+
+/// «مسار العرض» on the customer's card of an offer (the owner, 23 Nov 2026, first-hand: «The stepper looks bad in the user side
+/// make it like the contractor side»): the contractor's «مسار عرضك» path ([PathStep]) — the offer sent, every move of the price
+/// talk OLDEST FIRST, each a full sentence with its time and its message in a bubble, the site visit while one is in play with
+/// its card in its step, and the last step: the customer's decision, or what became of the offer ([offerOutcomeStep]). Above the
+/// steps, once the price was talked over, the price that stands now («السعر الحالي»), the offer's first price struck under it
+/// once it moved, and where the talk stands. The viewer's answers to a price that waits on them sit in that step.
 ///
-/// This exists because the haggling was happening in the chat, where it is a scroll of sentences neither side can point at
-/// afterwards; the number that ends up agreed is the number both sides have to have seen agreed.
+/// The price talk exists because the haggling was happening in the chat, where it is a scroll of sentences neither side can point
+/// at afterwards; the number that ends up agreed is the number both sides have to have seen agreed.
 ///
 /// Read-only: the actions live with the caller, which owns the write.
 class NegotiationThread extends StatelessWidget {
@@ -98,6 +146,8 @@ class NegotiationThread extends StatelessWidget {
     required this.application,
     required this.viewerIsCustomer,
     this.answers,
+    this.visit,
+    this.myPhone = '',
     this.now,
   });
 
@@ -107,55 +157,48 @@ class NegotiationThread extends StatelessWidget {
   /// caller — this is presentation, not authorisation.
   final bool viewerIsCustomer;
 
-  /// The viewer's answers to a price that waits on them (accept, refuse, another price), drawn under where the talk stands.
+  /// The viewer's answers to a price that waits on them (accept, refuse, another price), drawn in the step that waits.
   /// The caller owns the write.
   final Widget? answers;
+
+  /// The site visit's own card ([SiteVisitCard]), drawn in the visit's step. Null: no visit step.
+  final Widget? visit;
+
+  /// The reader's phone: whose proposal a visit is, where the server did not say ([ServiceApplication.visitIsMine]).
+  final String myPhone;
 
   /// The clock the times are read on; tests pass one.
   final DateTime? now;
 
-  static const Color _amber = Color(0xFFB26A00);
-  static const Color _green = Color(0xFF2E7D32);
-  static const Color _red = Color(0xFFB3261E);
-
   @override
   Widget build(BuildContext context) {
     final ServiceApplication q = application;
-    if (!q.hasNegotiation) return const SizedBox.shrink();
+    final bool talked = q.hasNegotiation;
     final ({num price, int days})? first = q.offeredTerms;
-    final bool moved = first != null && first.price > 0 && q.hasPrice && first.price != q.price;
-    final String? state = talkStateLine(q, viewerIsCustomer: viewerIsCustomer);
+    final bool moved = talked && first != null && first.price > 0 && q.hasPrice && first.price != q.price;
+    final String? state = talked ? talkStateLine(q, viewerIsCustomer: viewerIsCustomer) : null;
     final Color stateTone = q.isAgreed
         ? _green
         : state == 'بانتظار ردك'
             ? _amber
             : AppTheme.textSecondary;
+    final RoundBy me = viewerIsCustomer ? RoundBy.customer : RoundBy.contractor;
+    // The answers sit in the last move when it is the other side's price that waits on the viewer.
+    final bool answersInStep = answers != null && q.rounds.isNotEmpty && q.awaitingRoundFrom == me;
 
-    final List<({String sentence, String note, String at, IconData icon, Color tone})> moves =
-        <({String sentence, String note, String at, IconData icon, Color tone})>[
-      (
-        sentence: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: riyadhToday(now)),
-        note: '',
-        at: q.date,
-        icon: Icons.send_outlined,
-        tone: AppTheme.textSecondary,
+    final List<Widget> steps = <Widget>[
+      PathStep(
+        key: const ValueKey<String>('talkMove0'),
+        title: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: riyadhToday(now)),
+        titleKey: const ValueKey<String>('talkSentence0'),
+        sub: talkAgo(q.date, now: now),
+        subKey: const ValueKey<String>('talkTime0'),
+        icon: Icons.send,
+        colour: AppTheme.accent,
       ),
-      for (int i = 0; i < q.rounds.length; i++)
-        (
-          sentence: talkRoundSentence(q.rounds, i, viewerIsCustomer: viewerIsCustomer),
-          note: q.rounds[i].note.trim(),
-          at: q.rounds[i].at,
-          icon: switch (q.rounds[i].kind) {
-            RoundKind.counter => Icons.swap_horiz,
-            RoundKind.accepted => Icons.check_circle_outline,
-            RoundKind.declined => Icons.cancel_outlined,
-          },
-          tone: switch (q.rounds[i].kind) {
-            RoundKind.counter => AppTheme.textSecondary,
-            RoundKind.accepted => _green,
-            RoundKind.declined => _red,
-          },
-        ),
+      for (int i = 0; i < q.rounds.length; i++) _round(q, i, waits: answersInStep && i == q.rounds.length - 1),
+      if (visit != null) _visit(q),
+      _outcome(q),
     ];
 
     return Container(
@@ -163,37 +206,50 @@ class NegotiationThread extends StatelessWidget {
       margin: EdgeInsets.only(top: 10.h),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
       decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(10.r),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: const Color(0xFFE3E6E3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // A Wrap: at the largest text size on a small phone the price and the struck one break onto two lines rather
-          // than run past the box.
-          Wrap(
-            spacing: 8.w,
-            runSpacing: 2.h,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              if (q.hasPrice)
-                Text(
-                  'السعر الحالي: ${formatRiyals(q.price)}',
-                  key: const ValueKey<String>('talkCurrent'),
-                  style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
-                ),
-              if (moved)
-                Text(
-                  formatRiyals(first.price),
-                  key: const ValueKey<String>('talkFirstPrice'),
-                  style: TextStyle(
-                    fontSize: 11.5.r,
-                    color: AppTheme.textFaint,
-                    decoration: TextDecoration.lineThrough,
+          Row(children: <Widget>[
+            Icon(Icons.route_outlined, size: 17.r, color: AppTheme.accent),
+            SizedBox(width: 6.w),
+            Expanded(
+              child: Text(viewerIsCustomer ? 'مسار العرض' : 'مسار عرضك',
+                  key: const ValueKey<String>('offerPathTitle'),
+                  style: TextStyle(fontSize: 13.5.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+            ),
+          ]),
+          if (talked) ...<Widget>[
+            SizedBox(height: 6.h),
+            // A Wrap: at the largest text size on a small phone the price and the struck one break onto two lines rather
+            // than run past the box.
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 2.h,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                if (q.hasPrice)
+                  Text(
+                    'السعر الحالي: ${formatRiyals(q.price)}',
+                    key: const ValueKey<String>('talkCurrent'),
+                    style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
                   ),
-                ),
-            ],
-          ),
+                if (moved)
+                  Text(
+                    formatRiyals(first.price),
+                    key: const ValueKey<String>('talkFirstPrice'),
+                    style: TextStyle(
+                      fontSize: 11.5.r,
+                      color: AppTheme.textFaint,
+                      decoration: TextDecoration.lineThrough,
+                    ),
+                  ),
+              ],
+            ),
+          ],
           if (state != null) ...<Widget>[
             SizedBox(height: 4.h),
             Text(
@@ -202,63 +258,81 @@ class NegotiationThread extends StatelessWidget {
               style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w800, color: stateTone),
             ),
           ],
-          if (answers != null) ...<Widget>[SizedBox(height: 8.h), answers!],
-          SizedBox(height: 6.h),
-          for (int i = 0; i < moves.length; i++) _move(i, moves[i]),
+          // Answers with no step to sit in (a caller's answers with no move of the other side's waiting): under the state.
+          if (answers != null && !answersInStep) ...<Widget>[SizedBox(height: 8.h), answers!],
+          SizedBox(height: 10.h),
+          ...steps,
         ],
       ),
     );
   }
 
-  Widget _move(int i, ({String sentence, String note, String at, IconData icon, Color tone}) m) {
-    final String ago = talkAgo(m.at, now: now);
-    return Padding(
-      key: ValueKey<String>('talkMove$i'),
-      padding: EdgeInsets.only(top: 8.h),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Padding(
-            padding: EdgeInsets.only(top: 2.h),
-            child: Icon(m.icon, size: 14.r, color: m.tone),
-          ),
-          SizedBox(width: 8.w),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  m.sentence,
-                  key: ValueKey<String>('talkSentence$i'),
-                  style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: Colors.black87),
-                ),
-                if (ago.isNotEmpty)
-                  Text(
-                    ago,
-                    key: ValueKey<String>('talkTime$i'),
-                    style: TextStyle(fontSize: 10.5.r, color: AppTheme.textFaint),
-                  ),
-                if (m.note.isNotEmpty)
-                  Container(
-                    key: ValueKey<String>('talkNote$i'),
-                    width: double.infinity,
-                    margin: EdgeInsets.only(top: 4.h),
-                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10.r),
-                      border: BorderDirectional(start: BorderSide(color: m.tone.withValues(alpha: 0.5), width: 2.5)),
-                    ),
-                    child: Text(
-                      '«${m.note}»',
-                      style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+  /// Move [i] of the talk: its sentence, its time, its message, in the contractor's path's colours — the other side's price
+  /// amber, the viewer's own the accent, an agreement green, a refusal of a price grey.
+  Widget _round(ServiceApplication q, int i, {required bool waits}) {
+    final QuoteRound r = q.rounds[i];
+    final bool mine = (r.by == RoundBy.customer) == viewerIsCustomer;
+    final (IconData icon, Color colour) = switch (r.kind) {
+      RoundKind.counter => (Icons.forum, mine ? AppTheme.accent : _amber),
+      RoundKind.accepted => (Icons.handshake_outlined, _green),
+      RoundKind.declined => (Icons.do_not_disturb_on_outlined, Colors.blueGrey.shade600),
+    };
+    return PathStep(
+      key: ValueKey<String>('talkMove${i + 1}'),
+      title: talkRoundSentence(q.rounds, i, viewerIsCustomer: viewerIsCustomer),
+      titleKey: ValueKey<String>('talkSentence${i + 1}'),
+      sub: talkAgo(r.at, now: now),
+      subKey: ValueKey<String>('talkTime${i + 1}'),
+      note: r.note.trim(),
+      noteKey: ValueKey<String>('talkNote${i + 1}'),
+      icon: icon,
+      colour: colour,
+      now: waits,
+      child: waits ? answers : null,
+    );
+  }
+
+  /// The site visit while one is in play, its card in its step, as the contractor's path draws it.
+  Widget _visit(ServiceApplication q) {
+    // The visit's day on Riyadh's clock, as its card and the contractor's path say it: an instant between 21:00 and midnight
+    // UTC is the next day there.
+    final DateTime? instant = q.visitDateTime;
+    final DateTime? at = instant == null ? null : riyadhClock(instant);
+    final bool mine = q.visitIsMine(myPhone);
+    final String other = viewerIsCustomer ? 'المقاول' : 'العميل';
+    return PathStep(
+      key: const ValueKey<String>('offerPathVisit'),
+      title: switch (q.visitStatus) {
+        SiteVisitStatus.confirmed => 'زيارة الموقع مؤكدة',
+        SiteVisitStatus.proposed => mine ? 'اقترحت زيارة الموقع' : '$other اقترح زيارة الموقع',
+        _ => 'زيارة الموقع',
+      },
+      sub: switch (q.visitStatus) {
+        SiteVisitStatus.proposed when at != null => '${quoteDateWord(at)} — ${mine ? 'بانتظار رد $other' : 'بانتظار تأكيدك'}',
+        SiteVisitStatus.confirmed when at != null => quoteDateWord(at),
+        _ => '',
+      },
+      icon: Icons.event,
+      colour: _blue,
+      now: q.visitStatus == SiteVisitStatus.proposed && !mine,
+      child: visit,
+    );
+  }
+
+  /// The last step: the decision, or what became of the offer ([offerOutcomeStep]).
+  Widget _outcome(ServiceApplication q) {
+    final ({String title, String sub, IconData icon, Color colour, bool now}) o =
+        offerOutcomeStep(q, viewerIsCustomer: viewerIsCustomer);
+    return PathStep(
+      key: const ValueKey<String>('offerPathOutcome'),
+      title: o.title,
+      titleKey: const ValueKey<String>('offerPathOutcomeTitle'),
+      sub: o.sub,
+      subKey: const ValueKey<String>('offerPathOutcomeSub'),
+      icon: o.icon,
+      colour: o.colour,
+      now: o.now,
+      last: true,
     );
   }
 }

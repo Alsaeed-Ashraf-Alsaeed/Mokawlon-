@@ -11,7 +11,10 @@
 // the bar «تعديل عرضك». Held here on the page itself, pumped over a store that answers as the server does after a hire:
 //   * the page open, a push heard: the closed line, the lock, no «تعديل عرضك», and the project read again (now «قيد التنفيذ»);
 //   * a turned-out quote on a project the server still calls open (a hire undone): closed all the same;
-//   * a quote refused on its own on an open project: «تعديل عرضك» and the edit line, as before (the control);
+//   * a quote refused on its own, or withdrawn, on an open project: closed too since the owner's word of 23 Nov 2026 («if the
+//     offer is refused the contractor can't edit it anymore and send other offers»; a withdrawal «will not be able to apply
+//     again»; 0510): its own closed line in the path, its own lock, no «تعديل عرضك» and no «سحب العرض»; a waiting quote on the
+//     same project keeps both (the control);
 //   * opened from the project page, the project is read once on open.
 // Every word expected is written out here, never read from the code.
 import 'package:flutter/material.dart';
@@ -156,11 +159,56 @@ void main() {
     expect(_doors(), (editLine: false, closedLine: true, lock: true, editButton: false));
   });
 
-  testWidgets('THE CONTROL (the owner\'s pick): a quote refused on its own, on an open project, is still edited and sent again',
+  // 0510 (the owner, 23 Nov 2026): what was the control here — a quote refused on its own re-sent while the project is open — is
+  // closed now, and so is a withdrawn one. Each says its own reason, on an open project, where only the quote can be the reason.
+  for (final ({String status, String step, String sub, String lock}) c in <({String status, String step, String sub, String lock})>[
+    (
+      status: 'rejected',
+      step: 'رفض العميل عرضك',
+      sub: 'أُغلق هذا العرض، فلا يمكنك تعديله أو إرسال عرض آخر على هذا المشروع',
+      lock: 'رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع',
+    ),
+    (
+      status: 'withdrawn',
+      step: 'سحبت العرض',
+      sub: 'لم يعد العميل يستطيع قبول هذا العرض، ولا يمكنك التقديم على هذا المشروع مرة أخرى',
+      lock: 'سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى',
+    ),
+  ]) {
+    testWidgets('A ${c.status.toUpperCase()} QUOTE IS CLOSED FOR GOOD (0510), on an open project: its line, its lock, no edit, '
+        'no withdrawal', (WidgetTester tester) async {
+      final _Users users = _Users(quote: _quote(status: c.status));
+      await _pump(tester, users, _row());
+      expect(find.text(c.step, skipOffstage: false), findsOneWidget);
+      expect(find.text(c.sub, skipOffstage: false), findsOneWidget);
+      expect(find.text(c.lock, skipOffstage: false), findsOneWidget);
+      expect(_doors(), (editLine: false, closedLine: false, lock: false, editButton: false));
+      expect(find.text('سحب العرض', skipOffstage: false), findsNothing);
+    });
+  }
+
+  testWidgets('THE CONTROL: a waiting quote on the same open project keeps «تعديل عرضك» and «سحب العرض», and no lock',
       (WidgetTester tester) async {
-    final _Users users = _Users(quote: _quote(status: 'rejected'));
+    final _Users users = _Users(quote: _quote());
     await _pump(tester, users, _row());
-    expect(_doors(), (editLine: true, closedLine: false, lock: false, editButton: true));
+    expect(_doors(), (editLine: false, closedLine: false, lock: false, editButton: true));
+    expect(find.text('سحب العرض', skipOffstage: false), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('myQuoteLock'), skipOffstage: false), findsNothing);
+  });
+
+  // 0510 (the owner, 23 Nov 2026, first-hand: «if the contractor pressed withdraw 1-show alert for the contractor to tell them that
+  // they will not be able to apply again for this»): said in the question, before anything is sent.
+  testWidgets('«سحب العرض» ASKS FIRST, and says the project takes no other offer from them after it',
+      (WidgetTester tester) async {
+    final _Users users = _Users(quote: _quote());
+    await _pump(tester, users, _row());
+    await tester.tap(find.text('سحب العرض'));
+    await _frames(tester);
+    expect(find.text('سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '
+        'لن تتمكن من التقديم على هذا المشروع مرة أخرى بعد سحب عرضك.'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await _frames(tester);
+    expect(find.byType(AlertDialog), findsNothing, reason: 'cancelled: the question closed');
   });
 
   testWidgets('OPENED FROM THE PROJECT PAGE, the project is read on open: a row read before the hire is put right',

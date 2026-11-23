@@ -3604,3 +3604,21 @@ hour's digest only while that moderator has not read it. Read, the next arrival 
 ones after it ride. The bound is the moderator's own reading: at most one notice per kind per read. `read` is checked on
 the few rows the index finds, not added to the partial index's predicate, which would make every «mark read» of any
 notice a non-HOT update (backend/db/test/0509_*.test.mjs; backend/api/test/digest-read-tells-again.db.test.ts).
+
+## 2026-11-23 — A rule that closes a door turns every test that used the door as SETUP red, and the red is not the rule's: rewrite each to what it was testing, never to the new answer alone (offrw, 0510)
+
+0510 closed the re-file door for a refused or a withdrawn offer (the owner, 23 Nov 2026). Its own tests were a few lines.
+What went red was twelve other files that used «withdraw, then re-file» or «refuse, then re-file» as a way to GET
+somewhere: a pending quote again (0489's talk tests), a withdrawal budget to exhaust (0307: four withdraw-and-re-file
+turns), a re-file to race against an account's deletion (0444's W9), a sheet whose draft a withdrawal should drop (the
+app's offer draft test), a card to measure on a small phone. Each red says «the door refused», which is true and is not
+what the test was about. Flipping each assertion to the new refusal makes the suite green and quietly deletes what it
+held: the budget, the race, the draft. So each was read for its PURPOSE first: a setup that needed a pending quote again
+uses the customer's own reconsidering (application_decide rejected -> pending, which 0510 keeps) or a fresh quote; a
+property the door can no longer reach (four withdrawals of one quote) moves to the layer that still reaches it (the
+database suite calls the metered door directly) and the API test says why; and a case the product no longer has (a
+withdrawn offer's draft) is removed with a line saying where its replacement is held. The same day, a lazy `ListView`
+whose card grew (the customer's card now draws its whole path) left a button past the list's built extent, and
+`tester.ensureVisible` on it threw «Bad state: No element»: a finder for a child the list has not built is empty, not
+off-screen. `tester.scrollUntilVisible(finder, delta, scrollable: …)` first, then `ensureVisible`
+(mobile-app/test/accepted_offer_test.dart, «ON A SMALL PHONE WITH LARGE TEXT»).

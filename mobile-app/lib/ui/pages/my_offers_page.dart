@@ -15,6 +15,7 @@ import '../../main.dart' show userPhone;
 import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/applications_section.dart' show kWithdrawConfirmLine;
 import '../widgets/home/animations.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/quotes/offer_updates.dart';
@@ -147,9 +148,10 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
         textDirection: TextDirection.rtl,
         child: AlertDialog(
           title: Text('سحب العرض', style: AppTheme.title),
+          // Withdrawn, the offer is closed for good on its project (the owner, 23 Nov 2026; 0510): said before, not after.
           content: Text(
-            'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '
-            'يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.',
+            kWithdrawConfirmLine,
+            key: const ValueKey<String>('withdrawConfirmLine'),
             textAlign: TextAlign.right,
             style: AppTheme.body,
           ),

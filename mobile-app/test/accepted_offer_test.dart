@@ -278,8 +278,10 @@ void main() {
     expect(last(lost, _project('inProgress')), 'اختار العميل عرضًا آخر | شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله');
     expect(last(lost, _project('open')), 'اختار العميل عرضًا آخر | شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله',
         reason: 'the hire undone and the project open again: still closed, never «يمكنك تعديل عرضك»');
-    expect(last(refused, _project('open')), 'رفض العميل عرضك | يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا');
-    expect(last(refused, _project('inProgress')), 'رفض العميل عرضك | لم يعد المشروع يستقبل عروضًا');
+    // Refused on its own, closed for good as well, whatever the project says (the owner, 23 Nov 2026, first-hand: «if the offer is
+    // refused the contractor can't edit it anymore and send other offers»; 0510).
+    expect(last(refused, _project('open')), 'رفض العميل عرضك | أُغلق هذا العرض، فلا يمكنك تعديله أو إرسال عرض آخر على هذا المشروع');
+    expect(last(refused, _project('inProgress')), 'رفض العميل عرضك | أُغلق هذا العرض، فلا يمكنك تعديله أو إرسال عرض آخر على هذا المشروع');
   });
 
   test('THE CUBIT marks what the decision made: a hire\'s rivals «not picked», a single refusal not, whatever the quote held',
@@ -397,6 +399,9 @@ void main() {
           size: const Size(320, 568), scale: scale);
       expect(tester.takeException(), isNull, reason: 'text at $scale');
       for (final String k in <String>['acceptedOfferBand', 'acceptedOfferMessage', 'offerCard-api:q-1', 'acceptedOfferAllOffers']) {
+        // The page is a lazy list, and the card is longer since it draws its path (0510; the owner, 23 Nov 2026): what is past
+        // the list's built extent is scrolled to first, then brought fully into view.
+        await tester.scrollUntilVisible(_key(k), 120, scrollable: find.byType(Scrollable).first);
         await tester.ensureVisible(_key(k));
         await _frames(tester);
         final Rect r = tester.getRect(_key(k));

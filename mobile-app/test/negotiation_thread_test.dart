@@ -162,13 +162,18 @@ void main() {
     expect(_moves(tester).first.$1, 'أرسل المقاول عرضه', reason: 'the price moved and the server did not say what it was');
   });
 
-  testWidgets('THE ANSWERS sit under where the talk stands, above the moves', (WidgetTester tester) async {
+  // The owner, 23 Nov 2026: «The stepper looks bad in the user side make it like the contractor side» — where the answers sit in
+  // the step that waits on them (QuoteJourney). They moved there from under the state line.
+  testWidgets('THE ANSWERS sit in the step that waits on them, under its message, as on the contractor\'s path',
+      (WidgetTester tester) async {
     await _pump(tester, _q(<Map<String, dynamic>>[_r('contractor', 'counter', 2, price: 39000, note: 'بعد المعاينة')]),
         customer: true, answers: const SizedBox(key: ValueKey<String>('answers'), height: 20));
     final double state = tester.getBottomLeft(find.byKey(const ValueKey<String>('talkState'))).dy;
+    final double note = tester.getBottomLeft(find.byKey(const ValueKey<String>('talkNote1'))).dy;
     final double answers = tester.getTopLeft(find.byKey(const ValueKey<String>('answers'))).dy;
-    final double firstMove = tester.getTopLeft(find.byKey(const ValueKey<String>('talkMove0'))).dy;
-    expect(<bool>[state <= answers, answers < firstMove], <bool>[true, true]);
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('talkMove1')), matching: find.byKey(const ValueKey<String>('answers'))),
+        findsOneWidget);
+    expect(<bool>[state <= answers, note <= answers], <bool>[true, true]);
   });
 
   testWidgets('FIT: at twice the text on a 304-wide card, seven-figure prices, the struck one and long messages stay inside the '

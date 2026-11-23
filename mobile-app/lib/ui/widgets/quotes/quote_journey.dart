@@ -9,10 +9,11 @@ import '../../../data/models/service_application_model.dart';
 import '../../../data/riyadh_time.dart' show riyadhClock;
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
-import '../applications_section.dart' show kNotPickedClosedLine, myQuoteStatus;
+import '../applications_section.dart' show kNotPickedClosedLine, kRefusedClosedLine, kWithdrawnClosedLine, myQuoteStatus;
 import '../project_card.dart' show offersCountLabel;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import 'negotiation_thread.dart' show talkRoundSentence;
+import 'path_step.dart';
 import 'quote_terms.dart';
 
 const Color _amber = Color(0xFFB26A00);
@@ -152,24 +153,23 @@ List<QuoteStep> quoteJourneySteps(
       ));
     // Turned out by a hire of another offer, «لم يتم اختيار عرضك», or refused on its own (the owner, 17 Nov 2026, first-hand:
     // «refused or better status (not picked)»). Turned out, it is closed for good, whatever the project's state (18 Nov 2026,
-    // first-hand: «all the other offers should be closed and can't be modified»; 0485). Refused on its own, sending it again is
-    // offered while the project still takes offers (the owner's pick, the same day).
+    // first-hand: «all the other offers should be closed and can't be modified»; 0485). Refused on its own, it is closed for good
+    // too, and no other offer is sent on the project (the owner, 23 Nov 2026, first-hand: «if the offer is refused the contractor
+    // can't edit it anymore and send other offers»; 0510), whatever the project's state.
     case ServiceApplicationStatus.rejected:
       final bool notPicked = q.notPicked;
       steps.add((
         title: notPicked ? 'اختار العميل عرضًا آخر' : 'رفض العميل عرضك',
-        sub: notPicked
-            ? kNotPickedClosedLine
-            : project.isOpen
-                ? 'يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا'
-                : 'لم يعد المشروع يستقبل عروضًا',
+        sub: notPicked ? kNotPickedClosedLine : kRefusedClosedLine,
         icon: notPicked ? Icons.do_not_disturb_on_outlined : Icons.cancel_outlined,
         colour: notPicked ? Colors.grey.shade700 : _red,
         now: true,
         child: null,
       ));
+    // Withdrawn, it is closed for good on the project as well (the owner, 23 Nov 2026: «they will not be able to apply again for
+    // this»; 0510). The customer still sees it, last among the offers, marked withdrawn.
     case ServiceApplicationStatus.withdrawn:
-      steps.add((title: 'سحبت العرض', sub: 'لم يعد العميل يراه بين العروض', icon: Icons.undo, colour: Colors.blueGrey.shade600, now: true, child: null));
+      steps.add((title: 'سحبت العرض', sub: kWithdrawnClosedLine, icon: Icons.undo, colour: Colors.blueGrey.shade600, now: true, child: null));
   }
   return steps;
 }
@@ -299,51 +299,19 @@ class QuoteJourney extends StatelessWidget {
         ]),
       );
 
-  /// One step: its dot on the start side, the line down to the next step drawn as the content's start border (not
-  /// an intrinsic-height row, which a step's buttons and the visit card cannot be measured inside).
-  Widget _step(QuoteStep s, {required bool last, required int index}) {
-    final double dot = 30.r;
-    return Stack(
-      key: ValueKey<String>('quoteStep$index'),
-      children: <Widget>[
-        Container(
-          margin: EdgeInsetsDirectional.only(start: dot / 2 - 1),
-          padding: EdgeInsetsDirectional.only(start: dot / 2 + 10.w, top: 4.h, bottom: last ? 0 : 14.h),
-          decoration: last
-              ? null
-              : const BoxDecoration(border: BorderDirectional(start: BorderSide(color: Colors.black12, width: 2))),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(s.title,
-                  style: TextStyle(
-                      fontSize: 13.5.r, fontWeight: FontWeight.w800, color: s.now ? s.colour : AppTheme.textPrimary)),
-              if (s.sub.isNotEmpty)
-                Text(s.sub, style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary)),
-              if (s.now && s.child != null && s.colour == _amber)
-                Padding(
-                  padding: EdgeInsets.only(top: 4.h),
-                  child: Text('بانتظار ردك',
-                      key: const ValueKey<String>('quoteStepWaitsOnYou'),
-                      style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w800, color: _amber)),
-                ),
-              if (s.child != null) ...<Widget>[SizedBox(height: 8.h), s.child!],
-            ],
-          ),
-        ),
-        PositionedDirectional(
-          start: 0,
-          top: 0,
-          child: Container(
-            width: dot,
-            height: dot,
-            decoration: BoxDecoration(color: s.now ? s.colour : Color.alphaBlend(s.colour.withValues(alpha: 0.12), Colors.white), shape: BoxShape.circle),
-            child: Icon(s.icon, size: 16.r, color: s.now ? Colors.white : s.colour),
-          ),
-        ),
-      ],
-    );
-  }
+  /// One step ([PathStep], the look the customer's card of the offer shares: the owner, 23 Nov 2026).
+  Widget _step(QuoteStep s, {required bool last, required int index}) => PathStep(
+        key: ValueKey<String>('quoteStep$index'),
+        title: s.title,
+        sub: s.sub,
+        icon: s.icon,
+        colour: s.colour,
+        now: s.now,
+        last: last,
+        tag: s.now && s.child != null && s.colour == _amber ? 'بانتظار ردك' : '',
+        tagKey: const ValueKey<String>('quoteStepWaitsOnYou'),
+        child: s.child,
+      );
 
   Widget _kv(String k, String v, {bool bold = false, IconData? icon, String? key}) => Padding(
         key: key == null ? null : ValueKey<String>(key),

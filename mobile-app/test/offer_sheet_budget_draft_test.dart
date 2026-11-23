@@ -514,7 +514,9 @@ void main() {
       expect((await SharedPreferences.getInstance()).getString('quoteDraft||$_p1'), nobodys, reason: 'read by nobody, written by nobody');
     });
 
-    testWidgets('DROPPED ONCE THE OFFER CHANGED since the draft began — an edit made elsewhere, a round, a withdrawal — and '
+    // A withdrawal was the third change here; since 0510 (the owner, 23 Nov 2026) a withdrawn offer opens no sheet at all, so
+    // there is no draft to drop: my_quote_not_picked_test holds that its doors are gone.
+    testWidgets('DROPPED ONCE THE OFFER CHANGED since the draft began — an edit made elsewhere, a round — and '
         'opened over the same offer', (WidgetTester tester) async {
       final Map<String, ServiceApplication> changed = <String, ServiceApplication>{
         'an edit': _filed((Map<String, dynamic> m) => m['price'] = 99000),
@@ -522,7 +524,6 @@ void main() {
           m['negotiation'] = 'countered';
           m['rounds'] = <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 80000}];
         }),
-        'a withdrawal': _filed((Map<String, dynamic> m) => m['status'] = 'withdrawn'),
       };
       final Map<String, Object?> opened = <String, Object?>{};
       for (final MapEntry<String, ServiceApplication> e in changed.entries) {
@@ -552,7 +553,6 @@ void main() {
       expect(opened, <String, Object?>{
         'an edit': <Object?>[0, '99,000', null],
         'a round': <Object?>[0, '90,000', null],
-        'a withdrawal': <Object?>[0, '90,000', null],
       });
     });
 
