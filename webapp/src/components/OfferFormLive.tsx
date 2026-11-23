@@ -55,6 +55,7 @@ import { formatRiyals } from "@/lib/models/priceTalk";
 import { readBidDefaults } from "@/lib/prefs";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { standingKey, tellStanding } from "@/components/project/barStanding";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /** Each standing's colour (the app's `myQuoteStatus`): green, grey, a quieter grey, red, amber. */
 const TONE: Record<QuoteTone, string> = {
@@ -176,7 +177,10 @@ export function OfferFormLive({
   // None filed, on a project that takes none: nothing to draw; the bar writes the lock line.
   if (!existing && !takesOffers) return null;
 
-  function apply() {
+  async function apply() {
+    // A quote contacts the customer: Nafath first (requireNafath; 0498), before the sheet, so nobody writes a quote to be
+    // refused at the end.
+    if (!(await requireNafath())) return;
     // A new offer opens on the contractor's standing message and the two first lines' names; on its draft, where one is
     // kept in this browser for this project (begun over no offer: base '').
     setInitial(initialValues(null, readBidDefaults().message));

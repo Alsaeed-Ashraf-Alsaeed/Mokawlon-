@@ -42,6 +42,9 @@ vi.mock("@/lib/auth/uidCookie", () => ({ useUidCookie: () => cookie.uid }));
 const page = vi.hoisted(() => ({ mode: "api" as "api" | "firebase", found: null as unknown }));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => page.mode }));
 vi.mock("@/lib/data/requestPage", () => ({ loadRequestPage: async () => page.found }));
+// Nafath before the sheet (requireNafath, c4013f8db): what the gate answers, and how many times it was asked.
+const nafath = vi.hoisted(() => ({ yes: true, asked: 0 }));
+vi.mock("@/components/me/nafath/requireNafath", () => ({ requireNafath: async () => { nafath.asked++; return nafath.yes; } }));
 
 type El = { type: unknown; props: Record<string, unknown> };
 function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
@@ -166,7 +169,10 @@ describe("the project page's quote bar asks only its engine (243870b0: the quote
     const draw = await form();
     const apply = all(draw(), (e) => e.type !== "a" && e.props.onClick !== undefined && text(e.props.children).includes("تقديم عرض سعر"))[0];
     expect(apply).toBeDefined();
+    nafath.asked = 0;
     (apply.props.onClick as () => void)();
+    await settle();
+    expect(nafath.asked).toBe(1);
     expect(sheet(draw()).props).toMatchObject({ open: true, editing: false, mine: null, opening: 1 });
     // The new sheet (945127ae0) opens on the standing message and the two first lines' names, today in Riyadh, no lock.
     const { initialValues, quoteDraftOf } = await import("@/components/quote/quoteSheetModel");
@@ -186,6 +192,19 @@ describe("the project page's quote bar asks only its engine (243870b0: the quote
     expect(all(draw(), (e) => (e.type as { name?: string })?.name === "SentNote")).toEqual([]);
     (sheet(draw()).props.onClose as () => void)();
     expect(all(draw(), (e) => (e.type as { name?: string })?.name === "SentNote")).toHaveLength(1);
+  });
+
+  it("Nafath first (c4013f8db): closed unverified, «تقديم عرض سعر» opens no sheet and files nothing", async () => {
+    nafath.yes = false;
+    try {
+      const draw = await form();
+      (all(draw(), (e) => e.type !== "a" && e.props.onClick !== undefined && text(e.props.children).includes("تقديم عرض سعر"))[0].props.onClick as () => void)();
+      await settle();
+      expect(sheet(draw()).props).toMatchObject({ open: false, opening: 0 });
+      expect(engine.file).not.toHaveBeenCalled();
+    } finally {
+      nafath.yes = true;
+    }
   });
 
   it("a refusal said in the engine's words, the page not read again", async () => {
