@@ -102,7 +102,7 @@ describe("«رفض» on one offer, as the app's", () => {
     await tapReject();
     expect(question()).toEqual({
       open: true, title: "رفض العرض", answers: ["رفض", "إلغاء"],
-      body: "سيتم رفض عرض مؤسسة السباكة وإبلاغه بذلك، ويُغلق العرض: لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك. ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟",
+      body: "سيتم رفض عرض مؤسسة السباكة وإبلاغه بذلك، ويُغلق العرض: لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك، ولا يمكنك دعوته إليه مرة أخرى. ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟",
     });
     expect(engine.asked).toEqual([]);
     Object.assign(hooks, { states: [], i: 0 });
@@ -128,10 +128,12 @@ describe("«رفض» on one offer, as the app's", () => {
   it("held to the app's _reject: the title, the body, the buttons, the toasts", () => {
     const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/applications_section.dart"), "utf8");
     expect(app).toContain("title: Text('رفض العرض',");
-    // At fec51fb3e (0506): the question says the offer closes. The sentence is rejectConfirmLine, which the dialog draws by name.
+    // The question says the offer closes (0506, 0510) and that the contractor is not invited again (the app's 4a6279ca9). The sentence
+    // is rejectConfirmLine, which the dialog draws by name.
     expect(app.replace(/\s+/g, " ")).toContain(
       "String rejectConfirmLine(String contractorName) => 'سيتم رفض عرض $contractorName وإبلاغه بذلك، ويُغلق العرض: ' "
-      + "'لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك. ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟';");
+      + "'لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك، ولا يمكنك دعوته إليه مرة أخرى. ' "
+      + "'ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟';");
     expect(app).toContain("rejectConfirmLine(application.contractorName),");
     expect(app).toContain("child: const Text('رفض'),");
     // The door that asks it: the card's own cell, only while there is something to decide.
