@@ -3559,3 +3559,21 @@ of a text in a bounded box holds `p.size.height >= p.getMaxIntrinsicHeight(p.siz
 `RenderParagraph`, in the phone's own font, each text size a test of its own (the 2026-11-15 entry); and a dialog whose
 text can outgrow a small window is `scrollable: true`, its answers staying on the screen under it (the hire question,
 df21c3a70; mobile-app/test/price_talks_test.dart, «THE LONGEST HIRE QUESTION CAN BE READ WHOLE ON A SMALL SCREEN»).
+
+## 2026-11-22 — A picture that "differs between two phones" may be no picture at all: read the server's address first, and a stock picture is a claim about who someone is (fixD, the path walk's item 13)
+
+The walk found «Mikael 2's photo differs between the two phones»: his own «حسابي» on one iPhone drew a cartoon worker
+with plans, and the customer's offers on the Android drew a smiling man in a white thobe, so one side looked stale. The
+plan's first suspect was a cached image under an unchanged address. It could not be: every upload is signed under a
+fresh uuidv7 (`upload_sign`, 0295), so a changed photo is a changed address, and the disk cache never has a stale copy
+of anything. The server answered the question in one read: the public contractor directory and his public profile both
+gave `imageUrl` empty. He had no photo. Each phone drew a stock picture in its place, and they were different ones: the
+profile header picks by role (`const.png` for a contractor), while the offers card named `owner1.png`, the CUSTOMER's
+picture (the welcome screen's two roles), for every contractor. Two stock pictures for one person read exactly like an
+old photo and a new one.
+
+The rule: before blaming a cache for two pictures of one person, read the address the server gives each screen (a
+guest-readable door is enough; here `/contractors` and `/profiles/by-contractor/<slug>`); an empty one means the
+pictures are the app's own. A stock picture says who someone is, so it is chosen in one place by role
+(`personPictureAsset` in `lib/ui/widgets/home/remote_image.dart`), and a pin (`test/person_picture_by_role_test.dart`)
+refuses any page that names either picture's file, and any contractor avatar that draws without the contractor's.

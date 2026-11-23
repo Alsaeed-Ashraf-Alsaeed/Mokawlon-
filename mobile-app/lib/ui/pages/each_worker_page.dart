@@ -458,7 +458,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
             url: eachWorker!.imageUrl,
             radius: 44.r,
             backgroundColor: AppTheme.tint,
-            fallbackAsset: 'assets/images/const.png',
+            fallbackAsset: kContractorPictureAsset,
           ),
           SizedBox(height: 12.h),
           Row(

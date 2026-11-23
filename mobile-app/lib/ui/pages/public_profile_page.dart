@@ -221,7 +221,15 @@ class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWh
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(16.w, 20.h, 16.w, 16.h),
                 sliver: SliverList.list(children: <Widget>[
-                  Center(child: RemoteAvatar(url: p.imageUrl ?? '', radius: 44.r, backgroundColor: AppTheme.tint)),
+                  Center(
+                    child: RemoteAvatar(
+                      url: p.imageUrl ?? '',
+                      radius: 44.r,
+                      backgroundColor: AppTheme.tint,
+                      // By role, as every other avatar of this person draws them (item 13, 22 Nov).
+                      fallbackAsset: personPictureAsset(contractor: p.isContractor),
+                    ),
+                  ),
                   SizedBox(height: 12.h),
                   Text(
                     p.name,

@@ -97,7 +97,7 @@ class ContractorCard extends StatelessWidget {
                   url: worker.imageUrl,
                   radius: 24.r,
                   backgroundColor: AppTheme.tint,
-                  fallbackAsset: 'assets/images/const.png',
+                  fallbackAsset: kContractorPictureAsset,
                 ),
                 SizedBox(width: 10.w),
                 Expanded(

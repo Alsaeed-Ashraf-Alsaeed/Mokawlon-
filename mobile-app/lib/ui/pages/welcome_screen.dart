@@ -13,6 +13,7 @@ import '../../main.dart';
 import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
 import '../widgets/home/animations.dart';
+import '../widgets/home/remote_image.dart' show personPictureAsset;
 import '../widgets/country_code_picker.dart';
 import '../widgets/otp_channel_picker.dart';
 import 'home_page.dart';
@@ -396,7 +397,7 @@ class _WelcomePageState extends State<WelcomePage> {
                   key: ValueKey<String>('account-type-${r.value}'),
                   title: r.title,
                   subtitle: r.short,
-                  asset: r.value == 'contractor' ? 'assets/images/const.png' : 'assets/images/owner1.png',
+                  asset: personPictureAsset(contractor: r.value == 'contractor'),
                   onTap: () {
                     Navigator.of(sheetContext).pop();
                     Navigator.of(context).pushNamed(

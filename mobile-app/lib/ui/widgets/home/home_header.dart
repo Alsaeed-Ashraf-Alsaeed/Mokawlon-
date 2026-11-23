@@ -113,7 +113,11 @@ class _Greeting extends StatelessWidget {
               url: user?.imageUrl ?? '',
               radius: 23.r,
               backgroundColor: AppTheme.tint,
-              fallbackAsset: 'assets/images/default.png',
+              // The account's own picture by its role, as «حسابي» draws it (item 13, 22 Nov); a guest has no role yet.
+              fallbackAsset: switch (user?.wasCustomer) {
+                null => 'assets/images/default.png',
+                final bool customer => personPictureAsset(contractor: !customer),
+              },
             ),
           ),
         ),

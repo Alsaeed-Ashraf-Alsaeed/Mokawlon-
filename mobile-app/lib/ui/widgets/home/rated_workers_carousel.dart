@@ -393,7 +393,7 @@ class _RatedWorkerCard extends StatelessWidget {
         url: worker.imageUrl,
         radius: 16.r,
         backgroundColor: AppTheme.tint,
-        fallbackAsset: 'assets/images/const.png',
+        fallbackAsset: kContractorPictureAsset,
       ),
     );
   }

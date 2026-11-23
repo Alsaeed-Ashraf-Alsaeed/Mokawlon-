@@ -2511,7 +2511,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       url: application.contractorImageUrl,
                       radius: 22.r,
                       backgroundColor: MyStyles.c1,
-                      fallbackAsset: 'assets/images/owner1.png',
+                      // The contractor's picture, as on his own «حسابي» and his page: it drew the customer's (item 13, 22 Nov).
+                      fallbackAsset: kContractorPictureAsset,
                     ),
                     SizedBox(width: 10.w),
                     Expanded(

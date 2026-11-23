@@ -299,6 +299,17 @@ class RemoteImage extends StatelessWidget {
   }
 }
 
+/// The picture of a person who has none of their own, by who they are here (the path walk, 22 Nov 2026, item 13: «Mikael 2's photo
+/// differs between the two phones»). He had no photo at all; his own «حسابي» drew the contractor's picture and the customer's
+/// offers drew the CUSTOMER's, a man in a white thobe, which read as a different, older photo of him. One picture per role, the
+/// welcome screen's two: the worker with the plans for a contractor, the man in the thobe for a customer. Every avatar that knows
+/// the person's role draws it through here, so the same person is the same picture on every page and every phone.
+const String kContractorPictureAsset = 'assets/images/const.png';
+const String kCustomerPictureAsset = 'assets/images/owner1.png';
+
+/// [kContractorPictureAsset] or [kCustomerPictureAsset].
+String personPictureAsset({required bool contractor}) => contractor ? kContractorPictureAsset : kCustomerPictureAsset;
+
 /// How much of an avatar's circle the person drawn for someone with no picture takes. At the photograph's 0.3 the glyph
 /// (which carries its own margin) was about a fifth of the circle, too small to read as a person (mokawlon-25's crop of
 /// the «المعلن» row, 12 Nov 2026); every avatar without a picture draws it.

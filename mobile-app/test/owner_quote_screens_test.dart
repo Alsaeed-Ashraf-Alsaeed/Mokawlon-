@@ -44,6 +44,7 @@ import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart' show profileNeedsFetch;
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart' show kContractorPictureAsset, kCustomerPictureAsset;
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
@@ -362,6 +363,16 @@ void main() {
     expect(find.byType(ModerationMenu), findsNothing,
         reason: 'the section\'s own gate, not only the widget\'s empty-phone guard, keeps the report door shut');
     expect(find.text('مراسلة'), findsNothing, reason: 'a thread opened with an empty phone');
+  });
+
+  testWidgets('A CONTRACTOR WITH NO PHOTO is drawn with the contractor\'s picture, as on his own «حسابي» and his page — never the '
+      'customer\'s man in the thobe, which read on the customer\'s phone as an older photo of him (the path walk, 22 Nov 2026, item 13)',
+      (WidgetTester tester) async {
+    bool drawsAsset(Widget w, String asset) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == asset;
+    await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)])));
+    expect(find.text('مقاول a'), findsOneWidget, reason: 'CONTROL: the quotes are drawn');
+    expect(find.byWidgetPredicate((Widget w) => drawsAsset(w, kContractorPictureAsset)), findsNWidgets(2));
+    expect(find.byWidgetPredicate((Widget w) => drawsAsset(w, kCustomerPictureAsset)), findsNothing);
   });
 
   testWidgets('ON THE API BUILD a quote whose contractor the API names by account carries the report menu, which files and blocks by that account; a contractor named otherwise, none', (WidgetTester tester) async {

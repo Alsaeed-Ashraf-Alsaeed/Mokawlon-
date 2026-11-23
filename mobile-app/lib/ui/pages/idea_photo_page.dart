@@ -354,7 +354,7 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
         padding: EdgeInsets.symmetric(vertical: 4.h),
         child: Row(
           children: <Widget>[
-            RemoteAvatar(url: _photo.contractorImageUrl, radius: 20.r),
+            RemoteAvatar(url: _photo.contractorImageUrl, radius: 20.r, fallbackAsset: kContractorPictureAsset),
             SizedBox(width: 10.w),
             Expanded(
               child: Column(

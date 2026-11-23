@@ -374,9 +374,7 @@ class ProfileHeaderCard extends StatelessWidget {
         url: u.imageUrl,
         radius: diameter / 2,
         backgroundColor: AppTheme.tint,
-        fallbackAsset: u.wasCustomer
-            ? 'assets/images/owner1.png'
-            : 'assets/images/const.png',
+        fallbackAsset: personPictureAsset(contractor: !u.wasCustomer),
       );
     }
 

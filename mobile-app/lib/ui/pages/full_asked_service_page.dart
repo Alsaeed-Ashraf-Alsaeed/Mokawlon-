@@ -543,7 +543,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                       url: projectPosterPicture(s, usersCubit.currentUserModel),
                       radius: 22.r,
                       backgroundColor: AppTheme.tint,
-                      fallbackAsset: 'assets/images/owner1.png',
+                      fallbackAsset: kCustomerPictureAsset,
                     ),
                   ),
                   SizedBox(width: 12.w),
