@@ -35,6 +35,7 @@ import { Spinner } from "@/components/Busy";
 import { MorphButton } from "@/components/ui/MorphButton";
 import { toast } from "@/components/ui/toastStore";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /** The card's words, the app's word for word (site_visit_card.dart; the answers' SnackBars are applications_section.dart's
  *  `_proposeVisit`, `_respondToVisit` and `_writeVisit`). Held to their Dart lines by siteVisitCard.test.ts. */
@@ -156,6 +157,8 @@ export function SiteVisitCard({
   }
 
   async function write(status: Status, visitAt: string | null = null) {
+    // A visit proposed or confirmed: Nafath first (requireNafath; 0498). Declining one is never asked.
+    if (status !== "declined" && !(await requireNafath())) return;
     setBusy(true);
     setError(null);
     try {
