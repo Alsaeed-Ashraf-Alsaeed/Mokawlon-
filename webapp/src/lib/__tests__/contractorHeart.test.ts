@@ -540,8 +540,13 @@ describe("the button as drawn", () => {
   it("on a card it is a corner button the card's name row makes room for (`data-save`); on the page it is a labelled button with no corner", async () => {
     const card = await html({ saved: false, look: "card" });
     expect(card).toContain('data-save=""');
-    expect(card).toContain("absolute end-2.5 top-2.5 z-30");
+    expect(card).toContain("absolute end-2.5 top-2.5 z-30 transition-transform");
     expect(card).not.toContain("حفظ<");
+    // It rises with its card: the card's own lift is four pixels (`.lift:hover`), and `-translate-y-1` is four pixels too, held
+    // while the card's link is hovered or focused, and still under reduced motion.
+    expect(site("app/globals.css")).toMatch(/\.lift:hover,\s+\.lift:focus-within \{\s+transform: translateY\(-4px\);/);
+    expect(card).toContain("group-has-[a:hover]/ctr:-translate-y-1 group-has-[a:focus]/ctr:-translate-y-1");
+    expect(card).toContain("motion-reduce:group-has-[a:hover]/ctr:translate-y-0");
     const page = await html({ saved: false, look: "page" });
     expect(page).not.toContain("data-save");
     expect(page).toContain("حفظ");

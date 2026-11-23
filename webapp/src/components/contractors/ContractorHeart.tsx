@@ -149,9 +149,13 @@ export function HeartButton({ saved, busy = false, look, onPress }: {
     </motion.button>
   );
 
-  // On a card, the corner over the card's end, beside the name (which makes room for it once it is drawn: `data-save`).
+  // On a card, the corner over the card's end, beside the name (which makes room for it once it is drawn: `data-save`). It
+  // rises with the card when the card's link is hovered or focused (`.lift`, in the card's `group/ctr`), so the two move as one.
   return card ? (
-    <div data-save="" className="absolute end-2.5 top-2.5 z-30">
+    <div
+      data-save=""
+      className="absolute end-2.5 top-2.5 z-30 transition-transform duration-medium ease-out group-has-[a:hover]/ctr:-translate-y-1 group-has-[a:focus]/ctr:-translate-y-1 motion-reduce:transition-none motion-reduce:group-has-[a:hover]/ctr:translate-y-0 motion-reduce:group-has-[a:focus]/ctr:translate-y-0"
+    >
       {button}
     </div>
   ) : (
