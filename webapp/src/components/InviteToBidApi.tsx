@@ -15,14 +15,19 @@
  *
  * Nothing of the visitor is sent but the session: the API knows the customer,
  * and the contractor's notice is the server's copy. No Firebase in its reach.
+ *
+ * A contractor whose offer on the project was refused, or who withdrew it, is not invited to it again (0510, the app's 4a6279ca9):
+ * that answer opens an alert over the sheet (V's Dialog, outside the sheet's own tree so its Escape and Tab are the alert's alone),
+ * «حسنًا» closes it, and the sheet and its row stay as they were.
  */
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { requireNafath } from "@/components/me/nafath/requireNafath";
+import { Dialog } from "@/components/ui/Dialog";
 import { inviteToBid, myOpenProjects, type OpenProject } from "@/lib/api/invitations";
 import {
-  INVITE_COPY, inviteResult, markInvited, projectBudget, projectsLanded, wasInvited, type FlagStore, type InviteSheet,
+  INVITE_CLOSED_QUOTE, INVITE_COPY, inviteResult, markInvited, projectBudget, projectsLanded, wasInvited, type FlagStore, type InviteSheet,
 } from "@/lib/models/inviteToBid";
 
 const flags = (): FlagStore | null => {
@@ -54,6 +59,8 @@ export function InviteToBidApi({ contractorId, contractorName, className }: {
   const [sheet, setSheet] = useState<InviteSheet | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
+  // The alert over the sheet (a contractor whose offer is closed on the project): its words are kept while it leaves.
+  const [alerted, setAlerted] = useState<{ open: boolean; text: string }>({ open: false, text: "" });
   // Re-drawn after a choice: the browser's flags are read during render, wrapped in their own try/catch.
   const [, setMarks] = useState(0);
   const focusOnOpen = useCallback((dialog: HTMLDivElement | null) => { dialog?.focus(); }, []);
@@ -83,6 +90,11 @@ export function InviteToBidApi({ contractorId, contractorName, className }: {
     const r = await inviteToBid(project.id, contractorId);
     const out = inviteResult(r);
     setBusy(null);
+    // A rule, said in an alert: the sheet and the row stay, nothing is marked invited, and the sheet's own line says nothing.
+    if (out.alert) {
+      setAlerted({ open: true, text: out.message });
+      return;
+    }
     if (out.mark) { markInvited(flags(), contractorId, project.id); setMarks((n) => n + 1); }
     if (out.drop) {
       setSheet((s) => (s?.state === "ready" ? { state: "ready", projects: s.projects.filter((p) => p.id !== project.id) } : s));
@@ -145,6 +157,22 @@ export function InviteToBidApi({ contractorId, contractorName, className }: {
         </div>,
         document.body,
       )}
+      <Dialog
+        open={alerted.open}
+        role="alertdialog"
+        title={INVITE_CLOSED_QUOTE.title}
+        description={alerted.text}
+        onClose={() => setAlerted((a) => ({ ...a, open: false }))}
+        actions={
+          <button
+            type="button"
+            onClick={() => setAlerted((a) => ({ ...a, open: false }))}
+            className="btn btn-primary min-h-11 flex-1 rounded-full px-6 text-sm font-extrabold"
+          >
+            {INVITE_CLOSED_QUOTE.ok}
+          </button>
+        }
+      />
     </div>
   );
 }

@@ -24,8 +24,20 @@ export const INVITE_COPY = {
 } as const;
 
 /** What the sheet says after an ask, and what it does with the row. The app's three sentences word for word; the four
- *  answers it never meets on Firebase have their own, the same in both front ends (agreed with the phone lane). */
-export type InviteResult = { message: string; mark: boolean; drop: boolean; close: boolean };
+ *  answers it never meets on Firebase have their own, the same in both front ends (agreed with the phone lane). `alert`: the
+ *  answer is a rule, not a hiccup, so it is read in an alert the customer closes, not in the sheet's line (INVITE_CLOSED_QUOTE). */
+export type InviteResult = { message: string; mark: boolean; drop: boolean; close: boolean; alert?: true };
+
+/** 0510 (the owner, 23 Nov 2026, first-hand: «the user cna't reinvite»; the app's 4a6279ca9, InviteRefusal.closedQuote): the customer
+ *  refused this contractor's offer on the project, or the contractor withdrew it, so the contractor is not invited to it again.
+ *  The API's 409 `quote_refused` / `quote_withdrawn` opens an alert, «حسنًا» closes it; the sheet stays and the row stays (the
+ *  project takes everyone else) and is not marked invited. */
+export const INVITE_CLOSED_QUOTE = {
+  title: "لا يمكن دعوة هذا المقاول",
+  refused: "رفضت عرض هذا المقاول على هذا المشروع، فلا يمكنك دعوته إليه مرة أخرى",
+  withdrawn: "سحب هذا المقاول عرضه على هذا المشروع، فلا يمكن دعوته إليه مرة أخرى",
+  ok: "حسنًا",
+} as const;
 
 //
 // Each refusal is read by its CODE, as the app's InviteToBidSheet reads ApiException.code, never by the status alone: a
@@ -43,6 +55,8 @@ export function inviteResult(r: ApiResult<{ invited: boolean }>): InviteResult {
     return { message: "هذا المشروع لم يعد مفتوحًا للعروض", mark: false, drop: true, close: false };
   }
   if (code === "conflict" && reason === "self") return { message: "لا يمكنك دعوة نفسك", mark: false, drop: false, close: true };
+  if (code === "conflict" && reason === "quote_refused") return { message: INVITE_CLOSED_QUOTE.refused, mark: false, drop: false, close: false, alert: true };
+  if (code === "conflict" && reason === "quote_withdrawn") return { message: INVITE_CLOSED_QUOTE.withdrawn, mark: false, drop: false, close: false, alert: true };
   if (code === "invitation_limit") return { message: "وصلت إلى الحد المسموح من الدعوات، حاول لاحقًا", mark: false, drop: false, close: false };
   return { message: "تعذر إرسال الدعوة، حاول مرة أخرى", mark: false, drop: false, close: false };
 }
