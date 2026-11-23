@@ -404,7 +404,7 @@ export function applicationFromJson(
 }
 
 /** Whether the offer says when the work runs: both days (the app's `hasPeriod`). */
-export const hasPeriod = (a: Pick<Application, "startsOn" | "endsOn">): boolean => a.startsOn !== "" && a.endsOn !== "";
+export const hasPeriod = (a: Pick<Application, "startsOn" | "endsOn">): boolean => !!a.startsOn && !!a.endsOn;
 
 /** Still something the customer could act on, before the clock is consulted. */
 export const isLive = (a: Application): boolean =>
@@ -449,7 +449,9 @@ export const OLDER_COST_LINES = [
  *  offer filed before them that reached the site without them, its four cost lines in the old form's words, as the
  *  server reads them (core's `priceLinesOf`). A line of zero is left out: it means "not broken out", never "free". */
 export function shownPriceLines(a: Pick<Application, "priceLines" | "costLabour" | "costMaterials" | "costEquipment" | "costOther">): QuotePriceLine[] {
-  if (a.priceLines.length > 0) return a.priceLines.filter((l) => l.amount > 0);
+  // `?? []`: an offer built by hand, without the 0501 fields, reads as it has no lines (E3a's reading; the API's always carry them).
+  const own = a.priceLines ?? [];
+  if (own.length > 0) return own.filter((l) => l.amount > 0);
   return OLDER_COST_LINES.filter(([, field]) => a[field] > 0).map(([label, field]) => ({ label, amount: a[field] }));
 }
 
