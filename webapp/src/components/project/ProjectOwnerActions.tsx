@@ -3,12 +3,14 @@
 // المؤلف: السيد بدير
 "use client";
 /**
- * The customer's own two doors at the top of their project's page (the app's `_topButtons` to its owner): «تعديل», the
- * form that published it, and «حذف», asked first in the app's own question (`_confirmDelete`'s AlertDialog: «حذف
+ * The customer's own two doors at the top of their project's page (the app's `_topButtons` to its owner): «عدّل وأعد الإرسال»,
+ * the form that published it, for a project a moderator refused or took down (0511: the save makes a NEW project and deletes this
+ * one), and «حذف», asked first in the app's own question (`_confirmDelete`'s AlertDialog: «حذف
  * المشروع», «حذف» in red and «إلغاء») — V's Dialog, never the browser's own box. The delete is the build's request
  * engine's (`requestChoice.ts`: Firebase's rule, or the new backend's D7, which refuses a hired project until it is
- * cancelled and says so); done, the customer is back on «مشاريعي», as the app pops the page. «تعديل» only with an address
- * to open (`editHref`): none once an offer is accepted (E-a, the page asks `ownerMayEdit`), and «حذف» alone stays — except while
+ * cancelled and says so); done, the customer is back on «مشاريعي», as the app pops the page. The edit only with an address
+ * to open (`editHref`): none unless a moderator refused or took the project down, and none once an offer is accepted (0511 and
+ * E-a, the page asks `ownerMayEdit`), and «حذف» alone stays — except while
  * the work is under way, when `deletable` is false and «حذف» goes too: the server refuses a hired project's delete
  * (`request_hired`, «ألغِ المشروع أولًا»), and the hire's card offers «إلغاء المشروع» (the app's `_isOwner &&
  * !widget.askedService.isInProgress`, f6239dfca; the owner, 22 Nov 2026, «4-fix it»).

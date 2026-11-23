@@ -9,8 +9,9 @@
  *
  * The order the two pages draw, as the app draws it: the photos at the top, the words written on them (the urgency, the
  * status, which photo of how many, the title, the contract and the place, the price); the publisher right under them;
- * the customer's door to the offers; «وصف المشروع», then «مواصفات المشروع»; the reference photos; «أضف صور الموقع» to
- * a customer whose project has no site photo; and to a contractor the bar at the screen's foot (`barWords`).
+ * the customer's door to the offers; «وصف المشروع», then «مواصفات المشروع»; the reference photos (the «أضف صور الموقع» card is
+ * gone, 0511: nobody edits a posted project, so the photographs are asked for in the post form); and to a contractor the bar at
+ * the screen's foot (`barWords`).
  */
 import { arabicCounted } from "./time";
 import { PROJECT_SCOPE_LABEL, type ProjectScope } from "@/lib/generated/projectSchema";
@@ -29,14 +30,12 @@ export const PROJECT_PAGE = {
   referenceOne: "صورة مرجعية — الشكل المطلوب",
   referenceMany: "صور مرجعية — الشكل المطلوب",
   referenceHint: "أعمال منفذة اختارها العميل كمرجع لما يريده",
-  addPhotosTitle: "أضف صور الموقع",
-  addPhotosBody: "المقاول الذي يرى الموقع يعطيك سعرًا، والذي لا يراه يكتب «السعر بعد المعاينة».",
-  addPhotosButton: "أضف صورًا",
   /** What the count says on a project with no offer yet while it still takes them (`kFirstOfferInvite`). */
   firstOffer: "كن أول من يقدّم",
   ownBanner: "مشروعك",
   cancelledBanner: "تم إلغاء هذا المشروع",
-  edit: "تعديل",
+  /** The top bar's tooltip on a project a moderator refused or took down (`kEditAndResendLabel`, 0511). */
+  edit: "عدّل وأعد الإرسال",
   delete: "حذف",
   deleteTitle: "حذف المشروع",
   deleteBody: "هل تريد حذف هذا المشروع؟ لا يمكن التراجع عن ذلك.",

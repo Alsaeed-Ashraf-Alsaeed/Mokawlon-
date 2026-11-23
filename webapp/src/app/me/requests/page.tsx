@@ -14,7 +14,7 @@ import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../../bac
 import { BadCursorError, myRequests as myOwnRequests } from "../../../../../backend/core/src/request-write.ts";
 import { MeShell } from "@/components/me/MeShell";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
-import type { AskedServiceStatus } from "@/lib/models/askedService";
+import { requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
 import { MyRequestActions } from "@/components/me/MyRequestActions";
 import { MyProjectsFilter } from "@/components/me/MyProjectsFilter";
 import { AddProjectFab } from "@/components/me/AddProjectFab";
@@ -22,7 +22,7 @@ import { TakenDownCard } from "@/components/me/TakenDownCard";
 import { TAP_BAND } from "@/components/tapBand";
 import { arabicRelativeTime } from "@/lib/models/time";
 import {
-  MY_PROJECTS_EMPTY, MY_PROJECTS_TITLE, MY_PROJECT_NO_BUDGET, projectNotices, projectSearchText, type MyProjectNotice,
+  MY_PROJECTS_EMPTY, MY_PROJECTS_TITLE, MY_PROJECT_NO_BUDGET, ownerMayEdit, projectNotices, projectSearchText, type MyProjectNotice,
 } from "@/lib/models/myProject";
 import { safeImageUrl } from "@/lib/safe";
 
@@ -115,7 +115,14 @@ export default async function MyRequestsPage({ searchParams }: { searchParams: P
               under the last card for the floating «أضف مشروع», as the app leaves 90 under its last. */}
           <ul className="grid grid-cols-1 gap-5 pb-24 xl:grid-cols-2">
             {rows.map((r, i) => r.takenDown ? (
-              <TakenDownCard key={r.id} title={r.serviceDetails || "بدون وصف"} line={r.location || undefined} index={i} />
+              // ONE action under it, «عدّل وأعد الإرسال», where the app draws it (`_RequestCard`, 0511): not for a hired one.
+              <TakenDownCard
+                key={r.id}
+                title={r.serviceDetails || "بدون وصف"}
+                line={r.location || undefined}
+                index={i}
+                edit={ownerMayEdit(r.status, r.cancelled === true, true) ? `/me/requests/${requestSlugFor(r.id)}/edit` : undefined}
+              />
             ) : (
               <li
                 key={r.id}
@@ -163,7 +170,7 @@ const NOTICE_TONE: Record<MyProjectNotice["kind"], string> = {
 
 /**
  * One project as design D draws it (`MyProjectCard`): the photo at the start, beside it the status, the title, the price,
- * the place and the age; under them what to read; last, one row with the offers and the views, then «تعديل» and the
+ * the place and the age; under them what to read; last, one row with the offers and the views, then «عدّل وأعد الإرسال» (a refused project's alone) and the
  * «إجراءات» menu. No «حفظ» (nobody saves their own project), no brief or trades (the project's page has them). Called,
  * not mounted, so the page's tree holds its links and controls.
  */
@@ -249,7 +256,7 @@ function projectCard(r: RequestRow, phone: string, plan: boolean) {
             </div>
           )}
         </dl>
-        {/* Edit in sight; closing, reopening and deleting in «إجراءات», with the project's other pages: its offers, its
+        {/* «عدّل وأعد الإرسال» in sight, on a refused project alone; closing, reopening and deleting in «إجراءات», with the project's other pages: its offers, its
             public page, and its plan once somebody was hired on it. */}
         <MyRequestActions
           phone={phone}

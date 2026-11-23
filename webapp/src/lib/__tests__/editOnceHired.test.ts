@@ -1,13 +1,16 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-// E-a (the owner, 19 Nov 2026, first-hand: «E-a»): a project is not edited once an offer is accepted — the site's half of
-// the app's e1efee483 (edit_once_hired_test.dart). In progress, completed and cancelled are past it: D4 refuses the edit
-// `edit_hired`, and every door to the edit form asks ownerMayEdit: «تعديل» at the top of the project's page (its «أضف صور
-// الموقع» is projectPageOwner.test.ts's), «تعديل» on «مشاريعي»'s card, and «تعديل» under a board card of the visitor's own
-// (the app's asked_services_page.dart `_row`; the site's BoardOwnDoors, its states drawn in boardOwn.test.ts). A form opened before the hire and
-// sent after it is told why, in the app's sentence. Each rule with the fixture where the wrong answer exists: a project
-// closed by hand (no hire) beside a cancelled one, and «حذف» or «إجراءات» still drawn where «تعديل» is not.
+// E-a (the owner, 19 Nov 2026, first-hand: «E-a»), then 0511 (the owner, 23 Nov 2026, first-hand: «a user can't edit a project unless a
+// moderator took it down … you will creae a fresh new project and delete the only one»): a project is edited only when a moderator
+// refused it or took it down, and never once an offer is accepted — the site's half of the app's ownerMayEdit
+// (asked_service_status.dart) and edit_once_hired_test.dart. In progress, completed and cancelled are past it: D4 refuses the edit
+// `edit_hired`; open, closed by hand and waiting for review are not edited at all: D4 answers `edit_locked`. Every door to the edit
+// form asks ownerMayEdit: «عدّل وأعد الإرسال» at the top of the project's page, on «مشاريعي»'s card and under a taken-down one; the
+// board's own card has none (the app's asked_services_page.dart `_row`; the site's BoardOwnDoors, its states drawn in
+// boardOwn.test.ts). A form opened before the hire and sent after it is told why, in the app's sentence. Each rule with the fixture
+// where the wrong answer exists: a project closed by hand (no hire) beside a cancelled one, and «حذف» or «إجراءات» still drawn
+// where the edit is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -40,7 +43,8 @@ import { MyRequestActions } from "@/components/me/MyRequestActions";
 import { apiRequestEngine } from "@/components/me/apiRequestEngine";
 import { apiMessage, writeFailureText } from "@/lib/api/messages";
 import { askedServiceFromJson, type AskedServiceStatus } from "@/lib/models/askedService";
-import { ownerMayEdit } from "@/lib/models/myProject";
+import { EDIT_AND_RESEND, ownerMayEdit } from "@/lib/models/myProject";
+import { PROJECT_PAGE } from "@/lib/models/projectPage";
 import { problemsFromApi } from "@/lib/models/requestDraftRules";
 
 const REPO = join(__dirname, "..", "..", "..", "..");
@@ -59,21 +63,30 @@ const HIRED: State[] = [
   { status: "completed", cancelled: false },
   { status: "closed", cancelled: true },
 ];
-/** Not: open, waiting for review, refused (an edit sends it back, 0486), and closed by hand — the cancelled one's twin. */
+/** The ONE state a moderator's refusal leaves (0511; a first-review refusal and the takedown of an open project are both `rejected`). */
+const REJECTED: State = { status: "rejected", cancelled: false };
+/** Not edited at all: open, closed by hand — the cancelled one's twin — and waiting for its first review. */
 const OPEN: State = { status: "open", cancelled: false };
 const PENDING: State = { status: "pending", cancelled: false };
-const REJECTED: State = { status: "rejected", cancelled: false };
 const CLOSED: State = { status: "closed", cancelled: false };
-const NOT_HIRED = [OPEN, PENDING, REJECTED, CLOSED];
+const LOCKED = [OPEN, PENDING, CLOSED];
 const named = (s: State) => (s.cancelled ? "cancelled" : s.status);
 
 describe("ownerMayEdit, the app's rule", () => {
-  it("open, closed by hand, waiting and refused may be edited; in progress, completed and cancelled may not", () => {
-    for (const s of NOT_HIRED) expect(ownerMayEdit(s.status, s.cancelled), named(s)).toBe(true);
+  it("a refused project may be edited; open, closed by hand and waiting may not; a hired one may not, taken down or not", () => {
+    expect(ownerMayEdit(REJECTED.status, REJECTED.cancelled)).toBe(true);
+    for (const s of LOCKED) expect(ownerMayEdit(s.status, s.cancelled), named(s)).toBe(false);
     for (const s of HIRED) expect(ownerMayEdit(s.status, s.cancelled), named(s)).toBe(false);
-    // The app's three states; its cancelled is a `closed` project with its cancel's time, the site's `cancelled`.
-    expect(repo("mobile-app/lib/ui/widgets/asked_service_status.dart"))
-      .toContain("bool ownerMayEdit(AskedService s) => !(s.isInProgress || s.isCompleted || s.isCancelled);");
+    // A report's takedown that still stands (`takenDown`) is the other way in, whatever the status it keeps...
+    for (const s of [...LOCKED, REJECTED]) expect(ownerMayEdit(s.status, s.cancelled, true), `${named(s)} taken down`).toBe(true);
+    // ... but a hire is past it either way (E-a): D4 asks `edit_hired` first.
+    for (const s of HIRED) expect(ownerMayEdit(s.status, s.cancelled, true), `${named(s)} taken down`).toBe(false);
+    // The app's rule, and its one name.
+    const status = repo("mobile-app/lib/ui/widgets/asked_service_status.dart");
+    expect(status).toContain("bool ownerMayEdit(AskedService s) =>\n    (s.status == AskedServiceStatus.rejected || s.takenDown) && !(s.isInProgress || s.isCompleted || s.isCancelled);");
+    expect(status).toContain(`const String kEditAndResendLabel = '${EDIT_AND_RESEND}';`);
+    expect(EDIT_AND_RESEND).toBe("عدّل وأعد الإرسال");
+    // The app's three hired states; its cancelled is a `closed` project with its cancel's time, the site's `cancelled`.
     expect(repo("mobile-app/lib/data/models/asked_service_model.dart"))
       .toContain("bool get isCancelled => status == AskedServiceStatus.closed && cancelledAt.isNotEmpty;");
   });
@@ -111,60 +124,77 @@ async function topBarEdit(s: State): Promise<unknown[]> {
   return els.filter((e) => e.type === ProjectOwnerActions).map((e) => e.props.editHref);
 }
 
-describe("«تعديل» at the top of the project's page", () => {
-  it("none in progress, completed or cancelled; open, waiting, refused and closed by hand keep it, as the app's top bar asks", async () => {
-    for (const s of HIRED) expect(await topBarEdit(s), named(s)).toEqual([null]);
-    for (const s of NOT_HIRED) expect(await topBarEdit(s), named(s)).toEqual([EDIT]);
+describe("«عدّل وأعد الإرسال» at the top of the project's page", () => {
+  it("only on a project a moderator refused: none open, waiting, closed by hand, in progress, completed or cancelled, as the app's top bar asks", async () => {
+    for (const s of [...HIRED, ...LOCKED]) expect(await topBarEdit(s), named(s)).toEqual([null]);
+    expect(await topBarEdit(REJECTED)).toEqual([EDIT]);
     expect(repo("mobile-app/lib/ui/pages/full_asked_service_page.dart")).toMatch(
-      /if \(_isOwner && ownerMayEdit\(widget\.askedService\)\)\n\s+IconButton\(\n\s+tooltip: 'تعديل',/,
+      /if \(_isOwner && ownerMayEdit\(widget\.askedService\)\)\n\s+IconButton\(\n\s+tooltip: 'عدّل وأعد الإرسال',/,
     );
+    expect(PROJECT_PAGE.edit).toBe(EDIT_AND_RESEND);
   });
 
-  it("drawn with no address, no «تعديل» at all while «حذف» stays; with one, «تعديل» opens it", () => {
+  it("drawn with no address, no edit at all while «حذف» stays; with one, «عدّل وأعد الإرسال» opens it", () => {
     const none = renderToStaticMarkup(createElement(ProjectOwnerActions, { phone: "", projectId: P, editHref: null }));
-    expect(none).not.toContain("تعديل");
+    expect(none).not.toContain("عدّل");
     expect(none).not.toContain("/edit");
     expect(none).toContain("حذف");
     const some = renderToStaticMarkup(createElement(ProjectOwnerActions, { phone: "", projectId: P, editHref: EDIT }));
-    expect(some).toMatch(new RegExp(`<a href="${EDIT}"[^>]*>تعديل</a>`));
+    expect(some).toMatch(new RegExp(`<a href="${EDIT}"[^>]*>${EDIT_AND_RESEND}</a>`));
   });
 });
 
-describe("«تعديل» on «مشاريعي»'s card", () => {
+describe("«عدّل وأعد الإرسال» on «مشاريعي»'s card", () => {
   const card = (s: State) => renderToStaticMarkup(createElement(MyRequestActions, {
     phone: "", date: P, status: s.status as AskedServiceStatus, cancelled: s.cancelled, applicationsCount: 2,
   }));
 
-  it("none in progress, completed or cancelled, while «إجراءات» stays; open, closed by hand and waiting «تعديل», refused «تعديل وإعادة الإرسال»", () => {
-    for (const s of HIRED) {
+  it("only a refused project's card, as one label; none open, closed by hand, waiting, in progress, completed or cancelled, while «إجراءات» stays", () => {
+    for (const s of [...HIRED, ...LOCKED]) {
       const html = card(s);
+      expect(html, named(s)).not.toContain("عدّل");
       expect(html, named(s)).not.toContain("تعديل");
       expect(html, named(s)).not.toContain("/edit");
       expect(html, named(s)).toContain('aria-label="إجراءات"');
     }
-    for (const [s, label] of [[OPEN, "تعديل"], [CLOSED, "تعديل"], [PENDING, "تعديل"], [REJECTED, "تعديل وإعادة الإرسال"]] as const) {
-      expect(card(s), named(s)).toMatch(new RegExp(`<a href="${EDIT}"[^>]*>${label}</a>`));
-    }
-    expect(repo("mobile-app/lib/ui/pages/my_requests_page.dart")).toMatch(
-      /if \(ownerMayEdit\(askedService\)\)\n\s+Flexible\(\n\s+child: TextButton\.icon\(\n\s+key: const ValueKey<String>\('myProjectEdit'\),/,
-    );
+    expect(card(REJECTED)).toMatch(new RegExp(`<a href="${EDIT}"[^>]*>${EDIT_AND_RESEND}</a>`));
+    const dart = repo("mobile-app/lib/ui/pages/my_requests_page.dart");
+    expect(dart).toContain("if (ownerMayEdit(askedService)) Flexible(child: _editButton()),");
+    expect(dart).toMatch(/Widget _editButton\(\) => TextButton\.icon\(\n\s+key: const ValueKey<String>\('myProjectEdit'\),/);
+    expect(dart).toMatch(/label: Text\(\n\s+kEditAndResendLabel,/);
+  });
+
+  it("a taken-down project's card draws ONE action under it, the same edit, unless it was hired (the app's _RequestCard)", async () => {
+    const { TakenDownCard } = await import("@/components/me/TakenDownCard");
+    const html = (edit?: string) => renderToStaticMarkup(createElement(TakenDownCard, { title: "مشروع مخفي", line: "الرياض", edit }));
+    expect(html(EDIT)).toMatch(new RegExp(`<a href="${EDIT}"[^>]*>(?:<svg.*?</svg>)?${EDIT_AND_RESEND}</a>`));
+    expect(html()).not.toContain("<a ");
+    expect(html()).not.toContain(EDIT_AND_RESEND);
+    const dart = repo("mobile-app/lib/ui/pages/my_requests_page.dart");
+    expect(dart).toContain("if (!widget.isMine || !ownerMayEdit(askedService)) return card;");
+    expect(dart).toMatch(/card,\n\s+Align\(\n\s+alignment: AlignmentDirectional\.centerStart,\n\s+child: _editButton\(\),/);
+    // The site's list asks the rule, as taken down.
+    expect(repo("webapp/src/app/me/requests/page.tsx")).toContain("edit={ownerMayEdit(r.status, r.cancelled === true, true) ? `/me/requests/${requestSlugFor(r.id)}/edit` : undefined}");
   });
 });
 
-describe("«تعديل» under the board's card", () => {
-  it("the app's asks ownerMayEdit, and so does the site's: the board's own doors (BoardOwnDoors.tsx, boardOwn.ts)", () => {
+describe("no edit under the board's card", () => {
+  it("the app's card has none, and the site's doors draw none (BoardOwnDoors.tsx, boardOwn.ts)", () => {
     const board = repo("mobile-app/lib/ui/pages/asked_services_page.dart");
-    expect(board).toContain("final bool mayEdit = isMine && ownerMayEdit(askedService);");
-    expect(board).toMatch(/if \(mayEdit\)\n\s+_cardAction\(\n\s+label: 'تعديل',/);
-    // The card draws no door of its own: the board's doors are BoardOwnDoors' alone, and their «تعديل» asks the rule
-    // through boardDoors (boardOwn.test.ts draws each state).
+    expect(board).not.toContain("ownerMayEdit");
+    expect(board).not.toContain("mayEdit");
+    expect(board).not.toContain("label: 'تعديل'");
+    // The card draws no door of its own: the board's doors are BoardOwnDoors' alone, and boardDoors names two.
     const card = repo("webapp/src/components/RequestCard.tsx");
     expect(card).not.toContain("/edit");
     const rule = repo("webapp/src/lib/models/boardOwn.ts");
-    expect(rule).toContain("return { canDelete: !underWay, canCancel: underWay, mayEdit: ownerMayEdit(own.status, own.cancelled) };");
+    expect(rule).toContain("return { canDelete: !underWay, canCancel: underWay };");
+    expect(rule).not.toContain("ownerMayEdit");
     const doors = repo("webapp/src/components/requests/BoardOwnDoors.tsx");
-    expect(doors).toContain("const { canDelete, canCancel, mayEdit } = boardDoors(own);");
-    expect(doors).toMatch(/\{mayEdit && \(\n\s+<button/);
+    expect(doors).toContain("const { canDelete, canCancel } = boardDoors(own);");
+    expect(doors).not.toContain("mayEdit");
+    expect(doors).not.toContain("EDIT_DETAILS");
+    expect(doors).not.toContain('data-own-door="edit"');
   });
 });
 

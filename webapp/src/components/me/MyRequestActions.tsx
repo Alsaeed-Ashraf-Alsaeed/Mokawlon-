@@ -10,7 +10,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
 import {
   CLOSED_SAID, CLOSE_PROJECT_EXPLAINED, CLOSE_PROJECT_QUESTION, DELETED_SAID, DELETE_CONFIRM, DELETE_TITLE, REOPENED_SAID,
-  deleteWarning, editLabel, ownerMayEdit, ownerMayToggleOpen, workUnderWay,
+  EDIT_AND_RESEND, deleteWarning, ownerMayEdit, ownerMayToggleOpen, workUnderWay,
 } from "@/lib/models/myProject";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { hiredContractor } from "@/lib/api/offers";
@@ -21,12 +21,14 @@ import { loadRequestEngine } from "./requestChoice";
 import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /**
- * The end of a «مشاريعي» card's bottom row (design D, cab3fd12): «تعديل» in sight («تعديل وإعادة الإرسال» on a refused
- * project alone, the one an edit sends back for review), the rest under «إجراءات» — «إغلاق المشروع» or «إعادة فتح المشروع»
+ * The end of a «مشاريعي» card's bottom row (design D, cab3fd12): «عدّل وأعد الإرسال» in sight on a project a moderator refused
+ * (the app's `kEditAndResendLabel`, 0511: the one edit there is makes a NEW project for review and deletes this one), the rest
+ * under «إجراءات» — «إغلاق المشروع» or «إعادة فتح المشروع»
  * where the app's ownerMayToggleOpen allows it, and «حذف» — with the project's other pages (`children`) beside them. Closing
  * asks «إغلاق المشروع؟» first and deleting asks «حذف المشروع», each in a sheet that rises from the card; every write is the
- * build's engine's, and the page reads again after it (`router.refresh()`), as the app's list does. «تعديل» only while the
- * app's ownerMayEdit allows it (E-a): not once an offer is accepted.
+ * build's engine's, and the page reads again after it (`router.refresh()`), as the app's list does. The edit only while the
+ * app's ownerMayEdit allows it (0511, E-a): a refused or taken-down project, never once an offer is accepted. A taken-down
+ * project's card is `TakenDownCard`, whose one action is the same edit.
  *
  * While the work is under way the menu's last row is «إلغاء المشروع» in place of «حذف», which the server refuses for a hired
  * project (`request_hired`; the owner, 22 Nov 2026, «3-fix it»; the app's b061ffde3). It is the project page's cancel: its two
@@ -77,7 +79,7 @@ export function MyRequestActions({
   // The menu's last row: «إلغاء المشروع» while the work is under way, else «حذف».
   const underWay = workUnderWay(status);
   const toggles = ownerMayToggleOpen(status, cancelled) && !locked;
-  // E-a (the owner, 19 Nov 2026): no edit once an offer is accepted — in progress, completed, cancelled; D4 refuses it.
+  // 0511 (the owner, 23 Nov 2026): only a project a moderator refused is edited, and (E-a, 19 Nov) never once an offer is accepted.
   const mayEdit = ownerMayEdit(status, cancelled);
 
   // The menu closes on a press outside it and on Escape, as a website's menu does.
@@ -199,8 +201,8 @@ export function MyRequestActions({
     ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
     : { initial: { opacity: 0, y: -6, scale: 0.97 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: -4, scale: 0.98 } };
 
-  // A phone's finger gets 44px on both: «تعديل» is 44px tall below sm (36px from sm up), and «إجراءات» keeps its 36px
-  // circle with a hit area 4px past each edge, which the 4px between them stops at «تعديل»'s edge.
+  // A phone's finger gets 44px on both: the edit is 44px tall below sm (36px from sm up), and «إجراءات» keeps its 36px
+  // circle with a hit area 4px past each edge, which the 4px between them stops at the edit's edge.
   return (
     <div ref={box} className="relative flex shrink-0 items-center gap-1">
       {mayEdit && (
@@ -208,7 +210,7 @@ export function MyRequestActions({
           href={`/me/requests/${requestSlugFor(date)}/edit`}
           className="inline-flex items-center rounded-lg px-2.5 py-2 text-[13px] font-bold text-accent transition-colors duration-fast hover:bg-accent-soft max-sm:min-h-11"
         >
-          {editLabel(status)}
+          {EDIT_AND_RESEND}
         </Link>
       )}
       <button

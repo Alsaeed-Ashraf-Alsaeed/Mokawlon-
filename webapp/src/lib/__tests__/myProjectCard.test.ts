@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   ADD_PROJECT, CLOSED_SAID, DELETED_SAID, DELETE_CONFIRM, DELETE_TITLE, MY_PROJECTS_EMPTY, MY_PROJECTS_FILTERS,
   MY_PROJECTS_TITLE, MY_PROJECT_NO_BUDGET, NO_SEARCH_RESULTS, REOPENED_SAID, SEARCH_CLEAR, SEARCH_HINT, deleteWarning,
-  editLabel, filterMatches, ownerMayToggleOpen, projectMatchesQuery, projectNotices, projectSearchText,
+  EDIT_AND_RESEND, filterMatches, ownerMayToggleOpen, projectMatchesQuery, projectNotices, projectSearchText,
 } from "@/lib/models/myProject";
 
 const REPO = join(__dirname, "..", "..", "..", "..");
@@ -25,11 +25,14 @@ describe("design D's words are the app's", () => {
     expect(page).toContain("'سبب الرفض: $note — عدّل مشروعك وأعد إرساله.'");
     expect(page).toContain("'مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة.'");
     expect(page).toContain("'${offersCountLabel(s.applicationsCount)} بانتظار قرارك'");
-    // «وإعادة الإرسال» on a REFUSED project alone (b061ffde3, the owner's «8-fix it»): an edit sends only that one back for review
-    // (0486); a project still waiting keeps its place in the queue, edited, and says «تعديل».
-    expect(page).toContain("askedService.status == AskedServiceStatus.rejected ? 'تعديل وإعادة الإرسال' : 'تعديل',");
-    expect(editLabel("rejected")).toBe("تعديل وإعادة الإرسال");
-    for (const s of ["pending", "open", "closed", "inProgress", "completed"]) expect(editLabel(s), s).toBe("تعديل");
+    // ONE label for the one edit there is (0511; the owner, 23 Nov 2026: «a user can't edit a project unless a moderator took it
+    // down»): the edit makes a NEW project and deletes the old one, so it says «عدّل وأعد الإرسال» (`kEditAndResendLabel`), drawn
+    // for a refused or taken-down project alone. The card's other texts, «عدّله وأعد إرساله», are true under this rule and stay.
+    expect(status).toContain(`const String kEditAndResendLabel = '${EDIT_AND_RESEND}';`);
+    expect(page).toMatch(/label: Text\(\n\s+kEditAndResendLabel,/);
+    expect(page).not.toContain("'تعديل وإعادة الإرسال'");
+    expect(page).not.toContain("'تعديل',");
+    expect(EDIT_AND_RESEND).toBe("عدّل وأعد الإرسال");
   });
 
   it("the notices by state: the review, a refusal with and without its reason, the offers waiting while open, else none", () => {

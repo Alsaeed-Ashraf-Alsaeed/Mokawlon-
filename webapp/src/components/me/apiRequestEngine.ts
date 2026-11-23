@@ -10,8 +10,7 @@ import { lookUpTrades } from "@/lib/api/catalogues";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { SIGN_IN_CONFLICTS, SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
 import { placeIdsFor } from "@/lib/api/placeIds";
-import { myRequestWhole, myRequests, patchRequest, postRequest, setRequestStatus, withdrawRequest } from "@/lib/api/requests";
-import { EDIT_DETAILS, detailsEditBody, type MineWhole } from "@/lib/models/boardOwn";
+import { myRequests, patchRequest, postRequest, setRequestStatus, withdrawRequest } from "@/lib/api/requests";
 import { uploadPhoto } from "@/lib/api/uploads";
 import { MAX_REQUEST_IMAGES } from "@/lib/models/askedService";
 import { ladderPhoto } from "@/lib/photoLadder";
@@ -149,17 +148,3 @@ export const apiRequestEngine: RequestEngine = {
     return sent.ok ? { ok: true } : { ok: false, message: appWords(sent.error, WITHDRAW_FAILED) };
   },
 };
-
-/**
- * The board's «تعديل»: the description alone, as the app's API build sends it (the cubit's `editAskedSeriveDetails`): the
- * project read whole as its owner (D10), the description changed and nothing else (`detailsEditBody`), and the whole sent
- * back through D4, which tells everyone who priced it (0299). A refusal in the app's words by its reason, else its code,
- * else «تعذر تعديل الطلب، حاول مرة أخرى»; `hired` when D4 said `edit_hired` (E-a), for the board to read itself again.
- */
-export async function editDetails(id: string, details: string): Promise<{ ok: true } | { ok: false; message: string; hired: boolean }> {
-  const read = await myRequestWhole<MineWhole>(id);
-  if (!read.ok) return { ok: false, message: appWords(read.error, EDIT_DETAILS.failed), hired: false };
-  const sent = await patchRequest(id, detailsEditBody(read.data, details));
-  if (sent.ok) return { ok: true };
-  return { ok: false, message: appWords(sent.error, EDIT_DETAILS.failed), hired: sent.error.reason === "edit_hired" };
-}

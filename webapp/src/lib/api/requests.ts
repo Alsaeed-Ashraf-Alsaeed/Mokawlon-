@@ -15,10 +15,19 @@ export function postRequest(body: Record<string, unknown>, fetcher?: typeof fetc
   return apiPost<PublishedRequest>("/requests", body, fetcher);
 }
 
-/** PATCH /requests/:id (D4): the customer's edit, the project as it now stands. It KEEPS its status — contractors may
- *  have priced it — and answers that status unchanged. */
-export function patchRequest(id: string, body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<{ id: string; status: string }>> {
-  return apiRequest<{ id: string; status: string }>("PATCH", `/requests/${encodeURIComponent(id)}`, body, fetcher);
+/** What D4 answers to «عدّل وأعد الإرسال» (0511): the NEW project's id and its status (`pending`, or what it has become on a repeat
+ *  of the same call). The old project is deleted: every page that held it opens THIS id. */
+export interface ReplacedRequest {
+  id: string;
+  status: string;
+}
+
+/** PATCH /requests/:id (D4, 0511): the customer's edit of a project a moderator refused or took down. It makes a NEW pending project
+ *  and deletes the old one in one transaction, and answers the new project's `{ id, status }` — the same id again for a repeat of the
+ *  call (a double tap, a retry after a timeout). Any other project is refused `edit_locked`, a hired one `edit_hired`, and a
+ *  fifth replacement within the hour `replace_limit` (429: wait, never read again). */
+export function patchRequest(id: string, body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<ReplacedRequest>> {
+  return apiRequest<ReplacedRequest>("PATCH", `/requests/${encodeURIComponent(id)}`, body, fetcher);
 }
 
 /** POST /requests/:id/status (D5): an open project closed, or a closed one reopened — nothing else (not_toggleable). */
@@ -50,10 +59,4 @@ export const OWN_ON_BOARD_LIMIT = 50;
  *  (`ownProjectsFrom` reads it). */
 export function myRequestsOnBoard(fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
   return apiGet<unknown>(`/me/requests?limit=${OWN_ON_BOARD_LIMIT}`, fetcher);
-}
-
-/** GET /me/requests/:id (D10): one of the customer's own projects, whole — what an edit sends back, D4 replacing the
- *  row. A project that is not the visitor's is a 404, as a missing one is. */
-export function myRequestWhole<T>(id: string, fetcher?: typeof fetch): Promise<ApiResult<T>> {
-  return apiGet<T>(`/me/requests/${encodeURIComponent(id)}`, fetcher);
 }

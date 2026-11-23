@@ -4,9 +4,11 @@
 //
 // The board's own doors, as asked_services_page.dart's `_row` draws them under a card of the visitor's own project: «حذف»
 // (its customer's alone) or, while the work is under way, «إلغاء المشروع» in its place (the app's ba3d5395d: the server refuses a
-// hired project's delete), and then «تعديل» while ownerMayEdit lets it (E-a), the question before a withdrawal, the two steps of
-// the cancel and the box that edits the description alone — every word read back from the Dart. Which cards are the visitor's is ONE read of
-// their own projects for the whole board, and a guest asks nothing.
+// hired project's delete), the question before a withdrawal and the two steps of the cancel — every word read back from the
+// Dart. NO «تعديل» (0511; the owner, 23 Nov 2026: «a user can't edit a project unless a moderator took it down»): the board shows
+// open and closed projects, which nobody edits, and the one-field box that edited the description alone (`_EditDetailsDialog`,
+// `editAskedSeriveDetails`) is deleted from the app. Which cards are the visitor's is ONE read of their own projects for the whole
+// board, and a guest asks nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -43,7 +45,6 @@ const engine = vi.hoisted(() => ({
   withdraw: { ok: true } as unknown,
   /** The withdrawal waits for this before it answers: a test holds it to keep the write in flight. */
   gate: Promise.resolve() as Promise<void>,
-  edit: { ok: true } as unknown,
   /** The contractor the project's offers name as hired ('' when that read fails or nobody is hired). */
   hired: "شركة البناء الحديث",
   cancel: { ok: true, status: 200, data: { status: "closed" } } as unknown,
@@ -67,10 +68,6 @@ vi.mock("@/components/me/apiRequestEngine", () => ({
       await engine.gate;
       return engine.withdraw;
     },
-  },
-  editDetails: async (id: string, details: string) => {
-    engine.asked.push(`edit ${id} ${details}`);
-    return engine.edit;
   },
 }));
 const said = vi.hoisted(() => ({ toasts: [] as string[][], refreshed: 0, reads: 0 }));
@@ -106,10 +103,7 @@ import { CANCEL_FAILED, CANCEL_PROJECT_BACK, CANCEL_PROJECT_BUTTON, CANCEL_PROJE
 } from "@/components/me/CancelProject";
 import { SIGN_IN_CONFLICTS } from "@/lib/api/messages";
 import { Dialog } from "@/components/ui/Dialog";
-import {
-  BOARD_CANCEL_FAILED, BOARD_DELETE_ASK, BOARD_DELETE_FAILED, BOARD_OWN, EDIT_DETAILS, EDIT_DETAILS_MAX, EDIT_DETAILS_MIN, boardDoors,
-  detailsCount, detailsEditBody, detailsProblem, detailsValid, ownProjectsFrom, type MineWhole, type OwnProject,
-} from "@/lib/models/boardOwn";
+import { BOARD_CANCEL_FAILED, BOARD_DELETE_ASK, BOARD_DELETE_FAILED, BOARD_OWN, boardDoors, ownProjectsFrom, type OwnProject } from "@/lib/models/boardOwn";
 import type { RequestCardView } from "@/lib/models/requestCard";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -142,9 +136,9 @@ const text = (node: unknown): string => {
 const settle = async () => { for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0)); };
 
 /** The doors drawn now, for a project in `own`'s state, as the browser draws them after the last tap. */
-const drawn = (own: OwnProject = { status: "open", cancelled: false }, details = "ترميم واجهة الفيلا كاملة") => {
+const drawn = (own: OwnProject = { status: "open", cancelled: false }) => {
   hooks.i = 0;
-  return OwnDoors({ projectId: ID, details, own, reduced: false, onWithdrawn: () => { said.toasts.push(["left", ID]); } }) as unknown;
+  return OwnDoors({ projectId: ID, own, reduced: false, onWithdrawn: () => { said.toasts.push(["left", ID]); } }) as unknown;
 };
 const UNDER_WAY: OwnProject = { status: "inProgress", cancelled: false };
 const doors = (tree: unknown) => all(tree, (e) => typeof e.props["data-own-door"] === "string").map((e) => e.props["data-own-door"]);
@@ -157,7 +151,6 @@ beforeEach(() => {
   engine.asked = [];
   engine.withdraw = { ok: true };
   engine.gate = Promise.resolve();
-  engine.edit = { ok: true };
   engine.hired = "شركة البناء الحديث";
   engine.cancel = { ok: true, status: 200, data: { status: "closed" } };
   said.toasts = [];
@@ -172,23 +165,26 @@ afterEach(() => {
 });
 
 describe("the app's words and order (asked_services_page.dart)", () => {
-  it("«حذف» for the card's customer while the work is not under way, «إلغاء المشروع» in its place while it is, then «تعديل» while ownerMayEdit lets it, under the card", () => {
+  it("«حذف» for the card's customer while the work is not under way, «إلغاء المشروع» in its place while it is, under the card, and NO edit (0511)", () => {
     expect(ROW).toContain("final bool underWay = isMine && askedService.isInProgress;");
     expect(ROW).toContain("final bool canDelete = isMine && !underWay;");
-    expect(ROW).toContain("final bool mayEdit = isMine && ownerMayEdit(askedService);");
-    expect(ROW).toContain("if (mayEdit || canDelete || underWay)");
+    expect(ROW).toContain("if (canDelete || underWay)");
+    // The edit door is gone from the card: no `mayEdit`, no «تعديل» button, no `ownerMayEdit`, and the dialog it opened.
+    expect(ROW).not.toContain("mayEdit");
+    expect(ROW).not.toContain("ownerMayEdit(");
+    expect(ROW).not.toContain("'تعديل'");
+    expect(BOARD).not.toContain("_EditDetailsDialog");
+    expect(BOARD).not.toContain("_editDetails");
+    expect(BOARD).not.toContain("editAskedSeriveDetails");
     const del = ROW.indexOf(`label: '${BOARD_OWN.delete}'`);
     const cancel = ROW.indexOf("label: kCancelProjectButton,");
-    const edit = ROW.indexOf(`label: '${BOARD_OWN.edit}'`);
     expect(del).toBeGreaterThan(ROW.indexOf("ProjectCard("));
     expect(cancel).toBeGreaterThan(del);
-    expect(edit).toBeGreaterThan(cancel);
     // «إلغاء المشروع» is its own word, the Dart's const, in red like «حذف», and what its tap runs is `_cancel`.
     expect(SECTION).toContain(`const String kCancelProjectButton = '${BOARD_OWN.cancel}';`);
     expect(BOARD_OWN.cancel).toBe(CANCEL_PROJECT_BUTTON);
     expect(ROW).toMatch(/if \(underWay\)\n\s+_cardAction\(\n\s+label: kCancelProjectButton,\n\s+icon: Icons\.cancel_outlined,\n\s+color: Colors\.red\.shade700,\n\s+onTap: \(\) => _cancel\(askedService\),/);
     expect(ROW).toMatch(/label: 'حذف',\n\s+icon: Icons\.delete_outline,\n\s+color: Colors\.red\.shade700,/);
-    expect(ROW).toMatch(/label: 'تعديل',\n\s+icon: Icons\.edit_outlined,\n\s+color: AppTheme\.accent,/);
   });
 
   it("«إلغاء المشروع» is ONE helper, `cancelProjectFromCard`: the offers read once for the hire's name, the two steps, the door, a toast; the board's card and «مشاريعي»'s menu both run it", () => {
@@ -207,7 +203,7 @@ describe("the app's words and order (asked_services_page.dart)", () => {
     // A read that fails names nobody («المقاول»): the cancel is still the owner's to make.
     expect(helper).toMatch(/\} catch \(_\) \{\n\s+\/\/ Named «المقاول»/);
     // The board's `_cancel` runs it, and says nothing of its own.
-    expect(between(BOARD, "Future<void> _cancel(", "Future<void> _editDetails(")).toContain("await cancelProjectFromCard(context, askedService);");
+    expect(between(BOARD, "Future<void> _cancel(", "Widget _buildFilterSelector(")).toContain("await cancelProjectFromCard(context, askedService);");
     expect(repo("mobile-app/lib/ui/pages/my_requests_page.dart")).toContain("cancelProjectFromCard(context, askedService, busy:");
     expect(CANCEL_FAILED).toBe("تعذر إلغاء المشروع، حاول مرة أخرى");
     // The card's own copy of that line, for the one time the cancel's words did not load (askCancel's catch): the same words.
@@ -217,7 +213,7 @@ describe("the app's words and order (asked_services_page.dart)", () => {
   });
 
   it("the question before a withdrawal, its two answers, and its refusal's line", () => {
-    const ask = between(BOARD, "Future<void> _confirmDelete(", "Future<void> _editDetails(");
+    const ask = between(BOARD, "Future<void> _confirmDelete(", "Future<void> _cancel(");
     expect(ask).toContain(`'${BOARD_DELETE_ASK.question}'`);
     expect(ask).not.toContain("title:");
     expect(ask).toContain(`child: Text('${BOARD_DELETE_ASK.no}',`);
@@ -228,48 +224,20 @@ describe("the app's words and order (asked_services_page.dart)", () => {
     // The engine's withdrawal says the same line (its `withdraw` is what «نعم» sends).
     expect(repo("webapp/src/components/me/apiRequestEngine.ts")).toContain(`export const WITHDRAW_FAILED = "${BOARD_DELETE_FAILED}";`);
   });
-
-  it("the description's box: its title, answers, errors, bounds, and both toasts", () => {
-    const box = between(BOARD, "class _EditDetailsDialogState", "\n}\n");
-    expect(box).toContain(`'${EDIT_DETAILS.title}'`);
-    expect(box).toContain(`child: Text('${EDIT_DETAILS.cancel}',`);
-    expect(box).toContain(`child: Text('${EDIT_DETAILS.publish}',`);
-    expect(box).toContain(`? '${EDIT_DETAILS.required}'`);
-    expect(box).toContain(`? '${EDIT_DETAILS.short}'`);
-    expect(box).toContain(`static const int _maxLength = ${EDIT_DETAILS_MAX};`);
-    expect(box).toContain(`final bool valid = text.length >= ${EDIT_DETAILS_MIN} && text.length <= _maxLength;`);
-    expect(box).toContain("final String text = widget.controller.text.trim();");
-    const edit = between(BOARD, "Future<void> _editDetails(", "Widget _buildFilterSelector(");
-    expect(edit).toContain(`showDoneToast('${EDIT_DETAILS.done}', context);`);
-    expect(edit).toContain(`otherwise: '${EDIT_DETAILS.failed}'`);
-    expect(edit).toContain("if (usersCubit.lastRequestFailure == 'edit_hired') await readAgain();");
-  });
 });
 
 describe("the rules", () => {
-  it("whose doors: none for a card not the visitor's, «حذف» for theirs, «إلغاء المشروع» in its place while the work is under way, «تعديل» only before a hire", () => {
-    expect(boardDoors(undefined)).toEqual({ canDelete: false, canCancel: false, mayEdit: false });
+  it("whose doors: none for a card not the visitor's, «حذف» for theirs, «إلغاء المشروع» in its place while the work is under way, and never an edit", () => {
+    expect(boardDoors(undefined)).toEqual({ canDelete: false, canCancel: false });
     for (const status of ["open", "closed", "pending", "rejected"]) {
-      expect(boardDoors({ status, cancelled: false }), status).toEqual({ canDelete: true, canCancel: false, mayEdit: true });
+      expect(boardDoors({ status, cancelled: false }), status).toEqual({ canDelete: true, canCancel: false });
     }
     // Under way: the server refuses a hired project's delete (request_hired), so the card offers the cancel in its place.
-    expect(boardDoors({ status: "inProgress", cancelled: false })).toEqual({ canDelete: false, canCancel: true, mayEdit: false });
+    expect(boardDoors({ status: "inProgress", cancelled: false })).toEqual({ canDelete: false, canCancel: true });
     // Finished is not under way: «حذف», no cancel.
-    expect(boardDoors({ status: "completed", cancelled: false })).toEqual({ canDelete: true, canCancel: false, mayEdit: false });
-    // Closed by hand is edited; closed by a cancel is not (0390), and «حذف» is back once it is cancelled.
-    expect(boardDoors({ status: "closed", cancelled: true })).toEqual({ canDelete: true, canCancel: false, mayEdit: false });
-  });
-
-  it("the box's text: trimmed, then required, too short, or taken between 10 and 1000", () => {
-    expect(detailsProblem("")).toBe(EDIT_DETAILS.required);
-    expect(detailsProblem("   ")).toBe(EDIT_DETAILS.required);
-    expect(detailsProblem("  ١٢٣٤٥٦٧٨٩  ")).toBe(EDIT_DETAILS.short);
-    expect(detailsProblem("1234567890")).toBeNull();
-    expect(detailsValid(" 123456789 ")).toBe(false);
-    expect(detailsValid("1234567890")).toBe(true);
-    expect(detailsValid("x".repeat(1000))).toBe(true);
-    expect(detailsValid("x".repeat(1001))).toBe(false);
-    expect(detailsCount("  ترميم  ")).toBe("5/1000");
+    expect(boardDoors({ status: "completed", cancelled: false })).toEqual({ canDelete: true, canCancel: false });
+    // «حذف» is back once a project is cancelled (0390).
+    expect(boardDoors({ status: "closed", cancelled: true })).toEqual({ canDelete: true, canCancel: false });
   });
 
   it("D9's answer, by id: the state and whether it was cancelled; a refusal or another shape is none", () => {
@@ -282,40 +250,21 @@ describe("the rules", () => {
     expect(ownProjectsFrom({ ok: false, status: 401, error: { code: "unauthenticated" } } as never)).toBeNull();
     expect(ownProjectsFrom({ ok: true, status: 200, data: { rows: [] } } as never)).toBeNull();
   });
-
-  it("D4's body is the project as D10 read it with the new description and nothing else changed", () => {
-    const whole: MineWhole = {
-      cityId: 10, districtId: 77, lat: 24.7, lng: 46.6, locationUrl: " https://maps.google.com/?q=1 ",
-      projectTypeKey: "villa_renovation", contractScope: " ", budgetMin: 20000, budgetMax: 40000, isUrgent: true,
-      specs: { floors: 2 }, tradeIds: [3, 5, 3],
-      sitePhotos: [{ uploadId: "u1", url: "https://f/1.jpg" }, { uploadId: null, url: "https://f/old.jpg" }],
-      inspirationPhotos: [{ uploadId: null, url: "https://f/old.jpg" }, { uploadId: "u2", url: "https://f/2.jpg" }],
-    };
-    expect(detailsEditBody(whole, "  وصف جديد للمشروع كاملًا  ")).toEqual({
-      details: "وصف جديد للمشروع كاملًا", cityId: 10, districtId: 77, lat: 24.7, lng: 46.6,
-      locationUrl: "https://maps.google.com/?q=1", projectTypeKey: "villa_renovation", contractScope: null,
-      budgetMin: 20000, budgetMax: 40000, isUrgent: true, specs: { floors: 2 }, tradeIds: [3, 5],
-      // A migrated address held in both galleries is sent once, the site's copy kept (requestFromMine's rule).
-      sitePhotos: [{ uploadId: "u1" }, { keep: "https://f/old.jpg" }],
-      inspirationPhotos: [{ uploadId: "u2" }],
-    });
-    expect(detailsEditBody({ ...whole, locationUrl: "https://example.com/x" }, "x".repeat(12)).locationUrl).toBe("");
-  });
 });
 
 describe("the doors under the card", () => {
-  it("«حذف» then «تعديل» for an open project; «إلغاء المشروع» alone, in place of «حذف», while the work is under way; «حذف» alone once finished or cancelled", () => {
-    expect(doors(drawn())).toEqual(["delete", "edit"]);
+  it("«حذف» alone for an open project, with no edit; «إلغاء المشروع» alone, in place of «حذف», while the work is under way; «حذف» alone once finished or cancelled", () => {
+    expect(doors(drawn())).toEqual(["delete"]);
+    expect(doors(drawn({ status: "rejected", cancelled: false }))).toEqual(["delete"]);
     expect(doors(drawn({ status: "inProgress", cancelled: false }))).toEqual(["cancel"]);
     expect(doors(drawn({ status: "completed", cancelled: false }))).toEqual(["delete"]);
     expect(doors(drawn({ status: "closed", cancelled: true }))).toEqual(["delete"]);
     expect(text(door(drawn(), "delete").props.children)).toBe(BOARD_OWN.delete);
-    expect(text(door(drawn(), "edit").props.children)).toBe(BOARD_OWN.edit);
     expect(text(door(drawn(UNDER_WAY), "cancel").props.children)).toBe(BOARD_OWN.cancel);
   });
 
   it("each door answers a 44px finger on a phone (below 640px) and stays the 36px pill from 640px up; a press shrinks it", () => {
-    for (const which of ["delete", "edit", "cancel"]) {
+    for (const which of ["delete", "cancel"]) {
       const classes = String(door(drawn(which === "cancel" ? UNDER_WAY : undefined), which).props.className).split(/\s+/);
       expect(classes).toContain("max-sm:min-h-11");
       expect(classes).toContain("min-h-9");
@@ -400,48 +349,6 @@ describe("the doors under the card", () => {
     await settle();
     expect(engine.asked).toEqual([`withdraw ${ID}`, `withdraw ${ID}`]);
     expect(said.toasts).toEqual([["alert", BOARD_DELETE_FAILED], ["left", ID]]);
-  });
-
-  it("«تعديل» opens the box on the card's description; «نشر» waits for ten characters and sends the trimmed text", async () => {
-    (door(drawn(), "edit").props.onClick as () => void)();
-    let box = dialogs(drawn()).find((d) => d.props.title === EDIT_DETAILS.title) as El;
-    expect(box.props.open).toBe(true);
-    const field = all(box.props.children, (e) => e.type === "textarea")[0];
-    expect(field.props.value).toBe("ترميم واجهة الفيلا كاملة");
-    expect(field.props.maxLength).toBe(EDIT_DETAILS_MAX);
-    (field.props.onChange as (e: unknown) => void)({ target: { value: "قصير" } });
-    box = dialogs(drawn()).find((d) => d.props.title === EDIT_DETAILS.title) as El;
-    expect(text(box.props.children)).toContain(EDIT_DETAILS.short);
-    const publish = all(box.props.actions, (e) => e.props.doneLabel === EDIT_DETAILS.done)[0];
-    expect(publish.props.disabled).toBe(true);
-    // And it looks it: the site's .btn draws a disabled button as an enabled one, so «نشر» fades itself (sG14's shot).
-    expect(String(publish.props.className).split(/\s+/)).toContain("disabled:opacity-60");
-    (all(box.props.children, (e) => e.type === "textarea")[0].props.onChange as (e: unknown) => void)({ target: { value: "  ترميم الواجهة والسور  " } });
-    box = dialogs(drawn()).find((d) => d.props.title === EDIT_DETAILS.title) as El;
-    const ready = all(box.props.actions, (e) => e.props.doneLabel === EDIT_DETAILS.done)[0];
-    expect(ready.props.disabled).toBe(false);
-    (ready.props.onClick as () => void)();
-    await settle();
-    expect(engine.asked).toEqual([`edit ${ID}   ترميم الواجهة والسور  `]);
-    expect(said.toasts).toEqual([["done", EDIT_DETAILS.done]]);
-    expect(said.refreshed).toBe(1);
-    expect((dialogs(drawn()).find((d) => d.props.title === EDIT_DETAILS.title) as El).props.open).toBe(false);
-  });
-
-  it("an edit refused as edit_hired says so and reads the board again; «إلغاء» sends nothing", async () => {
-    engine.edit = { ok: false, message: "لا يمكن تعديل المشروع بعد قبول أحد العروض", hired: true };
-    (door(drawn(), "edit").props.onClick as () => void)();
-    const box = dialogs(drawn()).find((d) => d.props.title === EDIT_DETAILS.title) as El;
-    (all(box.props.actions, (e) => e.props.doneLabel === EDIT_DETAILS.done)[0].props.onClick as () => void)();
-    await settle();
-    expect(said.toasts).toEqual([["alert", "لا يمكن تعديل المشروع بعد قبول أحد العروض"]]);
-    expect(said.refreshed).toBe(1);
-    expect(said.reads).toBe(1);
-    engine.asked = [];
-    (door(drawn(), "edit").props.onClick as () => void)();
-    const again = dialogs(drawn()).find((d) => d.props.title === EDIT_DETAILS.title) as El;
-    (answer(again, EDIT_DETAILS.cancel).props.onClick as () => void)();
-    expect(engine.asked).toEqual([]);
   });
 });
 
@@ -617,7 +524,7 @@ describe("ONE read for the whole board", () => {
     const item = () => {
       hooks.i = 0;
       stores.subscribed = [];
-      BoardCardItem({ projectId: ID, details: "", index: 0, children: "x" });
+      BoardCardItem({ projectId: ID, index: 0, children: "x" });
       return stores.subscribed;
     };
     expect(item()).not.toContain(ownProjects.subscribe);
@@ -631,11 +538,11 @@ describe("ONE read for the whole board", () => {
 
   it("a card the visitor withdrew here is drawn no more, whatever an older page still lists", () => {
     hooks.i = 0;
-    expect(BoardCardItem({ projectId: ID, details: "", index: 0, children: "x" })).not.toBeNull();
+    expect(BoardCardItem({ projectId: ID, index: 0, children: "x" })).not.toBeNull();
     ownProjects.forget(ID);
     hooks.slots.clear();
     hooks.i = 0;
-    expect(BoardCardItem({ projectId: ID, details: "", index: 0, children: "x" })).toBeNull();
+    expect(BoardCardItem({ projectId: ID, index: 0, children: "x" })).toBeNull();
   });
 
   it("every board card goes through the doors' item, so the board's rows are spaced alike; no other list's card does", () => {
@@ -652,7 +559,7 @@ describe("ONE read for the whole board", () => {
     const item = (projectId: string) => {
       hooks.i = 0;
       stores.subscribed = [];
-      BoardCardItem({ projectId, details: "", index: 0, children: "x" });
+      BoardCardItem({ projectId, index: 0, children: "x" });
       return stores.subscribed;
     };
     stores.api = true;

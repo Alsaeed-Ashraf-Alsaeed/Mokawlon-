@@ -217,25 +217,6 @@ export function ReferenceStrip({ photos }: { photos: string[] }) {
   );
 }
 
-/** To a customer whose project carries no site photo: a contractor who can see the site prices it (the app's
- *  `_addPhotosPrompt`). A suggestion, never a requirement; its button opens the project's form. */
-export function AddSitePhotos({ href }: { href: string }) {
-  return (
-    <section data-add-photos className="rise-in flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-accent/35 bg-tint/60 p-5 sm:p-6" style={at(4)}>
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-white text-accent shadow-soft"><Glyph name="camera" className="size-5" /></span>
-        <div className="min-w-0">
-          <p className="font-bold text-accent-strong">{PROJECT_PAGE.addPhotosTitle}</p>
-          <p className="mt-1 text-sm leading-relaxed text-ink">{PROJECT_PAGE.addPhotosBody}</p>
-        </div>
-      </div>
-      <Link href={href} className="btn rounded-xl bg-white px-4 py-2 text-sm font-bold text-accent shadow-soft transition-transform duration-fast hover:-translate-y-0.5">
-        {PROJECT_PAGE.addPhotosButton}
-      </Link>
-    </section>
-  );
-}
-
 /** A band across the page under the top: «تم إلغاء هذا المشروع» to its parties, «مشروعك» to its publisher. */
 export function PageBand({ tone, children }: { tone: "cancelled" | "own"; children: string }) {
   return (

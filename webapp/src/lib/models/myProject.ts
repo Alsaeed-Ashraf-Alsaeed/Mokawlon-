@@ -46,15 +46,22 @@ export function ownerMayToggleOpen(status: string, cancelled: boolean): boolean 
   return !(status === "inProgress" || status === "completed" || cancelled || status === "pending" || status === "rejected");
 }
 
+/** The edit's one name (`kEditAndResendLabel`, 0511): on the project page's top bar, on «مشاريعي»'s card and under a taken-down
+ *  one. The saved edit makes a NEW project and deletes the old one, so the word says «أعد الإرسال». */
+export const EDIT_AND_RESEND = "عدّل وأعد الإرسال";
+
 /**
- * Whether the owner may edit (`ownerMayEdit`, E-a; the owner, 19 Nov 2026, first-hand: «E-a»): not once an offer is
- * accepted. In progress, completed and cancelled are past it — the contractor was hired on the project as it then stood,
- * and D4 refuses the edit as `edit_hired`. Open, closed by hand, and waiting for review or refused (an edit sends a
- * refused one back, 0486) are edited as before. Every door to the edit form asks this: «تعديل» at the top of the project's
- * page and its «أضف صور الموقع», and «تعديل» on «مشاريعي»'s card.
+ * Whether the owner may edit (`ownerMayEdit`, 0511; the owner, 23 Nov 2026, first-hand: «a user can't edit a project unless a
+ * moderator took it down»): only a project a moderator REFUSED or TOOK DOWN, and never one that is hired. The edit makes a NEW
+ * project and deletes the old one (`request_replace`), so «عدّل وأعد الإرسال» is drawn on the project page's top bar, on
+ * «مشاريعي»'s card and under a taken-down one, and nowhere else: not when it is open, closed by hand, or waiting for its first
+ * review (nothing is edited after it is sent), not on the board's own card, and not once an offer is accepted (E-a, the owner,
+ * 19 Nov 2026: in progress, completed, cancelled; D4 answers `edit_hired` first). A refusal's `rejected` covers a first-review
+ * refusal and the takedown of an open project; `takenDown` is a report's takedown that still stands (0384), read-only before and
+ * replaceable now (M14).
  */
-export function ownerMayEdit(status: string, cancelled: boolean): boolean {
-  return !(status === "inProgress" || status === "completed" || cancelled);
+export function ownerMayEdit(status: string, cancelled: boolean, takenDown = false): boolean {
+  return (status === "rejected" || takenDown) && !(status === "inProgress" || status === "completed" || cancelled);
 }
 
 /**
@@ -93,15 +100,6 @@ export function projectNotices(p: { status: string; reviewNote: string; isOpen: 
     return [{ kind: "offers", text: `${offersCountLabel(p.applicationsCount)} بانتظار قرارك` }];
   }
   return [];
-}
-
-/**
- * «تعديل», or «تعديل وإعادة الإرسال» on a REFUSED project alone (`askedService.status == AskedServiceStatus.rejected`): the one an
- * edit sends back to the moderators (request_resubmit, 0486). A project still waiting for review stays where it is in their
- * queue when it is edited, so its button says «تعديل» (the owner, 22 Nov 2026, «8-fix it»; the app's b061ffde3).
- */
-export function editLabel(status: string): string {
-  return status === "rejected" ? "تعديل وإعادة الإرسال" : "تعديل";
 }
 
 /** The page's filters (`_filterChips` with `onlyMine`): «الكل» is the default for one's own posts. */

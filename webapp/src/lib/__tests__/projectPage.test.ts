@@ -19,12 +19,17 @@ const SECTION = repo("mobile-app/lib/ui/widgets/applications_section.dart");
 
 describe("the words are the app's", () => {
   it("every word of the page, the bar and the strip, in its Dart line", () => {
-    const { addPhotosBody, firstOffer, ownBanner, cancelledBanner, ...page } = PROJECT_PAGE;
+    const { firstOffer, ownBanner, cancelledBanner, ...page } = PROJECT_PAGE;
     for (const [k, w] of Object.entries(page)) expect(PAGE, k).toContain(`'${w}'`);
     for (const [k, w] of Object.entries(QUOTE_BAR)) expect(PAGE, k).toContain(`'${w}'`);
-    // Written across two literals in the Dart.
-    expect(PAGE).toContain("'المقاول الذي يرى الموقع يعطيك سعرًا، والذي لا يراه يكتب '\n                  '«السعر بعد المعاينة».'");
-    expect(addPhotosBody).toBe("المقاول الذي يرى الموقع يعطيك سعرًا، والذي لا يراه يكتب «السعر بعد المعاينة».");
+    // The «أضف صور الموقع» card is gone from the page (0511: nobody edits a posted project; its hint moved into the post form, whose
+    // test is requestSendOnce.test.ts), and so are its three words and the page's `_addPhotosPrompt`.
+    expect(PAGE).not.toContain("_addPhotosPrompt");
+    expect(PAGE).not.toContain("'أضف صور الموقع'");
+    expect(PAGE).not.toContain("'أضف صورًا'");
+    expect(Object.keys(PROJECT_PAGE).filter((k) => k.startsWith("addPhotos"))).toEqual([]);
+    // The top bar's tooltip is the edit's one name (`kEditAndResendLabel`).
+    expect(PROJECT_PAGE.edit).toBe("عدّل وأعد الإرسال");
     expect(CARD).toContain(`const String kFirstOfferInvite = '${firstOffer}';`);
     expect(repo("mobile-app/lib/ui/widgets/own_content_banner.dart")).toContain(`const String kOwnProjectBanner = '${ownBanner}';`);
     expect(repo("mobile-app/lib/ui/widgets/project_cancelled_banner.dart")).toContain(`const String kProjectCancelledBanner = '${cancelledBanner}';`);

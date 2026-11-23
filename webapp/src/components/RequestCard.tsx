@@ -35,8 +35,8 @@ import { safeImageUrl } from "@/lib/safe";
  * line, the description in two lines at most with a smaller photo beside it, two trades on one line, no views and no
  * save button («not on the carousel's narrow card»), a narrower price box.
  *
- * `ownDoors` is the board's (`AskedServicesPage._row`): under a card of the visitor's own project, «حذف» and then «تعديل»
- * while it may be edited (`BoardCardItem`, which learns which are the visitor's from ONE read for the whole board). The
+ * `ownDoors` is the board's (`AskedServicesPage._row`): under a card of the visitor's own project, «حذف» (or «إلغاء المشروع» while
+ * the work is under way) and no edit (0511) (`BoardCardItem`, which learns which are the visitor's from ONE read for the whole board). The
  * card itself is drawn the same for everybody; a guest's board, and any other list, draws no door.
  */
 export function RequestCard({
@@ -140,7 +140,7 @@ export function RequestCard({
   // (Firebase's) is never the visitor's, and asks nothing.
   if (ownDoors && !compact) {
     return (
-      <BoardCardItem projectId={request.saveId ?? ""} details={request.details} index={index}>
+      <BoardCardItem projectId={request.saveId ?? ""} index={index}>
         {card}
       </BoardCardItem>
     );

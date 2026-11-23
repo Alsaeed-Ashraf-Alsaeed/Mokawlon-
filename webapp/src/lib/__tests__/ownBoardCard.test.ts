@@ -83,7 +83,7 @@ describe("the app's rule", () => {
 });
 
 describe("the board's doors say, from the one read of the visitor's own projects, whether the card is theirs", () => {
-  const item = (projectId: string) => BoardCardItem({ projectId, details: "ترميم", index: 0, children: "card" }) as unknown;
+  const item = (projectId: string) => BoardCardItem({ projectId, index: 0, children: "card" }) as unknown;
 
   it("a project the read names is the visitor's own: the card is drawn inside «mine»", () => {
     seen.own = new Map([["p1", { status: "open" }]]);

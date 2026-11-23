@@ -1,7 +1,8 @@
 // منصة مقاولون — a customer's own project page in design F (/me/requests/[date]): the blocks in the app's order, the
 // top's photos (the site's, else the reference photos, said so), the words written on them, the publisher's counts,
-// and «أضف صور الموقع» only while the project has no site photo and may still be edited (E-a). The project's read is a
-// stand-in here; offersFlow holds the read itself, the door and the hire's cards.
+// and «عدّل وأعد الإرسال» at the top only on a project a moderator refused or took down (0511; E-a: never once hired). The
+// «أضف صور الموقع» card is gone (0511: nobody edits a posted project). The project's read is a stand-in here; offersFlow holds the
+// read itself, the door and the hire's cards.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,8 +18,9 @@ vi.mock("next/navigation", async (original) => ({
 import MyRequestPage from "@/app/me/requests/[date]/page";
 import { ProjectGallery } from "@/components/project/ProjectGallery";
 import { ProjectOwnerActions } from "@/components/project/ProjectOwnerActions";
+import * as Sections from "@/components/project/ProjectSections";
 import {
-  AddSitePhotos, DescriptionCard, HeroWords, PageBand, PublisherBlock, ReferenceStrip, SpecsCard,
+  DescriptionCard, HeroWords, PageBand, PublisherBlock, ReferenceStrip, SpecsCard,
 } from "@/components/project/ProjectSections";
 import { AppLink } from "@/components/nav/AppLink";
 import { CompleteProject } from "@/components/me/CompleteProject";
@@ -61,9 +63,9 @@ const of = (els: El[], type: unknown) => els.filter((e) => e.type === type);
 beforeEach(() => { stood.found = project(); });
 
 describe("the customer's project page, design F", () => {
-  it("in the app's order: the photos, the bands, the publisher, the door, the description, the specs, the reference photos, «أضف صور الموقع»", async () => {
+  it("in the app's order: the photos, the bands, the publisher, the door, the description, the specs, the reference photos — and no «أضف صور الموقع» after them", async () => {
     const els = await draw();
-    const order = [ProjectGallery, PageBand, PublisherBlock, DescriptionCard, SpecsCard, ReferenceStrip, AddSitePhotos];
+    const order = [ProjectGallery, PageBand, PublisherBlock, DescriptionCard, SpecsCard, ReferenceStrip];
     const at = order.map((t) => els.findIndex((e) => e.type === t));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -72,9 +74,13 @@ describe("the customer's project page, design F", () => {
     expect(door).toBeLessThan(els.findIndex((e) => e.type === DescriptionCard));
     const page = repo("mobile-app/lib/ui/pages/full_asked_service_page.dart");
     const dart = ["_hero(),", "FadeSlideIn(child: _posterBlock()),", "child: _allOffersButton(),", "child: _descriptionCard()),",
-      "child: _briefCard()),", "SitePhotoStrip(", "_addPhotosPrompt(),"].map((w) => page.indexOf(w));
+      "child: _briefCard()),", "SitePhotoStrip("].map((w) => page.indexOf(w));
     expect(dart.every((i) => i > 0)).toBe(true);
     expect([...dart].sort((a, b) => a - b)).toEqual(dart);
+    // The card is gone from both: the app's page has no `_addPhotosPrompt`, and the site's has no component for it.
+    expect(page).not.toContain("_addPhotosPrompt");
+    expect("AddSitePhotos" in Sections).toBe(false);
+    expect(repo("webapp/src/app/me/requests/[date]/page.tsx")).not.toContain("AddSitePhotos");
   });
 
   it("the words on the top: the urgency, the status, the contract and the place with the district, the price as words", async () => {
@@ -85,27 +91,20 @@ describe("the customer's project page, design F", () => {
     expect(words.title).toBeUndefined();
   });
 
-  it("the top shows the site's photos; with none, the reference photos, said so; «أضف صور الموقع» only while none, and only while the project may be edited (E-a)", async () => {
+  it("the top shows the site's photos; with none, the reference photos, said so; no «أضف صور الموقع» card for a project with none, on any state (0511)", async () => {
     let els = await draw();
     expect(of(els, ProjectGallery)[0].props.photos).toEqual([IDEA]);
-    expect(of(els, AddSitePhotos).map((e) => e.props.href)).toEqual([`/me/requests/${P}/edit`]);
+    expect(els.filter((e) => e.props["data-add-photos"] !== undefined)).toEqual([]);
     stood.found = project({ site: [SITE] });
     els = await draw();
     expect(of(els, ProjectGallery)[0].props.photos).toEqual([SITE]);
     expect(of(els, HeroWords)[0].props.reference).toBe(false);
-    expect(of(els, AddSitePhotos)).toEqual([]);
-    // E-a: adding a photograph is an edit, which D4 refuses once an offer is accepted (`edit_hired`): none in progress,
-    // completed or cancelled, with no site photo either; waiting, refused and closed by hand (no hire) still have it.
-    for (const over of [{ status: "inProgress" }, { status: "completed" }, { status: "closed", cancelled: true }]) {
+    // With no site photo of its own, a project that is open, waiting, refused, closed by hand or hired draws no card to add one: the
+    // photographs are asked for in the post form, before the send.
+    for (const over of [{}, { status: "pending" }, { status: "rejected" }, { status: "closed" }, { status: "inProgress" }, { status: "completed" }, { status: "closed", cancelled: true }]) {
       stood.found = project(over);
-      expect(of(await draw(), AddSitePhotos), JSON.stringify(over)).toEqual([]);
+      expect(walk(await MyRequestPage({ params: Promise.resolve({ date: P }) })).filter((e) => e.props["data-add-photos"] !== undefined), JSON.stringify(over)).toEqual([]);
     }
-    for (const over of [{ status: "pending" }, { status: "rejected" }, { status: "closed" }]) {
-      stood.found = project(over);
-      expect(of(await draw(), AddSitePhotos).map((e) => e.props.href), JSON.stringify(over)).toEqual([`/me/requests/${P}/edit`]);
-    }
-    expect(repo("mobile-app/lib/ui/pages/full_asked_service_page.dart"))
-      .toContain("if (!_isOwner || widget.askedService.hasImages || !ownerMayEdit(widget.askedService)) {");
   });
 
   it("the publisher: the job as the heading (the owner's own row names no customer), the counts, the start, the age", async () => {
@@ -116,9 +115,11 @@ describe("the customer's project page, design F", () => {
     expect(repo("mobile-app/lib/data/api/requests_owner.dart")).toContain("'customerName': '',");
   });
 
-  it("«تعديل» and «حذف» at the top, by the project's id; «مشروعك» to its publisher", async () => {
+  it("«حذف» at the top, and «عدّل وأعد الإرسال» only on a refused project, by the project's id; «مشروعك» to its publisher", async () => {
     const els = await draw();
-    expect(of(els, ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: `/me/requests/${P}/edit`, deletable: true }]);
+    expect(of(els, ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: null, deletable: true }]);
+    stood.found = project({ status: "rejected" });
+    expect(of(await draw(), ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: `/me/requests/${P}/edit`, deletable: true }]);
     expect(of(els, PageBand).map((e) => e.props.children)).toEqual(["مشروعك"]);
   });
 });
@@ -174,7 +175,7 @@ describe("the hire's card is at the top, and no «حذف» while the project is 
       renderToStaticMarkup(createElement(ProjectOwnerActions, { phone: "", projectId: P, editHref, deletable }));
     expect(bar(null, false)).toBe("");
     expect(bar(null, true)).toContain("حذف");
-    expect(bar("/e", false)).toContain("تعديل");
+    expect(bar("/e", false)).toContain("عدّل وأعد الإرسال");
     expect(bar("/e", false)).not.toContain("حذف");
   });
 

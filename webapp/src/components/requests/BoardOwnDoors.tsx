@@ -10,23 +10,18 @@ import { askFirst } from "@/components/askFirst";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { sayAlert, sayDone } from "@/components/properties/sayToast";
 import { Dialog } from "@/components/ui/Dialog";
-import { MorphButton } from "@/components/ui/MorphButton";
-import type { MorphState } from "@/components/ui/logic";
 import { myRequestsOnBoard } from "@/lib/api/requests";
 import type { CancelStep } from "@/components/me/CancelProject";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
-import {
-  BOARD_CANCEL_FAILED, BOARD_DELETE_ASK, BOARD_OWN, EDIT_DETAILS, EDIT_DETAILS_MAX, boardDoors, detailsCount, detailsProblem, detailsValid,
-  ownProjectsFrom, type OwnProject,
-} from "@/lib/models/boardOwn";
+import { BOARD_CANCEL_FAILED, BOARD_DELETE_ASK, BOARD_OWN, boardDoors, ownProjectsFrom, type OwnProject } from "@/lib/models/boardOwn";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { startOwnHold } from "@/lib/models/ownAdvert";
 import { OwnCardContext } from "./ownCard";
 
 /**
  * A board card of the visitor's own project with the app's doors under it (`AskedServicesPage._row`, boardOwn.ts): «حذف» (or,
- * while the work is under way, «إلغاء المشروع», the project page's two steps), then «تعديل» while ownerMayEdit lets it. A
+ * while the work is under way, «إلغاء المشروع», the project page's two steps) and no edit (0511: nobody edits a project on a board). A
  * board card names no customer, so which cards are the visitor's is ONE read for
  * the whole board — the visitor's own projects (D9), read when the first card asks and again only when the page is shown
  * again — never a read per card. A guest asks nothing and owns nothing, and a Firebase build draws the card alone.
@@ -93,7 +88,7 @@ export const ownProjects = (() => {
     /** Whether the board is still waiting to learn which cards are the visitor's: no answer yet, and not for longer than a
      *  page holds a control back. A read that failed is an answer («not his»), as is the silence once the hold is over. */
     waiting: (): boolean => own === null && !settled && !holdOver,
-    /** Read again now: a refusal said the project moved on (`edit_hired`). */
+    /** Read again now: the project moved on (a cancel landed). */
     reload: (): Promise<void> => load(),
     /** The visitor's own withdrawal, kept at once so the card leaves before the board is read again. */
     forget(id: string) {
@@ -130,13 +125,10 @@ export const ownProjects = (() => {
  *  gap of its own). A card with no project's id (Firebase's) is never the visitor's: it asks nothing. */
 export function BoardCardItem({
   projectId,
-  details,
   index,
   children,
 }: {
   projectId: string;
-  /** The description the card shows: what «تعديل»'s box opens on, as the app's opens on the row's. */
-  details: string;
   index: number;
   children: React.ReactNode;
 }) {
@@ -171,7 +163,6 @@ export function BoardCardItem({
               <OwnDoors
                 key="doors"
                 projectId={projectId}
-                details={details}
                 own={mine}
                 reduced={reduced}
                 onWithdrawn={() => (reduced ? setLeft(true) : setLeaving(true))}
@@ -188,28 +179,23 @@ const unheard = () => () => {};
 const nobody = (): Own => null;
 const never = (): boolean => false;
 
-/** The row under the card (`_cardAction` each): «حذف» in red, then «تعديل» in the brand's green while it may be edited
- *  (exported for its test). */
+/** The row under the card (`_cardAction` each): «حذف» in red, or «إلغاء المشروع» while the work is under way (exported for its
+ *  test). */
 export function OwnDoors({
   projectId,
-  details,
   own,
   reduced,
   onWithdrawn,
 }: {
   projectId: string;
-  details: string;
   own: OwnProject;
   reduced: boolean;
   onWithdrawn: () => void;
 }) {
   const router = useRouter();
-  const { canDelete, canCancel, mayEdit } = boardDoors(own);
+  const { canDelete, canCancel } = boardDoors(own);
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(details);
-  const [sending, setSending] = useState<MorphState>("idle");
   // «إلغاء المشروع»: the two steps asked (0: none), the cancel's own words once the tap has read the hire's name, and whether
   // the hire's name is being read or the cancel is out (the pill waits, as the app's card does while `busy`).
   const [cancel, setCancel] = useState<{ step: 0 | 1 | 2; steps: [CancelStep, CancelStep]; flow: CancelFlow } | null>(null);
@@ -286,27 +272,6 @@ export function OwnDoors({
     }
   };
 
-  const publish = async () => {
-    if (!detailsValid(text) || sending !== "idle") return;
-    setSending("busy");
-    const { editDetails } = await import("@/components/me/apiRequestEngine");
-    const done = await editDetails(projectId, text);
-    setSending("idle");
-    setEditing(false);
-    if (done.ok) {
-      sayDone(EDIT_DETAILS.done);
-      router.refresh();
-      return;
-    }
-    sayAlert(done.message);
-    // E-a: an offer was accepted after the card was drawn: the board is read again, and the card stops offering «تعديل».
-    if (done.hired) {
-      void ownProjects.reload();
-      router.refresh();
-    }
-  };
-
-  const problem = detailsProblem(text);
   // A phone's finger gets 44px (below sm); the 36px pill of the app's `_cardAction` from sm up, where a pointer taps it.
   const pill =
     "inline-flex min-h-9 max-sm:min-h-11 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-[transform,scale,background-color,border-color] duration-fast active:scale-[0.97] disabled:opacity-60";
@@ -346,20 +311,6 @@ export function OwnDoors({
         >
           {cancelling ? <Spinner /> : <Glyph d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6" />}
           {BOARD_OWN.cancel}
-        </button>
-      )}
-      {mayEdit && (
-        <button
-          type="button"
-          data-own-door="edit"
-          onClick={() => {
-            setText(details);
-            setEditing(true);
-          }}
-          className={`${pill} border-accent/40 text-accent hover:border-accent/70 hover:bg-accent-soft`}
-        >
-          <Glyph d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3zM13.5 6.5l3 3" />
-          {BOARD_OWN.edit}
         </button>
       )}
       {askFirst({
@@ -408,53 +359,6 @@ export function OwnDoors({
           />
         );
       })()}
-      <Dialog
-        open={editing}
-        onClose={() => {
-          if (sending === "idle") setEditing(false);
-        }}
-        title={EDIT_DETAILS.title}
-        actions={
-          <>
-            <MorphButton
-              state={sending}
-              disabled={!detailsValid(text)}
-              busyLabel={EDIT_DETAILS.publish}
-              doneLabel={EDIT_DETAILS.done}
-              onClick={() => void publish()}
-              // Faded while it cannot send (the site's .btn draws a disabled button as an enabled one), as the app's
-              // disabled «نشر» is greyed.
-              className="min-h-11 flex-1 rounded-full px-6 text-sm font-extrabold disabled:opacity-60"
-            >
-              {EDIT_DETAILS.publish}
-            </MorphButton>
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              disabled={sending !== "idle"}
-              className="btn btn-outline min-h-11 flex-1 rounded-full px-6 text-sm font-bold"
-            >
-              {EDIT_DETAILS.cancel}
-            </button>
-          </>
-        }
-      >
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={5}
-          maxLength={EDIT_DETAILS_MAX}
-          dir="rtl"
-          aria-label={EDIT_DETAILS.title}
-          aria-invalid={problem ? true : undefined}
-          aria-describedby={`own-details-${projectId}`}
-          className="max-h-[15.5rem] min-h-[8.5rem] w-full resize-none overflow-y-auto rounded-xl border border-line bg-surface px-3.5 py-3 text-sm leading-relaxed outline-none transition-colors duration-fast [field-sizing:content] hover:border-accent/50 focus:border-accent aria-invalid:border-danger/60"
-        />
-        <p id={`own-details-${projectId}`} className="mt-1.5 flex items-center justify-between gap-3 text-xs">
-          <span className="font-semibold text-danger">{problem}</span>
-          <span dir="ltr" className="tabular-nums text-ink-faint">{detailsCount(text)}</span>
-        </p>
-      </Dialog>
     </motion.div>
   );
 }

@@ -12,7 +12,7 @@ import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ProjectGallery } from "@/components/project/ProjectGallery";
 import { ProjectOwnerActions } from "@/components/project/ProjectOwnerActions";
 import {
-  AddSitePhotos, DescriptionCard, HeroWords, PageBand, PublisherBlock, ReferenceStrip, SpecsCard,
+  DescriptionCard, HeroWords, PageBand, PublisherBlock, ReferenceStrip, SpecsCard,
 } from "@/components/project/ProjectSections";
 import { OFFERS_PAGE, projectHasHire } from "@/lib/models/projectOffers";
 import {
@@ -32,11 +32,12 @@ export const dynamic = "force-dynamic";
  * One of my projects (the app's FullAskedServicePage, the owner's view), in design F (the owner, 16 Nov 2026,
  * first-hand: «F», of six rendered designs): the project's photos at the top, crossfading, with its status, its place and
  * its price written on them; «مشروعك»; the publisher right under them; the door to the offers; «وصف المشروع», then
- * «مواصفات المشروع»; the reference photos; «أضف صور الموقع» while the project has no site photo. The hire's own cards, its
+ * «مواصفات المشروع»; the reference photos. The hire's own cards, its
  * completion and its cancel, sit right under the status and «مشروعك», above the publisher and every specification (the owner,
- * 22 Nov 2026, «4-fix it»; the app's f6239dfca: they were the page's last block). «تعديل» and «حذف» at the top, as the app's
- * round buttons are. Neither «تعديل» nor «أضف صور الموقع» once an offer is accepted (E-a, `ownerMayEdit`): D4 refuses the
- * edit then (`edit_hired`); and no «حذف» while the work is under way (`workUnderWay`): the server refuses a hired project's
+ * 22 Nov 2026, «4-fix it»; the app's f6239dfca: they were the page's last block). «عدّل وأعد الإرسال» and «حذف» at the
+ * top, as the app's round buttons are. «عدّل وأعد الإرسال» only on a project a moderator refused or took down, and never once an
+ * offer is accepted (0511 and E-a, `ownerMayEdit`): D4 answers `edit_locked` or `edit_hired` otherwise; the «أضف صور الموقع» card
+ * is gone (nobody edits a posted project: the photographs are asked for in the post form); and no «حذف» while the work is under way (`workUnderWay`): the server refuses a hired project's
  * delete (`request_hired`), and the hire's card offers «إلغاء المشروع».
  *
  * Its offers are on a page of their own (the owner, 17 Nov 2026, first-hand: «make a new page for the offers … instead of
@@ -81,9 +82,9 @@ export default async function MyRequestPage({ params }: Params) {
   const hired = projectHasHire({ status: request.status, cancelled: request.cancelled ?? false });
   // The app's `_isOwner && !s.status.awaitingReview`: a project an admin still holds, or turned down, has no offers.
   const awaitingReview = request.status === "pending" || request.status === "rejected";
-  // E-a (the owner, 19 Nov 2026): no edit once an offer is accepted — in progress, completed, cancelled. Both doors to the
-  // edit ask it, as the app's `ownerMayEdit` does: «تعديل» at the top and «أضف صور الموقع».
-  const mayEdit = ownerMayEdit(request.status, request.cancelled ?? false);
+  // 0511 (the owner, 23 Nov 2026): the edit is a refused or taken-down project's alone, and E-a (19 Nov): never once an offer is
+  // accepted. The one door to the form asks it, as the app's `ownerMayEdit` does: «عدّل وأعد الإرسال» at the top.
+  const mayEdit = ownerMayEdit(request.status, request.cancelled ?? false, request.takenDown === true);
   // The work is under way: no «حذف» at the top (the server refuses it, `request_hired`), «إلغاء المشروع» on the hire's card.
   const underWay = workUnderWay(request.status);
   const status = STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق");
@@ -134,7 +135,7 @@ export default async function MyRequestPage({ params }: Params) {
             />
           </ProjectGallery>
           {/* No «حذف» while the work is under way (the server refuses a hired project's delete; the hire's card below offers
-              «إلغاء المشروع»): a project in progress has no «تعديل» either, so its bar draws nothing. */}
+              «إلغاء المشروع»): a project in progress has no edit either, so its bar draws nothing. */}
           <div className="absolute end-3 top-3 sm:end-4 sm:top-4">
             <ProjectOwnerActions phone={phone} projectId={serviceDate} editHref={mayEdit ? `${base}/edit` : null} deletable={!underWay} />
           </div>
@@ -227,7 +228,6 @@ export default async function MyRequestPage({ params }: Params) {
         <DescriptionCard details={request.serviceDetails} trades={request.services} />
         <SpecsCard brief={brief} />
         <ReferenceStrip photos={(mine?.inspirationPhotos ?? []).map((p) => p.url)} />
-        {mine && mine.sitePhotos.length === 0 && mayEdit && <AddSitePhotos href={`${base}/edit`} />}
       </div>
     </MeShell>
   );
