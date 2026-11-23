@@ -7,8 +7,12 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { applicationFromJson, type QuoteRound } from "@/lib/models/application";
+import { QuoteJourney } from "@/components/me/myQuote/QuoteJourney";
 import {
+  BREAKDOWN_TITLE,
   JOURNEY_TITLES,
   MATERIALS_WORD,
   NOT_PICKED_CLOSED_LINE,
@@ -309,5 +313,24 @@ describe("the offer as sent, its stages and its commission", () => {
     expect(commissionLine(quote({ status: "approved" }))).toBe("عمولة مقاولون ١٪ على هذا الاتفاق: 360 ريال");
     expect(commissionLine(quote())).toBeNull();
     expect(commissionLine(quote({ status: "approved", price: 0 }))).toBeNull();
+  });
+});
+
+// «تفصيل السعر», the breakdown's title: its word is the Dart's, and it is drawn over the breakdown, and only where there is one
+// (M14 and M18 of the review of push #6: neither the word nor its place was pinned).
+describe("«تفصيل السعر»: the title over the offer's breakdown", () => {
+  const drawn = (q: MyQuote) => renderToStaticMarkup(createElement(QuoteJourney, { quote: q, project: project(), pieces: NONE, now: NOW }));
+
+  it("is the word of quote_journey.dart's `quoteBreakdownTitle` Text", () => {
+    const j = dart("ui/widgets/quotes/quote_journey.dart");
+    expect(j).toMatch(new RegExp(`Text\\('${BREAKDOWN_TITLE}',\\s+key: const ValueKey<String>\\('quoteBreakdownTitle'\\)`));
+  });
+
+  it("is drawn at the head of the breakdown, and not where the offer has no lines", () => {
+    const html = drawn(quote({ costLabour: 20000, costOther: 16000 }));
+    expect(html).toMatch(new RegExp(`<div data-breakdown="" [^>]*><p [^>]*>${BREAKDOWN_TITLE}</p>`));
+    const none = drawn(quote());
+    expect(none).not.toContain("data-breakdown");
+    expect(none).not.toContain(BREAKDOWN_TITLE);
   });
 });
