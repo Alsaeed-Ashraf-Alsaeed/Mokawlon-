@@ -1,0 +1,134 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Pathwalk F28 / F06 (23 Nov 2026), the owner: «the whole map thing has to work perfectly», «anything the user adds to the
+// property has to be displayed — things that have to be seen by the customers». A viewer's property page drew no map: the
+// API's detail did not carry the pin. Held here: the pin crosses the wire (detail only, both numbers or neither); the
+// saved location is a light picture first (no map SDK on first paint) that opens a read-only map in Arabic; the maps draw
+// their place names in Arabic.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/places_api.dart' show PlaceNames;
+import 'package:real_state/data/api/properties_api.dart' show propertyJsonFromApi;
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/maps_config.dart';
+import 'package:real_state/ui/widgets/properties/pin_map.dart';
+import 'package:real_state/ui/widgets/properties/saved_location_map.dart';
+
+Future<void> _pump(WidgetTester tester, Widget child) async {
+  tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
+  tester.view.devicePixelRatio = 2.625;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      locale: const Locale('ar'),
+      home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: SingleChildScrollView(child: child))),
+    ),
+  ));
+  await tester.pump();
+}
+
+final PlaceNames _places = PlaceNames.fromJson(<String, dynamic>{
+  'regions': <Object?>[<String, Object?>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Object?>[<String, Object?>{'id': 11, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+  'districts': <Object?>[<String, Object?>{'id': 101, 'cityId': 11, 'name': 'الملقا'}],
+});
+
+Property _viaWire(Map<String, dynamic> over, {bool detail = true}) => Property.fromJson(
+    propertyJsonFromApi(<String, dynamic>{'title': 'شقة', 'cityId': 11, 'districtId': 101, ...over}, _places, detail: detail),
+    id: 'p');
+
+void main() {
+  tearDown(() => MapsConfig.debugCanRenderMaps = null);
+
+  group('the pin crosses the wire (it did not: the viewer\'s page had no map)', () {
+    test('the detail\'s lat and lng reach the property', () {
+      final Property p = _viaWire(<String, dynamic>{'lat': 24.8075, 'lng': 46.6355});
+      expect(p.lat, 24.8075);
+      expect(p.lng, 46.6355);
+      expect(p.hasPin, isTrue);
+    });
+
+    test('an integer is a number too', () {
+      final Property p = _viaWire(<String, dynamic>{'lat': 25, 'lng': 46});
+      expect(p.lat, 25);
+      expect(p.lng, 46);
+    });
+
+    test('no pin, or half of one, is none', () {
+      expect(_viaWire(<String, dynamic>{'lat': null, 'lng': null}).hasPin, isFalse);
+      expect(_viaWire(<String, dynamic>{}).hasPin, isFalse);
+      final Property half = _viaWire(<String, dynamic>{'lat': 24.8, 'lng': null});
+      expect(half.lat, isNull);
+      expect(half.lng, isNull);
+    });
+  });
+
+  group('the picture, then the map', () {
+    testWidgets('a pin inside the Kingdom draws the picture and, where the map can be drawn, «عرض الخريطة»', (WidgetTester tester) async {
+      MapsConfig.debugCanRenderMaps = true;
+      await _pump(tester, const SavedLocationMap(lat: 24.8075, lng: 46.6355, mapsUrl: 'https://maps.example/x'));
+      expect(find.byKey(const ValueKey<String>('savedLocationOpen')), findsOneWidget);
+      expect(find.text('عرض الخريطة'), findsOneWidget);
+      expect(find.byType(PinMap), findsNothing, reason: 'the map SDK was built on first paint');
+    });
+
+    testWidgets('no pin, or one outside the Kingdom: nothing', (WidgetTester tester) async {
+      for (final List<double?> at in <List<double?>>[<double?>[null, null], <double?>[24.8, null], <double?>[30.0444, 31.2357]]) {
+        await _pump(tester, SavedLocationMap(lat: at[0], lng: at[1]));
+        expect(find.byKey(const ValueKey<String>('savedLocationOpen')), findsNothing, reason: '$at');
+      }
+    });
+
+    testWidgets('a tap opens the read-only map: the pin\'s page, titled for what it marks, no hint to place a pin', (WidgetTester tester) async {
+      MapsConfig.debugCanRenderMaps = true;
+      await _pump(tester, const SavedLocationMap(lat: 24.8075, lng: 46.6355, mapsUrl: 'https://maps.example/x', subject: 'المشروع'));
+      await tester.tap(find.byKey(const ValueKey<String>('savedLocationOpen')));
+      await tester.pumpAndSettle();
+      expect(find.text('موقع المشروع'), findsOneWidget);
+      final PinMap map = tester.widget<PinMap>(find.byType(PinMap));
+      expect(map.readOnly, isTrue);
+      expect(map.fullScreen, isTrue);
+      expect(await map.onPinned(24.7, 46.7), isFalse, reason: 'a viewer\'s tap placed a pin');
+      expect(find.textContaining('اضغط على الخريطة'), findsNothing);
+      expect(find.byKey(const ValueKey<String>('savedLocationExternal')), findsOneWidget);
+    });
+
+    testWidgets('a phone that cannot draw the map shows the picture and no «عرض الخريطة»; the page asks no SDK', (WidgetTester tester) async {
+      MapsConfig.debugCanRenderMaps = false;
+      await _pump(tester, const SavedLocationMap(lat: 24.8075, lng: 46.6355, mapsUrl: 'https://maps.example/x'));
+      expect(find.byKey(const ValueKey<String>('savedLocationOpen')), findsOneWidget);
+      expect(find.text('عرض الخريطة'), findsNothing);
+      expect(find.byType(PinMap), findsNothing);
+    });
+  });
+
+  group('the words on the maps are Arabic (F06: «Riyadh», «King Saud University»)', () {
+    test('the language is Arabic, and the picture is the one that has no Latin labels', () {
+      expect(MapsConfig.language, 'ar');
+      final String url = MapsConfig.staticMapUrl(lat: 24.7136, lng: 46.6753);
+      expect(url, contains('/styles/v1/mapbox/satellite-v9/static/'),
+          reason: 'the Static Images API has no language option: a street style prints English names');
+      expect(url, isNot(contains('streets-v12')));
+    });
+
+    String code(String path) => File(path).readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
+
+    test('WIRED: the process language is set at start and every map localizes its labels when its style loads', () {
+      expect(code('lib/main.dart'), contains('MapboxMapsOptions.setLanguage(MapsConfig.language)'));
+      expect(code('lib/ui/widgets/properties/pin_map.dart'), contains('localizeMapLabels(map)'));
+      expect(code('lib/ui/pages/properties_map_page.dart'), contains('localizeMapLabels(map)'));
+      expect(code('lib/ui/widgets/properties/map_labels.dart'), contains('localizeLabels(MapsConfig.language'));
+    });
+
+    test('WIRED: the property page and the project page draw the saved location through the one widget', () {
+      expect(code('lib/ui/pages/property_page.dart'), contains('SavedLocationMap('));
+      expect(code('lib/ui/widgets/request/project_site_map_card.dart'), contains('SavedLocationMap('));
+    });
+  });
+}

@@ -241,8 +241,8 @@ Map<String, dynamic> propertyJsonFromPin(Map<String, dynamic> feature, PlaceName
 ///   carries it since 53c because `isLive` fails CLOSED on an empty expiry —
 ///   a served row is live by `properties_live`, and the app must agree ·
 ///   status approved / isActive true / expiresAt '' for the same reason ·
-///   owner*, lat/lng, views: withheld by the API (lat/lng on purpose; only the
-///   pins route publishes coordinates), '' / null / 0 here.
+///   lat/lng: the DETAIL's pin (23 Nov 2026, pathwalk F28: the page had no map for a viewer because the API said
+///   nothing of the pin); a board's card carries none, so null there. owner*, views: withheld by the API, '' / 0 here.
 Map<String, dynamic> propertyJsonFromApi(Map<String, dynamic> a, PlaceNames names, {bool detail = false}) {
   final String? cover = a['coverImage'] is String ? a['coverImage'] as String : null;
   final List<String> images = a['images'] is List
@@ -298,7 +298,8 @@ Map<String, dynamic> propertyJsonFromApi(Map<String, dynamic> a, PlaceNames name
     // licence expiry, which the local check still reads (see Property.servedLive).
     'servedLive': true,
     'views': a['views'] is num ? a['views'] : 0,
-    'lat': null,
-    'lng': null,
+    // Both or neither: a half pin is no pin.
+    'lat': a['lat'] is num && a['lng'] is num ? a['lat'] : null,
+    'lng': a['lat'] is num && a['lng'] is num ? a['lng'] : null,
   };
 }

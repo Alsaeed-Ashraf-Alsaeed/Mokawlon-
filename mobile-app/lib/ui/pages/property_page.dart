@@ -12,7 +12,6 @@ import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/advert_age.dart';
 import '../../data/models/property_model.dart';
-import '../../data/properties/maps_config.dart';
 import '../widgets/properties/property_facts.dart';
 import '../../data/properties/property_schema.dart';
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
@@ -33,6 +32,7 @@ import '../widgets/notifications/arabic_relative_time.dart';
 import '../widgets/properties/deal_outcome.dart';
 import '../widgets/properties/location_picker.dart';
 import '../widgets/properties/property_card.dart';
+import '../widgets/properties/saved_location_map.dart';
 import '../widgets/properties/save_property_button.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
@@ -494,66 +494,14 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     );
   }
 
-  /// The pin, drawn.
-  ///
-  /// A rendered image from Mapbox's Static Images API rather than a map SDK —
-  /// see [MapsConfig] for why this app draws maps instead of embedding one. It
-  /// goes through [RemoteImage] like every other picture here, so it caches,
-  /// fades in and falls back the same way.
-  ///
-  /// Absent entirely when there is no pin or no token, which is the common
-  /// case today: a listing located only by city and district shows the row
-  /// below and nothing else, exactly as it did before.
-  Widget _mapPreview() {
-    if (!MapsConfig.configured) return const SizedBox.shrink();
-    final double? lat = property.lat;
-    final double? lng = property.lng;
-    if (!MapsConfig.insideKingdom(lat, lng)) return const SizedBox.shrink();
-
-    final String url = MapsConfig.staticMapUrl(lat: lat!, lng: lng!);
-    final String mapsUrl = propertyMapsUrl(
-      locationUrl: property.locationUrl,
-      lat: lat,
-      lng: lng,
-    );
-    return Padding(
-      padding: EdgeInsets.only(top: 10.h),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12.r),
-        child: Stack(
-          children: <Widget>[
-            LayoutBuilder(
-              builder: (BuildContext ctx, BoxConstraints constraints) =>
-                  RemoteImage(
-                url: url,
-                width: constraints.maxWidth,
-                height: 150.h,
-                fit: BoxFit.cover,
-                fallbackIcon: Icons.map_outlined,
-              ),
-            ),
-            // The whole image opens the real map, because a picture of a map
-            // invites a tap and answering that with nothing is worse than not
-            // drawing it.
-            Positioned.fill(
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: mapsUrl.isEmpty
-                      ? null
-                      : () => openExternalUri(
-                            context,
-                            Uri.parse(mapsUrl),
-                            failureMessage: 'تعذر فتح الخرائط على هذا الجهاز',
-                          ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  /// The pin, shown: a picture of it that opens the map, read-only, in Arabic ([SavedLocationMap]). It drew nothing for
+  /// a viewer until 23 Nov 2026 because the API's detail did not carry the pin (pathwalk F28); the owner's own page
+  /// had it from its own read.
+  Widget _mapPreview() => SavedLocationMap(
+        lat: property.lat,
+        lng: property.lng,
+        mapsUrl: propertyMapsUrl(locationUrl: property.locationUrl, lat: property.lat, lng: property.lng),
+      );
 
   Widget _locationRow() {
     final String mapsUrl = propertyMapsUrl(

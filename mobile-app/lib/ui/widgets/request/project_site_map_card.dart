@@ -8,8 +8,8 @@ import '../../../data/models/asked_service_model.dart';
 import '../../../data/properties/maps_config.dart';
 import '../../../shared.dart' show openExternalUri;
 import '../../../styles/app_theme.dart';
-import '../home/remote_image.dart';
 import '../properties/location_picker.dart' show propertyMapsUrl;
+import '../properties/saved_location_map.dart';
 
 /// «موقع المشروع», to the contractor whose offer was accepted (the owner, 16 Nov 2026, first-hand: «the location should be
 /// available only after the offer accepted and the location should be displayed by a mapbox card with the details and
@@ -54,30 +54,16 @@ class ProjectSiteMapCard extends StatelessWidget {
           SizedBox(height: 2.h),
           Text('يظهر لك لأن العميل قبل عرضك',
               style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary)),
-          if (drawsMap) ...<Widget>[
-            SizedBox(height: 10.h),
-            ClipRRect(
+          // The picture of the pin, and a tap that opens the map in Arabic (the same widget the property page draws).
+          if (drawsMap)
+            SavedLocationMap(
               key: const ValueKey<String>('projectSiteMap'),
-              borderRadius: BorderRadius.circular(12.r),
-              child: Stack(children: <Widget>[
-                LayoutBuilder(
-                  builder: (BuildContext ctx, BoxConstraints box) => RemoteImage(
-                    url: MapsConfig.staticMapUrl(lat: s.lat!, lng: s.lng!),
-                    width: box.maxWidth,
-                    height: 160.h,
-                    fit: BoxFit.cover,
-                    fallbackIcon: Icons.map_outlined,
-                  ),
-                ),
-                Positioned.fill(
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(onTap: mapsUrl.isEmpty ? null : open),
-                  ),
-                ),
-              ]),
+              lat: s.lat,
+              lng: s.lng,
+              mapsUrl: mapsUrl,
+              subject: 'المشروع',
+              height: 160.h,
             ),
-          ],
           SizedBox(height: 10.h),
           _line(Icons.location_city_outlined, 'المدينة', s.locationLabel),
           if (s.districtName.trim().isNotEmpty) _line(Icons.signpost_outlined, 'الحي', s.districtName.trim()),
