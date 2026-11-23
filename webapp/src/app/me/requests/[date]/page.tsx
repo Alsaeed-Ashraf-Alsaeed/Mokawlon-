@@ -4,7 +4,7 @@
 import { redirect, notFound } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { signInFrom } from "@/lib/auth/signInMode";
-import { readMyProject } from "@/lib/data/myProjectOffers";
+import { readMyProject, replacedProjectOf } from "@/lib/data/myProjectOffers";
 import { MeShell } from "@/components/me/MeShell";
 import { CompleteProject } from "@/components/me/CompleteProject";
 import { CancelProject } from "@/components/me/CancelProject";
@@ -75,6 +75,11 @@ export default async function MyRequestPage({ params }: Params) {
   const found = await readMyProject(serviceDate, "project", { onNewBackend });
   if (!found) {
     redirect(`/login?next=${encodeURIComponent(base)}`);
+  }
+  // The old address of a project its customer replaced (0511): the replacement's own page, as the app's read follows `replacedBy`.
+  if (found === "none" && onNewBackend) {
+    const to = await replacedProjectOf(serviceDate);
+    if (to) redirect(`/me/requests/${encodeURIComponent(to)}`);
   }
   if (found === "none" || found === "again") notFound();
   const { phone, request, approved, mine } = found;

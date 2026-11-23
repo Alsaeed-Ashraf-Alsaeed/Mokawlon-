@@ -352,7 +352,8 @@ describe("the form", () => {
     expect(form).toMatch(/if \(!done\.ok\) \{[^}]*const named = done\.refusal \? problemsFromApi\(done\.refusal\) : \[\];\s+setServerProblems\(named\.map\(\(p\) => \(\{ problem: p, snapshot: snapshotOf\(p\) \}\)\)\);\s+setError\(named\.length > 0 \? "" : done\.message\);/);
     // The draft goes, a new project says the app's toast and so does an edit, in the app's line for it (sendWords.test.ts,
     // requestRejectedEdit.test.ts), and the page moves on.
-    expect(form).toMatch(/return;\s+\}\s+clearRequestDraft\(phone\);(?:\s*\/\/[^\n]*)*\s+if \(!existing\) toast\(SENT_TOAST\.request\);\s+else toast\(saidAfter\);\s+router\.push\(engine\.landing\);/);
+    // An edit made a NEW project (0511): the page opens the id D4 answered, `/me/requests/<id>`, where a new project goes to the list.
+    expect(form).toMatch(/return;\s+\}\s+clearRequestDraft\(phone\);(?:\s*\/\/[^\n]*)*\s+if \(!existing\) toast\(SENT_TOAST\.request\);\s+else toast\(saidAfter\);(?:\s*\/\/[^\n]*)*\s+router\.push\(existing && done\.id \? `\/me\/requests\/\$\{encodeURIComponent\(done\.id\)\}` : engine\.landing\);/);
     expect(form).toContain("upload={pickPhoto}");
   });
 

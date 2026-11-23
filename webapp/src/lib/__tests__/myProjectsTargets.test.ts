@@ -41,17 +41,17 @@ describe("a card's bottom row (MyRequestActions)", () => {
   const html = (status: AskedServiceStatus) =>
     renderToStaticMarkup(createElement(MyRequestActions, { phone: "", date: "p-1", status, applicationsCount: 2 }));
 
-  it("«تعديل» and «تعديل وإعادة الإرسال» stand 44px tall below sm, their words in the middle, 36px from sm up", () => {
-    for (const [status, label] of [["open", "تعديل"], ["rejected", "تعديل وإعادة الإرسال"]] as const) {
-      const edit = new RegExp(`<a href="[^"]*/edit" class="([^"]*)">${label}</a>`).exec(html(status))?.[1];
-      expect(edit, status).toBeDefined();
-      expect(tokens(edit!)).toEqual(expect.arrayContaining(["inline-flex", "items-center", "py-2"]));
-      expect(minHeights(tokens(edit!))).toEqual(["max-sm:min-h-11"]);
-    }
+  it("«عدّل وأعد الإرسال» (a refused project's edit, 0511) stands 44px tall below sm, its words in the middle, 36px from sm up", () => {
+    // Drawn for a refused project alone: an open one has none to measure (editOnceHired.test.ts holds that).
+    expect(html("open")).not.toContain("/edit");
+    const edit = new RegExp(`<a href="[^"]*/edit" class="([^"]*)">عدّل وأعد الإرسال</a>`).exec(html("rejected"))?.[1];
+    expect(edit).toBeDefined();
+    expect(tokens(edit!)).toEqual(expect.arrayContaining(["inline-flex", "items-center", "py-2"]));
+    expect(minHeights(tokens(edit!))).toEqual(["max-sm:min-h-11"]);
   });
 
-  it("«إجراءات» keeps its 36px circle and answers 44px, its hit area stopping at «تعديل»'s edge", () => {
-    const drawn = html("open");
+  it("«إجراءات» keeps its 36px circle and answers 44px, its hit area stopping at the edit's edge", () => {
+    const drawn = html("rejected");
     const box = tokens(/^<div class="([^"]*)">/.exec(drawn)?.[1] ?? "");
     const more = tokens(/<button type="button" aria-haspopup="menu"[^>]* class="([^"]*)"/.exec(drawn)?.[1] ?? "");
     expect(more).toEqual(expect.arrayContaining(["relative", "size-9", "before:absolute", "before:content-['']"]));

@@ -20,7 +20,7 @@ import { REQUEST_PIN_COPY as PIN } from "@/lib/models/requestPin";
 import { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } from "@/lib/models/offersBeforeEdit";
 import { hiddenFollowUp, validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
-import { REJECTED_EDIT, editSavedLine, rejectionText, requestDoneFace, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
+import { REJECTED_EDIT, editSavedLine, reasonOf, requestDoneFace, requestSendLabel, resubmits, sendOnceLine } from "@/lib/models/requestRejectedEdit";
 import { EASE, FAST, MEDIUM, seconds, staggerDelay } from "@/lib/motion";
 import {
   cutDetails,
@@ -64,6 +64,10 @@ import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 const MAX_TRADES = 5;
 
+/** What the photographs' label says after the cap (request_form_page.dart, 0511): a contractor who sees the site prices it; one who does
+ *  not writes «السعر بعد المعاينة». The «أضف صور الموقع» card on a posted project said it before; the post form says it now. */
+export const PHOTOS_NOW_HINT = "أضف صور الموقع الآن: المقاول الذي يرى الموقع يعطيك سعرًا، والذي لا يراه يكتب «السعر بعد المعاينة»";
+
 /** The type a key names, or none: a key read back from a draft is the browser's, not the catalogue's. */
 const typeOf = (key: string) => (Object.hasOwn(PROJECT_TYPES, key) ? PROJECT_TYPES[key] : undefined);
 
@@ -80,11 +84,11 @@ const typeOf = (key: string) => (Object.hasOwn(PROJECT_TYPES, key) ? PROJECT_TYP
  * each a tap away (the app's 0e727bc7). Same questions, same order, same
  * Arabic, same document.
  *
- * Three entry points, one component: `/me/requests/new`,
- * `/me/requests/[date]/edit`, and that same edit route with `?enrich=1` — the
- * follow-on from the four-question public funnel. A separate "enrich" form
- * would be a second write path for one document, and two write paths are how
- * the phone and the browser come to disagree about what they are storing.
+ * Three entry points, one component: `/me/requests/new`, the public funnel
+ * (`/request-quote`, which signs a visitor in and then draws THIS form: the full brief is taken before the one send, as the app's
+ * form takes it, 0511), and `/me/requests/[date]/edit` — «عدّل وأعد الإرسال», the edit of a project a moderator refused or took
+ * down, whose save makes a NEW project and deletes the old one. A second form would be a second write path for one document, and two
+ * write paths are how the phone and the browser come to disagree about what they are storing.
  *
  * There is no form library here on purpose; the whole site has none.
  */
@@ -96,7 +100,6 @@ export function RequestForm({
   existingUploads,
   kept,
   start = null,
-  enrich = false,
   homeCity = null,
 }: {
   /** The customer's own number: whose draft this browser keeps. */
@@ -114,8 +117,6 @@ export function RequestForm({
   /** A new project reached from an idea or a book (the app's initialDetails, initialServices, initialInspiration and
    *  inspirationSource): what it opens with. */
   start?: RequestStart | null;
-  /** Opened straight after the public funnel published a thin request. */
-  enrich?: boolean;
   /** The customer's own city (readMe's): a new project opens on it when it is a place, as the app's form opens on
    *  `user.location`. */
   homeCity?: string | null;
@@ -525,7 +526,9 @@ export function RequestForm({
       // other. Nothing is said when the save did not land (the refusal's line above).
       if (!existing) toast(SENT_TOAST.request);
       else toast(saidAfter);
-      router.push(engine.landing);
+      // An edit made a NEW project and deleted this one (0511): the page opens the id D4 answered, and «مشاريعي» reads again behind
+      // it; a new project goes back to the list.
+      router.push(existing && done.id ? `/me/requests/${encodeURIComponent(done.id)}` : engine.landing);
       setIsSent(true);
       router.refresh();
     } catch {
@@ -585,11 +588,6 @@ export function RequestForm({
           </button>
         </p>
       )}
-      {enrich && !error && (
-        <p className="rounded-xl border border-accent/30 bg-tint px-4 py-3 text-sm text-accent">
-          كلما زادت التفاصيل، جاءتك أسعار بدل «السعر بعد المعاينة». تكفي دقيقتان.
-        </p>
-      )}
       {error && shown.length === 0 && (
         <p role="alert" className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
           {error}
@@ -600,7 +598,7 @@ export function RequestForm({
       <section>
         {/* An edit of a project the moderators refused opens on their reason, at the top of the first step and on no later
             one (the app's `_rejectionReason`): what to change, before the questions that change it. */}
-        {resubmits(existing) && <RejectionReason note={existing?.reviewNote ?? ""} />}
+        {existing && resubmits(existing) && <RejectionReason text={reasonOf(existing)} />}
         <StepHeading n={stepNo()} red={redSteps.has(0)}>نوع المشروع</StepHeading>
 
         <StepLabel className="mt-4" label={TYPE_STEP.question} hint={TYPE_STEP.questionHint} />
@@ -867,7 +865,9 @@ export function RequestForm({
               onChange={setImages}
               max={MAX_REQUEST_IMAGES}
               disabled={busy}
-              hint={`اختياري وحتى ${MAX_REQUEST_IMAGES} — صورة واحدة توفّر زيارة معاينة.`}
+              // The hint of the card that used to sit on a posted project (0511): nobody edits a project after sending it, so the
+              // photographs are asked for NOW, and said why — the app's label under «صور الموقع», word for word.
+              hint={`اختياري وحتى ${MAX_REQUEST_IMAGES} — ${PHOTOS_NOW_HINT}`}
               upload={pickPhoto}
               onUploadingChanged={wait.reporter("sitePhotos")}
             />
@@ -896,6 +896,12 @@ export function RequestForm({
       )}
 
       <div className="space-y-3">
+        {/* Said before the send, so nobody is surprised that a sent project is not edited (0511; the app's last step: key
+            request-send-once-note). On the edit of a refused or taken-down project it follows the line that says the save makes a
+            NEW project and deletes this one. */}
+        <p data-send-once-note="" className="text-center text-xs leading-relaxed text-ink-muted">
+          {sendOnceLine(existing)}
+        </p>
         <SendButton
           phase={sendPhase({ sent: isSent, busy, uploading: wait.uploading > 0 })}
           label={requestSendLabel(existing)}
@@ -952,12 +958,12 @@ function SectionHint({ section }: { section: SpecSection }) {
 }
 
 /**
- * The moderator's reason on the edit of a refused project (the app's `_rejectionReason`, key request-rejection-reason): a
- * red box headed «سبب الرفض» with their note word for word, trimmed — or «رُفض هذا المشروع دون ذكر سبب.» when none is on
- * record — and what to do next. It comes in with V's `.rise-in` (CSS, so it is drawn before the script arrives). The note
+ * The moderator's reason on the edit of a refused or taken-down project (the app's `_rejectionReason`, key request-rejection-reason):
+ * a red box headed «سبب الرفض» with their note word for word, trimmed — or «رُفض هذا المشروع دون ذكر سبب.» when none is on record,
+ * or «أُخفي هذا المشروع بعد مراجعة بلاغ.» for a report's takedown (`reasonOf` chooses) — and what to do next. It comes in with V's `.rise-in` (CSS, so it is drawn before the script arrives). The note
  * is the moderator's own text: kept on its line breaks, never read as markup.
  */
-function RejectionReason({ note }: { note: string }) {
+function RejectionReason({ text }: { text: string }) {
   return (
     <div
       data-rejection-reason=""
@@ -968,7 +974,7 @@ function RejectionReason({ note }: { note: string }) {
         {REJECTED_EDIT.title}
       </p>
       <p data-rejection-note="" className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-ink">
-        {rejectionText(note)}
+        {text}
       </p>
       <p className="mt-2 text-xs leading-relaxed text-ink-muted">{REJECTED_EDIT.next}</p>
     </div>

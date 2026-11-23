@@ -124,8 +124,10 @@ export const apiRequestEngine: RequestEngine = {
     return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error), refusal: { status: sent.status, error: sent.error } };
   },
 
-  // D4, as the app's API build sends an edit (RequestsWritesApi.updateContent): the project as it now stands, with what
-  // the edit carries back unasked. It keeps its status, and the database tells everyone who priced it (0299).
+  // D4, as the app's API build sends an edit (RequestsWritesApi.updateContent, 0511): the project as it now stands, with what the
+  // edit carries back unasked. It makes a NEW pending project and deletes the old one, in one transaction, and answers the NEW
+  // project's id (the same id again for a repeat of the call): the answer is the page's next address. The database tells each
+  // moderator of it and the old project's contractors of its deletion; the customer nobody.
   async save(existing, fields, _owner, kept): Promise<RequestSaveResult> {
     // An edit opened with nothing carried back is no edit this build read: sent, its galleries would replace the
     // project's with nothing (the app says not_found before a byte for a project it has no address for).
@@ -133,7 +135,10 @@ export const apiRequestEngine: RequestEngine = {
     const drafted = await requestBody(fields, kept);
     if (!drafted.ok) return drafted;
     const sent = await patchRequest(existing.date, drafted.body);
-    return sent.ok ? { ok: true } : { ok: false, message: requestMessage(sent.error), refusal: { status: sent.status, error: sent.error } };
+    if (!sent.ok) return { ok: false, message: requestMessage(sent.error), refusal: { status: sent.status, error: sent.error } };
+    // A 200 that carries no id (a proxy's page) made no project the page could open: the app throws `invalid` for it.
+    const id: unknown = sent.data?.id;
+    return typeof id === "string" && id !== "" ? { ok: true, id } : { ok: false, message: requestMessage({ code: "invalid" }) };
   },
 
   // D5 and D7, as the app's API build sends them (RequestsWritesApi.setOpen and .withdraw); the database tells the

@@ -33,7 +33,7 @@ import type { Budget } from "@/lib/models/projectOffers";
 import { UUID_PATTERN } from "../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../backend/core/src/me.ts";
 import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../backend/core/src/places.ts";
-import { myRequestById, type MyRequest } from "../../../../backend/core/src/request-write.ts";
+import { myRequestById, replacementOf, type MyRequest } from "../../../../backend/core/src/request-write.ts";
 import { approvedQuote, listQuotes, QUOTES_PAGE } from "../../../../backend/core/src/application-read.ts";
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
 import { threadMilestones } from "../../../../backend/core/src/milestones.ts";
@@ -140,4 +140,16 @@ export function readMyProject(
   serviceDate: string, page: ProjectPage, { onNewBackend, cursor = null }: { onNewBackend: boolean; cursor?: string | null },
 ): Promise<MyProjectRead> {
   return onNewBackend ? apiProject(serviceDate, page, page === "offers" ? cursor : null) : firebaseProject(serviceDate);
+}
+
+/**
+ * Where a REPLACED project went (0511; the app's `fetchMineDetail` follows the server's `error.replacedBy`): the id of the visitor's
+ * own live replacement of `id` — the last of a chain — or null. Asked by the project's page after its read answered none, so a
+ * customer's own old link or notice opens the replacement; one more key read (core's replacementOf, owner-only: a stranger and a
+ * contractor learn nothing), on that miss alone. The offers, plan and accepted pages keep `myRequestById`, which is read as before.
+ */
+export async function replacedProjectOf(id: string): Promise<string | null> {
+  if (!AN_ID.test(id)) return null;
+  const found = await asVisitor((tx) => replacementOf(tx, id));
+  return found?.value ?? null;
 }

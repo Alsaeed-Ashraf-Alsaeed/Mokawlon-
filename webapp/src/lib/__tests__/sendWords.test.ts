@@ -112,8 +112,8 @@ describe("the goods form (listing_form_page.dart)", () => {
 describe("«انشر مشروعك» (request_form_page.dart)", () => {
   const form = site("components/me/RequestForm.tsx");
 
-  it("says the toast after a new project lands, before the page moves on — after an edit the app's own line, «أُعيد إرسال طلبك للمراجعة» for a refused project and «تم تعديل الطلب» for any other (requestRejectedEdit.test.ts)", () => {
-    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*else toast\(saidAfter\);\n\s*router\.push\(engine\.landing\);/);
+  it("says the toast after a new project lands, before the page moves on — after an edit the app's own line, «أُعيد إرسال طلبك للمراجعة» (the only edit there is makes a NEW project, 0511; requestRejectedEdit.test.ts), and then opens the new project", () => {
+    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*else toast\(saidAfter\);\n(?:\s*\/\/[^\n]*\n)*\s*router\.push\(existing && done\.id \? `\/me\/requests\/\$\{encodeURIComponent\(done\.id\)\}` : engine\.landing\);/);
     expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
   });
 
@@ -122,6 +122,8 @@ describe("«انشر مشروعك» (request_form_page.dart)", () => {
     expect(form).toContain("doneLabel={requestDoneFace(existing)}");
     expect(requestDoneFace(null)).toBe(SENT_FACE.sent);
     expect(requestDoneFace({ status: "open" } as never)).toBe(SENT_FACE.saved);
+    // A taken-down project's edit made a new project too (0511): the app's line, whatever status it kept.
+    expect(requestDoneFace({ status: "open", takenDown: true } as never)).toBe("أُعيد إرسال طلبك للمراجعة");
     expect(requestDoneFace({ status: "rejected" } as never)).toBe("أُعيد إرسال طلبك للمراجعة");
   });
 });

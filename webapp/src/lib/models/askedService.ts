@@ -118,6 +118,10 @@ export interface AskedServiceModel {
   reviewNote: string;
   /** When the decision was taken. Empty until one exists. */
   reviewedAt: string;
+  /** TAKEDOWN (0384, 0511): hidden after a report's review and served only to its owner, who may now replace it with «عدّل وأعد
+   *  الإرسال» (the app's `AskedService.takenDown`, which `ownerMayEdit` and the form's `_resubmits` read). Only the new backend's
+   *  one-row read for the edit sets it. */
+  takenDown: boolean;
   applicationsCount: number;
   views: number;
   services: string[];
@@ -215,6 +219,7 @@ export function askedServiceFromJson(
     status: statusFrom(e.status, isOpen),
     reviewNote: asString(e.reviewNote),
     reviewedAt: asString(e.reviewedAt),
+    takenDown: e.takenDown === true,
     completedAt: asString(e.completedAt),
     applicationsCount: Math.trunc(asNum(e.applicationsCount)),
     views: Math.trunc(asNum(e.views)),

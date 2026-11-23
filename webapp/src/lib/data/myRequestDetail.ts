@@ -38,7 +38,7 @@ export function requestFromMine(
   const services = [...new Set(m.tradeIds.flatMap((id) => labels.get(id) ?? []))];
   const request = askedServiceFromJson({
     customerName: "", customerImageUrl: "", serviceDetails: m.details, location: city ?? "",
-    isOpen: m.status === "open", status: m.status, completedAt: m.completedAt ?? "", reviewNote: m.reviewNote,
+    isOpen: m.status === "open", status: m.status, completedAt: m.completedAt ?? "", reviewNote: m.reviewNote, takenDown: m.takenDown,
     applicationsCount: m.applicationsCount, views: m.views, services, budgetMin: m.budgetMin, budgetMax: m.budgetMax,
     images: site.map((p) => p.url), inspirationImages: inspiration.map((p) => p.url), isUrgent: m.isUrgent,
     locationUrl: m.locationUrl, lat: m.lat, lng: m.lng, projectType: m.projectTypeKey ?? "",

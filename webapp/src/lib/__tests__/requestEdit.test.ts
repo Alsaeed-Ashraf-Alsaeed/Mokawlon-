@@ -1,6 +1,7 @@
-// منصة مقاولون — the project composer's edit, and its follow-on from the public funnel (?enrich=1), on the new backend
-// (W-2m): the project read as its owner and drawn as the app's API build draws it for its edit, D4 sent as the app's API
-// build sends an edit, the form opened with what it saves, and the link kept as stored in either build.
+// منصة مقاولون — the project composer's edit on the new backend (W-2m), «عدّل وأعد الإرسال» since 0511: the page exists only for a
+// project a moderator refused or took down; the project read as its owner and drawn as the app's API build draws it for its edit, D4
+// sent as the app's API build sends an edit (and answering the NEW project's id), the form opened with what it saves, and the link
+// kept as stored in either build.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -58,10 +59,10 @@ const photo = (n: number) => ({ url: `https://files.mokawlon.com/public/images/r
 const OLD = "https://firebasestorage.googleapis.com/v0/b/x/o/old.jpg";
 const APPLE = "https://maps.apple.com/?ll=24.7,46.6";
 
-/** core's myRequestById row for A's bathroom, pending: a district and a pin from another client, the migrated address in
- *  both galleries and twice in the site's, a trade id the catalogue no longer knows. */
+/** core's myRequestOrTakedownById row for A's bathroom, REFUSED (the one state a moderator's refusal leaves; 0511): a district and a pin
+ *  from another client, the migrated address in both galleries and twice in the site's, a trade id the catalogue no longer knows. */
 const ROW = {
-  id: ID, slug: "ترميم-حمام", details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة", status: "pending", review_note: "",
+  id: ID, slug: "ترميم-حمام", details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة", status: "rejected", review_note: "الصور لا تخص الموقع",
   city_id: 10, district_id: 100, project_type_key: "bathroom", contract_scope: "labourOnly", budget_min: "5000",
   budget_max: "15000", is_urgent: true, applications_count: 0, posted_at: "2026-10-23T06:00:00Z", published_at: null,
   completed_at: null, location_url: APPLE, specs: { bathrooms: 2 }, lng: 46.6, lat: 24.7, trade_ids: [3, 99, 7, 3],
@@ -69,10 +70,12 @@ const ROW = {
   inspiration_photos: [{ uploadId: null, url: OLD }, { uploadId: "u-5", url: photo(5).url }],
 };
 
-/** The database's answers to core's statements for A, with or without the project as A's. */
-function database(mine: boolean, row: Record<string, unknown> = ROW) {
+/** The database's answers to core's statements for A, with or without the project as A's; `to` is the id of A's replacement of it, which
+ *  core's replacementOf (a recursive read over `replaces`) answers when the project is no longer there. */
+function database(mine: boolean, row: Record<string, unknown> = ROW, to: string | null = null) {
   server.answer = (text) => {
     if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: false, verification_status: "none" }];
+    if (text.includes("WITH RECURSIVE chain")) return to ? [{ id: to }] : [];
     if (text.includes("FROM requests r")) return mine ? [row] : [];
     if (text.includes("FROM regions")) return [{ id: 1, name_ar: "منطقة الرياض" }];
     if (text.includes("FROM cities")) return [{ id: 10, name_ar: "الرياض", region_id: 1, is_region: false }];
@@ -125,7 +128,7 @@ describe("the project as its owner, drawn as the app's API build draws it for it
     const read = requestFromMine(mine!, "الرياض", new Map([[3, "سباك"], [7, "نقل عفش"]]), "+966590008020");
     expect(read.request).toMatchObject({
       date: ID, customerPhone: "+966590008020", customerName: "", serviceDetails: ROW.details, location: "الرياض",
-      status: "pending", services: ["سباك", "نقل عفش"], budgetMin: 5000, budgetMax: 15000, isUrgent: true,
+      status: "rejected", reviewNote: "الصور لا تخص الموقع", takenDown: false, services: ["سباك", "نقل عفش"], budgetMin: 5000, budgetMax: 15000, isUrgent: true,
       projectType: "bathroom", contractScope: "labourOnly", specs: { bathrooms: 2 },
       // The migrated address once, in the site's gallery, where the server counts one in each as a repeat.
       images: [photo(1).url, OLD, photo(2).url], inspirationImages: [photo(5).url],
@@ -157,10 +160,19 @@ describe("the edit page, run with its server reads stood in", () => {
     all(el.props.children, type, out);
     return out;
   }
-  async function run(mode: "api" | "firebase", date: string, enrich?: string) {
+  async function run(mode: "api" | "firebase", date: string) {
     server.mode = mode;
     const { default: EditRequestPage } = await import("@/app/me/requests/[date]/edit/page");
-    return EditRequestPage({ params: Promise.resolve({ date }), searchParams: Promise.resolve(enrich ? { enrich } : {}) });
+    return EditRequestPage({ params: Promise.resolve({ date }) });
+  }
+  /** The elements of a rendered tree with a prop of that name, in order. */
+  function withProp(node: unknown, prop: string, out: El[] = []): El[] {
+    if (Array.isArray(node)) { for (const n of node) withProp(n, prop, out); return out; }
+    if (!node || typeof node !== "object" || !("props" in node)) return out;
+    const el = node as El;
+    if (el.props[prop] !== undefined) out.push(el);
+    withProp(el.props.children, prop, out);
+    return out;
   }
 
   it("on the new backend: the visitor's own project as its owner, in one transaction, and the form with what it saves", async () => {
@@ -169,11 +181,13 @@ describe("the edit page, run with its server reads stood in", () => {
     const page = await run("api", ID);
     const [form] = all(page, RequestForm).map((e) => e.props);
     expect(form).toMatchObject({
-      phone: "+966590008020", owner: null, existingLink: APPLE, enrich: false,
+      phone: "+966590008020", owner: null, existingLink: APPLE,
       existingUploads: { [photo(1).url]: "u-1", [photo(2).url]: "u-2" },
       kept: { districtId: 100, lat: 24.7, lng: 46.6, inspiration: [photo(5)] },
     });
-    expect(form.existing).toMatchObject({ date: ID, location: "الرياض", services: ["سباك", "نقل عفش"], images: [photo(1).url, OLD, photo(2).url] });
+    expect(form.existing).toMatchObject({ date: ID, location: "الرياض", services: ["سباك", "نقل عفش"], images: [photo(1).url, OLD, photo(2).url], status: "rejected", reviewNote: "الصور لا تخص الموقع", takenDown: false });
+    // The funnel's `enrich` prop is gone with the edit of a project that waits (0511): nobody edits a project once it is sent.
+    expect(form).not.toHaveProperty("enrich");
     expect(server.asked).toEqual(["asVisitor"]);
     const project = server.statements.find((s) => s.text.includes("FROM requests r"));
     expect(project?.text).toContain("r.customer_id = app_account_id()");
@@ -196,28 +210,81 @@ describe("the edit page, run with its server reads stood in", () => {
     await expect(run("api", ID)).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent(`/me/requests/${ID}/edit`)}`);
   });
 
-  it("?enrich=1: the funnel's follow-on says where the project stands — awaiting review, or already seen", async () => {
+  it("the title and the line under it: «عدّل وأعد الإرسال؛ يُرسل كمشروع جديد للمراجعة», the page's one lede (no `?enrich=1`, no «أكمل تفاصيل مشروعك»)", async () => {
     const { MeShell } = await import("@/components/me/MeShell");
     database(true);
-    const pending = all(await run("api", ID, "1"), MeShell).map((e) => e.props.lede);
-    expect(pending).toEqual(["أُرسل طلبك للمراجعة ويظهر للمقاولين بعد اعتماده. هذه الأسئلة هي ما يحتاجونه ليعطوك سعراً بدل تقدير."]);
-    database(true, { ...ROW, status: "open", published_at: "2026-10-23T07:00:00Z" });
-    const open = all(await run("api", ID, "1"), MeShell).map((e) => e.props.lede);
-    expect(open).toEqual(["نُشر طلبك بالفعل والمقاولون يرونه. هذه الأسئلة هي ما يحتاجونه ليعطوك سعراً بدل تقدير."]);
-    // Any other state a saved brief link can reach is told neither (the W-2m review's N1).
-    for (const status of ["rejected", "closed", "completed", "inProgress"]) {
-      database(true, { ...ROW, status });
-      expect(all(await run("api", ID, "1"), MeShell).map((e) => e.props.lede), status).toEqual(["هذه الأسئلة هي ما يحتاجه المقاولون ليعطوك سعراً بدل تقدير."]);
-    }
-    database(true);
     const plain = all(await run("api", ID), MeShell).map((e) => [e.props.title, e.props.lede]);
-    expect(plain).toEqual([["تعديل الطلب", "تعديل أي جزء من الطلب. المقاولون الذين قدّموا عروضاً سيُبلَّغون بالتغيير."]]);
+    expect(plain).toEqual([["تعديل الطلب", "عدّل وأعد الإرسال؛ يُرسل كمشروع جديد للمراجعة"]]);
+    const page = read("app/me/requests/[date]/edit/page.tsx");
+    expect(page).toContain('const EDIT_LEDE = "عدّل وأعد الإرسال؛ يُرسل كمشروع جديد للمراجعة";');
+    // The page takes no query at all now: the follow-on from the funnel's thin request, its lede and its title are deleted.
+    for (const gone of ["enrich", "searchParams", "أكمل تفاصيل مشروعك", "تعديل أي جزء من الطلب", "enrichLede"]) expect(page, gone).not.toContain(gone);
+  });
+
+  it("a project nobody edits draws no form, but the app's sentence and a way back: open, closed by hand and waiting say `edit_locked`; hired ones `edit_hired` (D4 asks it first)", async () => {
+    const { RequestForm } = await import("@/components/me/RequestForm");
+    const { apiMessage } = await import("@/lib/api/messages");
+    const LOCKED = "لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره";
+    const HIRED = "لا يمكن تعديل المشروع بعد قبول أحد العروض";
+    expect(apiMessage("edit_locked")).toBe(LOCKED);
+    expect(apiMessage("edit_hired")).toBe(HIRED);
+    const said = async (over: Record<string, unknown>) => {
+      database(true, { ...ROW, ...over });
+      const page = await run("api", ID);
+      expect(all(page, RequestForm), JSON.stringify(over)).toEqual([]);
+      return withProp(page, "data-edit-locked").map((e) => e.props.children);
+    };
+    for (const over of [{ status: "open", published_at: "2026-10-23T07:00:00Z" }, { status: "pending" }, { status: "closed" }]) expect(await said(over), JSON.stringify(over)).toEqual([LOCKED]);
+    for (const over of [{ status: "inProgress" }, { status: "completed" }, { status: "closed", cancelled_at: "2026-10-25T07:00:00Z" }]) expect(await said(over), JSON.stringify(over)).toEqual([HIRED]);
+    // A way back to «مشاريعي», and nothing sent: the page reads the project and no catalogue.
+    const AppLink = (await import("@/components/nav/AppLink")).AppLink;
+    database(true, { ...ROW, status: "open" });
+    server.statements.length = 0;
+    expect(all(await run("api", ID), AppLink).map((e) => [e.props.href, e.props.children])).toEqual([["/me/requests", ["→ ", "مشاريعي"]]]);
+    expect(server.statements.some((s) => s.text.includes("FROM cities") || s.text.includes("FROM trades"))).toBe(false);
+  });
+
+  it("a project a report's takedown hid, and that still stands, opens PREFILLED through core's myRequestOrTakedownById — status and note as it kept them, `takenDown` for the form; hired, it says `edit_hired`", async () => {
+    const { RequestForm } = await import("@/components/me/RequestForm");
+    database(true, { ...ROW, status: "open", review_note: "", taken_down: true });
+    const [form] = all(await run("api", ID), RequestForm).map((e) => e.props);
+    expect(form.existing).toMatchObject({ date: ID, status: "open", takenDown: true, services: ["سباك", "نقل عفش"] });
+    const project = server.statements.find((s) => s.text.includes("FROM requests r"));
+    // The takedown door: the row's own deleted_at is the report's takedown, not a withdrawal, and its replacement does not exist.
+    expect(project?.text).toContain("my_content_taken_down('askedService', r.id, r.deleted_at)");
+    expect(project?.text).toContain("NOT EXISTS (SELECT 1 FROM requests n WHERE n.replaces = r.id)");
+    database(true, { ...ROW, status: "inProgress", taken_down: true });
+    const hired = await run("api", ID);
+    expect(all(hired, RequestForm)).toEqual([]);
+    expect(withProp(hired, "data-edit-locked").map((e) => e.props.children)).toEqual(["لا يمكن تعديل المشروع بعد قبول أحد العروض"]);
+    // The offers, plan and accepted pages keep `myRequestById`, which reads no hidden project (the takedown's one-row read is core's).
+    expect(read("lib/data/myProjectOffers.ts")).toContain("await myRequestById(tx, id)");
+    expect(read("lib/data/myProjectOffers.ts")).not.toContain("myRequestOrTakedownById");
+    expect(repo("backend/core/src/request-write.ts")).toContain("export async function myRequestById(");
+  });
+
+  it("an old address of a project its customer REPLACED opens the replacement's page (core's replacementOf, one more key read on that miss); a stranger's gets none, and no id asks nothing", async () => {
+    const NEW = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77";
+    database(false, ROW, NEW);
+    await expect(run("api", ID)).rejects.toThrow(`NEXT_REDIRECT /me/requests/${NEW}`);
+    const asked = server.statements.filter((s) => s.text.includes("WITH RECURSIVE chain"));
+    expect(asked.map((s) => s.values)).toEqual([[ID]]);
+    expect(asked[0].text).toContain("o.customer_id = app_account_id() AND n.customer_id = app_account_id()");
+    database(false, ROW, null);
+    await expect(run("api", ID)).rejects.toThrow("NEXT_NOT_FOUND");
+    server.statements.length = 0;
+    database(false, ROW, NEW);
+    await expect(run("api", "not-an-id")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(server.statements.some((s) => s.text.includes("WITH RECURSIVE chain"))).toBe(false);
+    // The project's own page does the same (a notice or a chat header links to the id it was made with); the others keep none.
+    expect(read("app/me/requests/[date]/page.tsx")).toContain("const to = await replacedProjectOf(serviceDate);");
+    expect(read("lib/data/myProjectOffers.ts")).toContain("export async function replacedProjectOf(id: string)");
   });
 
   it("a Firebase build reads the customer's own document, and opens the form with the link as stored, never the new backend", async () => {
     const { RequestForm } = await import("@/components/me/RequestForm");
     server.phone = "+966590008020";
-    server.doc = { serviceDetails: "تسريب", location: "الرياض", status: "open", isOpen: true, locationUrl: APPLE, customerName: "عميل", customerImageUrl: "" };
+    server.doc = { serviceDetails: "تسريب", location: "الرياض", status: "rejected", isOpen: false, locationUrl: APPLE, customerName: "عميل", customerImageUrl: "" };
     const page = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
     const [form] = all(page, RequestForm).map((e) => e.props);
     expect(form).toMatchObject({ phone: "+966590008020", owner: { phone: "+966590008020", name: "عميل", imageUrl: "" }, existingLink: APPLE });
@@ -225,6 +292,11 @@ describe("the edit page, run with its server reads stood in", () => {
     expect((form.existing as { date: string }).date).toBe("2026-10-23 09:00:00.000000");
     expect(server.docPaths).toEqual(["users/+966590008020/askedServices/2026-10-23 09:00:00.000000"]);
     expect(server.asked).toEqual(["currentPhone", "adminDb"]);
+    // An open project on Firebase is not edited either (nothing there is ever refused by a moderator): the sentence, no form.
+    server.doc = { ...server.doc, status: "open", isOpen: true };
+    const locked = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
+    expect(all(locked, RequestForm)).toEqual([]);
+    expect(withProp(locked, "data-edit-locked").map((e) => e.props.children)).toEqual(["لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره"]);
     server.doc = null;
     await expect(run("firebase", "x")).rejects.toThrow("NEXT_NOT_FOUND");
   });
@@ -236,7 +308,7 @@ describe("the new backend's edit, as the app's API build sends one (D4)", () => 
     const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
     const { askedServiceFromJson } = await import("@/lib/models/askedService");
     const existing = askedServiceFromJson({}, { id: ID });
-    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: true });
+    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: true, id: ID });
     expect(calls.filter((c) => c.call.startsWith("PATCH"))).toEqual([{
       call: `PATCH /api/v1/requests/${ID}`,
       body: {
@@ -259,6 +331,53 @@ describe("the new backend's edit, as the app's API build sends one (D4)", () => 
     const keys = [...block.matchAll(/^ {6}(\w+): /gm)].map((m) => m[1]);
     expect(keys).toHaveLength(17);
     expect(Object.keys(drafted.ok ? drafted.body : {}).sort()).toEqual(keys.filter((k) => k !== "siteUploadIds" && k !== "inspirationUploadIds").sort());
+  });
+
+  it("D4 makes a NEW project and answers its id (0511): the save hands it to the page, the same id for a repeat of the call, and an answer with no id is no project the page could open", async () => {
+    const NEW = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77";
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    const { askedServiceFromJson } = await import("@/lib/models/askedService");
+    const existing = askedServiceFromJson({}, { id: ID });
+    api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: [200, { id: NEW, status: "pending" }] });
+    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: true, id: NEW });
+    // A repeat of the same call (a double tap, a retry after a timeout): the server answers the SAME new id, whatever it became.
+    api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: [200, { id: NEW, status: "open" }] });
+    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: true, id: NEW });
+    // The app throws `invalid` for a 200 that carries no id (requests_writes.dart), and its table says «أحد الحقول غير صحيح»: opens nothing.
+    for (const body of [null, {}, { id: "" }, { id: 7 }]) {
+      api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: [200, body] });
+      expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT), JSON.stringify(body)).toEqual({ ok: false, message: "أحد الحقول غير صحيح" });
+    }
+    expect(repo("mobile-app/lib/data/api/api_messages.dart")).toContain("'invalid': 'أحد الحقول غير صحيح',");
+    const dart = repo("mobile-app/lib/data/api/requests_writes.dart");
+    expect(dart).toContain("Future<String> updateContent(AskedService request) async {");
+    expect(dart).toContain("if (id is! String || id.isEmpty) throw const ApiException(0, 'invalid');");
+  });
+
+  it("the two refusals of 0511, in the app's words: a project nobody edits (409 `edit_locked`) and a fifth replacement within the hour (429 `replace_limit`: said, never retried)", async () => {
+    const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
+    const { askedServiceFromJson } = await import("@/lib/models/askedService");
+    const existing = askedServiceFromJson({}, { id: ID });
+    const LOCKED = "لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره";
+    const LIMIT = "أعدت إرسال المشروع مرات كثيرة. حاول مرة أخرى بعد قليل";
+    // The Dart's own tables hold the words (apiMessages.test.ts holds the site's to them); the engine says what the table says.
+    const table = repo("mobile-app/lib/data/api/api_messages.dart");
+    expect(table.split(`'edit_locked': '${LOCKED}',`)).toHaveLength(3);
+    expect(table.split(`'replace_limit': '${LIMIT}',`)).toHaveLength(2);
+    const locked = [409, { error: { code: "conflict", reason: "edit_locked" } }] as const;
+    let calls = api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: locked as unknown as Answer });
+    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: false, message: LOCKED, refusal: { status: 409, error: locked[1].error } });
+    const limit = [429, { error: { code: "replace_limit" } }] as const;
+    calls = api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: limit as unknown as Answer });
+    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: false, message: LIMIT, refusal: { status: 429, error: limit[1].error } });
+    // Neither names a field, so the form says the line (problemsFromApi names none); and the 429 sent ONE PATCH, nothing read again.
+    const { problemsFromApi } = await import("@/lib/models/requestDraftRules");
+    expect(problemsFromApi({ status: 409, error: locked[1].error })).toEqual([]);
+    expect(problemsFromApi({ status: 429, error: limit[1].error })).toEqual([]);
+    expect(calls.filter((c) => c.call.startsWith("PATCH"))).toHaveLength(1);
+    expect(calls.filter((c) => c.call.startsWith("GET /api/v1/me/requests"))).toEqual([]);
+    expect(repo("backend/api/src/request-routes.ts")).toContain("'edit_locked'");
+    expect(repo("backend/api/src/request-routes.ts")).toContain("'replace_limit'");
   });
 
   it("an edit's photo with no upload is the server's to judge; a new project's is refused before sending, as before", async () => {
@@ -311,9 +430,9 @@ describe("the form and the funnel", () => {
     expect(form.match(/وصلك/g) ?? []).toEqual([]);
   });
 
-  it("the count in its Arabic form, as the app's offersBeforeEditLine (phone's batch B1: it said «وصلك 25 عروض»)", async () => {
+  it("the count in its Arabic form, as the app's offersBeforeEditLine (phone's batch B1: it said «وصلك 25 عروض»), and what the save does since 0511: a NEW project, the old one deleted, its offers ended", async () => {
     const { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } = await import("@/lib/models/offersBeforeEdit");
-    const rest = "على هذا الطلب، وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟";
+    const rest = "على هذا الطلب. إعادة الإرسال تُنشئ مشروعًا جديدًا للمراجعة وتحذف هذا المشروع، فتنتهي العروض عليه ويُبلَّغ أصحابها، ولهم أن يقدّموا عروضهم على المشروع الجديد بعد نشره. هل تريد المتابعة؟";
     expect(OFFERS_BEFORE_EDIT_TITLE).toBe("لديك عروض على هذا الطلب");
     // Past a hundred the last two digits decide, and a hundred itself takes the singular without its tanween (the app's
     // d34c6c5e): «وصلك 100 عرض», «وصلك 103 عروض», «وصلك 112 عرضًا».
@@ -323,8 +442,12 @@ describe("the form and the funnel", () => {
       `وصلك 112 عرضًا ${rest}`,
     ]);
     const dart = repo("mobile-app/lib/ui/pages/request_form_page.dart");
-    expect(dart).toContain("'وصلك ${arabicCounted(offers, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا'])} على هذا الطلب، '");
-    expect(dart).toContain("'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟';");
+    expect(dart).toContain("'وصلك ${arabicCounted(offers, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا'])} على هذا الطلب. '");
+    expect(dart).toContain("'إعادة الإرسال تُنشئ مشروعًا جديدًا للمراجعة وتحذف هذا المشروع، فتنتهي العروض عليه ويُبلَّغ أصحابها، '");
+    expect(dart).toContain("'ولهم أن يقدّموا عروضهم على المشروع الجديد بعد نشره. هل تريد المتابعة؟';");
+    // The old words, «وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة», are gone from both.
+    expect(dart).not.toContain("وسُعّرت على تفاصيله الحالية");
+    expect(offersBeforeEditLine(3)).not.toContain("وسُعّرت على تفاصيله الحالية");
     const counted = repo("mobile-app/lib/ui/widgets/notifications/arabic_relative_time.dart");
     expect(counted).toMatch(/if \(count == 1\) return forms\[0\];\s*if \(count == 2\) return forms\[1\];\s*final int tail = count % 100;\s*if \(tail >= 3 && tail <= 10\) return '\$count \$\{forms\[2\]\}';\s*if \(tail >= 11\) return '\$count \$\{forms\[3\]\}';\s*return '\$count \$\{_withoutTanween\(forms\[3\]\)\}';/);
     // The site's arabicCounted (the card's offers, a chat's age) is the same one rule, never a copy of it.

@@ -45,8 +45,9 @@ export interface RequestKept {
 }
 
 /** A refused save: the line the form says when the refusal names no field, and — from the new backend — the refusal
- *  itself, which names the fields it is about (problemsFromApi, the app's 0e727bc7). */
-export type RequestSaveResult = { ok: true } | { ok: false; message: string; refusal?: RequestRefusal };
+ *  itself, which names the fields it is about (problemsFromApi, the app's 0e727bc7). An edit that landed carries the NEW project's
+ *  id (0511: «عدّل وأعد الإرسال» makes a new project and deletes the old one): the page opens THAT id. */
+export type RequestSaveResult = { ok: true; id?: string } | { ok: false; message: string; refusal?: RequestRefusal };
 
 export interface RequestEngine {
   /** Where the form opens once a project is saved: the customer's list, where this build has one. */
@@ -57,7 +58,8 @@ export interface RequestEngine {
   similarOpen(details: string, owner: RequestOwner | null): Promise<boolean>;
   /** A new project, born pending. */
   publish(fields: RequestFields, owner: RequestOwner | null): Promise<RequestSaveResult>;
-  /** The customer's own edit; on the new backend with what it carries back unasked. */
+  /** The customer's edit of a project a moderator refused or took down (0511): a NEW pending project in its place, whose id it
+   *  answers; on the new backend with what it carries back unasked. */
   save(existing: AskedServiceModel, fields: RequestFields, owner: RequestOwner | null, kept?: RequestKept): Promise<RequestSaveResult>;
   /** An open project closed, or a closed one reopened (W-2n). `id` is the project's own: Firebase's stamp under the
    *  customer's number, the new backend's id. */
