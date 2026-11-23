@@ -148,11 +148,24 @@ void main() {
     expect(<List<String>>[open.calls, onlooker.calls], <List<String>>[<String>['fetch'], <String>['fetch']]);
   });
 
-  test('ON RECORD is taken: a rating that landed, and a project the store says is already reviewed (the dedupe working)', () async {
+  test('ON RECORD is taken: a rating that landed', () async {
     final RatingSend landed = await (await _loaded(_Store(_plan()))).sendRating(5);
-    expect(<Object?>[landed.taken, landed.refused, landed.retry], <Object?>[true, null, null]);
-    final RatingSend already = await (await _loaded(_Store(_plan(), refusal: const AlreadyReviewedException()))).sendRating(5);
-    expect(<Object?>[already.taken, already.refused, already.retry], <Object?>[true, null, null]);
+    expect(<Object?>[landed.taken, landed.already, landed.onRecord, landed.refused, landed.retry], <Object?>[true, false, true, null, null]);
+  });
+
+  test('A PROJECT THE SERVER SAYS IS ALREADY REVIEWED (F4 409; another phone, the site or the profile filed first) is NOT taken (G1): the words just sent were not kept, so the person is told «سبق أن قيّمت هذا المشروع» and not thanked — and the side is marked, so the prompt stops', () async {
+    final _Store store = _Store(_plan(), refusal: const AlreadyReviewedException());
+    final ProjectPlanCubit cubit = await _loaded(store);
+    final RatingSend already = await cubit.sendRating(5, body: 'كلمات جديدة');
+    expect(<Object?>[already.taken, already.already, already.onRecord, already.refused, already.retry],
+        <Object?>[false, true, true, kPlanRatingAlready, null]);
+    final ProjectPlanReady state = cubit.state as ProjectPlanReady;
+    expect(<Object?>[state.plan!.ratedByCustomer, state.plan!.shouldRequestRating, state.actionError, state.saving], <Object?>[true, false, null, false]);
+
+    // The contractor's side, the same.
+    final _Store theirs = _Store(_plan(role: 'contractor'), refusal: const AlreadyReviewedException());
+    final RatingSend theirAlready = await (await _loaded(theirs)).sendRating(4);
+    expect(<Object?>[theirAlready.taken, theirAlready.refused], <Object?>[false, kPlanRatingAlready]);
   });
 
   test('A PROJECT ALREADY REVIEWED (F4 409) is the say on record: the side is marked and the prompt stops', () async {
@@ -160,6 +173,13 @@ void main() {
     final ProjectPlanCubit cubit = await _loaded(store);
     expect(await cubit.rateContractor(5), isTrue);
     expect(<bool>[_shown(cubit).ratedByCustomer, _shown(cubit).shouldRequestRating], <bool>[true, false]);
+
+    // The bool doors mean «the side's say is on record», by these words or by earlier ones: the role-routed one and the contractor's too.
+    final ProjectPlanCubit routed = await _loaded(_Store(_plan(), refusal: const AlreadyReviewedException()));
+    expect(await routed.submitRating(5), isTrue);
+    final ProjectPlanCubit contractor = await _loaded(_Store(_plan(role: 'contractor'), refusal: const AlreadyReviewedException()));
+    expect(await contractor.rateCustomer(5), isTrue);
+    expect(_shown(contractor).ratedByContractor, isTrue);
   });
 
   test("THE ROLE IS THE SCHEDULE'S: the contractor cannot file the customer's rating, nor the customer the contractor's", () async {

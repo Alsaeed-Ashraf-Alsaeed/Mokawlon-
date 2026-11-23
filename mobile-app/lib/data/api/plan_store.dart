@@ -72,25 +72,40 @@ class RatingRefusedException implements Exception {
 }
 
 /// What one rating's send came to, for the page that opened the box to act on:
-/// * [taken]: on record (it landed, or the project already had it), and the box closes;
+/// * [taken]: on record (it landed), and the box closes: the page thanks;
 /// * [refused]: it can never succeed (the store refused it by name, or the schedule no longer owes it): the box closes and the page
 ///   says it;
+/// * [already]: refused too, with [refused] saying «سبق أن قيّمت هذا المشروع», but the person's say IS on record (another phone, the
+///   site or the profile filed one first, and the server kept those words, not these): the side is marked rated so the prompt stops, and
+///   the page does not thank them for words the server did not keep;
 /// * [retry]: worth another try (no network, the server's fault): the box stays open with everything in it and says it itself.
 class RatingSend {
   const RatingSend.taken()
       : taken = true,
+        already = false,
         refused = null,
         retry = null;
   const RatingSend.refused(String say)
       : taken = false,
+        already = false,
+        refused = say,
+        retry = null;
+  const RatingSend.already(String say)
+      : taken = false,
+        already = true,
         refused = say,
         retry = null;
   const RatingSend.retry(String say)
       : taken = false,
+        already = false,
         refused = null,
         retry = say;
 
   final bool taken;
+  final bool already;
   final String? refused;
   final String? retry;
+
+  /// The side's say is on record, by these words or by earlier ones: the prompt stops asking.
+  bool get onRecord => taken || already;
 }

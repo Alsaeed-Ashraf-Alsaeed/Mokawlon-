@@ -396,7 +396,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// The customer rating the contractor they hired: the stars, the words, and the contractor's four detailed scores
   /// ([ReviewCriterion.ofContractor]), each optional, as the box «قيّم هذا المقاول» takes them everywhere else.
   Future<bool> rateContractor(double rate, {String body = '', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) async =>
-      (await _submitRating(rate, asCustomer: true, body: body, criteria: criteria)).taken;
+      (await _submitRating(rate, asCustomer: true, body: body, criteria: criteria)).onRecord;
 
   /// The contractor rating the customer they worked for.
   ///
@@ -407,12 +407,12 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// The customer's four ([ReviewCriterion.ofCustomer]: وضوح المتطلبات، الالتزام بالدفعات، سرعة التجاوب، الالتزام بالاتفاق) go with
   /// the stars, as the box «قيّم العميل» sends them.
   Future<bool> rateCustomer(double rate, {String body = '', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) async =>
-      (await _submitRating(rate, asCustomer: false, body: body, criteria: criteria)).taken;
+      (await _submitRating(rate, asCustomer: false, body: body, criteria: criteria)).onRecord;
 
   /// Whichever rating this viewer's role entitles them to leave, with the words they wrote, if
-  /// any (F4's optional `body`), and the detailed scores of that side's box (F4's optional `criteria`). True only once it is on record.
+  /// any (F4's optional `body`), and the detailed scores of that side's box (F4's optional `criteria`). True once the side's say is on record, by these words or by earlier ones (the prompt stops).
   Future<bool> submitRating(double rate, {String body = '', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) async =>
-      (await sendRating(rate, body: body, criteria: criteria)).taken;
+      (await sendRating(rate, body: body, criteria: criteria)).onRecord;
 
   /// [submitRating], and what it came to ([RatingSend]): on record, refused for good (the box closes and the page says why), or worth
   /// another try (the box says why and keeps everything). A failure is told through this return value and never through
@@ -464,6 +464,8 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
     emit(current.copyWith(saving: true, clearActionError: true));
     try {
+      // The server's 409 «already reviewed»: this person's say is on record, but NOT these words.
+      bool already = false;
       try {
         final RateModel review = RateModel(
           // Whoever is looking at this plan is the rater, by definition.
@@ -483,12 +485,16 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
         await _store.rate(review);
       } on AlreadyReviewedException {
         // The same person already reviewed this project through the profile
-        // composer — the two doors now write the same document id, which is
-        // exactly the dedupe working. Their say is on record; fall through and
-        // set the plan's flag so the prompt stops asking. The review is the
-        // record (F2 answers whether one is written).
+        // composer, another phone or the site — the doors write the same
+        // document id, which is exactly the dedupe working. Their say is on
+        // record; fall through and set the plan's flag so the prompt stops
+        // asking. The review is the record (F2 answers whether one is
+        // written). But the words just sent were NOT kept, so the person is
+        // told so, once, and not thanked for them (the Opus review's G1).
+        already = true;
       }
-      if (isClosed) return const RatingSend.taken();
+      final RatingSend done = already ? const RatingSend.already(kPlanRatingAlready) : const RatingSend.taken();
+      if (isClosed) return done;
 
       if (asCustomer) {
         plan.ratedByCustomer = true;
@@ -498,7 +504,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       emit(ProjectPlanReady(plan: plan));
 
       // The review door tells the other party itself (0271).
-      return const RatingSend.taken();
+      return done;
     } on RatingRefusedException catch (e) {
       // Refused by name: it would say the same again, so nothing keeps the box open for it.
       if (!isClosed) emit(current.copyWith(saving: false));

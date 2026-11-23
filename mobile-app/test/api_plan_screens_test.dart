@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/plan_store.dart';
 import 'package:real_state/data/api/plans_api.dart';
+import 'package:real_state/data/api/project_reviews.dart' show AlreadyReviewedException;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
@@ -408,6 +409,20 @@ void main() {
     expect(find.text('التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة'), findsOneWidget, reason: 'said once, by the page');
     expect(find.byKey(const ValueKey<String>('planRateButton')), findsOneWidget, reason: 'nothing was taken: the card is as it was');
     expect(find.text('شكرًا على تقييمك'), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('THE SERVER SAYS «ALREADY REVIEWED» (a customer who rated from another phone or the site, then sends new words from this still-open page, G1): the box closes, the page says «سبق أن قيّمت هذا المشروع» once and does NOT thank for words the server did not keep, and the prompt stops asking', (WidgetTester tester) async {
+    final _Store store = await openedAsCustomer(tester);
+    store.refuseRate = const AlreadyReviewedException();
+    await tester.tap(find.text('أرسل التقييم'));
+    await _settle(tester);
+    expect(store.calls, <String>['fetch', 'rate 5.0']);
+    expect(find.byType(ReviewComposerSheet), findsNothing, reason: 'a retry could never succeed: the box closes');
+    expect(find.text('سبق أن قيّمت هذا المشروع'), findsOneWidget, reason: 'said once, by the page');
+    expect(find.text('شكرًا على تقييمك'), findsNothing, reason: 'not thanked for words the server did not keep');
+    expect(find.byKey(const ValueKey<String>('planRateButton')), findsNothing, reason: 'the side is marked rated: the prompt stops');
+    expect(find.text('شكرًا، تم تسجيل تقييمك لهذا المقاول.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
   });
 
