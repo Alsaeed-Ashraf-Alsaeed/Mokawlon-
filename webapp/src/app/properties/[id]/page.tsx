@@ -244,7 +244,14 @@ export default async function PropertyPage({ params }: Params) {
                   )}
                 </HiddenFromOwner>
                 <div className="flex gap-2.5">
-                  {widgets.save && itemId && <SaveToggle kind="savedProperties" itemId={itemId} />}
+                  {/* No heart on one's own advert (the app's `_ownKnown && !_own`; the owner, 23 Nov 2026, pathwalk item 19:
+                      «nothing an owner cannot use on his own item»): drawn once the owner-only read has said it is not the
+                      visitor's, never for the moment before it. */}
+                  {widgets.save && itemId && (
+                    <HiddenFromOwner owned={signIn === "api" && p.saveKey ? { propertyId: p.saveKey } : null} waits>
+                      <SaveToggle kind="savedProperties" itemId={itemId} />
+                    </HiddenFromOwner>
+                  )}
                   <ShareButton title={p.title} className="btn btn-quiet flex-1" />
                 </div>
               </div>
@@ -437,8 +444,14 @@ export default async function PropertyPage({ params }: Params) {
                 <ReportOrBlock subject={{ content: { kind: "property", id: p.saveKey } }} />
               </HiddenFromOwner>
             )}
-            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). */}
-            {signIn === "api" && p.saveKey && <ModeratorTakedown kind="property" id={p.saveKey} />}
+            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). Never on his OWN
+                advert, where it would hide his own ad from himself (the app's `_ownKnown && !_own`; the owner, 23 Nov 2026, item
+                19): drawn once the owner-only read has said it is not his. */}
+            {signIn === "api" && p.saveKey && (
+              <HiddenFromOwner owned={{ propertyId: p.saveKey }} waits>
+                <ModeratorTakedown kind="property" id={p.saveKey} />
+              </HiddenFromOwner>
+            )}
           </div>
         </div>
         </PropertyLiveIsland>

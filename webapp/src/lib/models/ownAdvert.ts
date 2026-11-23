@@ -44,6 +44,18 @@ export function isOwnersAnswer(r: ApiResult<unknown>, o: Owned): boolean {
 }
 
 /**
+ * Whether what a place hides from an item's owner is drawn, given what the owner-only read has answered so far (`answer`: null
+ * before the first one, then whether it said the item is the visitor's). The contact is drawn until the answer says it is theirs:
+ * its owner sees it for one request's time, and a buyer never waits on it. What `waits` — the heart and a moderator's
+ * «إخفاء المحتوى», which make no sense on one's own item (the app's `_ownKnown`; the owner, 23 Nov 2026, pathwalk item 19) — is
+ * drawn only once the answer says it is NOT theirs. An answer that says nothing (a refusal, no network) is «not theirs»
+ * (`isOwnersAnswer`), as the app's `ownsOnServer` reads a failed read.
+ */
+export function drawsBesideOwner(answer: boolean | null, waits: boolean): boolean {
+  return answer === null ? !waits : !answer;
+}
+
+/**
  * The account id the visitor's own account (B1, GET /me) names, or '' for any answer that is not a 200 with one — a refusal,
  * a lapsed sign-in, no answer at all. What the offer sheet keys its draft by (`quoteDraft|<account>|<project>`): ''
  * keeps no draft, which is the right outcome of every answer that says nothing about who is signed in.

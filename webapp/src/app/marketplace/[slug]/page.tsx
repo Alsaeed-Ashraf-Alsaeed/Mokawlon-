@@ -331,10 +331,16 @@ export default async function ListingPage({ params }: Params) {
               </HiddenFromOwner>
             )}
 
-            {/* The app's bar: the heart and «مشاركة». The heart (SITE-SAVE-LISTING) to everyone signed in, the seller too,
-                by the API's id (L2/L3, kind listing); the gate draws nothing to a visitor signed out, as on every page. */}
+            {/* The app's bar: the heart and «مشاركة». The heart (SITE-SAVE-LISTING) to everyone signed in but the seller, by the
+                API's id (L2/L3, kind listing): none on one's own listing (the app's `_ownKnown && !_own`; the owner, 23 Nov 2026,
+                pathwalk item 19: «nothing an owner cannot use on his own item»), drawn once the owner-only read has said it is
+                not the visitor's. The gate draws nothing to a visitor signed out, as on every page. */}
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              {signInFrom(process.env) === "api" && l.advertKey && <SaveToggle kind="savedGoods" itemId={l.advertKey} />}
+              {signInFrom(process.env) === "api" && l.advertKey && (
+                <HiddenFromOwner owned={{ listingId: l.advertKey }} waits>
+                  <SaveToggle kind="savedGoods" itemId={l.advertKey} />
+                </HiddenFromOwner>
+              )}
               <ListingShare
                 facts={{ title: l.title, city: l.city, district: l.district, priceLabel: price }}
                 path={l.canonicalPath}
@@ -394,8 +400,14 @@ export default async function ListingPage({ params }: Params) {
                   <ReportOrBlock subject={{ content: { kind: "listing", id: l.advertKey } }} />
                 </HiddenFromOwner>
               )}
-              {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). */}
-              {signInFrom(process.env) === "api" && l.advertKey && <ModeratorTakedown kind="listing" id={l.advertKey} />}
+              {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). Never on his own
+                  listing, where it would hide his own item from himself (the owner, 23 Nov 2026, item 19): drawn once the
+                  owner-only read has said it is not his. */}
+              {signInFrom(process.env) === "api" && l.advertKey && (
+                <HiddenFromOwner owned={{ listingId: l.advertKey }} waits>
+                  <ModeratorTakedown kind="listing" id={l.advertKey} />
+                </HiddenFromOwner>
+              )}
             </div>
           </div>
 

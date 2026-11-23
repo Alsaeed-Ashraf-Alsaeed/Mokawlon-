@@ -242,8 +242,15 @@ export default async function AdPage({ params }: Params) {
                 shared read on a live page, from the page's own read on the owner's page off the board. */}
             {signInFrom(process.env) === "api" && ad.advertKey && <LiveAdDelete adId={ad.advertKey} />}
             {ad.ownerAdId && <AdOwnerDelete adId={ad.ownerAdId} />}
-            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). */}
-            {signInFrom(process.env) === "api" && ad.advertKey && <ModeratorTakedown kind="ad" id={ad.advertKey} />}
+            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). Never on his OWN
+                advert, where it would hide his own item from himself and its publisher has «حذف» beside it (the app's
+                `_ownKnown && !_own`; the owner, 23 Nov 2026, pathwalk item 19): drawn once the owner-only read has said it is
+                not his. */}
+            {signInFrom(process.env) === "api" && ad.advertKey && (
+              <HiddenFromOwner owned={{ adId: ad.advertKey }} waits>
+                <ModeratorTakedown kind="ad" id={ad.advertKey} />
+              </HiddenFromOwner>
+            )}
           </div>
           <div className="min-w-0 lg:col-start-1 lg:row-start-1">
             {ad.images.length > 0 ? (

@@ -22,12 +22,18 @@
  * counts: an earlier one landing after it is dropped.
  *
  * `owned` null draws the contact as before: a build for Firebase, or a page with no id on the new backend.
+ *
+ * `waits` is for what makes no sense on one's own item and must not be drawn for the moment before the answer — the heart
+ * and a moderator's «إخفاء المحتوى» (the app's `_ownKnown`, the owner, 23 Nov 2026, pathwalk item 19: «nothing an owner
+ * cannot use on his own item»): a signed-in visitor sees them only once the answer says the item is not theirs. A guest is
+ * nobody's owner and is asked nothing, so a guest's are drawn at once (they draw nothing for a guest anyway); an answer that
+ * says nothing either way (a refusal, no network) is «not theirs», as the app reads it.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ApiResult } from "@/lib/api/client";
 import { askIfMine } from "@/lib/api/ownAdvert";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
-import { isOwnersAnswer, ownerReadPath, type Owned } from "@/lib/models/ownAdvert";
+import { drawsBesideOwner, isOwnersAnswer, ownerReadPath, type Owned } from "@/lib/models/ownAdvert";
 
 /** What of the page's document these read: the tab coming back into view. */
 type Tab = Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState">;
@@ -71,18 +77,19 @@ export function askAndReadOnReturn<T>(
   };
 }
 
-export function HiddenFromOwner({ owned, children }: { owned: Owned | null; children: React.ReactNode }) {
+export function HiddenFromOwner({ owned, waits = false, children }: { owned: Owned | null; waits?: boolean; children: React.ReactNode }) {
   const marked = useSyncExternalStore(subscribeHere, () => holdsSignIn(document.cookie), () => false);
   if (!owned || !marked) return <>{children}</>;
   return (
-    <AskedOnce key={`${ownerReadPath(owned)} ${Object.values(owned).join("")}`} owned={owned}>
+    <AskedOnce key={`${ownerReadPath(owned)} ${Object.values(owned).join("")}`} owned={owned} waits={waits}>
       {children}
     </AskedOnce>
   );
 }
 
-function AskedOnce({ owned, children }: { owned: Owned; children: React.ReactNode }) {
-  const [mine, setMine] = useState(false);
+function AskedOnce({ owned, waits, children }: { owned: Owned; waits: boolean; children: React.ReactNode }) {
+  // `null` until the first answer (`drawsBesideOwner`).
+  const [mine, setMine] = useState<boolean | null>(null);
   useEffect(() => askNowAndOnReturn(owned, setMine), [owned]);
-  return mine ? null : <>{children}</>;
+  return drawsBesideOwner(mine, waits) ? <>{children}</> : null;
 }

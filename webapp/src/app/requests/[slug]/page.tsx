@@ -256,9 +256,14 @@ export default async function RequestPage({ params }: Params) {
                     <ReadinessCard readiness={readiness} />
                   </HiddenFromOwner>
                 )}
+                {/* No bookmark on one's own project (you have «مشاريعي»; the app's `_ownKnown && !(_isOwner || _mineOnServer)`;
+                    the owner, 23 Nov 2026, pathwalk item 19): drawn once the customer's own read has said it is not the
+                    visitor's. The box is gone with nothing in it. */}
                 {actions.save && itemId && (
                   <div className="mt-3 flex gap-2.5 first:mt-0 empty:hidden">
-                    <SaveToggle kind="savedRequests" itemId={itemId} />
+                    <HiddenFromOwner owned={signIn === "api" && request.quoteKey ? { requestId: request.quoteKey } : null} waits>
+                      <SaveToggle kind="savedRequests" itemId={itemId} />
+                    </HiddenFromOwner>
                   </div>
                 )}
               </div>
@@ -287,8 +292,12 @@ export default async function RequestPage({ params }: Params) {
                 <ReportOrBlock subject={{ content: { kind: "request", id: request.quoteKey } }} />
               </HiddenFromOwner>
             )}
-            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept while the project is open; a hired one is refused by request_review (owner, 6 Nov). */}
-            {signIn === "api" && request.quoteKey && request.status === "open" && <ModeratorTakedown kind="request" id={request.quoteKey} />}
+            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept while the project is open; a hired one is refused by request_review (owner, 6 Nov). Never on his OWN project (the app's `_ownKnown`; the owner, 23 Nov 2026, item 19): drawn once the customer's own read has said it is not his. */}
+            {signIn === "api" && request.quoteKey && request.status === "open" && (
+              <HiddenFromOwner owned={{ requestId: request.quoteKey }} waits>
+                <ModeratorTakedown kind="request" id={request.quoteKey} />
+              </HiddenFromOwner>
+            )}
           </aside>
         </div>
       </Container>
