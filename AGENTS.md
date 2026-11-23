@@ -150,14 +150,15 @@ what was true before the action, is not finished.
 
 ## A feature is not done until it is in both
 
-**The site waits until the app is done, and the push hook no longer runs its checks. The owner, 20 November
-2026, first-hand: «keep the site we will do it when the app is 100 done», and, asked whether the hook should stop
-running the site's checks until the site resumes: «Yes, turn them off».** The site lane is paused (the owner told it the
-same day: «when done with this stop with the site, we will continue when I say»). Every lane works on the app and the
-backend, and nobody edits `webapp/`. What an app push leaves the site to catch up on goes into
-`.git/mokawlon-2a/site-phase2/CATCH-UP.md`, one entry per push, so the site lane finds the whole list when it
-resumes. `MK_PREPUSH_WEBAPP=1` runs the site checks on request; resuming the site turns them back on by deleting that
-gate. The two paragraphs below are the rule of 19 to 20 November, kept for that day.
+**The site has resumed, and the push hook runs its checks again, for every lane. The owner, 23 November 2026,
+first-hand, to the site lane: «continue», and, asked whether to resume the site now (catch it up on everything in
+`.git/mokawlon-2a/site-phase2/CATCH-UP.md` and turn the hook's site checks back on so the two cannot drift again):
+«Resume the site now».** The site was paused from 20 to 23 November (the owner, 20 November: «keep the site we will do
+it when the app is 100 done», and «Yes, turn them off» for the hook's site checks); the gate that kept them off
+(`MK_PREPUSH_WEBAPP`) is deleted. The rule of 19 November below is the rule again: only the site lane edits
+`webapp/`, and an app change a site test copies goes out in one push with its site half. An app push the site
+must follow but whose site half is not in the same push still writes its entry in `CATCH-UP.md`, so nothing the app
+changes is lost to the site.
 
 **Phase 2 has begun for the site. The owner, 19 November 2026, first-hand:
 «completing the site by mirroring the app so the site should be the exact same
@@ -173,21 +174,24 @@ yours». Every other lane keeps to the app and the backend, as the rule of 14
 November below says. The rest of this section is the product rule. Its
 `webapp/` half is the site lane's work.
 
-**From 19 to 20 November, the pre-push hook ran the site's typecheck and tests again, for every lane.
-The owner, 19 November 2026: «yes», to turning the site checks back on in the
-push hook for every lane so the app and the site cannot drift apart.** 68 of the
-site's test files read the app's Dart files to hold the site's words to the
-app's. So an app change to one of those words is refused until its site half is
-in the same push.
+**The pre-push hook runs the site's typecheck and tests, for every lane (on from 19 to 20 November, and
+again since 23 November). The owner, 19 November 2026: «yes», to turning the site checks back on in the
+push hook for every lane so the app and the site cannot drift apart.** More than
+200 of the site's test files read the app's Dart files to hold the site's words
+to the app's (68 on 19 November). So an app change to one of those words is
+refused until its site half is in the same push.
 
 * Before you push, run `npx vitest run --maxWorkers=2` from `webapp/`.
 * If a site test fails, do not edit `webapp/`. Send the commit's sha to the site
   lane. The site lane writes the site half as a commit that touches only
   `webapp/` and sends you its sha. You pick it onto your branch and push both
   together.
-* A worktree with no `webapp/node_modules` fails the hook's site checks. Link
-  the main checkout's: `ln -s /Users/elsaid/me/Mokawlon-/webapp/node_modules
-  webapp/node_modules`. Never `npm install` it.
+* A worktree with no `webapp/node_modules`, or no `backend/api/node_modules`,
+  fails the hook's site checks: the site's typecheck and its token test
+  (`accessToken.test.ts`) load `backend/api/src`. Link the main checkout's:
+  `ln -s /Users/elsaid/me/Mokawlon-/webapp/node_modules webapp/node_modules`
+  and `ln -s /Users/elsaid/me/Mokawlon-/backend/api/node_modules
+  backend/api/node_modules`. Never `npm install` them.
 
 **Until phase 2, the app only** (the rule from 14 to 19 November, kept as
 written for its reasons). **The owner's rule, 14 November 2026: "never touch
