@@ -355,6 +355,11 @@ describe("a pin against the place picked above it", () => {
     expect(belongsTo("الرياض", "الرياض", 25.7284, 45.8673), "the geocoder's own word").toBe(true);
     expect(belongsTo("", "الرياض", 24.7, 46.6)).toBe(false);
     expect(belongsTo("بلدة لا وجود لها", "مدينة أخرى", 24.7, 46.6)).toBe(false);
+    // A region whose frame is province-sized (250 km a city): the seat is still 60, so a result in الأحساء is not the Eastern
+    // Province's seat, though it lies inside the province.
+    expect(cityRadiusKm(ownCentre("المنطقة الشرقية")!)).toBe(250);
+    expect(belongsTo("المنطقة الشرقية", "الأحساء", 25.36, 49.59)).toBe(false);
+    expect(belongsTo("المنطقة الشرقية", "الدمام", 26.4207, 50.0888)).toBe(true);
     // The geocoder's spelling folds: «حي الرياض», «الرياض» with a different ة/ه.
     expect(belongsTo("جدة", "حي جدة", 0, 0)).toBe(true);
     expect(belongsTo("المجمعة", "المجمعه", 0, 0)).toBe(true);
@@ -578,6 +583,13 @@ describe("a chosen search result fills the place fields only of the city it is I
     expect(property).toContain("if (filled.district !== district) setDistrict(filled.district);");
     expect(property).not.toContain("isDistrictOf(target");
     expect(property).not.toContain("canonicalCity(picked");
+    // The picker's callback reads nothing of the result's own city or district (that was the bug: the geocoder's city was
+    // the district's judge), and sets the city and the district once each, from what placeFilledBy answered.
+    const callback = property.match(/<LocationPicker[\s\S]*?\n        \/>/)?.[0] ?? "";
+    expect(callback).toContain("placeFilledBy({ city, district }, picked)");
+    expect(callback).not.toMatch(/picked\.(place|neighborhood)/);
+    expect(callback.match(/setDistrict\(/g)).toHaveLength(1);
+    expect(callback.match(/setCity\(/g)).toHaveLength(1);
     const lib = code("lib/mapbox/placeGeo.ts");
     expect(lib).toContain("if (district.trim() === \"\" && belongsTo(city, picked.place ?? \"\", picked.lat, picked.lng)) {");
     expect(lib).toContain("district = districtIn(city, picked.neighborhood ? [picked.neighborhood] : []);");
