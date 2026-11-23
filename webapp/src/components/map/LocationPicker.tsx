@@ -345,13 +345,20 @@ export function LocationPicker({
   // above changes and the pin that stands is now far from the new one, the author is asked whether to keep it. The new
   // district's spot is waited for (one request, cached), and the question is dropped when the pin moved or the place
   // changed again in the meantime: the newer answer is the author's. Not asked where the form gave no way to remove it.
+  //
+  // Asked only of the pin that stood BEFORE the place changed. A pin that arrives with the place, in one update (a draft
+  // restored into a picker that was already mounted behind the step; a chosen result that fills the city, the district and
+  // the pin together), is the author's own choice, judged when it was made: the app's picker is built after its draft is
+  // restored (the form is a PageView that disposes the pages it is not on), so it never asks there.
   const placeSeen = useRef(`${city}|${district}`);
+  const pinSeen = useRef({ lat, lng });
   useEffect(() => {
     const key = `${city}|${district}`;
     if (key === placeSeen.current) return;
     placeSeen.current = key;
     const la = now.current.lat;
     const lo = now.current.lng;
+    if (la !== pinSeen.current.lat || lo !== pinSeen.current.lng) return;
     if (!insideKingdom(la, lo) || !now.current.onClear) return;
     const same = () =>
       mounted.current &&
@@ -366,6 +373,10 @@ export function LocationPicker({
       if (remove && same()) now.current.onClear?.();
     })();
   }, [city, district, ask]);
+  // After the question's own effect, so that effect still sees the pin as it was before this render.
+  useEffect(() => {
+    pinSeen.current = { lat, lng };
+  }, [lat, lng]);
 
   // ---- room to work ------------------------------------------------------
   //
