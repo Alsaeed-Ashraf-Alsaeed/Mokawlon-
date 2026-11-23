@@ -2,7 +2,7 @@
 // the app's API build sends them (mobile-app/lib/data/api/quotes_api.dart): the decision that hires one (D16), a round
 // (D15) and a visit (D17), by either party; and the project confirmed done (D6, requests_writes.dart). Each answers by
 // the API's error model; its words are the engine's.
-import { apiPost, apiRequest, type ApiResult } from "./client";
+import { apiGet, apiPost, apiRequest, type ApiResult } from "./client";
 import { stageHasEnd, type ProposedStage } from "@/lib/models/application";
 
 const quote = (project: string, offer: string) =>
@@ -62,4 +62,23 @@ export function completeProject(project: string, title: string | null, fetcher?:
  *  the project closes for good, and the server tells each hired contractor. */
 export function cancelProject(project: string, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {
   return apiPost<{ status: string }>(`/requests/${encodeURIComponent(project)}/cancel`, {}, fetcher);
+}
+
+/**
+ * The contractor whose offer was accepted, for «إلغاء المشروع» asked from «مشاريعي»'s card, which carries no offers (the app's
+ * `_cancel`, b061ffde3: «the project's offers are read once for it, on this tap»; a read that fails names «المقاول»). GET
+ * /requests/:id/applications (D11), whose `approved` is the accepted quote on every page, wherever it sits in the list: so the
+ * page asked for is the smallest (`limit=1`, one row of the app's fifty) and the answer is the same name. '' when the read
+ * fails, the project is not the visitor's or nobody is hired: the warning then says «المقاول» (cancelProjectWarning). Never throws.
+ */
+export async function hiredContractor(project: string, fetcher?: typeof fetch): Promise<string> {
+  try {
+    const got = await apiGet<{ approved?: { contractor?: { name?: unknown } } | null }>(
+      `/requests/${encodeURIComponent(project)}/applications?limit=1`, fetcher,
+    );
+    const name = got.ok ? got.data.approved?.contractor?.name : undefined;
+    return typeof name === "string" ? name.trim() : "";
+  } catch {
+    return "";
+  }
 }

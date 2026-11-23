@@ -57,6 +57,16 @@ export function ownerMayEdit(status: string, cancelled: boolean): boolean {
   return !(status === "inProgress" || status === "completed" || cancelled);
 }
 
+/**
+ * Whether the work is under way (`AskedService.isInProgress`: an offer is accepted and the hire has not ended): the menu's last
+ * row is then «إلغاء المشروع» in place of «حذف», which the server refuses for a hired project (`request_hired`, «ألغِ المشروع
+ * أولًا»), and the project page's top bar draws no «حذف» (the owner, 22 Nov 2026, «3-fix it» and «4-fix it»; the app's
+ * b061ffde3 and f6239dfca). A cancelled project is closed, not in progress: «حذف» is back.
+ */
+export function workUnderWay(status: string): boolean {
+  return status === "inProgress";
+}
+
 /** One line inside the card, in the colour of what it is about (`MyProjectNotice`). */
 export interface MyProjectNotice {
   kind: "review" | "rejected" | "offers";

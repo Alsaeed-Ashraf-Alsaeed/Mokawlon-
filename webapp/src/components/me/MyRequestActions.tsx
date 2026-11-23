@@ -10,19 +10,30 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
 import {
   CLOSED_SAID, CLOSE_PROJECT_EXPLAINED, CLOSE_PROJECT_QUESTION, DELETED_SAID, DELETE_CONFIRM, DELETE_TITLE, REOPENED_SAID,
-  deleteWarning, editLabel, ownerMayEdit, ownerMayToggleOpen,
+  deleteWarning, editLabel, ownerMayEdit, ownerMayToggleOpen, workUnderWay,
 } from "@/lib/models/myProject";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
+import { hiredContractor } from "@/lib/api/offers";
+import {
+  CANCEL_PROJECT_BACK, CANCEL_PROJECT_BUTTON, CANCEL_PROJECT_DONE, cancelAnswer, cancelSteps, sendCancel,
+} from "@/components/me/CancelProject";
 import { loadRequestEngine } from "./requestChoice";
 import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /**
  * The end of a «مشاريعي» card's bottom row (design D, cab3fd12): «تعديل» in sight («تعديل وإعادة الإرسال» on a refused
  * project alone, the one an edit sends back for review), the rest under «إجراءات» — «إغلاق المشروع» or «إعادة فتح المشروع»
- * where the app's ownerMayToggleOpen allows it, and «حذف» — with the project's other pages (`children`) beside them. Closing asks «إغلاق المشروع؟» first and
- * deleting asks «حذف المشروع», each in a sheet that rises from the card; every write is the build's engine's, and the
- * page reads again after it (`router.refresh()`), as the app's list does. «تعديل» only while the app's ownerMayEdit
- * allows it (E-a): not once an offer is accepted.
+ * where the app's ownerMayToggleOpen allows it, and «حذف» — with the project's other pages (`children`) beside them. Closing
+ * asks «إغلاق المشروع؟» first and deleting asks «حذف المشروع», each in a sheet that rises from the card; every write is the
+ * build's engine's, and the page reads again after it (`router.refresh()`), as the app's list does. «تعديل» only while the
+ * app's ownerMayEdit allows it (E-a): not once an offer is accepted.
+ *
+ * While the work is under way the menu's last row is «إلغاء المشروع» in place of «حذف», which the server refuses for a hired
+ * project (`request_hired`; the owner, 22 Nov 2026, «3-fix it»; the app's b061ffde3). It is the project page's cancel: its two
+ * steps (`cancelSteps`, here in the card's own sheet, as close and delete are), the first naming the hired contractor — which the
+ * row does not carry, so it is read once, on the tap (`hiredContractor`; «المقاول» if that read fails) — then the cancel door
+ * (D6's twin, `sendCancel`), «تم إلغاء المشروع», and the list read again: the card then shows «ملغي» with «حذف» back in its menu.
+ * A refusal says its own words, and the card stays as it was.
  */
 export function MyRequestActions({
   phone,
@@ -47,11 +58,16 @@ export function MyRequestActions({
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
   const [asking, setAsking] = useState<"close" | "delete" | null>(null);
+  // «إلغاء المشروع»'s two steps (0: none asked), and the contractor the first names ('' until read: «المقاول»).
+  const [cancelStep, setCancelStep] = useState<0 | 1 | 2>(0);
+  const [hired, setHired] = useState("");
   const [said, setSaid] = useState<{ text: string; ok: boolean } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const project = { phone, id: date };
   const closed = status === "closed";
   const locked = status === "inProgress" || status === "completed" || cancelled;
+  // The menu's last row: «إلغاء المشروع» while the work is under way, else «حذف».
+  const underWay = workUnderWay(status);
   const toggles = ownerMayToggleOpen(status, cancelled) && !locked;
   // E-a (the owner, 19 Nov 2026): no edit once an offer is accepted — in progress, completed, cancelled; D4 refuses it.
   const mayEdit = ownerMayEdit(status, cancelled);
@@ -115,8 +131,43 @@ export function MyRequestActions({
     }
   }
 
-  function choose(what: "toggle" | "delete") {
+  /** The tap on «إلغاء المشروع»: the hired contractor read once for the first step's warning, the card waiting meanwhile. */
+  async function askCancel() {
+    setBusy(true);
+    const name = await hiredContractor(date);
+    setHired(name);
+    setBusy(false);
+    setCancelStep(1);
+  }
+
+  /** An answer at a step (`cancelAnswer`): the first's yes goes on to the second and sends nothing; only the second's yes sends
+   *  the cancel; «تراجع» at either closes the sheet and sends nothing. */
+  async function answerCancel(yes: boolean) {
+    if (cancelStep === 0) return;
+    const answer = cancelAnswer(cancelStep, yes);
+    setCancelStep(answer.send ? 0 : answer.next);
+    if (!answer.send) return;
+    setBusy(true);
+    try {
+      const done = await sendCancel(date);
+      if (!done.ok) {
+        // A refusal in its own words; the card stays as it was.
+        setSaid({ text: done.message, ok: false });
+        return;
+      }
+      setSaid({ text: CANCEL_PROJECT_DONE, ok: true });
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function choose(what: "toggle" | "delete" | "cancel") {
     setMenu(false);
+    if (what === "cancel") {
+      void askCancel();
+      return;
+    }
     // Closing asks first: it takes the project out of every contractor's feed. Reopening does not.
     if (what === "toggle") {
       if (closed) void setOpen(true);
@@ -175,8 +226,14 @@ export function MyRequestActions({
                 {closed ? "إعادة فتح المشروع" : "إغلاق المشروع"}
               </button>
             )}
-            <button type="button" role="menuitem" onClick={() => choose("delete")} className="block w-full rounded-lg px-3 py-2 text-start text-[13px] font-medium text-[#B3261E] max-sm:min-h-11 transition-colors duration-fast hover:bg-[#B3261E]/[0.06]">
-              حذف
+            {/* While the work is under way «إلغاء المشروع» stands where «حذف» was: the server refuses a hired project's delete. */}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => choose(underWay ? "cancel" : "delete")}
+              className="block w-full rounded-lg px-3 py-2 text-start text-[13px] font-medium text-[#B3261E] max-sm:min-h-11 transition-colors duration-fast hover:bg-[#B3261E]/[0.06]"
+            >
+              {underWay ? CANCEL_PROJECT_BUTTON : "حذف"}
             </button>
           </motion.div>
         )}
@@ -220,10 +277,53 @@ export function MyRequestActions({
         )}
       </AnimatePresence>
 
+      {/* «إلغاء المشروع»'s two steps (`cancelSteps`), in the sheet close and delete use: the first in red, naming the hired
+          contractor, with the note under it; the second the last word. «تراجع» at either sends nothing. */}
+      <AnimatePresence mode="wait">
+        {cancelStep !== 0 && (() => {
+          const step = cancelSteps(hired)[cancelStep - 1];
+          return (
+            <motion.div
+              key={`cancel-${step.step}`}
+              role="alertdialog"
+              aria-modal="false"
+              aria-label={step.title}
+              data-cancel-step={step.step}
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+              transition={{ duration: seconds(MEDIUM), ease: EASE.emphasized }}
+              className="absolute bottom-full end-0 z-30 mb-1 w-[min(20rem,calc(100vw-3rem))] rounded-2xl bg-deep/95 p-4 text-center text-white shadow-2xl backdrop-blur-md"
+            >
+              <p className="text-[14px] font-bold">{step.title}</p>
+              <p className={`mt-1.5 text-[12.5px] leading-relaxed ${step.step === 1 ? "font-semibold text-[#FFB4AB]" : "text-white/75"}`}>{step.body}</p>
+              {step.note && <p className="mt-1.5 text-[12px] leading-relaxed text-white/60">{step.note}</p>}
+              <div className="mt-4 flex justify-center gap-3">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => void answerCancel(true)}
+                  className="rounded-xl bg-[#B3261E] px-5 py-2 text-[13px] font-bold text-white max-sm:min-h-11 transition-transform duration-fast active:scale-95"
+                >
+                  {step.yes}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void answerCancel(false)}
+                  className="rounded-xl bg-white/10 px-5 py-2 text-[13px] font-bold text-white max-sm:min-h-11 transition-colors duration-fast hover:bg-white/20"
+                >
+                  {CANCEL_PROJECT_BACK}
+                </button>
+              </div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
       {/* The app's toasts, as a website's: a line that rises over the row and goes. Read out as it appears. */}
       <span role="status" aria-live="polite" className="sr-only">{said?.text ?? ""}</span>
       <AnimatePresence>
-        {said && !asking && (
+        {said && !asking && cancelStep === 0 && (
           <motion.span
             aria-hidden="true"
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
