@@ -16,6 +16,7 @@ import 'package:real_state/data/api/places_api.dart' show PlaceNames;
 import 'package:real_state/data/api/properties_api.dart' show propertyJsonFromApi;
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/maps_config.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/properties/pin_map.dart';
 import 'package:real_state/ui/widgets/properties/saved_location_map.dart';
 
@@ -78,6 +79,28 @@ void main() {
       expect(find.byType(PinMap), findsNothing, reason: 'the map SDK was built on first paint');
     });
 
+    testWidgets('the picture is asked for at the box\'s own size, not 640x320@2x (324 KB in the first viewport), at street zoom', (WidgetTester tester) async {
+      await _pump(tester, const SavedLocationMap(lat: 24.8075, lng: 46.6355));
+      final String url = tester.widget<RemoteImage>(find.byType(RemoteImage)).url;
+      expect(url, contains('/400x170@2x'));
+      expect(url, isNot(contains('640x320')));
+      expect(url, contains('/46.6355,24.8075,16,0/'));
+      expect(find.byKey(const ValueKey<String>('savedLocationTitle')), findsNothing, reason: 'a plot\'s card has its own heading');
+    });
+
+    testWidgets('A WANTED advert (مطلوب): the pin is drawn too, but as the district it looks in (zoom 13) and titled «الموقع المطلوب» on the picture and on the map', (WidgetTester tester) async {
+      MapsConfig.debugCanRenderMaps = true;
+      await _pump(tester, const SavedLocationMap(lat: 24.8075, lng: 46.6355, title: 'الموقع المطلوب', zoom: 13));
+      expect(tester.widget<RemoteImage>(find.byType(RemoteImage)).url, contains('/46.6355,24.8075,13,0/'));
+      expect(find.byKey(const ValueKey<String>('savedLocationTitle')), findsOneWidget);
+      expect(find.text('الموقع المطلوب'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('savedLocationOpen')));
+      await tester.pumpAndSettle();
+      expect(find.text('الموقع المطلوب'), findsOneWidget, reason: 'the map\'s own heading');
+      expect(find.text('موقع العقار'), findsNothing);
+      expect(tester.widget<PinMap>(find.byType(PinMap)).pinZoom, 13);
+    });
+
     testWidgets('no pin, or one outside the Kingdom: nothing', (WidgetTester tester) async {
       for (final List<double?> at in <List<double?>>[<double?>[null, null], <double?>[24.8, null], <double?>[30.0444, 31.2357]]) {
         await _pump(tester, SavedLocationMap(lat: at[0], lng: at[1]));
@@ -95,7 +118,8 @@ void main() {
       expect(map.readOnly, isTrue);
       expect(map.fullScreen, isTrue);
       expect(await map.onPinned(24.7, 46.7), isFalse, reason: 'a viewer\'s tap placed a pin');
-      expect(find.textContaining('اضغط على الخريطة'), findsNothing);
+      // This map HAS a pin, so the hint it would draw if it were the picker is «اضغط في مكان آخر لنقل الدبوس»: no hint at all.
+      expect(find.textContaining('اضغط'), findsNothing, reason: 'a viewer was told to move the advertiser\'s pin');
       expect(find.byKey(const ValueKey<String>('savedLocationExternal')), findsOneWidget);
     });
 
@@ -105,6 +129,29 @@ void main() {
       expect(find.byKey(const ValueKey<String>('savedLocationOpen')), findsOneWidget);
       expect(find.text('عرض الخريطة'), findsNothing);
       expect(find.byType(PinMap), findsNothing);
+    });
+  });
+
+  group('a pin the form refuses is not drawn, in the full-screen map too', () {
+    testWidgets('refused: the full-screen map keeps no pin; taken: it draws it', (WidgetTester tester) async {
+      MapsConfig.debugCanRenderMaps = true;
+      for (final bool taken in <bool>[false, true]) {
+        await _pump(tester, SizedBox(
+          height: 400,
+          child: PinMap(lat: null, lng: null, enabled: true, onPinned: (double a, double b) => taken),
+        ));
+        await tester.tap(find.byTooltip('ملء الشاشة'));
+        await tester.pumpAndSettle();
+        final PinMap inner = tester.widget<PinMap>(find.byType(PinMap).last);
+        expect(inner.fullScreen, isTrue);
+        expect(await inner.onPinned(24.7, 46.7), taken);
+        await tester.pump();
+        final PinMap after = tester.widget<PinMap>(find.byType(PinMap).last);
+        expect(<double?>[after.lat, after.lng], taken ? <double?>[24.7, 46.7] : <double?>[null, null],
+            reason: taken ? 'a pin the form took was not drawn' : 'a pin the form REFUSED was drawn');
+        await tester.tap(find.text('تم'));
+        await tester.pumpAndSettle();
+      }
     });
   });
 
@@ -129,6 +176,9 @@ void main() {
     test('WIRED: the property page and the project page draw the saved location through the one widget', () {
       expect(code('lib/ui/pages/property_page.dart'), contains('SavedLocationMap('));
       expect(code('lib/ui/widgets/request/project_site_map_card.dart'), contains('SavedLocationMap('));
+      // A wanted advert's pin is a district it looks in, not a plot (review of e8029e847).
+      expect(code('lib/ui/pages/property_page.dart'), contains("title: wanted ? 'الموقع المطلوب' : null"));
+      expect(code('lib/ui/pages/property_page.dart'), contains('zoom: wanted ? 13 : 16'));
     });
   });
 }

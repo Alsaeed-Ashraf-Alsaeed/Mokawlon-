@@ -135,7 +135,13 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   /// (the project form picks its city outside this widget) — asks about a pin that no longer fits ([_recheckPin]).
   late String _placeSeen;
 
-  String _placeKey() => '${widget.value.city}|${widget.value.district}';
+  /// The district this picker answers for: the value's, when this picker asks for it. A form that picks its place
+  /// itself (`showPlaceField: false`, the project form) has no district field, so a district a search result carried
+  /// must neither be stored nor police the taps (review of e8029e847: «يبعد بنحو 14 كم عن حي النرجس» on a form that
+  /// never asked for a district).
+  String get _district => widget.showPlaceField ? widget.value.district : '';
+
+  String _placeKey() => '${widget.value.city}|$_district';
 
   @override
   void initState() {
@@ -187,7 +193,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     final int seq = ++_searchSeq;
     setState(() => _searching = true);
     try {
-      final PlaceCentre? near = PlaceSearch.nearOf(widget.value.city, widget.value.district);
+      final PlaceCentre? near = PlaceSearch.nearOf(widget.value.city, _district);
       final Uri uri = PlaceGeo.geocodeUri(
         PlaceSearch.queryFor(query, widget.value.city),
         <String, String>{
@@ -254,13 +260,15 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     final PropertyLocation v = widget.value;
     final bool fillsCity = widget.showPlaceField && v.city.trim().isEmpty;
     final String city = fillsCity ? PlaceSearch.cityIn(suggestion.city) : v.city;
-    if (!await _acceptPin(suggestion.lat, suggestion.lng, city: city, district: fillsCity ? '' : v.district)) return;
+    if (!await _acceptPin(suggestion.lat, suggestion.lng, city: city, district: fillsCity ? '' : _district)) return;
     if (!mounted) return;
     setState(() {
       _suggestions = <_PlaceSuggestion>[];
       _search.text = suggestion.description;
       if (fillsCity && city.isNotEmpty) v.city = city;
-      if (v.district.trim().isEmpty) v.district = PlaceSearch.districtIn(v.city, suggestion.districts);
+      if (widget.showPlaceField && v.district.trim().isEmpty) {
+        v.district = PlaceSearch.districtIn(v.city, suggestion.districts);
+      }
       v.lat = suggestion.lat;
       v.lng = suggestion.lng;
     });
@@ -277,7 +285,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   /// guess would file the ad under the wrong one, which is worse than the question. Only the district's spot already
   /// looked up is used, so a tap never waits on the network.
   Future<bool> _acceptPin(double lat, double lng, {String? city, String? district}) async {
-    final String c = city ?? widget.value.city, d = district ?? widget.value.district;
+    final String c = city ?? widget.value.city, d = district ?? _district;
     final PinVerdict verdict = PlaceGeo.verdict(
       city: c,
       district: d,
@@ -302,7 +310,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
 
   /// «تثبيت هنا» -> true, «اختيار نقطة أخرى» (or a tap outside) -> false.
   Future<bool> _askFar(PinVerdict verdict, double lat, double lng, String city, String district) async {
-    final PlaceCentre? spot = PlaceGeo.cached(city, district) ?? PlaceCentres.of(city);
+    final PlaceCentre? spot = PlaceGeo.cached(city, district) ?? PlaceGeo.ownCentre(city);
     final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
     final String away = spot == null ? '' : ' بنحو ${_km(PlaceGeo.distanceKm(spot.lat, spot.lng, lat, lng))}';
     final bool? keep = await showDialog<bool>(
@@ -338,15 +346,19 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   Future<void> _recheckPin() async {
     final PropertyLocation v = widget.value;
     if (!v.hasPin) return;
-    final String city = v.city, district = v.district;
+    final String city = v.city, district = _district;
     final double lat = v.lat!, lng = v.lng!;
+    // The pin as it was when the question was raised: one placed while the spot was looked up, or while the dialog is
+    // open, is the author's newer answer and is not judged by this one's.
+    bool same() => mounted && v.city == city && _district == district && v.lat == lat && v.lng == lng;
     final PlaceCentre? spot = district.trim().isEmpty ? null : await PlaceGeo.districtCentre(city, district);
-    if (!mounted || v.city != city || v.district != district || !v.hasPin) return;
+    if (!same()) return;
     final PinVerdict verdict = PlaceGeo.verdict(city: city, district: district, lat: lat, lng: lng, districtSpot: spot);
     if (verdict == PinVerdict.fits) return;
-    final PlaceCentre ref = (spot ?? PlaceCentres.of(city))!;
+    final PlaceCentre ref = (spot ?? PlaceGeo.ownCentre(city))!;
     final String away = ' بنحو ${_km(PlaceGeo.distanceKm(ref.lat, ref.lng, lat, lng))}';
     final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
+    if (!mounted) return;
     final bool? remove = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
@@ -367,7 +379,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
         ],
       ),
     );
-    if (remove != true || !mounted || v.city != city || v.district != district) return;
+    if (remove != true || !same()) return;
     setState(() {
       v.lat = null;
       v.lng = null;
@@ -424,7 +436,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             // thousand kilometres of panning between them and their own plot —
             // which is most of why so few listings carried a pin at all.
             city: widget.value.city,
-            district: widget.value.district,
+            district: _district,
             enabled: widget.enabled,
             subject: widget.subject,
             onPinned: _acceptPin,

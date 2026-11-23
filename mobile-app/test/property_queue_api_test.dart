@@ -117,6 +117,18 @@ void main() {
       expect(properties.last.contactPhone, '', reason: 'a number G13 gives as null is unstated, not an error');
     });
 
+    test('THE PIN rides the row (23 Nov 2026): the moderator who approves an advert sees where it is; no pin, or half of one, is none', () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        <String, dynamic>{..._row(_p1), 'lat': 24.8075, 'lng': 46.6355},
+        <String, dynamic>{..._row(_p2), 'lat': null, 'lng': null},
+        <String, dynamic>{..._row('01a0c1d2-0000-7000-8000-0000000ac003'), 'lat': 24.8, 'lng': null},
+      ]));
+      final List<Property> ps = await s.api.pending();
+      expect(<Object?>[ps[0].lat, ps[0].lng, ps[0].hasPin], <Object?>[24.8075, 46.6355, true]);
+      expect(ps[1].hasPin, isFalse);
+      expect(ps[2].hasPin, isFalse, reason: 'half a pin');
+    });
+
     test('G13\'s LICENCE is the server\'s word: lapsed reads lapsed whatever the date says; no expiry reads lapsed; a "wanted" post needs none', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[
         _row(_p1, licenceLapsed: true),

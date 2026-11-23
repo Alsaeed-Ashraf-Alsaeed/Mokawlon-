@@ -177,12 +177,14 @@ class MapsConfig {
   /// neighbours say more than a road name would. The interactive map a tap opens is the native one, in Arabic.
   ///
   /// `@2x` because every device this ships to is at least 2x, and a 1x tile
-  /// stretched across a phone reads as a blurry screenshot of a map.
+  /// stretched across a phone reads as a blurry screenshot of a map. The default size is the box it fills (a phone's
+  /// width by about 170 dp): 640x320@2x was a 324 KB satellite JPEG in the first viewport, for a picture shown
+  /// at about 360x170 dp (review of e8029e847, 23 Nov 2026).
   static String staticMapUrl({
     required double lat,
     required double lng,
-    int width = 640,
-    int height = 320,
+    int width = 400,
+    int height = 170,
     int zoom = 15,
   }) {
     if (!configured) return '';

@@ -56,6 +56,7 @@ class PinMap extends StatefulWidget {
     this.mapKey = 'property-pin-map',
     this.subject = 'العقار',
     this.readOnly = false,
+    this.pinZoom = 15,
   });
 
   final double? lat;
@@ -73,6 +74,10 @@ class PinMap extends StatefulWidget {
   /// A map that only shows its pin: it pans and zooms, a tap places nothing and no hint asks for one. The viewer's
   /// page and the project page open it from their picture of the pin.
   final bool readOnly;
+
+  /// How close the camera is on the pin: a street (15) for a property that stands somewhere, a district (13) for a
+  /// «مطلوب» advert, whose pin says where the author is LOOKING, not a plot.
+  final double pinZoom;
 
   /// The place picked above. The camera follows it whenever the author has not
   /// already placed a pin — see [_followPlace].
@@ -104,7 +109,7 @@ class _PinMapState extends State<PinMap> {
   /// for nothing.
   late final CameraViewportState _opening = CameraViewportState(
     center: _center,
-    zoom: _hasPin ? 15 : (_placeCentre?.zoom ?? 4.6),
+    zoom: _hasPin ? widget.pinZoom : (_placeCentre?.zoom ?? 4.6),
     pitch: 0,
   );
 
@@ -256,7 +261,7 @@ class _PinMapState extends State<PinMap> {
     if (recentre) {
       final CameraState cam = await map.getCameraState();
       await map.flyTo(
-        CameraOptions(center: at, zoom: cam.zoom < 14 ? 15 : cam.zoom),
+        CameraOptions(center: at, zoom: cam.zoom < widget.pinZoom - 1 ? widget.pinZoom : cam.zoom),
         MapAnimationOptions(duration: 450),
       );
     }

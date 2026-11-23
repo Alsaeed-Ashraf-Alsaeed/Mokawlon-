@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:real_state/data.dart' show AllCities;
 import 'package:real_state/data/places.dart';
 import 'package:real_state/data/properties/place_geo.dart';
 
@@ -110,6 +111,8 @@ void main() {
       expect(await PlaceGeo.districtCentre('', 'الملقا'), isNull);
       expect(await PlaceGeo.districtCentre('الرياض', ' '), isNull);
       expect(await PlaceGeo.districtCentre('بلدة لا وجود لها', 'س'), isNull);
+      // A town with no centre of its own (its REGION's capital is not where it is): no box round the wrong place.
+      expect(await PlaceGeo.districtCentre('الأفلاج', 'الربيع'), isNull);
       expect(seen, isEmpty);
     });
   });
@@ -149,10 +152,36 @@ void main() {
           PinVerdict.farFromDistrict);
     });
 
-    test('with no district spot known the CITY is what is judged: another city is far, a neighbouring district is not', () {
-      expect(PlaceGeo.verdict(city: 'الرياض', district: 'الملقا', lat: 21.4858, lng: 39.1925), PinVerdict.farFromCity);
-      expect(PlaceGeo.verdict(city: 'الرياض', district: 'الملقا', lat: 24.65, lng: 46.72), PinVerdict.fits);
-      expect(PlaceGeo.verdict(city: 'الرياض', district: '', lat: 21.4858, lng: 39.1925), PinVerdict.farFromCity);
+    test('with no district spot known the CITY is what is judged: another city is far, a pin in it is not', () {
+      // جدة: a city with a centre of its own, 60 km round.
+      expect(PlaceGeo.verdict(city: 'جدة', district: 'الروضة', lat: 24.7136, lng: 46.6753), PinVerdict.farFromCity);
+      expect(PlaceGeo.verdict(city: 'جدة', district: '', lat: 24.7136, lng: 46.6753), PinVerdict.farFromCity);
+      expect(PlaceGeo.verdict(city: 'جدة', district: 'الروضة', lat: 21.55, lng: 39.2), PinVerdict.fits);
+      // الدمام: 35 km. A pin in الأحساء, 150 km away, is not in it.
+      expect(PlaceGeo.verdict(city: 'الدمام', district: '', lat: 25.36, lng: 49.59), PinVerdict.farFromCity);
+    });
+
+    test('A TOWN THE APP HAS NO CENTRE OF ITS OWN FOR is never asked about: its region\'s capital is not where it is (الأفلاج, 271 km from Riyadh\'s middle)', () {
+      // Review of e8029e847: PlaceCentres.of falls back to the REGION's centre, so a pin in الأفلاج itself was «271 كم».
+      expect(PlaceCentres.byPlace.containsKey('الأفلاج'), isFalse, reason: 'the fixture is no longer a town without a centre');
+      expect(PlaceGeo.verdict(city: 'الأفلاج', district: '', lat: 22.2897, lng: 46.7266), PinVerdict.fits);
+      // EVERY such place, anywhere in the Kingdom: none of them is questioned.
+      for (final String place in AllCities.places) {
+        if (PlaceCentres.byPlace.containsKey(place)) continue;
+        for (final List<double> at in <List<double>>[<double>[24.71, 46.68], <double>[21.49, 39.19], <double>[17.0, 43.0]]) {
+          expect(PlaceGeo.verdict(city: place, district: '', lat: at[0], lng: at[1]), PinVerdict.fits, reason: place);
+        }
+      }
+    });
+
+    test('A REGION PICKED AS THE CITY is never asked about: no radius fits ينبع (163 km from المدينة المنورة\'s centre) and حفر الباطن (464 km from the Eastern Province\'s)', () {
+      expect(PlaceGeo.verdict(city: 'المدينة المنورة', district: '', lat: 24.0895, lng: 38.0637), PinVerdict.fits);
+      expect(PlaceGeo.verdict(city: 'المنطقة الشرقية', district: '', lat: 28.434, lng: 45.97), PinVerdict.fits);
+      for (final String region in AllCities.regions.keys) {
+        expect(PlaceGeo.verdict(city: region, district: '', lat: 17.0, lng: 43.0), PinVerdict.fits, reason: region);
+      }
+      // A district of a region-named city whose spot IS known is still judged: that is a district's question.
+      expect(PlaceGeo.verdict(city: 'الرياض', district: 'الملقا', lat: 21.49, lng: 39.19, districtSpot: malqa), PinVerdict.farFromDistrict);
     });
 
     test('nothing to compare with is never a question', () {
@@ -162,6 +191,7 @@ void main() {
 
     test('verdictFor asks the geocoder for the district once, then judges', () async {
       PlaceGeo.client = () => _answering(<Map<String, dynamic>>[_feature('الملقا', 46.5975, 24.7990)]);
+      expect(PlaceGeo.verdict(city: 'جدة', district: 'الروضة', lat: 24.7136, lng: 46.6753), PinVerdict.farFromCity);
       expect(await PlaceGeo.verdictFor(city: 'الرياض', district: 'الملقا', lat: 24.7136, lng: 46.6753), PinVerdict.farFromDistrict);
       expect(await PlaceGeo.verdictFor(city: 'الرياض', district: 'الملقا', lat: 24.8075, lng: 46.6355), PinVerdict.fits);
     });

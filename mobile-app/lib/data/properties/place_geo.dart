@@ -49,6 +49,12 @@ class PlaceGeo {
   /// it), so this is generous on purpose: the question is only asked about a pin that is plainly elsewhere.
   static const double districtRadiusKm = 7;
 
+  /// The centre this place has OF ITS OWN: [PlaceCentres.byPlace], with no fallback. [PlaceCentres.of] answers a town
+  /// that has none with its REGION's centre, which is right for where a camera opens and wrong for judging a pin: the
+  /// capital's middle is 271 km from الأفلاج's own streets (review of e8029e847, 23 Nov 2026: 27 of 138 places were
+  /// asked about a pin that was in them).
+  static PlaceCentre? ownCentre(String? place) => PlaceCentres.byPlace[(place ?? '').trim()];
+
   /// How far from a city's centre a pin may be and still be taken as in that city.
   ///
   /// By the frame [PlaceCentres] gives the place (a wider frame is a wider place): a region-sized one 250 km, the
@@ -110,7 +116,9 @@ class PlaceGeo {
     if (c.isEmpty || d.isEmpty || !MapsConfig.configured) return null;
     final String key = _key(c, d);
     if (_cache.containsKey(key)) return _cache[key];
-    final PlaceCentre? cityCentre = PlaceCentres.of(c);
+    // Its own centre: boxing the search round the REGION's capital for a town the app has no centre for would look for
+    // the district in the wrong place.
+    final PlaceCentre? cityCentre = ownCentre(c);
     if (cityCentre == null) return null;
     PlaceCentre? found;
     bool answered = false;
@@ -169,8 +177,11 @@ class PlaceGeo {
     return folded.startsWith('حي ') ? folded.substring(3).trim() : folded;
   }
 
-  /// Whether a pin at [lat],[lng] sits with the place picked above it. Nothing to compare with (no city, a city the
-  /// app has no centre for) is `fits`: the author is never questioned over what the app cannot check.
+  /// Whether a pin at [lat],[lng] sits with the place picked above it. Nothing to compare with is `fits`: the author
+  /// is never questioned over what the app cannot check. That is: no city; a town the app has no centre OF ITS OWN
+  /// for ([ownCentre]); and a REGION picked as the city (the 13 regions are a city, and a region is hundreds of
+  /// kilometres across: ينبع is 163 km from المدينة المنورة's centre, حفر الباطن 464 km from the Eastern Province's, so
+  /// no radius is right for them). A district whose own spot is known is still judged, region or not.
   static PinVerdict verdict({
     required String city,
     required String district,
@@ -183,8 +194,8 @@ class PlaceGeo {
           ? PinVerdict.farFromDistrict
           : PinVerdict.fits;
     }
-    final PlaceCentre? cityCentre = PlaceCentres.of(city);
-    if (cityCentre == null) return PinVerdict.fits;
+    final PlaceCentre? cityCentre = ownCentre(city);
+    if (cityCentre == null || AllCities.isRegion(city.trim())) return PinVerdict.fits;
     return distanceKm(cityCentre.lat, cityCentre.lng, lat, lng) > cityRadiusKm(cityCentre)
         ? PinVerdict.farFromCity
         : PinVerdict.fits;

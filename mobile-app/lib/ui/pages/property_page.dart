@@ -497,11 +497,19 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// The pin, shown: a picture of it that opens the map, read-only, in Arabic ([SavedLocationMap]). It drew nothing for
   /// a viewer until 23 Nov 2026 because the API's detail did not carry the pin (pathwalk F28); the owner's own page
   /// had it from its own read.
-  Widget _mapPreview() => SavedLocationMap(
-        lat: property.lat,
-        lng: property.lng,
-        mapsUrl: propertyMapsUrl(locationUrl: property.locationUrl, lat: property.lat, lng: property.lng),
-      );
+  ///
+  /// A «مطلوب» advert draws its pin too (what the user adds is shown), but as the district it is looking in, titled
+  /// «الموقع المطلوب»: not a close-up of a plot it does not have.
+  Widget _mapPreview() {
+    final bool wanted = property.offerGroup == PropertyOfferGroup.wanted;
+    return SavedLocationMap(
+      lat: property.lat,
+      lng: property.lng,
+      mapsUrl: propertyMapsUrl(locationUrl: property.locationUrl, lat: property.lat, lng: property.lng),
+      title: wanted ? 'الموقع المطلوب' : null,
+      zoom: wanted ? 13 : 16,
+    );
+  }
 
   Widget _locationRow() {
     final String mapsUrl = propertyMapsUrl(

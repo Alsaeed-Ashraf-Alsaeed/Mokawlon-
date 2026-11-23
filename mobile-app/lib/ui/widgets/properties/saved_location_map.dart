@@ -30,6 +30,8 @@ class SavedLocationMap extends StatelessWidget {
     required this.lng,
     this.mapsUrl = '',
     this.subject = 'العقار',
+    this.title,
+    this.zoom = 16,
     this.margin,
     this.height,
   });
@@ -42,6 +44,14 @@ class SavedLocationMap extends StatelessWidget {
 
   /// What the pin marks: «العقار» or «المشروع».
   final String subject;
+
+  /// Words laid on the picture and heading the map it opens, where the default «موقع <subject>» is not what the pin
+  /// says: «الموقع المطلوب» for a «مطلوب» advert, whose pin is where the author is looking, not a plot. Null: no label
+  /// on the picture (the card around it already has a heading) and «موقع <subject>» on the page.
+  final String? title;
+
+  /// How close the picture is. 16, a street, for something that stands somewhere; 13, a district, for a wanted advert.
+  final double zoom;
   final EdgeInsetsGeometry? margin;
   final double? height;
 
@@ -54,7 +64,14 @@ class SavedLocationMap extends StatelessWidget {
     void open() {
       if (live) {
         Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (BuildContext ctx) => SavedLocationMapPage(lat: la, lng: ln, mapsUrl: mapsUrl, subject: subject),
+          builder: (BuildContext ctx) => SavedLocationMapPage(
+            lat: la,
+            lng: ln,
+            mapsUrl: mapsUrl,
+            subject: subject,
+            title: title,
+            pinZoom: zoom < 15 ? zoom : 15,
+          ),
         ));
       } else if (mapsUrl.isNotEmpty) {
         openExternalUri(context, Uri.parse(mapsUrl), failureMessage: 'تعذر فتح الخرائط على هذا الجهاز');
@@ -68,7 +85,7 @@ class SavedLocationMap extends StatelessWidget {
         child: Stack(children: <Widget>[
           LayoutBuilder(
             builder: (BuildContext ctx, BoxConstraints box) => RemoteImage(
-              url: MapsConfig.staticMapUrl(lat: la, lng: ln, zoom: 16),
+              url: MapsConfig.staticMapUrl(lat: la, lng: ln, zoom: zoom.round()),
               width: box.maxWidth,
               height: height ?? 160.h,
               fit: BoxFit.cover,
@@ -86,6 +103,23 @@ class SavedLocationMap extends StatelessWidget {
               ),
             ),
           ),
+          if (title != null)
+            PositionedDirectional(
+              top: 8.h,
+              start: 8.w,
+              child: IgnorePointer(
+                child: Container(
+                  key: const ValueKey<String>('savedLocationTitle'),
+                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .94),
+                    borderRadius: BorderRadius.circular(20.r),
+                  ),
+                  child: Text(title!,
+                      style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                ),
+              ),
+            ),
           if (live)
             PositionedDirectional(
               bottom: 8.h,
@@ -120,12 +154,16 @@ class SavedLocationMapPage extends StatelessWidget {
     required this.lng,
     this.mapsUrl = '',
     this.subject = 'العقار',
+    this.title,
+    this.pinZoom = 15,
   });
 
   final double lat;
   final double lng;
   final String mapsUrl;
   final String subject;
+  final String? title;
+  final double pinZoom;
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +173,7 @@ class SavedLocationMapPage extends StatelessWidget {
         backgroundColor: AppTheme.surface,
         elevation: 0.5,
         foregroundColor: AppTheme.textPrimary,
-        title: Text('موقع $subject', style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold)),
+        title: Text(title ?? 'موقع $subject', style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold)),
         actions: <Widget>[
           if (mapsUrl.isNotEmpty)
             TextButton(
@@ -154,6 +192,7 @@ class SavedLocationMapPage extends StatelessWidget {
         readOnly: true,
         fullScreen: true,
         subject: subject,
+        pinZoom: pinZoom,
         mapKey: 'saved-location-map',
         onPinned: (double a, double b) => false,
       ),
