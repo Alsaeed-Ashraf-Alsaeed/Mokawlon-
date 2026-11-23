@@ -78,6 +78,30 @@ void main() {
       await check(tester, width: 230, lat: 24.7, lng: 46.7, why: 'a pin, 230 wide');
     });
 
+    testWidgets('«تكبير الخريطة» and «تصغير الخريطة» (the inline map grows and shrinks, animated): the ornaments stand above the hint at each size (review of fad822036, B2)', (WidgetTester tester) async {
+      final List<double> lifts = <double>[];
+      PinMap.debugOrnamentLift = lifts.add;
+      // NO SizedBox round the map: its height is its own, 320 and 460, animated.
+      await _pump(tester, PinMap(lat: null, lng: null, enabled: true, onPinned: (double a, double b) => true));
+      Future<void> clears(String when) async {
+        final Rect map = tester.getRect(find.byType(PinMap));
+        final Rect hint = tester.getRect(find.byKey(const ValueKey<String>('pinMapHint')));
+        final double needed = map.bottom - hint.top;
+        expect(lifts.last, greaterThanOrEqualTo(needed), reason: '$when: ornaments ${lifts.last} up, the hint reaches $needed (map ${map.height} tall)');
+        expect(lifts.last, lessThan(needed + MapOrnaments.breathing + 1), reason: '$when: higher than the hint needs');
+      }
+      await clears('opened');
+      final double smallHeight = tester.getRect(find.byType(PinMap)).height;
+      await tester.tap(find.byTooltip('تكبير الخريطة'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(PinMap)).height, greaterThan(smallHeight + 50), reason: 'the map did not grow: the test proves nothing');
+      await clears('after «تكبير»');
+      await tester.tap(find.byTooltip('تصغير الخريطة'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(PinMap)).height, closeTo(smallHeight, 1));
+      await clears('after «تصغير»');
+    });
+
     testWidgets('a read-only map has no hint, and its ornaments rest at the foot', (WidgetTester tester) async {
       final List<double> lifts = <double>[];
       PinMap.debugOrnamentLift = lifts.add;
@@ -102,6 +126,25 @@ void main() {
       final Rect picture = tester.getRect(find.byType(RemoteImage));
       final Rect chip = tester.getRect(find.text('عرض الخريطة'));
       expect(chip.bottom, lessThan(picture.center.dy), reason: 'the chip is over the picture\'s foot');
+    });
+  });
+
+  group('the picture in a box with no width of its own', () {
+    testWidgets('a horizontal scroller gives it none: it is asked for at its widest, and nothing throws (review of fad822036, L2)', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(scrollDirection: Axis.horizontal, child: SavedLocationMap(lat: 24.8075, lng: 46.6355)),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(RegExp(r'/640x\d+@2x').hasMatch(tester.widget<RemoteImage>(find.byType(RemoteImage)).url), isTrue);
     });
   });
 

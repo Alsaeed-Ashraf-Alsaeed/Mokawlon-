@@ -133,6 +133,7 @@ class _PinMapState extends State<PinMap> {
   /// The foot hint, measured: the wordmark and the «i» stand above it (see [MapOrnaments]). Until it has been measured,
   /// a margin that clears a one-line hint.
   final GlobalKey _hintKey = GlobalKey(debugLabel: 'pinMapHint');
+  final GlobalKey _stackKey = GlobalKey(debugLabel: 'pinMapStack');
   double _lift = MapOrnaments.above(8 + 40);
 
   MapboxMap? _map;
@@ -206,7 +207,10 @@ class _PinMapState extends State<PinMap> {
   /// it says something else once there is a pin), or at rest when there is no hint (a read-only map).
   void _measureHint() {
     if (!mounted) return;
-    final RenderObject? mine = context.findRenderObject();
+    // Against the Stack the MapWidget fills, not this widget's own render object: inline that is the ClipRRect round an
+    // AnimatedSize, whose height is the animation's, mid-way, and only once (review of fad822036: after «تكبير» the
+    // ornaments stood under the hint, after «تصغير» 86 px too high). The Stack has its final size at once.
+    final RenderObject? mine = _stackKey.currentContext?.findRenderObject();
     final RenderObject? hint = _hintKey.currentContext?.findRenderObject();
     double lift = MapOrnaments.above(0);
     if (mine is RenderBox && hint is RenderBox && mine.hasSize && hint.hasSize) {
@@ -398,6 +402,7 @@ class _PinMapState extends State<PinMap> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureHint());
 
     final Widget map = Stack(
+      key: _stackKey,
       children: <Widget>[
         MapWidget(
           key: ValueKey<String>(widget.mapKey),

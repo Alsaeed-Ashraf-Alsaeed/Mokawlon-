@@ -16,10 +16,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/board_filters.dart';
 import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/ui/pages/properties_map_page.dart';
+import 'package:real_state/ui/widgets/properties/board_filter_bar.dart';
 import 'package:real_state/ui/widgets/properties/map_ornaments.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -129,6 +131,66 @@ void main() {
     expect(covered(), greaterThan(before - MapOrnaments.breathing), reason: 'the drag did not move the sheet');
     expect(lifts.last, greaterThanOrEqualTo(covered()), reason: 'the sheet, dragged up, covers the wordmark and the «i»');
     expect(lifts.last, greaterThan(before));
+  });
+
+  testWidgets('A SHEET REBUILT AFTER A FILTER CHANGE starts at its initial size: the ornaments follow IT, not the size the sheet before it was dragged to (review of fad822036, B1)',
+      (WidgetTester tester) async {
+    final List<double> lifts = <double>[];
+    PropertiesMapPage.debugOrnamentLift = lifts.add;
+    addTearDown(() => PropertiesMapPage.debugOrnamentLift = null);
+    final _Pins server = _Pins()..pins = <Property>[_pin('a', 'فيلا أ'), _pin('b', 'فيلا ب'), _pin('c', 'فيلا ج')];
+    await _pump(tester, server);
+    final Finder sheet = find.byType(DraggableScrollableSheet);
+    final Finder rows = find.descendant(of: sheet, matching: find.byType(ListView));
+    double covered() => tester.getRect(sheet).bottom - tester.getRect(rows).top;
+    // Dragged down to its minimum, 12 %: the ornaments come down with it.
+    await tester.drag(rows, const Offset(0, 400));
+    await _frames(tester);
+    final double atMinimum = covered();
+    expect(lifts.last, greaterThanOrEqualTo(atMinimum));
+    // A filter changes: the pins are read again, the sheet goes and comes back at its INITIAL 28 %.
+    final Finder tags = find.byKey(const ValueKey<String>('mapAppliedTags'));
+    final BoardFilters now = tester.widget<BoardAppliedTags>(tags).filters;
+    final PropertyOfferGroup other = PropertyOfferGroup.values.firstWhere((PropertyOfferGroup g) => g != now.offerGroup);
+    // The read is held open: while it runs the sheet is gone (the pins loading), and it comes back at its initial size.
+    final Completer<void> hold = Completer<void>();
+    server.holds.add(hold);
+    tester.widget<BoardAppliedTags>(tags).onApply(now.copyWith(offerGroup: other));
+    await _frames(tester);
+    expect(find.byType(DraggableScrollableSheet), findsNothing, reason: 'the sheet was not removed while the pins load: the test proves nothing');
+    expect(lifts.last, MapOrnaments.resting, reason: 'no sheet, so the ornaments rest at the foot');
+    hold.complete();
+    await _frames(tester);
+    expect(covered(), greaterThan(atMinimum + 20), reason: 'the sheet did not come back taller: the test proves nothing');
+    expect(lifts.last, greaterThanOrEqualTo(covered()), reason: 'the rebuilt sheet covers the wordmark and the «i» (${lifts.last} < ${covered()})');
+  });
+
+  testWidgets('while the sheet is dragged the ornaments are moved on jumps of 8 px, not on every pixel, and the end of the drag settles them exactly (review of fad822036, L1)',
+      (WidgetTester tester) async {
+    final List<double> lifts = <double>[];
+    PropertiesMapPage.debugOrnamentLift = lifts.add;
+    addTearDown(() => PropertiesMapPage.debugOrnamentLift = null);
+    final _Pins server = _Pins()..pins = <Property>[_pin('a', 'فيلا أ'), _pin('b', 'فيلا ب'), _pin('c', 'فيلا ج')];
+    await _pump(tester, server);
+    final Finder sheet = find.byType(DraggableScrollableSheet);
+    final Finder rows = find.descendant(of: sheet, matching: find.byType(ListView));
+    double covered() => tester.getRect(sheet).bottom - tester.getRect(rows).top;
+    final int before = lifts.length;
+    final TestGesture drag = await tester.startGesture(tester.getCenter(rows));
+    // 30 steps of 3 px: ninety pixels up, one small step at a time.
+    for (int i = 0; i < 30; i++) {
+      await drag.moveBy(const Offset(0, -3));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final double moved = covered();
+    final int duringDrag = lifts.length - before;
+    expect(duringDrag, lessThan(16), reason: '$duringDrag platform updates for a 90 px drag (every pixel would be ~30)');
+    expect(duringDrag, greaterThan(3), reason: 'the ornaments did not follow the drag at all');
+    await drag.up();
+    await _frames(tester);
+    expect(lifts.last, greaterThanOrEqualTo(covered()), reason: 'the end of the drag left the ornaments under the sheet');
+    expect(lifts.last, lessThan(covered() + MapOrnaments.breathing + 1), reason: 'the end of the drag left them higher than needed');
+    expect(moved, greaterThan(0));
   });
 
   testWidgets('an advertisement opened from the map closed: the pins are read again from the server, and the sheet lists them',

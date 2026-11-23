@@ -86,6 +86,8 @@ class SavedLocationMap extends StatelessWidget {
           LayoutBuilder(
             builder: (BuildContext ctx, BoxConstraints box) {
               final double h = height ?? 160.h;
+              // An unbounded width (a horizontal scroller) has no box to ask the picture for: its widest.
+              final double w = box.maxWidth.isFinite ? box.maxWidth : 640;
               return RemoteImage(
                 // Asked at the box's own proportions, so `cover` crops nothing: the picture carries Mapbox's wordmark at
                 // its bottom-left and its attribution at its bottom-right, and both must stay whole (Mapbox's terms).
@@ -93,10 +95,10 @@ class SavedLocationMap extends StatelessWidget {
                   lat: la,
                   lng: ln,
                   zoom: zoom.round(),
-                  width: box.maxWidth.round().clamp(200, 640),
+                  width: w.round().clamp(200, 640),
                   height: h.round().clamp(100, 640),
                 ),
-                width: box.maxWidth,
+                width: w,
                 height: h,
                 fit: BoxFit.cover,
                 fallbackIcon: Icons.map_outlined,

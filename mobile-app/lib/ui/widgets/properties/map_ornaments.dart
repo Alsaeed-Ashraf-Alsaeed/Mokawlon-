@@ -11,6 +11,10 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Settings, Siz
 /// overlay being moved, because the ornaments' corner is the platform's and the overlay is ours.
 ///
 /// Margins are in LOGICAL pixels (the plugin converts them for each platform).
+///
+/// The wordmark and the «i» sit at the START of the map (the SDK's default corner): the LEFT while the app declares no
+/// `android:supportsRtl`. If that is ever turned on, START becomes the right side on an Arabic phone and these margins,
+/// `logoLeft` and `attributionLeft`, are measured from there: set the positions explicitly and look again.
 class MapOrnaments {
   MapOrnaments._();
 

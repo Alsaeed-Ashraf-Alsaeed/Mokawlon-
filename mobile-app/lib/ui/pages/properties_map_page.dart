@@ -99,7 +99,11 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
   /// The sheet along the map's foot covers the wordmark and the «i» unless they stand above it (Mapbox's terms: both
   /// visible and tappable): their margin follows the sheet's extent as it is dragged ([_syncOrnaments]).
   final GlobalKey _stackKey = GlobalKey(debugLabel: 'propertiesMapStack');
-  double _sheetExtent = 0.28;
+
+  /// The sheet's own size, read from it (a rebuilt sheet starts at its initial size and dispatches no notification for
+  /// it, so an extent remembered from the notifications of the sheet before it covered the ornaments: review of fad822036).
+  final DraggableScrollableController _sheet = DraggableScrollableController();
+  static const double _sheetInitial = 0.28;
   double _lift = MapOrnaments.resting;
 
   MapboxMap? _map;
@@ -194,6 +198,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
   @override
   void dispose() {
     _search.dispose();
+    _sheet.dispose();
     super.dispose();
   }
 
@@ -447,17 +452,19 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     await _openOnKingdom();
   }
 
-  /// Where the wordmark and the «i» stand: above the in-view sheet at its current extent, or at rest while it is not
-  /// there (the pins loading, or failed).
-  void _syncOrnaments() {
+  /// Where the wordmark and the «i» stand: above the in-view sheet at its current size, or at rest while it is not
+  /// there (the pins loading, or failed). [minMove]: while the sheet is being dragged only a jump of that many pixels
+  /// is worth the two platform calls it costs; the end of the drag settles the exact margin.
+  void _syncOrnaments({double minMove = 1}) {
     if (!mounted) return;
     final RenderObject? stack = _stackKey.currentContext?.findRenderObject();
     final double height = stack is RenderBox && stack.hasSize ? stack.size.height : 0;
     final bool sheet = !_loading && !_failed;
-    final double lift = MapOrnaments.above(sheet ? _sheetExtent * height : 0);
-    PropertiesMapPage.debugOrnamentLift?.call(lift);
-    if ((lift - _lift).abs() < 1) return;
+    final double extent = sheet ? (_sheet.isAttached ? _sheet.size : _sheetInitial) : 0;
+    final double lift = MapOrnaments.above(extent * height);
+    if ((lift - _lift).abs() < minMove) return;
     _lift = lift;
+    PropertiesMapPage.debugOrnamentLift?.call(lift);
     final MapboxMap? map = _map;
     if (map != null) unawaited(MapOrnaments.place(map, marginBottom: lift));
   }
@@ -995,14 +1002,19 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                 // the reader decide the split is the only arrangement that
                 // serves both.
                 if (!_loading && !_failed)
-                  NotificationListener<DraggableScrollableNotification>(
-                    onNotification: (DraggableScrollableNotification n) {
-                      _sheetExtent = n.extent;
-                      _syncOrnaments();
+                  NotificationListener<Notification>(
+                    onNotification: (Notification n) {
+                      // Dragged: a jump of 8 px or more; let go (or settled): the exact margin.
+                      if (n is DraggableScrollableNotification) {
+                        _syncOrnaments(minMove: 8);
+                      } else if (n is ScrollEndNotification) {
+                        _syncOrnaments(minMove: 0.5);
+                      }
                       return false;
                     },
                     child: DraggableScrollableSheet(
-                    initialChildSize: 0.28,
+                    controller: _sheet,
+                    initialChildSize: _sheetInitial,
                     minChildSize: 0.12,
                     maxChildSize: 0.8,
                     builder: (BuildContext _, ScrollController controller) {
