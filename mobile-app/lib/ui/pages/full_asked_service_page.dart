@@ -52,6 +52,15 @@ import 'package:real_state/ui/widgets/project_card.dart'
 /// The project page's ground: the cards sit white on it (design F).
 const Color kProjectPageGround = Color(0xFFF6F7F6);
 
+/// What the project page says once its owner's edit is saved: «أُعيد إرسال طلبك للمراجعة» for a project a moderator refused
+/// (the save sends it back to the moderators' queue, 0486; the owner, 22 Nov 2026, item 7, whose form half is a27b4b633), and
+/// «تم تعديل الطلب» for every other edit. [before] is the project's state when the form opened.
+String editSavedLine(AskedServiceStatus before) =>
+    before == AskedServiceStatus.rejected ? kEditResubmittedLine : 'تم تعديل الطلب';
+
+/// The toast after a refused project's edit is saved: it went back for review.
+const String kEditResubmittedLine = 'أُعيد إرسال طلبك للمراجعة';
+
 /// One published service request.
 ///
 /// Rebuilt: the previous version was a single fixed `520.h` textured panel that
@@ -67,7 +76,7 @@ const Color kProjectPageGround = Color(0xFFF6F7F6);
 ///
 /// To the project's own customer the page draws no offers (the owner, 17 Nov 2026, first-hand: «make a new page for the
 /// offers … instead of them being in the bottom of the project details page»): «عرض كل العروض على هذا المشروع», under
-/// the publisher, opens them on [ProjectOffersPage]; the hire's cards stay at the page's end.
+/// the publisher, opens them on [ProjectOffersPage]; the hire's card is right under the status (22 Nov 2026).
 ///
 /// The customer's phone number is no longer surfaced here. Contact happens
 /// through the chat that approval opens, so publishing a request no longer
@@ -1047,6 +1056,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   /// `RequestFormPage._submit` asks before saving an edit to a request that
   /// already carries offers, and the applicants are told either way.
   Future<void> _openEditSheet() async {
+    // Asked before the form opens: the save is what sends a refused project back.
+    final String said = editSavedLine(widget.askedService.status);
     final bool saved = await showAskServiceSheet(
       context,
       cubit: usersCubit,
@@ -1057,7 +1068,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     // The form has already written and the cubit has already replaced the
     // shared model; this is only to repaint the page under it.
     setState(() {});
-    showDoneToast('تم تعديل الطلب', context);
+    showDoneToast(said, context);
   }
 
   Future<void> _confirmDelete() async {

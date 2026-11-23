@@ -610,6 +610,55 @@ void main() {
     expect(find.text(kCancelProjectButton), findsNothing);
   });
 
+  testWidgets('A SAVED EDIT\'S WORD on the project page: «أُعيد إرسال طلبك للمراجعة» after a refused project\'s edit (it goes '
+      'back to the moderators, 0486; the owner, 22 Nov 2026, item 7), «تم تعديل الطلب» after any other', (WidgetTester tester) async {
+    expect(<String>[for (final AskedServiceStatus s in AskedServiceStatus.values) '${s.name} ${editSavedLine(s)}'], <String>[
+      'pending تم تعديل الطلب',
+      'open تم تعديل الطلب',
+      'inProgress تم تعديل الطلب',
+      'completed تم تعديل الطلب',
+      'closed تم تعديل الطلب',
+      'rejected أُعيد إرسال طلبك للمراجعة',
+    ]);
+    for (final (String status, String said, String not) in <(String, String, String)>[
+      ('rejected', 'أُعيد إرسال طلبك للمراجعة', 'تم تعديل الطلب'),
+      ('pending', 'تم تعديل الطلب', 'أُعيد إرسال طلبك للمراجعة'),
+      ('open', 'تم تعديل الطلب', 'أُعيد إرسال طلبك للمراجعة'),
+    ]) {
+      final AskedService project = _project(status);
+      tester.view.physicalSize = const Size(400, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: BlocProvider<UsersCubit>.value(
+              value: _PageCubit(),
+              child: BlocProvider<ChatCubit>(create: (_) => ChatCubit(), child: FullAskedServcePoge(askedService: project)),
+            ),
+          ),
+        ),
+      ));
+      await _settle(tester);
+      await tester.tap(find.byTooltip('تعديل'));
+      await _settle(tester);
+      // The form saved: it closes answering true, as RequestFormPage does once its write lands.
+      final NavigatorState nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      expect(nav.canPop(), isTrue, reason: '$status: CONTROL, the form opened over the page');
+      // The page's read again may land first, the refused project now waiting for review: the word is the one the form
+      // was opened on.
+      if (status == 'rejected') project.status = AskedServiceStatus.pending;
+      nav.pop(true);
+      await _settle(tester);
+      expect(find.text(said), findsOneWidget, reason: status);
+      expect(find.text(not), findsNothing, reason: status);
+      await _toastGone(tester);
+    }
+  });
+
   test('THE WARNING names the contractor, trimmed, and «المقاول» for a quote that names nobody', () {
     expect(cancelProjectWarning('  خالد  '),
         'انتبه: قبلت عرض خالد. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، ولا يمكن إعادة فتح المشروع.');
