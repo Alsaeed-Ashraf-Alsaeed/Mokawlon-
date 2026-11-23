@@ -270,9 +270,11 @@ const String kWithdrawnLockLine = 'سحبت عرضك على هذا المشرو�
 const String kWithdrawConfirmLine = 'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '
     'لن تتمكن من التقديم على هذا المشروع مرة أخرى بعد سحب عرضك.';
 
-/// «رفض»'s question, to the customer: what refusing does to the offer and to its contractor, and that the project stays open.
+/// «رفض»'s question, to the customer: what refusing does to the offer and to its contractor (0510: nor is the contractor
+/// invited to the project again), and that the project stays open.
 String rejectConfirmLine(String contractorName) => 'سيتم رفض عرض $contractorName وإبلاغه بذلك، ويُغلق العرض: '
-    'لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك. ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟';
+    'لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك، ولا يمكنك دعوته إليه مرة أخرى. '
+    'ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟';
 
 /// The lock under the contractor's own quote where none may be filed or edited, or null where one may: a quote closed for good
 /// first (not picked, refused, withdrawn), whatever the project says, then a project off the market.

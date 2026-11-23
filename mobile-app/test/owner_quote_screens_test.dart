@@ -489,8 +489,9 @@ void main() {
     await tester.tap(find.text('رفض').first);
     await _settle(tester);
     // 0510 (the owner, 23 Nov 2026: «you have to tell the user this in alert when they press refuse»): what refusing closes.
-    expect(find.text('سيتم رفض عرض مقاول b وإبلاغه بذلك، ويُغلق العرض: لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك. '
-        'ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟'), findsOneWidget);
+    // And, the same day («the user cna't reinvite»), that the contractor is not invited to it again.
+    expect(find.text('سيتم رفض عرض مقاول b وإبلاغه بذلك، ويُغلق العرض: لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك، '
+        'ولا يمكنك دعوته إليه مرة أخرى. ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟'), findsOneWidget);
     await tester.tap(_inDialog('إلغاء'));
     await _settle(tester);
     expect(quotes.rejected, isEmpty, reason: 'cancelled: nothing sent');

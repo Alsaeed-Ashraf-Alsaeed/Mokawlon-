@@ -161,6 +161,11 @@ void main() {
         (_refusal(404, <String, dynamic>{'code': 'not_found', 'field': 'contractorId'}), 'هذا المقاول غير متاح حاليًا', false),
         (_refusal(409, <String, dynamic>{'code': 'conflict', 'reason': 'self'}), 'لا يمكنك دعوة نفسك', false),
         (_refusal(429, <String, dynamic>{'code': 'invitation_limit'}), 'وصلت إلى الحد المسموح من الدعوات، حاول لاحقًا', false),
+        // 0510: the contractor's offer on this project is closed, so the contractor is not invited to it again.
+        (_refusal(409, <String, dynamic>{'code': 'conflict', 'reason': 'quote_refused'}),
+            'رفضت عرض هذا المقاول على هذا المشروع، فلا يمكنك دعوته إليه مرة أخرى', false),
+        (_refusal(409, <String, dynamic>{'code': 'conflict', 'reason': 'quote_withdrawn'}),
+            'سحب هذا المقاول عرضه على هذا المشروع، فلا يمكن دعوته إليه مرة أخرى', false),
         (_refusal(429, <String, dynamic>{'code': 'rate_limited'}), 'تعذر إرسال الدعوة، حاول مرة أخرى', false),
         (_refusal(409, <String, dynamic>{'code': 'conflict', 'reason': 'something_new'}), 'تعذر إرسال الدعوة، حاول مرة أخرى', false),
         (http.Response('upstream', 502), 'تعذر إرسال الدعوة، حاول مرة أخرى', false),
@@ -170,6 +175,24 @@ void main() {
         expect(<Object>[r.sentence, r.dropsRow], <Object>[sentence, drops], reason: '${response.statusCode} ${response.body}');
       }
       expect(InviteRefusal.of(StateError('no address')).sentence, 'تعذر إرسال الدعوة، حاول مرة أخرى');
+    });
+
+    test('0510: a contractor whose offer on the project is closed is said in an alert, by the server\'s reason; every other refusal in a toast', () async {
+      expect(InviteRefusal.closedQuote, <String>[
+        'رفضت عرض هذا المقاول على هذا المشروع، فلا يمكنك دعوته إليه مرة أخرى',
+        'سحب هذا المقاول عرضه على هذا المشروع، فلا يمكن دعوته إليه مرة أخرى',
+      ]);
+      InviteRefusal of(int status, String code, [String? reason]) =>
+          InviteRefusal.of(ApiException(status, code, extra: <String, dynamic>{if (reason != null) 'reason': reason}));
+      expect(<bool>[of(409, 'conflict', 'quote_refused').alert, of(409, 'conflict', 'quote_withdrawn').alert], <bool>[true, true]);
+      expect(<bool>[
+        of(409, 'conflict', 'not_open').alert, of(409, 'conflict', 'self').alert, of(404, 'not_found').alert,
+        of(429, 'invitation_limit').alert, of(409, 'conflict', 'something_new').alert, InviteRefusal.of(StateError('x')).alert,
+      ], everyElement(isFalse));
+      // The reason is the server's: core's mapping and the route that sends it.
+      final String core = File('../backend/core/src/request-write.ts').readAsStringSync();
+      expect(core, contains("case 'invitation_quote_refused': return 'quote_refused';"));
+      expect(core, contains("case 'invitation_quote_withdrawn': return 'quote_withdrawn';"));
     });
   });
 
@@ -259,6 +282,28 @@ void main() {
       expect(find.text('المشروع المخفي'), findsNothing);
       expect(find.text('المشروع الظاهر'), findsOneWidget);
       expect(find.text('ادعُ للتقديم'), findsOneWidget);
+    });
+
+    testWidgets('0510: a contractor whose offer the customer refused is told in an alert the customer closes; the row stays, not marked invited', (WidgetTester tester) async {
+      final _ApiStore refused = _ApiStore(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'quote_refused'}));
+      final _Customer cubit = _Customer(writes: refused)..myAskedServices = <AskedService>[_project(details: 'المشروع الأول')];
+      await pumpSheet(tester, cubit);
+      await tester.tap(find.text('ادعُ للتقديم'));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('لا يمكن دعوة هذا المقاول'), findsOneWidget);
+      expect(find.text('رفضت عرض هذا المقاول على هذا المشروع، فلا يمكنك دعوته إليه مرة أخرى'), findsOneWidget);
+      await tester.tap(find.text('حسنًا'));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AlertDialog), findsNothing, reason: 'closed by its one button');
+      expect(find.text('المشروع الأول'), findsOneWidget, reason: 'the project still takes everyone else');
+      expect(find.text('ادعُ للتقديم'), findsOneWidget, reason: 'not marked invited, and not busy');
+      expect(refused.invited, <String>['$_r1|$_c1'], reason: 'asked once');
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('a refusal that is not the project\'s keeps the row, to be tried again', (WidgetTester tester) async {

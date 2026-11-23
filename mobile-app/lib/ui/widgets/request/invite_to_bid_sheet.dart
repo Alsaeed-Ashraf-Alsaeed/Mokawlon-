@@ -103,7 +103,11 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
           _busy = null;
           if (refusal.dropsRow) _open = _open.where((AskedService p) => _row(p) != _row(project)).toList();
         });
-        showAlertToast(refusal.sentence, context);
+        if (refusal.alert) {
+          await _closedQuoteAlert(refusal.sentence);
+        } else {
+          showAlertToast(refusal.sentence, context);
+        }
       }
       return;
     }
@@ -119,6 +123,23 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
       context,
     );
   }
+
+  /// 0510: an invitation of a contractor whose offer on this project is closed is a rule, not a hiccup, so the customer
+  /// reads it in an alert they close (the owner, 23 Nov 2026: «the user cna't reinvite»), not in a passing toast.
+  Future<void> _closedQuoteAlert(String sentence) => showDialog<void>(
+        context: context,
+        builder: (BuildContext ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text('لا يمكن دعوة هذا المقاول',
+                style: AppTheme.body.copyWith(fontWeight: FontWeight.bold)),
+            content: Text(sentence, key: const ValueKey<String>('inviteClosedQuote'), style: AppTheme.body),
+            actions: <Widget>[
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('حسنًا')),
+            ],
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -252,13 +273,15 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
 /// website's sheet (W-8l), word for word — and whether the project's row
 /// leaves the sheet: a project that is gone, not the customer's, or no longer
 /// open (W-8i2's 404 with no field, and its 409 `not_open`) is nothing to
-/// invite anyone to.
+/// invite anyone to. A contractor whose offer on the project is closed (0510's 409 `quote_refused` and `quote_withdrawn`)
+/// is said in an alert ([alert]), and keeps the row: the project still takes everyone else.
 @immutable
 class InviteRefusal {
-  const InviteRefusal._(this.sentence, {this.dropsRow = false});
+  const InviteRefusal._(this.sentence, {this.dropsRow = false, this.alert = false});
 
   final String sentence;
   final bool dropsRow;
+  final bool alert;
 
   /// The seven sentences of the invite sheet, in order: sent, sent before, and
   /// the five refusals. The website says the same.
@@ -273,6 +296,14 @@ class InviteRefusal {
     'تعذر إرسال الدعوة، حاول مرة أخرى',
   ];
 
+  /// 0510 (the owner, 23 Nov 2026, first-hand: «the user cna't reinvite»): the customer refused this contractor's offer on
+  /// the project, or the contractor withdrew it, so the contractor is not invited to it again.
+  @visibleForTesting
+  static const List<String> closedQuote = <String>[
+    'رفضت عرض هذا المقاول على هذا المشروع، فلا يمكنك دعوته إليه مرة أخرى',
+    'سحب هذا المقاول عرضه على هذا المشروع، فلا يمكن دعوته إليه مرة أخرى',
+  ];
+
   static InviteRefusal of(Object error) {
     if (error is ApiException) {
       final Object? field = error.extra['field'];
@@ -282,6 +313,8 @@ class InviteRefusal {
       }
       if (error.status == 404 && field == 'contractorId') return InviteRefusal._(sentences[3]);
       if (error.status == 409 && error.reason == 'self') return InviteRefusal._(sentences[4]);
+      if (error.status == 409 && error.reason == 'quote_refused') return InviteRefusal._(closedQuote[0], alert: true);
+      if (error.status == 409 && error.reason == 'quote_withdrawn') return InviteRefusal._(closedQuote[1], alert: true);
       if (error.status == 429 && error.code == 'invitation_limit') return InviteRefusal._(sentences[5]);
     }
     return InviteRefusal._(sentences[6]);
