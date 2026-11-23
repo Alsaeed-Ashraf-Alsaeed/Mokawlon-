@@ -8,6 +8,7 @@ import {
   CARD_WORDS, KIND_WORDS, RATINGS_WORDS, REPLY_MAX, TILE_WORDS, canReply, criteriaAverages, criterionScore, kindFrom,
   publicRatingsTitle, publicReplyLabel, ratingOf, ratingView, replyFailureText, riyadhDayOf, summaryOf, tally,
 } from "@/lib/models/ratings";
+import { CONTRACTOR_CRITERIA, CUSTOMER_CRITERIA, REVIEW_CRITERIA } from "@/lib/models/reviewCompose";
 import type { RatingItem } from "../../../../backend/core/src/ratings.ts";
 
 const ROOT = join(__dirname, "../../../..");
@@ -95,6 +96,43 @@ describe("the numbers are read as the app reads them", () => {
     expect(criteriaAverages(rows)).toEqual([
       { key: "workmanship", label: "جودة التنفيذ", avg: 4.5 },
       { key: "punctuality", label: "الالتزام بالمواعيد", avg: 3 },
+    ]);
+  });
+
+  it("THE CUSTOMER'S FOUR (00a3833af): the names the API declares, the labels rate__model.dart gives them, the contractor's four first", () => {
+    const names = (l: readonly { key: string }[]) => l.map((c) => c.key);
+    expect(names(CUSTOMER_CRITERIA)).toEqual(["requirementsClarity", "paymentCommitment", "responsiveness", "agreementCommitment"]);
+    expect(CUSTOMER_CRITERIA.map((c) => c.label)).toEqual(["وضوح المتطلبات", "الالتزام بالدفعات", "سرعة التجاوب", "الالتزام بالاتفاق"]);
+    expect(names(REVIEW_CRITERIA)).toEqual([...names(CONTRACTOR_CRITERIA), ...names(CUSTOMER_CRITERIA)]);
+    // The names are the rating item's `criteria` properties on the wire (rating-routes.ts), in the enum's order, and no others.
+    const routes = readFileSync(join(ROOT, "backend/api/src/rating-routes.ts"), "utf8");
+    const declared = [...routes.slice(routes.indexOf("criteria: {")).matchAll(/\b(\w+): \{ type: 'number' \}/g)].map((m) => m[1]);
+    expect(declared.slice(0, 8).sort()).toEqual(names(REVIEW_CRITERIA).slice().sort());
+    // The labels, and the order of `ReviewCriterion.values`, are the Dart's.
+    const model = dart("data/models/rate__model.dart");
+    for (const c of REVIEW_CRITERIA) expect(model, c.key).toContain(`case ReviewCriterion.${c.key}:\n        return '${c.label}';`);
+    const decl = model.slice(model.indexOf("enum ReviewCriterion {"), model.indexOf("static const List<ReviewCriterion> ofContractor"));
+    expect([...decl.matchAll(/^  (\w+)[,;]$/gm)].map((m) => m[1])).toEqual(names(REVIEW_CRITERIA));
+    expect(model).toContain("ofContractor = <ReviewCriterion>[workmanship, punctuality, cleanliness, priceAccuracy];");
+    expect(model).toContain("ofCustomer = <ReviewCriterion>[\n    requirementsClarity,\n    paymentCommitment,\n    responsiveness,\n    agreementCommitment,\n  ];");
+  });
+
+  it("a customer's rating read back: its four scores in the app's order beside no contractor's; a score outside one to five is not drawn", () => {
+    const v = ratingView(item({
+      criteria: { agreementCommitment: 3.5, requirementsClarity: 4.5, responsiveness: 9, paymentCommitment: 5 } as never,
+    }))!;
+    expect(v.criteria.map((c) => [c.key, c.label, c.score])).toEqual([
+      ["requirementsClarity", "وضوح المتطلبات", 4.5], ["paymentCommitment", "الالتزام بالدفعات", 5], ["agreementCommitment", "الالتزام بالاتفاق", 3.5],
+    ]);
+    // The summary's bars name them as the contractor's are named; a customer's four and a contractor's four share the page.
+    const rows = [
+      ratingView(item({ id: "a", criteria: { paymentCommitment: 5, responsiveness: 3 } as never }))!,
+      ratingView(item({ id: "b", criteria: { paymentCommitment: 4, workmanship: 2 } as never }))!,
+    ];
+    expect(criteriaAverages(rows)).toEqual([
+      { key: "workmanship", label: "جودة التنفيذ", avg: 2 },
+      { key: "paymentCommitment", label: "الالتزام بالدفعات", avg: 4.5 },
+      { key: "responsiveness", label: "سرعة التجاوب", avg: 3 },
     ]);
   });
 

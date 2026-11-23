@@ -11,12 +11,16 @@ const DART = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/reviews/review_w
 const FORM = readFileSync(join(ROOT, "webapp/src/components/ReviewFormLive.tsx"), "utf8");
 
 describe("the rating box's line above its button (47b71445)", () => {
-  it("the app sets it from the send's refusal and clears it on the overall star and on the pledge, nowhere else", () => {
+  it("the app sets it from the send's refusal and clears it on the overall star and on the pledge, nowhere else: in each of its two boxes", () => {
     expect(DART).toContain("setState(() => _hint = why);");
+    // The contractor's box («قيّم هذا المقاول») clears it on `_overall` and on the pledge; the customer's («قيّم العميل», 00a3833af) on `_stars`.
     expect(DART).toContain("value: _overall,\n                      onChanged: (double value) => setState(() {\n                        _overall = value;\n                        _hint = null;");
-    expect(DART).toContain("onChanged: (bool? value) => setState(() {\n                        _sworn = value ?? false;\n                        _hint = null;");
-    expect(DART.match(/_hint = null;/g)).toHaveLength(2);
+    expect(DART).toContain("value: _stars,\n                      onChanged: (double value) => setState(() {\n                        _stars = value;\n                        _hint = null;");
+    expect(DART.match(/onChanged: \(bool value\) => setState\(\(\) \{\n\s+_sworn = value;\n\s+_hint = null;/g)).toHaveLength(2);
+    expect(DART.match(/_hint = null;/g)).toHaveLength(4);
     expect(DART).toContain("key: const ValueKey<String>('rating-box-hint')");
+    // What stops a send, in the order the box asks: a star, the confirmation, the words within their limit (reviewSendStopper).
+    expect(DART).toContain("String? reviewSendStopper({required double stars, required bool sworn, required String body}) => stars < 1\n    ? kReviewNeedsStars\n    : !sworn\n        ? kReviewNeedsPledge\n        : codePointCount(body) > kMaxReviewBodyChars");
   });
 
   it("a send says its refusal, or clears the line when it may go; the star and the pledge clear it", () => {

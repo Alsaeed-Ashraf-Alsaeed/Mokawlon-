@@ -548,7 +548,7 @@ describe("the form by the app's sheet (review_widgets.dart's ReviewComposerSheet
     expect(t.props.placeholder).toBe("ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟");
     const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/reviews/review_widgets.dart"), "utf8");
     for (const said of ["'اختر عدد النجوم أولًا'", "'برجاء الموافقة على الإقرار'", "'تقييم تفصيلي (اختياري)'", "'اكتب تجربتك (اختياري)'",
-      "'ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟'", "'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل '", "'مسؤوليته كاملة.'",
+      "'ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟'", "const String kReviewPledge = 'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل مسؤوليته كاملة.';",
       "'أرسل التقييم'", "'تقييمك يساعد غيرك على اختيار المقاول المناسب'", "return 'جيد جدًا';", "return 'سيئ';"]) expect(app).toContain(said);
     const model = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/models/rate__model.dart"), "utf8");
     for (const said of ["return 'جودة التنفيذ';", "return 'الالتزام بالمواعيد';", "return 'نظافة الموقع';", "return 'مطابقة السعر للعرض';",

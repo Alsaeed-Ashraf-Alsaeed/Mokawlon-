@@ -8,17 +8,31 @@
  * site's form with five stars already chosen, no criteria and no declaration.
  */
 
-/** rate__model.dart's `ReviewCriterion`, by the names F1 and Firestore's documents take, with the app's labels. */
-export const REVIEW_CRITERIA = [
+/** rate__model.dart's `ReviewCriterion.ofContractor`: what a customer scores a contractor on, in the box «قيّم هذا المقاول», by the
+ *  names F1 and Firestore's documents take, with the app's labels. */
+export const CONTRACTOR_CRITERIA = [
   { key: "workmanship", label: "جودة التنفيذ" },
   { key: "punctuality", label: "الالتزام بالمواعيد" },
   { key: "cleanliness", label: "نظافة الموقع" },
   { key: "priceAccuracy", label: "مطابقة السعر للعرض" },
 ] as const;
 
+/** `ReviewCriterion.ofCustomer` (0505; the owner, 22 Nov 2026, «14-fix it»): what a contractor scores the customer he worked for on,
+ *  in the box «قيّم العميل», by the names F4 takes. The server takes each side's four from that side alone. */
+export const CUSTOMER_CRITERIA = [
+  { key: "requirementsClarity", label: "وضوح المتطلبات" },
+  { key: "paymentCommitment", label: "الالتزام بالدفعات" },
+  { key: "responsiveness", label: "سرعة التجاوب" },
+  { key: "agreementCommitment", label: "الالتزام بالاتفاق" },
+] as const;
+
+/** `ReviewCriterion.values`: all eight, the contractor's four then the customer's four, as the database's `review_criterion` lists
+ *  them (0015, then 0505). A rating READ BACK draws whichever it carries; a box offers its own side's four. */
+export const REVIEW_CRITERIA = [...CONTRACTOR_CRITERIA, ...CUSTOMER_CRITERIA] as const;
+
 export type ReviewCriterion = (typeof REVIEW_CRITERIA)[number]["key"];
 
-/** The criteria the reviewer scored, one to five each; one tapped again is cleared, as the app's are. */
+/** The criteria the reviewer scored, one to five each; one tapped again is cleared, as the app's are. Whichever side's four the box asks. */
 export type ReviewCriteria = Partial<Record<ReviewCriterion, number>>;
 
 export const REVIEW_COPY = {

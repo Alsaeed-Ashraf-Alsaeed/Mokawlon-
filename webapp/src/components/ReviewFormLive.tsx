@@ -53,13 +53,14 @@
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { criteriaRows } from "@/components/ratings/criteriaRows";
 import { SendFace, SentMark } from "@/components/ratings/SendFace";
 import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { loadReviewFormEngine } from "./reviewForm/reviewFormChoice";
 import { MAX_BODY, type ReviewProject, type ReviewSubject } from "./reviewForm/reviewFormEngine";
 import {
+  CONTRACTOR_CRITERIA,
   REVIEW_COPY,
-  REVIEW_CRITERIA,
   hintAfter,
   pickCriterion,
   reviewRefusal,
@@ -261,29 +262,7 @@ export function ReviewFormLive({
 
       <fieldset className="mt-5">
         <legend className="text-sm font-medium text-ink-muted">{REVIEW_COPY.criteria}</legend>
-        <div className="mt-2 flex flex-col gap-2">
-          {REVIEW_CRITERIA.map((c) => (
-            <div key={c.key} className="flex items-center justify-between gap-3">
-              <span className="text-sm">{c.label}</span>
-              <div className="flex gap-1">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-label={`${c.label}: ${n} من ٥`}
-                    aria-pressed={criteria[c.key] === n}
-                    onClick={() => setCriteria((now) => pickCriterion(now, c.key, n))}
-                    className={`size-7 rounded-full text-sm transition-colors duration-fast ${
-                      n <= (criteria[c.key] ?? 0) ? "bg-accent text-white" : "bg-black/5 text-ink-faint"
-                    }`}
-                  >
-                    ★
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
+        {criteriaRows(CONTRACTOR_CRITERIA, criteria, (key, n) => setCriteria((now) => pickCriterion(now, key, n)))}
       </fieldset>
 
       <div className="mt-5">
