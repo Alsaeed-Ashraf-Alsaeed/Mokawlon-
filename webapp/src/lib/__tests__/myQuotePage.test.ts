@@ -342,7 +342,13 @@ describe("the order of the cards (the owner, 16-17 Nov 2026; design C)", () => {
 
   it("the bar under the cards: «تعديل عرضك» by the project's id, «سحب العرض» beside it while the quote waits, as long as it has something to say", () => {
     const open = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), quote(), CONTRACTOR), now: NOW }));
-    expect(open).toContain(`data-mock="EditMyOffer" data-props="{&quot;requestId&quot;:&quot;${P}&quot;,&quot;filed&quot;:true}"`);
+    // The editor is given the project's budget, the start the customer chose and whose draft it keeps (4c4af9409): none here, the
+    // fixture's project says no start and its reader no account.
+    expect(open).toContain(`data-mock="EditMyOffer" data-props="{&quot;requestId&quot;:&quot;${P}&quot;,&quot;filed&quot;:true,&quot;budgetMin&quot;:20000,&quot;budgetMax&quot;:40000,&quot;startWindow&quot;:null,&quot;draftAccount&quot;:&quot;&quot;}"`);
+    const told = renderToStaticMarkup(createElement(MyQuoteView, {
+      view: myQuotePageOf(project({ specs: { startWindow: "خلال أسبوع" } }), quote(), { ...CONTRACTOR, accountId: "01a1aaaa-c0c0-7000-8000-000000000001" }), now: NOW,
+    }));
+    expect(told).toContain("&quot;startWindow&quot;:&quot;خلال أسبوع&quot;,&quot;draftAccount&quot;:&quot;01a1aaaa-c0c0-7000-8000-000000000001&quot;}");
     expect(open).toContain(`data-mock="WithdrawMyOffer" data-props="{&quot;requestId&quot;:&quot;${P}&quot;,&quot;status&quot;:&quot;pending&quot;,&quot;open&quot;:true,&quot;look&quot;:&quot;bar&quot;}"`);
     expect(open.indexOf('data-bar=""')).toBeGreaterThan(open.indexOf('data-section="quote-sent"'));
     const first = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), null, CONTRACTOR), now: NOW }));

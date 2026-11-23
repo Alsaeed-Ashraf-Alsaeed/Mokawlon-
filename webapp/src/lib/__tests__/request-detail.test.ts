@@ -19,8 +19,10 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
  * A REQUEST'S PAGE (7b): the shape both databases map into, which widgets a view can
  * support, and the Postgres resolution. Core's SQL is held by backend/api's D2 tests.
  */
+// `budgetMin` and `budgetMax` are the page's own price line as numbers, for the offer sheet (4c4af9409): `budget` and `face.price`
+// already say both bounds in words to every visitor, so nothing is added to what the page tells.
 const DETAIL_KEYS = [
-  "applicationsCount", "brief", "budget", "canonicalPath", "city", "customerName", "details", "face",
+  "applicationsCount", "brief", "budget", "budgetMax", "budgetMin", "canonicalPath", "city", "customerName", "details", "face",
   "inspirationPhotos", "isUrgent", "place", "postedAt", "poster", "posterRating", "posterReviews", "quoteKey", "readiness", "sitePhotos", "status",
   "title", "trades", "views", "writeKey",
 ];
