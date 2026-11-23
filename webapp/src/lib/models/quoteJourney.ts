@@ -45,6 +45,18 @@ export const NOT_PICKED_CLOSED_LINE = "شكرًا لك على عرضك، أُغ�
 /** The lock under such a quote, where an open project's quote would draw «تعديل عرضك». */
 export const NOT_PICKED_LOCK_LINE = "أُغلق هذا العرض بعد اختيار العميل عرضًا آخر، ولا يمكن تعديله أو إرساله من جديد";
 
+/** A quote the customer refused on its own is closed for good, and so is one its contractor withdrew: neither is edited, and
+ *  no other quote is sent on that project (the owner, 23 Nov 2026, first-hand: «if the offer is refused the contractor can't
+ *  edit it anymore and send other offers», and of a withdrawal: «they will not be able to apply again for this»; the server's
+ *  `quote_refused` and `quote_withdrawn`, 0506). The last step of «مسار عرضك» on a refused quote, and the lock under it
+ *  (the app's kRefusedClosedLine, kRefusedLockLine). */
+export const REFUSED_CLOSED_LINE = "أُغلق هذا العرض، فلا يمكنك تعديله أو إرسال عرض آخر على هذا المشروع";
+export const REFUSED_LOCK_LINE = "رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع";
+
+/** The same two on a quote its contractor withdrew (the app's kWithdrawnClosedLine, kWithdrawnLockLine). */
+export const WITHDRAWN_CLOSED_LINE = "لم يعد العميل يستطيع قبول هذا العرض، ولا يمكنك التقديم على هذا المشروع مرة أخرى";
+export const WITHDRAWN_LOCK_LINE = "سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى";
+
 /** The sections' titles, top to bottom (design C). */
 export const JOURNEY_TITLES = {
   path: "مسار عرضك",
@@ -203,17 +215,14 @@ export function quoteJourneySteps(
       });
       break;
     // Turned out by a hire of another offer, or refused on its own (the owner, 17 Nov 2026: «refused or better status
-    // (not picked)»). Turned out, it is closed for good, whatever the project's state (0485); refused on its own, sending
-    // it again is offered while the project still takes offers (the owner's pick).
+    // (not picked)»). Turned out, it is closed for good, whatever the project's state (0485); refused on its own, it is closed
+    // for good too, and no other offer is sent on the project (the owner, 23 Nov 2026: «if the offer is refused the contractor
+    // can't edit it anymore and send other offers»; 0506), whatever the project's state.
     case "rejected": {
       const out = notPicked(q);
       steps.push({
         title: out ? "اختار العميل عرضًا آخر" : "رفض العميل عرضك",
-        sub: out
-          ? NOT_PICKED_CLOSED_LINE
-          : project.isOpen
-            ? "يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا"
-            : "لم يعد المشروع يستقبل عروضًا",
+        sub: out ? NOT_PICKED_CLOSED_LINE : REFUSED_CLOSED_LINE,
         icon: out ? "notPicked" : "cancel",
         tone: out ? "greyDark" : "red",
         now: true,
@@ -221,8 +230,10 @@ export function quoteJourneySteps(
       });
       break;
     }
+    // Withdrawn, it is closed for good on the project as well (the owner, 23 Nov 2026: «they will not be able to apply
+    // again for this»; 0506). The customer still sees it, last among the offers, marked withdrawn.
     case "withdrawn":
-      steps.push({ title: "سحبت العرض", sub: "لم يعد العميل يراه بين العروض", icon: "undo", tone: "blueGrey", now: true, slot: null });
+      steps.push({ title: "سحبت العرض", sub: WITHDRAWN_CLOSED_LINE, icon: "undo", tone: "blueGrey", now: true, slot: null });
       break;
   }
   return steps;

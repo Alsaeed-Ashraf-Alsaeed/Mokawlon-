@@ -69,12 +69,14 @@ vi.mock("@/lib/maps", async (original) => ({ ...(await original<object>()), maps
 
 import { readMyQuotePage, quoteFromCore } from "@/components/me/myQuote/readMyQuotePage";
 import {
-  MY_QUOTE_TITLE, barDoors, lockLine, myQuotePageOf, projectPriceSentence, projectStripOf, ratingDue, siteCardOf, siteMapsUrl,
+  MY_QUOTE_TITLE, barDoors, lockLine, myQuoteLockLine, myQuotePageOf, projectPriceSentence, projectStripOf, ratingDue, siteCardOf, siteMapsUrl,
   visitShown, type ProjectRead, type Reader, type ShownStatus,
 } from "@/components/me/myQuote/myQuotePage";
 import { MyQuoteView, OPEN_CHAT } from "@/components/me/myQuote/MyQuoteView";
 import { MyQuoteSkeleton } from "@/components/me/myQuote/MyQuoteSkeleton";
-import { NOT_PICKED_LOCK_LINE, type MyQuote } from "@/lib/models/quoteJourney";
+import {
+  NOT_PICKED_LOCK_LINE, REFUSED_CLOSED_LINE, REFUSED_LOCK_LINE, WITHDRAWN_CLOSED_LINE, WITHDRAWN_LOCK_LINE, type MyQuote,
+} from "@/lib/models/quoteJourney";
 
 const SRC = join(__dirname, "..", "..");
 const ROOT = join(SRC, "..", "..");
@@ -164,8 +166,12 @@ describe("the bar's two doors, by the quote's state", () => {
     const table: Row[] = [
       ["no quote, open", null, "open", { apply: true, filed: false, withdraw: false }],
       ["pending, open", quote(), "open", { apply: true, filed: true, withdraw: true }],
-      ["refused on its own, open: edited and sent again", quote({ status: "rejected" }), "open", { apply: true, filed: true, withdraw: false }],
-      ["withdrawn, open", quote({ status: "withdrawn" }), "open", { apply: true, filed: true, withdraw: false }],
+      // 0506 (the owner, 23 Nov 2026): refused on its own, or withdrawn, a quote is closed for good — no edit, no other quote, no
+      // withdrawal — on an open project as on any other.
+      ["refused on its own, open: closed for good", quote({ status: "rejected" }), "open", null],
+      ["withdrawn, open: closed for good", quote({ status: "withdrawn" }), "open", null],
+      ["refused, under way", quote({ status: "rejected" }), "inProgress", null],
+      ["withdrawn, finished", quote({ status: "withdrawn" }), "completed", null],
       ["another picked, on a project read open", quote({ status: "rejected", lostToHire: true }), "open", null],
       ["hired", quote({ status: "approved" }), "inProgress", null],
       ["hired, read open", quote({ status: "approved" }), "open", null],
@@ -183,7 +189,7 @@ describe("the bar's two doors, by the quote's state", () => {
 
   it("the app's door, word for word", () => {
     const section = dart("ui/widgets/applications_section.dart");
-    expect(section).toContain("apply: open && !(mine?.isApproved ?? false) && !(mine?.notPicked ?? false) ? _openApplySheet : null,");
+    expect(section).toContain("apply: myQuoteLockLine(mine, widget.askedService) == null && !(mine?.isApproved ?? false) ? _openApplySheet : null,");
     expect(section).toContain("withdraw: widget.withdrawHere && !_withdrawing && (mine?.canWithdraw ?? false) && open ? _withdrawMine : null,");
     expect(section).toContain("if (isGuestUser || _loading || _error != null || _isOwner || !_isContractor) return null;");
     expect(dart("ui/pages/my_quote_page.dart")).toContain("if (door == null || (door.apply == null && door.withdraw == null)) return const SizedBox.shrink();");
@@ -195,7 +201,7 @@ describe("the closed states: the lock where the edit would be", () => {
     expect(lockLine(CONTRACTOR, quote({ status: "rejected", lostToHire: true }), "open")).toBe(NOT_PICKED_LOCK_LINE);
     expect(lockLine(CONTRACTOR, quote({ status: "rejected", lostToHire: true }), "inProgress")).toBe(NOT_PICKED_LOCK_LINE);
     expect(lockLine(CONTRACTOR, quote(), "open")).toBeNull();
-    expect(lockLine(CONTRACTOR, quote({ status: "rejected" }), "open")).toBeNull();
+    expect(lockLine(CONTRACTOR, quote({ status: "rejected" }), "open")).toBe(REFUSED_LOCK_LINE);
     expect(lockLine(CONTRACTOR, quote(), "completed")).toBe("اكتمل هذا المشروع ولم يعد يستقبل عروضًا");
     expect(lockLine(CONTRACTOR, quote(), "closed")).toBe("لم يعد هذا الطلب يستقبل عروضًا");
     expect(lockLine(CONTRACTOR, null, "inProgress")).toBe("لم يعد هذا الطلب يستقبل عروضًا");
@@ -204,12 +210,36 @@ describe("the closed states: the lock where the edit would be", () => {
     expect(lockLine({ contractor: true, own: true }, null, "closed")).toBeNull();
   });
 
+  it("refused on its own, or withdrawn: closed for good with its own line, on an open project and on any other; the first closed state wins", () => {
+    for (const status of ["open", "inProgress", "closed", "completed"] as const) {
+      expect(lockLine(CONTRACTOR, quote({ status: "rejected" }), status), `refused, ${status}`).toBe(REFUSED_LOCK_LINE);
+      expect(lockLine(CONTRACTOR, quote({ status: "withdrawn" }), status), `withdrawn, ${status}`).toBe(WITHDRAWN_LOCK_LINE);
+      // Another picked over it is the first of the three, whatever the project says.
+      expect(lockLine(CONTRACTOR, quote({ status: "rejected", lostToHire: true }), status), `not picked, ${status}`).toBe(NOT_PICKED_LOCK_LINE);
+    }
+    // The page's reader decides who is shown a lock at all; the function under it answers for the quote and the project.
+    expect(myQuoteLockLine(quote({ status: "withdrawn" }), "open")).toBe(WITHDRAWN_LOCK_LINE);
+    expect(myQuoteLockLine(quote(), "open")).toBeNull();
+    expect(myQuoteLockLine(null, "open")).toBeNull();
+    expect(myQuoteLockLine(null, "closed")).toBe("لم يعد هذا الطلب يستقبل عروضًا");
+  });
+
   it("the app's words and their order", () => {
     const section = dart("ui/widgets/applications_section.dart");
-    expect(section).toContain("if (!widget.askedService.isOpen || (_mine?.notPicked ?? false))");
-    expect(section).toContain("? kNotPickedLockLine\n                            : widget.askedService.isCompleted\n"
-      + "                                ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا'\n"
-      + "                                : 'لم يعد هذا الطلب يستقبل عروضًا',");
+    expect(section).toContain(`const String kRefusedClosedLine = '${REFUSED_CLOSED_LINE}';`);
+    expect(section).toContain(`const String kRefusedLockLine = '${REFUSED_LOCK_LINE}';`);
+    expect(section).toContain(`const String kWithdrawnClosedLine = '${WITHDRAWN_CLOSED_LINE}';`);
+    expect(section).toContain(`const String kWithdrawnLockLine = '${WITHDRAWN_LOCK_LINE}';`);
+    // The function's own order: closed for good first (not picked, refused, withdrawn), then a project off the market.
+    expect(section).toContain(
+      "  if (mine != null && mine.notPicked) return kNotPickedLockLine;\n"
+      + "  if (mine != null && mine.isRejected) return kRefusedLockLine;\n"
+      + "  if (mine != null && mine.isWithdrawn) return kWithdrawnLockLine;\n"
+      + "  if (!project.isOpen) {\n"
+      + "    return project.isCompleted ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا' : 'لم يعد هذا الطلب يستقبل عروضًا';\n"
+      + "  }\n"
+      + "  return null;");
+    expect(section).toContain("if (myQuoteLockLine(_mine, widget.askedService) case final String lock)");
   });
 
   it("on the page: the closing step, the lock, and no edit and no withdrawal in a bar", () => {
@@ -222,6 +252,25 @@ describe("the closed states: the lock where the edit would be", () => {
     expect(html).toContain(NOT_PICKED_LOCK_LINE);
     expect(html).not.toContain('data-mock="EditMyOffer"');
     expect(html).not.toContain('data-mock="WithdrawMyOffer"');
+  });
+
+  it("refused on its own, or withdrawn, on an open project: the closing step, the lock, and no edit, no new offer and no withdrawal", () => {
+    for (const [status, title, closed, lock] of [
+      ["rejected", "رفض العميل عرضك", REFUSED_CLOSED_LINE, REFUSED_LOCK_LINE],
+      ["withdrawn", "سحبت العرض", WITHDRAWN_CLOSED_LINE, WITHDRAWN_LOCK_LINE],
+    ] as const) {
+      const view = myQuotePageOf(project({ status: "open" }), quote({ status }), CONTRACTOR);
+      expect(view.cards, status).toEqual(["project", "journey", "lock"]);
+      expect(view.lock, status).toBe(lock);
+      expect(view.bar, status).toBeNull();
+      const html = renderToStaticMarkup(createElement(MyQuoteView, { view, now: NOW }));
+      expect(html, status).toContain(title);
+      expect(html, status).toContain(closed);
+      expect(html, status).toContain(lock);
+      expect(html, status).not.toContain("يمكنك تعديل عرضك");
+      expect(html, status).not.toContain('data-mock="EditMyOffer"');
+      expect(html, status).not.toContain('data-mock="WithdrawMyOffer"');
+    }
   });
 });
 
@@ -354,9 +403,12 @@ describe("the order of the cards (the owner, 16-17 Nov 2026; design C)", () => {
     const first = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), null, CONTRACTOR), now: NOW }));
     expect(first).toContain("&quot;filed&quot;:false");
     expect(first).not.toContain("WithdrawMyOffer");
-    // Withdrawn a moment ago: the edit stays, and «سحب العرض» stays mounted to keep saying «تم سحب عرضك».
+    // Withdrawn a moment ago: closed for good (0506), so the bar has no door left and is not drawn — neither «تعديل عرضك» nor «سحب العرض»;
+    // «تم سحب عرضك» is the toast the withdrawal raised, which outlives the bar.
     const after = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), quote({ status: "withdrawn" }), CONTRACTOR), now: NOW }));
-    expect(after).toContain("&quot;status&quot;:&quot;withdrawn&quot;");
+    expect(after).not.toContain('data-bar=""');
+    expect(after).not.toContain("EditMyOffer");
+    expect(after).not.toContain("WithdrawMyOffer");
     const hired = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project({ status: "inProgress" }), quote({ status: "approved" }), CONTRACTOR), now: NOW }));
     expect(hired).not.toContain('data-bar=""');
   });

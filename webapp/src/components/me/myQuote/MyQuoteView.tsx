@@ -77,11 +77,9 @@ export function MyQuoteView({ view, now }: { view: MyQuotePageView; now: Date })
       {bar && (
         <MyQuoteBar
           apply={bar.apply ? <EditMyOffer requestId={view.requestId} filed={bar.filed} {...view.sheet} /> : null}
-          withdraw={
-            q && (bar.withdraw || q.status === "withdrawn") ? (
-              <WithdrawMyOffer requestId={view.requestId} status={q.status} open={view.isOpen} look="bar" />
-            ) : null
-          }
+          // Withdrawn, the quote is closed for good and the bar has no door left (0508, 0506 while it was claimed): its «تم سحب عرضك»
+          // is a toast, which outlives the bar the page draws again without.
+          withdraw={q && bar.withdraw ? <WithdrawMyOffer requestId={view.requestId} status={q.status} open={view.isOpen} look="bar" /> : null}
         />
       )}
     </div>

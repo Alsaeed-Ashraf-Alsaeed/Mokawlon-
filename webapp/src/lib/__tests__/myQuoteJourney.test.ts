@@ -13,7 +13,11 @@ import {
   MATERIALS_WORD,
   NOT_PICKED_CLOSED_LINE,
   NOT_PICKED_LOCK_LINE,
+  REFUSED_CLOSED_LINE,
+  REFUSED_LOCK_LINE,
   WAITS_ON_YOU,
+  WITHDRAWN_CLOSED_LINE,
+  WITHDRAWN_LOCK_LINE,
   answersShown,
   breakdownOf,
   commissionLine,
@@ -68,8 +72,9 @@ describe("the words are the app's", () => {
       "'${quoteDateWord(at)} — ${mine ? 'بانتظار رد العميل' : 'بانتظار تأكيدك'}'", "_ => 'اقترح موعدًا لترى الموقع قبل التنفيذ'",
       "title: 'قرار العميل',", "sub: 'يقبل العرض أو يختار غيره',", "title: 'العميل قبل عرضك',",
       "sub: 'تواصل مع العميل في المحادثة لبدء التنفيذ',", "title: notPicked ? 'اختار العميل عرضًا آخر' : 'رفض العميل عرضك',",
-      "? 'يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا'", ": 'لم يعد المشروع يستقبل عروضًا',",
-      "steps.add((title: 'سحبت العرض', sub: 'لم يعد العميل يراه بين العروض'",
+      // At fec51fb3e (0506): refused on its own, or withdrawn, the offer is closed for good, whatever the project's state.
+      "sub: notPicked ? kNotPickedClosedLine : kRefusedClosedLine,",
+      "steps.add((title: 'سحبت العرض', sub: kWithdrawnClosedLine,",
       "_section('مسار عرضك'", "_section('العرض كما أرسلته'", "_section('المراحل'", "_section('رسالتك'",
       // At ff3b3cf67: the price AS SENT, how it is priced, the period, the warranty as a block; the lines are the shown ones.
       "if (sentPrice > 0) _kv('السعر', formatRiyals(sentPrice), bold: true, key: 'quoteSentPrice'),",
@@ -80,7 +85,8 @@ describe("the words are the app's", () => {
       "final List<QuotePriceLine> shown = q.shownPriceLines;", "child: Text('تفصيل السعر',", "stageEndLabel(st[i], today: today),",
       "Color(0xFF6D8B74), Color(0xFFB08D57), Color(0xFF9AA5A0), Color(0xFF5E7FA3), Color(0xFFB07A8C),",
       "'مجموع البنود ${formatRiyals(total)} لا يساوي السعر'", "'${(st[i].amount * 100 / base).round()}% من السعر'",
-      "Text('بانتظار ردك',", "'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',",
+      // The step is PathStep's now (the owner, 23 Nov 2026: the customer's card draws the same path); its tag says whose move it is.
+      "tag: s.now && s.child != null && s.colour == _amber ? 'بانتظار ردك' : '',", "'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',",
     ]) expect(j, w).toContain(w);
     expect(JOURNEY_TITLES).toEqual({ path: "مسار عرضك", sent: "العرض كما أرسلته", stages: "المراحل", message: "رسالتك" });
     expect(WAITS_ON_YOU).toBe("بانتظار ردك");
@@ -99,6 +105,11 @@ describe("the words are the app's", () => {
     const section = dart("ui/widgets/applications_section.dart");
     expect(section).toContain(`const String kNotPickedClosedLine = '${NOT_PICKED_CLOSED_LINE}';`);
     expect(section).toContain(`const String kNotPickedLockLine = '${NOT_PICKED_LOCK_LINE}';`);
+    // 0506's two more closed offers: refused on its own, withdrawn — each with its path's line and its lock.
+    expect(section).toContain(`const String kRefusedClosedLine = '${REFUSED_CLOSED_LINE}';`);
+    expect(section).toContain(`const String kRefusedLockLine = '${REFUSED_LOCK_LINE}';`);
+    expect(section).toContain(`const String kWithdrawnClosedLine = '${WITHDRAWN_CLOSED_LINE}';`);
+    expect(section).toContain(`const String kWithdrawnLockLine = '${WITHDRAWN_LOCK_LINE}';`);
     expect(section).toContain("outcome: _mine!.isApproved && _mine!.hasPrice ? CommissionNote(application: _mine!) : null,");
     expect(dart("ui/widgets/quotes/quote_widgets.dart")).toContain("'عمولة مقاولون ١٪ على هذا الاتفاق: '");
     const model = dart("data/models/service_application_model.dart");
@@ -158,11 +169,14 @@ describe("the path, in order", () => {
     const won = steps(quote({ status: "approved" }), { outcome: true });
     expect(won.at(-1)).toMatchObject({ title: "العميل قبل عرضك", sub: "تواصل مع العميل في المحادثة لبدء التنفيذ", now: true, slot: "outcome" });
     expect(steps(quote({ status: "approved" })).at(-1)?.slot).toBeNull();
-    expect(steps(quote({ status: "rejected" })).at(-1)).toMatchObject({
-      title: "رفض العميل عرضك", sub: "يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا", tone: "red" });
-    expect(steps(quote({ status: "rejected" }), {}, project(5, false)).at(-1)?.sub).toBe("لم يعد المشروع يستقبل عروضًا");
-    expect(titles(quote({ status: "withdrawn" })).at(-1)).toBe("سحبت العرض");
-    expect(steps(quote({ status: "withdrawn" })).at(-1)?.sub).toBe("لم يعد العميل يراه بين العروض");
+    // Refused on its own, or withdrawn: closed for good (0506; the owner, 23 Nov 2026), on an open project and on a closed one.
+    for (const open of [true, false]) {
+      expect(steps(quote({ status: "rejected" }), {}, project(5, open)).at(-1)).toMatchObject({
+        title: "رفض العميل عرضك", sub: REFUSED_CLOSED_LINE, tone: "red", icon: "cancel", now: true });
+      expect(steps(quote({ status: "withdrawn" }), {}, project(5, open)).at(-1)).toMatchObject({
+        title: "سحبت العرض", sub: WITHDRAWN_CLOSED_LINE, tone: "blueGrey", icon: "undo", now: true });
+    }
+    expect(REFUSED_CLOSED_LINE).not.toBe(WITHDRAWN_CLOSED_LINE);
     // Sent twenty days ago with a fourteen-day window: still «قرار العميل», never «انتهت صلاحية العرض».
     expect(titles(quote({ date: at(20 * DAY) })).at(-1)).toBe("قرار العميل");
   });

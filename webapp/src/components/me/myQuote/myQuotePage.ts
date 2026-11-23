@@ -17,6 +17,8 @@ import { riyals } from "@/lib/models/offerBreakdown";
 import { PROJECT_SCOPE_LABEL, projectTypeSpec, type ProjectScope } from "@/lib/generated/projectSchema";
 import {
   NOT_PICKED_LOCK_LINE,
+  REFUSED_LOCK_LINE,
+  WITHDRAWN_LOCK_LINE,
   answersShown,
   commissionLine,
   notPicked,
@@ -111,9 +113,21 @@ export interface Reader {
   accountId?: string;
 }
 
+/** The lock under the contractor's own quote where none may be filed or edited, or null where one may (the app's
+ *  myQuoteLockLine): a quote closed for good first — not picked (0485), refused, withdrawn (0506) — whatever the project says,
+ *  then a project off the market. Not asked of a hired quote: its page draws no lock. */
+export function myQuoteLockLine(quote: MyQuote | null, status: ShownStatus): string | null {
+  if (quote !== null && notPicked(quote)) return NOT_PICKED_LOCK_LINE;
+  if (quote?.status === "rejected") return REFUSED_LOCK_LINE;
+  if (quote?.status === "withdrawn") return WITHDRAWN_LOCK_LINE;
+  if (status === "open") return null;
+  return status === "completed" ? "اكتمل هذا المشروع ولم يعد يستقبل عروضًا" : "لم يعد هذا الطلب يستقبل عروضًا";
+}
+
 /** The bar fixed at the page's bottom (design C; the app's QuoteBarDoor): «تعديل عرضك» — «تقديم عرض سعر» before a quote
- *  is filed — while the project is open and the quote is neither hired nor one another was picked over; and «سحب العرض»
- *  beside it while the quote waits on an open project. Null when it offers neither: no bar. */
+ *  is filed — while no lock stands (myQuoteLockLine) and the quote is not hired; and «سحب العرض» beside it while the quote
+ *  waits on an open project. A quote closed for good — not picked, refused, withdrawn — has neither door. Null when the bar
+ *  offers neither: no bar. */
 export interface BarDoors {
   apply: boolean;
   /** Whether a quote is filed: «تعديل عرضك» rather than «تقديم عرض سعر». */
@@ -124,20 +138,18 @@ export interface BarDoors {
 export function barDoors(reader: Reader, quote: MyQuote | null, status: ShownStatus): BarDoors | null {
   if (!reader.contractor || reader.own) return null;
   const open = status === "open";
-  // Never on a quote another was picked over (0485): it is closed for good, even on a project read open.
-  const apply = open && quote?.status !== "approved" && !(quote !== null && notPicked(quote));
+  // Never on a quote closed for good — not picked (0485), refused or withdrawn (0506) — even on a project read open.
+  const apply = myQuoteLockLine(quote, status) === null && quote?.status !== "approved";
   const withdraw = quote !== null && canWithdraw(quote) && open;
   return apply || withdraw ? { apply, filed: quote !== null, withdraw } : null;
 }
 
-/** The lock line under the quote, where its edit would be (the app's `myQuoteLock`): a quote another was picked over is
- *  closed for good; a project off the market takes no offers and no edits. None under a hired quote, and none for a
- *  reader who is not this page's contractor. */
+/** The lock line under the quote, where its edit would be (the app's `myQuoteLock`): a quote closed for good — another was
+ *  picked over it, the customer refused it, its contractor withdrew it — and a project off the market, which takes no offers
+ *  and no edits (myQuoteLockLine). None under a hired quote, and none for a reader who is not this page's contractor. */
 export function lockLine(reader: Reader, quote: MyQuote | null, status: ShownStatus): string | null {
   if (!reader.contractor || reader.own || quote?.status === "approved") return null;
-  if (quote !== null && notPicked(quote)) return NOT_PICKED_LOCK_LINE;
-  if (status === "open") return null;
-  return status === "completed" ? "اكتمل هذا المشروع ولم يعد يستقبل عروضًا" : "لم يعد هذا الطلب يستقبل عروضًا";
+  return myQuoteLockLine(quote, status);
 }
 
 /** The site visit's card, in the visit's step: on a live quote (an offer never expires, 16 Nov 2026), until the project's
