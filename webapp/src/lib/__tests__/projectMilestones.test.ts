@@ -10,7 +10,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
   ASK_KIND_NAMES, ASK_STATE_NAMES, ASK_STEP_NAMES, ARABIC_MONTHS, confirmCloseWords, MILESTONE_STATE_NAMES, MILESTONES_MAX,
-  addDays, amountText, amountTyped, askIsEnd, askTitle, atHand, checkMilestoneDraft, checkReason, closingView, codePoints,
+  addDays, amountText, amountTyped, askIsEnd, askTitle, atHand, checkMilestoneDraft, earliestFirst, checkReason, closingView, codePoints,
   confirmDoneWords, confirmRemoveWords, cutToCodePoints, dayButtonWords, emptyView, formatRiyals, hireEnded, messageAsk,
   milestoneActions, milestoneAmountOf, milestoneCardView, milestoneChangeLines, milestoneChip, milestoneDay, milestoneDraft,
   milestoneRange, milestoneSub, milestoneUnchanged, milestonesAbout, milestonesHref, milestonesPage, milestonesPageView,
@@ -101,15 +101,40 @@ describe("the page, read as sent", () => {
     expect(page({ closing: wireAsk("close", { revision: 3 }) }).closing!.revision).toBe(3);
   });
 
-  it("THE ORDER is the server's (latest first), kept as sent: nothing here sorts", () => {
-    const p = page({
-      milestones: [
-        wireMilestone(M2, { startsOn: "2027-01-05", endsOn: "2027-01-09" }),
-        wireMilestone(M3, { startsOn: "2027-02-01", endsOn: "2027-02-03" }),
-        wireMilestone(M1, { startsOn: "2026-12-01", endsOn: "2026-12-04" }),
-      ],
-    });
-    expect(p.milestones.map((m) => m.id)).toEqual([M2, M3, M1]);
+  it("THE ORDER is the work's (the owner, 22 Nov 2026, «9-fix it»): by the start day, the earliest first, then the first made, then the id, whatever order the server sent", () => {
+    const made = (id: string, startsOn: string, createdAt: string) => wireMilestone(id, { startsOn, endsOn: "2027-03-01", createdAt });
+    // The server's own order (latest first: the start day, then the newest made, then the id DESC), and shuffles of it: the app's fixtures.
+    const latestFirst = [
+      made(M1, "2027-01-10", "2026-11-18T09:00:00.000Z"), // «الأسقف والجدران», January
+      made(M2, "2026-12-01", "2026-11-19T09:00:00.000Z"), // the same day as M3, made later: by the moment, not the id
+      made(M3, "2026-12-01", "2026-11-18T09:00:00.000Z"),
+      made("m-b", "2026-11-20", "2026-11-18T09:00:00.000Z"), // the same day and moment as m-a: by the id
+      made("m-a", "2026-11-20", "2026-11-18T09:00:00.000Z"), // «الأساسات والقواعد», November
+    ];
+    const want = ["m-a", "m-b", M3, M2, M1];
+    for (const sent of [latestFirst, [...latestFirst].reverse(), [latestFirst[2], latestFirst[0], latestFirst[4], latestFirst[1], latestFirst[3]]]) {
+      expect(page({ milestones: sent }).milestones.map((m) => m.id), sent.map((m) => m.id).join()).toEqual(want);
+    }
+    // The moment is compared as an INSTANT, not as the text it was sent in: 10:00 at +03:00 is 07:00 UTC, before 09:00 UTC.
+    const zones = [made("z-2", "2026-12-01", "2026-11-18T09:00:00.000Z"), made("z-1", "2026-12-01", "2026-11-18T10:00:00+03:00")];
+    expect(page({ milestones: zones }).milestones.map((m) => m.id)).toEqual(["z-1", "z-2"]);
+    // A milestone the server sent no time for was made «at the epoch»: first among its day (the app's `_moment`).
+    const none = [made("n-2", "2026-12-01", "2026-11-18T09:00:00.000Z"), { ...made("n-1", "2026-12-01", ""), createdAt: undefined as unknown as string }];
+    expect(page({ milestones: none }).milestones.map((m) => m.id)).toEqual(["n-1", "n-2"]);
+    // The app's: the same rule, in the same words.
+    const model = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/models/project_milestones.dart"), "utf8");
+    expect(model).toContain("(ProjectMilestone m) => m.values.startsOn,");
+    expect(model).toContain("final int byMade = a.createdAt.compareTo(b.createdAt);");
+    expect(model).toContain("return byMade != 0 ? byMade : a.id.compareTo(b.id);");
+    expect(model).toContain("for (final ProjectMilestone m in milestones) {");
+  });
+
+  it("earliestFirst: by the day, a tie by `then`, past that as they came; a copy, the input left as it is", () => {
+    const items = [{ d: "2026-12-02", k: "a" }, { d: "2026-12-01", k: "b" }, { d: "2026-12-02", k: "c" }, { d: "2026-12-01", k: "d" }];
+    const asSent = [...items];
+    expect(earliestFirst(items, (i) => i.d).map((i) => i.k)).toEqual(["b", "d", "a", "c"]);
+    expect(earliestFirst(items, (i) => i.d, (x, y) => (x.k < y.k ? 1 : x.k > y.k ? -1 : 0)).map((i) => i.k)).toEqual(["d", "b", "c", "a"]);
+    expect(items).toEqual(asSent);
   });
 
   it("every state and kind by its exact name; one this build does not know is no milestone and no ask, never a neighbour", () => {
@@ -490,7 +515,7 @@ describe("the close, the history, the empty page and the foot", () => {
   it("«تأكيد الإغلاق» names the one milestone not done, in the asker's words (C-a, the owner, 19 Nov 2026): one, several, none", () => {
     const sure = "إغلاق المشروع نهائي ولا يمكن التراجع عنه.";
     const body = (ms: CoreMilestone[]) => confirmCloseWords(page({ milestones: ms })).body;
-    // One not done: by name. Latest first as sent, so the earliest not done is the last.
+    // One not done: by name. The same day and moment: by the id, so M1 comes before M2 whatever order they were sent in.
     expect(body([wireMilestone(M2, { title: "الدهان", state: "done" }), wireMilestone(M1, { title: "التبليط" })]))
       .toBe(`${sure} ما زالت مرحلة «التبليط» لم تكتمل.`);
     // Several not done: the one at hand (the earliest agreed one, before any still proposed), never how many.

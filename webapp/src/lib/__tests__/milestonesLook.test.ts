@@ -51,12 +51,12 @@ describe("«مراحل المشروع»: every entrance plays the property it st
     // globals.css draws `.check-draw path`: the class on the svg, the tick a path inside it (on the path itself it matched nothing).
     for (const d of done) expect(d).toMatch(/^<svg [^>]*class="check-draw [^"]*"[^>]*><path d="/);
     expect(readFileSync(join(__dirname, "..", "..", "app", "globals.css"), "utf8")).toMatch(/\.check-draw path \{\s*stroke-dasharray: 24;/);
-    // Four milestones, three lines: proposed → active, active → done, done → done.
-    expect([...html.matchAll(/data-rail="([a-z]+)"/g)].map((m) => m[1])).toEqual(["on", "on", "done"]);
+    // Four milestones, three lines, earliest first (same day, made together: by the id): done → done, done → active, active → proposed.
+    expect([...html.matchAll(/data-rail="([a-z]+)"/g)].map((m) => m[1])).toEqual(["done", "on", "on"]);
     const rail = (kind: string) => html.match(new RegExp(`data-rail="${kind}" class="([^"]*)"`))![1];
     expect(rail("done")).toContain("from-[#2e7d32]/60 to-[#2e7d32]/30");
     expect(rail("on")).toContain("from-accent/35 to-line");
-    // Done, then one still under way: that line is not finished.
+    // Done, one still under way, done: neither line is finished.
     const mixed = board(page([M(5, { state: "done" }), M(4), M(3, { state: "done" })]));
     expect([...mixed.matchAll(/data-rail="([a-z]+)"/g)].map((m) => m[1])).toEqual(["on", "on"]);
   });

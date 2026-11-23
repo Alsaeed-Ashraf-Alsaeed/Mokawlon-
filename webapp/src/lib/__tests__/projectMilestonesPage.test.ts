@@ -1,7 +1,7 @@
 // منصة مقاولون — «مراحل المشروع» on the site (/me/chats/[id]/milestones), against the app's project_milestones_page.dart: the
 // page's steps (MilestonesPageEngine: every step answers the page, one step at a time, a read older than a step's answer dropped,
 // a refusal said in a line and the page read again, a «no» refused in its sheet read again behind it, the version drawn named),
-// and the board as a browser gets it (react-dom/server): the timeline latest first with plain dots and never a count or a
+// and the board as a browser gets it (react-dom/server): the timeline earliest first with plain dots and never a count or a
 // numbered step, each milestone's words and each reader's buttons, the close pinned above, history read only, the empty page,
 // the money foot. Every word expected is written out here.
 import { readFileSync } from "node:fs";
@@ -201,8 +201,9 @@ describe("THE STEPS: every one answers the page, drawn as it comes", () => {
     const { d, calls } = doors({ propose: [ok(page({ milestones: [wireMilestone(M2), wireMilestone(M1)] }))], change: [no({ code: "validation_failed", reason: "bad_title", field: "title" }, 400)] });
     const { e } = engine(first, d);
     expect(await e.propose(VALUES)).toBeNull();
-    expect(e.current.page.milestones.map((m) => m.id)).toEqual([M2, M1]);
-    expect(await e.change(e.current.page.milestones[1], VALUES)).toEqual({ code: "validation_failed", reason: "bad_title", field: "title" });
+    // The page the door answers is sorted as every page is: the same day and moment, by the id.
+    expect(e.current.page.milestones.map((m) => m.id)).toEqual([M1, M2]);
+    expect(await e.change(e.current.page.milestones[0], VALUES)).toEqual({ code: "validation_failed", reason: "bad_title", field: "title" });
     expect(calls).toEqual([`propose ${VALUES.title}`, `change ${M1} ${VALUES.title}`]);
   });
 });
@@ -336,7 +337,8 @@ function elementsOf(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
   return out;
 }
 
-describe("THE TIMELINE: latest first, as the server sent it, a plain dot each, and never a count or a numbered step", () => {
+describe("THE TIMELINE: earliest first, whatever order the server sent, a plain dot each, and never a count or a numbered step", () => {
+  // Sent latest first, as core's threadMilestones sends them: the page sorts them (the owner, 22 Nov 2026, «9-fix it»).
   const three = page({
     milestones: [
       wireMilestone(M3, { state: "proposed", mine: true, ask: wireAsk("add", { mine: true }), startsOn: "2027-01-05", endsOn: "2027-01-09", title: "الدهان" }),
@@ -345,10 +347,10 @@ describe("THE TIMELINE: latest first, as the server sent it, a plain dot each, a
     ],
   });
 
-  it("the server's order, a dot by state, one line between dots and none after the last", () => {
+  it("the work's order, a dot by state, one line between dots and none after the last", () => {
     const html = board(three);
-    expect(cards(html).map((c) => c.id)).toEqual([M3, M2, M1]);
-    expect([...html.matchAll(/data-dot="([a-z]+)"/g)].map((m) => m[1])).toEqual(["proposed", "active", "done"]);
+    expect(cards(html).map((c) => c.id)).toEqual([M1, M2, M3]);
+    expect([...html.matchAll(/data-dot="([a-z]+)"/g)].map((m) => m[1])).toEqual(["done", "active", "proposed"]);
     expect(html.match(/origin-top rounded-full bg-linear-to-b/g)?.length).toBe(2);
     // No ordered list, no step numbers, no count of milestones.
     expect(html).not.toMatch(/<ol\b/);
@@ -356,7 +358,7 @@ describe("THE TIMELINE: latest first, as the server sent it, a plain dot each, a
   });
 
   it("each milestone's words: its title, chip, days and amount, the line under them; each reader's own buttons", () => {
-    const [m3, m2, m1] = cards(board(three));
+    const [m1, m2, m3] = cards(board(three));
     expect(text(m3.html)).toBe(`الدهان بانتظار موافقة ${NAME} 5 – 9 يناير 2027 · 12,000 ريال اقترحتها منذ يوم تعديل سحب الطلب`);
     expect(buttons(m3.html)).toEqual(["تعديل", "سحب الطلب"]);
     expect(text(m2.html)).toBe("التبليط جارية 10 – 20 ديسمبر · 12,000 ريال تنتهي 20 ديسمبر تم الإنجاز تعديل حذف المرحلة");

@@ -39,6 +39,29 @@ describe("the app's words and rules, word for word", () => {
   });
 });
 
+describe("the card lists the earliest start first (the owner, 22 Nov 2026, «9-fix it»; the app's 210b24819)", () => {
+  const ids = (rows: unknown[]) => offerMilestonesOf(wire(rows))!.milestones.map((m) => m.id);
+
+  it("whatever order it arrives in; a tie keeps the order sent", () => {
+    const sent = [
+      row({ id: "roof", startsOn: "2027-01-10", endsOn: "2027-02-20" }),
+      row({ id: "base", startsOn: "2026-11-20", endsOn: "2026-12-31" }),
+      row({ id: "walls-b", startsOn: "2026-12-01", endsOn: "2026-12-31" }),
+      row({ id: "walls-a", startsOn: "2026-12-01", endsOn: "2026-12-31" }),
+    ];
+    expect(ids(sent)).toEqual(["base", "walls-b", "walls-a", "roof"]);
+    // The server's own order, earliest first, is left as it is; the reverse of it is put right.
+    expect(ids(sent.slice().sort((a, b) => String(a.startsOn).localeCompare(String(b.startsOn))))).toEqual(["base", "walls-b", "walls-a", "roof"]);
+    expect(ids([sent[2], sent[3], sent[1], sent[0]]).join()).toBe("base,walls-b,walls-a,roof");
+    // The app's: the same sort on the parse, a tie keeping the server's order (no `then`).
+    expect(MODEL).toContain("earliestFirst<OfferCardMilestone>(milestones, (OfferCardMilestone m) => m.startsOn)),");
+  });
+
+  it("a milestone this build cannot draw is left out of the card; the rest are sorted", () => {
+    expect(ids([row({ id: "late", startsOn: "2027-01-01" }), row({ id: "bad", title: " " }), row({ id: "early", startsOn: "2026-12-01" })])).toEqual(["early", "late"]);
+  });
+});
+
 describe("a message's card, read as sent (offerMilestonesOf, roomMessage)", () => {
   it("each milestone in the order sent, its title trimmed, its moved end a calendar day or none; the hire's day or ''", () => {
     expect(offerMilestonesOf(wire([row({ title: "  التبليط " }), row({ id: "m-2", title: "الدهان", offeredEndsOn: "2026-12-05" })])))

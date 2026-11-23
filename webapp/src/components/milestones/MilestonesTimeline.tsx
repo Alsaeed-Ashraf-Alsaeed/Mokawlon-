@@ -4,8 +4,9 @@
 "use client";
 
 /**
- * THE TIMELINE (design D; the owner, 17 and 18 Nov 2026: «the page = a timeline with plain dots», «sorted latest first», never a
- * count and never a numbered stepper): the milestones in the server's order, each a plain dot on one line and its card — its
+ * THE TIMELINE (design D; the owner, 17 and 18 Nov 2026: «the page = a timeline with plain dots», never a count and never a
+ * numbered stepper; and, 22 Nov 2026, «9-fix it»: it runs the way the work does, the earliest start first, where it was «sorted
+ * latest first»): the milestones in the page's order (`milestonesPage` sorts them), each a plain dot on one line and its card — its
  * title, its chip (what waits on whom, by name, or where it stands), its days and amount, the line under them, its details, what an
  * open request asks, and the reader's own buttons (`milestoneCardView`, `milestoneActions`).
  *

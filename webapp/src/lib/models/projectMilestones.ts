@@ -11,8 +11,11 @@
  *   mobile-app/lib/ui/widgets/milestones/milestone_sheets.dart the add and edit sheet's checks, the reason sheet, the asks first
  *
  * READ AS SENT, every name exactly: a state, a kind, a step or a role this build does not know is no milestone, no ask, no card
- * and no page, never a neighbour (LESSONS, «a parser's fallback is a member of every set»). The ORDER is the server's (latest
- * first: the start day, then the newest made); nothing here sorts. The page comes from core's threadMilestones in-process on
+ * and no page, never a neighbour (LESSONS, «a parser's fallback is a member of every set»). THE ORDER is the work's: by the start
+ * day, the earliest first, then the first made, then the id (the owner, 22 Nov 2026, «9-fix it», of the path walk's «مراحل المشروع»
+ * listing «الأسقف والجدران» of January above «الأساسات والقواعد» of November: the timeline read backwards; it was «sorted latest
+ * first»). The server still sends the page latest first (core's threadMilestones), so the parse sorts it (`earliestFirst`), and the
+ * chat's card of the offer's milestones the same way, whatever order either arrives in (the app's 210b24819). The page comes from core's threadMilestones in-process on
  * the server and from GET /api/v1/chats/:id/milestones in the browser: one parse for both, so the two cannot disagree.
  *
  * DAYS are the wire's calendar days, `YYYY-MM-DD`, kept as strings (they compare as strings). "Today" is RIYADH's day
@@ -89,6 +92,24 @@ export function milestoneDay(wire: unknown): Day | null {
   const at = utc(y, mo, d);
   return at.getUTCFullYear() === y && at.getUTCMonth() === mo - 1 && at.getUTCDate() === d ? wire : null;
 }
+
+/**
+ * `items` by `startsOn`, the earliest first, a tie by `then` (and, past that, as they came): the order the work runs in, for every
+ * list of a hire's milestones (the app's `earliestFirst`). A copy: `items` is left as it is. Days are the wire's `YYYY-MM-DD`, so
+ * strings compare as the calendar does.
+ */
+export function earliestFirst<T>(items: readonly T[], startsOn: (item: T) => Day, then?: (a: T, b: T) => number): T[] {
+  return items
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => compare(startsOn(a.item), startsOn(b.item)) || (then ? then(a.item, b.item) : 0) || a.i - b.i)
+    .map((e) => e.item);
+}
+
+/** Dart's `String.compareTo`: by UTF-16 code unit. */
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** When a milestone was made, as an instant (the app's `createdAt`: a time the server sent none for is the epoch). */
+const madeAt = (m: { createdAt: string }): number => (m.createdAt === "" ? 0 : Date.parse(m.createdAt));
 
 /** `day` moved by `n` calendar days. */
 export function addDays(day: Day, n: number): Day {
@@ -302,7 +323,8 @@ export interface MilestonesPage {
   closing: OpenAsk | null;
   /** The reader may rate the other one now (the server's `can_review`). */
   canReview: boolean;
-  /** Latest first, as the server sends them; at most MILESTONES_MAX. */
+  /** Earliest first: by the start day, then the first made, then the id (the owner, 22 Nov 2026). The server sends them latest first;
+   *  the parse sorts them. At most MILESTONES_MAX. */
   milestones: ProjectMilestone[];
   /** The hire's day in Riyadh (0503): the day a moved date's hint names; '' when none was sent, and absent reads as '' (a value
    *  built by hand, not read). No hint is drawn without the day it names. */
@@ -328,7 +350,10 @@ export function milestonesPage(json: unknown): MilestonesPage | null {
   }
   return {
     requestId: r.requestId, role, hire: named(HIRE_NAMES, r.hire), otherGone: r.otherGone === true,
-    closing: closing?.kind === "close" ? closing : null, canReview: r.canReview === true, milestones,
+    closing: closing?.kind === "close" ? closing : null, canReview: r.canReview === true,
+    // The work's order, whatever order the server sent: the start day, then the first made, then the id (the chat card's order on
+    // the server, core's offerCardSql).
+    milestones: earliestFirst(milestones, (m) => m.values.startsOn, (a, b) => madeAt(a) - madeAt(b) || compare(a.id, b.id)),
     hiredOn: milestoneDay(r.hiredOn) ?? "",
   };
 }
@@ -348,9 +373,8 @@ export const hireEnded = (page: MilestonesPage): boolean => page.hire === "done"
  *  else the earliest still proposed, as the chat's top card picks it; null when every one is done, or there is none. */
 export function atHand(page: MilestonesPage): ProjectMilestone | null {
   let proposed: ProjectMilestone | null = null;
-  // Latest first as sent: from the end is the earliest first.
-  for (let i = page.milestones.length - 1; i >= 0; i--) {
-    const m = page.milestones[i];
+  // Earliest first (the page's order).
+  for (const m of page.milestones) {
     if (m.state === "active") return m;
     if (m.state === "proposed") proposed ??= m;
   }
@@ -420,7 +444,8 @@ export interface OfferCardMilestone {
 }
 
 /** The card «مراحل المشروع من العرض المقبول» the hire writes into the chat it opens (0503; a message's `offerMilestones`): the
- *  hire's milestones from the offer, live, earliest first as the server sends them, a dropped one left out; and the hire's day,
+ *  hire's milestones from the offer, live, earliest start first (as the server sends them, and sorted so on the parse all the
+ *  same: a tie keeps the server's order), a dropped one left out; and the hire's day,
  *  which a moved date's hint names ('' when none was sent). The message's text is still its one sentence. */
 export interface OfferMilestones { hiredOn: Day | ""; milestones: OfferCardMilestone[] }
 
@@ -451,7 +476,8 @@ export function offerMilestonesOf(json: unknown): OfferMilestones | null {
       if (milestones.length === MILESTONES_MAX) break;
     }
   }
-  return { hiredOn: milestoneDay(r.hiredOn) ?? "", milestones };
+  // A tie keeps the server's order (its created_at, then its id: core's offerCardSql).
+  return { hiredOn: milestoneDay(r.hiredOn) ?? "", milestones: earliestFirst(milestones, (m) => m.startsOn) };
 }
 
 /** An answer or a withdrawal: drawn as a line across the chat, not as a card on its sender's side. */
