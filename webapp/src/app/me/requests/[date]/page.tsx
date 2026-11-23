@@ -19,6 +19,7 @@ import {
   PROJECT_PAGE, heroPhotos, offersMeta, placeLine, priceSentence, publicHeading, scopeLabelOf, startOf,
 } from "@/lib/models/projectPage";
 import { MY_PROJECTS_TITLE, ownerMayEdit, workUnderWay } from "@/lib/models/myProject";
+import { TAKEN_DOWN_LABEL } from "@/lib/models/takenDown";
 import { briefOf } from "@/lib/models/requestDetail";
 import { projectLabelOf } from "@/lib/models/chatOpen";
 import { projectEndedOf, reviewOnCard } from "@/lib/models/hireClose";
@@ -83,16 +84,22 @@ export default async function MyRequestPage({ params }: Params) {
   }
   if (found === "none" || found === "again") notFound();
   const { phone, request, approved, mine } = found;
+  // A project a report's takedown hid and that still stands (0384): READ-ONLY, with «عدّل وأعد الإرسال» alone (0511). It has no offers
+  // door, no publisher block, no hire's card, no cancel, no «حذف», and no public page: the page reads it (`myRequestOrTakedownById`) so
+  // its owner can open it from a notice, and its content is drawn as it was.
+  const takenDown = request.takenDown === true;
   const ended = projectEndedOf(request);
   const hired = projectHasHire({ status: request.status, cancelled: request.cancelled ?? false });
   // The app's `_isOwner && !s.status.awaitingReview`: a project an admin still holds, or turned down, has no offers.
   const awaitingReview = request.status === "pending" || request.status === "rejected";
   // 0511 (the owner, 23 Nov 2026): the edit is a refused or taken-down project's alone, and E-a (19 Nov): never once an offer is
   // accepted. The one door to the form asks it, as the app's `ownerMayEdit` does: «عدّل وأعد الإرسال» at the top.
-  const mayEdit = ownerMayEdit(request.status, request.cancelled ?? false, request.takenDown === true);
+  const mayEdit = ownerMayEdit(request.status, request.cancelled ?? false, takenDown);
   // The work is under way: no «حذف» at the top (the server refuses it, `request_hired`), «إلغاء المشروع» on the hire's card.
   const underWay = workUnderWay(request.status);
-  const status = STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق");
+  const status = takenDown
+    ? TAKEN_DOWN_LABEL
+    : STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق");
 
   const brief = mine ? briefOf(mine.projectTypeKey, mine.contractScope, mine.specs) : null;
   // The app's `projectCardTitle`: the project type's own name, else the trades, else «طلب مشروع».
@@ -142,7 +149,7 @@ export default async function MyRequestPage({ params }: Params) {
           {/* No «حذف» while the work is under way (the server refuses a hired project's delete; the hire's card below offers
               «إلغاء المشروع»): a project in progress has no edit either, so its bar draws nothing. */}
           <div className="absolute end-3 top-3 sm:end-4 sm:top-4">
-            <ProjectOwnerActions phone={phone} projectId={serviceDate} editHref={mayEdit ? `${base}/edit` : null} deletable={!underWay} />
+            <ProjectOwnerActions phone={phone} projectId={serviceDate} editHref={mayEdit ? `${base}/edit` : null} deletable={!underWay && !takenDown} takenDown={takenDown} />
           </div>
         </div>
 
@@ -160,7 +167,7 @@ export default async function MyRequestPage({ params }: Params) {
               «قيد التنفيذ» permanently and never reached the contractor's completed
               work. Shown only in that state, and only to the customer whose subtree
               this is. Firebase's card, as it was; the new backend's is the app's below. */}
-          {!onNewBackend && request.status === "inProgress" && (
+          {!onNewBackend && !takenDown && request.status === "inProgress" && (
             <CompleteProject
               customerPhone={phone}
               // Off the winning offer, where it is already denormalised —
@@ -183,7 +190,7 @@ export default async function MyRequestPage({ params }: Params) {
               quote this page already reads («المقاول» for one that names nobody); with no accepted quote there is no card, as
               the app draws none, and the cancel stands alone. Once the hire has ended (done, or cancelled) the card stays, as the
               app's does, saying how and with whom, with «قيّم المقاول» while the review may be written; no step, no cancel. */}
-          {onNewBackend && (request.status === "inProgress" || (ended && approved)) && (approved ? (
+          {onNewBackend && !takenDown && (request.status === "inProgress" || (ended && approved)) && (approved ? (
             <CompleteProject
               customerPhone={phone}
               customerName={approved.customerName ?? ""}
@@ -207,6 +214,7 @@ export default async function MyRequestPage({ params }: Params) {
           ))}
         </div>
 
+        {!takenDown && (
         <PublisherBlock
           // The app's `heading` on the owner's own row, which names no customer: the job itself.
           heading={publicHeading(request.services)}
@@ -218,9 +226,10 @@ export default async function MyRequestPage({ params }: Params) {
           // Their public profile through the project, as the app's block opens it on a row the API answered.
           href={onNewBackend ? projectOwnerHref(serviceDate) : null}
         />
+        )}
 
         {/* The door to the offers, where «تم العثور على مقاول» was; «العرض المقبول» once somebody is hired. */}
-        {!awaitingReview && (
+        {!awaitingReview && !takenDown && (
           <Link
             href={`${base}/${hired ? "accepted" : "offers"}`}
             data-offers-door={hired ? "accepted" : "offers"}

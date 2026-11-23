@@ -55,6 +55,14 @@ export type RequestSaveResult =
    *  it again, once; never for a 429, which is a wait, not a change. */
   | { ok: false; message: string; refusal?: RequestRefusal; reread?: boolean };
 
+/** A project a close, a reopen or a delete is asked of. */
+export interface ProjectRef {
+  phone: string;
+  id: string;
+  /** A report's takedown hid it and it still stands (0384): READ-ONLY. */
+  takenDown?: boolean;
+}
+
 export interface RequestEngine {
   /** Where the form opens once a project is saved: the customer's list, where this build has one. */
   readonly landing: string;
@@ -68,10 +76,11 @@ export interface RequestEngine {
    *  answers; on the new backend with what it carries back unasked. */
   save(existing: AskedServiceModel, fields: RequestFields, owner: RequestOwner | null, kept?: RequestKept): Promise<RequestSaveResult>;
   /** An open project closed, or a closed one reopened (W-2n). `id` is the project's own: Firebase's stamp under the
-   *  customer's number, the new backend's id. */
-  setOpen(project: { phone: string; id: string }, open: boolean): Promise<RequestSaveResult>;
-  /** The project taken down for good (W-2n). */
-  withdraw(project: { phone: string; id: string }): Promise<RequestSaveResult>;
+   *  customer's number, the new backend's id. `takenDown`: a report's takedown hid it (0384): READ-ONLY, so nothing is sent for it
+   *  (0511: its one action is «عدّل وأعد الإرسال»). */
+  setOpen(project: ProjectRef, open: boolean): Promise<RequestSaveResult>;
+  /** The project taken down for good (W-2n); nothing is sent for one a report's takedown hid. */
+  withdraw(project: ProjectRef): Promise<RequestSaveResult>;
 }
 
 /** The same words, however they were spaced: what «the same details» means here. */

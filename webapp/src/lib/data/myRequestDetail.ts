@@ -69,8 +69,8 @@ export function requestRowFromMine(
     isUrgent: m.isUrgent, reviewNote: m.reviewNote,
     // The public page's own address, the slug (the API's canonicalPath, as /me/properties and /me/goods link theirs):
     // by the id the page answers a redirect, and a prefetched redirect looped (the W-2n review's F1). None where the
-    // public page shows none (its N1).
-    publicPath: awaitingReview(request.status) ? null : `/requests/${encodeURIComponent(m.slug)}`,
+    // public page shows none (its N1): awaiting review, turned down, or hidden by a report's takedown (0384: its page is gone).
+    publicPath: awaitingReview(request.status) || m.takenDown ? null : `/requests/${encodeURIComponent(m.slug)}`,
     takenDown: m.takenDown,
     cancelled: m.cancelledAt !== null,
     // «مشاريعي»'s card (design D): the board card's own rules over the owner's row; the photo the first SITE photo,

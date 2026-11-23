@@ -33,7 +33,7 @@ import type { Budget } from "@/lib/models/projectOffers";
 import { UUID_PATTERN } from "../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../backend/core/src/me.ts";
 import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../backend/core/src/places.ts";
-import { myRequestById, replacementOf, type MyRequest } from "../../../../backend/core/src/request-write.ts";
+import { myRequestById, myRequestOrTakedownById, replacementOf, type MyRequest } from "../../../../backend/core/src/request-write.ts";
 import { approvedQuote, listQuotes, QUOTES_PAGE } from "../../../../backend/core/src/application-read.ts";
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
 import { threadMilestones } from "../../../../backend/core/src/milestones.ts";
@@ -96,7 +96,10 @@ async function firebaseProject(serviceDate: string): Promise<MyProjectRead> {
 async function apiProject(id: string, page: ProjectPage, cursor: string | null): Promise<MyProjectRead> {
   const found = await asVisitor(async (tx) => {
     const me = await readMe(tx);
-    const mine = AN_ID.test(id) ? await myRequestById(tx, id) : null;
+    // The project's own page reads through D10's route (myRequestOrTakedownById: the project, and one a report's takedown hid that still
+    // stands, which its owner sees READ-ONLY, 0384/0511); the offers and accepted pages keep `myRequestById`, which reads no hidden
+    // project, so a takedown reaches neither (their reads are unchanged).
+    const mine = AN_ID.test(id) ? await (page === "project" ? myRequestOrTakedownById(tx, id) : myRequestById(tx, id)) : null;
     if (!me || !mine) return { me, mine: null };
     let quotes = null;
     if (page === "offers") {
@@ -107,10 +110,12 @@ async function apiProject(id: string, page: ProjectPage, cursor: string | null):
         throw error;
       }
     }
-    const won = await approvedQuote(tx, id);
+    // READ-ONLY (a takedown): no offer, no hire and no review is read for it — it has none to act on, and only «عدّل وأعد الإرسال» is drawn.
+    const won = mine.takenDown ? null : await approvedQuote(tx, id);
     if (page !== "project") return { me, mine, quotes, won, city: null, district: null, labels: new Map<number, string>() };
     const { city, district } = placeNamesOf(await placeCatalogue(tx), { cityId: mine.cityId, districtId: mine.districtId });
     const labels = new Map((await tradeCatalogue(tx)).map((t) => [t.id, t.label] as const));
+    if (mine.takenDown) return { me, mine, quotes, won, city, district, labels };
     // A-a: the hire's page, from the chat its close is asked in, only while the work is under way and that chat is known.
     const hireChatId = mine.status === "inProgress" ? mine.hireChatId : null;
     const hirePage = hireChatId ? await threadMilestones(tx, hireChatId) : null;

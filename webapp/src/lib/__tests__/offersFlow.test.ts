@@ -106,7 +106,9 @@ const QUOTE = (id: string, status: string, extra: Record<string, unknown> = {}) 
 function database(mine: boolean, quotes: unknown[] = [QUOTE(Q1, "approved"), QUOTE(Q2, "rejected", { visit_status: "none", visit_at: null, visit_proposed_by: null })], status = "inProgress") {
   server.answer = (text) => {
     if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: false, verification_status: "none" }];
-    if (text.includes("SELECT 1 FROM requests")) return mine ? [{ "?column?": 1 }] : [];
+    // The ownership probe of the offers' reads (`SELECT 1 FROM requests WHERE id = …`), not the project page's own read, which holds a
+    // `SELECT 1 FROM requests n` inside its takedown test (myRequestOrTakedownById, 0511).
+    if (text.includes("SELECT 1 FROM requests WHERE")) return mine ? [{ "?column?": 1 }] : [];
     if (text.includes("FROM requests r")) return mine ? [{ ...REQUEST, status }] : [];
     // core's approvedQuote asks for the accepted one alone (D11-PAGE); D11 for a page of all.
     if (text.includes("FROM applications a")) return text.includes("a.status = 'approved'") ? quotes.filter((q) => (q as { status: string }).status === "approved") : quotes;
@@ -239,7 +241,7 @@ describe("the project's page, run with its server reads stood in", () => {
     const project = server.statements.find((s) => s.text.includes("FROM requests r"));
     expect(project?.text).toContain("r.customer_id = app_account_id()");
     expect(project?.values).toEqual([P]);
-    const own = server.statements.find((s) => s.text.includes("SELECT 1 FROM requests"));
+    const own = server.statements.find((s) => s.text.includes("SELECT 1 FROM requests WHERE"));
     expect(own?.text).toContain("customer_id = app_account_id()");
     // The project page reads no quote list at all, in its one transaction.
     server.asked.length = 0;

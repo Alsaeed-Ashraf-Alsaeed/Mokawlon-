@@ -156,11 +156,15 @@ export const apiRequestEngine: RequestEngine = {
   // D5 and D7, as the app's API build sends them (RequestsWritesApi.setOpen and .withdraw); the database tells the
   // applicants of a close, a reopen and a withdrawal itself (0264, 0300).
   async setOpen(project, open): Promise<RequestSaveResult> {
+    // A project a report's takedown hid is READ-ONLY (0384, 0511): no close or reopen goes out for it, whoever asks.
+    if (project.takenDown) return { ok: false, message: STATUS_FAILED };
     const sent = await setRequestStatus(project.id, open);
     return sent.ok ? { ok: true } : { ok: false, message: appWords(sent.error, STATUS_FAILED) };
   },
 
   async withdraw(project): Promise<RequestSaveResult> {
+    // The same: no delete goes out for a taken-down project.
+    if (project.takenDown) return { ok: false, message: WITHDRAW_FAILED };
     const sent = await withdrawRequest(project.id);
     return sent.ok ? { ok: true } : { ok: false, message: appWords(sent.error, WITHDRAW_FAILED) };
   },

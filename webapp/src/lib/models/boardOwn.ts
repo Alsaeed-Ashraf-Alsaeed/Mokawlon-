@@ -61,14 +61,16 @@ export function boardDoors(own: OwnProject | undefined): { canDelete: boolean; c
   return { canDelete: !underWay, canCancel: underWay };
 }
 
-/** The visitor's own projects, by id, from D9's answer (GET /me/requests): none for a refusal or a shape it is not. */
+/** The visitor's own projects, by id, from D9's answer (GET /me/requests): none for a refusal or a shape it is not. A project a report's
+ *  takedown hid (`takenDown: true`) is READ-ONLY (0384, 0511: only «عدّل وأعد الإرسال», on «مشاريعي» and its own page): it is none of the
+ *  visitor's here, so the board draws neither «حذف» nor «إلغاء المشروع» under a card that names its id. */
 export function ownProjectsFrom(r: ApiResult<unknown>): Map<string, OwnProject> | null {
   if (!r.ok) return null;
   const items = (r.data as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return null;
   const own = new Map<string, OwnProject>();
   for (const row of items as Array<Record<string, unknown> | null>) {
-    if (typeof row?.id !== "string" || typeof row.status !== "string") continue;
+    if (typeof row?.id !== "string" || typeof row.status !== "string" || row.takenDown === true) continue;
     own.set(row.id, { status: row.status, cancelled: typeof row.cancelledAt === "string" && row.cancelledAt !== "" });
   }
   return own;

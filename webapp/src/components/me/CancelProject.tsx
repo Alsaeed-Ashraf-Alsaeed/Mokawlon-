@@ -65,7 +65,9 @@ export const CANCEL_FAILED = "تعذر إلغاء المشروع، حاول مر
 /** The cancel sent, and its answer in words: by the refusal's reason, else its code, in kApiMessages' words, else a
  *  conflict's reason in kApiConflictMessages' (`not_cancellable`); else the card's own line. A failed network is the
  *  client's `network`, in the table's words; the catch is for a client that threw. */
-export async function sendCancel(projectId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function sendCancel(projectId: string, { takenDown = false }: { takenDown?: boolean } = {}): Promise<{ ok: true } | { ok: false; message: string }> {
+  // A project a report's takedown hid is READ-ONLY (0384, 0511): no cancel goes out for it, whoever asks.
+  if (takenDown) return { ok: false, message: CANCEL_FAILED };
   try {
     const sent = await cancelProject(projectId);
     if (sent.ok) return { ok: true };

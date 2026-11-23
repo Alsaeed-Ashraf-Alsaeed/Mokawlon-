@@ -43,6 +43,7 @@ export function MyRequestActions({
   status,
   cancelled = false,
   applicationsCount,
+  takenDown = false,
   children,
 }: {
   phone: string;
@@ -52,6 +53,10 @@ export function MyRequestActions({
   /** «إلغاء المشروع» (0390): a cancelled project reopens no more. */
   cancelled?: boolean;
   applicationsCount: number;
+  /** A report's takedown hid it (0384): READ-ONLY, with «عدّل وأعد الإرسال» alone (0511) — no menu, so no close, reopen, delete or
+   *  cancel is drawn, and the engine is told so for each (`project.takenDown`). «مشاريعي» draws such a row as `TakenDownCard`; this is
+   *  the same rule for any other caller. */
+  takenDown?: boolean;
   /** The project's other pages, drawn in the menu. */
   children?: React.ReactNode;
 }) {
@@ -73,14 +78,14 @@ export function MyRequestActions({
   // The same for «إغلاق المشروع؟» and «حذف المشروع», whose «نعم» is that stale button too: answered once per question, held until
   // the menu asks it again (`choose`).
   const asked = useRef(false);
-  const project = { phone, id: date };
+  const project = { phone, id: date, takenDown };
   const closed = status === "closed";
   const locked = status === "inProgress" || status === "completed" || cancelled;
   // The menu's last row: «إلغاء المشروع» while the work is under way, else «حذف».
   const underWay = workUnderWay(status);
   const toggles = ownerMayToggleOpen(status, cancelled) && !locked;
   // 0511 (the owner, 23 Nov 2026): only a project a moderator refused is edited, and (E-a, 19 Nov) never once an offer is accepted.
-  const mayEdit = ownerMayEdit(status, cancelled);
+  const mayEdit = ownerMayEdit(status, cancelled, takenDown);
 
   // The menu closes on a press outside it and on Escape, as a website's menu does.
   useEffect(() => {
@@ -149,6 +154,8 @@ export function MyRequestActions({
 
   /** The tap on «إلغاء المشروع»: the hired contractor read once for the first step's warning, the card waiting meanwhile. */
   async function askCancel() {
+    // Read-only (0384, 0511): nothing is asked of the offers, and no cancel is started, for a taken-down project.
+    if (takenDown) return;
     cancelSent.current = false;
     setBusy(true);
     const name = await hiredContractor(date);
@@ -167,7 +174,7 @@ export function MyRequestActions({
     cancelSent.current = true;
     setBusy(true);
     try {
-      const done = await sendCancel(date);
+      const done = await sendCancel(date, { takenDown });
       if (!done.ok) {
         // A refusal in its own words; the card stays as it was.
         setSaid({ text: done.message, ok: false });
@@ -213,6 +220,7 @@ export function MyRequestActions({
           {EDIT_AND_RESEND}
         </Link>
       )}
+      {!takenDown && (
       <button
         type="button"
         aria-haspopup="menu"
@@ -231,9 +239,10 @@ export function MyRequestActions({
           </svg>
         )}
       </button>
+      )}
 
       <AnimatePresence>
-        {menu && (
+        {menu && !takenDown && (
           <motion.div
             role="menu"
             {...pop}

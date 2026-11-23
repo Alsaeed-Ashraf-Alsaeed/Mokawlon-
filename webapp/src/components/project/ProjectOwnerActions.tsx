@@ -27,12 +27,14 @@ import { Dialog } from "@/components/ui/Dialog";
 const PILL =
   "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-white/85 px-4 text-sm font-bold shadow-soft backdrop-blur-md transition-transform duration-fast hover:-translate-y-0.5 active:scale-95 disabled:opacity-60";
 
-export function ProjectOwnerActions({ phone, projectId, editHref, deletable = true }: {
+export function ProjectOwnerActions({ phone, projectId, editHref, deletable = true, takenDown = false }: {
   phone: string;
   projectId: string;
   editHref: string | null;
   /** «حذف» is drawn: not while the work is under way. */
   deletable?: boolean;
+  /** A report's takedown hid the project (0384): READ-ONLY, with «عدّل وأعد الإرسال» alone (0511): never a «حذف», whatever `deletable` says. */
+  takenDown?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -59,13 +61,14 @@ export function ProjectOwnerActions({ phone, projectId, editHref, deletable = tr
   }
 
   // Neither door: nothing to draw.
-  if (editHref === null && !deletable) return null;
+  const canDelete = deletable && !takenDown;
+  if (editHref === null && !canDelete) return null;
 
   return (
     <div className="flex flex-col items-end gap-2">
       <div className="flex items-center gap-2">
         {editHref !== null && <Link href={editHref} className={`${PILL} text-ink`}>{PROJECT_PAGE.edit}</Link>}
-        {deletable && (
+        {canDelete && (
           <button type="button" disabled={busy} onClick={() => setAsking(true)} className={`${PILL} text-red-700`}>
             {busy && <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" aria-hidden />}
             {PROJECT_PAGE.delete}
