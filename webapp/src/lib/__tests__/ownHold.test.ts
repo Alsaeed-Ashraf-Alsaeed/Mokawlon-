@@ -46,13 +46,13 @@ vi.mock("@/lib/api/ownAdvert", () => ({
 }));
 
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
-import { OWN_HOLD_MS, startOwnHold } from "@/lib/models/ownAdvert";
+import { OWN_HOLD_MS, startOwnHold, type Owned } from "@/lib/models/ownAdvert";
 
-const OWNED = { propertyId: "01890a5d-ac96-774b-bcce-b302099e0001" };
+const OWNED: Owned = { propertyId: "01890a5d-ac96-774b-bcce-b302099e0001" };
 const KID = "the heart";
 const pending: Array<() => void> = [];
 
-let owned: typeof OWNED | null = OWNED;
+let owned: Owned | null = OWNED;
 let waits: boolean | undefined = true;
 let out: unknown = null;
 
@@ -104,6 +104,34 @@ afterEach(() => {
   leave();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("the first frame, before any answer", () => {
+  it("claims nothing: the answer's state starts as «no answer» (null), not «not his», and the hold's as running (false), whichever owner-only read it is", () => {
+    // The component's OWN start state, in a real render (the renderer keeps what `useState` was given): a start of `false` would
+    // draw the heart and the takedown of one's own item for the moment before the answer, the flash the app's `ownHeld` exists to
+    // prevent (the review of the hG range, S2: the old line was `useState(false)`).
+    for (const read of [{ propertyId: "p1" }, { listingId: "l1" }, { adId: "a1" }, { requestId: "r1" }] as const) {
+      rt.slots = [];
+      rt.effects = [];
+      rt.asks = [];
+      pending.length = 0;
+      owned = read;
+      render();
+      const why = Object.keys(read)[0];
+      expect(rt.slots[0], `${why}: the answer`).toBeNull();
+      expect(rt.slots[1], `${why}: the hold is not over`).toBe(false);
+      expect(drawn(), `${why}: what waits is not drawn`).toBe(false);
+      leave();
+    }
+  });
+
+  it("what does not wait is drawn in the first frame (its owner loses it on the answer)", () => {
+    waits = false;
+    render();
+    expect(rt.slots[0]).toBeNull();
+    expect(drawn()).toBe(true);
+  });
 });
 
 describe("the hold's clock", () => {

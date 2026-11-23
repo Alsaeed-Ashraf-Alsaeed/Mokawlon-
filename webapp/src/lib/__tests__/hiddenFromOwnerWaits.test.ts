@@ -11,11 +11,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 
-const seen = vi.hoisted(() => ({ marked: true, answer: null as boolean | null, holdOver: false }));
+// `answer` and `holdOver` are what the test says each state HAS BEEN SET TO; undefined is «not set yet»: the stand-in then hands back
+// the component's OWN start value, so what the component starts as is read, not stood in (the review of the hG range, S2: a start of
+// `false` instead of `null` drew the heart of one's own item for the moment before the answer, and nothing failed).
+const seen = vi.hoisted(() => ({ marked: true, answer: undefined as boolean | null | undefined, holdOver: undefined as boolean | undefined, call: 0 }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
-  // The answer's state starts null, the hold's end starts false.
-  useState: (initial: unknown) => [initial === null ? seen.answer : seen.holdOver, () => {}],
+  // AskedOnce's two states, in the order it asks for them: the answer, then the hold's end.
+  useState: (initial: unknown) => {
+    const set = seen.call++ === 0 ? seen.answer : seen.holdOver;
+    return [set === undefined ? initial : set, () => {}];
+  },
   useEffect: () => {},
   useSyncExternalStore: () => seen.marked,
 }));
@@ -28,6 +34,7 @@ const KID = "the heart";
 
 /** What `HiddenFromOwner` draws, its own component followed one level (the asking half is the one it hands the item to). */
 function drawn(owned: typeof OWNED | null, waits?: boolean): unknown {
+  seen.call = 0;
   const top = HiddenFromOwner({ owned, waits, children: KID }) as ReactElement<Record<string, unknown>>;
   if (isValidElement(top) && typeof top.type === "function") return (top.type as (p: unknown) => ReactNode)(top.props);
   return top;
@@ -36,7 +43,7 @@ function drawn(owned: typeof OWNED | null, waits?: boolean): unknown {
 const kids = (node: unknown): unknown =>
   node === null ? null : isValidElement(node) ? (node as ReactElement<{ children?: unknown }>).props.children : node;
 
-beforeEach(() => { seen.marked = true; seen.answer = null; seen.holdOver = false; });
+beforeEach(() => { seen.marked = true; seen.answer = undefined; seen.holdOver = undefined; seen.call = 0; });
 
 describe("a signed-in visitor, before the owner-only read has answered", () => {
   it("what waits draws nothing; the contact is drawn", () => {
