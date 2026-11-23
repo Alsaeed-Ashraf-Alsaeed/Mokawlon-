@@ -26,7 +26,7 @@
  */
 import { toLatinDigits } from "@/lib/digits";
 import { CENTRES } from "@/lib/generated/places";
-import { isRegion, ownCentre, placeCentre, placeCentreFor, regionOf, type Centre } from "@/lib/cities";
+import { PLACES, districtsOf, isRegion, ownCentre, placeCentre, placeCentreFor, regionOf, type Centre } from "@/lib/cities";
 import { insideKingdom, MAPBOX_TOKEN, mapsConfigured, MAP_LANGUAGE } from "@/lib/maps";
 import { normalizeArabic } from "@/lib/moderation/contentFilter";
 
@@ -436,4 +436,55 @@ export function queryFor(typed: string, city: string): string {
  */
 export function nearOf(city: string, district: string): Centre | null {
   return cachedDistrictSpot(city, district) ?? placeCentreFor(city, district);
+}
+
+/**
+ * The vocabulary's own spelling of the first of `names` that is a district of `city`, or "". «حي النرجس» and «النرجس» and a
+ * ة/ه spelling are one district; what is stored is the list's spelling, never the geocoder's (`PlaceSearch.districtIn`).
+ */
+export function districtIn(city: string, names: readonly string[]): string {
+  for (const name of names) {
+    const want = nameKey(name);
+    for (const district of districtsOf(city)) {
+      if (nameKey(district) === want) return district;
+    }
+  }
+  return "";
+}
+
+/** The vocabulary's own spelling of `name` as a city or region, or "" (`PlaceSearch.cityIn`). */
+export function cityIn(name: string): string {
+  const want = nameKey(name);
+  if (want === "") return "";
+  for (const place of PLACES) {
+    if (nameKey(place) === want) return place;
+  }
+  return "";
+}
+
+/** What a chosen search result tells the form: the pin, the city the geocoder put it in, and the district it named. */
+export interface PickedResult {
+  lat: number;
+  lng: number;
+  /** The city-level context name, when the geocoder named one («الدرعيه», «المجمعه»). */
+  place?: string;
+  /** The neighbourhood, when it named one. */
+  neighborhood?: string;
+}
+
+/**
+ * The place fields a chosen search result writes into the form (location_picker.dart's `_pickSuggestion`): the CITY
+ * when the author had not picked one (the vocabulary's spelling of the result's city, or nothing when the vocabulary has
+ * no such place), and the DISTRICT when none was picked, and only of the city the result is IN (`belongsTo`):
+ * «الروضة، المجمعه» is not Riyadh's الروضة (the review of e8029e847: with الرياض picked, a result 160 km away filled
+ * Riyadh's الروضة). The district is matched against the city the form holds after the fill, never the geocoder's.
+ */
+export function placeFilledBy(form: { city: string; district: string }, picked: PickedResult): { city: string; district: string } {
+  const filled = form.city.trim() === "" ? cityIn(picked.place ?? "") : "";
+  const city = filled !== "" ? filled : form.city;
+  let district = form.district;
+  if (district.trim() === "" && belongsTo(city, picked.place ?? "", picked.lat, picked.lng)) {
+    district = districtIn(city, picked.neighborhood ? [picked.neighborhood] : []);
+  }
+  return { city, district };
 }

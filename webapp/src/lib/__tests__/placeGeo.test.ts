@@ -19,7 +19,7 @@ vi.hoisted(() => {
 });
 
 import { CENTRES } from "@/lib/generated/places";
-import { PLACES, REGIONS, canonicalCity, isRegion, ownCentre, placeCentre, placeCentreFor, regionOf } from "@/lib/cities";
+import { PLACES, REGIONS, canonicalCity, districtsOf, isRegion, ownCentre, placeCentre, placeCentreFor, regionOf } from "@/lib/cities";
 import {
   DISTRICT_RADIUS_KM,
   PIN_FAR,
@@ -28,9 +28,11 @@ import {
   SEAT_RADIUS_KM,
   belongsTo,
   cachedDistrictSpot,
+  cityIn,
   centreFor,
   cityRadiusKm,
   districtCentre,
+  districtIn,
   distanceKm,
   farBody,
   farQuestion,
@@ -44,6 +46,7 @@ import {
   nameKey,
   nearOf,
   pinHint,
+  placeFilledBy,
   queryFor,
   verdict,
   verdictFor,
@@ -476,6 +479,110 @@ describe("the address search", () => {
     answering([feature("الملقا", 46.5975, 24.799)]);
     await districtCentre("الرياض", "الملقا");
     expect(nearOf("الرياض", "الملقا")![0]).toBe(24.799);
+  });
+});
+
+describe("a chosen search result fills the place fields only of the city it is IN (the app's `_pickSuggestion`)", () => {
+  const result = (neighborhood: string, place: string, lat: number, lng: number) => ({ lat, lng, place, neighborhood });
+  // «الروضة، المجمعه» is 160 km from Riyadh's middle; «الملقا، الدرعيه» is the geocoder's word for a district of Riyadh.
+  const RAWDA_MAJMAAH = result("الروضة", "المجمعه", 25.7284, 45.8673);
+  const MALQA_DIRIYAH = result("الملقا", "الدرعيه", 24.799, 46.5975);
+
+  it("«الروضة، المجمعه» is NOT Riyadh's الروضة: with الرياض picked, no district is filled from it and the city stays", () => {
+    expect(placeFilledBy({ city: "الرياض", district: "" }, RAWDA_MAJMAAH)).toEqual({ city: "الرياض", district: "" });
+  });
+
+  it("but «الملقا، الدرعيه» still fills الملقا: it lies within the city's reach", () => {
+    expect(placeFilledBy({ city: "الرياض", district: "" }, MALQA_DIRIYAH)).toEqual({ city: "الرياض", district: "الملقا" });
+  });
+
+  it("a result the geocoder puts IN the picked city fills its district, whatever the distance (the geocoder's own word)", () => {
+    expect(placeFilledBy({ city: "الرياض", district: "" }, result("الروضة", "الرياض", 25.7284, 45.8673))).toEqual({ city: "الرياض", district: "الروضة" });
+  });
+
+  it("the district is one of the PICKED city's, and only when the result lies in it: a result in جدة fills no district of الرياض, even one both cities list", () => {
+    expect(districtsOf("الرياض")).toContain("الروضة");
+    expect(districtsOf("جدة")).toContain("الروضة");
+    expect(placeFilledBy({ city: "الرياض", district: "" }, result("الروضة", "جدة", 21.5, 39.2))).toEqual({ city: "الرياض", district: "" });
+    // The same result with جدة picked is Jeddah's الروضة.
+    expect(placeFilledBy({ city: "جدة", district: "" }, result("الروضة", "جدة", 21.55, 39.2))).toEqual({ city: "جدة", district: "الروضة" });
+    // A district of the picked city, named by a result in the picked city's reach but with a city the vocabulary does not share.
+    expect(placeFilledBy({ city: "جدة", district: "" }, result("الروضة", "الرياض", 24.734, 46.767))).toEqual({ city: "جدة", district: "" });
+  });
+
+  it("the author's own district is never overwritten, and a name the vocabulary does not list for the city is dropped", () => {
+    expect(placeFilledBy({ city: "الرياض", district: "النرجس" }, MALQA_DIRIYAH)).toEqual({ city: "الرياض", district: "النرجس" });
+    expect(placeFilledBy({ city: "الرياض", district: "" }, result("حي لا وجود له", "الرياض", 24.7, 46.7))).toEqual({ city: "الرياض", district: "" });
+    expect(placeFilledBy({ city: "الرياض", district: "" }, { lat: 24.7, lng: 46.7, place: "الرياض" })).toEqual({ city: "الرياض", district: "" });
+  });
+
+  it("no city picked: the city is the vocabulary's spelling of the result's, then the district of IT; a city the vocabulary has not is not filled", () => {
+    expect(placeFilledBy({ city: "", district: "" }, result("الملقا", "الرياض", 24.799, 46.5975))).toEqual({ city: "الرياض", district: "الملقا" });
+    expect(placeFilledBy({ city: " ", district: "" }, result("", "الدرعية", 24.74, 46.57)).city).toBe("الدرعية");
+    expect(placeFilledBy({ city: "", district: "" }, result("الملقا", "بلدة لا وجود لها", 24.799, 46.5975))).toEqual({ city: "", district: "" });
+    expect(placeFilledBy({ city: "", district: "" }, { lat: 24.7, lng: 46.6 })).toEqual({ city: "", district: "" });
+  });
+
+  it("the vocabulary's spelling is what is stored: «حي النرجس» and «الدرعيه» fold to the list's «النرجس» and «الدرعية»", () => {
+    expect(districtIn("الرياض", ["حي النرجس"])).toBe("النرجس");
+    expect(districtIn("الرياض", ["غير موجود", "حي الملقا"]), "the first name the city lists, in the geocoder's order").toBe("الملقا");
+    expect(districtIn("الرياض", [])).toBe("");
+    expect(districtIn("", ["النرجس"])).toBe("");
+    expect(cityIn("الدرعيه")).toBe("الدرعية");
+    expect(cityIn("حي الدرعية")).toBe("الدرعية");
+    expect(cityIn("")).toBe("");
+    expect(cityIn("بلدة لا وجود لها")).toBe("");
+    // The sentinel is not a place.
+    expect(cityIn("الكل")).toBe("");
+  });
+
+  it("with a district CHOSEN the place is the city: a result 160 km away is asked about (it was before the region fix)", () => {
+    const q = farQuestion({ city: "الرياض", district: "الروضة", lat: RAWDA_MAJMAAH.lat, lng: RAWDA_MAJMAAH.lng, subject: "العقار" })!;
+    expect(q).not.toBeNull();
+    expect(q.body).toContain("عن الرياض.");
+    expect(q.body).toContain("فغيّر المدينة أولًا");
+    expect(farQuestion({ city: "الرياض", district: "الروضة", lat: 24.74, lng: 46.77, subject: "العقار" })).toBeNull();
+  });
+
+  it("the rule is the Dart's, line for line", () => {
+    for (const line of [
+      "final bool fillsCity = widget.showPlaceField && v.city.trim().isEmpty;",
+      "final String city = fillsCity ? PlaceSearch.cityIn(suggestion.city) : v.city;",
+      "if (fillsCity && city.isNotEmpty) v.city = city;",
+      "v.district.trim().isEmpty &&",
+      "PlaceGeo.belongsTo(v.city, suggestion.city, suggestion.lat, suggestion.lng)) {",
+      "v.district = PlaceSearch.districtIn(v.city, suggestion.districts);",
+    ]) {
+      expect(PICKER, line).toContain(line);
+    }
+    for (const line of [
+      "final String want = PlaceGeo.nameKey(name);",
+      "for (final String district in Districts.of(city)) {",
+      "if (PlaceGeo.nameKey(district) == want) return district;",
+      "for (final String place in AllCities.places) {",
+      "if (PlaceGeo.nameKey(place) == want) return place;",
+    ]) {
+      expect(GEO, line).toContain(line);
+    }
+  });
+
+  it("WIRED: the property form fills from placeFilledBy and nothing else (no district tested against the result's own city); the project form fills nothing but the pin", () => {
+    const code = (p: string) =>
+      WEB(p)
+        .split("\n")
+        .filter((l) => !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*") && !l.trimStart().startsWith("/*"))
+        .join("\n");
+    const property = code("components/properties/PropertyForm.tsx");
+    expect(property).toContain("const filled = placeFilledBy({ city, district }, picked);");
+    expect(property).toContain("if (filled.city !== city) setCity(filled.city);");
+    expect(property).toContain("if (filled.district !== district) setDistrict(filled.district);");
+    expect(property).not.toContain("isDistrictOf(target");
+    expect(property).not.toContain("canonicalCity(picked");
+    const lib = code("lib/mapbox/placeGeo.ts");
+    expect(lib).toContain("if (district.trim() === \"\" && belongsTo(city, picked.place ?? \"\", picked.lat, picked.lng)) {");
+    expect(lib).toContain("district = districtIn(city, picked.neighborhood ? [picked.neighborhood] : []);");
+    expect(lib).toContain("const filled = form.city.trim() === \"\" ? cityIn(picked.place ?? \"\") : \"\";");
+    expect(code("components/me/RequestForm.tsx")).not.toContain("placeFilledBy");
   });
 });
 

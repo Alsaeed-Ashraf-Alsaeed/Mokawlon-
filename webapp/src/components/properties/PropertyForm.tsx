@@ -41,7 +41,6 @@ import {
   type CheckedProperty,
 } from "@/lib/models/property";
 import {
-  canonicalCity,
   districtsOf,
   isDistrictOf,
   isPlace,
@@ -52,6 +51,7 @@ import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { keepDigits } from "@/lib/digits";
 import { LocationPicker } from "@/components/map/LocationPicker";
+import { placeFilledBy } from "@/lib/mapbox/placeGeo";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
 import type { SpecValue } from "@/components/catalogue/SpecInput";
 import { validatePropertySpecs } from "@/lib/models/propertySpecs";
@@ -780,25 +780,16 @@ export function PropertyForm({
           onChange={(picked) => {
             setLat(picked.lat);
             setLng(picked.lng);
-            // A picked suggestion fills the two text fields it knows about —
-            // and only when they are empty, so a district the author already
-            // typed is not overwritten by Mapbox's idea of it. The city is
-            // accepted only if it is one the product knows: a Mapbox place
-            // name that is not in PLACES would be invisible to every filter.
-            if (picked.place) {
-              const known = canonicalCity(picked.place);
-              if (!city && isPlace(known)) setCity(known);
-            }
-            // Mapbox's neighbourhood is accepted only when it IS one of the
-            // city's listed districts. It used to be written through verbatim,
-            // which is how a `placeTags` entry no filter can produce got there
-            // — the district is a vocabulary now, not a caption.
-            if (picked.neighborhood && !district) {
-              const target = picked.place ? canonicalCity(picked.place) : city;
-              if (isDistrictOf(target, picked.neighborhood)) {
-                setDistrict(picked.neighborhood.trim());
-              }
-            }
+            // A picked suggestion fills the two text fields it knows about — and only when they are empty, so a
+            // district the author already typed is not overwritten by Mapbox's idea of it. The city is the
+            // vocabulary's spelling of the result's, or nothing (a name that is not in PLACES would be invisible to
+            // every filter); the district is one of THAT city's listed districts, and only when the result lies in it
+            // (`belongsTo`): «الروضة، المجمعه» is not Riyadh's الروضة. It used to be written through verbatim, which is
+            // how a `placeTags` entry no filter can produce got there — the district is a vocabulary now, not a
+            // caption (location_picker.dart's `_pickSuggestion`).
+            const filled = placeFilledBy({ city, district }, picked);
+            if (filled.city !== city) setCity(filled.city);
+            if (filled.district !== district) setDistrict(filled.district);
           }}
         />
       </StepPanel>
