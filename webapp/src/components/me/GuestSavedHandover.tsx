@@ -5,18 +5,20 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { handGuestSavedOnce } from "@/lib/guestSaved";
+import { handGuestContractorsOnce, handGuestSavedOnce } from "@/lib/guestSaved";
 
 /**
- * «المحفوظات», opened straight after a sign-in: the projects this browser saved as a guest join the account first
- * (`handGuestSavedOnce`, once per account per browser, as the app's store inherits the device's list), and the page,
- * drawn from the server's list, is read again when any did. Draws nothing; asks nothing when there is no guest list.
+ * «المحفوظات», opened straight after a sign-in: the projects and the contractors this browser saved as a guest join the
+ * account first (`handGuestSavedOnce` and `handGuestContractorsOnce`, once per account per browser, as the app's stores
+ * inherit the device's lists), and the page, drawn from the server's lists, is read again when any did. Draws nothing;
+ * asks nothing when there is no guest list.
  */
 export function GuestSavedHandover() {
   const router = useRouter();
   useEffect(() => {
     let live = true;
-    handGuestSavedOnce()
+    Promise.all([handGuestSavedOnce(), handGuestContractorsOnce()])
+      .then(([projects, contractors]) => projects + contractors)
       .then((taken) => {
         if (live && taken > 0) router.refresh();
       })

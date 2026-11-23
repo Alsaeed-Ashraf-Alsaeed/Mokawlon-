@@ -4,7 +4,10 @@
 /**
  * A guest's saved projects, kept in this browser as the app keeps them on the handset (`SavedIdStore`,
  * saved_contractors.dart: «Works for guests: the shortlist is device-local first, and a contractor browsing before
- * signing in is exactly who wants to keep a job for later» — save_request_button.dart).
+ * signing in is exactly who wants to keep a job for later» — save_request_button.dart). And a guest's hearted contractors,
+ * the same way (save_contractor_button.dart: «Works for guests: the shortlist is device-local first, and a guest browsing
+ * the directory is exactly the person most likely to want to keep a name before deciding to sign up»), under the key of
+ * their own list.
  *
  * The app's store, at sign-in (`load(owner:)`): «An account with no scoped list yet inherits the device's unscoped one
  * once», and the guest's own list stays the device's, for the next guest. The app's account list is device-local first,
@@ -21,8 +24,12 @@ import { myAccount } from "@/lib/api/reviewReplies";
 /** The app's preferences key for the projects shortlist (`savedRequests`, its API build's `.api`). */
 export const GUEST_SAVED_KEY = "savedRequests.api";
 
+/** The app's preferences key for the contractors shortlist (`savedContractorsStore`'s `savedContractors`, its API build's `.api`):
+ *  the heart on a contractor works for a guest as the bookmark on a project does, and is kept in this browser the same way. */
+export const GUEST_CONTRACTORS_KEY = "savedContractors.api";
+
 /** The app's scoped key for an account's own list: here, the mark that this account has inherited on this browser. */
-export const accountKey = (account: string): string => `${GUEST_SAVED_KEY}|${account}`;
+export const accountKey = (account: string, key: string = GUEST_SAVED_KEY): string => `${key}|${account}`;
 
 /** One of the API's own ids — a uuid, the only shape L2 takes (saved_remote.dart's `isApiId`). */
 export function isApiId(id: unknown): id is string {
@@ -38,10 +45,11 @@ export function browserStorage(): Storage | null {
   }
 }
 
-/** The guest's saved ids: the API's alone, each once; an unreadable or foreign list is none. */
-export function readGuestSaved(store: Storage | null = browserStorage()): string[] {
+/** The guest's saved ids (the projects', or another list's by `key`): the API's alone, each once; an unreadable or foreign
+ *  list is none. */
+export function readGuestSaved(store: Storage | null = browserStorage(), key: string = GUEST_SAVED_KEY): string[] {
   try {
-    const raw = store?.getItem(GUEST_SAVED_KEY);
+    const raw = store?.getItem(key);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? [...new Set(parsed.filter(isApiId))] : [];
   } catch {
@@ -50,9 +58,9 @@ export function readGuestSaved(store: Storage | null = browserStorage()): string
 }
 
 /** Kept, or not: a refused write costs this browser the save and nothing else. */
-export function writeGuestSaved(ids: readonly string[], store: Storage | null = browserStorage()): void {
+export function writeGuestSaved(ids: readonly string[], store: Storage | null = browserStorage(), key: string = GUEST_SAVED_KEY): void {
   try {
-    store?.setItem(GUEST_SAVED_KEY, JSON.stringify([...new Set(ids.filter(isApiId))]));
+    store?.setItem(key, JSON.stringify([...new Set(ids.filter(isApiId))]));
   } catch {
     // Nothing else to do: the bookmark simply does not survive the tab.
   }
@@ -64,25 +72,39 @@ export function toggledGuest(ids: readonly string[], id: string, on: boolean): s
   return on ? [...rest, id] : rest;
 }
 
-/** What the inheritance needs, stood in by the tests. */
+/** What the inheritance needs, stood in by the tests. `key` is the list's: the projects' when none. */
 export interface Handover {
   store: Storage | null;
   account: () => Promise<{ ok: true; data: { id: string } } | { ok: false }>;
   save: (id: string) => Promise<{ ok: boolean }>;
+  key?: string;
 }
+
+const account: Handover["account"] = async () => {
+  const r = await myAccount();
+  return r.ok ? { ok: true, data: { id: r.data.id } } : { ok: false };
+};
 
 const live: Handover = {
   get store() {
     return browserStorage();
   },
-  account: async () => {
-    const r = await myAccount();
-    return r.ok ? { ok: true, data: { id: r.data.id } } : { ok: false };
-  },
+  account,
   save: (id) => saveItem("request", id),
 };
 
-let handing: Promise<number> | null = null;
+/** The contractors' list: the same inheritance, saved through L2 as `contractor`. */
+const liveContractors: Handover = {
+  get store() {
+    return browserStorage();
+  },
+  account,
+  save: (id) => saveItem("contractor", id),
+  key: GUEST_CONTRACTORS_KEY,
+};
+
+// One hand-over at a time per list and per tab.
+const handing = new Map<string, Promise<number>>();
 
 /**
  * At sign-in, the signed-in account takes this browser's guest list, once: nothing is read when there is no guest list
@@ -91,14 +113,27 @@ let handing: Promise<number> | null = null;
  * number taken, so a page drawn from the server's list knows to read it again. One hand-over at a time per tab.
  */
 export function handGuestSavedOnce(deps: Handover = live): Promise<number> {
-  handing ??= (async () => {
-    const guest = readGuestSaved(deps.store);
+  return handOnce(deps);
+}
+
+/** The same, for the contractors the guest hearted: a contractor gone since (404) or the account's own profile (409
+ *  `self`) is skipped, as the app's `SavedApi.save` takes both as done. */
+export function handGuestContractorsOnce(deps: Handover = liveContractors): Promise<number> {
+  return handOnce(deps);
+}
+
+function handOnce(deps: Handover): Promise<number> {
+  const listKey = deps.key ?? GUEST_SAVED_KEY;
+  const running = handing.get(listKey);
+  if (running) return running;
+  const run = (async () => {
+    const guest = readGuestSaved(deps.store, listKey);
     if (guest.length === 0) return 0;
     const who = await deps.account();
     if (!who.ok) return 0;
-    const key = accountKey(who.data.id);
+    const mark = accountKey(who.data.id, listKey);
     try {
-      if (deps.store?.getItem(key) != null) return 0;
+      if (deps.store?.getItem(mark) != null) return 0;
     } catch {
       return 0;
     }
@@ -107,13 +142,14 @@ export function handGuestSavedOnce(deps: Handover = live): Promise<number> {
       if ((await deps.save(id)).ok) taken += 1;
     }
     try {
-      deps.store?.setItem(key, JSON.stringify(guest));
+      deps.store?.setItem(mark, JSON.stringify(guest));
     } catch {
       // Unmarked, the next sign-in offers the same ids again, which L2 takes as the same state.
     }
     return taken;
   })().finally(() => {
-    handing = null;
+    handing.delete(listKey);
   });
-  return handing;
+  handing.set(listKey, run);
+  return run;
 }
