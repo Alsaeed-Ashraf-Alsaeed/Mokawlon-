@@ -614,14 +614,21 @@ const SpecField _tourismLicense = SpecField(
 
 // Asked of a built thing; not of a plot, a bay, a camp, a farm, a bed. Required on homes and buildings (as it was),
 // optional on the commercial and industrial premises the plan lists without a star.
+//
+// ONLY «جديد» AND «مستعمل» ARE OFFERED (pathwalk F26; owner, 23 Nov 2026: «17-fix it»). «تحت الإنشاء» and «عظم» are what the
+// category row's «قيد الإنشاء» already says — «مشروع على الخارطة» and «عظم (هيكل إنشائي)» are types of their own, and those two
+// types ask no condition — so an apartment or a villa that offered them asked the same question twice, in two rows, with two
+// answers that could disagree. A thing that is still being built is posted under that category; a thing that is built is new
+// or used. The two words stay in [SpecField.options], which are append-only and are what the server checks an answer against,
+// so an advert that already holds one keeps it and draws it (the form shows a stored answer even when retired).
 const SpecField _condition = SpecField(
     key: 'condition', label: 'حالة العقار', kind: SpecKind.choice,
-    options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'],
+    options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'], retired: <String>['تحت الإنشاء', 'عظم'],
     required: true,
     hint: 'جديد: لم يُستخدم من قبل · مستعمل: سُكن أو استُخدم');
 const SpecField _conditionOptional = SpecField(
     key: 'condition', label: 'حالة العقار', kind: SpecKind.choice,
-    options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'],
+    options: <String>['جديد', 'مستعمل', 'تحت الإنشاء', 'عظم'], retired: <String>['تحت الإنشاء', 'عظم'],
     hint: 'جديد: لم يُستخدم من قبل · مستعمل: سُكن أو استُخدم');
 const SpecField _ageYears = SpecField(
     key: 'ageYears', label: 'عمر العقار', kind: SpecKind.integer,
