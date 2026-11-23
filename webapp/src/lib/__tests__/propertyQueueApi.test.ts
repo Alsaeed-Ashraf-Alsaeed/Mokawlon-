@@ -13,6 +13,7 @@ import {
   queueCheckText,
 } from "@/lib/models/propertyQueueApi";
 import { DECISION_FAILED } from "@/lib/models/adminDecision";
+import { queueFilter } from "@/lib/models/propertyQueueFilter";
 import type { QueuedProperty } from "../../../../backend/core/src/property-write.ts";
 
 const core = vi.hoisted(() => ({ asked: [] as unknown[], visitor: true }));
@@ -125,6 +126,17 @@ describe("what a row carries to the browser", () => {
     expect(core.asked).toEqual([{ limit: 50, filter: {}, sort: "oldest" }]);
     core.visitor = false;
     expect(await propertyQueuePostgres()).toBeNull();
+  });
+
+  it("THE QUESTION reaches core: the filter under G13's own names (the search trimmed, only what is set), the order as asked, the page's fifty", async () => {
+    const { propertyQueuePostgres } = await import("@/lib/data/propertyQueuePostgres");
+    const read = await propertyQueuePostgres(queueFilter({ q: "  فيلا ", cityId: 7, hasPhotos: false, sort: "newest" }));
+    expect(core.asked).toEqual([{ limit: 50, filter: { q: "فيلا", cityId: 7, hasPhotos: false }, sort: "newest" }]);
+    expect(read?.rows).toHaveLength(1);
+    // Another question, another read: nothing of the first is kept, and the default order is asked by its name.
+    await propertyQueuePostgres(queueFilter({ licence: "lapsed", priceMax: 1500000.5, waitingOverDays: 3, sort: "areaDesc" }));
+    expect(core.asked.at(-1)).toEqual({ limit: 50, filter: { licence: "lapsed", priceMax: 1500000.5, waitingOverDays: 3 }, sort: "areaDesc" });
+    expect(core.asked).toHaveLength(2);
   });
 });
 
