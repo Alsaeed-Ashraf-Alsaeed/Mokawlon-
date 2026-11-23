@@ -6,38 +6,48 @@
 // published the project these details has to be displayed to the card related to it … fill it with all the details with
 // proper understandable details»): one sentence per move, the same on the customer's offer card (NegotiationThread) and
 // on the contractor's own page («عرضي على هذا المشروع»'s path): who did what, at what price. The app's
-// negotiation_thread.dart at 74970d0a (talkOfferSentence, talkRoundSentence, talkStateLine, talkAgo), its
-// quote_journey.dart's quoteDaysLabel and service_application_model.dart's offeredTerms, word for word. Pure: no React.
-import { arabicCount } from "@/lib/arabicCount";
+// negotiation_thread.dart at 74970d0a and ff3b3cf67 (talkOfferSentence, talkRoundSentence, talkStateLine, talkAgo), its
+// quote_terms.dart's quoteDaysLabel and service_application_model.dart's offeredTerms, word for word. Pure: no React.
+import { quoteDaysLabel, quotePeriodLabel, riyadhToday } from "./quoteTerms";
 import { riyals } from "@/lib/models/offerBreakdown";
 import { arabicRelativeTime } from "@/lib/models/time";
-import { MAX_QUOTE_ROUNDS, awaitingRoundFrom, isAgreed, latestRound, type Application, type QuoteRound } from "./application";
+import { MAX_QUOTE_ROUNDS, awaitingRoundFrom, hasPeriod, isAgreed, latestRound, type Application, type QuoteRound } from "./application";
 import { canCounter, canCounterAs, stagedTotal, stagesPriced, standingPrice, type RoundBy } from "./application";
 
 /** «200,000 ريال»: the app's formatRiyals (plan_widgets.dart). */
 export const formatRiyals = (amount: number): string => `${riyals(amount)} ريال`;
 
-/** «45 يومًا», «يوم واحد», «يومان»: the app's quoteDaysLabel. */
-export const quoteDaysLabel = (n: number): string => arabicCount(n, { one: "يوم واحد", two: "يومان", few: "أيام", many: "يومًا" });
+/** «45 يومًا», «يوم واحد», «يومان»: the app's quoteDaysLabel, now quote_terms.dart's (quoteTerms.ts). */
+export { quoteDaysLabel };
+
+type Filed = Pick<Application, "price" | "durationDays" | "rounds"> & Partial<Pick<Application, "filedPrice" | "filedDurationDays">>;
 
 /**
- * The offer's own terms as filed, or null where nobody can say any more: the price that stands while no round has moved
- * it — the contractor's own new price, or any price agreed, moves it (0489's `application_round`); the customer's price
- * does not. (The app reads the server's `filedPrice` first; today's server sends none, so the site has none to read.)
+ * The offer's own terms as filed, or null where nobody can say any more: the server's `filedPrice` when it sent one (0501),
+ * else the price that stands while no round has moved it — the contractor's own new price, or any price agreed, moves it
+ * (0489's `application_round`); the customer's price does not. The app's `offeredTerms`.
  */
-export function offeredTerms(a: Pick<Application, "price" | "durationDays" | "rounds">): { price: number; days: number } | null {
+export function offeredTerms(a: Filed): { price: number; days: number } | null {
+  if ((a.filedPrice ?? 0) > 0) return { price: a.filedPrice ?? 0, days: a.filedDurationDays ?? 0 };
   const moved = a.rounds.some((r) => r.kind === "accepted" || (r.kind === "counter" && r.by === "contractor"));
   return moved ? null : { price: a.price, days: a.durationDays };
 }
 
-/** The offer's own move, first in the talk: «أرسل المقاول عرضه بـ 200,000 ريال · 45 يومًا» to the customer, «أرسلتَ عرضك
- *  بـ …» to the contractor. The price and the days only where offeredTerms still knows them. */
-export function talkOfferSentence(a: Pick<Application, "price" | "durationDays" | "rounds">, viewerIsCustomer: boolean): string {
+/** The offer's own move, first in the talk: «أرسل المقاول عرضه بـ 200,000 ريال · من 1 ديسمبر إلى 31 ديسمبر» to the
+ *  customer, «أرسلتَ عرضك بـ …» to the contractor (plan §4). The price only where offeredTerms still knows it; the period
+ *  always, since a talk never moves it (0501); an offer filed before the period says its days instead, where they are
+ *  known. `today` is the Riyadh day the year of a day is said against. */
+export function talkOfferSentence(
+  a: Filed & Partial<Pick<Application, "startsOn" | "endsOn">>, viewerIsCustomer: boolean, today: string = riyadhToday(),
+): string {
   const terms = offeredTerms(a);
+  const period = { startsOn: a.startsOn ?? "", endsOn: a.endsOn ?? "" };
   return [
     viewerIsCustomer ? "أرسل المقاول عرضه" : "أرسلتَ عرضك",
     terms && terms.price > 0 ? ` بـ ${formatRiyals(terms.price)}` : "",
-    terms && terms.days > 0 ? ` · ${quoteDaysLabel(terms.days)}` : "",
+    hasPeriod(period)
+      ? ` · ${quotePeriodLabel(period.startsOn, period.endsOn, today)}`
+      : terms && terms.days > 0 ? ` · ${quoteDaysLabel(terms.days)}` : "",
   ].join("");
 }
 

@@ -22,7 +22,11 @@ describe("the words are the app's", () => {
       "'وافقتَ على سعر $other${money(price)}'", "'وافق $who على سعرك${money(price)}'", "'رفضتَ السعر المقترح${money(price)}'",
       "'رفض $who السعر المقترح${money(price)}'", "'تم الاتفاق على ${formatRiyals(", "'انتهت جولات التفاوض'", "'بانتظار ردك'",
       "'بانتظار رد المقاول'", "'بانتظار رد العميل'"]) expect(thread, w).toContain(w);
-    expect(dart("ui/widgets/quotes/quote_journey.dart")).toContain("String quoteDaysLabel(int n) => arabicCounted(n, const <String>['يوم واحد', 'يومان', 'أيام', 'يومًا']);");
+    // Since ff3b3cf67 the days' words are quote_terms.dart's, and the offer's sentence says its period (plan §4).
+    expect(dart("ui/widgets/quotes/quote_terms.dart")).toContain("String quoteDaysLabel(int n) => arabicCounted(n, const <String>['يوم واحد', 'يومان', 'أيام', 'يومًا']);");
+    expect(thread).toContain("    if (q.hasPeriod)\n      ' · ${quotePeriodLabel(q.startsOn, q.endsOn, today: today ?? riyadhToday())}'\n    else if (terms != null && terms.days > 0)\n      ' · ${quoteDaysLabel(terms.days)}',");
+    expect(thread).toContain("sentence: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: riyadhToday(now)),");
+    expect(dart("data/models/service_application_model.dart")).toContain("if (filedPrice > 0) return (price: filedPrice, days: filedDurationDays);");
     expect(dart("data/models/service_application_model.dart")).toContain("const int kMaxQuoteRounds = 20;");
   });
 });
@@ -37,6 +41,23 @@ describe("one sentence per move, to each reader", () => {
     expect(offeredTerms(offer([round("customer", "counter", 190000), round("contractor", "accepted")]))).toBeNull();
     expect(talkOfferSentence(offer([round("contractor", "counter", 195000)]), true)).toBe("أرسل المقاول عرضه");
     expect(talkOfferSentence(offer([], { durationDays: 0 }), true)).toBe("أرسل المقاول عرضه بـ 200,000 ريال");
+  });
+
+  it("the offer's sentence says its period always, even where the price as sent is unknown; an older offer its days (ff3b3cf67)", () => {
+    const dated = { startsOn: "2026-12-01", endsOn: "2026-12-31", durationDays: 31 };
+    expect(talkOfferSentence(offer([], dated), true, "2026-11-23")).toBe("أرسل المقاول عرضه بـ 200,000 ريال · من 1 ديسمبر إلى 31 ديسمبر");
+    expect(talkOfferSentence(offer([], dated), false, "2026-11-23")).toBe("أرسلتَ عرضك بـ 200,000 ريال · من 1 ديسمبر إلى 31 ديسمبر");
+    // The contractor's own new price lost the price as sent; the period stays, since no round moves it.
+    expect(talkOfferSentence(offer([round("contractor", "counter", 195000)], dated), true, "2026-11-23")).toBe("أرسل المقاول عرضه · من 1 ديسمبر إلى 31 ديسمبر");
+    // A day of another year says its year.
+    expect(talkOfferSentence(offer([], { startsOn: "2026-12-20", endsOn: "2027-01-10" }), true, "2026-11-23"))
+      .toBe("أرسل المقاول عرضه بـ 200,000 ريال · من 20 ديسمبر إلى 10 يناير 2027");
+    // The server's price as sent (0501) is said after a talk moved the price, with the offer's own days.
+    const sent = offer([round("contractor", "counter", 195000)], { price: 195000, filedPrice: 200000, filedDurationDays: 45 });
+    expect(offeredTerms(sent)).toEqual({ price: 200000, days: 45 });
+    expect(talkOfferSentence(sent, true, "2026-11-23")).toBe("أرسل المقاول عرضه بـ 200,000 ريال · 45 يومًا");
+    // Half a period is none (both or neither).
+    expect(talkOfferSentence(offer([], { startsOn: "2026-12-01" }), true, "2026-11-23")).toBe("أرسل المقاول عرضه بـ 200,000 ريال · 45 يومًا");
   });
 
   it("a new price, an agreement and a refusal, each naming its price, from either side", () => {

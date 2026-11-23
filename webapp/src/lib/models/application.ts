@@ -30,7 +30,6 @@
  */
 import { asNum, asString } from "./parse";
 import { builtSignIn, type SignIn } from "@/lib/auth/builtSignIn";
-import { quoteDay } from "./quoteTerms";
 
 export type ApplicationStatus =
   | "pending"
