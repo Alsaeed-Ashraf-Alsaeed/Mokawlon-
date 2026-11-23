@@ -177,7 +177,7 @@ describe("the project's page, for a project a takedown hid", () => {
   it("an old address of a replaced taken-down project opens its replacement, and none is not found", async () => {
     stood.found = "none";
     stood.replaced = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77";
-    await expect(draw()).rejects.toThrow("NEXT_REDIRECT /me/requests/01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77");
+    await expect(draw()).rejects.toThrow(/^NEXT_REDIRECT \/me\/requests\/01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77$/);
     stood.replaced = null;
     await expect(draw()).rejects.toThrow("NEXT_NOT_FOUND");
   });

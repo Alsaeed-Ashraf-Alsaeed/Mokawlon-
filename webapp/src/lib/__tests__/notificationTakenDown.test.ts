@@ -39,6 +39,8 @@ function database(row: Record<string, unknown> | null, role = "customer") {
     return [];
   };
 }
+/** The redirect the door ends in, exactly (`toThrow(string)` is a substring match: «…/P» would pass for «…/P/offers»). */
+const to = (href: string) => new RegExp(`^NEXT_REDIRECT ${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
 async function door(type: string) {
   const { default: Door } = await import("@/app/me/notifications/project/[id]/page");
   return Door({ params: Promise.resolve({ id: P }), searchParams: Promise.resolve({ type, n: "n-1" }) });
@@ -51,7 +53,7 @@ describe("the door that reads on tap", () => {
     for (const type of ["applicationUpdate", "serviceRequested", "moderation", "system", "requestUpdate"]) {
       database({ ...ROW, taken_down: true });
       server.statements.length = 0;
-      await expect(door(type), type).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}`);
+      await expect(door(type), type).rejects.toThrow(to(`/me/requests/${P}`));
       const own = server.statements.find((s) => s.text.includes("FROM requests r"));
       expect(own?.text, type).toContain("my_content_taken_down('askedService', r.id, r.deleted_at)");
     }
@@ -59,13 +61,13 @@ describe("the door that reads on tap", () => {
 
   it("the control: a project nobody took down opens its offers for an offer's news, and for a new offer while it is open", async () => {
     database({ ...ROW, taken_down: false });
-    await expect(door("applicationUpdate")).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}/offers`);
-    await expect(door("serviceRequested")).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}/offers`);
-    await expect(door("requestUpdate")).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}`);
+    await expect(door("applicationUpdate")).rejects.toThrow(to(`/me/requests/${P}/offers`));
+    await expect(door("serviceRequested")).rejects.toThrow(to(`/me/requests/${P}/offers`));
+    await expect(door("requestUpdate")).rejects.toThrow(to(`/me/requests/${P}`));
   });
 
   it("a project that is not the reader's (and a customer is not shown the board) opens nothing: the inbox says it is gone", async () => {
     database(null);
-    await expect(door("applicationUpdate")).rejects.toThrow("NEXT_REDIRECT /me/notifications?gone=n-1");
+    await expect(door("applicationUpdate")).rejects.toThrow(to("/me/notifications?gone=n-1"));
   });
 });
