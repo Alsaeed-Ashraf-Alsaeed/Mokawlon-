@@ -78,7 +78,7 @@ export const DEFAULT_QUEUE_FILTER: PropertyQueueFilter = {
 export const queueFilter = (over: Partial<PropertyQueueFilter> = {}): PropertyQueueFilter => ({ ...DEFAULT_QUEUE_FILTER, ...over });
 
 /** `q` as G13 folds it for emptiness: the short-vowel marks (U+064B to U+0652) and the tatweel dropped, then trimmed. */
-const folded = (q: string): string => q.replace(/[ً-ْـ]/g, "").trim();
+const folded = (q: string): string => q.replace(/[\u064B-\u0652\u0640]/g, "").trim();
 
 /** The text sent as `q`: trimmed, cut between characters within {@link Q_MAX}, or null when there is no search. */
 function queryText(f: PropertyQueueFilter): string | null {
@@ -183,11 +183,12 @@ export type QueueNumber = number | null | "bad";
  * (The app's `num.tryParse` also reads a hexadecimal like 0x1F, which no moderator types for a price; not read here.)
  */
 export function queueNumber(raw: string, whole = false): QueueNumber {
-  const t = toLatinDigits(raw).replace(/٫/g, ".").replace(/[,٬\s]/g, "");
+  const t = toLatinDigits(raw).replace(/\u066B/g, ".").replace(/[,\u066C\s]/g, "");
   if (t === "") return null;
   if (!(whole ? /^\+?\d+$/ : /^\+?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/).test(t)) return "bad";
   const n = Number(t);
-  return !Number.isFinite(n) || n < 0 || (whole && !Number.isSafeInteger(n)) ? "bad" : n;
+  // A minus is not in the pattern, so nothing below zero gets here; a number too big to be one is bad.
+  return !Number.isFinite(n) || (whole && !Number.isSafeInteger(n)) ? "bad" : n;
 }
 
 // ------------------------------------------------------------------------------------------------- a picked place

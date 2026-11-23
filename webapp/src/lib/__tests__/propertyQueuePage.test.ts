@@ -72,7 +72,7 @@ describe("the properties page, «قيد المراجعة», by its address", () 
   });
 
   it("a question G13 would refuse is not asked, and the half says so, with the bar showing what was readable", async () => {
-    for (const q of [{ sort: "bogus" }, { priceMin: "9", priceMax: "1" }, { q: "ـ" }, { waitingOverDays: "3651" }, { hasPhotos: "yes" }]) {
+    for (const q of [{ sort: "bogus" }, { priceMin: "9", priceMax: "1" }, { q: "\u0640" }, { waitingOverDays: "3651" }, { hasPhotos: "yes" }]) {
       asked.length = 0;
       const props = await half({ q: "فيلا", ...q });
       expect(asked, JSON.stringify(q)).toEqual([]);

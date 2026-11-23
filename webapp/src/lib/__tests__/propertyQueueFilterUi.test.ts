@@ -75,8 +75,9 @@ describe("THE BAR: the search, «تصفية» with its count, the order, and «�
   it("the search is asked when submitted, never on a keystroke, and its «×» clears and asks at once", () => {
     const bar = WEB("components/admin/PropertyQueueFilterBar.tsx");
     expect(bar).toContain("onSearch(text);");
-    expect(bar).toContain('onText(e.target.value)');
-    expect(bar).not.toMatch(/onChange=\{\(e\) => onSearch/);
+    // Typing only fills the box: the input's own change handler asks nothing.
+    expect(bar).toContain("onChange={(e) => onText(e.target.value)}");
+    expect(bar.match(/onSearch\(/g)).toHaveLength(2);
     expect(bar).toContain('onText("");\n                onSearch("");');
     // The app's: submitted, or cleared by its icon; typing asks nothing.
     expect(DART_SHEET).toContain("onSubmitted: onSearch,");
@@ -94,6 +95,25 @@ describe("THE BAR: the search, «تصفية» with its count, the order, and «�
     expect(history).not.toContain("PropertyQueueApi");
     expect(history).toContain("<QueueHistory ");
     expect(DART_PAGE).toContain("Expanded(child: _tab == QueueTab.pending ? _pendingBody() : _history()),");
+  });
+});
+
+describe("THE SHEET is the boards' drawer, in the app's words and without a count", () => {
+  it("its title, «مسح الكل» and «تطبيق» are the app's; the boards' own words stay the defaults", () => {
+    const sheet = WEB("components/admin/PropertyQueueFilterSheet.tsx");
+    expect(sheet).toContain("words={{ title: COPY.sheetTitle, clearAll: COPY.reset, apply: COPY.apply }}");
+    expect(sheet).toContain("showCount={false}");
+    expect(sheet).toContain("applyDisabled={false}");
+    const drawer = WEB("components/boards/FilterDrawer.tsx");
+    expect(drawer).toContain("words = { title: BOARD_DRAWER.title, clearAll: BOARD_DRAWER.clearAll, apply: BOARD_DRAWER.showResults },");
+    expect(drawer).toContain("showCount = true,");
+    expect(drawer).toContain("count={showCount ? applyCount : 0}");
+    expect(drawer).toContain("{words.title}");
+    expect(drawer).toContain("{words.clearAll}");
+    expect(drawer).toContain("{label}");
+    // The app's sheet: «تطبيق» is never disabled (a refusal is said, not a button greyed), and carries no count.
+    expect(DART_SHEET).toContain("onPressed: _apply,");
+    expect(DART_SHEET).toContain("child: Text(kPropertyQueueApply, style: TextStyle(fontSize: 13.r, color: Colors.white)),");
   });
 });
 
@@ -242,8 +262,8 @@ describe("«تطبيق», as the app's `_apply`", () => {
   });
 
   it("what the sheet hands back keeps the search and the order, which live outside it; a search of marks only is the page's to say, not the sheet's", () => {
-    const out = applyDraft(queueFilter({ q: "ـَ", sort: "areaDesc" }), draft({ hasPhotos: false }));
-    expect(out).toEqual({ ok: true, filter: queueFilter({ q: "ـَ", sort: "areaDesc", hasPhotos: false }) });
+    const out = applyDraft(queueFilter({ q: "\u0640\u064E", sort: "areaDesc" }), draft({ hasPhotos: false }));
+    expect(out).toEqual({ ok: true, filter: queueFilter({ q: "\u0640\u064E", sort: "areaDesc", hasPhotos: false }) });
     for (const line of [
       "final PropertyQueueFilter next = widget.current.narrowedAs(PropertyQueueFilter(",
       "if (problem != null && problem != PropertyQueueFilterProblem.emptyQuery) {",

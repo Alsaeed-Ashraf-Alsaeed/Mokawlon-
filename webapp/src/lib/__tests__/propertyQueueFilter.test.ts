@@ -114,10 +114,10 @@ describe("THE WIRE: every parameter and sort the site asks is the one the app se
     const cut = filterQuery(queueFilter({ q: marked })).q;
     expect(cut.length).toBeLessThanOrEqual(60);
     expect(cut.endsWith("بَ")).toBe(true);
-    expect(filterQuery(queueFilter({ q: "ـَ" }))).toEqual({});
+    expect(filterQuery(queueFilter({ q: "\u0640\u064E" }))).toEqual({});
     expect(filterQuery(queueFilter({ q: " فيلا " })).q).toBe("فيلا");
     // The set the app strips to ask «is there anything to search», one for one.
-    const range = `RegExp('[${"ً"}-${"ْ"}${"ـ"}]')`;
+    const range = `RegExp('[${"\u064B"}-${"\u0652"}${"\u0640"}]')`;
     expect(FILTER).toContain(`static String _folded(String q) => q.replaceAll(${range}, '').trim();`);
   });
 
@@ -142,7 +142,7 @@ describe("THE WIRE: every parameter and sort the site asks is the one the app se
 describe("WHAT G13 WOULD REFUSE OR ANSWER WITH NOTHING is not asked", () => {
   it("a search of marks and tatweel only, an inverted price or area, waiting days that cannot both hold, or past 3650 — an equal pair is a range", () => {
     const bad: [PropertyQueueFilter, PropertyQueueFilterProblem][] = [
-      [queueFilter({ q: " َـّ " }), "emptyQuery"],
+      [queueFilter({ q: " \u064E\u0640\u0651 " }), "emptyQuery"],
       [queueFilter({ priceMin: 500, priceMax: 100 }), "priceRange"],
       [queueFilter({ areaMin: 401, areaMax: 400 }), "areaRange"],
       [queueFilter({ waitingOverDays: 10, waitingUnderDays: 10 }), "waitingRange"],
@@ -166,7 +166,7 @@ describe("WHAT G13 WOULD REFUSE OR ANSWER WITH NOTHING is not asked", () => {
     expect(order.every((i) => i >= 0), JSON.stringify(order)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // The first wins where two hold.
-    expect(filterProblem(queueFilter({ q: "ـ", priceMin: 5, priceMax: 1 }))).toBe("emptyQuery");
+    expect(filterProblem(queueFilter({ q: "\u0640", priceMin: 5, priceMax: 1 }))).toBe("emptyQuery");
     expect(filterProblem(queueFilter({ priceMin: 5, priceMax: 1, waitingOverDays: 9999 }))).toBe("priceRange");
     expect(filterProblem(queueFilter({ waitingOverDays: 9999, waitingUnderDays: 5 }))).toBe("waitingTooLong");
   });
@@ -202,7 +202,7 @@ describe("a number field, as the sheet reads it", () => {
     for (const raw of ["x", "-5", "1.2.3", "٣س", "NaN", "Infinity", "1e999", "--1", "12abc"]) expect(queueNumber(raw), raw).toBe("bad");
     expect(queueNumber("3", true)).toBe(3);
     expect(queueNumber("٣٠", true)).toBe(30);
-    for (const raw of ["3.5", "3٫5", "-1", "x"]) expect(queueNumber(raw, true), raw).toBe("bad");
+    for (const raw of ["3.5", "3٫5", "3.0", "3.", "-1", "x"]) expect(queueNumber(raw, true), raw).toBe("bad");
     // The waiting fields are the whole ones, the price and area the others.
     expect(SHEET).toContain("_number(_waitOver.text, whole: true), _number(_waitUnder.text, whole: true),");
   });
@@ -328,7 +328,7 @@ describe("THE ADDRESS is the question: read back as it was asked, refused where 
     for (const params of [
       { sort: "bogus" }, { regionId: "0" }, { regionId: "32768" }, { cityId: "x" }, { districtId: "2147483648" }, { licence: "none" },
       { hasPhotos: "yes" }, { hasDisputes: "1" }, { priceMin: "-5" }, { priceMin: "abc" }, { waitingOverDays: "3651" },
-      { waitingUnderDays: "1.5" }, { q: "" }, { q: "ب".repeat(61) }, { q: "ـَ" }, { propertyType: "" },
+      { waitingUnderDays: "1.5" }, { q: "" }, { q: "ب".repeat(61) }, { q: "\u0640\u064E" }, { propertyType: "" },
       { offerType: "x".repeat(41) }, { q: ["a", "b"] }, { priceMin: "5", priceMax: "1" }, { areaMin: "5", areaMax: "1" },
       { waitingOverDays: "5", waitingUnderDays: "5" },
     ] as Record<string, string | string[]>[]) {

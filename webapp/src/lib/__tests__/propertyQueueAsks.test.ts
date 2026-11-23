@@ -114,7 +114,7 @@ describe("one read per intent, as one navigation under G13's own names", () => {
   });
 
   it("A QUESTION WITH A PROBLEM is said and asks nothing: a search of marks only, in the app's words, as an alert", () => {
-    bar(draw()).onSearch("ـَ");
+    bar(draw()).onSearch("\u0640\u064E");
     expect(hooks.replaced).toEqual([]);
     expect(hooks.toasts).toEqual([{ message: QUEUE_PROBLEM_COPY.emptyQuery, options: { tone: "error" } }]);
     expect(hooks.toasts[0].message).toBe("اكتب حرفاً أو رقماً للبحث");
@@ -182,7 +182,7 @@ describe("THE SHEET opens on the places catalogue, and applies once", () => {
     expect(sheet(draw())).toBeUndefined();
     expect(hooks.replaced).toEqual([]);
     await bar(draw()).onFilters();
-    sheet(draw())!.onApply(queueFilter({ q: "ـ", hasPhotos: true }));
+    sheet(draw())!.onApply(queueFilter({ q: "\u0640", hasPhotos: true }));
     expect(hooks.replaced).toEqual([]);
     expect(hooks.toasts.map((t) => t.message)).toEqual([QUEUE_PROBLEM_COPY.emptyQuery]);
   });
