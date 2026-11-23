@@ -349,6 +349,62 @@ export const TRADES: Trade[] = [
     "icon": "sailing_outlined"
   },
   {
+    "label": "صيانة أجهزة منزلية",
+    "icon": "kitchen_outlined"
+  },
+  {
+    "label": "سخانات مياه",
+    "icon": "hot_tub_outlined"
+  },
+  {
+    "label": "تكييف مركزي",
+    "icon": "air_outlined"
+  },
+  {
+    "label": "ستلايت و شاشات",
+    "icon": "tv_outlined"
+  },
+  {
+    "label": "شبكات و إنترنت",
+    "icon": "router_outlined"
+  },
+  {
+    "label": "انتركم و منزل ذكي",
+    "icon": "settings_remote_outlined"
+  },
+  {
+    "label": "ستائر",
+    "icon": "curtains_outlined"
+  },
+  {
+    "label": "فك و تركيب أثاث",
+    "icon": "chair_outlined"
+  },
+  {
+    "label": "تنظيف خزانات",
+    "icon": "water_drop_outlined"
+  },
+  {
+    "label": "تنظيف كنب و سجاد",
+    "icon": "weekend_outlined"
+  },
+  {
+    "label": "مولدات كهرباء",
+    "icon": "bolt_outlined"
+  },
+  {
+    "label": "مضخات مياه",
+    "icon": "water_outlined"
+  },
+  {
+    "label": "أقفال و مفاتيح",
+    "icon": "key_outlined"
+  },
+  {
+    "label": "جلي و تلميع رخام",
+    "icon": "auto_awesome_outlined"
+  },
+  {
     "label": "أخرى",
     "icon": "more_horiz"
   }

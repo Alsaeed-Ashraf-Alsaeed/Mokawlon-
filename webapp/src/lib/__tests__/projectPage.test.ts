@@ -83,7 +83,9 @@ describe("the rules are the app's", () => {
     expect(startOf({ startWindow: " خلال أسبوع " })).toBe("خلال أسبوع");
     expect([startOf({ startWindow: "غير محدد" }), startOf({ startWindow: "" }), startOf({}), startOf(null), startOf({ startWindow: 3 })])
       .toEqual([null, null, null, null, null]);
-    expect(PAGE).toContain("return start.isEmpty || start == 'غير محدد' ? null : start;");
+    // The rule moved into project_card.dart's projectStartWindow (4c4af940), which the page and the offer sheet read.
+    expect(PAGE).toContain("String? get _start => projectStartWindow(widget.askedService);");
+    expect(CARD).toContain("return start.isEmpty || start == 'غير محدد' ? null : start;");
   });
 
   it("the bar's words: none while the form says a quote is filed or its read failed; else the budget while it takes offers; else the lock", () => {

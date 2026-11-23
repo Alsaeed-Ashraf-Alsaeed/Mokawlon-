@@ -164,13 +164,23 @@ describe("the catalogue holds together", () => {
     expect(keys("kitchenCloset", "supplyOnly")).not.toContain("materialsBy");
   });
 
-  it("every project is asked how to reach the site and when to start", () => {
+  it("every project is asked when to start and how its site is reached; a construction project, the whole site block", () => {
+    // The app's twin (project_schema_test.dart, 572830dd): since 20 Nov 2026 a service asks only the shared questions
+    // that apply to it (`shared`), so a plumber is not asked whether a truck can reach the house, but every project
+    // still says when, and how to get in. A type that asks every shared question (`shared: null`) still asks the road
+    // and the kind of property.
     for (const [spec, scope] of forms()) {
       const keys = fieldsFor(spec, scope).map((f) => f.key);
-      expect(keys, spec.key).toContain("accessRoad");
       expect(keys, spec.key).toContain("startWindow");
-      expect(keys, spec.key).toContain("propertyKind");
+      expect(keys, spec.key).toContain("accessNotes");
+      if (spec.shared === null) {
+        expect(keys, spec.key).toContain("accessRoad");
+        expect(keys, spec.key).toContain("propertyKind");
+      }
     }
+    // Both arms are reached: a test whose `if` no type entered would pass on a catalogue that lost every road.
+    expect(ALL.some((t) => t.shared === null)).toBe(true);
+    expect(ALL.some((t) => t.shared !== null)).toBe(true);
   });
 
   it("every family has types, and typesInFamily partitions the catalogue", () => {
