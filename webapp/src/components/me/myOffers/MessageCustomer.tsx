@@ -24,6 +24,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { OfferIcon } from "./icons";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 import { OPEN_CHAT_FAILED, openChatByHire, openedByHire } from "./openByHire";
 
 /** The card's word for the button (my_offers_page.dart). */
@@ -51,6 +52,8 @@ export function MessageCustomer({
     if (phase !== "idle") return;
     setPhase("opening");
     setError(null);
+    // Contact: Nafath first (requireNafath; 0498). Closed unverified, nothing is asked and the button is at rest again.
+    if (!(await requireNafath())) return setPhase("idle");
     let out: { go: string } | { say: string };
     try {
       out = openedByHire(await openChatByHire(requestId, projectSummary));
