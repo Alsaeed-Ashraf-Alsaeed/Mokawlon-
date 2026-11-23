@@ -75,8 +75,9 @@ export interface PickedLocation {
  *
  * Mapbox GL is loaded on first paint of THIS component and nowhere else; the
  * composer without it is the composer the site shipped with. With no token
- * the whole widget renders nothing, and the city / district / maps-link
- * fields around it carry the step exactly as before.
+ * the whole widget renders nothing, and the city and district fields around
+ * it carry the step alone, as the app's step does with no map (the pin is the
+ * location, and no form asks for a pasted maps link any more).
  *
  * `cooperativeGestures`: inside a long form a map that swallows the scroll
  * wheel is a trap; with it, one-finger and plain-wheel scrolling move the

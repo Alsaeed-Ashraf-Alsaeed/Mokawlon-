@@ -23,6 +23,7 @@ const ROOT = join(__dirname, "..", "..", "..", "..");
 const SRC = join(__dirname, "..", "..");
 const FORM = readFileSync(join(SRC, "components/properties/PropertyForm.tsx"), "utf8");
 const ENGINE = readFileSync(join(SRC, "components/properties/apiPropertyEngine.ts"), "utf8");
+const PICKER = readFileSync(join(SRC, "components/map/LocationPicker.tsx"), "utf8");
 const DART_FORM = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_form_page.dart"), "utf8");
 const DART_PICKER = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/properties/location_picker.dart"), "utf8");
 const DART_WRITES = readFileSync(join(ROOT, "mobile-app/lib/data/api/properties_writes.dart"), "utf8");
@@ -52,6 +53,11 @@ describe("the property form draws no maps-link field", () => {
     expect(html).not.toContain("prop-maps");
     expect(html, "the stored link is no field's value").not.toContain(STORED);
     // It rides on the state: the same advert opened from the form's own source, below.
+  });
+
+  it("LM4: no comment in the picker still names a maps-link field around it", () => {
+    expect(PICKER).not.toMatch(/maps-link/i);
+    expect(PICKER).toContain("the city and district fields around\n * it carry the step alone");
   });
 
   it("the source: no input is bound to the link, and no label is for one", () => {
