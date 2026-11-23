@@ -350,8 +350,31 @@ void main() {
       ]);
       await expectLater(_Server(answer: (_) => _refusal(409, 'already_reviewed')).store().rate(RateModel(rateAdderPhone: '', date: 'x', rate: 5)),
           throwsA(isA<AlreadyReviewedException>()));
-      expect(await _sentence(_Server(answer: (_) => _refusal(403, 'not_hired')).store().rate(RateModel(rateAdderPhone: '', date: 'x', rate: 5))),
-          apiMessage(const ApiException(403, 'not_hired')));
+      // A refusal by name says the same again: it is the page's to say once the box closes (F6), never a retry.
+      await expectLater(_Server(answer: (_) => _refusal(403, 'not_hired')).store().rate(RateModel(rateAdderPhone: '', date: 'x', rate: 5)),
+          throwsA(isA<RatingRefusedException>().having((RatingRefusedException e) => e.say, 'say', apiMessage(const ApiException(403, 'not_hired')))));
+    });
+
+    test('A REFUSAL BY NAME closes the box (F6): a 403, a 409 other than «already reviewed», any 4xx; no network, the server\'s fault and a meter are worth another try', () async {
+      Future<Object?> sent(http.Response r) async {
+        try {
+          await _Server(answer: (_) => r).store().rate(RateModel(rateAdderPhone: '', date: 'x', rate: 5));
+        } catch (e) {
+          return e;
+        }
+        return null;
+      }
+
+      expect(await sent(_refusal(403, 'forbidden')), isA<RatingRefusedException>().having((RatingRefusedException e) => e.say, 'say', 'لا تملك صلاحية هذا الإجراء'));
+      expect(await sent(_refusal(409, 'conflict', reason: 'finished')), isA<RatingRefusedException>());
+      expect(await sent(_refusal(404, 'not_found')), isA<RatingRefusedException>());
+      expect(await sent(_refusal(400, 'validation_failed')), isA<RatingRefusedException>());
+      // CONTROL: the failures that are not the server's answer, or that it may answer differently next time, stay a StateError with
+      // the plan's sentence (the box keeps everything and says it).
+      expect(await sent(_refusal(500, 'internal')), isA<StateError>());
+      expect(await sent(_refusal(503, 'unavailable')), isA<StateError>());
+      expect(await sent(_refusal(429, 'rate_limited')), isA<StateError>());
+      expect(await sent(_refusal(409, 'already_reviewed')), isA<AlreadyReviewedException>());
     });
 
     test('E1\'s canReview is the caller\'s OWN say: once they cannot review, theirs is on record; the other side\'s is not the caller\'s to know', () {
@@ -551,6 +574,71 @@ void main() {
       await c.load();
       expect(await c.submitRating(4, body: ' دفع في الموعد '), isTrue);
       expect(jsonDecode(s.requests.last.body), <String, dynamic>{'rate': 4.0, 'body': 'دفع في الموعد'});
+    });
+
+    test('OVER THE API each side\'s four scores go as F4\'s `criteria`, by the names the API enumerates — the customer\'s of the contractor, the contractor\'s of the customer', () async {
+      http.Response answer(http.Request req, String role) => req.method == 'GET'
+          ? http.Response(jsonEncode(_wirePlan(accepted: true, completed: true, role: role, statuses: <String>['paid', 'paid'])..['canReview'] = true), 200, headers: _json)
+          : http.Response(jsonEncode(<String, dynamic>{'id': 'v-1'}), 200, headers: _json);
+
+      final _Server forCustomer = _Server(answer: (http.Request req) => answer(req, 'customer'));
+      final ProjectPlanCubit asCustomer = cubit(forCustomer.store(), viewer: _customer);
+      await asCustomer.load();
+      expect(
+          await asCustomer.submitRating(4, body: ' نفّذ في الموعد ', criteria: <ReviewCriterion, double>{
+            ReviewCriterion.workmanship: 5,
+            ReviewCriterion.punctuality: 4,
+            ReviewCriterion.cleanliness: 3,
+            ReviewCriterion.priceAccuracy: 2,
+          }),
+          isTrue);
+      expect(forCustomer.requests.last.url.path, '/api/v1/requests/$_p1/reviews');
+      expect(jsonDecode(forCustomer.requests.last.body), <String, dynamic>{
+        'rate': 4.0,
+        'body': 'نفّذ في الموعد',
+        'criteria': <String, dynamic>{'workmanship': 5.0, 'punctuality': 4.0, 'cleanliness': 3.0, 'priceAccuracy': 2.0},
+      });
+
+      final _Server forContractor = _Server(answer: (http.Request req) => answer(req, 'contractor'));
+      final ProjectPlanCubit asContractor = cubit(forContractor.store(), viewer: _contractor);
+      await asContractor.load();
+      expect(
+          await asContractor.submitRating(5, criteria: <ReviewCriterion, double>{
+            ReviewCriterion.requirementsClarity: 5,
+            ReviewCriterion.paymentCommitment: 4,
+            ReviewCriterion.responsiveness: 3,
+            ReviewCriterion.agreementCommitment: 2.5,
+          }),
+          isTrue);
+      expect(jsonDecode(forContractor.requests.last.body), <String, dynamic>{
+        'rate': 5.0,
+        'criteria': <String, dynamic>{
+          'requirementsClarity': 5.0,
+          'paymentCommitment': 4.0,
+          'responsiveness': 3.0,
+          'agreementCommitment': 2.5,
+        },
+      });
+    });
+
+    test('OVER THE API a rating comes to what the box needs (F6): a refusal by name is said by the page and closes the box, a server fault is the box\'s to say and try again, and neither marks the side or raises the page\'s alert', () async {
+      Future<(RatingSend, ProjectPlanReady)> sendWith(int status, String code) async {
+        final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
+            ? http.Response(jsonEncode(_wirePlan(accepted: true, completed: true, role: 'customer', statuses: <String>['paid', 'paid'])..['canReview'] = true), 200, headers: _json)
+            : _refusal(status, code));
+        final ProjectPlanCubit c = cubit(s.store(), viewer: _customer);
+        await c.load();
+        final RatingSend out = await c.sendRating(4);
+        return (out, c.state as ProjectPlanReady);
+      }
+
+      final (RatingSend refused, ProjectPlanReady after403) = await sendWith(403, 'not_hired');
+      expect(<Object?>[refused.taken, refused.refused, refused.retry], <Object?>[false, apiMessage(const ApiException(403, 'not_hired')), null]);
+      expect(<Object?>[after403.plan!.ratedByCustomer, after403.actionError, after403.saving], <Object?>[false, null, false]);
+
+      final (RatingSend fault, ProjectPlanReady after500) = await sendWith(500, 'internal');
+      expect(<Object?>[fault.taken, fault.refused, fault.retry != null], <Object?>[false, null, true]);
+      expect(<Object?>[after500.plan!.ratedByCustomer, after500.actionError, after500.saving], <Object?>[false, null, false]);
     });
 
     test('OVER THE API a contractor who HOLDS the customer\'s phone still rates through the project — the review\'s door tells the rated party itself', () async {

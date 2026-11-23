@@ -12,6 +12,13 @@ import '../../data/models/rate__model.dart';
 import '../../data/text_cut.dart';
 import 'project_plan_states.dart';
 
+/// The rating's own refusals, said once on the page when the box closes on them (the store's refusals come in their own words:
+/// `RatingRefusedException`). «سبق أن قيّمت هذا المشروع» is `kApiMessages`' `already_reviewed`.
+const String kPlanRatingAlready = 'سبق أن قيّمت هذا المشروع';
+
+/// A rating this schedule no longer asks for: another side, not completed (a redraft reopened it), nothing loaded.
+const String kPlanRatingRefused = 'تعذر إضافة هذا التقييم';
+
 /// Drives the staged payment schedule for **one** project.
 ///
 /// Scoped to the page rather than registered in `main.dart` alongside the
@@ -386,24 +393,34 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     }
   }
 
-  /// The customer rating the contractor they hired.
-  Future<bool> rateContractor(double rate, {String body = ''}) =>
-      _submitRating(rate, asCustomer: true, body: body);
+  /// The customer rating the contractor they hired: the stars, the words, and the contractor's four detailed scores
+  /// ([ReviewCriterion.ofContractor]), each optional, as the box «قيّم هذا المقاول» takes them everywhere else.
+  Future<bool> rateContractor(double rate, {String body = '', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) async =>
+      (await _submitRating(rate, asCustomer: true, body: body, criteria: criteria)).taken;
 
   /// The contractor rating the customer they worked for.
   ///
   /// The half of the ledger the app never had. A contractor could always look
   /// up who they were about to work for; nothing let them tell anyone else what
   /// that turned out to be like.
-  Future<bool> rateCustomer(double rate, {String body = ''}) =>
-      _submitRating(rate, asCustomer: false, body: body);
+  ///
+  /// The customer's four ([ReviewCriterion.ofCustomer]: وضوح المتطلبات، الالتزام بالدفعات، سرعة التجاوب، الالتزام بالاتفاق) go with
+  /// the stars, as the box «قيّم العميل» sends them.
+  Future<bool> rateCustomer(double rate, {String body = '', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) async =>
+      (await _submitRating(rate, asCustomer: false, body: body, criteria: criteria)).taken;
 
   /// Whichever rating this viewer's role entitles them to leave, with the words they wrote, if
-  /// any (F4's optional `body`).
-  Future<bool> submitRating(double rate, {String body = ''}) {
-    if (isCustomer) return rateContractor(rate, body: body);
-    if (isContractor) return rateCustomer(rate, body: body);
-    return Future<bool>.value(false);
+  /// any (F4's optional `body`), and the detailed scores of that side's box (F4's optional `criteria`). True only once it is on record.
+  Future<bool> submitRating(double rate, {String body = '', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) async =>
+      (await sendRating(rate, body: body, criteria: criteria)).taken;
+
+  /// [submitRating], and what it came to ([RatingSend]): on record, refused for good (the box closes and the page says why), or worth
+  /// another try (the box says why and keeps everything). A failure is told through this return value and never through
+  /// [ProjectPlanReady.actionError]: the page's own alert listens to that, and the box is already saying it.
+  Future<RatingSend> sendRating(double rate, {String body = '', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) {
+    if (isCustomer) return _submitRating(rate, asCustomer: true, body: body, criteria: criteria);
+    if (isContractor) return _submitRating(rate, asCustomer: false, body: body, criteria: criteria);
+    return Future<RatingSend>.value(const RatingSend.refused(kPlanRatingRefused));
   }
 
   /// Records one side's rating of the other for this project.
@@ -413,22 +430,34 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// review has landed, because a flag set first would suppress the prompt for
   /// a rating that never got stored.
   ///
-  /// Returns `true` only once both have landed.
-  Future<bool> _submitRating(double rate, {required bool asCustomer, String body = ''}) async {
+  /// [RatingSend.taken] only once both have landed.
+  Future<RatingSend> _submitRating(double rate,
+      {required bool asCustomer, String body = '', Map<ReviewCriterion, double> criteria = const <ReviewCriterion, double>{}}) async {
+    const RatingSend no = RatingSend.refused(kPlanRatingRefused);
     final ProjectPlanStates current = state;
-    if (current is! ProjectPlanReady) return false;
+    if (current is! ProjectPlanReady) return no;
     final ProjectPlan? plan = current.plan;
-    if (plan == null) return false;
+    if (plan == null) return no;
 
     // The role is re-derived here rather than trusted from the caller, so a UI
     // bug cannot let one party file a rating in the other's name.
-    if (asCustomer ? !isCustomer : !isContractor) return false;
-    if (!plan.shouldRequestRatingFrom(asCustomer: asCustomer)) return false;
-    if (!rate.isFinite || rate <= 0 || rate > 5) return false;
+    if (asCustomer ? !isCustomer : !isContractor) return no;
+    // Already rated (a read again, or another phone, got there first): said once, as the store would say it, and never sent.
+    if (!plan.shouldRequestRatingFrom(asCustomer: asCustomer)) return plan.isComplete ? const RatingSend.refused(kPlanRatingAlready) : no;
+    if (!rate.isFinite || rate <= 0 || rate > 5) return no;
     // F4 caps the words at 400 CODE POINTS and would answer a longer body with its generic 400; the card's
     // field stops at the same number (ReviewWordsLimit), so nothing longer is sent from here either.
     final String words = body.trim();
-    if (codePointCount(words) > kMaxReviewBodyChars) return false;
+    if (codePointCount(words) > kMaxReviewBodyChars) return no;
+    // The detailed scores are the RATED side's own four, as the server takes them (0505: a customer's review takes the contractor's
+    // four, a contractor's the customer's), so the side is the one re-derived above and a score of the other side's is dropped
+    // here rather than sent to be refused. A score outside one to five is a UI bug, refused as an out-of-range star is.
+    final List<ReviewCriterion> ofSide = asCustomer ? ReviewCriterion.ofContractor : ReviewCriterion.ofCustomer;
+    final Map<ReviewCriterion, double> scores = <ReviewCriterion, double>{
+      for (final MapEntry<ReviewCriterion, double> e in criteria.entries)
+        if (ofSide.contains(e.key)) e.key: e.value,
+    };
+    if (scores.values.any((double v) => !v.isFinite || v < 1 || v > 5)) return no;
 
     // Who is rated: the store knows — the API's F4 reads the other party off
     // the caller's own hire.
@@ -443,6 +472,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
           rate: rate,
           raterName: viewerName,
           body: words,
+          criteria: scores,
           // The project this plan belongs to. It is what marks the review
           // verified on the profile, and this path has always been the
           // strictly gated one — a plan only exists once an offer was
@@ -458,7 +488,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
         // set the plan's flag so the prompt stops asking. The review is the
         // record (F2 answers whether one is written).
       }
-      if (isClosed) return true;
+      if (isClosed) return const RatingSend.taken();
 
       if (asCustomer) {
         plan.ratedByCustomer = true;
@@ -468,12 +498,15 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       emit(ProjectPlanReady(plan: plan));
 
       // The review door tells the other party itself (0271).
-      return true;
+      return const RatingSend.taken();
+    } on RatingRefusedException catch (e) {
+      // Refused by name: it would say the same again, so nothing keeps the box open for it.
+      if (!isClosed) emit(current.copyWith(saving: false));
+      return RatingSend.refused(e.say);
     } catch (e, s) {
       _logError('_submitRating', e, s);
-      if (isClosed) return false;
-      emit(current.copyWith(saving: false, actionError: _describeError(e)));
-      return false;
+      if (!isClosed) emit(current.copyWith(saving: false));
+      return RatingSend.retry(_describeError(e));
     }
   }
 

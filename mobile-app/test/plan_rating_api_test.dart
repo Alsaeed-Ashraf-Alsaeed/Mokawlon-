@@ -109,14 +109,50 @@ void main() {
     expect(<bool>[_shown(cubit).ratedByContractor, _shown(cubit).ratedByCustomer], <bool>[true, true]);
   });
 
-  test('A RATING THE STORE REFUSED leaves the side unmarked and the prompt asking, with the error to show', () async {
+  test('A FAILURE worth another try leaves the side unmarked and the prompt asking, and is TOLD BY THE RETURN VALUE: nothing goes to `actionError`, whose alert would say it a second time', () async {
     final _Store store = _Store(_plan(), refusal: StateError('تعذر حفظ التقييم'));
     final ProjectPlanCubit cubit = await _loaded(store);
-    expect(await cubit.rateContractor(4), isFalse);
+    final RatingSend out = await cubit.sendRating(4);
+    expect(<Object?>[out.taken, out.refused, out.retry], <Object?>[false, null, 'تعذر حفظ التقييم']);
     expect(store.calls, <String>['fetch', 'rate 4.0']);
     final ProjectPlanReady state = cubit.state as ProjectPlanReady;
-    expect(<Object?>[state.plan!.ratedByCustomer, state.plan!.shouldRequestRating, state.actionError],
-        <Object?>[false, true, 'تعذر حفظ التقييم']);
+    expect(<Object?>[state.plan!.ratedByCustomer, state.plan!.shouldRequestRating, state.actionError, state.saving],
+        <Object?>[false, true, null, false]);
+    // The bool door says the same, as it always did.
+    expect(await (await _loaded(_Store(_plan(), refusal: StateError('x')))).rateContractor(4), isFalse);
+  });
+
+  test('A REFUSAL BY NAME (F6) comes back as REFUSED, not as a retry: the box would say the same again, so it closes and the page says it; the side stays unmarked', () async {
+    final _Store store = _Store(_plan(), refusal: const RatingRefusedException('لا تملك صلاحية هذا الإجراء'));
+    final ProjectPlanCubit cubit = await _loaded(store);
+    final RatingSend out = await cubit.sendRating(4);
+    expect(<Object?>[out.taken, out.refused, out.retry], <Object?>[false, 'لا تملك صلاحية هذا الإجراء', null]);
+    final ProjectPlanReady state = cubit.state as ProjectPlanReady;
+    expect(<Object?>[state.plan!.ratedByCustomer, state.actionError, state.saving], <Object?>[false, null, false]);
+  });
+
+  test('THE SCHEDULE NO LONGER OWES IT (F6): already rated says «سبق أن قيّمت هذا المشروع» and sends nothing; a schedule not completed, or an onlooker, is refused too — all closing the box', () async {
+    final _Store rated = _Store(_plan(byCustomer: true));
+    final RatingSend already = await (await _loaded(rated)).sendRating(4);
+    expect(<Object?>[already.taken, already.refused, already.retry], <Object?>[false, kPlanRatingAlready, null]);
+    expect(kPlanRatingAlready, 'سبق أن قيّمت هذا المشروع');
+    expect(rated.calls, <String>['fetch']);
+
+    final _Store open = _Store(_plan(completed: false));
+    final RatingSend notYet = await (await _loaded(open)).sendRating(4);
+    expect(<Object?>[notYet.taken, notYet.refused, notYet.retry], <Object?>[false, kPlanRatingRefused, null]);
+
+    final _Store onlooker = _Store(_plan(role: ''));
+    final RatingSend stranger = await (await _loaded(onlooker, viewer: _stranger)).sendRating(4);
+    expect(<Object?>[stranger.taken, stranger.refused], <Object?>[false, kPlanRatingRefused]);
+    expect(<List<String>>[open.calls, onlooker.calls], <List<String>>[<String>['fetch'], <String>['fetch']]);
+  });
+
+  test('ON RECORD is taken: a rating that landed, and a project the store says is already reviewed (the dedupe working)', () async {
+    final RatingSend landed = await (await _loaded(_Store(_plan()))).sendRating(5);
+    expect(<Object?>[landed.taken, landed.refused, landed.retry], <Object?>[true, null, null]);
+    final RatingSend already = await (await _loaded(_Store(_plan(), refusal: const AlreadyReviewedException()))).sendRating(5);
+    expect(<Object?>[already.taken, already.refused, already.retry], <Object?>[true, null, null]);
   });
 
   test('A PROJECT ALREADY REVIEWED (F4 409) is the say on record: the side is marked and the prompt stops', () async {
@@ -180,6 +216,70 @@ void main() {
     final _Store bare = _Store(_plan());
     expect(await (await _loaded(bare)).submitRating(4), isTrue);
     expect(<String>[store.reviews.single.body, bare.reviews.single.body], <String>['التزم بالموعد', '']);
+  });
+
+  test('THE FOUR OF EACH SIDE (0505, the owner 23 Nov: «projetc rating anywhere should be the same with the four criteria»): the customer files the contractor\'s four, the contractor the customer\'s, each with the stars and the words', () async {
+    final _Store asCustomer = _Store(_plan());
+    expect(
+        await (await _loaded(asCustomer)).submitRating(4, body: 'جيد', criteria: <ReviewCriterion, double>{
+          ReviewCriterion.workmanship: 5,
+          ReviewCriterion.punctuality: 4.5,
+          ReviewCriterion.cleanliness: 3,
+          ReviewCriterion.priceAccuracy: 1,
+        }),
+        isTrue);
+    expect(asCustomer.reviews.single.criteria, <ReviewCriterion, double>{
+      ReviewCriterion.workmanship: 5,
+      ReviewCriterion.punctuality: 4.5,
+      ReviewCriterion.cleanliness: 3,
+      ReviewCriterion.priceAccuracy: 1,
+    });
+    expect(asCustomer.reviews.single.body, 'جيد');
+
+    final _Store asContractor = _Store(_plan(role: 'contractor'));
+    expect(
+        await (await _loaded(asContractor)).submitRating(5, criteria: <ReviewCriterion, double>{
+          ReviewCriterion.requirementsClarity: 5,
+          ReviewCriterion.paymentCommitment: 4,
+          ReviewCriterion.responsiveness: 3,
+          ReviewCriterion.agreementCommitment: 2,
+        }),
+        isTrue);
+    expect(asContractor.reviews.single.criteria.keys.toSet(), ReviewCriterion.ofCustomer.toSet());
+  });
+
+  test('A SCORE OF THE OTHER SIDE is dropped before the store, and none at all sends none: the criteria stay optional', () async {
+    final _Store customer = _Store(_plan());
+    expect(
+        await (await _loaded(customer)).rateContractor(4, criteria: <ReviewCriterion, double>{
+          ReviewCriterion.workmanship: 5,
+          ReviewCriterion.paymentCommitment: 1,
+        }),
+        isTrue);
+    expect(customer.reviews.single.criteria, <ReviewCriterion, double>{ReviewCriterion.workmanship: 5},
+        reason: 'the customer\'s criteria are the contractor\'s four: a customer\'s own are not sent');
+
+    final _Store contractor = _Store(_plan(role: 'contractor'));
+    expect(
+        await (await _loaded(contractor)).rateCustomer(4, criteria: <ReviewCriterion, double>{
+          ReviewCriterion.workmanship: 5,
+          ReviewCriterion.responsiveness: 4,
+        }),
+        isTrue);
+    expect(contractor.reviews.single.criteria, <ReviewCriterion, double>{ReviewCriterion.responsiveness: 4});
+
+    final _Store bare = _Store(_plan());
+    expect(await (await _loaded(bare)).rateContractor(4), isTrue);
+    expect(bare.reviews.single.criteria, isEmpty);
+  });
+
+  test('A SCORE OUTSIDE ONE TO FIVE never reaches the store, as a star outside it does not', () async {
+    for (final double bad in <double>[0, 0.5, 0.99, -1, 5.5, 6, double.nan, double.infinity]) {
+      final _Store store = _Store(_plan());
+      expect(await (await _loaded(store)).rateContractor(5, criteria: <ReviewCriterion, double>{ReviewCriterion.workmanship: bad}), isFalse,
+          reason: 'score $bad must be refused');
+      expect(store.calls, <String>['fetch'], reason: 'score $bad');
+    }
   });
 
   test('F4 COUNTS CODE POINTS: 250 emoji (500 UTF-16 units) are sent; 201 letters with a fatha (402 code points) are refused', () async {

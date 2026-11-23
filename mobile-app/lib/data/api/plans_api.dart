@@ -46,6 +46,9 @@ class ApiPlanStore implements PlanStore {
       }, auth: true);
     } on ApiException catch (e) {
       if (e.code == 'already_reviewed') throw const AlreadyReviewedException();
+      // A refusal by name (403, a 409 other than «already reviewed») says the same again: the box closes and the page says it. No
+      // network, the server's own fault or a meter is worth another try from the box (the other three rating boxes' rule).
+      if (!sendMayBeTriedAgain(e)) throw RatingRefusedException(planRefusal(e));
       throw StateError(planRefusal(e));
     }
   }

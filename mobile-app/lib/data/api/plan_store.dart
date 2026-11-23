@@ -21,7 +21,8 @@ abstract class PlanStore {
   num? get maxStageAmount;
 
   /// Files [review] of the OTHER party on this project; throws `AlreadyReviewedException` when one
-  /// is written already.
+  /// is written already, and [RatingRefusedException] when the store refuses it by name (a refusal that would say the same
+  /// again). Any other failure — no network, the server's own fault, a meter — is worth another try.
   Future<void> rate(RateModel review);
 
   /// The schedule, or `null` when none is drafted yet.
@@ -55,4 +56,41 @@ abstract class PlanStore {
   /// One move of [stage] on the matrix, with what the acting party said and — on a submission —
   /// the photographs picked for it (the API takes their upload ids); returns when.
   Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]});
+}
+
+/// A rating the store refused by name (not hired, not a party, a conflict other than «already reviewed»): it would say the same
+/// again, so the box that sent it closes and the page says [say] (`sendMayBeTriedAgain`'s refusals, as `RatingBoxOutcome.refused` is on
+/// the other three rating boxes). A failure that is not a refusal — no network, a 5xx, a meter — is a `StateError` and is worth a retry.
+class RatingRefusedException implements Exception {
+  const RatingRefusedException(this.say);
+
+  /// The sentence the page shows.
+  final String say;
+
+  @override
+  String toString() => 'RatingRefusedException($say)';
+}
+
+/// What one rating's send came to, for the page that opened the box to act on:
+/// * [taken]: on record (it landed, or the project already had it), and the box closes;
+/// * [refused]: it can never succeed (the store refused it by name, or the schedule no longer owes it): the box closes and the page
+///   says it;
+/// * [retry]: worth another try (no network, the server's fault): the box stays open with everything in it and says it itself.
+class RatingSend {
+  const RatingSend.taken()
+      : taken = true,
+        refused = null,
+        retry = null;
+  const RatingSend.refused(String say)
+      : taken = false,
+        refused = say,
+        retry = null;
+  const RatingSend.retry(String say)
+      : taken = false,
+        refused = null,
+        retry = say;
+
+  final bool taken;
+  final String? refused;
+  final String? retry;
 }
