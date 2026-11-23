@@ -307,7 +307,11 @@ describe("a visit's moment", () => {
     expect(at("2026-12-08T12:00")).toBe("الثلاثاء 8 ديسمبر، 12:00 م");
     expect(at("2026-01-03")).toBe("السبت 3 يناير، 12:00 ص");
     const card = dart("ui/widgets/quotes/site_visit_card.dart");
-    expect(card).toContain("return '$weekday ${at.day} $month، $hour12:$minute $period';");
+    // On RIYADH's clock (70af5f945): the instant goes through `riyadhClock`, and the fields drawn are that clock's, never the
+    // instant's own (the API's UTC drew «7:00 ص» for the «10:00 ص» picked).
+    expect(card).toContain("final DateTime w = riyadhClock(at);");
+    expect(card).toContain("return '$weekday ${w.day} $month، $hour12:$minute $period';");
+    expect(card).toContain("final int hour12 = w.hour % 12 == 0 ? 12 : w.hour % 12;");
     expect(card).toContain("'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',\n  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',");
     expect(card).toContain("'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',");
   });
