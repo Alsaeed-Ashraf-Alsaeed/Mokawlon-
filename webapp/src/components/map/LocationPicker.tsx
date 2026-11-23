@@ -335,6 +335,11 @@ export function LocationPicker({
   useEffect(() => {
     hasPinRef.current = insideKingdom(lat, lng);
   }, [lat, lng]);
+  // Whether a pin stands at all, which the fly-to effect also runs on: a pin that goes (the question's «إزالة الدبوس», or
+  // «إزالة») leaves the camera over where it stood, and the follow was refused while it was there (pin_map.dart's
+  // `didUpdateWidget`, the app's 23 Nov pathwalk fix). A pin that only MOVES does not change it, so a drag still never
+  // re-runs the effect.
+  const pinStands = insideKingdom(lat, lng);
 
   // ---- follow the chosen place -------------------------------------------
   //
@@ -347,6 +352,11 @@ export function LocationPicker({
   // city's frame, never the city's centre at a district's zoom, which said «here is the district» over the middle of the
   // city (pathwalk F25: after «الرياض / حي الملقا» the map opened over Al-Wurud/Olaya). The lookup takes a moment, so
   // the answer is dropped when the author picked another place, placed a pin or left in the meantime.
+  //
+  // It runs again when the pin is taken away, and then follows the place as it is NOW: after «الرياض / العليا» with a pin in
+  // العليا, the district changed to الملقا and «إزالة الدبوس» answered, the camera would otherwise stay over العليا (the
+  // change itself flew nowhere, the pin standing, and nothing re-ran the follow when it went). The district's spot is the one
+  // the question's own lookup cached; the city's frame when none is named.
   useEffect(() => {
     if (!ready || hasPinRef.current) return;
     let current = true;
@@ -362,7 +372,7 @@ export function LocationPicker({
     return () => {
       current = false;
     };
-  }, [city, district, ready]);
+  }, [city, district, ready, pinStands]);
 
   // ---- the place changes under a pin ---------------------------------------
   //
