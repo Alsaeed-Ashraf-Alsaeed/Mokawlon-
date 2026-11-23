@@ -58,6 +58,8 @@ describe("the sentences are the app's", () => {
       "photo_has_upload", "quote_not_live", "request_cancelled", "request_hired", "rounds_full", "self", "too_many_documents", "unknown_city", "unknown_photo",
       // 0485's closed offer, and 0489's price talk (the app's 7ae3a4f6), and 0510's two closed offers: refused, withdrawn.
       "not_picked", "same_price", "already_agreed", "stages_mismatch", "quote_refused", "quote_withdrawn",
+      // 0511's refusals of an edit nobody may make, and of a moderator's restore of a project its customer replaced.
+      "edit_locked", "restore_replaced",
     ]));
     for (const [code, sentence] of Object.entries(dartTable("kApiFieldMessages"))) expect({ code, sentence }).toEqual({ code, sentence: SIGN_IN_FIELDS[code] });
     expect(Object.keys(SIGN_IN_FIELDS).sort()).toEqual(Object.keys(dartTable("kApiFieldMessages")).sort());
