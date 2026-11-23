@@ -667,9 +667,13 @@ describe("«إلغاء المشروع» (0390), as the app's API build sends it"
       expect(card, words).toContain(`"${words}"`);
     }
     // The owner's "the user side only": imported by the customer's own project page and, since «إلغاء المشروع» joined the menu of
-    // «مشاريعي»'s card (b061ffde3; the owner, 22 Nov 2026, «3-fix it»), by the customer's own list's card — and nothing else that ships.
+    // «مشاريعي»'s card (b061ffde3; the owner, 22 Nov 2026, «3-fix it»), by the customer's own list's card, and, since the board's card
+    // of one's own project in progress offers it too (ba3d5395d, «3-fix it» applied to the board), by the board's own doors, which
+    // load it on the first tap on «إلغاء المشروع» — and nothing else that ships.
     const drawers = filesWhere(SRC, (path) => specifiers(path).includes("@/components/me/CancelProject"));
-    expect(drawers.filter((f) => !f.includes("__tests__"))).toEqual(["app/me/requests/[date]/page.tsx", "components/me/MyRequestActions.tsx"]);
+    expect(drawers.filter((f) => !f.includes("__tests__"))).toEqual([
+      "app/me/requests/[date]/page.tsx", "components/me/MyRequestActions.tsx", "components/requests/BoardOwnDoors.tsx",
+    ]);
   });
 });
 

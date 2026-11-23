@@ -7,9 +7,15 @@
  * The words are the Dart's, held to it by boardOwn.test.ts.
  *
  *  - WHOSE: a card of the visitor's own project (`isMine`: the project's customer is the reader) draws «حذف» (`canDelete`,
- *    its customer's alone) and then «تعديل» (`mayEdit = isMine && ownerMayEdit(askedService)`, E-a: not once an offer is
- *    accepted), in a row under the card. A guest owns nothing. A board card names no customer, so the site learns which
- *    are the visitor's from the visitor's own projects (D9), read once for the whole board (BoardOwnDoors.tsx).
+ *    its customer's alone, and not while the work is under way) or, while it is (`underWay = isMine && isInProgress`),
+ *    «إلغاء المشروع» in its place (the server refuses a hired project's delete, `request_hired`; the owner, 22 Nov 2026,
+ *    «3-fix it», the app's ba3d5395d), and then «تعديل» (`mayEdit = isMine && ownerMayEdit(askedService)`, E-a: not once an
+ *    offer is accepted), in a row under the card. A guest owns nothing. A board card names no customer, so the site learns
+ *    which are the visitor's from the visitor's own projects (D9), read once for the whole board (BoardOwnDoors.tsx).
+ *  - «إلغاء المشروع» is the project page's own cancel, one helper in the app (`cancelProjectFromCard`) and on the site the
+ *    cancel «مشاريعي»'s menu and the project page use (CancelProject.tsx's `cancelSteps`, `cancelAnswer` and `sendCancel`;
+ *    `hiredContractor`): the hired contractor's name read once from the project's offers on the tap («المقاول» if that
+ *    read fails), the two steps, the cancel door, «تم إلغاء المشروع», and the project then shown «ملغي» with «حذف» back.
  *  - «حذف» asks first, with no title: «هل تريد حذف المشروع ؟», «لا» or a red «نعم» (`_confirmDelete`); the project then
  *    leaves the board (the cubit drops it from the list, with no toast), and a refusal is the app's alert toast, by its
  *    code, else «تعذر حذف المشروع، حاول مرة أخرى».
@@ -25,10 +31,11 @@
 import type { ApiResult } from "@/lib/api/client";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { MAX_REQUEST_IMAGES } from "./askedService";
-import { ownerMayEdit } from "./myProject";
+import { ownerMayEdit, workUnderWay } from "./myProject";
 
-/** The two doors under the card, in the app's order: «حذف», then «تعديل». */
-export const BOARD_OWN = { delete: "حذف", edit: "تعديل" } as const;
+/** The doors under the card, in the app's order: «حذف» or, while the work is under way, «إلغاء المشروع»
+ *  (`kCancelProjectButton`), then «تعديل». */
+export const BOARD_OWN = { delete: "حذف", cancel: "إلغاء المشروع", edit: "تعديل" } as const;
 
 /** `_confirmDelete`: the question (the dialog's only words; it has no title), the refusal and the red yes. */
 export const BOARD_DELETE_ASK = { question: "هل تريد حذف المشروع ؟", no: "لا", yes: "نعم" } as const;
@@ -83,11 +90,13 @@ export interface OwnProject {
   cancelled: boolean;
 }
 
-/** The doors one card draws (`_row`): none for a card that is not the visitor's; «حذف» for theirs, and «تعديل» while
- *  ownerMayEdit lets it. */
-export function boardDoors(own: OwnProject | undefined): { canDelete: boolean; mayEdit: boolean } {
-  if (!own) return { canDelete: false, mayEdit: false };
-  return { canDelete: true, mayEdit: ownerMayEdit(own.status, own.cancelled) };
+/** The doors one card draws (`_row`): none for a card that is not the visitor's; for theirs «حذف» (`canDelete = isMine &&
+ *  !underWay`) or, while the work is under way (`underWay = isMine && isInProgress`), «إلغاء المشروع» (`canCancel`), and
+ *  «تعديل» while ownerMayEdit lets it. A cancelled project is closed, not in progress: «حذف» is back. */
+export function boardDoors(own: OwnProject | undefined): { canDelete: boolean; canCancel: boolean; mayEdit: boolean } {
+  if (!own) return { canDelete: false, canCancel: false, mayEdit: false };
+  const underWay = workUnderWay(own.status);
+  return { canDelete: !underWay, canCancel: underWay, mayEdit: ownerMayEdit(own.status, own.cancelled) };
 }
 
 /** The visitor's own projects, by id, from D9's answer (GET /me/requests): none for a refusal or a shape it is not. */

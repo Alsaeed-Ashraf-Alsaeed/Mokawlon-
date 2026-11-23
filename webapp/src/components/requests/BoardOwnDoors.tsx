@@ -13,6 +13,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { MorphButton } from "@/components/ui/MorphButton";
 import type { MorphState } from "@/components/ui/logic";
 import { myRequestsOnBoard } from "@/lib/api/requests";
+import type { CancelStep } from "@/components/me/CancelProject";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import {
@@ -22,8 +23,9 @@ import {
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 
 /**
- * A board card of the visitor's own project with the app's doors under it (`AskedServicesPage._row`, boardOwn.ts): «حذف»,
- * then «تعديل» while ownerMayEdit lets it. A board card names no customer, so which cards are the visitor's is ONE read for
+ * A board card of the visitor's own project with the app's doors under it (`AskedServicesPage._row`, boardOwn.ts): «حذف» (or,
+ * while the work is under way, «إلغاء المشروع», the project page's two steps), then «تعديل» while ownerMayEdit lets it. A
+ * board card names no customer, so which cards are the visitor's is ONE read for
  * the whole board — the visitor's own projects (D9), read when the first card asks and again only when the page is shown
  * again — never a read per card. A guest asks nothing and owns nothing, and a Firebase build draws the card alone.
  *
@@ -31,6 +33,9 @@ import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
  * withdrawn project fades from the board at once (the app drops it from its list) and the board reads itself again.
  */
 type Own = ReadonlyMap<string, OwnProject> | null;
+
+/** The project page's cancel, as CancelProject.tsx exports it: loaded on the first tap on «إلغاء المشروع» only. */
+type CancelFlow = typeof import("@/components/me/CancelProject");
 
 /** The projects the visitor withdrew here, kept for the page so a card read back before the board catches up stays gone. */
 const gone = new Set<string>();
@@ -171,12 +176,16 @@ export function OwnDoors({
   onWithdrawn: () => void;
 }) {
   const router = useRouter();
-  const { canDelete, mayEdit } = boardDoors(own);
+  const { canDelete, canCancel, mayEdit } = boardDoors(own);
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(details);
   const [sending, setSending] = useState<MorphState>("idle");
+  // «إلغاء المشروع»: the two steps asked (0: none), the cancel's own words once the tap has read the hire's name, and whether
+  // the hire's name is being read or the cancel is out (the pill waits, as the app's card does while `busy`).
+  const [cancel, setCancel] = useState<{ step: 0 | 1 | 2; steps: [CancelStep, CancelStep]; flow: CancelFlow } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const withdraw = async () => {
     setDeleting(true);
@@ -191,6 +200,47 @@ export function OwnDoors({
     ownProjects.forget(projectId);
     onWithdrawn();
     router.refresh();
+  };
+
+  /**
+   * The tap on «إلغاء المشروع» (`cancelProjectFromCard`): the hired contractor's name read ONCE from the project's offers, for the
+   * first step's warning («المقاول» when that read fails: the cancel is still the owner's to make), then step one. The project
+   * page's own words and answers (CancelProject.tsx), loaded only now, so a board nobody cancels from never carries them.
+   */
+  const askCancel = async () => {
+    if (cancelling) return;
+    setCancelling(true);
+    try {
+      const [{ hiredContractor }, flow] = await Promise.all([import("@/lib/api/offers"), import("@/components/me/CancelProject")]);
+      const name = await hiredContractor(projectId);
+      setCancel({ step: 1, steps: flow.cancelSteps(name), flow });
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  /** An answer at a step (`cancelAnswer`): the first's yes goes on to the second and sends nothing; only the second's yes sends
+   *  the cancel (door 0390: ends the hire, closes the project for good, tells the contractor); «تراجع» at either, Escape and
+   *  the ground send nothing. A refusal says its own words and the card stays; once it lands the project is «ملغي» and «حذف»
+   *  is back under the card, so the visitor's projects are read again with the board. */
+  const answerCancel = async (at: 1 | 2, yes: boolean) => {
+    if (!cancel) return;
+    const answer = cancel.flow.cancelAnswer(at, yes);
+    setCancel({ ...cancel, step: answer.send ? 0 : answer.next });
+    if (!answer.send) return;
+    setCancelling(true);
+    try {
+      const done = await cancel.flow.sendCancel(projectId);
+      if (!done.ok) {
+        sayAlert(done.message);
+        return;
+      }
+      sayDone(cancel.flow.CANCEL_PROJECT_DONE);
+      void ownProjects.reload();
+      router.refresh();
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const publish = async () => {
@@ -239,6 +289,19 @@ export function OwnDoors({
           {BOARD_OWN.delete}
         </button>
       )}
+      {canCancel && (
+        <button
+          type="button"
+          data-own-door="cancel"
+          onClick={() => void askCancel()}
+          disabled={cancelling}
+          aria-busy={cancelling || undefined}
+          className={`${pill} border-danger/40 text-danger hover:border-danger/70 hover:bg-danger/[0.06]`}
+        >
+          {cancelling ? <Spinner /> : <Glyph d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6" />}
+          {BOARD_OWN.cancel}
+        </button>
+      )}
       {mayEdit && (
         <button
           type="button"
@@ -260,6 +323,45 @@ export function OwnDoors({
         onConfirm: () => void withdraw(),
         onClose: () => setAsking(false),
       })}
+      {/* «إلغاء المشروع»'s two steps (`cancelSteps`), one dialog the second step replaces: the first in red naming the hired
+          contractor, with the rating note under it; the second the last word. «تراجع» at either sends nothing. */}
+      {cancel && (() => {
+        const shown = cancel.steps[(cancel.step === 0 ? 1 : cancel.step) - 1];
+        return (
+          <Dialog
+            open={cancel.step !== 0}
+            onClose={() => void answerCancel(shown.step, false)}
+            title={shown.title}
+            tone="danger"
+            description={
+              <>
+                <span data-cancel-body={shown.step} className={`block ${shown.step === 1 ? "font-semibold text-danger" : ""}`}>{shown.body}</span>
+                {shown.note && <span data-cancel-note="" className="mt-2 block text-ink-muted">{shown.note}</span>}
+              </>
+            }
+            actions={
+              <>
+                <button
+                  type="button"
+                  data-cancel-yes={shown.step}
+                  onClick={() => void answerCancel(shown.step, true)}
+                  className="btn min-h-11 flex-1 rounded-full bg-danger px-6 text-sm font-extrabold text-white transition-[filter,transform,scale] duration-fast hover:brightness-110 active:scale-[0.97]"
+                >
+                  {shown.yes}
+                </button>
+                <button
+                  type="button"
+                  data-cancel-back={shown.step}
+                  onClick={() => void answerCancel(shown.step, false)}
+                  className="btn btn-outline min-h-11 flex-1 rounded-full px-6 text-sm font-bold"
+                >
+                  {cancel.flow.CANCEL_PROJECT_BACK}
+                </button>
+              </>
+            }
+          />
+        );
+      })()}
       <Dialog
         open={editing}
         onClose={() => {

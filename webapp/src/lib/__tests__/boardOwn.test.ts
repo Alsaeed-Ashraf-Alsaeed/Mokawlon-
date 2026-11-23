@@ -3,8 +3,9 @@
 // المؤلف: السيد بدير
 //
 // The board's own doors, as asked_services_page.dart's `_row` draws them under a card of the visitor's own project: «حذف»
-// (its customer's alone) and then «تعديل» while ownerMayEdit lets it (E-a), the question before a withdrawal and the box
-// that edits the description alone — every word read back from the Dart. Which cards are the visitor's is ONE read of
+// (its customer's alone) or, while the work is under way, «إلغاء المشروع» in its place (the app's ba3d5395d: the server refuses a
+// hired project's delete), and then «تعديل» while ownerMayEdit lets it (E-a), the question before a withdrawal, the two steps of
+// the cancel and the box that edits the description alone — every word read back from the Dart. Which cards are the visitor's is ONE read of
 // their own projects for the whole board, and a guest asks nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
@@ -35,6 +36,21 @@ const engine = vi.hoisted(() => ({
   asked: [] as string[],
   withdraw: { ok: true } as unknown,
   edit: { ok: true } as unknown,
+  /** The contractor the project's offers name as hired ('' when that read fails or nobody is hired). */
+  hired: "شركة البناء الحديث",
+  cancel: { ok: true, status: 200, data: { status: "closed" } } as unknown,
+}));
+// The two doors the cancel uses: D11 (the hire's name) and the cancel door (0390), recorded; the words and answers are the real ones.
+vi.mock("@/lib/api/offers", async (original) => ({
+  ...(await original<object>()),
+  hiredContractor: async (project: string) => {
+    engine.asked.push(`hired ${project}`);
+    return engine.hired;
+  },
+  cancelProject: async (project: string) => {
+    engine.asked.push(`cancel ${project}`);
+    return engine.cancel;
+  },
 }));
 vi.mock("@/components/me/apiRequestEngine", () => ({
   apiRequestEngine: {
@@ -71,6 +87,10 @@ vi.mock("@/lib/api/requests", async (original) => ({
 
 import { BoardCardItem, OwnDoors, ownProjects } from "@/components/requests/BoardOwnDoors";
 import { RequestCard } from "@/components/RequestCard";
+import { CANCEL_FAILED, CANCEL_PROJECT_BACK, CANCEL_PROJECT_BUTTON, CANCEL_PROJECT_CONFIRM, CANCEL_PROJECT_CONTINUE, CANCEL_PROJECT_DONE,
+  CANCEL_PROJECT_FINAL_BODY, CANCEL_PROJECT_FINAL_TITLE, CANCEL_PROJECT_RATE_NOTE, CANCEL_PROJECT_TITLE, cancelProjectWarning,
+} from "@/components/me/CancelProject";
+import { SIGN_IN_CONFLICTS } from "@/lib/api/messages";
 import { Dialog } from "@/components/ui/Dialog";
 import {
   BOARD_DELETE_ASK, BOARD_DELETE_FAILED, BOARD_OWN, EDIT_DETAILS, EDIT_DETAILS_MAX, EDIT_DETAILS_MIN, boardDoors,
@@ -84,6 +104,7 @@ const BOARD = repo("mobile-app/lib/ui/pages/asked_services_page.dart");
 /** The Dart between two markers. */
 const between = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
 const ROW = between(BOARD, "Widget _row(", "Widget _cardAction(");
+const SECTION = repo("mobile-app/lib/ui/widgets/applications_section.dart");
 const ID = "01890a5d-ac96-774b-bcce-b302099e0042";
 
 type El = { type: unknown; props: Record<string, unknown> };
@@ -111,6 +132,7 @@ const drawn = (own: OwnProject = { status: "open", cancelled: false }, details =
   hooks.i = 0;
   return OwnDoors({ projectId: ID, details, own, reduced: false, onWithdrawn: () => { said.toasts.push(["left", ID]); } }) as unknown;
 };
+const UNDER_WAY: OwnProject = { status: "inProgress", cancelled: false };
 const doors = (tree: unknown) => all(tree, (e) => typeof e.props["data-own-door"] === "string").map((e) => e.props["data-own-door"]);
 const door = (tree: unknown, which: string) => all(tree, (e) => e.props["data-own-door"] === which)[0];
 const dialogs = (tree: unknown) => all(tree, (e) => e.type === Dialog);
@@ -121,6 +143,8 @@ beforeEach(() => {
   engine.asked = [];
   engine.withdraw = { ok: true };
   engine.edit = { ok: true };
+  engine.hired = "شركة البناء الحديث";
+  engine.cancel = { ok: true, status: 200, data: { status: "closed" } };
   said.toasts = [];
   said.refreshed = 0;
   said.reads = 0;
@@ -131,15 +155,46 @@ afterEach(() => {
 });
 
 describe("the app's words and order (asked_services_page.dart)", () => {
-  it("«حذف» for the card's customer alone, then «تعديل» while ownerMayEdit lets it, under the card", () => {
-    expect(ROW).toContain("final bool canDelete = isMine;");
+  it("«حذف» for the card's customer while the work is not under way, «إلغاء المشروع» in its place while it is, then «تعديل» while ownerMayEdit lets it, under the card", () => {
+    expect(ROW).toContain("final bool underWay = isMine && askedService.isInProgress;");
+    expect(ROW).toContain("final bool canDelete = isMine && !underWay;");
     expect(ROW).toContain("final bool mayEdit = isMine && ownerMayEdit(askedService);");
+    expect(ROW).toContain("if (mayEdit || canDelete || underWay)");
     const del = ROW.indexOf(`label: '${BOARD_OWN.delete}'`);
+    const cancel = ROW.indexOf("label: kCancelProjectButton,");
     const edit = ROW.indexOf(`label: '${BOARD_OWN.edit}'`);
     expect(del).toBeGreaterThan(ROW.indexOf("ProjectCard("));
-    expect(edit).toBeGreaterThan(del);
+    expect(cancel).toBeGreaterThan(del);
+    expect(edit).toBeGreaterThan(cancel);
+    // «إلغاء المشروع» is its own word, the Dart's const, in red like «حذف», and what its tap runs is `_cancel`.
+    expect(SECTION).toContain(`const String kCancelProjectButton = '${BOARD_OWN.cancel}';`);
+    expect(BOARD_OWN.cancel).toBe(CANCEL_PROJECT_BUTTON);
+    expect(ROW).toMatch(/if \(underWay\)\n\s+_cardAction\(\n\s+label: kCancelProjectButton,\n\s+icon: Icons\.cancel_outlined,\n\s+color: Colors\.red\.shade700,\n\s+onTap: \(\) => _cancel\(askedService\),/);
     expect(ROW).toMatch(/label: 'حذف',\n\s+icon: Icons\.delete_outline,\n\s+color: Colors\.red\.shade700,/);
     expect(ROW).toMatch(/label: 'تعديل',\n\s+icon: Icons\.edit_outlined,\n\s+color: AppTheme\.accent,/);
+  });
+
+  it("«إلغاء المشروع» is ONE helper, `cancelProjectFromCard`: the offers read once for the hire's name, the two steps, the door, a toast; the board's card and «مشاريعي»'s menu both run it", () => {
+    const helper = between(SECTION, "Future<bool> cancelProjectFromCard(", "/// The profile a quote from the API opens");
+    const at = (s: string) => helper.indexOf(s);
+    const order = [
+      "cubit.loadAskedServiceApplications(project)",
+      "contractor = page.approved?.contractorName ?? '';",
+      "confirmCancelProject(context, contractorName: contractor)",
+      "cubit.cancelAskedServiceFromCubit(project)",
+      "showDoneToast(kCancelProjectDone, context);",
+      "showAlertToast(writeFailureText(cubit.lastRequestFailure, otherwise: kCancelProjectFailed), context);",
+    ].map(at);
+    expect(order.every((n) => n > -1), "every step is in the helper").toBe(true);
+    expect([...order].sort((a, b) => a - b), "in the app's order").toEqual(order);
+    // A read that fails names nobody («المقاول»): the cancel is still the owner's to make.
+    expect(helper).toMatch(/\} catch \(_\) \{\n\s+\/\/ Named «المقاول»/);
+    // The board's `_cancel` runs it, and says nothing of its own.
+    expect(between(BOARD, "Future<void> _cancel(", "Future<void> _editDetails(")).toContain("await cancelProjectFromCard(context, askedService);");
+    expect(repo("mobile-app/lib/ui/pages/my_requests_page.dart")).toContain("cancelProjectFromCard(context, askedService, busy:");
+    expect(CANCEL_FAILED).toBe("تعذر إلغاء المشروع، حاول مرة أخرى");
+    expect(helper).toContain(`otherwise: kCancelProjectFailed`);
+    expect(SECTION).toContain(`const String kCancelProjectFailed = '${CANCEL_FAILED}';`);
   });
 
   it("the question before a withdrawal, its two answers, and its refusal's line", () => {
@@ -173,16 +228,17 @@ describe("the app's words and order (asked_services_page.dart)", () => {
 });
 
 describe("the rules", () => {
-  it("whose doors: none for a card not the visitor's, «حذف» for theirs, «تعديل» only before a hire", () => {
-    expect(boardDoors(undefined)).toEqual({ canDelete: false, mayEdit: false });
+  it("whose doors: none for a card not the visitor's, «حذف» for theirs, «إلغاء المشروع» in its place while the work is under way, «تعديل» only before a hire", () => {
+    expect(boardDoors(undefined)).toEqual({ canDelete: false, canCancel: false, mayEdit: false });
     for (const status of ["open", "closed", "pending", "rejected"]) {
-      expect(boardDoors({ status, cancelled: false }), status).toEqual({ canDelete: true, mayEdit: true });
+      expect(boardDoors({ status, cancelled: false }), status).toEqual({ canDelete: true, canCancel: false, mayEdit: true });
     }
-    for (const status of ["inProgress", "completed"]) {
-      expect(boardDoors({ status, cancelled: false }), status).toEqual({ canDelete: true, mayEdit: false });
-    }
-    // Closed by hand is edited; closed by a cancel is not (0390).
-    expect(boardDoors({ status: "closed", cancelled: true })).toEqual({ canDelete: true, mayEdit: false });
+    // Under way: the server refuses a hired project's delete (request_hired), so the card offers the cancel in its place.
+    expect(boardDoors({ status: "inProgress", cancelled: false })).toEqual({ canDelete: false, canCancel: true, mayEdit: false });
+    // Finished is not under way: «حذف», no cancel.
+    expect(boardDoors({ status: "completed", cancelled: false })).toEqual({ canDelete: true, canCancel: false, mayEdit: false });
+    // Closed by hand is edited; closed by a cancel is not (0390), and «حذف» is back once it is cancelled.
+    expect(boardDoors({ status: "closed", cancelled: true })).toEqual({ canDelete: true, canCancel: false, mayEdit: false });
   });
 
   it("the box's text: trimmed, then required, too short, or taken between 10 and 1000", () => {
@@ -229,17 +285,19 @@ describe("the rules", () => {
 });
 
 describe("the doors under the card", () => {
-  it("«حذف» then «تعديل» for an open project; «حذف» alone once hired", () => {
+  it("«حذف» then «تعديل» for an open project; «إلغاء المشروع» alone, in place of «حذف», while the work is under way; «حذف» alone once finished or cancelled", () => {
     expect(doors(drawn())).toEqual(["delete", "edit"]);
-    expect(doors(drawn({ status: "inProgress", cancelled: false }))).toEqual(["delete"]);
+    expect(doors(drawn({ status: "inProgress", cancelled: false }))).toEqual(["cancel"]);
+    expect(doors(drawn({ status: "completed", cancelled: false }))).toEqual(["delete"]);
     expect(doors(drawn({ status: "closed", cancelled: true }))).toEqual(["delete"]);
     expect(text(door(drawn(), "delete").props.children)).toBe(BOARD_OWN.delete);
     expect(text(door(drawn(), "edit").props.children)).toBe(BOARD_OWN.edit);
+    expect(text(door(drawn(UNDER_WAY), "cancel").props.children)).toBe(BOARD_OWN.cancel);
   });
 
   it("each door answers a 44px finger on a phone (below 640px) and stays the 36px pill from 640px up; a press shrinks it", () => {
-    for (const which of ["delete", "edit"]) {
-      const classes = String(door(drawn(), which).props.className).split(/\s+/);
+    for (const which of ["delete", "edit", "cancel"]) {
+      const classes = String(door(drawn(which === "cancel" ? UNDER_WAY : undefined), which).props.className).split(/\s+/);
       expect(classes).toContain("max-sm:min-h-11");
       expect(classes).toContain("min-h-9");
       // The press's `scale` plays only while the transition names it (Tailwind v4; transitionMoves.test.ts).
@@ -425,6 +483,140 @@ describe("ONE read for the whole board", () => {
     expect(page.match(/<RequestCard key=\{c\.href\} request=\{c\} index=\{i\} ownDoors \/>/g)).toHaveLength(2);
     for (const other of ["webapp/src/components/home/HomeProjects.tsx", "webapp/src/app/me/saved/page.tsx", "webapp/src/components/ratings/profileCardRows.tsx"]) {
       expect(repo(other), other).not.toContain("ownDoors");
+    }
+  });
+});
+
+describe("«إلغاء المشروع» under the card of a project under way (cancelProjectFromCard)", () => {
+  /** The project page's own two steps, in the one dialog the board's card shows them in. */
+  const cancelDialog = () => dialogs(drawn(UNDER_WAY)).find((d) => d.props.title === CANCEL_PROJECT_TITLE || d.props.title === CANCEL_PROJECT_FINAL_TITLE) as El;
+  const open = () => cancelDialog()?.props.open === true;
+  const tap = async (words: string) => {
+    (answer(cancelDialog(), words).props.onClick as () => void)();
+    await settle();
+  };
+  /** The tap on the pill, and the board's wait for the hire's name and the words to load. */
+  const press = async () => {
+    (door(drawn(UNDER_WAY), "cancel").props.onClick as () => void)();
+    await settle();
+  };
+
+  it("nothing is read until the tap; the tap reads the project's offers ONCE for the hire's name, then asks step one — in red, naming them, with the rating note", async () => {
+    drawn(UNDER_WAY);
+    expect(engine.asked).toEqual([]);
+    expect(cancelDialog()).toBeUndefined();
+    await press();
+    expect(engine.asked).toEqual([`hired ${ID}`]);
+    expect(open()).toBe(true);
+    const step = cancelDialog();
+    expect(step.props.title).toBe(CANCEL_PROJECT_TITLE);
+    expect(text(step.props.description)).toBe(`${cancelProjectWarning("شركة البناء الحديث")}${CANCEL_PROJECT_RATE_NOTE}`);
+    expect(all(step.props.description, (e) => e.props["data-cancel-body"] === 1)).toHaveLength(1);
+    expect(String(all(step.props.description, (e) => e.props["data-cancel-body"] === 1)[0].props.className)).toContain("text-danger");
+    expect(step.props.tone).toBe("danger");
+    expect(answer(step, CANCEL_PROJECT_CONTINUE)).toBeDefined();
+    expect(answer(step, CANCEL_PROJECT_BACK)).toBeDefined();
+    // Asking sent nothing and the pill waits for nothing now.
+    expect(said.toasts).toEqual([]);
+    expect(door(drawn(UNDER_WAY), "cancel").props.disabled).toBe(false);
+  });
+
+  it("a hire's name that could not be read names «المقاول»: the cancel is still the owner's to make", async () => {
+    engine.hired = "";
+    await press();
+    expect(text(cancelDialog().props.description)).toContain(cancelProjectWarning(""));
+    expect(cancelProjectWarning("")).toContain("قبلت عرض المقاول.");
+  });
+
+  it("step one's yes goes on to step two and sends nothing; only step two's yes sends the cancel, then «تم إلغاء المشروع», the visitor's projects and the board read again", async () => {
+    await press();
+    await tap(CANCEL_PROJECT_CONTINUE);
+    expect(engine.asked).toEqual([`hired ${ID}`]);
+    expect(open()).toBe(true);
+    const last = cancelDialog();
+    expect(last.props.title).toBe(CANCEL_PROJECT_FINAL_TITLE);
+    expect(text(last.props.description)).toBe(CANCEL_PROJECT_FINAL_BODY);
+    expect(answer(last, CANCEL_PROJECT_CONFIRM)).toBeDefined();
+    expect(said.toasts).toEqual([]);
+    await tap(CANCEL_PROJECT_CONFIRM);
+    expect(engine.asked).toEqual([`hired ${ID}`, `cancel ${ID}`]);
+    expect(open()).toBe(false);
+    expect(said.toasts).toEqual([["done", CANCEL_PROJECT_DONE]]);
+    // «ملغي» with «حذف» back: the visitor's own projects are read once more, and the board with them.
+    expect(said.reads).toBe(1);
+    expect(said.refreshed).toBe(1);
+    expect(door(drawn(UNDER_WAY), "cancel").props.disabled).toBe(false);
+  });
+
+  it("«تراجع» at either step sends nothing and closes it", async () => {
+    await press();
+    await tap(CANCEL_PROJECT_BACK);
+    expect(open()).toBe(false);
+    await press();
+    await tap(CANCEL_PROJECT_CONTINUE);
+    expect(open()).toBe(true);
+    await tap(CANCEL_PROJECT_BACK);
+    expect(open()).toBe(false);
+    // Escape and the ground are «تراجع» too.
+    await press();
+    (cancelDialog().props.onClose as () => void)();
+    await settle();
+    expect(open()).toBe(false);
+    expect(engine.asked.filter((a) => a.startsWith("cancel"))).toEqual([]);
+    expect(said.toasts).toEqual([]);
+    expect(said.refreshed).toBe(0);
+  });
+
+  it("a refusal is the app's alert toast in its own words, and the card stays as it was", async () => {
+    engine.cancel = { ok: false, status: 409, error: { code: "conflict", reason: "not_cancellable" } };
+    await press();
+    await tap(CANCEL_PROJECT_CONTINUE);
+    await tap(CANCEL_PROJECT_CONFIRM);
+    expect(said.toasts).toEqual([["alert", SIGN_IN_CONFLICTS.not_cancellable]]);
+    expect(said.refreshed).toBe(0);
+    expect(said.reads).toBe(0);
+    // One no table names says the card's own line.
+    said.toasts = [];
+    engine.cancel = { ok: false, status: 500, error: { code: "server_error" } };
+    await press();
+    await tap(CANCEL_PROJECT_CONTINUE);
+    await tap(CANCEL_PROJECT_CONFIRM);
+    expect(said.toasts).toEqual([["alert", CANCEL_FAILED]]);
+  });
+
+  it("the pill waits (a spinner, disabled) while the hire's name is read and while the cancel is out; a second press in that time asks nothing more", async () => {
+    // The hire's name is slow to come: a second press meanwhile reads nothing more.
+    let release: (name: string) => void = () => {};
+    const slow = new Promise<string>((resolve) => { release = resolve; });
+    const offers = await import("@/lib/api/offers");
+    const real = offers.hiredContractor;
+    (offers as { hiredContractor: unknown }).hiredContractor = async (project: string) => { engine.asked.push(`hired ${project}`); return slow; };
+    try {
+      (door(drawn(UNDER_WAY), "cancel").props.onClick as () => void)();
+      await settle();
+      expect(door(drawn(UNDER_WAY), "cancel").props.disabled).toBe(true);
+      expect(door(drawn(UNDER_WAY), "cancel").props["aria-busy"]).toBe(true);
+      (door(drawn(UNDER_WAY), "cancel").props.onClick as () => void)();
+      await settle();
+      expect(engine.asked).toEqual([`hired ${ID}`]);
+      release("شركة البناء الحديث");
+      await settle();
+      expect(door(drawn(UNDER_WAY), "cancel").props.disabled).toBe(false);
+      expect(open()).toBe(true);
+    } finally {
+      (offers as { hiredContractor: unknown }).hiredContractor = real;
+    }
+  });
+
+  it("the project's own page words, loaded on the first tap only: the board never imports them up front", () => {
+    const board = repo("webapp/src/components/requests/BoardOwnDoors.tsx");
+    expect(board).toContain('import("@/components/me/CancelProject")');
+    expect(board).toContain('import("@/lib/api/offers")');
+    expect(board).not.toMatch(/^import \{[^}]*\} from "@\/components\/me\/CancelProject";$/m);
+    expect(board).toContain('import type { CancelStep } from "@/components/me/CancelProject";');
+    // One flow, not a second one: the board uses the project page's functions, not its own.
+    for (const name of ["cancelSteps(name)", "cancel.flow.cancelAnswer(at, yes)", "cancel.flow.sendCancel(projectId)", "hiredContractor(projectId)"]) {
+      expect(board, name).toContain(name);
     }
   });
 });

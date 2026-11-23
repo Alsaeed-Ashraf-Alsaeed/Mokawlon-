@@ -161,9 +161,9 @@ describe("«تعديل» under the board's card", () => {
     const card = repo("webapp/src/components/RequestCard.tsx");
     expect(card).not.toContain("/edit");
     const rule = repo("webapp/src/lib/models/boardOwn.ts");
-    expect(rule).toContain("return { canDelete: true, mayEdit: ownerMayEdit(own.status, own.cancelled) };");
+    expect(rule).toContain("return { canDelete: !underWay, canCancel: underWay, mayEdit: ownerMayEdit(own.status, own.cancelled) };");
     const doors = repo("webapp/src/components/requests/BoardOwnDoors.tsx");
-    expect(doors).toContain("const { canDelete, mayEdit } = boardDoors(own);");
+    expect(doors).toContain("const { canDelete, canCancel, mayEdit } = boardDoors(own);");
     expect(doors).toMatch(/\{mayEdit && \(\n\s+<button/);
   });
 });

@@ -123,9 +123,13 @@ describe("the menu's last row: «إلغاء المشروع» while the work is u
     expect(section).toContain("const String kCancelProjectDone = 'تم إلغاء المشروع';");
     expect(page).toContain("child: Text(kCancelProjectButton, style: TextStyle(fontSize: 12.5.r, color: const Color(0xFFB3261E))),");
     expect(page).toContain("child: Text('حذف', style: TextStyle(fontSize: 12.5.r, color: const Color(0xFFB3261E))),");
-    expect(page).toContain("final bool confirmed = await confirmCancelProject(context, contractorName: contractor);");
-    expect(page).toContain("showDoneToast(kCancelProjectDone, context);");
-    expect(page).toContain("showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: kCancelProjectFailed), context);");
+    // The steps and the toasts are ONE helper since ba3d5395d (the board's own card runs it too: boardOwn.test.ts), which the
+    // menu's `_cancel` runs with its spinner.
+    expect(page).toContain("Future<void> _cancel() => cancelProjectFromCard(context, askedService, busy: (bool on) {");
+    const helper = section.slice(section.indexOf("Future<bool> cancelProjectFromCard("), section.indexOf("/// The profile a quote from the API opens"));
+    expect(helper).toContain("final bool confirmed = await confirmCancelProject(context, contractorName: contractor);");
+    expect(helper).toContain("showDoneToast(kCancelProjectDone, context);");
+    expect(helper).toContain("showAlertToast(writeFailureText(cubit.lastRequestFailure, otherwise: kCancelProjectFailed), context);");
   });
 });
 
