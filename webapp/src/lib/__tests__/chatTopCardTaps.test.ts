@@ -201,6 +201,13 @@ describe("the reads asked (firstThatOpens)", () => {
       errors.set(D10, { error: { code: "not_found", ...(replacedBy === undefined ? {} : { replacedBy }) } });
       expect(await firstThatOpens([about]), String(replacedBy)).toBeNull();
     }
+    // Only a 404 names the replacement: any other refusal that carries the same field (a 403, a 500) opens nothing.
+    for (const status of [403, 500]) {
+      answers.set(D10, status);
+      errors.set(D10, { error: { code: "forbidden", replacedBy: NEW } });
+      expect(await firstThatOpens([about]), String(status)).toBeNull();
+    }
+    answers.set(D10, 404);
     errors.set(D10, { error: { code: "not_found", replacedBy: NEW } });
     expect(await firstThatOpens([{ read: D10.replace("/api/v1", ""), href: "/x" }])).toBeNull();
   });
