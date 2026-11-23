@@ -203,16 +203,17 @@ export function PropertyForm({
   const [adChecking, setAdChecking] = useState(false);
   const [fal, setFal] = useState<FalView | null>(null);
   // Nafath at the last step (ff096127; the owner, 18 Nov 2026: «at the last step ask them to verify through nafath to
-  // continue»), on the new backend and for a new ad only (the rule is on the insert alone): offered while the server
-  // offers Nafath in the app (`_nafathOffered`: only `not_configured` says it is off) or its gate asks it; verified by the
-  // account's flag or by the sheet just now. The send opens the sheet first, and asks the cap again after it.
+  // continue»), on the new backend: for a new ad while the server offers Nafath in the app (`_nafathOffered`: only
+  // `not_configured` says it is off) or its gate asks it, and for an EDIT too while the gate asks it (c4013f8db, 0498: an
+  // edit sends the ad back to review, and the server refuses it as it refuses a new one; `_nafathBlocks`). Verified by the
+  // account's flag or by the sheet just now. The send opens the sheet first, and asks a new ad's cap again after it.
   const nafathAsked = api && !existing;
   const [nafathOffered, setNafathOffered] = useState(false);
   const [nafathHere, setNafathHere] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const sheetDone = useRef<((ok: boolean) => void) | null>(null);
   const nafathDone = nafathVerified || nafathHere;
-  const nafathBlocks = nafathAsked && !nafathDone && (Boolean(nafathGate?.requiredForPublishers) || nafathOffered);
+  const nafathBlocks = api && !nafathDone && (Boolean(nafathGate?.requiredForPublishers) || (nafathAsked && nafathOffered));
   // The cap as the page last read it: a refresh after the sheet (another ad sent meanwhile) is what the send asks again.
   const pendingNow = useRef(pendingCount);
   useEffect(() => { pendingNow.current = pendingCount; }, [pendingCount]);
@@ -235,9 +236,9 @@ export function PropertyForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nafathAsked, nafathDone]);
   const nafathShownAgain = () => {
-    if (!nafathAsked || nafathDone) return;
+    if (!api || nafathDone) return;
     router.refresh();
-    void askNafathOffer();
+    if (nafathAsked) void askNafathOffer();
   };
 
   /** The Nafath sheet over the form (the draft stays as it is): true once verified (`_verifyNafath`). */
@@ -542,7 +543,7 @@ export function PropertyForm({
       return;
     }
     // Asked again after the sheet: an ad sent from another tab meanwhile counts too.
-    if (nafathBlocks && pendingNow.current >= MAX_PENDING_PROPERTIES) {
+    if (nafathBlocks && !existing && pendingNow.current >= MAX_PENDING_PROPERTIES) {
       setError(TOO_MANY_PENDING_PROPERTIES);
       return;
     }
@@ -1145,7 +1146,7 @@ export function PropertyForm({
       </StepPanel>
 
       <ShownAgain read={nafathShownAgain} />
-      {nafathAsked && (
+      {api && (
         <NafathSheet
           open={sheetOpen}
           onClose={sheetClosed}

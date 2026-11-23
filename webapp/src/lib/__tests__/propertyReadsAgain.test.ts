@@ -79,7 +79,9 @@ describe("the map, the FAL card and the property form read again through D's hel
   it("the form: its Nafath offer and the account read again while Nafath asks (an element beside the form), and no listener", () => {
     const form = site("components/properties/PropertyForm.tsx");
     expect(form).toContain("<ShownAgain read={nafathShownAgain} />");
-    expect(form).toMatch(/const nafathShownAgain = \(\) => \{\s+if \(!nafathAsked \|\| nafathDone\) return;\s+router\.refresh\(\);\s+void askNafathOffer\(\);/);
+    // An edit's account too since c4013f8db (its readAgain: `if (_nafathDone) return;`, no longer `_isEditing ||`); the offer a
+    // new ad's alone.
+    expect(form).toMatch(/const nafathShownAgain = \(\) => \{\s+if \(!api \|\| nafathDone\) return;\s+router\.refresh\(\);\s+if \(nafathAsked\) void askNafathOffer\(\);/);
     expect(form).not.toContain("visibilitychange");
     expect(site("components/properties/ShownAgain.tsx")).toContain("useReadsAgainWhenShown(read);");
   });

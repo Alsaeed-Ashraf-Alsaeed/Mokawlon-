@@ -173,16 +173,22 @@ describe("the form's last step asks for Nafath (ff096127)", () => {
     expect(nafath(await form("api", { nafathVerified: true, nafathGate: { requiredForPublishers: true } }))).toEqual(["verified"]);
   });
 
-  it("an edit asks nothing (the rule is on the insert alone); a Firebase build neither, its page keeps its own", async () => {
+  it("an edit asks too while the gate asks (c4013f8db, 0498: `_nafathBlocks`), and only then; verified, it says nothing; a Firebase build neither", async () => {
+    expect(FORM).toContain("(_nafathGate.requiredForPublishers || (!_isEditing && _nafathOffered));");
+    expect(FORM).toContain("if (_isEditing && !_nafathBlocks) return const SizedBox.shrink();");
     const edit = { id: "p1", propertyType: "villa", offerType: "sale", city: "", district: "", specs: {}, images: [], advertiserRole: "owner",
       adLicenseNumber: "", adLicenseExpiry: "", title: "", description: "", price: 0, area: 0 };
     const edited = await form("api", { existing: edit, nafathVerified: false, nafathGate: { requiredForPublishers: true } });
-    expect(nafath(edited)).toEqual([]);
-    expect(all(edited, (e) => name(e.type) === "NafathSheet")).toHaveLength(0);
+    expect(nafath(edited)).toEqual(["card"]);
+    expect(all(edited, (e) => name(e.type) === "NafathSheet")).toHaveLength(1);
+    // The gate off: an edit is not asked, whatever Nafath in the app offers (a new ad's last step is).
+    expect(nafath(await form("api", { existing: edit, nafathVerified: false, nafathGate: { requiredForPublishers: false } }))).toEqual([]);
+    // Verified: no card, and no «موثّق عبر نفاذ» on an edit (the app's card draws nothing there).
+    expect(nafath(await form("api", { existing: edit, nafathVerified: true, nafathGate: { requiredForPublishers: true } }))).toEqual([]);
     expect(nafath(await form("firebase", { nafathVerified: false, nafathGate: { requiredForPublishers: true } }))).toEqual([]);
   });
 
-  it("shown again while Nafath asks: the account read again and the offer asked again; verified, or an edit, nothing", async () => {
+  it("shown again while Nafath asks: the account read again and the offer asked again; an edit's account read again alone (c4013f8db's readAgain); verified, nothing", async () => {
     const shownAgain = (tree: unknown) => all(tree, (e) => name(e.type) === "ShownAgain");
     const asking = shownAgain(await form("api", { nafathVerified: false, nafathGate: { requiredForPublishers: true } }));
     expect(asking).toHaveLength(1);
@@ -191,12 +197,18 @@ describe("the form's last step asks for Nafath (ff096127)", () => {
     expect(sets.calls).toEqual(["refresh"]);
     const edit = { id: "p1", propertyType: "villa", offerType: "sale", city: "", district: "", specs: {}, images: [], advertiserRole: "owner",
       adLicenseNumber: "", adLicenseExpiry: "", title: "", description: "", price: 0, area: 0 };
-    for (const props of [{ nafathVerified: true }, { existing: edit, nafathVerified: false }]) {
+    for (const props of [{ nafathVerified: true }, { existing: edit, nafathVerified: true }]) {
       const quiet = shownAgain(await form("api", { ...props, nafathGate: { requiredForPublishers: true } }));
       sets.calls = [];
       (quiet[0].props.read as () => void)();
       expect(sets.calls, JSON.stringify(Object.keys(props))).toEqual([]);
     }
+    const edited = shownAgain(await form("api", { existing: edit, nafathVerified: false, nafathGate: { requiredForPublishers: true } }));
+    sets.calls = [];
+    (edited[0].props.read as () => void)();
+    for (let n = 0; n < 5; n++) await new Promise((r) => setTimeout(r, 0));
+    // The account read again; Nafath in the app not asked (it words a new ad's step alone).
+    expect(sets.calls).toEqual(["refresh"]);
   });
 
   it("asked twice before the first answer: only the latest answer says whether Nafath is on", async () => {
@@ -212,7 +224,9 @@ describe("the form's last step asks for Nafath (ff096127)", () => {
 
   it("the send opens the sheet first, says why when it closes unverified, and asks the cap again after it", () => {
     expect(SITE_FORM).toMatch(/if \(nafathBlocks && !\(await verifyNafath\(\)\)\) \{\s+setError\(NAFATH_SHEET_WORDS\.sendRefused\);\s+return;\s+\}/);
-    expect(SITE_FORM).toMatch(/if \(nafathBlocks && pendingNow\.current >= MAX_PENDING_PROPERTIES\) \{\s+setError\(TOO_MANY_PENDING_PROPERTIES\);/);
+    // A new ad's cap alone, as the app's `!_isEditing && cubit.myPendingCount >= …` after the sheet.
+    expect(FORM).toContain("if (!_isEditing && cubit.myPendingCount >= PropertiesCubit.maxPendingPerUser) {");
+    expect(SITE_FORM).toMatch(/if \(nafathBlocks && !existing && pendingNow\.current >= MAX_PENDING_PROPERTIES\) \{\s+setError\(TOO_MANY_PENDING_PROPERTIES\);/);
     // Only `not_configured` says Nafath in the app is off.
     expect(SITE_FORM).toContain('setNafathOffered(r.ok || r.code !== "not_configured")');
   });
