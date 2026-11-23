@@ -178,7 +178,8 @@ export const applicationApproved = (a: {
   actorPhone: a.customerPhone,
 });
 
-/** The customer rejected an application. → the contractor who filed it. */
+/** The customer rejected an application. → the contractor who filed it. The offer is closed for good: its contractor edits
+ *  none and sends no other on that project (0506; the owner, 23 Nov 2026, first-hand), and the notice says so. */
 export const applicationRejected = (a: {
   customerName: string;
   customerPhone: string;
@@ -186,7 +187,7 @@ export const applicationRejected = (a: {
 }): NotificationEvent => ({
   type: "applicationUpdate",
   title: "لم يتم قبول عرضك",
-  body: `اعتذر ${name(a.customerName)} عن عرضك على هذا الطلب`,
+  body: `اعتذر ${name(a.customerName)} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب`,
   targetId: composeTarget(a.customerPhone, a.serviceDate),
   targetType: "request",
   actorPhone: a.customerPhone,
