@@ -191,6 +191,10 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   already_approved: "قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله",
   // 0485's: the customer picked another quote on the project, and this one is closed for good (the owner, 18 Nov 2026).
   not_picked: "اختار العميل عرضًا آخر، ولا يمكن تعديل هذا العرض",
+  // 0506's (the owner, 23 Nov 2026): a quote the customer refused, or its contractor withdrew, is closed for good, and no other
+  // quote is sent on that project.
+  quote_refused: "رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع",
+  quote_withdrawn: "سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى",
   // D14's (H5-1b-3): only an undecided quote is taken back — the customer has accepted it, or
   // turned it down.
   not_undecided: "لا يُسحب عرض بعد أن قرّر العميل فيه",

@@ -56,8 +56,8 @@ describe("the sentences are the app's", () => {
       "not_a_contractor", "not_a_customer", "not_cancellable", "not_open", "not_pending", "not_renewable", "not_undecided", "not_what_was_signed", "not_your_turn",
       "nothing_proposed", "nothing_to_accept", "nothing_to_decline", "nothing_uploaded", "own_project", "own_proposal", "photo_gone",
       "photo_has_upload", "quote_not_live", "request_cancelled", "request_hired", "rounds_full", "self", "too_many_documents", "unknown_city", "unknown_photo",
-      // 0485's closed offer, and 0489's price talk (the app's 7ae3a4f6).
-      "not_picked", "same_price", "already_agreed", "stages_mismatch",
+      // 0485's closed offer, and 0489's price talk (the app's 7ae3a4f6), and 0506's two closed offers: refused, withdrawn.
+      "not_picked", "same_price", "already_agreed", "stages_mismatch", "quote_refused", "quote_withdrawn",
     ]));
     for (const [code, sentence] of Object.entries(dartTable("kApiFieldMessages"))) expect({ code, sentence }).toEqual({ code, sentence: SIGN_IN_FIELDS[code] });
     expect(Object.keys(SIGN_IN_FIELDS).sort()).toEqual(Object.keys(dartTable("kApiFieldMessages")).sort());
@@ -112,6 +112,9 @@ describe("apiMessage chooses as the app's does", () => {
   it("a bare code is read as a code, then as a conflict's reason; the twelve both tables hold say one sentence", () => {
     expect(apiMessage("note_required")).toBe("اكتب رسالة مع السعر");
     expect(apiMessage("not_picked")).toBe("اختار العميل عرضًا آخر، ولا يمكن تعديل هذا العرض");
+    // 0506: the API's 409 `quote_refused` / `quote_withdrawn` (a closed offer is neither edited nor sent again), the app's sentences.
+    expect(apiMessage("quote_refused")).toBe("رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع");
+    expect(apiMessage({ code: "conflict", reason: "quote_withdrawn" })).toBe("سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى");
     expect(apiMessage("same_price")).toBe("هذا هو السعر الحالي، اكتب سعرًا مختلفًا");
     for (const code of ["teapot", "constructor", "__proto__", ""]) expect(apiMessage(code), code).toBe(GENERIC_MESSAGE);
     const both = Object.keys(SIGN_IN_MESSAGES).filter((k) => Object.hasOwn(SIGN_IN_CONFLICTS, k));
@@ -215,7 +218,7 @@ describe("every refusal the offers' doors answer has a sentence (D13–D17)", ()
       .filter((f) => f.code !== "conflict" || f.reason !== undefined);
     // CONTROL: D13's, D14's, D16's and D15's refusals were read, 0489's among them.
     expect(found.length).toBeGreaterThan(30);
-    expect(found.map((f) => f.reason ?? f.code)).toEqual(expect.arrayContaining(["not_picked", "same_price", "already_agreed", "note_required", "withdraw_limit"]));
+    expect(found.map((f) => f.reason ?? f.code)).toEqual(expect.arrayContaining(["not_picked", "same_price", "already_agreed", "note_required", "withdraw_limit", "quote_refused", "quote_withdrawn"]));
     // The visit's door (D17) answers its outcome as the reason (`reason: out.outcome`): core's three, by name.
     expect(body).toContain("default: return fail(reply, 409, 'conflict', { reason: out.outcome });");
     for (const reason of ["quote_not_live", "nothing_proposed", "own_proposal"]) found.push({ code: "conflict", reason });
