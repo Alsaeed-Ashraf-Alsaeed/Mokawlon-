@@ -23,7 +23,8 @@ import { useModal } from "./useModal";
  *
  * A text longer than the room the screen leaves (the largest text size in a small window, a long question) scrolls inside the
  * dialog: the panel is at most the viewport less the scrim's padding, the title and the answers keep their places, and only
- * the description takes the squeeze (the app's df21c3a70: «قبول» / «إلغاء» stay on the screen under a scrolling question).
+ * the description takes the squeeze (the app's df21c3a70: «قبول» / «إلغاء» stay on the screen under a scrolling question). A
+ * body (`children`) taller than what is left scrolls inside the panel too, the answers still under it.
  * A text that scrolls is reached by the keyboard too (a tab stop while it overflows, none while it fits).
  */
 export function Dialog({
@@ -98,7 +99,12 @@ export function Dialog({
               </div>
               {role === "dialog" && <CloseButton onClick={onClose} />}
             </div>
-            {children && <div className="mt-5 shrink-0">{children}</div>}
+            {/* A body taller than the room left shrinks and scrolls inside the panel, the answers below it staying where they are.
+                The 6px of padding is the room a focus ring needs inside a scroll box (it clips what lies outside it), taken back
+                by the -6px margins: the gaps are the 20px (mt-5) and the panel's edges the body had. */}
+            {children && (
+              <div className="-mx-1.5 -mb-1.5 mt-3.5 min-h-0 overflow-y-auto overscroll-contain px-1.5 py-1.5">{children}</div>
+            )}
             {actions && <div className="mt-7 flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
           </motion.div>
         </motion.div>
