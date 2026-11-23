@@ -205,6 +205,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   bool get _isEditing => widget.existing != null;
 
+  /// An edit of a project the moderators refused: its save sends it back to them ([RequestFormRejectedEdit]).
+  bool get _resubmits => widget.existing?.status == AskedServiceStatus.rejected;
+
   ProjectTypeSpec? get _typeSpec =>
       _typeKey == null ? null : kProjectTypes[_typeKey];
 
@@ -1080,6 +1083,45 @@ class _RequestFormPageState extends State<RequestFormPage> {
     );
   }
 
+  /// The moderator's reason, at the top of the first step of a refused project's edit ([RequestFormRejectedEdit]). In
+  /// the step's own scroll rather than pinned over the form: it is read once, at the start, and then leaves the room.
+  Widget _rejectionReason(String note) {
+    return Container(
+      key: const ValueKey<String>('request-rejection-reason'),
+      padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h),
+      decoration: BoxDecoration(
+        color: _redGround,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: _redEdge),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.report_gmailerrorred_outlined, size: 18.r, color: _red),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(RequestFormRejectedEdit.title,
+                    style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: _red)),
+              ),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            note.isEmpty ? RequestFormRejectedEdit.noReason : note,
+            key: const ValueKey<String>('request-rejection-note'),
+            style: TextStyle(fontSize: 12.5.r, height: 1.6, color: AppTheme.textPrimary),
+          ),
+          SizedBox(height: 6.h),
+          Text(RequestFormRejectedEdit.next,
+              style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary)),
+        ],
+      ),
+    );
+  }
+
   Widget _banner(String message, {required bool isError}) {
     final Color ground =
         isError ? const Color(0xFFFDEDED) : const Color(0xFFEFF6EE);
@@ -1141,7 +1183,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
             flex: 2,
             child: ProfileActionButton(
               text: last
-                  ? (_photosUploading ? 'جارٍ رفع الصور…' : (_isEditing ? 'حفظ التعديلات' : 'أنشر طلبك'))
+                  ? (_photosUploading
+                      ? 'جارٍ رفع الصور…'
+                      : (_resubmits ? RequestFormRejectedEdit.resubmit : (_isEditing ? 'حفظ التعديلات' : 'أنشر طلبك')))
                   : 'التالي',
               // `arrow_forward` is the one that points LEFT in this right-to-left app: the Material arrows
               // mirror with the text direction, so «next» is the forward arrow, drawn «←» (owner, 10 Nov 2026).
@@ -1359,6 +1403,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
     final bool searching = _typeSearch.text.trim().isNotEmpty;
     final List<ProjectTypeSpec> found = searching ? searchProjectTypes(_typeSearch.text) : const <ProjectTypeSpec>[];
     return _stepBody(<Widget>[
+      if (_resubmits) ...<Widget>[
+        _rejectionReason(widget.existing!.reviewNote.trim()),
+        SizedBox(height: 16.h),
+      ],
       _label('ما نوع المشروع؟',
           'ابحث باسم الخدمة، أو اختر المجال ثم الخدمة — الأسئلة بعدها تخص اختيارك وحده'),
       SizedBox(height: 10.h),
@@ -1739,4 +1787,23 @@ String offersBeforeEditLine(int offers) =>
 /// What the form says when its save is tapped while a photo is still uploading ([SitePhotoPicker.onUploadingChanged]).
 abstract final class RequestFormPageWait {
   static const String text = 'انتظر حتى يكتمل رفع الصور ثم انشر طلبك';
+}
+
+/// The edit of a project a moderator REFUSED (pathwalk F14, 22 Nov 2026; the owner: «fix it»): the form says why at its
+/// top, and its last button says what the save does. Saving that edit sends the project back to the moderators' queue
+/// (`request_resubmit`, 0486; core `editRequest`), so the button is the property form's word for the same act. Any
+/// other edit (open, waiting for review, closed) saves in place and says «حفظ التعديلات».
+abstract final class RequestFormRejectedEdit {
+  /// The heading over the moderator's reason, as the moderators' queue and the project plan name it.
+  static const String title = 'سبب الرفض';
+
+  /// Under the reason: what to do with it.
+  static const String next = 'عدّل ما ذُكر، ثم اضغط «إعادة الإرسال للمراجعة» في الخطوة الأخيرة ليراجعه المشرف من جديد.';
+
+  /// In place of the reason when the moderator gave none (the queue asks for one; a project refused before it did may not
+  /// carry one).
+  static const String noReason = 'رُفض هذا المشروع دون ذكر سبب.';
+
+  /// The last step's button on this edit.
+  static const String resubmit = 'إعادة الإرسال للمراجعة';
 }

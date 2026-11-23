@@ -1,0 +1,172 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The edit of a REFUSED project (pathwalk F14, 22 Nov 2026; the owner: «fix it»): the form opens on the moderator's
+// reason, and its last button says «إعادة الإرسال للمراجعة», the property form's word, because that save sends the
+// project back to the moderators (core `editRequest` → `request_resubmit`, 0486). Any other edit says «حفظ التعديلات».
+// Drawn 1600x800 at 1.0: the 400x800 design at its own text size (flutter_screenutil scales text by the narrower of the
+// two ratios), in a bar wide enough for the test font, which draws every Arabic letter a full em wide. At a phone's
+// width that font overflows the last step's «إعادة الإرسال للمراجعة» (the property form's button, in the same bar)
+// where the phone's own font does not; whether it fits is the phones' to say, not this file's.
+// Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001).
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/projects/project_schema.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show userPhone;
+import 'package:real_state/ui/pages/request_form_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const String _phone = '+966500000001';
+const String _reason = 'الصور المرفقة لا تخص موقع المشروع، أضف صور الحمامات نفسها';
+
+/// Every edit saved, as the cubit receives it.
+class _Editor extends UsersCubit {
+  final List<AskedService> saved = <AskedService>[];
+
+  @override
+  Future<bool> updateAskedServiceFromCubit(AskedService edited, BuildContext context) async {
+    saved.add(edited);
+    return true;
+  }
+}
+
+AskedService _project(AskedServiceStatus status, {String note = ''}) => AskedService(
+      customerName: 'سلطان',
+      customerImageUrl: '',
+      customerPhone: _phone,
+      serviceDetails: 'تجديد حمامين في شقة مسكونة بحي الملقا',
+      date: DateTime.now().toString(),
+      location: 'الرياض',
+      status: status,
+      reviewNote: note,
+      services: kProjectTypes['bathroom']!.trades.take(1).toList(),
+      projectType: 'bathroom',
+      contractScope: ProjectScope.supplyAndInstall.name,
+      specs: <String, dynamic>{
+        'bathroomCount': 2, 'propertyKind': 'شقة', 'propertyStatus': 'مسكون حالياً', 'accessRoad': 'شارع فرعي',
+        'startWindow': 'خلال أسبوع',
+      },
+      apiId: 'p-1',
+    );
+
+void main() {
+  late String? wasPhone;
+  setUp(() => wasPhone = userPhone);
+  tearDown(() => userPhone = wasPhone);
+
+  /// The form opened over a page, as «مشاريعي» opens it, so its save can close it.
+  Future<_Editor> open(WidgetTester tester, AskedService existing) async {
+    userPhone = _phone;
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.view.physicalSize = const Size(1600, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final _Editor users = _Editor();
+    addTearDown(users.close);
+    users.currentUserModel = UserModel.fromJson(<String, dynamic>{'phone': _phone, 'name': 'سلطان', 'location': 'الرياض'});
+    await tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: Builder(
+          builder: (BuildContext ctx) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(ctx).push(MaterialPageRoute<bool>(
+                    builder: (_) => RequestFormPage(cubit: users, user: users.currentUserModel!, existing: existing))),
+                child: const Text('افتح'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('افتح'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 1 من 6'), findsOneWidget);
+    return users;
+  }
+
+  Future<void> toLastStep(WidgetTester tester) async {
+    for (int step = 1; step < 6; step++) {
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الخطوة ${step + 1} من 6'), findsOneWidget, reason: 'step ${step + 1} not reached');
+    }
+  }
+
+  const ValueKey<String> banner = ValueKey<String>('request-rejection-reason');
+
+  testWidgets('A REFUSED PROJECT\'S EDIT opens on the moderator\'s reason, at the top of the first step, and sends it back '
+      'with «إعادة الإرسال للمراجعة»', (WidgetTester tester) async {
+    final _Editor users = await open(tester, _project(AskedServiceStatus.rejected, note: '  $_reason  '));
+    expect(find.byKey(banner), findsOneWidget);
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(RequestFormRejectedEdit.title)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(_reason)), findsOneWidget,
+        reason: 'the reason, word for word, trimmed');
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(RequestFormRejectedEdit.next)), findsOneWidget);
+    // At the top: above the step's first question.
+    expect(tester.getRect(find.byKey(banner)).bottom, lessThan(tester.getRect(find.text('ما نوع المشروع؟')).top));
+    // Read once, at the start: the later steps do not carry it.
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(banner), findsNothing);
+
+    for (int step = 2; step < 6; step++) {
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('الخطوة 6 من 6'), findsOneWidget);
+    expect(find.text(RequestFormRejectedEdit.resubmit), findsOneWidget);
+    expect(find.text('حفظ التعديلات'), findsNothing);
+    await tester.tap(find.text(RequestFormRejectedEdit.resubmit));
+    await tester.pumpAndSettle();
+    expect(users.saved, hasLength(1), reason: 'the button did not save');
+    expect(users.saved.single.apiId, 'p-1');
+    expect(find.text('افتح'), findsOneWidget, reason: 'the form closes once saved');
+  });
+
+  testWidgets('a refused project with no reason on record says so, rather than show an empty box', (WidgetTester tester) async {
+    await open(tester, _project(AskedServiceStatus.rejected));
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(RequestFormRejectedEdit.noReason)), findsOneWidget);
+    await toLastStep(tester);
+    expect(find.text(RequestFormRejectedEdit.resubmit), findsOneWidget);
+  });
+
+  for (final AskedServiceStatus status in <AskedServiceStatus>[AskedServiceStatus.open, AskedServiceStatus.pending]) {
+    testWidgets('an edit of a ${status.name} project saves in place: no reason, and «حفظ التعديلات»', (WidgetTester tester) async {
+      // A note left on a project the moderators later approved is not a refusal any more.
+      final _Editor users = await open(tester, _project(status, note: _reason));
+      expect(find.byKey(banner), findsNothing);
+      expect(find.text(_reason), findsNothing);
+      await toLastStep(tester);
+      expect(find.text('حفظ التعديلات'), findsOneWidget);
+      expect(find.text(RequestFormRejectedEdit.resubmit), findsNothing);
+      await tester.tap(find.text('حفظ التعديلات'));
+      await tester.pumpAndSettle();
+      expect(users.saved, hasLength(1));
+    });
+  }
+
+  testWidgets('a new project still says «أنشر طلبك», and shows no reason', (WidgetTester tester) async {
+    userPhone = _phone;
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.view.physicalSize = const Size(1600, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final _Editor users = _Editor();
+    addTearDown(users.close);
+    final UserModel user = UserModel.fromJson(<String, dynamic>{'phone': _phone, 'name': 'سلطان', 'location': 'الرياض'});
+    await tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(home: RequestFormPage(cubit: users, user: user)),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(banner), findsNothing);
+    expect(find.text(RequestFormRejectedEdit.resubmit), findsNothing);
+  });
+}
