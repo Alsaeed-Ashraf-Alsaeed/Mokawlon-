@@ -100,8 +100,10 @@ describe("the card's lines (offerCardView), by Riyadh's day", () => {
     expect(view({ ...card, hiredOn: "" }).lines[1].moved).toBe("");
   });
 
-  it("every one of them removed: the card stays, and says so", () => {
+  it("every one of them removed: the card stays, and says so; one still there is no empty card", () => {
     expect(view({ hiredOn: "2026-12-10", milestones: [] })).toEqual({ heading: OFFER_MILESTONES_HEADING, none: OFFER_MILESTONES_NONE, lines: [] });
+    const one = view(offerMilestonesOf(wire([row()]))!);
+    expect([one.none, one.lines.map((l) => l.title)]).toEqual([null, ["التبليط"]]);
   });
 });
 
