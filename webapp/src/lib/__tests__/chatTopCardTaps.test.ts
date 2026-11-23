@@ -105,10 +105,11 @@ describe("what the offer row reads, as the app's resolveChatOffer does", () => {
   it("the customer their own project (D10), the contractor the board's (D2); the page is the row's own", () => {
     const customer = of("request", { mine: true, quote: "pending" });
     // The customer's read is D10, which answers a project a report's takedown hid to its owner (0511): that answer opens nothing.
-    expect(offerReads(customer, OTHER)).toEqual([{ read: `/me/requests/${ID}`, href: offerHref(customer, OTHER), unlessTakenDown: true }]);
+    // ... and a replaced id answers 404 naming its replacement, which the row follows (`replaced`: the path after `/me/requests/<new>`).
+    expect(offerReads(customer, OTHER)).toEqual([{ read: `/me/requests/${ID}`, href: offerHref(customer, OTHER), unlessTakenDown: true, replaced: `/offers?contractor=${OTHER}` }]);
     expect(offerHref(customer, OTHER)).toBe(`/me/requests/${ID}/offers?contractor=${OTHER}`);
     const hired = of("request", { mine: true, quote: "approved", hire: "hired" });
-    expect(offerReads(hired, OTHER)).toEqual([{ read: `/me/requests/${ID}`, href: `/me/requests/${ID}/accepted`, unlessTakenDown: true }]);
+    expect(offerReads(hired, OTHER)).toEqual([{ read: `/me/requests/${ID}`, href: `/me/requests/${ID}/accepted`, unlessTakenDown: true, replaced: "/accepted" }]);
     const contractor = of("request", { quote: "pending" });
     expect(offerReads(contractor, OTHER)).toEqual([{ read: `/requests/${ID}`, href: `/me/offers/${ID}` }]);
     expect(offerReads(of("request"), OTHER)).toEqual([]);
@@ -124,15 +125,18 @@ describe("the reads asked (firstThatOpens)", () => {
   const answers = new Map<string, number>();
   /** The body a 200 carries, by path: the row's own id unless named. */
   const bodies = new Map<string, unknown>();
+  /** The error body a non-200 carries, by path: `not_found` unless named (D10's 404 may name `replacedBy`). */
+  const errors = new Map<string, unknown>();
   beforeEach(() => {
     asked.length = 0;
     answers.clear();
     bodies.clear();
+    errors.clear();
     vi.stubGlobal("document", { cookie: "mk_in=1" });
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       asked.push({ url, cache: init?.cache });
       const status = answers.get(url) ?? 404;
-      return new Response(JSON.stringify(status === 200 ? (bodies.get(url) ?? { id: ID }) : { error: { code: "not_found" } }), { status, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(status === 200 ? (bodies.get(url) ?? { id: ID }) : (errors.get(url) ?? { error: { code: "not_found" } })), { status, headers: { "Content-Type": "application/json" } });
     });
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -173,6 +177,32 @@ describe("the reads asked (firstThatOpens)", () => {
     expect(await firstThatOpens([{ read: row.read, href: row.href }])).toBe(row.href);
     // The tap then says what every row that opens nothing says.
     expect(ADVERT_GONE).toBe("لم يعد هذا العنصر متاحا");
+  });
+
+  it("an own project its customer REPLACED answers 404 naming the replacement (D10's `error.replacedBy`): both rows open the NEW project, as the app's `mineDetailById` follows it once (the review's S1)", async () => {
+    const NEW = "01a1d0d0-0000-7000-8000-0000000000aa";
+    const D10 = `/api/v1/me/requests/${ID}`;
+    answers.set(D10, 404);
+    errors.set(D10, { error: { code: "not_found", replacedBy: NEW } });
+    const customer = of("request", { mine: true, quote: "pending" });
+    const [about] = aboutReads(customer, false);
+    const [offer] = offerReads(customer, OTHER);
+    // The first row opens the replacement's page; the offer row the replacement's offers with this contractor in view (resolveChatOffer: the
+    // replacement is a pending project with no hire), a hired one's the accepted offer.
+    expect(await firstThatOpens([about])).toBe(`/me/requests/${NEW}`);
+    expect(await firstThatOpens([offer])).toBe(`/me/requests/${NEW}/offers?contractor=${OTHER}`);
+    const [hired] = offerReads(of("request", { mine: true, quote: "approved", hire: "hired" }), OTHER);
+    expect(await firstThatOpens([hired])).toBe(`/me/requests/${NEW}/accepted`);
+    // Followed ONCE, by the one read (no second read of the replacement here: its page reads itself).
+    expect(asked.map((a) => a.url)).toEqual([D10, D10, D10]);
+    // A plain 404 (a stranger's, a contractor's, a project gone) opens nothing; a replacedBy that is empty or no string is none; a row that is
+    // not the own project's read (the board's, a property's) never follows it.
+    for (const replacedBy of [undefined, "", 7]) {
+      errors.set(D10, { error: { code: "not_found", ...(replacedBy === undefined ? {} : { replacedBy }) } });
+      expect(await firstThatOpens([about]), String(replacedBy)).toBeNull();
+    }
+    errors.set(D10, { error: { code: "not_found", replacedBy: NEW } });
+    expect(await firstThatOpens([{ read: D10.replace("/api/v1", ""), href: "/x" }])).toBeNull();
   });
 
   it("the visitor's own read goes signed or not at all; the public read goes either way", async () => {

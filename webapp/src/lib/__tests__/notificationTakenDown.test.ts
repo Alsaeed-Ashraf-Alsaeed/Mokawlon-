@@ -32,10 +32,12 @@ const ROW = {
   is_urgent: false, applications_count: 3, posted_at: "2026-10-23T06:00:00Z", published_at: "2026-10-23T07:00:00Z",
   completed_at: null, location_url: "", specs: {}, lng: null, lat: null, trade_ids: [], site_photos: [], inspiration_photos: [],
 };
-function database(row: Record<string, unknown> | null, role = "customer") {
-  server.answer = (text) => {
+/** `to`: the id of the customer's replacement of P, which core's replacementOf answers (a recursive read over `replaces`) and which D10's route then reads. */
+function database(row: Record<string, unknown> | null, role = "customer", to: string | null = null) {
+  server.answer = (text, values) => {
     if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: role === "contractor", verification_status: "none" }];
-    if (text.includes("FROM requests r")) return row ? [row] : [];
+    if (text.includes("WITH RECURSIVE chain")) return to ? [{ id: to }] : [];
+    if (text.includes("FROM requests r")) return values?.[0] === to && to ? [{ ...ROW, id: to, status: "pending", published_at: null, taken_down: false }] : row && values?.[0] === P ? [row] : [];
     return [];
   };
 }
@@ -69,5 +71,35 @@ describe("the door that reads on tap", () => {
   it("a project that is not the reader's (and a customer is not shown the board) opens nothing: the inbox says it is gone", async () => {
     database(null);
     await expect(door("applicationUpdate")).rejects.toThrow(to("/me/notifications?gone=n-1"));
+  });
+});
+
+describe("the old id of a project its customer REPLACED (the review's S1): «عرض جديد» on it lands on the NEW project, as the app's `mineDetailById` follows `replacedBy`", () => {
+  const NEW = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77";
+
+  it("an offer's news opens the replacement's offers, any other news its page; the replacement is read by D10's route after the replacement is found", async () => {
+    database(null, "customer", NEW);
+    await expect(door("applicationUpdate")).rejects.toThrow(to(`/me/requests/${NEW}/offers`));
+    await expect(door("requestUpdate")).rejects.toThrow(to(`/me/requests/${NEW}`));
+    database(null, "customer", NEW);
+    server.statements.length = 0;
+    await expect(door("applicationUpdate")).rejects.toThrow();
+    const order = server.statements.map((x) => (x.text.includes("WITH RECURSIVE chain") ? "replacementOf" : x.text.includes("FROM requests r") ? `request ${String(x.values?.[0]) === P ? "old" : "new"}` : "other"));
+    expect(order.filter((o) => o !== "other")).toEqual(["request old", "replacementOf", "request new"]);
+  });
+
+  it("a contractor reading the board's project asks it only after the board says none; a customer with no replacement is told it is gone", async () => {
+    database(null, "contractor", NEW);
+    server.statements.length = 0;
+    await expect(door("applicationUpdate")).rejects.toThrow(to(`/me/requests/${NEW}/offers`));
+    expect(server.statements.findIndex((x) => x.text.includes("WITH RECURSIVE chain"))).toBeGreaterThan(server.statements.findIndex((x) => x.text.includes("FROM requests r") && x.values?.[0] === P));
+    database(null, "customer", null);
+    await expect(door("applicationUpdate")).rejects.toThrow(to("/me/notifications?gone=n-1"));
+  });
+
+  it("the inbox row for an offer's news on an own project that is not shown opens that door (a replaced old id, like a takedown, is own and not shown)", async () => {
+    const { apiNotificationHref } = await import("@/lib/models/notification");
+    expect(apiNotificationHref({ targetType: "request", targetId: P, type: "applicationUpdate", id: "n-1" }, { standing: "own" }))
+      .toBe(`/me/notifications/project/${P}?type=applicationUpdate&n=n-1`);
   });
 });

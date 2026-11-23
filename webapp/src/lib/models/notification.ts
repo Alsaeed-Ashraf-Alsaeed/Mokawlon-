@@ -195,7 +195,7 @@ export const NOTICE_READ = "إشعار مقروء";
  *   and the inbox says «لم يعد هذا العنصر متاحا», as the app's tap does.
  */
 export type ProjectFound =
-  | { mine: { status: string; takenDown?: boolean } }
+  | { mine: { status: string; takenDown?: boolean; id?: string } }
   | { board: { status: string }; hasQuote: boolean }
   | { none: true };
 
@@ -207,7 +207,8 @@ export function asksForQuote(type: string | null, status: string): boolean {
 }
 
 export function projectNoticeHref(id: string, type: string | null, found: ProjectFound): string | null {
-  const at = encodeURIComponent(id);
+  // A project its customer REPLACED opens as its replacement (`mine.id`, D10's `replacedBy` followed once, as the app's `mineDetailById` does).
+  const at = encodeURIComponent("mine" in found && found.mine.id ? found.mine.id : id);
   if ("mine" in found) {
     // A project a report's takedown hid is read to its owner (D10, 0511) and is READ-ONLY: its page, never its offers (the app's
     // `mine != null && !mine.takenDown && opensProjectOffers(type, mine)`).

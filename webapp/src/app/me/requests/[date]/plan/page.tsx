@@ -20,6 +20,7 @@ import { applicationFromQuote } from "@/lib/data/myQuotes";
 import { PlanBoard } from "@/components/me/PlanBoard";
 import { MeShell } from "@/components/me/MeShell";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
+import { missedProjectOf } from "@/lib/data/missedProject";
 import { decodeSegment } from "@/lib/safe";
 import { applicationFromJson, type Application } from "@/lib/models/application";
 import type { SeedStage } from "@/components/me/PlanBoard";
@@ -150,7 +151,13 @@ export default async function PlanPage({ params }: Params) {
   if (!found) {
     redirect(`/login?next=${encodeURIComponent(`/me/requests/${encodeURIComponent(serviceDate)}/plan`)}`);
   }
-  if (found === "none") notFound();
+  if (found === "none") {
+    // A MISS only (the review's S1): a replaced project's old id opens the replacement's page, a taken-down project's its read-only page.
+    const missed = onNewBackend ? await missedProjectOf(serviceDate) : null;
+    if (missed && "replacedBy" in missed) redirect(`/me/requests/${encodeURIComponent(missed.replacedBy)}`);
+    if (missed) redirect(`/me/requests/${encodeURIComponent(serviceDate)}`);
+    notFound();
+  }
   const { phone, plan, seed, editable, additions, dueWhile } = found;
 
   return (

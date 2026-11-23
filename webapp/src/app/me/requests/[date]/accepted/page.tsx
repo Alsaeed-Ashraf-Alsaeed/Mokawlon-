@@ -5,6 +5,7 @@ import { redirect, notFound } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { readMyProject } from "@/lib/data/myProjectOffers";
+import { missedProjectOf } from "@/lib/data/missedProject";
 import { MeShell } from "@/components/me/MeShell";
 import { OffersList } from "@/components/me/OffersList";
 import { projectLabelOf } from "@/lib/models/chatOpen";
@@ -30,6 +31,13 @@ export default async function AcceptedOfferPage({ params }: Params) {
   const here = `${project}/accepted`;
   const found = await readMyProject(serviceDate, "hired", { onNewBackend: signInFrom(process.env) === "api" });
   if (!found) redirect(`/login?next=${encodeURIComponent(here)}`);
+  if (found === "none") {
+    // A MISS only (the review's S1): a replaced project's old id opens the replacement's page (a new project has no hire), a taken-down
+    // project's its read-only page. Anything else is not found.
+    const missed = signInFrom(process.env) === "api" ? await missedProjectOf(serviceDate) : null;
+    if (missed && "replacedBy" in missed) redirect(`/me/requests/${encodeURIComponent(missed.replacedBy)}`);
+    if (missed) redirect(project);
+  }
   if (found === "none" || found === "again") notFound();
   const { phone, request, approved, budget } = found;
 

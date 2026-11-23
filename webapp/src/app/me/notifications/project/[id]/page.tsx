@@ -8,7 +8,7 @@ import { decodeSegment } from "@/lib/safe";
 import { asksForQuote, projectNoticeDoor, projectNoticeHref, type ProjectFound } from "@/lib/models/notification";
 import { UUID_PATTERN } from "../../../../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../../../../backend/core/src/me.ts";
-import { myRequestOrTakedownById } from "../../../../../../../backend/core/src/request-write.ts";
+import { myRequestOrTakedownById, replacementOf } from "../../../../../../../backend/core/src/request-write.ts";
 import { requestById } from "../../../../../../../backend/core/src/request-detail.ts";
 import { myQuote } from "../../../../../../../backend/core/src/application-write.ts";
 import { NOTIFICATION_TYPES } from "../../../../../../../backend/core/src/notifications.ts";
@@ -26,7 +26,8 @@ const one = (v: string | string[] | undefined): string | null => (typeof v === "
 /**
  * What a project's notice is about, read on tap as the app reads it (resolveNotificationTarget's request branch): the
  * reader's own project first (D10, core's myRequestOrTakedownById: it reads a project a report's takedown hid to its owner, whose notice
- * opens its read-only page and never its offers), then, for whoever is shown the board (the app's
+ * opens its read-only page and never its offers; an old id its customer replaced opens the replacement, as `fetchMineDetail` follows
+ * `replacedBy`), then, for whoever is shown the board (the app's
  * seesProjectsBoard: not a customer), the board's (D2, requestById), and only when the notice's kind asks it, the reader's
  * quote on it (D12, myQuote). One transaction as the visitor, one to three reads, only on tap. Null for nobody signed in.
  */
@@ -37,9 +38,16 @@ async function findProject(id: string, type: string | null): Promise<ProjectFoun
     if (!AN_ID.test(id)) return { none: true } as const;
     const mine = await myRequestOrTakedownById(tx, id);
     if (mine) return { mine: { status: mine.status, takenDown: mine.takenDown } };
-    if (me.role !== "contractor") return { none: true } as const;
+    // The old id of a project its customer REPLACED (the review's S1): the app's `mineDetailById` follows `replacedBy`, so «عرض جديد» on it opens
+    // the NEW project's offers. One more key read, owner-only, asked only where nothing else would open (never before the board's read).
+    const replaced = async () => {
+      const to = await replacementOf(tx, id);
+      const next = to ? await myRequestOrTakedownById(tx, to) : null;
+      return to && next ? ({ mine: { status: next.status, takenDown: next.takenDown, id: to } } as const) : ({ none: true } as const);
+    };
+    if (me.role !== "contractor") return replaced();
     const board = await requestById(tx, id);
-    if (!board) return { none: true } as const;
+    if (!board) return replaced();
     const hasQuote = asksForQuote(type, board.status) ? (await myQuote(tx, id)) !== null : false;
     return { board: { status: board.status }, hasQuote };
   });

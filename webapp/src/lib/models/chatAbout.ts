@@ -222,7 +222,15 @@ export const ADVERT_GONE = "لم يعد هذا العنصر متاحا";
 /** One read a row's tap makes (an API path), and the page it opens when that read answers. `unlessTakenDown`: the read is the customer's own
  *  project (D10), which since 0511 answers a project a report's takedown hid to its owner with `takenDown: true`; that answer opens nothing
  *  (the app's `resolveChatOffer`: `if (mine == null || mine.takenDown) return null;` — a taken-down project has no offers to open). */
-export interface RowOpen { read: string; href: string; unlessTakenDown?: boolean }
+export interface RowOpen {
+  read: string;
+  href: string;
+  unlessTakenDown?: boolean;
+  /** The customer's own project read (D10) answers 404 with `error.replacedBy` for an id its customer REPLACED (0511): the app's `fetchMineDetail`
+   *  follows it once, so the row opens the NEW project — at this path after `/me/requests/<new>` ('' the project's page, `/offers?contractor=…` its
+   *  offers). Absent on a read that is not the visitor's own project. */
+  replaced?: string;
+}
 
 /** The page the first row opens, as a notice opens the advert (resolveNotificationTarget): a project the caller published, their
  *  own page; another's, the board's; a property, a good, a sponsored ad, its page. In any state, a gone one's too: the tap reads
@@ -247,7 +255,8 @@ export function aboutReads(a: RoomAbout, seesBoard: boolean): RowOpen[] {
   const own = (read: string, href: string): RowOpen[] => (a.mine ? [{ read, href }] : []);
   switch (a.kind) {
     case "request":
-      return [...own(`/me/requests/${id}`, `/me/requests/${id}`), ...(seesBoard ? [{ read: `/requests/${id}`, href: `/requests/${id}` }] : [])];
+      // The reader's own project, which may have been replaced since: its replacement's page (the app's `mineDetailById` follows `replacedBy`).
+      return [...(a.mine ? [{ read: `/me/requests/${id}`, href: `/me/requests/${id}`, replaced: "" }] : []), ...(seesBoard ? [{ read: `/requests/${id}`, href: `/requests/${id}` }] : [])];
     case "property": return [...own(`/me/properties/${id}`, `/properties/${id}`), { read: `/properties/${id}`, href: `/properties/${id}` }];
     case "listing": return [...own(`/me/listings/${id}`, `/marketplace/${id}`), { read: `/listings/${id}`, href: `/marketplace/${id}` }];
     case "sponsoredAd": return [...own(`/me/ads/${id}`, `/ads/${id}`), { read: `/ads/${id}`, href: `/ads/${id}` }];
@@ -272,7 +281,8 @@ export function offerReads(a: RoomAbout, otherId: string): RowOpen[] {
   const href = offerHref(a, otherId);
   if (href === null) return [];
   const id = encodeURIComponent(a.advertId);
-  return [a.mine ? { read: `/me/requests/${id}`, href, unlessTakenDown: true } : { read: `/requests/${id}`, href }];
+  // The customer's own read follows a replaced id to the replacement's offers or accepted offer, the app's `resolveChatOffer` after `mineDetailById`.
+  return [a.mine ? { read: `/me/requests/${id}`, href, unlessTakenDown: true, replaced: href.slice(`/me/requests/${id}`.length) } : { read: `/requests/${id}`, href }];
 }
 
 /** The top card as drawn: the first row, and under it the milestones row or the offer row, or nothing. Every row opens something,

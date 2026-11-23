@@ -5,6 +5,7 @@ import { redirect, notFound } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { readMyProject } from "@/lib/data/myProjectOffers";
+import { missedProjectOf } from "@/lib/data/missedProject";
 import { MeShell } from "@/components/me/MeShell";
 import { OffersList } from "@/components/me/OffersList";
 import { projectLabelOf } from "@/lib/models/chatOpen";
@@ -38,7 +39,14 @@ export default async function ProjectOffersPage({ params, searchParams }: Params
   const here = `${project}/offers`;
   const found = await readMyProject(serviceDate, "offers", { onNewBackend: signInFrom(process.env) === "api", cursor });
   if (!found) redirect(`/login?next=${encodeURIComponent(here)}`);
-  if (found === "none") notFound();
+  if (found === "none") {
+    // A MISS only (the review's S1): the old id of a project its customer replaced opens the replacement's offers, as the app follows
+    // `replacedBy`; a project a report's takedown hid opens its read-only page, which has no offers. Anything else is not found.
+    const missed = signInFrom(process.env) === "api" ? await missedProjectOf(serviceDate) : null;
+    if (missed && "replacedBy" in missed) redirect(`/me/requests/${encodeURIComponent(missed.replacedBy)}/offers`);
+    if (missed) redirect(project);
+    notFound();
+  }
   if (found === "again") redirect(here);
   const { phone, request, offers, next, total, budget, hasTrades } = found;
 

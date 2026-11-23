@@ -139,8 +139,10 @@ describe("a project's notice, as the app's request branch reads it on tap", () =
     const at = (s: string) => door.indexOf(s);
     // Through D10's route (core's myRequestOrTakedownById: the project, and one a report's takedown hid that still stands).
     expect(at("await myRequestOrTakedownById(tx, id)")).toBeGreaterThan(-1);
-    expect(at("await myRequestOrTakedownById(tx, id)")).toBeLessThan(at('if (me.role !== "contractor") return { none: true } as const;'));
-    expect(at('if (me.role !== "contractor") return { none: true } as const;')).toBeLessThan(at("await requestById(tx, id)"));
+    expect(at("await myRequestOrTakedownById(tx, id)")).toBeLessThan(at('if (me.role !== "contractor") return replaced();'));
+    expect(at('if (me.role !== "contractor") return replaced();')).toBeLessThan(at("await requestById(tx, id)"));
+    // The old id of a replaced project is followed last (the review's S1), after the board's read: one more key read where nothing else opens.
+    expect(at("await requestById(tx, id)")).toBeLessThan(at("if (!board) return replaced();"));
     expect(door).toContain("asksForQuote(type, board.status) ? (await myQuote(tx, id)) !== null : false");
     expect(door).toContain("redirect(notice ? `/me/notifications?gone=${encodeURIComponent(notice)}` : \"/me/notifications?gone=1\");");
   });

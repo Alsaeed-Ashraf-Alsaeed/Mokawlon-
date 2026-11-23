@@ -16,11 +16,16 @@ const fresh = ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, { 
 const takenDown = (data: unknown): boolean => typeof data === "object" && data !== null && (data as { takenDown?: unknown }).takenDown === true;
 
 /** The page the first answering read opens; null when none answers (gone, not readable by the visitor, or no answer at all) — and none
- *  for the offer row's read of a project that is taken down, which answers but has no offers to open (`unlessTakenDown`). */
+ *  for the offer row's read of a project that is taken down, which answers but has no offers to open (`unlessTakenDown`); and, for the
+ *  customer's own project that was replaced, the replacement's page (`replaced`: D10's 404 `error.replacedBy`, followed once). */
 export async function firstThatOpens(reads: readonly RowOpen[], fetcher: typeof fetch = fresh): Promise<string | null> {
   for (const r of reads) {
     const out = await apiRequest("GET", r.read, undefined, fetcher, { signedOnly: r.read.startsWith("/me/") });
     if (out.ok && !(r.unlessTakenDown && takenDown(out.data))) return r.href;
+    // An own project its customer replaced answers 404 naming the replacement: the row opens that (followed once, as the app's does).
+    if (!out.ok && r.replaced !== undefined && out.status === 404 && typeof out.error.replacedBy === "string" && out.error.replacedBy !== "") {
+      return `/me/requests/${encodeURIComponent(out.error.replacedBy)}${r.replaced}`;
+    }
   }
   return null;
 }
