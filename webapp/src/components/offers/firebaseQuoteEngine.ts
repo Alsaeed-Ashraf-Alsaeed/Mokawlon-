@@ -75,16 +75,17 @@ export const firebaseQuoteEngine: QuoteEngine = {
         status: "pending",
         price: draft.price,
         durationDays: draft.durationDays,
-        materials: draft.materials,
-        validDays: draft.validDays,
+        // The sheet asks neither any more (0501): what the offer held, else the defaults.
+        materials: existing?.materials ?? "unspecified",
+        validDays: 0,
         // Four named numbers, not a list: `firestore.rules` cannot iterate a
         // list, so a list of lines would be unvalidatable at the boundary.
         // `price` above stays the authoritative total; these explain it.
-        costLabour: draft.costLabour,
-        costMaterials: draft.costMaterials,
-        costEquipment: draft.costEquipment,
-        costOther: draft.costOther,
-        vat: draft.vat,
+        costLabour: existing?.costLabour ?? 0,
+        costMaterials: existing?.costMaterials ?? 0,
+        costEquipment: existing?.costEquipment ?? 0,
+        costOther: existing?.costOther ?? 0,
+        vat: existing?.vat ?? "unspecified",
         vatRate: 0,
         // Ids made unique here, not counted from position (see `withStageIds`).
         proposedStages: withStageIds(draft.proposedStages).map((st) => ({

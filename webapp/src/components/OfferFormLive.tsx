@@ -43,10 +43,11 @@ import { motion } from "motion/react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { loadQuoteEngine } from "@/components/offers/quoteChoice";
 import type { QuoteProject } from "@/components/offers/quoteEngine";
-import { QuoteSheet, SHEET_LOAD_FAILED, SHEET_RETRY, type QuoteSent } from "@/components/quote/QuoteSheet";
+import { QuoteSheet, SHEET_LOAD_FAILED, SHEET_RETRY, type QuoteSent, type SheetContext } from "@/components/quote/QuoteSheet";
 import { QuoteIcon } from "@/components/quote/quoteIcons";
 import { BAR, myOfferHref, quoteStanding, type QuoteTone, type WithLostToHire } from "@/components/quote/myQuoteStanding";
-import { SHEET_PROBLEM, fieldsFor, type QuoteFields } from "@/components/quote/quoteSheetModel";
+import { SHEET, forgetQuoteDraft, initialValues, readQuoteDraft, writeQuoteDraft, type QuoteSheetValues } from "@/components/quote/quoteSheetModel";
+import { riyadhToday } from "@/lib/models/quoteTerms";
 import { useReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { SentNote } from "@/components/quote/SentNote";
 import type { QuoteDraft } from "@/lib/api/quotes";
@@ -71,6 +72,10 @@ export function OfferFormLive({
   projectSummary,
   projectLocation,
   takesOffers = true,
+  budgetMin = 0,
+  budgetMax = 0,
+  startWindow = null,
+  draftAccount = "",
 }: {
   /** The customer's number on Firebase; "" on the new backend. */
   customerPhone: string;
@@ -81,6 +86,13 @@ export function OfferFormLive({
   projectLocation: string;
   /** The project still takes offers: «تقديم عرض سعر» may open the sheet. */
   takesOffers?: boolean;
+  /** The customer's budget (0 for a bound not stated) and «موعد البدء» (null for none), as the page shows them: beside the
+   *  sheet's total and over its period (4c4af9409). Nothing new is disclosed: the page shows both. */
+  budgetMin?: number | null;
+  budgetMax?: number | null;
+  startWindow?: string | null;
+  /** Whose draft the sheet keeps in this browser (`quoteDraft|<account>|<project>`); '' keeps none. */
+  draftAccount?: string;
 }) {
   const router = useRouter();
   // Who is signed in, as the build's engine says once it has looked: undefined until then, null for nobody; the number
@@ -90,7 +102,8 @@ export function OfferFormLive({
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [opening, setOpening] = useState(0);
-  const [initial, setInitial] = useState<QuoteFields | null>(null);
+  const [initial, setInitial] = useState<QuoteSheetValues | null>(null);
+  const [context, setContext] = useState<SheetContext>({ today: riyadhToday(), lockLine: null, wasDays: 0 });
   const [told, setTold] = useState(false);
   const [failed, setFailed] = useState(false);
   const project: QuoteProject = { customerPhone, id: serviceDate, customerName, projectSummary, projectLocation };
@@ -164,23 +177,35 @@ export function OfferFormLive({
   if (!existing && !takesOffers) return null;
 
   function apply() {
-    // A new offer opens on the contractor's standing answers (the device's «عرضي الافتراضي»).
-    setInitial(fieldsFor(null, readBidDefaults()));
+    // A new offer opens on the contractor's standing message and the two first lines' names; on its draft, where one is
+    // kept in this browser for this project (begun over no offer: base '').
+    setInitial(initialValues(null, readBidDefaults().message));
+    setContext({
+      today: riyadhToday(),
+      lockLine: null,
+      wasDays: 0,
+      budget: { budgetMin: budgetMin ?? 0, budgetMax: budgetMax ?? 0 },
+      startWindow,
+      draft: readQuoteDraft(draftAccount, serviceDate, ""),
+      onDraft: (v) => (v ? writeQuoteDraft(draftAccount, serviceDate, "", v) : forgetQuoteDraft(draftAccount, serviceDate)),
+    });
     setOpening((n) => n + 1);
     setTold(false);
     setOpen(true);
   }
 
   async function send(draft: QuoteDraft): Promise<QuoteSent> {
-    if (typeof me !== "string") return { ok: false, message: SHEET_PROBLEM.failed };
+    if (typeof me !== "string") return { ok: false, message: SHEET.failed };
     try {
       const filed = await (await loadQuoteEngine()).file(project, me, draft, existing);
       if (!filed.ok) return { ok: false, message: filed.message };
       setExisting(filed.quote);
       tellStanding(key, "mine");
+      // Sent: no draft is kept of it.
+      forgetQuoteDraft(draftAccount, serviceDate);
       return { ok: true };
     } catch {
-      return { ok: false, message: SHEET_PROBLEM.failed };
+      return { ok: false, message: SHEET.failed };
     }
   }
 
@@ -228,6 +253,7 @@ export function OfferFormLive({
           editing={false}
           mine={null}
           initial={initial}
+          context={context}
           send={send}
           onSent={() => {
             setTold(true);

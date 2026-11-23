@@ -4,7 +4,7 @@
 // and the API knows the caller from the session, never from a phone in a path. Each answers by the API's error model;
 // its words are the engine's.
 import { apiGet, apiRequest, type ApiResult } from "./client";
-import { applicationFromJson, type Application, type ProposedStage, type QuoteMaterials, type QuoteVat } from "@/lib/models/application";
+import { applicationFromJson, type Application, type ProposedStage, type QuotePriceLine, type QuotePriceMode } from "@/lib/models/application";
 
 const mine = (project: string) => `/requests/${encodeURIComponent(project)}/applications/me`;
 
@@ -28,7 +28,9 @@ export function applicationFromMine(q: Json): Application & { lostToHire?: boole
       costLabour: q.costLabour, costMaterials: q.costMaterials, costEquipment: q.costEquipment, costOther: q.costOther,
       negotiation: q.negotiation, visitAt: q.visitAt ?? "", visitStatus: q.visitStatus ?? "none", visitProposedBy: "",
       rounds: list(q.thread).map((r) => ({ by: r.byRole, kind: r.kind, price: r.price, durationDays: r.durationDays, note: r.note, at: r.at })),
-      proposedStages: list(q.proposedStages).map((s) => ({ id: s.stageKey, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note })),
+      proposedStages: list(q.proposedStages).map((s) => ({ id: s.stageKey, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note, endsOn: s.endsOn })),
+      // The offer sheet's terms (0501): how it is priced, its own lines, when it runs, its warranty.
+      priceMode: q.priceMode, priceLines: list(q.priceLines), startsOn: q.startsOn, endsOn: q.endsOn, warranty: q.warranty,
     }),
     apiId: typeof q.id === "string" ? q.id : "",
     ...(typeof q.visitProposedByMe === "boolean" ? { visitProposedByMe: q.visitProposedByMe } : {}),
@@ -36,40 +38,41 @@ export function applicationFromMine(q: Json): Application & { lostToHire?: boole
   };
 }
 
-/** A quote's terms, as the form holds them. */
+/** A quote's terms, as the sheet sends them (the app's `applyToAskedServiceFromCubit` over QuoteSheetValues): the message,
+ *  the price and how it is set, the priced lines, the period (both days or '' and ''), the days (the period's, else an
+ *  older offer's own), the warranty and the milestones with their end dates. */
 export interface QuoteDraft {
   message: string;
   price: number;
+  priceMode: QuotePriceMode;
+  priceLines: QuotePriceLine[];
+  startsOn: string;
+  endsOn: string;
   durationDays: number;
-  validDays: number;
-  materials: QuoteMaterials;
-  vat: QuoteVat;
-  costLabour: number;
-  costMaterials: number;
-  costEquipment: number;
-  costOther: number;
+  warranty: string;
   proposedStages: ProposedStage[];
 }
 
-/** A quote as D13 takes it — the app's quoteDraftToApi: its TERMS, key for key the API's QuoteDraft, and nothing about
- *  its standing (no status, date, contractor, visit or negotiation: a re-file keeps the visit and the negotiation). The
- *  body is `additionalProperties: false`, so a key more is a 400 rather than a key ignored. The rate is the site's 0, as
- *  the form has always filed it. */
+/** A quote as D13 takes it — the app's quoteDraftToApi, key for key the API's QuoteDraft, and nothing about its standing.
+ *  The body is `additionalProperties: false`, so a key more is a 400 rather than a key ignored. The offer sheet's shape
+ *  (0501; the owner, 20 Nov 2026): the period null and null when there is none (which clears a stored one), the days sent
+ *  only where there is no period, as the length of an older offer; nothing of tax, validity, «شروط السعر» or the four
+ *  fixed cost lines, whose defaults the server writes. A milestone's end date only when it has one: one sent without it
+ *  keeps the date stored under its key (`stagesToApi`). */
 export function quoteBody(d: QuoteDraft): Json {
+  const period = d.startsOn !== "" && d.endsOn !== "";
   return {
     message: d.message,
     price: d.price,
-    durationDays: d.durationDays,
-    validDays: d.validDays,
-    materials: d.materials,
-    vat: d.vat,
-    vatRate: 0,
-    costLabour: d.costLabour,
-    costMaterials: d.costMaterials,
-    costEquipment: d.costEquipment,
-    costOther: d.costOther,
+    priceMode: d.priceMode,
+    priceLines: d.priceLines.map((l) => ({ label: l.label, amount: l.amount })),
+    startsOn: period ? d.startsOn : null,
+    endsOn: period ? d.endsOn : null,
+    ...(period ? {} : { durationDays: d.durationDays }),
+    warranty: d.warranty,
     proposedStages: d.proposedStages.map((s) => ({
       stageKey: s.id, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note,
+      ...(s.endsOn ? { endsOn: s.endsOn } : {}),
     })),
   };
 }

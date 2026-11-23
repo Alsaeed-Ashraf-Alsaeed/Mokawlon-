@@ -1,60 +1,79 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+
 "use client";
 
 /**
- * The contractor's quote sheet, «تقديم عرض سعر» / «تعديل عرضك»: the app's QuoteFormSheet (quote_form.dart, redrawn in
- * ca634f6d) and the send of applications_section.dart's _openApplySheet at 74970d0a, on the site.
+ * The contractor's offer sheet, «تقديم عرض سعر» / «تعديل عرضك»: the app's QuoteFormSheet (quote_form.dart at 945127ae0,
+ * 4c4af9409, 1e18f6ba2) and the send of applications_section.dart's _openApplySheet, on the site.
  *
- * The same five sections in the same order — «السعر والمدة», «شروط السعر», «تفصيل التكلفة (اختياري)», «طريقة العرض»,
- * «رسالتك للعميل» — with the same fields, words, fills and checks (quoteSheetModel.ts holds every rule and word). No tax
- * and no validity window are asked (36c9ebfd, 6ebdb435). The header (the title and its ✕) and the footer (what is wrong,
- * then «إرسال العرض») stay put while the sections scroll between them, glassy over what passes beneath, so the send and
- * the error are never off screen. «إرسال العرض» morphs to a spinner, then a ✓ with «تم إرسال عرضك» held 1.3 s, then the
- * sheet closes (969f2cee); a refused write opens it back up with the API's sentence (messages.ts: already_agreed,
- * stages_mismatch and every other).
+ * The same five sections in the same order — «السعر» (one choice at the top: «سعر إجمالي» | «سعر بالبنود», and the
+ * contractor's own lines), «مدة التنفيذ» (two day pickers), «المراحل (اختياري)» (a name, a price and an end day each),
+ * «الضمان (اختياري)», «رسالتك للعميل» — with the same fields, words and checks (quoteSheetModel.ts holds every rule and
+ * word). Beside the total, the customer's budget and the verdict the customer will read; over the period, the
+ * customer's «موعد البدء». The header and the footer (a summary line, what is wrong, then «إرسال العرض») stay put while
+ * the sections scroll between them. «إرسال العرض» morphs to a spinner, then a ✓ with «تم إرسال عرضك» held 1.3 s, then the
+ * sheet closes; a refused write opens it back up with the API's sentence (messages.ts). Lines that do not add up to a
+ * typed total are asked about once in the footer («مجموع البنود لا يساوي المبلغ المعلن»), not refused. While a price
+ * round waits, the price and every amount are locked with the reason. A draft is kept in this browser while the sheet
+ * is open (quote_draft.dart): the sheet opens on it with «استعدنا مسودة عرضك غير المرسل» and «تجاهل».
  *
- * Lines that do not add up to the price are asked about once before the offer goes, as the app's confirm dialog asks
- * («مجموع البنود لا يساوي المبلغ المعلن», «إرسال كما هو» / «تعديل»): in the sheet's footer, in place of the send, with
- * the sections behind it out of reach until it is answered.
+ * A day picked hands the focus back to its own trigger, never to the amount typed last (the offer walk's F2, 1e18f6ba2):
+ * a phone's browser raises no keyboard over the day just picked.
  */
-import { useState, useSyncExternalStore } from "react";
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { QuoteDraft } from "@/lib/api/quotes";
-import { MAX_PROPOSED_STAGES, codePoints, type Application, type QuoteMaterials } from "@/lib/models/application";
-import { BREAKDOWN_EDIT, BREAKDOWN_MISMATCH_TITLE, BREAKDOWN_SEND_ANYWAY, breakdownMismatchText } from "@/lib/models/offerBreakdown";
+import { MAX_LINE_LABEL, MAX_PRICE_LINES, MAX_PROPOSED_STAGES, MAX_WARRANTY_LENGTH, codePoints, type Application } from "@/lib/models/application";
+import { BREAKDOWN_EDIT, BREAKDOWN_MISMATCH_TITLE, BREAKDOWN_SEND_ANYWAY, breakdownDisagrees, breakdownMismatchText } from "@/lib/models/offerBreakdown";
+import { budgetVerdict } from "@/lib/models/projectOffers";
+import { priceSentence } from "@/lib/models/projectPage";
 import { formatRiyals } from "@/lib/models/priceTalk";
+import { quoteDayLabel, quotePeriodDays } from "@/lib/models/quoteTerms";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
+import { CalendarPopover } from "@/components/ui/CalendarPopover";
+import { groupedEdit } from "@/components/boards/DrawerParts";
 import { QuoteIcon, type QuoteIconName } from "./quoteIcons";
 import { RollingNumber } from "./RollingNumber";
 import { bidHistoryNone, bidHistoryNow, hearBidHistory, historyLines, isUseful } from "./bidHistory";
 import { SendButton, type SendPhase } from "./SendButton";
 import { SHEET_SPRING, SheetFrame } from "./SheetFrame";
 import {
-  COST_LINES,
-  MATERIALS_CHOICES,
-  MATERIALS_CHOICE_LABEL,
+  AMOUNT_DIGITS,
   MAX_QUOTE_MESSAGE,
-  MAX_STAGE_NOTE,
   MAX_STAGE_TITLE,
+  QUOTE_DRAFT_SAVE_AFTER_MS,
   QUOTE_SENT_HOLD_MS,
   SHEET,
-  SHEET_PROBLEM,
+  addLine,
   addStage,
-  breakdownLine,
-  checkQuote,
-  digitsField,
-  editStage,
-  pickStaged,
-  removeStage,
-  stageHeading,
-  stagesDays,
-  stagesLine,
+  canStage,
+  clearPeriod,
+  endWindow,
+  hasPeriod,
+  linesTotal,
+  pickEnd,
+  pickMode,
+  pickStageEnd,
+  pickStart,
+  priceOf,
+  quickNamesLeft,
+  quoteDraftOf,
+  quoteSheetProblem,
+  sameValues,
+  sheetLine,
+  sheetOf,
+  stageFrom,
+  stageOutside,
+  stageWindow,
   stagesTotal,
-  typeLine,
-  type CostLine,
-  type QuoteFields,
+  startWindow,
+  summaryLine,
+  valuesOf,
+  type QuoteSheetValues,
+  type SheetState,
 } from "./quoteSheetModel";
 
 /** What the send answers: filed, or refused in the sentence the person reads. */
@@ -67,13 +86,21 @@ export const SHEET_RETRY = "إعادة المحاولة";
 const TITLE_ID = "quote-sheet-title";
 const FADE = { duration: seconds(MEDIUM), ease: EASE.enter } as const;
 
-const COST_HINT: Record<CostLine, string> = {
-  labour: SHEET.labour,
-  materialsCost: SHEET.materialsCost,
-  equipment: SHEET.equipment,
-  other: SHEET.other,
-};
-const COST_ICON: Record<CostLine, QuoteIconName> = { labour: "labour", materialsCost: "box", equipment: "gear", other: "more" };
+/** What the sheet is told of the offer and the project it is over, besides its fields. */
+export interface SheetContext {
+  /** Today in Riyadh (YYYY-MM-DD). */
+  today: string;
+  /** While a price round waits: why the price and every amount are locked; null otherwise. */
+  lockLine: string | null;
+  /** An older offer's days, said under the empty period. */
+  wasDays: number;
+  /** The customer's budget (0 for a bound not stated) and «موعد البدء» (null for none), as the project page shows them. */
+  budget?: { budgetMin: number; budgetMax: number } | null;
+  startWindow?: string | null;
+  /** The draft kept in this browser, which the sheet opens on; and where it hands what it holds to be kept (null: none). */
+  draft?: QuoteSheetValues | null;
+  onDraft?: (values: QuoteSheetValues | null) => void;
+}
 
 export function QuoteSheet({
   open,
@@ -81,6 +108,7 @@ export function QuoteSheet({
   editing,
   mine,
   initial,
+  context,
   loadFailed = false,
   onRetry,
   send,
@@ -92,10 +120,11 @@ export function QuoteSheet({
   opening: number;
   /** «تعديل عرضك» over an offer already sent; «تقديم عرض سعر» otherwise. */
   editing: boolean;
-  /** The offer being edited, or null for a new one: an edit files back the tax answer it held. */
+  /** The offer being edited, or null for a new one. */
   mine: Application | null;
-  /** The fields to open on; null while an edit is still reading the offer (the sections drawn as their skeleton). */
-  initial: QuoteFields | null;
+  /** What the offer is now; null while an edit is still reading the offer (the sections drawn as their skeleton). */
+  initial: QuoteSheetValues | null;
+  context: SheetContext;
   /** The read behind an edit failed: said, with «إعادة المحاولة», and no empty form that could overwrite the offer. */
   loadFailed?: boolean;
   onRetry?: () => void;
@@ -107,7 +136,7 @@ export function QuoteSheet({
   return (
     <SheetFrame open={open} onClose={onClose} labelledBy={TITLE_ID}>
       {initial ? (
-        <QuoteSheetBody key={opening} editing={editing} mine={mine} initial={initial} send={send} onSent={onSent} onClose={onClose} />
+        <QuoteSheetBody key={opening} editing={editing} mine={mine} initial={initial} context={context} send={send} onSent={onSent} onClose={onClose} />
       ) : (
         <QuoteSheetWaiting editing={editing} failed={loadFailed} onRetry={onRetry} onClose={onClose} />
       )}
@@ -116,8 +145,8 @@ export function QuoteSheet({
 }
 
 /**
- * «عروضك السابقة» under «السعر الإجمالي» (the app's `_historyHint`): the contractor's own range, and the accepted ones',
- * from what «عروضي» has drawn in this tab — nothing read for it, and only with two priced offers or more.
+ * «عروضك السابقة» under «السعر» (the app's `_historyHint`): the contractor's own range, and the accepted ones', from what
+ * «عروضي» has drawn in this tab — nothing read for it, and only with two priced offers or more.
  */
 function HistoryHint() {
   const h = useSyncExternalStore(hearBidHistory, bidHistoryNow, bidHistoryNone);
@@ -140,7 +169,6 @@ function HistoryHint() {
   );
 }
 
-/** The sheet's head: the ✕, the title, and the one line that says why a price and a duration help. Glassy, pinned. */
 function SheetHeader({ editing, onClose }: { editing: boolean; onClose: () => void }) {
   return (
     <header className="sticky top-0 z-10 border-b border-[#e3e9e5] bg-white/80 backdrop-blur-xl backdrop-saturate-150">
@@ -188,35 +216,7 @@ const Caption = ({ children }: { children: React.ReactNode }) => (
   <p className="mt-1.5 pe-1 text-[11.5px] leading-snug text-black/45">{children}</p>
 );
 
-/** A number field on the card: its icon, the digits (left to right inside the sheet), and what the number is in. */
-function NumberBox({
-  id, value, onChange, hint, suffix, icon, maxLength, prominent = false, compact = false, disabled,
-}: {
-  id?: string; value: string; onChange: (raw: string) => void; hint: string; suffix: string; icon: QuoteIconName;
-  maxLength: number; prominent?: boolean; compact?: boolean; disabled: boolean;
-}) {
-  return (
-    <div className={`flex items-center gap-2 rounded-xl bg-[#f1f4f2] ring-1 ring-transparent transition-[box-shadow,background-color] duration-fast focus-within:bg-white focus-within:ring-2 focus-within:ring-accent/45 ${compact ? "px-2.5 py-2" : "px-3"} ${prominent ? "py-2.5" : "py-2"}`}>
-      <span className="shrink-0 text-accent"><QuoteIcon name={icon} className={compact ? "h-[15px] w-[15px]" : "h-[18px] w-[18px]"} /></span>
-      <input
-        id={id}
-        inputMode="numeric"
-        dir="ltr"
-        autoComplete="off"
-        value={value}
-        disabled={disabled}
-        maxLength={maxLength}
-        placeholder={hint}
-        aria-label={hint}
-        onChange={(e) => onChange(e.target.value)}
-        className={`min-w-0 flex-1 bg-transparent text-right tabular-nums text-black/85 outline-none placeholder:text-[12px] placeholder:font-normal placeholder:text-black/35 disabled:opacity-60 ${prominent ? "text-[19px] font-bold" : "text-[15px]"}`}
-      />
-      <span className="shrink-0 text-[11.5px] text-black/55">{suffix}</span>
-    </div>
-  );
-}
-
-/** One look for the choices (materials, lump sum or stages): a grey track and the picked answer as a green pill that
+/** One look for the choices («سعر إجمالي» or «سعر بالبنود»): a grey track and the picked answer as a green pill that
  *  slides to the answer picked. The answer already picked does nothing. */
 function ChoiceRow<T extends string | boolean>({
   name, options, selected, label, onPick, disabled,
@@ -250,30 +250,6 @@ function ChoiceRow<T extends string | boolean>({
   );
 }
 
-/** A number the sheet works out rather than asks for: in the green wash, with a lock, and where it comes from. */
-function LockedSum({ name, icon, value, format, empty, caption, large }: {
-  name: string; icon: QuoteIconName; value: number; format: (n: number) => string; empty: string; caption: string; large: boolean;
-}) {
-  return (
-    <div data-sum={name}>
-      <div className={`flex items-center gap-2 rounded-xl bg-[#e6f0e9] px-3 ${large ? "py-3" : "py-2.5"}`}>
-        <span className="text-accent"><QuoteIcon name={icon} className="h-[18px] w-[18px]" /></span>
-        <span className="min-w-0 flex-1">
-          {value > 0 ? (
-            <RollingNumber value={value} format={format} className={`font-bold text-accent ${large ? "text-[19px]" : "text-[15px]"}`} />
-          ) : (
-            <span className="text-[13px] text-black/45">{empty}</span>
-          )}
-        </span>
-        <span className="text-black/35"><QuoteIcon name="lock" className="h-3.5 w-3.5" /></span>
-      </div>
-      <Caption>{caption}</Caption>
-    </div>
-  );
-}
-
-const field = "w-full rounded-lg bg-white px-3 py-2 text-[14px] text-black/85 outline-none ring-1 ring-black/[0.06] transition-shadow duration-fast placeholder:text-[12.5px] placeholder:text-black/35 focus:ring-2 focus:ring-accent/45 disabled:opacity-60";
-
 /** The sheet over an offer it is still reading, or could not read: the sections' shapes, or the failure and its retry. */
 function QuoteSheetWaiting({ editing, failed, onRetry, onClose }: { editing: boolean; failed: boolean; onRetry?: () => void; onClose: () => void }) {
   return (
@@ -304,257 +280,370 @@ function QuoteSheetWaiting({ editing, failed, onRetry, onClose }: { editing: boo
   );
 }
 
+
+/** An amount field: left to right inside the sheet, grouped as typed («150,000»), Arabic digits taken, «ريال» at its end
+ *  (`_amountField`, GroupedDigitsFormatter(9)). */
+function AmountBox({ id, value, onChange, hint, disabled, prominent = false, white = false, field }: {
+  id?: string; value: string; onChange: (text: string) => void; hint: string; disabled: boolean; prominent?: boolean; white?: boolean; field: string;
+}) {
+  return (
+    <div className={`flex min-w-0 items-center gap-2 rounded-xl px-3 ring-1 ring-transparent transition-[box-shadow,background-color] duration-fast focus-within:bg-white focus-within:ring-2 focus-within:ring-accent/45 ${white ? "bg-white" : "bg-[#f1f4f2]"} ${prominent ? "py-2.5" : "py-2"}`}>
+      <input
+        id={id}
+        data-field={field}
+        inputMode="numeric"
+        dir="ltr"
+        autoComplete="off"
+        value={value}
+        disabled={disabled}
+        placeholder={hint}
+        aria-label={hint}
+        onChange={(e) => {
+          const next = groupedEdit(e.target.value, e.target.selectionStart ?? e.target.value.length, AMOUNT_DIGITS);
+          if (next) onChange(next.text);
+        }}
+        className={`min-w-0 flex-1 bg-transparent text-right tabular-nums text-black/85 outline-none placeholder:text-[12px] placeholder:font-normal placeholder:text-black/35 disabled:opacity-60 ${prominent ? "text-[19px] font-bold" : "text-[15px]"}`}
+      />
+      <span className="shrink-0 text-[11.5px] text-black/55">{SHEET.riyal}</span>
+    </div>
+  );
+}
+
+const plain = "w-full min-w-0 rounded-xl px-3 py-2 text-[14px] text-black/85 outline-none ring-1 ring-black/[0.06] transition-shadow duration-fast placeholder:text-[12.5px] placeholder:text-black/35 focus:ring-2 focus:ring-accent/45 disabled:opacity-60";
+
+/** A row's ✕ (`IconButton` with its tooltip). */
+function RemoveButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
+  return (
+    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onPress}
+      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-black/45 transition-[background-color,transform] duration-fast hover:bg-black/5 active:scale-95 disabled:opacity-40">
+      <QuoteIcon name="close" className="h-[18px] w-[18px]" />
+    </button>
+  );
+}
+
+/** «أضف بندًا» / «أضف مرحلة»: off while it may not add (`_addButton` with onTap null). */
+function AddButton({ label, onPress, disabled, name }: { label: string; onPress: () => void; disabled: boolean; name: string }) {
+  return (
+    <motion.button type="button" data-add={name} disabled={disabled} onClick={onPress} whileTap={disabled ? undefined : { scale: 0.97 }}
+      className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold text-accent transition-colors duration-fast hover:bg-accent/5 disabled:text-black/30 disabled:hover:bg-transparent">
+      <QuoteIcon name="plus" className="h-4 w-4" />
+      {label}
+    </motion.button>
+  );
+}
+
 /**
  * The sheet's fields, its checks and its send. Presentational over quoteSheetModel.ts, owning only what the app's sheet
- * host owns (the fields, the error, the send's phase, the question): every rule is the model's.
+ * owns (the fields, the error, the send's phase, the question, the draft's timer): every rule is the model's.
  */
 export function QuoteSheetBody({
-  editing, mine, initial, send, onSent, onClose,
+  editing, mine, initial, context, send, onSent, onClose,
 }: {
-  editing: boolean; mine: Application | null; initial: QuoteFields; send: (draft: QuoteDraft) => Promise<QuoteSent>;
-  onSent: () => void; onClose: () => void;
+  editing: boolean; mine: Application | null; initial: QuoteSheetValues; context: SheetContext;
+  send: (draft: QuoteDraft) => Promise<QuoteSent>; onSent: () => void; onClose: () => void;
 }) {
-  const [fields, setFields] = useState<QuoteFields>(initial);
+  const { today, lockLine, wasDays, budget, startWindow: asked, draft, onDraft } = context;
+  const [sheet, setSheet] = useState<SheetState>(() => sheetOf(draft ?? initial));
+  const [fromDraft, setFromDraft] = useState(!!draft);
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<SendPhase>("idle");
-  // The lines and the price «إرسال العرض» asked about, or none: the question stands while the sheet holds those two.
-  const [asking, setAsking] = useState<{ parts: number; price: number } | null>(null);
+  // The lines and the total «إرسال العرض» asked about, or none: the question stands while the sheet holds those two.
+  const [asking, setAsking] = useState<{ parts: number; total: number } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(sheet);
+  latest.current = sheet;
+  const sentRef = useRef(false);
 
   /** Sending, or sent: nothing on the sheet takes a press or a keystroke until it closes. */
   const busy = phase !== "idle";
-  const staged = fields.stages.length > 0;
-  const change = (next: QuoteFields) => { if (!busy) setFields(next); };
-  const check = checkQuote(fields, mine);
-  const question = asking !== null && check.ok && check.asks && check.parts === asking.parts && check.price === asking.price ? asking : null;
-  const breakdown = breakdownLine(fields);
+  const locked = lockLine !== null || busy;
+  const v = valuesOf(sheet);
+  const price = priceOf(v);
+  const parts = sheet.mode === "parts";
+  const question = asking && sheet.mode === "total" && asking.parts === linesTotal(v) && asking.total === v.total ? asking : null;
 
-  async function go(draft: QuoteDraft) {
+  /** What the sheet holds, handed over to be kept now; nothing once the offer went (`_keepDraftNow`). */
+  function keepNow() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (!onDraft || sentRef.current) return;
+    const now = valuesOf(latest.current);
+    onDraft(sameValues(now, initial) ? null : now);
+  }
+  // Kept at once when the tab is hidden and when the sheet closes unsent.
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState === "hidden" && timer.current) keepNow(); };
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      keepNow();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** A change to the sheet: drawn again, the last sentence cleared, and the draft kept a moment later (`_edit`). */
+  function edit(next: SheetState) {
+    if (busy) return;
+    setSheet(next);
+    setError(null);
+    if (!onDraft) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(keepNow, QUOTE_DRAFT_SAVE_AFTER_MS);
+  }
+
+  /** «تجاهل»: back to the offer as it is, and the draft not kept (`_discardDraft`). */
+  function discardDraft() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setSheet(sheetOf(initial));
+    setFromDraft(false);
+    setError(null);
+    onDraft?.(null);
+  }
+
+  async function go() {
     setAsking(null);
+    keepNow();
     setError(null);
     setPhase("sending");
     let out: QuoteSent;
     try {
-      out = await send(draft);
+      out = await send(quoteDraftOf(valuesOf(latest.current), mine));
     } catch {
-      out = { ok: false, message: SHEET_PROBLEM.failed };
+      out = { ok: false, message: SHEET.failed };
     }
     if (!out.ok) {
-      // The refusal by name, and the button opened back up.
       setPhase("idle");
       setError(out.message);
       return;
     }
+    sentRef.current = true;
     setPhase("sent");
     onSent();
-    // The ✓ and «تم إرسال عرضك», held long enough to be read; then the sheet closes.
     await new Promise((r) => setTimeout(r, QUOTE_SENT_HOLD_MS));
     onClose();
   }
 
   async function submit() {
     if (busy) return;
-    const now = checkQuote(fields, mine);
-    if (!now.ok) {
-      setError(now.problem);
+    const now = valuesOf(sheet);
+    const datesChanged = now.startsOn !== initial.startsOn || now.endsOn !== initial.endsOn;
+    const problem = quoteSheetProblem(now, today, datesChanged);
+    if (problem) {
+      setError(problem);
       return;
     }
-    // Lines that do not add up to the price are asked about once, not refused (breakdownDisagrees).
-    if (now.asks) {
+    // Lines that do not add up to a typed total are asked about once, not refused (breakdownDisagrees).
+    if (now.mode === "total" && breakdownDisagrees(linesTotal(now), now.total)) {
       setError(null);
-      setAsking({ parts: now.parts, price: now.price });
+      setAsking({ parts: linesTotal(now), total: now.total });
       return;
     }
-    await go(now.draft);
+    await go();
   }
 
-  /** «إرسال كما هو»: the offer as written. */
-  async function sendAnyway() {
-    const now = checkQuote(fields, mine);
-    if (now.ok) await go(now.draft);
-  }
-
-  /** «تعديل»: back to the sheet, nothing sent, the price in hand to change. */
-  function edit() {
+  /** «تعديل»: back to the sheet, nothing sent, the total in hand to change. */
+  function backToSheet() {
     setAsking(null);
-    document.getElementById("offer-price")?.focus();
+    document.getElementById("quote-total")?.focus();
   }
 
-  const total = stagesTotal(fields.stages);
-  const days = stagesDays(fields.stages);
-  const messageLength = codePoints(fields.message);
+  const budgetWords = budget ? priceSentence(budget.budgetMin, budget.budgetMax) : null;
+  const verdict = budget ? budgetVerdict(budget, { price }) : null;
+  const sum = stagesTotal(v.stages);
+  const periodOk = hasPeriod(v) && v.endsOn >= v.startsOn;
+  const left = quickNamesLeft(sheet);
 
   return (
     <>
       <SheetHeader editing={editing} onClose={onClose} />
 
       <div inert={question !== null} className={`space-y-3 px-3.5 py-3.5 transition-opacity duration-medium sm:px-5 ${question ? "opacity-40" : ""}`}>
-        <Section icon="payments" title={SHEET.priceSection} index={0}>
-          <Label htmlFor={staged ? undefined : "offer-price"}>{SHEET.totalLabel}</Label>
-          <HistoryHint />
-          {staged ? (
-            <LockedSum name="total" icon="sum" value={total} format={formatRiyals} empty={SHEET.stagedTotalEmpty} caption={SHEET.stagedTotalCaption} large />
-          ) : (
-            <>
-              <NumberBox id="offer-price" value={fields.price} onChange={(v) => change({ ...fields, price: digitsField(v, 9) })} hint={SHEET.priceHint} suffix={SHEET.riyal} icon="payments" maxLength={9} prominent disabled={busy} />
-              <Caption>{SHEET.priceCaption}</Caption>
-            </>
+        <AnimatePresence initial={false}>
+          {fromDraft && (
+            <motion.div key="draft" data-draft="" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={FADE}
+              className="flex items-center gap-2 rounded-2xl bg-[#e8f3e9] px-3 py-1.5 text-[12.5px] text-[#2e6b33]">
+              <QuoteIcon name="history" className="h-[18px] w-[18px] shrink-0" />
+              <span className="min-w-0 flex-1">{SHEET.draftRestored}</span>
+              <button type="button" onClick={discardDraft} className="min-h-11 shrink-0 rounded-full px-3 font-bold transition-colors duration-fast hover:bg-black/5">{SHEET.draftDiscard}</button>
+            </motion.div>
           )}
-          <div className="mt-3.5">
-            <Label htmlFor={staged ? undefined : "offer-duration"}>{SHEET.daysLabel}</Label>
-            {staged ? (
-              <LockedSum name="days" icon="schedule" value={days} format={(n) => `${n} ${SHEET.day}`} empty={SHEET.stagedDaysEmpty} caption={SHEET.stagedDaysCaption} large={false} />
-            ) : (
-              <NumberBox id="offer-duration" value={fields.duration} onChange={(v) => change({ ...fields, duration: digitsField(v, 4) })} hint={SHEET.daysHint} suffix={SHEET.day} icon="schedule" maxLength={4} disabled={busy} />
-            )}
-          </div>
-        </Section>
+        </AnimatePresence>
 
-        <Section icon="factCheck" title={SHEET.termsSection} index={1}>
-          <Label>{SHEET.materialsLabel}</Label>
-          <ChoiceRow<QuoteMaterials>
-            name="materials"
-            options={MATERIALS_CHOICES}
-            selected={fields.materials}
-            label={(o) => MATERIALS_CHOICE_LABEL[o]}
-            onPick={(o) => change({ ...fields, materials: o })}
-            disabled={busy}
-          />
-        </Section>
-
-        <Section icon="receipt" title={SHEET.costSection} note={SHEET.costNote} index={2}>
-          {/* Two by two: four full rows were the tallest part of the sheet. */}
-          <div className="grid grid-cols-2 gap-2">
-            {COST_LINES.map((k) => (
-              <NumberBox key={k} value={fields[k]} onChange={(v) => change(typeLine(fields, k, v))} hint={COST_HINT[k]} suffix={SHEET.riyal} icon={COST_ICON[k]} maxLength={9} compact disabled={busy} />
-            ))}
-          </div>
-          {breakdown && (
-            <p data-breakdown={breakdown.disagrees ? "disagrees" : "agrees"} className={`mt-2.5 flex items-center gap-1.5 text-[12px] ${breakdown.disagrees ? "text-[#b3261e]" : "text-black/55"}`}>
-              <QuoteIcon name={breakdown.disagrees ? "error" : "sum"} className="h-[15px] w-[15px] shrink-0" />
-              <span>{breakdown.text}</span>
+        <Section icon="payments" title={SHEET.priceSection} index={0}>
+          <ChoiceRow name="mode" options={["total", "parts"] as const} selected={sheet.mode}
+            label={(m) => (m === "total" ? SHEET.totalMode : SHEET.partsMode)} onPick={(m) => edit(pickMode(sheet, m))} disabled={locked} />
+          {lockLine && (
+            <p data-lock="" className="mt-2 flex items-start gap-1.5 rounded-xl bg-[#fff4e0] px-2.5 py-2 text-[12px] text-[#9a5b00]">
+              <QuoteIcon name="lock" className="mt-px h-[15px] w-[15px] shrink-0" />{lockLine}
             </p>
           )}
-        </Section>
-
-        <Section icon="timeline" title={SHEET.shapeSection} index={3}>
-          <ChoiceRow<boolean>
-            name="shape"
-            options={[false, true]}
-            selected={staged}
-            label={(o) => (o ? SHEET.staged : SHEET.lumpSum)}
-            onPick={(o) => change(pickStaged(fields, o))}
-            disabled={busy}
-          />
-          {staged ? (
-            <div className="mt-1">
-              <AnimatePresence initial={false}>
-                {fields.stages.map((st, i) => (
-                  <motion.div
-                    key={st.id}
-                    layout
-                    initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.96, transition: FADE }}
-                    transition={SHEET_SPRING}
-                    className="mt-2.5 rounded-xl border border-[#e3e9e5] bg-[#f4f7f5] p-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[12px] font-bold text-black/55">{stageHeading(i)}</span>
-                      {fields.stages.length > 1 && (
-                        <button type="button" aria-label="حذف" disabled={busy} onClick={() => change(removeStage(fields, i))} className="grid h-7 w-7 place-items-center rounded-full text-black/40 transition-colors hover:bg-black/5 hover:text-black/70">
-                          <QuoteIcon name="close" className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                    <input className={`${field} mt-1.5`} value={st.title} maxLength={MAX_STAGE_TITLE} placeholder={SHEET.stageTitleHint} aria-label={SHEET.stageTitleHint} disabled={busy} onChange={(e) => change(editStage(fields, i, { title: e.target.value }))} />
-                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                      {([["amount", SHEET.stageAmountHint, SHEET.riyal, st.amount > 0 ? String(Math.round(st.amount)) : "", 9], ["durationDays", SHEET.stageDaysHint, SHEET.day, st.durationDays > 0 ? String(st.durationDays) : "", 4]] as const).map(([key, hint, suffix, value, max]) => (
-                        <div key={key} className="flex items-center rounded-lg bg-white ring-1 ring-black/[0.06] focus-within:ring-2 focus-within:ring-accent/45">
-                          <input data-stage={`${key}-${i}`} inputMode="numeric" dir="ltr" className="min-w-0 flex-1 bg-transparent px-3 py-2 text-right text-[14px] tabular-nums outline-none placeholder:text-[12.5px] placeholder:text-black/35" value={value} maxLength={max} placeholder={hint} aria-label={hint} disabled={busy} onChange={(e) => change(editStage(fields, i, { [key]: e.target.value }))} />
-                          <span className="pe-2.5 text-[11px] text-black/45">{suffix}</span>
-                        </div>
-                      ))}
-                    </div>
-                    <textarea className={`${field} mt-1.5 resize-none`} rows={2} value={st.note} maxLength={MAX_STAGE_NOTE} placeholder={SHEET.stageNoteHint} aria-label={SHEET.stageNoteHint} disabled={busy} onChange={(e) => change(editStage(fields, i, { note: e.target.value }))} />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-              <div className="mt-2 flex items-center gap-2">
-                {fields.stages.length < MAX_PROPOSED_STAGES && (
-                  <button type="button" disabled={busy} onClick={() => change(addStage(fields))} className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12.5px] font-semibold text-accent transition-[background-color,transform,scale] duration-fast hover:bg-accent/[0.08] active:scale-95">
-                    <QuoteIcon name="plus" className="h-4 w-4" />
-                    {SHEET.addStage}
-                  </button>
-                )}
-                <span data-stages-line="" className="min-w-0 flex-1 text-left text-[12px] text-black/55">{stagesLine(fields.stages)}</span>
+          <div className="mt-3"><HistoryHint /></div>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <Label htmlFor="quote-total">{SHEET.totalLabel}</Label>
+            {budgetWords && <span data-budget="" className="mb-1.5 text-[12px] text-black/55">{sheetLine.budget(budgetWords)}</span>}
+          </div>
+          {parts ? (
+            <div data-sum="parts">
+              <div className="flex items-center gap-2 rounded-xl bg-[#e6f0e9] px-3 py-3">
+                <span className="text-accent"><QuoteIcon name="sum" className="h-[18px] w-[18px]" /></span>
+                <span className="min-w-0 flex-1">
+                  {linesTotal(v) > 0 ? <RollingNumber value={linesTotal(v)} format={formatRiyals} className="text-[19px] font-bold text-accent" /> : <span className="text-[15px] text-black/45">—</span>}
+                </span>
               </div>
+              <Caption>{SHEET.partsCaption}</Caption>
             </div>
           ) : (
-            <div className="mt-3">
-              {/* «سعر المشروع كاملًا»: the same number as the total at the top — one field's value, two places. */}
-              <Label htmlFor="offer-price-whole">{SHEET.wholeLabel}</Label>
-              <NumberBox id="offer-price-whole" value={fields.price} onChange={(v) => change({ ...fields, price: digitsField(v, 9) })} hint={SHEET.wholeHint} suffix={SHEET.riyal} icon="home" maxLength={9} disabled={busy} />
-              <Caption>{SHEET.wholeCaption}</Caption>
+            <AmountBox id="quote-total" field="total" value={sheet.total} onChange={(t) => edit({ ...sheet, total: t })} hint={SHEET.priceHint} prominent disabled={locked} />
+          )}
+          <AnimatePresence initial={false}>
+            {verdict && (
+              <motion.p key={verdict.tone} data-verdict={verdict.tone} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={FADE}
+                className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-[12px] font-semibold ${verdict.tone === "within" ? "bg-[#e6f0e9] text-accent" : "bg-[#fff4e0] text-[#b07a05]"}`}>
+                {verdict.label}
+              </motion.p>
+            )}
+          </AnimatePresence>
+
+          <div className="mt-3"><Label>{parts ? SHEET.partsLines : SHEET.totalLines}</Label></div>
+          <AnimatePresence initial={false}>
+            {sheet.lines.map((row, i) => (
+              <motion.div key={row.key} data-line={i} layout="position" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 12 }} transition={FADE}
+                className="mb-2 flex items-center gap-1.5">
+                <input value={row.label} maxLength={MAX_LINE_LABEL} disabled={busy} placeholder={SHEET.lineLabelHint} aria-label={SHEET.lineLabelHint}
+                  onChange={(e) => edit({ ...sheet, lines: sheet.lines.map((l) => (l.key === row.key ? { ...l, label: e.target.value } : l)) })}
+                  className={`${plain} flex-[5] bg-[#f1f4f2]`} />
+                <div className="min-w-0 flex-[4]">
+                  <AmountBox field={`line-${i}`} value={row.amount} hint={SHEET.lineAmountHint} disabled={locked}
+                    onChange={(t) => edit({ ...sheet, lines: sheet.lines.map((l) => (l.key === row.key ? { ...l, amount: t } : l)) })} />
+                </div>
+                <RemoveButton label={SHEET.removeLine} disabled={locked} onPress={() => edit({ ...sheet, lines: sheet.lines.filter((l) => l.key !== row.key) })} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+          {sheet.lines.length < MAX_PRICE_LINES && (
+            <>
+              <AddButton name="line" label={SHEET.addLine} disabled={busy} onPress={() => edit(addLine(sheet))} />
+              {left.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {left.map((name) => (
+                    <motion.button key={name} type="button" data-quick={name} disabled={busy} onClick={() => edit(addLine(sheet, name))} whileTap={{ scale: 0.95 }}
+                      className="min-h-9 rounded-full bg-[#e6f0e9] px-3 text-[12px] text-accent transition-colors duration-fast hover:bg-[#d7e8dc]">{name}</motion.button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          {!parts && linesTotal(v) > 0 && <Caption>{sheetLine.linesSum(linesTotal(v))}</Caption>}
+        </Section>
+
+        <Section icon="schedule" title={SHEET.periodSection} index={1}>
+          {asked && (
+            <p data-asked-start="" className="mb-2 flex items-start gap-1.5 text-[12px] text-black/60">
+              <QuoteIcon name="schedule" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />{sheetLine.askedStart(asked)}
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <CalendarPopover value={sheet.startsOn} today={today} {...pickerOf(startWindow(sheet, today))} heading={SHEET.startsOn} label={SHEET.startsOn}
+              format={(d) => quoteDayLabel(d, today)} disabled={busy} onChange={(d) => edit(pickStart(sheet, d))} id="quote-starts-on" />
+            <CalendarPopover value={sheet.endsOn} today={today} {...pickerOf(endWindow(sheet, today))} heading={SHEET.endsOn} label={SHEET.endsOn}
+              format={(d) => quoteDayLabel(d, today)} disabled={busy} onChange={(d) => edit(pickEnd(sheet, d))} id="quote-ends-on" />
+          </div>
+          {periodOk && (
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              <span data-period-days="" className="text-[12.5px] font-semibold text-accent">{sheetLine.periodDays(quotePeriodDays(v.startsOn, v.endsOn))}</span>
+              <button type="button" disabled={busy} onClick={() => edit(clearPeriod(sheet))} className="min-h-11 rounded-full px-3 text-[12px] text-black/55 hover:bg-black/5">{SHEET.clearPeriod}</button>
             </div>
           )}
+          <Caption>{SHEET.periodHint}</Caption>
+          {!hasPeriod(v) && wasDays > 0 && <Caption>{sheetLine.wasDays(wasDays)}</Caption>}
+          {hasPeriod(v) && initial.startsOn === v.startsOn && v.startsOn < today && <Caption>{sheetLine.startedOn(v.startsOn, today)}</Caption>}
+        </Section>
+
+        <Section icon="timeline" title={SHEET.stagesSection} index={2}>
+          <Caption>{SHEET.stagesEqual}</Caption>
+          <Caption>{SHEET.stagesLater}</Caption>
+          <div className="mt-2" />
+          <AnimatePresence initial={false}>
+            {sheet.stages.map((row, i) => {
+              const from = stageFrom(sheet, i);
+              const outside = stageOutside(sheet, i);
+              const end = row.stage.endsOn ?? "";
+              const win = stageWindow(sheet, row.key);
+              return (
+                <motion.div key={row.key} data-stage={row.stage.id} layout="position" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 12 }} transition={FADE}
+                  className={`mb-2 rounded-xl border p-2.5 ${outside ? "border-red-300 bg-[#fdecea]/60" : "border-[#e3e9e5] bg-[#f4f7f5]"}`}>
+                  <div className="flex items-center gap-1.5">
+                    <input value={row.title} maxLength={MAX_STAGE_TITLE} disabled={busy} placeholder={SHEET.stageTitleHint} aria-label={SHEET.stageTitleHint}
+                      onChange={(e) => edit({ ...sheet, stages: sheet.stages.map((r) => (r.key === row.key ? { ...r, title: e.target.value } : r)) })}
+                      className={`${plain} bg-white`} />
+                    <RemoveButton label={SHEET.removeStage} disabled={locked} onPress={() => edit({ ...sheet, stages: sheet.stages.filter((r) => r.key !== row.key) })} />
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                    <AmountBox field={`stage-${i}`} white value={row.amount} hint={SHEET.stageAmountHint} disabled={locked}
+                      onChange={(t) => edit({ ...sheet, stages: sheet.stages.map((r) => (r.key === row.key ? { ...r, amount: t } : r)) })} />
+                    <CalendarPopover value={end} today={today} {...(win ? pickerOf(win) : {})} heading={SHEET.stageEndHelp} label={SHEET.endsOn}
+                      format={(d) => quoteDayLabel(d, today)} disabled={busy || !win} invalid={outside} onChange={(d) => edit(pickStageEnd(sheet, row.key, d))} />
+                  </div>
+                  {from !== null && !outside && <Caption>{sheetLine.stageFromTo(from, end, today)}</Caption>}
+                  {end === "" && row.stage.durationDays > 0 && <Caption>{sheetLine.stageWas(row.stage.durationDays)}</Caption>}
+                  {outside && <p className="mt-1.5 text-[11.5px] text-red-700">{SHEET.stageOutside}</p>}
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+          {sheet.stages.length > 0 && price > 0 && (
+            <p data-stages-sum="" className="mb-1 text-[12px] font-semibold text-black/60">{sheetLine.stagesSum(sum, price)}</p>
+          )}
+          {sheet.stages.length >= MAX_PROPOSED_STAGES ? (
+            <Caption>{SHEET.stagesMore}</Caption>
+          ) : !canStage(sheet) ? (
+            <>
+              <AddButton name="stage" label={SHEET.addStage} disabled onPress={() => undefined} />
+              <Caption>{SHEET.stagesWait}</Caption>
+            </>
+          ) : (
+            <AddButton name="stage" label={SHEET.addStage} disabled={busy} onPress={() => edit(addStage(sheet))} />
+          )}
+        </Section>
+
+        <Section icon="checkCircle" title={SHEET.warrantySection} index={3}>
+          <input value={sheet.warranty} maxLength={MAX_WARRANTY_LENGTH} disabled={busy} placeholder={SHEET.warrantyHint} aria-label={SHEET.warrantySection}
+            onChange={(e) => edit({ ...sheet, warranty: e.target.value })} className={`${plain} bg-[#f1f4f2]`} />
         </Section>
 
         <Section icon="chat" title={SHEET.messageSection} index={4}>
-          <textarea
-            id="offer-message"
-            rows={4}
-            maxLength={MAX_QUOTE_MESSAGE}
-            value={fields.message}
-            disabled={busy}
-            placeholder={SHEET.messageHint}
-            aria-label={SHEET.messageSection}
-            onChange={(e) => change({ ...fields, message: e.target.value })}
-            className="w-full resize-y rounded-xl bg-[#f1f4f2] p-3 text-[14px] leading-relaxed text-black/85 outline-none ring-1 ring-transparent transition-[box-shadow,background-color] duration-fast placeholder:text-[12.5px] placeholder:text-black/35 focus:bg-white focus:ring-2 focus:ring-accent/45 disabled:opacity-60"
-          />
-          <p dir="ltr" className="mt-1 text-left text-[11px] tabular-nums text-black/40">{messageLength}/{MAX_QUOTE_MESSAGE}</p>
+          <textarea value={sheet.message} maxLength={MAX_QUOTE_MESSAGE} rows={4} disabled={busy} placeholder={SHEET.messageHint} aria-label={SHEET.messageSection}
+            onChange={(e) => edit({ ...sheet, message: e.target.value })} className={`${plain} resize-none bg-[#f1f4f2] leading-6`} />
+          <p className="mt-1 text-left text-[11px] tabular-nums text-black/40">{codePoints(sheet.message)}/{MAX_QUOTE_MESSAGE}</p>
         </Section>
       </div>
 
-      {/* What is wrong with the sheet, then «إرسال العرض»: pinned under the sections. */}
+      {/* A line of what is being sent, what is wrong with the sheet, then «إرسال العرض»: pinned under the sections. */}
       <footer className="sticky bottom-0 z-10 mt-auto border-t border-[#e3e9e5] bg-white/85 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2.5 shadow-[0_-2px_12px_rgba(0,0,0,0.06)] backdrop-blur-xl backdrop-saturate-150">
         <AnimatePresence mode="wait" initial={false}>
           {question ? (
-            <motion.div
-              key="question"
-              role="alertdialog"
-              aria-labelledby="offer-breakdown-title"
-              aria-describedby="offer-breakdown-body"
-              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); edit(); } }}
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 10 }}
-              transition={SHEET_SPRING}
-              className="py-1"
-            >
+            <motion.div key="question" role="alertdialog" aria-labelledby="offer-breakdown-title" aria-describedby="offer-breakdown-body"
+              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); backToSheet(); } }}
+              initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} transition={SHEET_SPRING} className="py-1">
               <p id="offer-breakdown-title" className="flex items-center gap-2 font-bold text-black/85">
                 <span className="text-[#b3261e]"><QuoteIcon name="error" className="h-[18px] w-[18px]" /></span>
                 {BREAKDOWN_MISMATCH_TITLE}
               </p>
-              <p id="offer-breakdown-body" className="mt-1.5 text-[13px] leading-6 text-black/60">{breakdownMismatchText(question.parts, question.price)}</p>
+              <p id="offer-breakdown-body" className="mt-1.5 text-[13px] leading-6 text-black/60">{breakdownMismatchText(question.parts, question.total)}</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <button type="button" onClick={sendAnyway} className="btn btn-primary px-4 text-sm">{BREAKDOWN_SEND_ANYWAY}</button>
+                <button type="button" onClick={() => void go()} className="btn btn-primary px-4 text-sm">{BREAKDOWN_SEND_ANYWAY}</button>
                 {/* Focused on arrival: the answer that sends nothing. */}
-                <button type="button" autoFocus onClick={edit} className="btn btn-outline px-4 text-sm">{BREAKDOWN_EDIT}</button>
+                <button type="button" autoFocus onClick={backToSheet} className="btn btn-outline px-4 text-sm">{BREAKDOWN_EDIT}</button>
               </div>
             </motion.div>
           ) : (
             <motion.div key="send" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={FADE}>
+              <p data-summary="" className="mb-2 text-center text-[12.5px] font-semibold text-black/65">{summaryLine(v, today)}</p>
               <AnimatePresence initial={false}>
                 {error && (
-                  <motion.div
-                    key="error"
-                    role="alert"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={FADE}
-                    className="mb-2 flex items-start gap-1.5 rounded-[10px] bg-[#fdecea] px-2.5 py-2 text-[12.5px] text-red-700"
-                  >
+                  <motion.div key="error" role="alert" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={FADE}
+                    className="mb-2 flex items-start gap-1.5 rounded-[10px] bg-[#fdecea] px-2.5 py-2 text-[12.5px] text-red-700">
                     <QuoteIcon name="error" className="mt-px h-4 w-4 shrink-0" />
                     <span>{error}</span>
                   </motion.div>
@@ -568,3 +657,6 @@ export function QuoteSheetBody({
     </>
   );
 }
+
+/** A day window as the picker takes it: where an empty one opens, its first and last day. */
+const pickerOf = (w: { initial: string; first: string; last: string }) => ({ opensOn: w.initial, min: w.first, max: w.last });

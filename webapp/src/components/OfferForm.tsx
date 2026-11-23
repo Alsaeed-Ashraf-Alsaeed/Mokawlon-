@@ -39,6 +39,12 @@ export function OfferForm(props: {
   slug: string;
   /** The project still takes offers; when not, a filed quote is still said, and nothing else is offered. */
   takesOffers?: boolean;
+  /** The customer's budget and «موعد البدء», as the page shows them, for the sheet (4c4af9409). */
+  budgetMin?: number | null;
+  budgetMax?: number | null;
+  startWindow?: string | null;
+  /** Whose draft the sheet keeps in this browser; '' or absent keeps none. */
+  draftAccount?: string;
 }) {
   const takesOffers = props.takesOffers ?? true;
   const uid = useUidCookie();

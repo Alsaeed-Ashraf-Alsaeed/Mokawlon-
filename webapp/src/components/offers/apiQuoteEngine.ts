@@ -45,6 +45,8 @@ export const apiQuoteEngine: QuoteEngine = {
       isNew: sent.data.isNew,
       quote: applicationFromMine({
         ...quoteBody(terms),
+        // The days as the server keeps them: the period's, else the offer's own.
+        durationDays: terms.durationDays,
         id: sent.data.id,
         status: sent.data.status,
         filedAt: existing?.date ?? "",

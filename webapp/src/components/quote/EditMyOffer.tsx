@@ -20,20 +20,41 @@ import { motion } from "motion/react";
 import { loadQuoteEngine } from "@/components/offers/quoteChoice";
 import type { QuoteProject } from "@/components/offers/quoteEngine";
 import type { QuoteDraft } from "@/lib/api/quotes";
-import type { Application } from "@/lib/models/application";
+import { awaitingRoundFrom, type Application } from "@/lib/models/application";
+import { riyadhToday } from "@/lib/models/quoteTerms";
 import { readBidDefaults } from "@/lib/prefs";
-import { QuoteSheet, type QuoteSent } from "./QuoteSheet";
+import { QuoteSheet, type QuoteSent, type SheetContext } from "./QuoteSheet";
 import { QuoteIcon } from "./quoteIcons";
 import { BAR } from "./myQuoteStanding";
-import { SHEET_PROBLEM, fieldsFor, type QuoteFields } from "./quoteSheetModel";
+import {
+  SHEET,
+  forgetQuoteDraft,
+  initialValues,
+  lockLineOf,
+  quoteDraftBase,
+  readQuoteDraft,
+  wasDaysOf,
+  writeQuoteDraft,
+  type QuoteSheetValues,
+} from "./quoteSheetModel";
 import { SentNote } from "./SentNote";
 
-export function EditMyOffer({ requestId, filed }: { requestId: string; filed: boolean }) {
+export function EditMyOffer({ requestId, filed, budgetMin = 0, budgetMax = 0, startWindow = null, draftAccount = "" }: {
+  requestId: string;
+  filed: boolean;
+  /** The customer's budget and «موعد البدء», as the page shows them, for the sheet (4c4af9409). */
+  budgetMin?: number | null;
+  budgetMax?: number | null;
+  startWindow?: string | null;
+  /** Whose draft the sheet keeps in this browser; '' keeps none. */
+  draftAccount?: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [opening, setOpening] = useState(0);
   const [mine, setMine] = useState<Application | null>(null);
-  const [initial, setInitial] = useState<QuoteFields | null>(null);
+  const [initial, setInitial] = useState<QuoteSheetValues | null>(null);
+  const [context, setContext] = useState<SheetContext>({ today: riyadhToday(), lockLine: null, wasDays: 0 });
   const [failed, setFailed] = useState(false);
   const [told, setTold] = useState(false);
   // On the new backend the project is addressed by its id and the API knows the contractor from the session.
@@ -50,8 +71,21 @@ export function EditMyOffer({ requestId, filed }: { requestId: string; filed: bo
         setFailed(true);
         return;
       }
-      setMine(opened.existing);
-      setInitial(fieldsFor(opened.existing, readBidDefaults()));
+      const mine = opened.existing;
+      const base = quoteDraftBase(mine);
+      setMine(mine);
+      setContext({
+        today: riyadhToday(),
+        // A price round that waits for an answer holds the price and every amount (0501's round_open).
+        lockLine: lockLineOf(mine, mine ? awaitingRoundFrom(mine) : null),
+        wasDays: wasDaysOf(mine),
+        budget: { budgetMin: budgetMin ?? 0, budgetMax: budgetMax ?? 0 },
+        startWindow,
+        // The draft kept for this project, when the offer has not changed since it began.
+        draft: readQuoteDraft(draftAccount, requestId, base),
+        onDraft: (v) => (v ? writeQuoteDraft(draftAccount, requestId, base, v) : forgetQuoteDraft(draftAccount, requestId)),
+      });
+      setInitial(initialValues(mine, readBidDefaults().message));
     } catch {
       setFailed(true);
     }
@@ -69,9 +103,10 @@ export function EditMyOffer({ requestId, filed }: { requestId: string; filed: bo
       const out = await (await loadQuoteEngine()).file(project, "", draft, mine);
       if (!out.ok) return { ok: false, message: out.message };
       setMine(out.quote);
+      forgetQuoteDraft(draftAccount, requestId);
       return { ok: true };
     } catch {
-      return { ok: false, message: SHEET_PROBLEM.failed };
+      return { ok: false, message: SHEET.failed };
     }
   }
 
@@ -94,6 +129,7 @@ export function EditMyOffer({ requestId, filed }: { requestId: string; filed: bo
         editing={filed}
         mine={mine}
         initial={initial}
+        context={context}
         loadFailed={failed}
         onRetry={() => void read()}
         send={send}

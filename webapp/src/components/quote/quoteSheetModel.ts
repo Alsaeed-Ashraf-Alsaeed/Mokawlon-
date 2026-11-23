@@ -1,54 +1,56 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+
 /**
- * The contractor's quote sheet («تقديم عرض سعر» / «تعديل عرضك») as rules, with no React in them: the app's
- * `mobile-app/lib/ui/widgets/quotes/quote_form.dart` (QuoteFormSheet, stagesTotal, stagesDays, kQuoteSentHold) and the
- * send of `applications_section.dart`'s `_openApplySheet` at 74970d0a, field for field and sentence for sentence. The
- * sheet (QuoteSheet.tsx) draws these and calls them; a test holds every word here to the Dart.
+ * The contractor's offer sheet («تقديم عرض سعر» / «تعديل عرضك») as rules, with no React in them: the app's
+ * `mobile-app/lib/ui/widgets/quotes/quote_form.dart` at 945127ae0, 4c4af9409 and 1e18f6ba2 (QuoteSheetValues,
+ * quoteSheetProblem, stagesByEnd, the sheet's moves) and the send of applications_section.dart's `_openApplySheet`, field
+ * for field and sentence for sentence (the owner, 20-21 Nov 2026: «the user has three choices for the price … first
+ * section is money second section is the perid … then the miles stones … last section is the messgae»).
  *
- * What the app's sheet no longer asks, and so neither does this one:
- *   * no tax (36c9ebfd, the owner, 18 Nov 2026: «can you remove them all?»): «الضريبة» is not asked or shown. A new
- *     offer files `vat` «unspecified»; an edit files back what the offer already held, so nothing stored is changed.
- *   * no validity window (6ebdb435, the owner, 16 Nov 2026: «the offer should never expire»): «السعر ساري لمدة» is gone,
- *     and a new or edited offer files `validDays` 0, whatever an older offer carried.
- *
- * And what it fills for the contractor (969f2cee, 08bc3eff, the owner, 15 Nov 2026): a cost line typed fills the total
- * with the lines' sum; with milestones the total is their prices added up and «مدة التنفيذ» their days, drawn locked,
- * and those sums are what is FILED, never a field — an edit of a staged offer filed with an older price cannot send two
- * totals.
+ * Sections, in order: «السعر» (one choice at the top, «سعر إجمالي» or «سعر بالبنود», and the contractor's own lines),
+ * «مدة التنفيذ» (a start and an end day), «المراحل (اختياري)» (a name, a price and an end day each), «الضمان (اختياري)»,
+ * «رسالتك للعميل». Gone: «شروط السعر», «طريقة العرض», the four fixed cost fields, the days field, a milestone's
+ * description and days. The sheet (QuoteSheet.tsx) draws these and calls them; a test holds every word here to the Dart.
  */
 import type { QuoteDraft } from "@/lib/api/quotes";
 import { keepDigits } from "@/lib/digits";
-import { breakdownDisagrees, riyals } from "@/lib/models/offerBreakdown";
+import { groupDigits } from "@/lib/models/boardFilters";
+import { riyals } from "@/lib/models/offerBreakdown";
 import { formatRiyals } from "@/lib/models/priceTalk";
 import { nextStageId } from "@/lib/stageIds";
 import {
+  MAX_PRICE_LINES,
   MAX_PROPOSED_STAGES,
   MAX_QUOTE_DURATION_DAYS,
   MAX_QUOTE_PRICE,
-  stageProblem,
+  hasPeriod as offerHasPeriod,
+  shownPriceLines,
   type Application,
   type ProposedStage,
-  type QuoteMaterials,
+  type QuotePriceLine,
+  type QuotePriceMode,
 } from "@/lib/models/application";
+import { quoteDay, quoteDayLabel, quoteDayPlus, quoteDaysLabel, quotePeriodDays } from "@/lib/models/quoteTerms";
 
 /** How long the ✓ and «تم إرسال عرضك» stay on the sheet before it closes (`kQuoteSentHold`, 1.3 s). */
 export const QUOTE_SENT_HOLD_MS = 1300;
-
-/** The message the app's form takes: at least ten characters (the send's check), at most 500 (its field's maxLength). */
+/** The message: at least ten characters (the check), at most 500 (its field's maxLength). */
 export const MIN_QUOTE_MESSAGE = 10;
 export const MAX_QUOTE_MESSAGE = 500;
-
-/** A milestone's name and note, as the field and the column take them (`ProposedStage.maxTitleLength`, `maxNoteLength`). */
+/** A milestone's name, at most (`ProposedStage.maxTitleLength`). */
 export const MAX_STAGE_TITLE = 120;
-export const MAX_STAGE_NOTE = 280;
+/** An amount field's digits, at most (`GroupedDigitsFormatter(9)`). */
+export const AMOUNT_DIGITS = 9;
+/** How long after the last change the draft is kept (`kQuoteDraftSaveAfter`), and for how long (`kQuoteDraftKeptFor`). */
+export const QUOTE_DRAFT_SAVE_AFTER_MS = 600;
+export const QUOTE_DRAFT_KEPT_FOR_MS = 7 * 24 * 3600 * 1000;
 
-/** What a staged bid costs: its milestones' prices added up (`stagesTotal`). The total drawn and the price filed. */
-export const stagesTotal = (stages: readonly ProposedStage[]): number => stages.reduce((n, s) => n + s.amount, 0);
-
-/** How long a staged bid takes: its milestones' days added up (`stagesDays`). «مدة التنفيذ» drawn and filed. */
-export const stagesDays = (stages: readonly ProposedStage[]): number => stages.reduce((n, s) => n + s.durationDays, 0);
+/** The names a line can be added by with one tap (`kQuickLineNames`), and the two rows a new offer opens with
+ *  (`kFirstLineNames`): NAMES, not hints, editable and removable. */
+export const QUICK_LINE_NAMES = ["المصنعية", "المواد", "المعدات", "النقل", "التصاريح"] as const;
+export const FIRST_LINE_NAMES = ["المصنعية", "المواد"] as const;
 
 /** Every word the sheet says, as quote_form.dart and applications_section.dart say it. */
 export const SHEET = {
@@ -56,254 +58,485 @@ export const SHEET = {
   titleEdit: "تعديل عرضك",
   close: "إغلاق",
   intro: "العروض التي تحمل سعرًا ومدة تصل للعميل مرتبة وقابلة للمقارنة.",
-  priceSection: "السعر والمدة",
-  termsSection: "شروط السعر",
-  costSection: "تفصيل التكلفة (اختياري)",
-  costNote: "العميل يقارن رقمك برقم غيرك. التفصيل يشرح الفرق بدل أن يخمّنه",
-  shapeSection: "طريقة العرض",
-  messageSection: "رسالتك للعميل",
+  priceSection: "السعر",
+  totalMode: "سعر إجمالي",
+  partsMode: "سعر بالبنود",
   totalLabel: "السعر الإجمالي",
   priceHint: "اتركه فارغًا إذا كان السعر بعد المعاينة",
-  priceCaption: "يُملأ تلقائيًا من تفصيل التكلفة، ويمكنك تعديله",
-  daysLabel: "مدة التنفيذ",
-  daysHint: "اختياري",
-  materialsLabel: "المواد",
-  labour: "المصنعية",
-  materialsCost: "المواد",
-  equipment: "المعدات",
-  other: "أخرى (نقل، تصاريح)",
-  lumpSum: "عرض إجمالي",
-  staged: "عرض على مراحل",
-  wholeLabel: "سعر المشروع كاملًا",
-  wholeHint: "اكتب سعر المشروع كاملًا",
-  wholeCaption: "هو نفسه السعر الإجمالي في الأعلى",
+  partsCaption: "يُحسب تلقائيًا من مجموع البنود",
+  partsLines: "البنود",
+  totalLines: "تفصيل السعر (اختياري)",
+  addLine: "أضف بندًا",
+  lineLabelHint: "اسم البند",
+  lineAmountHint: "المبلغ",
+  removeLine: "حذف البند",
+  periodSection: "مدة التنفيذ",
+  startsOn: "تاريخ البدء",
+  endsOn: "تاريخ الانتهاء",
+  clearPeriod: "مسح",
+  periodHint: "اتركها فارغة إذا كانت المدة بعد المعاينة",
+  stagesSection: "المراحل (اختياري)",
+  stagesEqual: "مجموع أسعار المراحل يجب أن يساوي السعر الإجمالي",
+  stagesLater: "يمكنك ترك المراحل الآن وإضافتها بعد قبول العرض من المحادثة",
+  stagesMore: "يمكنك إضافة المزيد بعد قبول العرض من المحادثة",
+  addStage: "أضف مرحلة",
+  stagesWait: "حدد السعر والمدة أولًا لتقسيمهما على مراحل",
   stageTitleHint: "اسم المرحلة",
   stageAmountHint: "السعر",
-  stageDaysHint: "المدة بالأيام",
-  stageNoteHint: "ماذا تشمل هذه المرحلة؟",
-  addStage: "أضف مرحلة",
-  stagedTotalEmpty: "يظهر هنا مجموع أسعار المراحل",
-  stagedTotalCaption: "يُحسب تلقائيًا من مجموع أسعار المراحل",
-  stagedDaysEmpty: "يظهر هنا مجموع أيام المراحل",
-  stagedDaysCaption: "يُحسب تلقائيًا من مجموع أيام المراحل",
-  messageHint: "خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر",
+  removeStage: "حذف المرحلة",
+  stageEndHelp: "تاريخ انتهاء المرحلة",
+  stageOutside: "تاريخ الانتهاء خارج مدة التنفيذ",
+  warrantySection: "الضمان (اختياري)",
+  warrantyHint: "مثال: سنتان على العزل، وسنة على السباكة",
+  messageSection: "رسالتك للعميل",
+  messageHint: "خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر وما لا يشمله",
+  afterVisit: "السعر بعد المعاينة",
   riyal: "ريال",
-  day: "يوم",
+  pickerCancel: "إلغاء",
+  pickerDone: "تم",
+  draftRestored: "استعدنا مسودة عرضك غير المرسل",
+  draftDiscard: "تجاهل",
   send: "إرسال العرض",
   sent: "تم إرسال عرضك",
   /** The page's line once the sheet closed on a completed write (the app's SnackBar). */
   told: "تم إرسال عرضك للعميل",
-} as const;
-
-/** The refusals the send says before anything goes, word for word. */
-export const SHEET_PROBLEM = {
-  message: "اكتب رسالة أوضح للعميل",
-  stagedPrice: "مجموع أسعار المراحل أكبر من الحد المسموح",
-  price: "اكتب سعرًا صحيحًا بالأرقام",
-  stagedDays: "مجموع أيام المراحل أكبر من الحد المسموح",
-  days: "اكتب مدة صحيحة بالأيام",
-  lines: "اكتب بنود التكلفة بالأرقام",
   /** A write that failed with no sentence of its own (the sheet's catch-all). */
   failed: "تعذر إرسال عرضك، حاول مرة أخرى",
+  /** While a price round waits (`_openApplySheet`'s lockLine): the contractor's turn, or the customer's. */
+  lockMine: "ردّ على السعر المقترح أولًا من «مسار عرضك»",
+  lockTheirs: "بانتظار رد العميل على سعرك",
 } as const;
 
-/** «المرحلة 2». */
-export const stageHeading = (i: number): string => `المرحلة ${i + 1}`;
-
-/** The three answers to «المواد», in the app's order and in its words (`QuoteMaterials.label`). */
-export const MATERIALS_CHOICES: readonly QuoteMaterials[] = ["unspecified", "included", "excluded"];
-export const MATERIALS_CHOICE_LABEL: Readonly<Record<QuoteMaterials, string>> = {
-  unspecified: "لم يحدد",
-  included: "شامل المواد",
-  excluded: "مصنعية فقط",
+/** The lines the sheet builds round a number or a day, each the Dart's interpolation. */
+export const sheetLine = {
+  linesSum: (sum: number) => `مجموع البنود ${formatRiyals(sum)}`,
+  budget: (sentence: string) => `ميزانية العميل: ${sentence}`,
+  askedStart: (asked: string) => `موعد البدء الذي طلبه العميل: ${asked}`,
+  periodDays: (days: number) => `المدة: ${quoteDaysLabel(days)}`,
+  wasDays: (days: number) => `كانت المدة في عرضك ${quoteDaysLabel(days)}`,
+  startedOn: (day: string, today: string) => `بدأت المدة في ${quoteDayLabel(day, today)}`,
+  stagesSum: (sum: number, price: number) => `مجموع المراحل ${riyals(sum)} من ${riyals(price)} · المتبقي ${formatRiyals(price - sum)}`,
+  stageFromTo: (from: string, to: string, today: string) => `من ${quoteDayLabel(from, today)} إلى ${quoteDayLabel(to, today)}`,
+  stageWas: (days: number) => `كانت ${quoteDaysLabel(days)} · اختر تاريخ الانتهاء`,
 };
 
-/** The sheet's fields as typed: the numbers as their fields hold them (digits, or nothing), the milestones as values. */
-export interface QuoteFields {
+/** The sheet's values as one snapshot: what it opens on, and what it sends (`QuoteSheetValues`). */
+export interface QuoteSheetValues {
   message: string;
-  price: string;
-  duration: string;
-  materials: QuoteMaterials;
-  labour: string;
-  materialsCost: string;
-  equipment: string;
-  other: string;
+  /** The typed total, «سعر إجمالي»'s; 0 when it is left for after the visit. */
+  total: number;
+  mode: QuotePriceMode;
+  /** Every row as typed, an unpriced one included. */
+  lines: QuotePriceLine[];
+  startsOn: string;
+  endsOn: string;
+  /** In end-date order, an undated one (an older offer's) last. */
   stages: ProposedStage[];
+  warranty: string;
 }
 
-/** The four lines of «تفصيل التكلفة», in their grid order. */
-export const COST_LINES = ["labour", "materialsCost", "equipment", "other"] as const;
-export type CostLine = (typeof COST_LINES)[number];
-
-/** A number as the app parses a field (`num.tryParse(text.trim().replaceAll(',', ''))`): null for one that is not. */
-function tryParse(raw: string): number | null {
-  const t = raw.trim().replaceAll(",", "");
-  if (!/^\d+(\.\d+)?$/.test(t)) return null;
-  return Number(t);
-}
-
-/** A field's number, nothing or nonsense as 0 (the sheet's `_parse`). */
-const parsed = (raw: string): number => tryParse(raw) ?? 0;
-
-/** A field's digits only, Arabic-Indic folded, cut to its maxLength (the app's digitsOnly formatter and maxLength). */
-export const digitsField = (raw: string, max: number): string => keepDigits(raw).slice(0, max);
-
-/** The sheet opened: on what was sent for an edit, never overwritten by a default; on the contractor's standing answers
- *  for a new offer (`_openApplySheet`). */
-export function fieldsFor(mine: Application | null, defaults: { message: string; materials: QuoteMaterials }): QuoteFields {
-  const money = (v: number) => (v > 0 ? String(Math.round(v)) : "");
-  return {
-    message: mine ? mine.message : defaults.message,
-    price: mine && mine.price > 0 ? String(Math.round(mine.price)) : "",
-    duration: mine && mine.durationDays > 0 ? String(mine.durationDays) : "",
-    materials: mine ? mine.materials : defaults.materials,
-    labour: money(mine?.costLabour ?? 0),
-    materialsCost: money(mine?.costMaterials ?? 0),
-    equipment: money(mine?.costEquipment ?? 0),
-    other: money(mine?.costOther ?? 0),
-    stages: [...(mine?.proposedStages ?? [])],
-  };
-}
-
-/** «تفصيل التكلفة» added up (`_linesTotal`). */
-export const linesTotal = (f: QuoteFields): number => COST_LINES.reduce((n, k) => n + parsed(f[k]), 0);
-
-/** A cost line typed: the line kept, and the total takes the lines' sum (`_fillTotalFromLines`). A staged bid's total is
- *  its milestones', so the lines leave it alone; lines cleared to nothing leave a price typed by hand alone. */
-export function typeLine(f: QuoteFields, line: CostLine, raw: string): QuoteFields {
-  const next = { ...f, [line]: digitsField(raw, 9) };
-  if (next.stages.length > 0) return next;
-  const sum = linesTotal(next);
-  return sum > 0 ? { ...next, price: String(Math.round(sum)) } : next;
-}
-
-/** Every change to the milestones goes through here, so the price and the duration the sheet holds are always their sums:
- *  «عرض إجمالي» picked after them opens on those numbers (`_setStages`). */
-export function setStages(f: QuoteFields, next: ProposedStage[]): QuoteFields {
-  if (next.length === 0) return { ...f, stages: next };
-  const total = stagesTotal(next);
-  const days = stagesDays(next);
-  return { ...f, stages: next, price: total > 0 ? String(Math.round(total)) : "", duration: days > 0 ? String(days) : "" };
-}
-
-/** «عرض إجمالي» or «عرض على مراحل» (`_stagedToggle`). The answer already picked changes nothing (tapped again it used to
- *  replace every milestone with one blank row); back to a lump sum keeps the sums; the price and the days typed become the
- *  first milestone's, so switching loses neither. */
-export function pickStaged(f: QuoteFields, staged: boolean): QuoteFields {
-  if (staged === f.stages.length > 0) return f;
-  if (!staged) return { ...f, stages: [] };
-  const typed = parsed(f.price);
-  const typedDays = parsed(f.duration);
-  return setStages(f, [{
-    id: nextStageId([]),
-    title: "",
-    amount: typed > 0 && typed <= MAX_QUOTE_PRICE ? typed : 0,
-    durationDays: typedDays > 0 && typedDays <= MAX_QUOTE_DURATION_DAYS ? Math.trunc(typedDays) : 0,
-    note: "",
-  }]);
-}
-
-/** «أضف مرحلة»: a blank milestone with an id no milestone carries, up to twelve. */
-export function addStage(f: QuoteFields): QuoteFields {
-  if (f.stages.length >= MAX_PROPOSED_STAGES) return f;
-  return setStages(f, [...f.stages, { id: nextStageId(f.stages), title: "", amount: 0, durationDays: 0, note: "" }]);
-}
-
-/** A milestone's ✕: never the last one (the toggle is how a staged bid becomes a lump sum). */
-export function removeStage(f: QuoteFields, i: number): QuoteFields {
-  if (f.stages.length <= 1) return f;
-  return setStages(f, f.stages.filter((_, j) => j !== i));
-}
-
-/** One milestone's field typed: its name and note as typed (cut to the column), its price and days as digits. */
-export function editStage(f: QuoteFields, i: number, patch: Partial<Pick<ProposedStage, "title" | "note">> & { amount?: string; durationDays?: string }): QuoteFields {
-  return setStages(f, f.stages.map((st, j) => {
-    if (j !== i) return st;
-    const next = { ...st };
-    if (patch.title !== undefined) next.title = patch.title.slice(0, MAX_STAGE_TITLE);
-    if (patch.note !== undefined) next.note = patch.note.slice(0, MAX_STAGE_NOTE);
-    if (patch.amount !== undefined) next.amount = Number(digitsField(patch.amount, 9) || 0);
-    if (patch.durationDays !== undefined) next.durationDays = Number(digitsField(patch.durationDays, 4) || 0);
-    return next;
-  }));
-}
-
-/** The milestones' line beside «أضف مرحلة»: «المجموع 30,000 ريال · 14 يوم», each half only when there is one. */
-export function stagesLine(stages: readonly ProposedStage[]): string {
-  const total = stagesTotal(stages);
-  const days = stagesDays(stages);
-  return [total > 0 ? `المجموع ${formatRiyals(total)}` : "", days > 0 ? `${days} ${SHEET.day}` : ""].filter(Boolean).join(" · ");
-}
-
-/** The lines' sum under them, live, beside the total — red when the two disagree (`_breakdownTotalLine`); null with no lines. */
-export function breakdownLine(f: QuoteFields): { text: string; disagrees: boolean } | null {
-  const sum = linesTotal(f);
-  if (sum <= 0) return null;
-  const stated = parsed(f.price);
-  const disagrees = breakdownDisagrees(sum, stated);
-  return {
-    text: disagrees
-      ? `مجموع البنود ${riyals(sum)} ريال، والمبلغ المعلن ${riyals(stated)} ريال`
-      : `مجموع البنود ${riyals(sum)} ريال`,
-    disagrees,
-  };
-}
-
-/** What «إرسال العرض» answers: a sentence and nothing sent, or the terms to file — with the lines' sum and the price, for
- *  the question asked before lines that do not add up go. */
-export type QuoteCheck =
-  | { ok: false; problem: string }
-  | { ok: true; draft: QuoteDraft; parts: number; price: number; asks: boolean };
-
-/** A money term as the cubit files it (`_safeMoney`): never negative, never past the cap. */
-const safeMoney = (v: number): number => (!Number.isFinite(v) || v <= 0 ? 0 : Math.min(v, MAX_QUOTE_PRICE));
+/** The lines that go: the rows with an amount, their names trimmed (`pricedLines`). */
+export const pricedLines = (v: QuoteSheetValues): QuotePriceLine[] =>
+  v.lines.filter((l) => l.amount > 0).map((l) => ({ label: l.label.trim(), amount: l.amount }));
+export const linesTotal = (v: QuoteSheetValues): number => pricedLines(v).reduce((n, l) => n + l.amount, 0);
+/** The price that is sent: «سعر بالبنود» is its lines added up; «سعر إجمالي» is what was typed. */
+export const priceOf = (v: QuoteSheetValues): number => (v.mode === "parts" ? linesTotal(v) : v.total);
+export const hasPeriod = (v: Pick<QuoteSheetValues, "startsOn" | "endsOn">): boolean => v.startsOn !== "" && v.endsOn !== "";
+/** What the milestones cost, added up (`stagesTotal`). */
+export const stagesTotal = (stages: readonly ProposedStage[]): number => stages.reduce((n, s) => n + s.amount, 0);
+const endOf = (s: ProposedStage): string => s.endsOn ?? "";
 
 /**
- * The send's checks, in the app's order (`_openApplySheet`'s onSubmit and the cubit's clamps): the message, each
- * milestone by name before the total, the price (a staged bid's is its milestones' sum, never the field), the duration (a
- * staged bid's is their days), the four lines (blank is a legitimate answer, nonsense is not and must not round to zero);
- * then the terms filed: no validity window (validDays 0) and no tax asked (vat: what an edited offer held, else
- * «unspecified»).
+ * What is wrong with the sheet, as the one sentence it shows — or null (`quoteSheetProblem`). In the plan's order (§2),
+ * the first that applies; the server checks the same by name and answers with the same words (messages.ts).
+ * [datesChanged]: whether this save set or moved the period; a start that has passed is refused only then (§14.9).
  */
-export function checkQuote(f: QuoteFields, mine: Application | null): QuoteCheck {
-  const text = f.message.trim();
-  if (text.length < MIN_QUOTE_MESSAGE) return { ok: false, problem: SHEET_PROBLEM.message };
-
-  const stageError = stageProblem(f.stages);
-  if (stageError) return { ok: false, problem: stageError };
-
-  const staged = f.stages.length > 0;
-  const rawPrice = f.price.trim();
-  const price = staged ? stagesTotal(f.stages) : rawPrice === "" ? 0 : (tryParse(rawPrice) ?? -1);
-  if (price < 0 || price > MAX_QUOTE_PRICE) return { ok: false, problem: staged ? SHEET_PROBLEM.stagedPrice : SHEET_PROBLEM.price };
-
-  const rawDays = f.duration.trim();
-  const days = staged ? stagesDays(f.stages) : rawDays === "" ? 0 : /^\d+$/.test(rawDays) ? Number(rawDays) : -1;
-  if (days < 0 || days > MAX_QUOTE_DURATION_DAYS) return { ok: false, problem: staged ? SHEET_PROBLEM.stagedDays : SHEET_PROBLEM.days };
-
-  const line = (raw: string): number | null => {
-    if (raw.trim() === "") return 0;
-    const n = tryParse(raw);
-    return n === null || n < 0 || n > MAX_QUOTE_PRICE ? null : n;
-  };
-  const [labour, materialsCost, equipment, other] = COST_LINES.map((k) => line(f[k]));
-  if (labour === null || materialsCost === null || equipment === null || other === null) return { ok: false, problem: SHEET_PROBLEM.lines };
-
-  const parts = labour + materialsCost + equipment + other;
-  const draft: QuoteDraft = {
-    message: text,
-    price: safeMoney(price),
-    durationDays: days <= 0 ? 0 : Math.min(days, MAX_QUOTE_DURATION_DAYS),
-    // An offer never expires (6ebdb435): no window is asked, and none is filed.
-    validDays: 0,
-    materials: f.materials,
-    // No tax is asked (36c9ebfd): an edit files back what the offer held, a new offer says nothing.
-    vat: mine?.vat ?? "unspecified",
-    costLabour: safeMoney(labour),
-    costMaterials: safeMoney(materialsCost),
-    costEquipment: safeMoney(equipment),
-    costOther: safeMoney(other),
-    proposedStages: f.stages.slice(0, MAX_PROPOSED_STAGES).map((st) => ({ ...st })),
-  };
-  return { ok: true, draft, parts, price, asks: breakdownDisagrees(parts, price) };
+export function quoteSheetProblem(v: QuoteSheetValues, today: string, datesChanged: boolean): string | null {
+  if (v.message.trim().length < MIN_QUOTE_MESSAGE) return "اكتب رسالة أوضح للعميل";
+  for (const l of v.lines) {
+    if (l.amount > 0 && l.label.trim() === "") return "اكتب اسمًا لكل بند";
+    if (l.amount < 0 || l.amount > MAX_QUOTE_PRICE) return "اكتب مبلغ كل بند بالأرقام";
+  }
+  const priced = pricedLines(v);
+  if (v.mode === "parts" && priced.length === 0) return "أضف بندًا واحدًا على الأقل بسعره";
+  if (v.mode === "total" && priced.length > 0 && v.total <= 0) return "اكتب السعر الإجمالي، أو اختر سعر بالبنود";
+  const price = priceOf(v);
+  if (price < 0 || price > MAX_QUOTE_PRICE) return v.mode === "parts" ? "مجموع البنود أكبر من الحد المسموح" : "اكتب سعرًا صحيحًا بالأرقام";
+  if ((v.startsOn === "") !== (v.endsOn === "")) return "اختر تاريخ البدء وتاريخ الانتهاء معًا";
+  if (hasPeriod(v)) {
+    if (datesChanged && v.startsOn < today) return "تاريخ البدء مضى، اختر تاريخًا جديدًا";
+    if (datesChanged && v.startsOn > quoteDayPlus(today, 365)) return "تاريخ البدء بعيد، اختر تاريخًا خلال سنة";
+    if (v.endsOn < v.startsOn) return "تاريخ الانتهاء قبل تاريخ البدء";
+    if (quotePeriodDays(v.startsOn, v.endsOn) > MAX_QUOTE_DURATION_DAYS) return "المدة أطول من الحد المسموح";
+  }
+  if (v.stages.length > 0) {
+    if (price <= 0 || !hasPeriod(v)) return "حدد السعر والمدة لتبقى المراحل، أو احذفها";
+    for (const s of v.stages) {
+      if (s.title.trim() === "") return "اكتب اسمًا لكل مرحلة";
+      if (s.amount <= 0 || s.amount > MAX_QUOTE_PRICE) return "اكتب سعرًا لكل مرحلة";
+      if (endOf(s) === "") return "اختر تاريخ انتهاء كل مرحلة";
+      if (endOf(s) < v.startsOn || endOf(s) > v.endsOn) return `تاريخ انتهاء «${s.title.trim()}» خارج مدة التنفيذ`;
+    }
+    if (new Set(v.stages.map(endOf)).size < v.stages.length) return "لكل مرحلة تاريخ انتهاء مختلف";
+    const sum = stagesTotal(v.stages);
+    if (Math.round(sum * 100) !== Math.round(price * 100)) {
+      return `مجموع المراحل ${riyals(sum)} ريال والسعر الإجمالي ${riyals(price)} ريال: يجب أن يتساويا`;
+    }
+  }
+  return null;
 }
+
+/** The milestones in end-date order, an undated one last, ties as they were (`stagesByEnd`). */
+export function stagesByEnd(stages: readonly ProposedStage[]): ProposedStage[] {
+  return stages
+    .map((s, i) => [i, s] as const)
+    .sort(([ia, a], [ib, b]) => {
+      const ea = endOf(a), eb = endOf(b);
+      if ((ea !== "") !== (eb !== "")) return ea !== "" ? -1 : 1;
+      return ea < eb ? -1 : ea > eb ? 1 : ia - ib;
+    })
+    .map(([, s]) => s);
+}
+
+/** A number field's text as riyals: whatever digits were typed (١٢٣ too), the grouping dropped; 0 when blank. */
+export const quoteAmountOf = (text: string): number => {
+  const digits = keepDigits(text);
+  return digits === "" ? 0 : Number(digits);
+};
+/** A whole number of riyals as the fields show it, grouped («150,000»); '' for 0 (`quoteAmountText`). */
+export const quoteAmountText = (v: number): string => (v > 0 ? groupDigits(Math.round(v)) : "");
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The sheet as it is typed: the fields' texts, each row with a key of its own
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface SheetLine { key: string; label: string; amount: string }
+export interface SheetStage { key: string; stage: ProposedStage; title: string; amount: string }
+export interface SheetState {
+  message: string;
+  total: string;
+  mode: QuotePriceMode;
+  lines: SheetLine[];
+  startsOn: string;
+  endsOn: string;
+  stages: SheetStage[];
+  warranty: string;
+  /** The last row key handed out, so a new row never takes a key a row had. */
+  ids: number;
+}
+
+/** Every field from [v], the rows built again (`_take`): the milestones in end-date order, the amounts grouped. */
+export function sheetOf(v: QuoteSheetValues): SheetState {
+  let ids = 0;
+  return {
+    message: v.message,
+    total: quoteAmountText(v.total),
+    mode: v.mode,
+    lines: v.lines.map((l) => ({ key: `l${++ids}`, label: l.label, amount: quoteAmountText(l.amount) })),
+    startsOn: v.startsOn,
+    endsOn: v.endsOn,
+    stages: stagesByEnd(v.stages).map((s) => ({ key: `s${++ids}`, stage: s, title: s.title, amount: quoteAmountText(s.amount) })),
+    warranty: v.warranty,
+    ids,
+  };
+}
+
+/** The sheet as it stands (`_values`): a milestone's name and the warranty trimmed. */
+export function valuesOf(s: SheetState): QuoteSheetValues {
+  return {
+    message: s.message,
+    total: quoteAmountOf(s.total),
+    mode: s.mode,
+    lines: s.lines.map((l) => ({ label: l.label, amount: quoteAmountOf(l.amount) })),
+    startsOn: s.startsOn,
+    endsOn: s.endsOn,
+    stages: s.stages.map((r) => ({ ...r.stage, title: r.title.trim(), amount: quoteAmountOf(r.amount), endsOn: endOf(r.stage) })),
+    warranty: s.warranty.trim(),
+  };
+}
+
+/** «سعر إجمالي» or «سعر بالبنود» (`_pickMode`): back to a total with none typed takes the lines' sum, so switching loses
+ *  nothing and never overwrites a typed total. */
+export function pickMode(s: SheetState, mode: QuotePriceMode): SheetState {
+  if (mode === s.mode) return s;
+  const sum = linesTotal(valuesOf(s));
+  const total = mode === "total" && quoteAmountOf(s.total) <= 0 && sum > 0 ? quoteAmountText(sum) : s.total;
+  return { ...s, mode, total };
+}
+
+/** «أضف بندًا», or a quick name: a row more, up to twenty (`_addLine`). */
+export function addLine(s: SheetState, label = ""): SheetState {
+  if (s.lines.length >= MAX_PRICE_LINES) return s;
+  return { ...s, ids: s.ids + 1, lines: [...s.lines, { key: `l${s.ids + 1}`, label, amount: "" }] };
+}
+
+/** The quick names not on a row yet (`_quickNames`). */
+export const quickNamesLeft = (s: SheetState): string[] => {
+  const used = new Set(s.lines.map((l) => l.label.trim()));
+  return QUICK_LINE_NAMES.filter((n) => !used.has(n));
+};
+
+/** The day pickers' windows (`_pickStart`, `_pickEnd`, `_pickStageEnd`): where each opens, its first and last day. */
+export interface DayWindow { initial: string; first: string; last: string }
+const clampDay = (day: string, first: string, last: string): string => (day < first ? first : day > last ? last : day);
+export function startWindow(s: SheetState, today: string): DayWindow {
+  const last = quoteDayPlus(today, 365);
+  return { initial: clampDay(s.startsOn || today, today, last), first: today, last };
+}
+export function endWindow(s: SheetState, today: string): DayWindow {
+  const from = s.startsOn || today;
+  const last = quoteDayPlus(from, MAX_QUOTE_DURATION_DAYS - 1);
+  return { initial: clampDay(s.endsOn || from, from, last), first: from, last };
+}
+export function stageWindow(s: SheetState, key: string): DayWindow | null {
+  if (s.startsOn === "" || s.endsOn === "") return null;
+  const at = s.stages.findIndex((r) => r.key === key);
+  if (at < 0) return null;
+  let opensOn = s.startsOn;
+  for (let i = at - 1; i >= 0; i--) {
+    if (endOf(s.stages[i].stage) !== "") {
+      opensOn = quoteDayPlus(endOf(s.stages[i].stage), 1);
+      break;
+    }
+  }
+  const own = endOf(s.stages[at].stage);
+  return { initial: clampDay(own || opensOn, s.startsOn, s.endsOn), first: s.startsOn, last: s.endsOn };
+}
+
+/** «تاريخ البدء» picked: an end before it, or too far after it, is cleared (`_pickStart`). */
+export function pickStart(s: SheetState, day: string): SheetState {
+  const drop = s.endsOn !== "" && (s.endsOn < day || quotePeriodDays(day, s.endsOn) > MAX_QUOTE_DURATION_DAYS);
+  return { ...s, startsOn: day, endsOn: drop ? "" : s.endsOn };
+}
+export const pickEnd = (s: SheetState, day: string): SheetState => ({ ...s, endsOn: day });
+export const clearPeriod = (s: SheetState): SheetState => ({ ...s, startsOn: "", endsOn: "" });
+
+/** «أضف مرحلة» waits for a price and a period (`_canStage`). */
+export const canStage = (s: SheetState): boolean => priceOf(valuesOf(s)) > 0 && s.startsOn !== "" && s.endsOn !== "";
+/** «أضف مرحلة»: a blank milestone with an id no milestone carries, up to twelve (`_addStage`). */
+export function addStage(s: SheetState): SheetState {
+  if (!canStage(s) || s.stages.length >= MAX_PROPOSED_STAGES) return s;
+  const stage: ProposedStage = { id: nextStageId(valuesOf(s).stages), title: "", amount: 0, durationDays: 0, note: "", endsOn: "" };
+  return { ...s, ids: s.ids + 1, stages: [...s.stages, { key: `s${s.ids + 1}`, stage, title: "", amount: "" }] };
+}
+/** A milestone's end day picked: the list kept in end-date order (`_pickStageEnd`). */
+export function pickStageEnd(s: SheetState, key: string, day: string): SheetState {
+  const rows = s.stages.map((r) => (r.key === key ? { ...r, stage: { ...r.stage, endsOn: day } } : r));
+  const order = stagesByEnd(rows.map((r) => r.stage));
+  return { ...s, stages: [...rows].sort((a, b) => order.indexOf(a.stage) - order.indexOf(b.stage)) };
+}
+
+/** Where a dated milestone's row says it runs from: the period's start, or the day after the dated row before it. */
+export function stageFrom(s: SheetState, i: number): string | null {
+  if (endOf(s.stages[i].stage) === "" || s.startsOn === "") return null;
+  for (let j = i - 1; j >= 0; j--) {
+    if (endOf(s.stages[j].stage) !== "") return quoteDayPlus(endOf(s.stages[j].stage), 1);
+  }
+  return s.startsOn;
+}
+/** A dated milestone that ends outside the period: drawn red. */
+export function stageOutside(s: SheetState, i: number): boolean {
+  const end = endOf(s.stages[i].stage);
+  return end !== "" && s.startsOn !== "" && s.endsOn !== "" && (end < s.startsOn || end > s.endsOn);
+}
+
+/** The line over «إرسال العرض» (`_footer`'s summary): the price, or «السعر بعد المعاينة»; then the period. */
+export function summaryLine(v: QuoteSheetValues, today: string): string {
+  const price = priceOf(v);
+  return [
+    price > 0 ? formatRiyals(price) : SHEET.afterVisit,
+    ...(hasPeriod(v) && v.endsOn >= v.startsOn ? [sheetLine.stageFromTo(v.startsOn, v.endsOn, today)] : []),
+  ].join(" · ");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What the sheet opens on, and what «إرسال العرض» files
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The sheet opened (`_openApplySheet`'s initial): on what was sent for an edit, the lines the cards list (an older
+ *  offer's four cost lines as lines); a new offer on the standing message and the two first lines' names. */
+export function initialValues(mine: Application | null, defaultMessage: string): QuoteSheetValues {
+  const shown = mine ? shownPriceLines(mine) : [];
+  return {
+    message: mine ? mine.message : defaultMessage,
+    total: mine && mine.price > 0 ? mine.price : 0,
+    mode: mine?.priceMode ?? "total",
+    lines: shown.length > 0 ? shown : FIRST_LINE_NAMES.map((label) => ({ label, amount: 0 })),
+    startsOn: mine?.startsOn ?? "",
+    endsOn: mine?.endsOn ?? "",
+    stages: [...(mine?.proposedStages ?? [])].map((s) => ({ ...s, endsOn: endOf(s) })),
+    warranty: mine?.warranty ?? "",
+  };
+}
+
+/** An older offer's days, filed before the period: said under the empty period (`wasDays`). */
+export const wasDaysOf = (mine: Application | null): number => (mine && !offerHasPeriod(mine) ? mine.durationDays : 0);
+
+/** While a price round waits, the price and every amount are the talk's (0501's round_open), and the sheet says why. */
+export function lockLineOf(mine: Application | null, awaiting: "customer" | "contractor" | null): string | null {
+  if (!mine || mine.negotiation !== "countered") return null;
+  return awaiting === "contractor" ? SHEET.lockMine : SHEET.lockTheirs;
+}
+
+/** What «إرسال العرض» files (`onSend`): the message trimmed, the price, the days (the period's, else an older offer's own),
+ *  how it is priced, the priced lines, the period, the warranty and the milestones. */
+export function quoteDraftOf(v: QuoteSheetValues, mine: Application | null): QuoteDraft {
+  return {
+    message: v.message.trim(),
+    price: priceOf(v),
+    priceMode: v.mode,
+    priceLines: pricedLines(v),
+    startsOn: v.startsOn,
+    endsOn: v.endsOn,
+    durationDays: hasPeriod(v) ? quotePeriodDays(v.startsOn, v.endsOn) : (mine?.durationDays ?? 0),
+    warranty: v.warranty,
+    proposedStages: v.stages,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The draft kept in this browser (quote_draft.dart): local only, keyed by the account AND the project
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const QUOTE_DRAFT_PREFIX = "quoteDraft|";
+export const quoteDraftKey = (account: string, project: string): string => `${QUOTE_DRAFT_PREFIX}${account}|${project}`;
+
+/** [v] as the draft keeps it (`toJson`): every field as the sheet holds it. */
+export const valuesJson = (v: QuoteSheetValues) => ({
+  message: v.message, total: v.total, mode: v.mode,
+  lines: v.lines.map((l) => ({ label: l.label, amount: l.amount })),
+  startsOn: v.startsOn, endsOn: v.endsOn,
+  stages: v.stages.map((s) => ({ id: s.id, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note, endsOn: endOf(s) })),
+  warranty: v.warranty,
+});
+
+/** A kept draft read back (`fromJson`); null for anything else, never a sheet half read. */
+export function valuesFromJson(json: unknown): QuoteSheetValues | null {
+  if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
+  const m = json as Record<string, unknown>;
+  const text = (o: Record<string, unknown>, k: string) => (typeof o[k] === "string" ? (o[k] as string) : null);
+  const amount = (o: Record<string, unknown>, k: string) => {
+    const n = o[k];
+    return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const message = text(m, "message"), startsOn = text(m, "startsOn"), endsOn = text(m, "endsOn"), warranty = text(m, "warranty");
+  const total = amount(m, "total");
+  if (message === null || startsOn === null || endsOn === null || warranty === null || total === null) return null;
+  if (!Array.isArray(m.lines) || !Array.isArray(m.stages)) return null;
+  if ((startsOn !== "" && quoteDay(startsOn) === "") || (endsOn !== "" && quoteDay(endsOn) === "")) return null;
+  if (m.mode !== "total" && m.mode !== "parts") return null;
+  const lines: QuotePriceLine[] = [];
+  for (const l of m.lines) {
+    if (typeof l !== "object" || l === null) return null;
+    const label = text(l as Record<string, unknown>, "label"), a = amount(l as Record<string, unknown>, "amount");
+    if (label === null || a === null) return null;
+    lines.push({ label, amount: a });
+  }
+  const stages: ProposedStage[] = [];
+  for (const raw of m.stages) {
+    if (typeof raw !== "object" || raw === null) return null;
+    const s = raw as Record<string, unknown>;
+    const id = text(s, "id"), title = text(s, "title"), note = text(s, "note"), end = text(s, "endsOn"), a = amount(s, "amount");
+    if (!id || title === null || note === null || end === null || a === null || !Number.isInteger(s.durationDays)) return null;
+    if (end !== "" && quoteDay(end) === "") return null;
+    stages.push({ id, title, amount: a, durationDays: s.durationDays as number, note, endsOn: end });
+  }
+  return { message, total, mode: m.mode, lines, startsOn, endsOn, stages, warranty };
+}
+
+/** What a draft was begun over: the offer as the server last sent it, in every part an edit, a round or a decision
+ *  moves; '' where there was no offer yet (`quoteDraftBase`). Server copy against server copy: no clock decides it. */
+export function quoteDraftBase(a: (Application & { lostToHire?: boolean; filedPrice?: number; filedDurationDays?: number }) | null): string {
+  if (!a) return "";
+  const cents = (n: number) => Math.round(n * 100);
+  return JSON.stringify([
+    a.apiId ?? "", a.date, a.status, a.lostToHire === true, a.negotiation, a.message, cents(a.price), cents(a.filedPrice ?? 0),
+    a.durationDays, a.filedDurationDays ?? 0, a.priceMode ?? "total",
+    (a.priceLines ?? []).map((l) => [l.label, cents(l.amount)]),
+    [cents(a.costLabour), cents(a.costMaterials), cents(a.costEquipment), cents(a.costOther)],
+    a.startsOn ?? "", a.endsOn ?? "", a.warranty ?? "", a.materials, a.vat, cents(a.vatRate), a.validDays,
+    a.proposedStages.map((s) => [s.id, s.title, cents(s.amount), s.durationDays, s.note, endOf(s)]),
+    a.rounds.map((r) => [r.by, r.kind, cents(r.price), r.durationDays, r.note, r.at]),
+  ]);
+}
+
+const store = (): Storage | null => {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+/** [account]'s draft for [project], begun over [base] less than seven days ago; null otherwise. One look over the drafts
+ *  each time the sheet opens: this project's that is not (another base, too old, unreadable) and any other too old or
+ *  unreadable are forgotten (`QuoteDrafts.read`). A draft that cannot be keyed is neither read nor kept. */
+export function readQuoteDraft(account: string, project: string, base: string, now = Date.now()): QuoteSheetValues | null {
+  if (account === "" || project === "") return null;
+  try {
+    const s = store();
+    if (!s) return null;
+    const key = quoteDraftKey(account, project);
+    let found: QuoteSheetValues | null = null;
+    const keys: string[] = [];
+    for (let i = 0; i < s.length; i++) {
+      const k = s.key(i);
+      if (k?.startsWith(QUOTE_DRAFT_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) {
+      let kept: { savedAt: number; base: unknown; values: QuoteSheetValues | null } | null = null;
+      try {
+        const d = JSON.parse(s.getItem(k) ?? "null") as Record<string, unknown> | null;
+        const at = typeof d?.savedAt === "string" ? Date.parse(d.savedAt) : NaN;
+        if (d && !Number.isNaN(at)) kept = { savedAt: at, base: d.base, values: valuesFromJson(d.values) };
+      } catch {
+        kept = null;
+      }
+      const fresh = kept !== null && kept.values !== null && now - kept.savedAt <= QUOTE_DRAFT_KEPT_FOR_MS;
+      if (k === key && fresh && kept!.base === base) found = kept!.values;
+      else if (k === key || !fresh) s.removeItem(k);
+    }
+    return found;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps [values] as [account]'s draft for [project], begun over [base] (`QuoteDrafts.write`). Quiet on failure. */
+export function writeQuoteDraft(account: string, project: string, base: string, values: QuoteSheetValues, now = Date.now()): void {
+  if (account === "" || project === "") return;
+  try {
+    store()?.setItem(quoteDraftKey(account, project), JSON.stringify({ savedAt: new Date(now).toISOString(), base, values: valuesJson(values) }));
+  } catch {
+    // A draft that fails to persist must never break the sheet it shadows.
+  }
+}
+
+/** [account]'s draft for [project] is not kept: the offer went, or the sheet is back to the offer as it is. */
+export function forgetQuoteDraft(account: string, project: string): void {
+  if (account === "" || project === "") return;
+  try {
+    store()?.removeItem(quoteDraftKey(account, project));
+  } catch {
+    // Quiet, as every draft access.
+  }
+}
+
+/** Every offer draft in this browser, whoever's: the sign-out's (`QuoteDrafts.forgetAll`). */
+export function forgetAllQuoteDrafts(): void {
+  try {
+    const s = store();
+    if (!s) return;
+    const keys: string[] = [];
+    for (let i = 0; i < s.length; i++) {
+      const k = s.key(i);
+      if (k?.startsWith(QUOTE_DRAFT_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) s.removeItem(k);
+  } catch {
+    // Quiet.
+  }
+}
+
+/** A sheet that is [initial]'s again keeps no draft (`_untouched`). */
+export const sameValues = (a: QuoteSheetValues, b: QuoteSheetValues): boolean => JSON.stringify(valuesJson(a)) === JSON.stringify(valuesJson(b));

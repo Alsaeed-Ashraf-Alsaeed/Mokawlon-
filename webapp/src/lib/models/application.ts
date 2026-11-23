@@ -30,6 +30,7 @@
  */
 import { asNum, asString } from "./parse";
 import { builtSignIn, type SignIn } from "@/lib/auth/builtSignIn";
+import { quoteDay } from "./quoteTerms";
 
 export type ApplicationStatus =
   | "pending"
@@ -98,6 +99,41 @@ export interface Application {
   negotiation: NegotiationStatus;
   /** The milestones this offer proposes, or empty for a lump sum. */
   proposedStages: ProposedStage[];
+  /** The offer sheet's terms (0501; the app's 945127ae0), as applicationFromJson reads them: how the price is set, the
+   *  contractor's own lines, the period (both days or neither, YYYY-MM-DD) and the warranty. Absent on an offer built
+   *  by hand, where each reads as its default («سعر إجمالي», no lines, no period, no warranty). */
+  priceMode?: QuotePriceMode;
+  priceLines?: QuotePriceLine[];
+  startsOn?: string;
+  endsOn?: string;
+  warranty?: string;
+}
+
+/** «سعر إجمالي» or «سعر بالبنود» (`QuotePriceMode`): a total typed, or the contractor's lines added up. */
+export type QuotePriceMode = "total" | "parts";
+
+/** One line of the contractor's own price (`QuotePriceLine`): a name of theirs and an amount. */
+export interface QuotePriceLine {
+  label: string;
+  amount: number;
+}
+
+/** A line's name, at most (`QuotePriceLine.maxLabelLength`); the lines, at most (`kMaxPriceLines`); the warranty, at
+ *  most (`kMaxWarrantyLength`). The server refuses past each by name (0501). */
+export const MAX_LINE_LABEL = 60;
+export const MAX_PRICE_LINES = 20;
+export const MAX_WARRANTY_LENGTH = 120;
+
+/** Whether an offer has a period (`hasPeriod`). */
+export const hasPeriod = (a: Pick<Application, "startsOn" | "endsOn">): boolean => !!a.startsOn && !!a.endsOn;
+
+/** The lines an offer shows (`shownPriceLines`): its own, else an older offer's four cost lines in the old form's words,
+ *  as the server reads them (core's `priceLinesOf`). A line of zero is left out: "not broken out", never "free". */
+export function shownPriceLines(a: Application): QuotePriceLine[] {
+  const own = a.priceLines ?? [];
+  if (own.length > 0) return own.filter((l) => l.amount > 0);
+  const old: [string, number][] = [["المصنعية", a.costLabour], ["المواد", a.costMaterials], ["المعدات", a.costEquipment], ["أخرى", a.costOther]];
+  return old.filter(([, n]) => n > 0).map(([label, amount]) => ({ label, amount }));
 }
 
 /**
@@ -140,21 +176,8 @@ export interface ProposedStage {
   /** What it covers, in the contractor's words — the field that makes two
    *  staged bids comparable. */
   note: string;
-}
-
-/**
- * What is wrong with a staged bid's milestones, as the sentence the form shows — or null: the app's `stageProblem`
- * (quote_form.dart), word for word. A milestone with no name reaches the customer as «مرحلة»; an amount or a duration
- * past the whole quote's own bounds is refused by the API for the WHOLE save in a sentence that names no field. Said
- * here, by name, before anything is sent (W-2s).
- */
-export function stageProblem(stages: readonly ProposedStage[]): string | null {
-  for (const stage of stages) {
-    if (stage.title.trim() === "") return "اكتب اسمًا لكل مرحلة في عرضك";
-    if (stage.amount < 0 || stage.amount > MAX_QUOTE_PRICE) return "اكتب مبلغًا صحيحًا لكل مرحلة";
-    if (stage.durationDays < 0 || stage.durationDays > MAX_QUOTE_DURATION_DAYS) return "اكتب مدة صحيحة بالأيام لكل مرحلة";
-  }
-  return null;
+  /** The day it ends (0501, YYYY-MM-DD); '' or absent for one filed before the end dates. */
+  endsOn?: string;
 }
 
 export type RoundBy = "customer" | "contractor";
@@ -260,6 +283,7 @@ function proposedStagesFrom(raw: unknown): ProposedStage[] {
       durationDays:
         days <= 0 ? 0 : Math.min(Math.trunc(days), MAX_QUOTE_DURATION_DAYS),
       note: clampRoundNote(asString(r.note)),
+      endsOn: quoteDay(r.endsOn),
     });
     if (out.length >= MAX_PROPOSED_STAGES) break;
   }
@@ -324,6 +348,26 @@ export function applicationFromJson(
     rounds: roundsFrom(json.rounds),
     negotiation: negotiationFrom(json.negotiation),
     proposedStages: proposedStagesFrom(json.proposedStages),
+    ...termsFrom(json),
+  };
+}
+
+/** The sheet's terms as the app's ServiceApplication.fromJson reads them: «سعر بالبنود» only when it says so; the period
+ *  only with both days on the calendar; each line's amount clamped, at most twenty; the warranty trimmed. */
+function termsFrom(json: Record<string, unknown>): Required<Pick<Application, "priceMode" | "priceLines" | "startsOn" | "endsOn" | "warranty">> {
+  const from = quoteDay(json.startsOn);
+  const to = quoteDay(json.endsOn);
+  const both = from !== "" && to !== "";
+  const lines = Array.isArray(json.priceLines) ? json.priceLines : [];
+  return {
+    priceMode: json.priceMode === "parts" ? "parts" : "total",
+    priceLines: lines
+      .filter((l): l is Record<string, unknown> => typeof l === "object" && l !== null && !Array.isArray(l))
+      .map((l) => { const n = asNum(l.amount); return { label: asString(l.label), amount: n <= 0 ? 0 : Math.min(n, MAX_QUOTE_PRICE) }; })
+      .slice(0, MAX_PRICE_LINES),
+    startsOn: both ? from : "",
+    endsOn: both ? to : "",
+    warranty: asString(json.warranty).trim(),
   };
 }
 
