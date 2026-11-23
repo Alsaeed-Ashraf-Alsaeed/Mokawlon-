@@ -117,7 +117,7 @@ vi.mock("@/components/ui/Dialog", () => ({ Dialog: function DialogMarker() { ret
 vi.stubGlobal("window", { setTimeout: (fn: () => void) => void fn(), clearTimeout: () => {} });
 
 import { LocationPicker } from "@/components/map/LocationPicker";
-import { forgetDistrictSpots } from "@/lib/mapbox/placeGeo";
+import { districtCentre, forgetDistrictSpots } from "@/lib/mapbox/placeGeo";
 import { placeCentre } from "@/lib/cities";
 
 type Props = Parameters<typeof LocationPicker>[0];
@@ -170,13 +170,27 @@ const pressRemove = (tree: unknown) => {
 const SPOTS: Record<string, [number, number]> = { الملقا: [46.5975, 24.799], العليا: [46.6845, 24.6931] };
 /** Every request the geocoder was sent. */
 const requests: string[] = [];
+const reply = (url: string) => {
+  const asked = decodeURIComponent(String(url));
+  const name = Object.keys(SPOTS).find((n) => asked.includes(n));
+  return new Response(JSON.stringify({ features: name ? [{ text: name, center: SPOTS[name] }] : [] }), { status: 200 });
+};
 const geocoder = () =>
   vi.stubGlobal("fetch", async (url: string) => {
     requests.push(String(url));
-    const asked = decodeURIComponent(String(url));
-    const name = Object.keys(SPOTS).find((n) => asked.includes(n));
-    return new Response(JSON.stringify({ features: name ? [{ text: name, center: SPOTS[name] }] : [] }), { status: 200 });
+    return reply(url);
   });
+/** A geocoder that holds every answer until the returned function is called. */
+const held = () => {
+  let open!: () => void;
+  const opened = new Promise<void>((r) => (open = r));
+  vi.stubGlobal("fetch", async (url: string) => {
+    requests.push(String(url));
+    await opened;
+    return reply(url);
+  });
+  return open;
+};
 
 const OLAYA_PIN = { lat: 24.6931, lng: 46.6845 };
 
@@ -334,5 +348,84 @@ describe("the camera follows the place when its pin is taken away (the app's Pin
     release();
     await settle();
     expect(gl.flights).toEqual([]);
+  });
+});
+
+describe("the follow flies at most ONCE per update, and a district is asked for once (the app's dea44d977, F1 and F2)", () => {
+  it("F2: ONE update that removes the pin AND changes the district: one flight, one request", async () => {
+    // The pin's own district's spot is cached already (the place-changed question had asked it).
+    await districtCentre("الرياض", "العليا");
+    const f = form({ city: "الرياض", district: "العليا", ...OLAYA_PIN });
+    await mounted(f);
+    requests.length = 0;
+    f.props.district = "الملقا";
+    f.props.lat = null;
+    f.props.lng = null;
+    f.show();
+    await settle();
+    expect(gl.flights, "two flights to the same spot").toHaveLength(1);
+    expect(gl.flights[0].center).toEqual([46.5975, 24.799]);
+    expect(requests, "two requests for one district").toHaveLength(1);
+  });
+
+  it("F2: a place change while the map is still being made follows ONCE when the map is ready, with one request", async () => {
+    const f = form({ city: "الرياض", district: "", lat: null, lng: null });
+    f.show();
+    // The map is not made yet (the loader answers after this turn): the place changes, and changes again.
+    f.props.district = "العليا";
+    f.show();
+    f.props.district = "الملقا";
+    f.show();
+    expect(requests, "a lookup was started for a map that is not there").toEqual([]);
+    await settle();
+    f.show();
+    await settle();
+    expect(gl.flights, "one flight, to the place as it is now").toHaveLength(1);
+    expect(gl.flights[0].center).toEqual([46.5975, 24.799]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("F2: the place-changed question and the follow ask for the SAME district while it is out: one request, the follow joins it", async () => {
+    const f = form({ city: "الرياض", district: "العليا", ...OLAYA_PIN });
+    await mounted(f);
+    requests.length = 0;
+    const release = held();
+    // The district changes under the pin: the question asks for الملقا's spot, which is out.
+    f.props.district = "الملقا";
+    f.show();
+    await tick();
+    expect(requests).toHaveLength(1);
+    // The author takes the pin off before the answer comes: the follow wants the same spot.
+    pressRemove(f.show());
+    f.show();
+    await tick();
+    expect(requests, "the follow started its own request for a district being looked up").toHaveLength(1);
+    release();
+    await settle();
+    expect(gl.flights).toHaveLength(1);
+    expect(gl.flights[0].center).toEqual([46.5975, 24.799]);
+    expect(dialog(f.show()), "the question was about a pin that is gone").toBeUndefined();
+  });
+
+  it("F1: a NEW PIN placed while the spot is still being looked up is not flown away from", async () => {
+    const f = form({ city: "الرياض", district: "الملقا", lat: 24.8, lng: 46.6 });
+    const tree = await mounted(f);
+    requests.length = 0;
+    const release = held();
+    pressRemove(tree);
+    f.show();
+    await tick();
+    expect(requests, "the spot was not cached, so the follow is waiting on the geocoder").toHaveLength(1);
+    // The author places a new pin while the lookup is out.
+    f.props.lat = 24.801;
+    f.props.lng = 46.601;
+    f.show();
+    release();
+    await settle();
+    f.show();
+    await settle();
+    expect(f.props.lat).toBe(24.801);
+    expect(gl.flights, "the camera flew away from the pin the author had just placed").toEqual([]);
+    expect(requests).toHaveLength(1);
   });
 });
