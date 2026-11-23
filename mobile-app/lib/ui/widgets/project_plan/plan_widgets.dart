@@ -4,13 +4,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/plan_store.dart' show RatingSend;
 import '../../../data/api/signed_reads.dart';
 import '../../../data/models/project_plan_model.dart';
 import '../../../data/models/rate__model.dart';
 import '../../../styles/app_theme.dart';
 import '../request/site_photos.dart';
 import '../reviews/review_widgets.dart';
-import '../reviews/review_words_limit.dart';
 
 /// Groups an integer amount into thousands: `12000` -> `'12,000'`.
 ///
@@ -597,6 +597,13 @@ class StageTile extends StatelessWidget {
 ///
 /// Asked once. Once [ProjectPlan.ratedByCustomer] is set, this becomes a plain
 /// thank-you rather than a prompt that nags forever.
+///
+/// THE RATING IS THE APP'S ONE BOX (the owner, 23 Nov 2026: «projetc rating anywhere should be the same with the four
+/// criteria»). The card used to draw a box of its own, with stars and words only; it now holds one button, «قيّم المقاول» for
+/// the customer and «قيّم العميل» for the contractor, which opens the same two boxes the offers page and the chat open
+/// ([ReviewComposerSheet], [CustomerReviewSheet]): the stars, «تقييم تفصيلي (اختياري)» with the rated side's four, the words, the
+/// note that it is final, the confirmation «أقر…» and «أرسل التقييم». Nothing of that is written here, so the words cannot drift
+/// from the boxes' own.
 class PlanCompletionCard extends StatefulWidget {
   const PlanCompletionCard({
     Key? key,
@@ -605,6 +612,9 @@ class PlanCompletionCard extends StatefulWidget {
     required this.isContractor,
     required this.busy,
     required this.onRate,
+    required this.onRated,
+    required this.onNotTaken,
+    this.viewerName = '',
   }) : super(key: key);
 
   final ProjectPlan plan;
@@ -612,30 +622,41 @@ class PlanCompletionCard extends StatefulWidget {
   final bool isContractor;
   final bool busy;
 
-  /// Called with 1..5 and the words, trimmed and empty when there are none, once «أرسل التقييم»
-  /// is pressed. Never on a star: a star only chooses, and can be changed, because a rating is
-  /// published and final (owner, 8 Nov, "fix them all the best way"; main2's R1). Wired for
-  /// whichever participant still owes a rating; a guest or an onlooker gets the card with no stars.
-  final void Function(double rate, String body) onRate;
+  /// The viewer's own name, as the box stamps the review locally (the server keeps its own). A name never gates a rating.
+  final String viewerName;
+
+  /// Sends what the box composed: the stars, the words and the rated side's detailed scores. Answers what it came to
+  /// ([RatingSend]): on record, which closes the box; refused for good, which closes it too; or worth another try, which the box
+  /// says itself while it stays open with everything in it. Never on a star: a star only chooses, because a rating is published
+  /// and final (owner, 8 Nov, "fix them all the best way"; main2's R1). Wired for whichever participant still owes a rating; a
+  /// guest or an onlooker gets the card with no button.
+  final Future<RatingSend> Function(RateModel review) onRate;
+
+  /// The rating is on record: the page thanks, once the box has closed.
+  final VoidCallback onRated;
+
+  /// What the box could not say: a refusal for good, once the box has closed on it, and a failure worth another try when the box
+  /// was swiped away while its send was out (a box still up says its failure itself, so the page does not say it twice).
+  final void Function(String say) onNotTaken;
 
   @override
   State<PlanCompletionCard> createState() => _PlanCompletionCardState();
 }
 
 class _PlanCompletionCardState extends State<PlanCompletionCard> {
-  /// The chosen score; 0 until a star is tapped, and nothing can be sent before.
-  double _stars = 0;
-  final TextEditingController _body = TextEditingController();
+  /// The button waits, so a second tap opens no second box: from the tap until the box has closed and its send is answered.
+  bool _boxUp = false;
+
+  /// The box is on screen.
+  bool _open = false;
+
+  /// The box's send, and what it came to.
+  Future<String?>? _sending;
+  RatingSend? _came;
 
   ProjectPlan get plan => widget.plan;
   bool get isCustomer => widget.isCustomer;
   bool get isContractor => widget.isContractor;
-
-  @override
-  void dispose() {
-    _body.dispose();
-    super.dispose();
-  }
 
   /// Whether this viewer still owes the other side a rating.
   bool get _owesRating =>
@@ -682,111 +703,92 @@ class _PlanCompletionCardState extends State<PlanCompletionCard> {
             textAlign: TextAlign.right,
             style: AppTheme.caption.copyWith(height: 1.6),
           ),
-          if (_owesRating) ..._rating(),
+          if (_owesRating) ...<Widget>[
+            SizedBox(height: 12.h),
+            _rateButton(),
+          ],
         ],
       ),
     );
   }
 
-  bool get _canSend => _stars >= 1 && !widget.busy;
+  /// «قيّم المقاول» / «قيّم العميل»: the offers page's own button (outlined, the rate_review icon), which opens the box.
+  Widget _rateButton() => SizedBox(
+        height: 42.h,
+        child: OutlinedButton.icon(
+          key: const ValueKey<String>('planRateButton'),
+          onPressed: widget.busy || _boxUp ? null : _openBox,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.accent,
+            backgroundColor: Colors.white,
+            side: BorderSide(color: AppTheme.accent),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+          ),
+          icon: Icon(Icons.rate_review_outlined, size: 17.r),
+          label: Text(
+            isCustomer ? kRateContractorTitle : kRateCustomerTitle,
+            style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold),
+          ),
+        ),
+      );
 
-  void _send() {
-    if (!_canSend) return;
-    widget.onRate(_stars, _body.text.trim());
+  /// The box, as the project's other pages open it: [ReviewComposerSheet] for the customer rating the contractor,
+  /// [CustomerReviewSheet] for the contractor rating the customer. The review it hands to [PlanCompletionCard.onRate] carries what
+  /// the box composed; who is rated and which project is the schedule's own (F4 reads both off the caller's hire). The box closes on
+  /// a send that came to anything but a retry; the page says the rest once it has closed.
+  Future<void> _openBox() async {
+    if (_boxUp || widget.busy || !_owesRating) return;
+    setState(() {
+      _boxUp = true;
+      _open = true;
+    });
+    _came = null;
+    _sending = null;
+    try {
+      await showModalBottomSheet<RateModel>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => isCustomer
+            ? ReviewComposerSheet(
+                contractorName: plan.contractorName,
+                raterPhone: '',
+                raterName: widget.viewerName,
+                raterImageUrl: '',
+                projectDate: '',
+                onSend: _sendFromBox,
+              )
+            : CustomerReviewSheet(raterName: widget.viewerName, onSend: _sendFromBox),
+      );
+      _open = false;
+      // What the send did, however the box closed: a box swiped away while its send was out still ends in its answer.
+      final Future<String?>? sending = _sending;
+      if (sending != null) await sending;
+      final RatingSend? came = _came;
+      if (!mounted || came == null) return;
+      if (came.taken) {
+        widget.onRated();
+      } else if (came.refused != null) {
+        widget.onNotTaken(came.refused!);
+      }
+    } finally {
+      _open = false;
+      if (mounted) setState(() => _boxUp = false);
+    }
   }
 
-  /// Choose the stars, say why if you want to, then send: the score's word under the stars once
-  /// one is chosen, the optional words (F4's `body`, at most [kMaxReviewBodyChars]), and the
-  /// warning that what is sent is published and final, above the one button that sends.
-  List<Widget> _rating() => <Widget>[
-        SizedBox(height: 12.h),
-        Center(
-          child: IgnorePointer(
-            ignoring: widget.busy,
-            // Ascending, as everywhere: the page is RTL, so the first star the eye meets is 1.
-            child: StarInput(
-              value: _stars,
-              onChanged: (double value) => setState(() => _stars = value),
-            ),
-          ),
-        ),
-        if (_stars >= 1) ...<Widget>[
-          SizedBox(height: 6.h),
-          Center(
-            child: Text(
-              labelForScore(_stars),
-              style: TextStyle(
-                fontSize: 13.r,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.accent,
-              ),
-            ),
-          ),
-        ],
-        SizedBox(height: 12.h),
-        Text(
-          'اكتب تجربتك (اختياري)',
-          textAlign: TextAlign.right,
-          style: AppTheme.caption.copyWith(fontWeight: FontWeight.bold),
-        ),
-        SizedBox(height: 6.h),
-        TextField(
-          controller: _body,
-          enabled: !widget.busy,
-          minLines: 2,
-          maxLines: 4,
-          maxLength: kMaxReviewBodyChars,
-          inputFormatters: kReviewWordsFormatters,
-          textAlign: TextAlign.right,
-          textDirection: TextDirection.rtl,
-          style: TextStyle(fontSize: 13.r, height: 1.6),
-          decoration: InputDecoration(
-            hintText: isCustomer
-                ? 'ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟'
-                : 'كيف كان التواصل والالتزام بالدفعات؟',
-            hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12.r),
-            ),
-          ),
-        ),
-        Text(
-          'يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.',
-          textAlign: TextAlign.right,
-          style: AppTheme.caption.copyWith(height: 1.6),
-        ),
-        SizedBox(height: 8.h),
-        SizedBox(
-          height: 44.h,
-          child: ElevatedButton(
-            onPressed: _canSend ? _send : null,
-            style: ElevatedButton.styleFrom(
-              elevation: 0,
-              backgroundColor: AppTheme.accent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12.r),
-              ),
-            ),
-            child: widget.busy
-                ? SizedBox(
-                    width: 20.r,
-                    height: 20.r,
-                    child: const CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white),
-                  )
-                : Text(
-                    'أرسل التقييم',
-                    style: TextStyle(
-                      fontSize: 14.r,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-          ),
-        ),
-      ];
+  /// The box's [BoxSend]: null closes the box (on record, or refused for good: the page says it), a sentence keeps it open for
+  /// another try. A try answered after the box was swiped away has no box to say it, so the page does.
+  Future<String?> _sendFromBox(RateModel review) => _sending = _send(review);
+
+  Future<String?> _send(RateModel review) async {
+    final RatingSend came = await widget.onRate(review);
+    _came = came;
+    final String? retry = came.retry;
+    if (retry != null && !_open && mounted) widget.onNotTaken(retry);
+    return retry;
+  }
 
   /// Every milestone paid on a schedule the server has not completed: what
   /// completes it, and no stars.

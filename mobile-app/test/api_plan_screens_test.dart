@@ -7,6 +7,8 @@
 // names wins. A finished schedule or an ended project offers no edit, a star is filed through the
 // store, a project with an address opens the API's store, and the editor holds the store's cap
 // and stops at the thirty milestones.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -42,8 +44,27 @@ class _Store implements PlanStore {
   final List<List<String>> saved = <List<String>>[];
   /// Thrown by the next save, when set.
   Object? refuse;
+  /// What reached F4, as the box composed it.
+  final List<RateModel> reviews = <RateModel>[];
+  /// Thrown by the next rating, when set.
+  Object? refuseRate;
+  /// When set, the next rating waits for it (a send that is out while the test does something else).
+  Completer<void>? holdRate;
   @override
-  Future<void> rate(RateModel review) async => calls.add('rate ${review.rate}');
+  Future<void> rate(RateModel review) async {
+    calls.add('rate ${review.rate}');
+    reviews.add(review);
+    final Completer<void>? hold = holdRate;
+    if (hold != null) {
+      holdRate = null;
+      await hold.future;
+    }
+    final Object? no = refuseRate;
+    if (no != null) {
+      refuseRate = null;
+      throw no;
+    }
+  }
   @override
   num? get maxStageAmount => api ? ProjectStage.maxAmount : null;
   @override
@@ -279,21 +300,131 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('A FINISHED API SCHEDULE offers its stars; a star only chooses, and «أرسل التقييم» files it THROUGH THE STORE (F4, the other party unnamed) — then the thanks, and nothing asked again', (WidgetTester tester) async {
+  testWidgets('A FINISHED API SCHEDULE offers «قيّم العميل» (the contractor) and «قيّم المقاول» (the customer), each opening the app\'s one box with that side\'s four; «أرسل التقييم» files stars, words and scores THROUGH THE STORE (F4, the other party unnamed) — then the thanks, and nothing asked again', (WidgetTester tester) async {
     const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
+    _tall(tester);
     final _Store store = _Store(api: true, plan: _plan(role: 'contractor', statuses: paid, completed: true));
     // The hired contractor, holding no phone of the customer's: the store knows who is rated.
     await _pump(tester, _apiPage(store, side: 'contractor', viewer: _contractor));
-    await tester.tap(find.descendant(of: find.byType(StarInput), matching: find.byType(InkResponse)).at(4));
+    expect(find.byType(StarInput), findsNothing, reason: 'the card draws no form of its own: the box is the app\'s');
+    await tester.tap(find.byKey(const ValueKey<String>('planRateButton')));
+    await _settle(tester);
+    expect(find.byType(CustomerReviewSheet), findsOneWidget);
+    for (final String label in <String>['وضوح المتطلبات', 'الالتزام بالدفعات', 'سرعة التجاوب', 'الالتزام بالاتفاق']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    await tester.tap(find.descendant(of: find.byType(StarInput).first, matching: find.byType(InkResponse)).at(4));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey<String>('review-criterion-paymentCommitment')), matching: find.byType(InkResponse)).at(3));
     await _settle(tester);
     expect(store.calls, <String>['fetch'], reason: 'a star is a choice, not a send (R1)');
-    final Finder send = find.text('أرسل التقييم');
-    await tester.ensureVisible(send);
-    await tester.tap(send);
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.text('أرسل التقييم'));
     await _settle(tester);
     expect(store.calls, <String>['fetch', 'rate 5.0']);
-    expect(find.text('شكرا على تقييمك'), findsOneWidget);
-    expect(find.byType(StarInput), findsNothing, reason: 'the prompt stops asking once the say is on record');
+    expect(store.reviews.single.criteria, <ReviewCriterion, double>{ReviewCriterion.paymentCommitment: 4});
+    expect(find.text('شكرًا على تقييمك'), findsOneWidget);
+    expect(find.byType(CustomerReviewSheet), findsNothing, reason: 'the box closes on a send that is done');
+    expect(find.byKey(const ValueKey<String>('planRateButton')), findsNothing, reason: 'the prompt stops asking once the say is on record');
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('THE CUSTOMER\'S card opens «قيّم هذا المقاول»: the contractor\'s four, filed through the same door', (WidgetTester tester) async {
+    const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
+    _tall(tester);
+    final _Store store = _Store(api: true, plan: _plan(role: 'customer', statuses: paid, completed: true));
+    await _pump(tester, _apiPage(store, side: 'customer'));
+    await tester.tap(find.byKey(const ValueKey<String>('planRateButton')));
+    await _settle(tester);
+    expect(find.byType(ReviewComposerSheet), findsOneWidget);
+    for (final String label in <String>['جودة التنفيذ', 'الالتزام بالمواعيد', 'نظافة الموقع', 'مطابقة السعر للعرض']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    await tester.tap(find.descendant(of: find.byType(StarInput).first, matching: find.byType(InkResponse)).at(3));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey<String>('review-criterion-workmanship')), matching: find.byType(InkResponse)).at(4));
+    await tester.enterText(find.byType(TextField), 'نفّذ بإتقان');
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.text('أرسل التقييم'));
+    await _settle(tester);
+    expect(store.calls, <String>['fetch', 'rate 4.0']);
+    expect(store.reviews.single.body, 'نفّذ بإتقان');
+    expect(store.reviews.single.criteria, <ReviewCriterion, double>{ReviewCriterion.workmanship: 5});
+    expect(find.text('شكرًا على تقييمك'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  /// The customer's box on a finished schedule, filled and ready to send: a star, words, the confirmation.
+  Future<_Store> openedAsCustomer(WidgetTester tester) async {
+    const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
+    _tall(tester);
+    final _Store store = _Store(api: true, plan: _plan(role: 'customer', statuses: paid, completed: true));
+    await _pump(tester, _apiPage(store, side: 'customer'));
+    await tester.tap(find.byKey(const ValueKey<String>('planRateButton')));
+    await _settle(tester);
+    await tester.tap(find.descendant(of: find.byType(StarInput).first, matching: find.byType(InkResponse)).at(4));
+    await tester.enterText(find.byType(TextField), 'ممتاز');
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    return store;
+  }
+
+  testWidgets('A RATING THE STORE FAILED keeps the box open with everything in it and says the store\'s sentence ONCE — in the box, never also as the page\'s alert, on the first try or the next — and the try that files it closes the box and thanks', (WidgetTester tester) async {
+    final _Store store = await openedAsCustomer(tester);
+    store.refuseRate = StateError('تعذر حفظ التقييم');
+    await tester.tap(find.text('أرسل التقييم'));
+    await _settle(tester);
+    expect(store.calls, <String>['fetch', 'rate 5.0']);
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('box-send-failure'))).data, 'تعذر حفظ التقييم');
+    expect(find.text('تعذر حفظ التقييم'), findsOneWidget, reason: 'the box says it; the page\'s alert does not say it again');
+    expect(find.byType(ReviewComposerSheet), findsOneWidget, reason: 'the box stays open');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'ممتاز', reason: 'with what was written');
+    expect(find.text('شكرًا على تقييمك'), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+
+    // The same failure again, from the same box: still said once.
+    store.refuseRate = StateError('تعذر حفظ التقييم');
+    await tester.tap(find.text('أرسل التقييم'));
+    await _settle(tester);
+    expect(store.calls, <String>['fetch', 'rate 5.0', 'rate 5.0']);
+    expect(find.text('تعذر حفظ التقييم'), findsOneWidget, reason: 'a retry that fails again does not toast');
+    await tester.pump(const Duration(seconds: 6));
+
+    await tester.tap(find.text('أرسل التقييم'));
+    await _settle(tester);
+    expect(store.calls, <String>['fetch', 'rate 5.0', 'rate 5.0', 'rate 5.0']);
+    expect(find.byType(ReviewComposerSheet), findsNothing);
+    expect(find.text('شكرًا على تقييمك'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('A REFUSAL BY NAME (F6: not hired, a conflict) closes the box — nothing it keeps open could ever succeed — and the page says it once; the card still offers the rating', (WidgetTester tester) async {
+    final _Store store = await openedAsCustomer(tester);
+    store.refuseRate = const RatingRefusedException('التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة');
+    await tester.tap(find.text('أرسل التقييم'));
+    await _settle(tester);
+    expect(store.calls, <String>['fetch', 'rate 5.0']);
+    expect(find.byType(ReviewComposerSheet), findsNothing, reason: 'a retry could never succeed: the box closes');
+    expect(find.text('التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة'), findsOneWidget, reason: 'said once, by the page');
+    expect(find.byKey(const ValueKey<String>('planRateButton')), findsOneWidget, reason: 'nothing was taken: the card is as it was');
+    expect(find.text('شكرًا على تقييمك'), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('A BOX SWIPED AWAY WHILE ITS SEND IS OUT, and the send then fails: nobody is left to say it but the page — ONCE', (WidgetTester tester) async {
+    final _Store store = await openedAsCustomer(tester);
+    final Completer<void> hold = Completer<void>();
+    store.holdRate = hold;
+    store.refuseRate = StateError('تعذر حفظ التقييم');
+    await tester.tap(find.text('أرسل التقييم'));
+    await tester.pump();
+    Navigator.of(tester.element(find.byType(ReviewComposerSheet))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(ReviewComposerSheet), findsNothing);
+    expect(find.text('تعذر حفظ التقييم'), findsNothing, reason: 'the send is still out');
+    hold.complete();
+    await _settle(tester);
+    expect(find.text('تعذر حفظ التقييم'), findsOneWidget, reason: 'the box is gone, so the page says it, once');
     await tester.pump(const Duration(seconds: 6));
   });
 

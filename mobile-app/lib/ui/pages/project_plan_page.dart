@@ -9,6 +9,7 @@ import '../../data/api/photo_uploads.dart';
 import '../../data/api/plan_store.dart';
 import '../../data/api/plans_api.dart';
 import '../../data/models/project_plan_model.dart';
+import '../../data/models/rate__model.dart';
 import '../../data/models/service_application_model.dart';
 import '../../logic/project_plan_cubit/project_plan_cubit.dart';
 import '../../logic/project_plan_cubit/project_plan_states.dart';
@@ -368,12 +369,18 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> with ReadsAgainWhenS
     showDoneToast('تم تحديث المرحلة', context);
   }
 
-  Future<void> _rate(ProjectPlanCubit cubit, double rate, String body) async {
-    // The cubit routes on role and re-checks it; the page never decides who is
-    // being rated.
-    final bool ok = await cubit.submitRating(rate, body: body);
-    if (!mounted || !ok) return;
-    showDoneToast('شكرا على تقييمك', context);
+  /// Sent from the rating box (the same box the offers page and the chat open): the stars, the words and the rated side's detailed
+  /// scores. What it came to is the box's and this page's to say, once each: the box says a failure worth another try while it is up,
+  /// the page says the thanks and a refusal for good once the box has closed ([_said]). The cubit routes on role and re-checks it; the
+  /// page never decides who is being rated, and a rating's failure never goes through the cubit's `actionError`, whose alert would
+  /// say it a second time.
+  Future<RatingSend> _rate(ProjectPlanCubit cubit, RateModel review) =>
+      cubit.sendRating(review.rate, body: review.body, criteria: review.criteria);
+
+  /// The page's own word on a rating, as a toast: the thanks, or why nothing was taken.
+  void _said(String say, {required bool ok}) {
+    if (!mounted) return;
+    ok ? showDoneToast(say, context) : showAlertToast(say, context);
   }
 
   @override
@@ -594,7 +601,10 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> with ReadsAgainWhenS
             isCustomer: cubit.isCustomer,
             isContractor: cubit.isContractor,
             busy: state.saving,
-            onRate: (double rate, String body) => _rate(cubit, rate, body),
+            viewerName: cubit.viewerName,
+            onRate: (RateModel review) => _rate(cubit, review),
+            onRated: () => _said('شكرًا على تقييمك', ok: true),
+            onNotTaken: (String say) => _said(say, ok: false),
           ),
           PlanAcceptanceBanner(
             plan: plan,

@@ -768,9 +768,15 @@ class RatingBoxOutcome {
 /// «قيّم العميل» (C2): the contractor's review of the customer who hired them, once the hire has
 /// ended, done or cancelled (owner, 9 Nov, item 13; 0389). Word for word as agreed with the site.
 const String kRateCustomerTitle = 'قيّم العميل';
+
+/// «قيّم المقاول»: the customer's button to the box «قيّم …» ([ReviewComposerSheet]) once the hire has ended, on the finished payment
+/// plan's card. The hired contractor's card of the offers page (`applications_section.dart`) writes the same words as a literal,
+/// which the site's `hireClose.test.ts` reads; `test/project_rating_one_box_test.dart` holds the two together.
+const String kRateContractorTitle = 'قيّم المقاول';
 const String kRateCustomerCompletedBody = 'تم إنجاز المشروع. كيف كان التعامل مع العميل؟ تقييمك يساعد المقاولين الآخرين.';
 const String kRateCustomerCancelledBody = 'أُلغي المشروع. كيف كان التعامل مع العميل؟ تقييمك يساعد المقاولين الآخرين.';
 const String kRateCustomerHint = 'كيف كان التواصل والالتزام بالدفعات؟';
+/// Under the words of both project boxes (named for the contractor's, which had it first): a rating is published and final.
 const String kRateCustomerNote = 'يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.';
 const String kRateCustomerSend = 'أرسل التقييم';
 const String kRateCustomerDone = 'شكرًا، تم تسجيل تقييمك لهذا العميل.';
@@ -1251,6 +1257,13 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                         borderRadius: BorderRadius.circular(12.r),
                       ),
                     ),
+                  ),
+                  // The note «يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.» is the contractor's box's too ([CustomerReviewSheet]): the two project
+                  // boxes are one shape, and a rating of a contractor is as published and final (the owner, 23 Nov 2026).
+                  Text(
+                    kRateCustomerNote,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 11.r, height: 1.6, color: AppTheme.textSecondary),
                   ),
                   // [kReviewPledge]: a review is published under somebody else's name on a page they sell work from.
                   reviewPledgeTile(
