@@ -28,8 +28,8 @@
  * offer's milestones and on the chat's top card.
  */
 import type {
-  Milestone as CoreMilestone, MessageAsk as CoreMessageAsk, MilestoneValues as CoreValues, OpenAsk as CoreOpenAsk,
-  ProjectMilestones as CorePage,
+  Milestone as CoreMilestone, MessageAsk as CoreMessageAsk, MilestoneValues as CoreValues, OfferCardMilestone as CoreOfferCardMilestone,
+  OfferMilestonesCard as CoreOfferMilestonesCard, OpenAsk as CoreOpenAsk, ProjectMilestones as CorePage,
 } from "../../../../backend/core/src/milestones.ts";
 import { toLatinDigits } from "@/lib/digits";
 import { arabicRelativeTime } from "./time";
@@ -415,6 +415,54 @@ export function messageAsk(json: unknown): MessageAsk | null {
     milestoneId: !close && typeof r.milestoneId === "string" ? r.milestoneId : "",
     values, was, reason: typeof r.reason === "string" ? r.reason.trim() : "", revision: revisionOf(r.revision),
   };
+}
+
+/** One of the accepted offer's milestones as its card in the chat lists it, as the milestone stands now (0503, core's
+ *  OfferCardMilestone; the app's OfferCardMilestone): a change agreed later shows here too. */
+export interface OfferCardMilestone {
+  id: string;
+  title: string;
+  amount: number;
+  startsOn: Day;
+  endsOn: Day;
+  state: MilestoneState;
+  /** The end date the offer had, when the hire moved its dates; null otherwise (ProjectMilestone's `offeredEndsOn`). */
+  offeredEndsOn: Day | null;
+}
+
+/** The card «مراحل المشروع من العرض المقبول» the hire writes into the chat it opens (0503; a message's `offerMilestones`): the
+ *  hire's milestones from the offer, live, earliest first as the server sends them, a dropped one left out; and the hire's day,
+ *  which a moved date's hint names ('' when none was sent). The message's text is still its one sentence. */
+export interface OfferMilestones { hiredOn: Day | ""; milestones: OfferCardMilestone[] }
+
+/** One of the card's milestones, or null for anything that is not one this build can draw (the app's OfferCardMilestone.tryParse):
+ *  no id, a blank title, an amount that is no finite number, a day that is no day, a state this build does not know. */
+function offerCardMilestone(json: unknown): OfferCardMilestone | null {
+  const r = fields<CoreOfferCardMilestone>(json);
+  if (!r) return null;
+  const startsOn = milestoneDay(r.startsOn), endsOn = milestoneDay(r.endsOn), state = named(MILESTONE_STATE_NAMES, r.state);
+  if (typeof r.id !== "string" || r.id === "" || typeof r.title !== "string" || r.title.trim() === "" ||
+      typeof r.amount !== "number" || !Number.isFinite(r.amount) || startsOn === null || endsOn === null || state === null) {
+    return null;
+  }
+  return { id: r.id, title: r.title.trim(), amount: r.amount, startsOn, endsOn, state, offeredEndsOn: milestoneDay(r.offeredEndsOn) };
+}
+
+/** The server's card, or null: none sent. A milestone this build cannot draw is left out, never the card; at most MILESTONES_MAX
+ *  (the app's OfferMilestones.tryParse). */
+export function offerMilestonesOf(json: unknown): OfferMilestones | null {
+  const r = fields<CoreOfferMilestonesCard>(json);
+  if (!r) return null;
+  const milestones: OfferCardMilestone[] = [];
+  if (Array.isArray(r.milestones)) {
+    for (const row of r.milestones) {
+      const m = offerCardMilestone(row);
+      if (m === null) continue;
+      milestones.push(m);
+      if (milestones.length === MILESTONES_MAX) break;
+    }
+  }
+  return { hiredOn: milestoneDay(r.hiredOn) ?? "", milestones };
 }
 
 /** An answer or a withdrawal: drawn as a line across the chat, not as a card on its sender's side. */

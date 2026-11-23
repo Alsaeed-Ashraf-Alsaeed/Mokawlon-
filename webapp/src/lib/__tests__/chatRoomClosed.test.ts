@@ -880,3 +880,25 @@ describe("the room: the deal in its top card (deal_strip.dart)", () => {
     expect(dealApi.reads).toBe(2);
   });
 });
+
+describe("the room: the hire's card of the accepted offer's milestones (0503, the app's OfferMilestonesCard)", () => {
+  const OFFER = { hiredOn: "2026-12-10", milestones: [{
+    id: "m-1", title: "التبليط", amount: 12000, startsOn: "2026-12-01", endsOn: "2026-12-20", state: "active", offeredEndsOn: null,
+  }] };
+  const said = (mine: boolean): RoomMessage => ({
+    id: "0199b001-0000-7000-8000-000000000003", mine, text: "أُضيفت مراحل العرض إلى المحادثة", imageUrl: null,
+    sentAt: "2026-12-10T09:00:00.000Z",
+    offerMilestones: { hiredOn: "2026-12-10", milestones: [{ ...OFFER.milestones[0], state: "active" as const }] },
+  });
+  it.each([true, false])("drawn as its card on its sender's side (mine: %s), opening this chat's milestones, never as its sentence; the others stay messages", (mine) => {
+    {
+      const tree = open(closure({ project: true }), [...SAID, said(mine)]);
+      const [card] = all(tree, named("OfferMilestonesCard"));
+      expect(card.props).toMatchObject({ chatId: T, messageId: said(mine).id, card: said(mine).offerMilestones, mine, today: expect.any(String) });
+      const row = all(tree, (e) => e.type === "li" && all(e.props.children, named("OfferMilestonesCard")).length > 0)[0];
+      expect(String(row.props.className)).toContain(mine ? "justify-start" : "justify-end");
+      expect(textOf(tree)).not.toContain("أُضيفت مراحل العرض إلى المحادثة");
+      expect(textOf(tree)).toContain(SAID[0].text);
+    }
+  });
+});

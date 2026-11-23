@@ -17,8 +17,9 @@
  */
 import type { ApiResult } from "@/lib/api/client";
 import {
-  ASK_ENDED_LINE, askIsEnd, formatRiyals, milestoneDay, milestonesHref, unfinishedMilestoneLine,
-  type AskKind, type AskState, type ConfirmWords, type Day, type MessageAsk, type MilestonesPage, type OpenAsk, type ProjectRole,
+  ASK_ENDED_LINE, askIsEnd, formatRiyals, milestoneDay, milestonesHref, movedLine, offerDayLabel, unfinishedMilestoneLine,
+  type AskKind, type AskState, type ConfirmWords, type Day, type MessageAsk, type MilestonesPage, type OfferMilestones, type OpenAsk,
+  type ProjectRole,
 } from "./projectMilestones";
 import { ABOUT_LEAD, ABOUT_UNTITLED, type AdvertKind } from "./chatCard";
 
@@ -349,6 +350,32 @@ export function roomCards(
     stateOf,
     // Only the newest card of a request still open carries its buttons, in a chat whose hire is under way.
     carriesButtons: (messageId, ask) => o.live && ask.latest && newest.get(ask.id) === messageId && stateOf(ask) === "open",
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The hire's card of the accepted offer's milestones (0503; the app's OfferMilestonesCard)
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** The card's heading (kOfferMilestonesHeading), and what it says once every one of them was removed (kOfferMilestonesNone). */
+export const OFFER_MILESTONES_HEADING = "مراحل المشروع من العرض المقبول";
+export const OFFER_MILESTONES_NONE = "حُذفت مراحل العرض كلها";
+
+/** One of the card's milestones as drawn: its name, its amount, when it ends («حتى 15 ديسمبر», the year where it is not
+ *  Riyadh's this year) and, where the hire moved its dates and the hire's day is known, why («نُقل إلى هذا التاريخ …»; '' for none). */
+export interface OfferCardLine { id: string; title: string; amount: string; ends: string; moved: string }
+/** The card as drawn: its milestones, earliest first as sent; `none` once every one of them was removed, else null. */
+export interface OfferCardView { heading: string; none: string | null; lines: OfferCardLine[] }
+
+/** The hire's card in the chat, by Riyadh's `today`. */
+export function offerCardView(card: OfferMilestones, today: Day): OfferCardView {
+  return {
+    heading: OFFER_MILESTONES_HEADING,
+    none: card.milestones.length === 0 ? OFFER_MILESTONES_NONE : null,
+    lines: card.milestones.map((m) => ({
+      id: m.id, title: m.title, amount: formatRiyals(m.amount), ends: `حتى ${offerDayLabel(m.endsOn, today)}`,
+      moved: movedLine(card.hiredOn, m.offeredEndsOn, today),
+    })),
   };
 }
 

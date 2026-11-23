@@ -12,8 +12,8 @@ import type { Opened, SseEvent } from "@/lib/api/sse";
 import { milestoneFailureText } from "@/lib/api/milestoneMessages";
 import { closeAskWords, closeWaitsLine } from "@/lib/models/chatAbout";
 import {
-  confirmCloseWords, messageAsk,
-  type AskState, type ConfirmWords, type MessageAsk, type MilestonesPage, type MilestoneValues,
+  confirmCloseWords, messageAsk, offerMilestonesOf,
+  type AskState, type ConfirmWords, type MessageAsk, type MilestonesPage, type MilestoneValues, type OfferMilestones,
 } from "@/lib/models/projectMilestones";
 
 /** One message, as the room draws it. */
@@ -27,6 +27,9 @@ export interface RoomMessage {
   /** A project's milestones card (0481; core's Message.ask, J3/J4/J7): only on a message that carries one this build can draw
    *  (`messageAsk`); absent on every other, which is drawn as the plain sentence the server wrote. */
   ask?: MessageAsk;
+  /** The hire's card «مراحل المشروع من العرض المقبول» (0503; core's Message.offerMilestones): only on the message the hire wrote,
+   *  live; absent on every other. Its `text` stays its sentence, for the chats list. */
+  offerMilestones?: OfferMilestones;
 }
 
 /** The other party's name, and «أحد المستخدمين» for an account the server names with '', as the app's API build words
@@ -55,6 +58,7 @@ export function roomMessage(row: unknown): RoomMessage | null {
   const r = row as Record<string, unknown>;
   if (typeof r.id !== "string" || r.id === "" || typeof r.sentAt !== "string") return null;
   const ask = messageAsk(r.ask);
+  const offer = offerMilestonesOf(r.offerMilestones);
   return {
     id: r.id,
     mine: r.mine === true,
@@ -62,6 +66,7 @@ export function roomMessage(row: unknown): RoomMessage | null {
     imageUrl: typeof r.imageUrl === "string" && r.imageUrl !== "" ? r.imageUrl : null,
     sentAt: r.sentAt,
     ...(ask ? { ask } : {}),
+    ...(offer ? { offerMilestones: offer } : {}),
   };
 }
 

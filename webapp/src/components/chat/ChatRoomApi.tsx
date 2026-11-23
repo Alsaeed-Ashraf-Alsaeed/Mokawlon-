@@ -50,7 +50,7 @@ import {
 } from "@/lib/models/chatAbout";
 import { askIsEnd, riyadhDay, type ConfirmWords, type Day } from "@/lib/models/projectMilestones";
 import { ConfirmStep } from "@/components/milestones/ConfirmStep";
-import { MilestoneAskCard, MilestoneEndLine } from "@/components/milestones/MilestoneChatCard";
+import { MilestoneAskCard, MilestoneEndLine, OfferMilestonesCard } from "@/components/milestones/MilestoneChatCard";
 import { MilestoneMenu } from "@/components/milestones/MilestoneMenu";
 import { MilestoneSheet } from "@/components/milestones/MilestoneSheet";
 import { ReasonSheet } from "@/components/milestones/ReasonSheet";
@@ -594,6 +594,14 @@ export function ChatRoomApi({
                 onReject={() => s.refuse(m.ask!)}
                 onWithdraw={() => s.withdraw(m.ask!)}
               />
+              {!m.mine && otherFaceAt}
+            </li>
+          ) : m.offerMilestones ? (
+            // The hire's card of the accepted offer's milestones (0503), on its sender's side; it opens the milestones page.
+            <li key={m.id} className={`mt-3 flex items-end gap-1.5 ${sideOf(m.mine)}`}>
+              {m.mine && mineFace}
+              <OfferMilestonesCard chatId={chatId} messageId={m.id} card={m.offerMilestones} mine={m.mine} today={today}
+                time={messageTime(m.sentAt)} />
               {!m.mine && otherFaceAt}
             </li>
           ) : (

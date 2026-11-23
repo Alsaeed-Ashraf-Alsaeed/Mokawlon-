@@ -18,13 +18,16 @@
  * hydrated (D10, 19 Nov). Now the server draws them, the entrance plays on first paint without a script and again for a card that
  * arrives later, and reduced motion stills it with every other transition.
  */
+import type { CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AppLink as Link } from "@/components/nav/AppLink";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import {
   DONE_QUESTION, WITHDRAW_LABEL, answerLabels, askStateLine, changeStaysLine, closeNote, milestoneCardHeading, milestoneEndLine,
+  offerCardView,
 } from "@/lib/models/chatAbout";
 import {
-  formatRiyals, milestoneChangeLines, milestoneRange, type AskState, type MessageAsk,
+  formatRiyals, milestoneChangeLines, milestoneRange, milestonesHref, type AskState, type Day, type MessageAsk, type OfferMilestones,
 } from "@/lib/models/projectMilestones";
 import { MILESTONE_AMBER_GROUND, MILESTONE_AMBER_INK, MILESTONE_RED, MilestoneButton, type StepPhase } from "./MilestoneButton";
 
@@ -152,5 +155,62 @@ export function MilestoneEndLine({ messageId, ask }: { messageId: string; ask: M
       {/* Only a refusal carries one (0481: a reason exactly when the ask was rejected). */}
       {ask.reason !== "" && <p className="text-[11.5px] text-ink-muted">{`السبب: ${ask.reason}`}</p>}
     </div>
+  );
+}
+
+/**
+ * THE HIRE'S CARD OF THE ACCEPTED OFFER'S MILESTONES (0503; the app's OfferMilestonesCard; the owner, 20 Nov 2026: «these
+ * milstoones should be added to the chat»): «مراحل المشروع من العرض المقبول» on its sender's side (the customer, who accepted it),
+ * each milestone as it stands now — its name, its amount, «حتى D» — and, under a date the hire moved, why it moved; «حُذفت مراحل
+ * العرض كلها» once none is left. The whole card opens «مراحل المشروع», its chevron nudging on hover. It slides in from its
+ * sender's side as the request cards do, its milestones rising in one after another (CSS: drawn by the server, played on first
+ * paint, stilled under reduced motion).
+ */
+export function OfferMilestonesCard({ chatId, messageId, card, mine, today, time }: {
+  chatId: string;
+  messageId: string;
+  card: OfferMilestones;
+  /** The visitor sent it (the customer who accepted): the side it slides in from. */
+  mine: boolean;
+  /** Riyadh's day, for the years the days name. */
+  today: Day;
+  /** The message's time, as the room says it; '' for none. */
+  time: string;
+}) {
+  const view = offerCardView(card, today);
+  return (
+    <Link
+      href={milestonesHref(chatId)}
+      spinner={false}
+      data-offer-milestones={messageId}
+      // The request cards' entrance, its shadow eased too: it rises a little under the pointer.
+      className={`${cardEnter(mine).replace("transition-[opacity,translate,scale]", "transition-[opacity,translate,scale,box-shadow]")} block w-full max-w-[19rem] overflow-hidden rounded-2xl border border-black/[0.08] bg-surface text-start shadow-[0_1px_2px_rgba(16,40,27,0.06),0_10px_28px_rgba(16,40,27,0.08)] hover:shadow-[0_2px_4px_rgba(16,40,27,0.07),0_14px_34px_rgba(16,40,27,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-[0.99]`}
+    >
+      <span className="flex items-center gap-2 bg-tint/45 px-3 py-2 text-accent">
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5.5 21V4M5.5 4.5h11l-2 4 2 4h-11" />
+        </svg>
+        <span className="flex-1 text-[12.5px] font-extrabold leading-snug">{view.heading}</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-ink-faint transition-transform duration-[var(--duration-fast)] group-hover:-translate-x-0.5">
+          <path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+      <span className="flex flex-col gap-2 px-3.5 pb-3 pt-2.5 text-ink">
+        {view.none !== null && <span className="text-xs text-ink-muted">{view.none}</span>}
+        {view.lines.map((line, i) => (
+          <span key={line.id} data-offer-milestone={line.id} className="rise-in block" style={{ "--i": i + 1 } as CSSProperties}>
+            <span className="flex items-start gap-2">
+              <span className="min-w-0 flex-1 text-[13px] font-bold leading-snug">{line.title}</span>
+              <span className="shrink-0 text-xs font-semibold tabular-nums">{line.amount}</span>
+            </span>
+            <span className="mt-0.5 block text-xs text-ink-muted">{line.ends}</span>
+            {line.moved !== "" && (
+              <span data-offer-moved="" className="block text-[11.5px] leading-snug" style={{ color: MILESTONE_AMBER_INK }}>{line.moved}</span>
+            )}
+          </span>
+        ))}
+        {time !== "" && <time className="self-end text-[10px] text-ink-faint">{time}</time>}
+      </span>
+    </Link>
   );
 }
