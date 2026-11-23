@@ -192,7 +192,7 @@ describe("a card", () => {
     expect(text(free.html)).not.toContain("0 ريال");
     const split = await card(mine(2, {
       costLabour: 30000, costMaterials: 21000, costEquipment: 0, costOther: 0,
-      proposedStages: [{ stageKey: "a", title: "الهدم", amount: 20000, durationDays: 5, note: "إزالة البلاط" }, { stageKey: "b", title: "التبليط", amount: 28000, durationDays: 0, note: "" }],
+      proposedStages: [{ stageKey: "a", title: "الهدم", amount: 20000, durationDays: 5, note: "إزالة البلاط", endsOn: null }, { stageKey: "b", title: "التبليط", amount: 28000, durationDays: 0, note: "", endsOn: null }],
     }));
     const said = text(split.html);
     expect(said).toContain("المصنعية 30,000 ريال المواد 21,000 ريال مجموع البنود 51,000 ريال ويختلف عن المبلغ المعلن");

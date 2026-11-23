@@ -3,7 +3,7 @@
 // (D15) and a visit (D17), by either party; and the project confirmed done (D6, requests_writes.dart). Each answers by
 // the API's error model; its words are the engine's.
 import { apiPost, apiRequest, type ApiResult } from "./client";
-import type { ProposedStage } from "@/lib/models/application";
+import { stageHasEnd, type ProposedStage } from "@/lib/models/application";
 
 const quote = (project: string, offer: string) =>
   `/requests/${encodeURIComponent(project)}/applications/${encodeURIComponent(offer)}`;
@@ -31,9 +31,14 @@ export function roundBody(r: {
   };
 }
 
-/** Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey` — the app's stagesToApi. */
+/** Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey` — the app's stagesToApi. Its end
+ *  date only when it has one (0501): a re-split sends each milestone back with its own `endsOn`, and the door refuses a
+ *  dated offer's milestones sent undated (`stages_undated`, the app's a86f48bd7). */
 export function stagesToApi(stages: readonly ProposedStage[]): Array<Record<string, unknown>> {
-  return stages.map((s) => ({ stageKey: s.id, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note }));
+  return stages.map((s) => ({
+    stageKey: s.id, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note,
+    ...(stageHasEnd(s) ? { endsOn: s.endsOn } : {}),
+  }));
 }
 
 /** POST …/rounds (D15): a round on the negotiation; the door tells the other party (0262). */

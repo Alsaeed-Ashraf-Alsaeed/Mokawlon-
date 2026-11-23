@@ -99,41 +99,50 @@ export interface Application {
   negotiation: NegotiationStatus;
   /** The milestones this offer proposes, or empty for a lump sum. */
   proposedStages: ProposedStage[];
-  /** The offer sheet's terms (0501; the app's 945127ae0), as applicationFromJson reads them: how the price is set, the
-   *  contractor's own lines, the period (both days or neither, YYYY-MM-DD) and the warranty. Absent on an offer built
-   *  by hand, where each reads as its default («سعر إجمالي», no lines, no period, no warranty). */
-  priceMode?: QuotePriceMode;
-  priceLines?: QuotePriceLine[];
-  startsOn?: string;
-  endsOn?: string;
-  warranty?: string;
+  /** The price the offer was FILED at, before any round moved it, where the server says so (0501's `filedPrice`; core
+   *  sends the price itself for a quote filed before 0501); 0 where it does not. Its days are the offer's own: a talk moves
+   *  the price alone. The app's `filedPrice` / `filedDurationDays`. */
+  filedPrice: number;
+  filedDurationDays: number;
+  /** How the price is set (0501): a typed total its [priceLines] explain, or their sum. */
+  priceMode: QuotePriceMode;
+  /** When the work runs (0501): two Riyadh calendar days (YYYY-MM-DD), both or neither; '' and '' for an offer whose
+   *  period waits for the visit, and for one filed before the period, whose length is `durationDays` alone. */
+  startsOn: string;
+  endsOn: string;
+  /** The offer's own price lines (0501), in their order; an older offer's four cost lines read as lines by the server. */
+  priceLines: QuotePriceLine[];
+  /** «الضمان» (0501; the owner, 21 Nov 2026: «3-yes»): one line of what is guaranteed and for how long, or ''. */
+  warranty: string;
 }
 
-/** «سعر إجمالي» or «سعر بالبنود» (`QuotePriceMode`): a total typed, or the contractor's lines added up. */
+/** How an offer is priced (0501; the owner, 20 Nov 2026: «two types to decide the price total or parts»): a typed total
+ *  the lines explain («سعر إجمالي»), or the sum of its own lines («سعر بالبنود»). The app's `QuotePriceMode`. */
 export type QuotePriceMode = "total" | "parts";
 
-/** One line of the contractor's own price (`QuotePriceLine`): a name of theirs and an amount. */
+/** One of the offer's own price lines (0501): a name of the contractor's choosing and its amount, above zero once sent.
+ *  Seen by the project's customer and the contractor only, never by a rival. The app's `QuotePriceLine`. */
 export interface QuotePriceLine {
   label: string;
   amount: number;
 }
 
-/** A line's name, at most (`QuotePriceLine.maxLabelLength`); the lines, at most (`kMaxPriceLines`); the warranty, at
- *  most (`kMaxWarrantyLength`). The server refuses past each by name (0501). */
-export const MAX_LINE_LABEL = 60;
+/** The most price lines an offer carries: the API's (0501, `too_many_lines`), the app's kMaxPriceLines. */
 export const MAX_PRICE_LINES = 20;
+
+/** A line's name, at most (`QuotePriceLine.maxLabelLength`), and the warranty, at most (`kMaxWarrantyLength`). The server
+ *  refuses past each by name (0501). */
+export const MAX_LINE_LABEL = 60;
 export const MAX_WARRANTY_LENGTH = 120;
 
-/** Whether an offer has a period (`hasPeriod`). */
-export const hasPeriod = (a: Pick<Application, "startsOn" | "endsOn">): boolean => !!a.startsOn && !!a.endsOn;
-
-/** The lines an offer shows (`shownPriceLines`): its own, else an older offer's four cost lines in the old form's words,
- *  as the server reads them (core's `priceLinesOf`). A line of zero is left out: "not broken out", never "free". */
-export function shownPriceLines(a: Application): QuotePriceLine[] {
-  const own = a.priceLines ?? [];
-  if (own.length > 0) return own.filter((l) => l.amount > 0);
-  const old: [string, number][] = [["المصنعية", a.costLabour], ["المواد", a.costMaterials], ["المعدات", a.costEquipment], ["أخرى", a.costOther]];
-  return old.filter(([, n]) => n > 0).map(([label, amount]) => ({ label, amount }));
+/** A calendar day as the API writes one (YYYY-MM-DD, a real day), or '' for anything else: null, a moment, a typo. The
+ *  app's `quoteDay`. */
+export function quoteDay(v: unknown): string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return "";
+  const d = new Date(`${v}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return "";
+  const back = `${String(d.getUTCFullYear()).padStart(4, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+  return back === v ? v : "";
 }
 
 /**
@@ -176,8 +185,28 @@ export interface ProposedStage {
   /** What it covers, in the contractor's words — the field that makes two
    *  staged bids comparable. */
   note: string;
-  /** The day it ends (0501, YYYY-MM-DD); '' or absent for one filed before the end dates. */
+  /** The day this milestone ends (YYYY-MM-DD, a Riyadh calendar day), or ''/absent when it has none: a milestone of an
+   *  offer filed before the period (0501), whose days are `durationDays`. The owner, 20 Nov 2026: «the milestones should
+   *  be the name the price and the end date». */
   endsOn?: string;
+}
+
+/** Whether a milestone carries its end date (the app's `ProposedStage.hasEnd`). */
+export const stageHasEnd = (s: Pick<ProposedStage, "endsOn">): boolean => (s.endsOn ?? "") !== "";
+
+/**
+ * What is wrong with a staged bid's milestones, as the sentence the form shows — or null: the app's `stageProblem`
+ * (quote_form.dart), word for word. A milestone with no name reaches the customer as «مرحلة»; an amount or a duration
+ * past the whole quote's own bounds is refused by the API for the WHOLE save in a sentence that names no field. Said
+ * here, by name, before anything is sent (W-2s).
+ */
+export function stageProblem(stages: readonly ProposedStage[]): string | null {
+  for (const stage of stages) {
+    if (stage.title.trim() === "") return "اكتب اسمًا لكل مرحلة في عرضك";
+    if (stage.amount < 0 || stage.amount > MAX_QUOTE_PRICE) return "اكتب مبلغًا صحيحًا لكل مرحلة";
+    if (stage.durationDays < 0 || stage.durationDays > MAX_QUOTE_DURATION_DAYS) return "اكتب مدة صحيحة بالأيام لكل مرحلة";
+  }
+  return null;
 }
 
 export type RoundBy = "customer" | "contractor";
@@ -283,9 +312,24 @@ function proposedStagesFrom(raw: unknown): ProposedStage[] {
       durationDays:
         days <= 0 ? 0 : Math.min(Math.trunc(days), MAX_QUOTE_DURATION_DAYS),
       note: clampRoundNote(asString(r.note)),
-      endsOn: quoteDay(r.endsOn),
+      // Only a dated milestone carries the key: an older one's shape stays as it was.
+      ...(quoteDay(r.endsOn) !== "" ? { endsOn: quoteDay(r.endsOn) } : {}),
     });
     if (out.length >= MAX_PROPOSED_STAGES) break;
+  }
+  return out;
+}
+
+/** The offer's own price lines (0501), the app's `QuotePriceLine.fromJson` each: anything that is not an object dropped,
+ *  an amount clamped into (0, MAX_QUOTE_PRICE], at most MAX_PRICE_LINES of them. */
+function priceLinesFrom(raw: unknown): QuotePriceLine[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuotePriceLine[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    out.push({ label: asString(r.label), amount: money(r.amount) });
+    if (out.length >= MAX_PRICE_LINES) break;
   }
   return out;
 }
@@ -348,28 +392,20 @@ export function applicationFromJson(
     rounds: roundsFrom(json.rounds),
     negotiation: negotiationFrom(json.negotiation),
     proposedStages: proposedStagesFrom(json.proposedStages),
-    ...termsFrom(json),
-  };
-}
-
-/** The sheet's terms as the app's ServiceApplication.fromJson reads them: «سعر بالبنود» only when it says so; the period
- *  only with both days on the calendar; each line's amount clamped, at most twenty; the warranty trimmed. */
-function termsFrom(json: Record<string, unknown>): Required<Pick<Application, "priceMode" | "priceLines" | "startsOn" | "endsOn" | "warranty">> {
-  const from = quoteDay(json.startsOn);
-  const to = quoteDay(json.endsOn);
-  const both = from !== "" && to !== "";
-  const lines = Array.isArray(json.priceLines) ? json.priceLines : [];
-  return {
+    filedPrice: money(json.filedPrice),
+    filedDurationDays: clampDays(asNum(json.filedDurationDays)),
     priceMode: json.priceMode === "parts" ? "parts" : "total",
-    priceLines: lines
-      .filter((l): l is Record<string, unknown> => typeof l === "object" && l !== null && !Array.isArray(l))
-      .map((l) => { const n = asNum(l.amount); return { label: asString(l.label), amount: n <= 0 ? 0 : Math.min(n, MAX_QUOTE_PRICE) }; })
-      .slice(0, MAX_PRICE_LINES),
-    startsOn: both ? from : "",
-    endsOn: both ? to : "",
+    // Both or neither, as the server keeps them (0501's applications_period_both).
+    startsOn: quoteDay(json.startsOn) === "" || quoteDay(json.endsOn) === "" ? "" : quoteDay(json.startsOn),
+    endsOn: quoteDay(json.startsOn) === "" || quoteDay(json.endsOn) === "" ? "" : quoteDay(json.endsOn),
+    priceLines: priceLinesFrom(json.priceLines),
+    // The server holds it to 120 code points (0501's applications_warranty_length).
     warranty: asString(json.warranty).trim(),
   };
 }
+
+/** Whether the offer says when the work runs: both days (the app's `hasPeriod`). */
+export const hasPeriod = (a: Pick<Application, "startsOn" | "endsOn">): boolean => a.startsOn !== "" && a.endsOn !== "";
 
 /** Still something the customer could act on, before the clock is consulted. */
 export const isLive = (a: Application): boolean =>
@@ -402,20 +438,43 @@ export const STATUS_LABEL: Record<ApplicationStatus, string> = {
   withdrawn: "مسحوب",
 };
 
-/** The four lines, summed. `0` when none were given. */
-export const breakdownTotal = (a: Application): number =>
-  a.costLabour + a.costMaterials + a.costEquipment + a.costOther;
+/** The four cost lines of an offer filed before its own lines (0501), in the old form's words and order. */
+export const OLDER_COST_LINES = [
+  ["المصنعية", "costLabour"],
+  ["المواد", "costMaterials"],
+  ["المعدات", "costEquipment"],
+  ["أخرى", "costOther"],
+] as const;
+
+/** The lines a card lists (the app's `shownPriceLines`, plan §4, §5): the offer's own `priceLines` (0501), or, for an
+ *  offer filed before them that reached the site without them, its four cost lines in the old form's words, as the
+ *  server reads them (core's `priceLinesOf`). A line of zero is left out: it means "not broken out", never "free". */
+export function shownPriceLines(a: Pick<Application, "priceLines" | "costLabour" | "costMaterials" | "costEquipment" | "costOther">): QuotePriceLine[] {
+  if (a.priceLines.length > 0) return a.priceLines.filter((l) => l.amount > 0);
+  return OLDER_COST_LINES.filter(([, field]) => a[field] > 0).map(([label, field]) => ({ label, amount: a[field] }));
+}
+
+/** The lines, summed. `0` when none were given. */
+export const breakdownTotal = (a: Application): number => shownPriceLines(a).reduce((n, l) => n + l.amount, 0);
 
 export const hasBreakdown = (a: Application): boolean => breakdownTotal(a) > 0;
 
-/** Whether the lines add up to the stated total, within one riyal.
+/** Whether a price talk moved the price since the offer was sent (0501's `filedPrice` beside the price that stands): the
+ *  lines then explain the price as sent, not this one, and the cards say so («تفصيل السعر كما أُرسل», plan §6). A round
+ *  never re-splits the lines. The app's `priceMovedSinceSent`. */
+export const priceMovedSinceSent = (a: Pick<Application, "filedPrice" | "price">): boolean =>
+  a.filedPrice > 0 && a.price > 0 && a.filedPrice !== a.price;
+
+/** The price the lines were sent for: the price as sent where a talk moved it, else the price (`linesPrice`). */
+export const linesPrice = (a: Pick<Application, "filedPrice" | "price">): number => (priceMovedSinceSent(a) ? a.filedPrice : a.price);
+
+/** Whether the lines add up to the price they were sent for, within one riyal.
  *
- *  A tolerance rather than an equality, because rounding is real. And a display
- *  decision: the rules do not enforce the arithmetic — it would cost
- *  expressions, break on rounding, and deny legacy merges — so a mismatch is a
- *  note on the card rather than a write nobody can explain. */
+ *  «سعر إجمالي» lets the lines differ from a typed total: the sheet asks and the server takes it (0501), so the card says
+ *  it rather than silently preferring one. «سعر بالبنود» is their sum by the door's own rule. Rounding is real, so this is
+ *  a tolerance rather than an equality, and a display decision. */
 export const breakdownMatchesPrice = (a: Application): boolean =>
-  !hasBreakdown(a) || !hasPrice(a) || Math.abs(breakdownTotal(a) - a.price) <= 1;
+  !hasBreakdown(a) || linesPrice(a) <= 0 || Math.abs(breakdownTotal(a) - linesPrice(a)) <= 1;
 
 /** The last move, or null when nobody has haggled. */
 export const latestRound = (a: Application): QuoteRound | null =>

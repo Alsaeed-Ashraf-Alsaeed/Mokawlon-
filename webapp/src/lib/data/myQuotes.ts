@@ -35,8 +35,11 @@ export function applicationFromQuote(q: ListedQuote): ProjectOffer {
       costLabour: q.costLabour, costMaterials: q.costMaterials, costEquipment: q.costEquipment, costOther: q.costOther,
       visitAt: q.visit.at ?? "", visitStatus: q.visit.status, visitProposedBy: "",
       negotiation: q.negotiation,
+      // The offer sheet's terms (0501), as the app's quoteRowJsonFromApi passes them (myOffers.ts says why).
+      filedPrice: q.filedPrice, filedDurationDays: q.durationDays, priceMode: q.priceMode, startsOn: q.startsOn,
+      endsOn: q.endsOn, priceLines: q.priceLines, warranty: q.warranty,
       rounds: q.thread.map((r) => ({ by: r.byRole, kind: r.kind, price: r.price, durationDays: r.durationDays, note: r.note, at: r.at })),
-      proposedStages: q.proposedStages.map((s) => ({ id: s.stageKey, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note })),
+      proposedStages: q.proposedStages.map((s) => ({ id: s.stageKey, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note, endsOn: s.endsOn })),
     }),
     apiId: q.id,
     contractorId: q.contractor.id,
