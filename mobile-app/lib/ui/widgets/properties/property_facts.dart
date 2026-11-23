@@ -10,13 +10,13 @@
 /// said here, once, for the viewer and for the owner alike, from the same catalogue the form asks its questions from
 /// ([askedFields]) so a question added to a type is on its page the day it is asked.
 ///
-/// Pure: no widget, no cubit. The page draws these rows, and `test/property_page_facts_test.dart` walks every type under every
+/// Pure: no widget, no cubit. The page draws these rows, and `test/property_page_fields_test.dart` walks every type under every
 /// offer it takes and holds that each question the form asks is in them, in words.
 library;
 
-import '../../ui/widgets/notifications/arabic_relative_time.dart' show arabicCounted;
-import '../models/property_model.dart';
-import 'property_schema.dart';
+import '../../../data/models/property_model.dart';
+import '../../../data/properties/property_schema.dart';
+import '../notifications/arabic_relative_time.dart' show arabicCounted;
 
 /// One line of «المواصفات»: [key] names it (`area`, or the question's own key), [label] is the question as the form asked it,
 /// [value] is the answer in words.
@@ -57,8 +57,10 @@ String ageWords(num years) => years <= 0 ? 'جديد' : arabicCounted(years.roun
 ///
 /// A «لا» is not drawn on purpose, as it always was: every yes/no question is a feature the property has, and its absence
 /// says it. [field] gives the unit and the kind; a few keys have a word of their own where the number alone misleads (the
-/// form tells the publisher to write 0 for the ground floor and for a new property).
-String? specValueWords(SpecField field, Object? value) {
+/// form tells the publisher to write 0 for the ground floor and for a new property). [used] is that the publisher called the
+/// property «مستعمل»: a used property of age 0 is «أقل من سنة», never «جديد» beside «مستعمل». A minimum term of 0 months is no
+/// term, so it is not drawn («0 شهر» says nothing a customer can use).
+String? specValueWords(SpecField field, Object? value, {bool used = false}) {
   if (value == null) return null;
   if (value is bool) return value ? 'نعم' : null;
   if (value is List) {
@@ -67,10 +69,9 @@ String? specValueWords(SpecField field, Object? value) {
   }
   if (value is num) {
     if (!value.isFinite) return null;
-    if (field.key == 'ageYears') return ageWords(value);
+    if (field.key == 'ageYears') return value <= 0 && used ? 'أقل من سنة' : ageWords(value);
     if (field.key == 'floorNumber' && value == 0) return 'الأرضي';
-    if (field.unit == 'سنة') return arabicCounted(value.round(), _yearForms);
-    if (field.unit == 'شهر') return arabicCounted(value.round(), _monthForms);
+    if (field.unit == 'شهر') return value <= 0 ? null : arabicCounted(value.round(), _monthForms);
     return field.unit == null ? _number(value) : '${_number(value)} ${field.unit}';
   }
   final String text = '$value'.trim();
@@ -111,16 +112,36 @@ Iterable<PropertyFact> _specFacts(Property property, PropertyTypeSpec spec, bool
   for (final SpecField field in askedFields(spec, property.offerType, property.specs)) {
     final Object? value = property.specs[field.key];
     if (!licenceNumbers && kLicenceSpecBadges.containsKey(field.key) && licenceNumberGiven(value)) continue;
-    final String? words = specValueWords(field, value);
+    final String? words = specValueWords(field, value, used: property.specs['condition'] == 'مستعمل');
     if (words != null) yield PropertyFact(field.key, field.label, words);
   }
 }
 
-/// «4,722 ريال/م²» — the asking price by the metre, or null when the advert has none to give ([Property.pricePerMeter]), and for a
-/// «مطلوب» ad.
+/// «4,722 ريال/م²» for a sale and «4,722 ريال/م² سنويًا» for a yearly rent — the asking price by the metre, or null when the advert
+/// has none to give ([Property.pricePerMeter]).
+///
+/// Only where the price is a whole price for the whole property over a stated area: a sale, an off-plan sale, an auction (its
+/// opening price), a yearly rent and an investment (a rent by the year; owner, 23 Nov 2026). Not a daily or a monthly rent (a
+/// price per night or per month over an area is no figure a customer compares), not a تقبيل (the price is the key money alone),
+/// not a partnership, and not a «مطلوب» ad: a seeker's budget is not an asking price, and «per metre» of it would be a figure
+/// nobody stated.
 String? pricePerMeterWords(Property property) {
-  // A seeker's budget is not an asking price: «per metre» of it would be a figure nobody stated.
-  if (property.offerGroup == PropertyOfferGroup.wanted) return null;
+  final String? perYear = switch (property.offerType) {
+    PropertyOfferType.sale || PropertyOfferType.offPlanSale || PropertyOfferType.auction => '',
+    PropertyOfferType.yearlyRent || PropertyOfferType.investment => ' سنويًا',
+    _ => null,
+  };
+  if (perYear == null) return null;
   final num? perMeter = property.pricePerMeter;
-  return perMeter == null ? null : '${groupThousands(perMeter.round())} ريال/م²';
+  return perMeter == null ? null : '${groupThousands(perMeter.round())} ريال/م²$perYear';
+}
+
+/// «مشاهدة واحدة»، «مشاهدتان»، «3 مشاهدات»، «11 مشاهدة»، «1,200 مشاهدة» — the page's count of openings, counted the Arabic way
+/// (the last two digits decide, as they do when the number is read out) and grouped in thousands. Zero is «0 مشاهدة».
+String viewsWords(int count) {
+  if (count == 1) return 'مشاهدة واحدة';
+  if (count == 2) return 'مشاهدتان';
+  final int tail = count % 100;
+  final String n = groupThousands(count);
+  return tail >= 3 && tail <= 10 ? '$n مشاهدات' : '$n مشاهدة';
 }

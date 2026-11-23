@@ -13,7 +13,7 @@ import '../../data/models/content_report_model.dart';
 import '../../data/advert_age.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/maps_config.dart';
-import '../../data/properties/property_facts.dart';
+import '../widgets/properties/property_facts.dart';
 import '../../data/properties/property_schema.dart';
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../logic/chat_cubit/chat_cubit.dart';
@@ -164,10 +164,22 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // no author, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
       cubit.ownsOnServer(property.id).then((bool mine) {
-        if (mine && mounted) setState(() => _mineOnServer = true);
+        if (!mounted) return;
+        setState(() {
+          _ownAnswered = true;
+          if (mine) _mineOnServer = true;
+        });
       });
     }
   }
+
+  /// True once the viewer's own door has answered, whichever way ([_ownKnown]).
+  bool _ownAnswered = false;
+
+  /// Whether it is known if this advert is the viewer's: by the row, by the server's answer, or because nobody is signed in to
+  /// own anything. The heart and the moderator's «إخفاء المحتوى» wait for it, so an advert of one's own opened from the board
+  /// (a row that names no owner) never draws them for the moment before the server answers (the review of 23 Nov 2026).
+  bool get _ownKnown => _isMine || _ownAnswered || context.read<PropertiesCubit>().phone.isEmpty;
 
   bool get _isMine {
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
@@ -199,7 +211,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         property.typeLabel,
         actions: <Widget>[
           // Not on your own advert: nobody saves their own listing to a shortlist (the owner, 23 Nov 2026, pathwalk item 19).
-          if (!_own) SavePropertyButton(property: property),
+          if (_ownKnown && !_own) SavePropertyButton(property: property),
           IconButton(
             tooltip: 'مشاركة',
             icon: Icon(Icons.share_outlined,
@@ -209,7 +221,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // G3: a listed moderator takes a live property down from here (the review door's rejection). Never on his OWN
           // advert, where the red «إخفاء المحتوى» hid his own ad from himself (the owner, 23 Nov 2026, item 19; the walk's
           // owner was also a listed moderator). The owner's own switch for pausing an ad is «عقاراتي»'s.
-          if (!_own)
+          if (_ownKnown && !_own)
             ModeratorTakedownButton(
               live: propertyIsLive(property),
               hide: (String note) => PropertyQueueApi.fromEnvironment().decide(property.id, approve: false, note: note),
@@ -430,18 +442,21 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   }
 
   Widget _priceRow() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+    // A WRAP, not a row: the price, what it is by, «قابل للتفاوض» and the price by the metre are four things of one line at the
+    // default text size and may not be at a large one — a row overflowed by 34 px at 360 wide × 1.6 and by 129 px at 300 × 2.0
+    // with a price of 45,000,000 (the review of 23 Nov 2026). Each goes to the next line whole instead.
+    return Wrap(
+      spacing: 6.w,
+      runSpacing: 4.h,
+      crossAxisAlignment: WrapCrossAlignment.end,
       children: <Widget>[
         // A «مطلوب» ad's amount is what the seeker can spend, not an asking price: said, as the form asked it («الميزانية»).
-        if (property.offerGroup == PropertyOfferGroup.wanted && !property.priceOnRequest) ...<Widget>[
+        if (property.offerGroup == PropertyOfferGroup.wanted && !property.priceOnRequest)
           Padding(
             padding: EdgeInsets.only(bottom: 3.h),
             child: Text('الميزانية', key: const ValueKey<String>('propertyBudget'),
                 style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
           ),
-          SizedBox(width: 6.w),
-        ],
         Text(
           propertyPriceLabel(property),
           style: TextStyle(
@@ -450,8 +465,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
             color: AppTheme.accent,
           ),
         ),
-        if (!property.priceOnRequest) ...<Widget>[
-          SizedBox(width: 6.w),
+        if (!property.priceOnRequest)
           Padding(
             padding: EdgeInsets.only(bottom: 3.h),
             child: Text(
@@ -459,10 +473,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
               style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
             ),
           ),
-        ],
-        if (property.priceNegotiable) ...<Widget>[
-          SizedBox(width: 8.w),
+        if (property.priceNegotiable)
           Container(
+            margin: EdgeInsetsDirectional.only(start: 2.w),
             padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
             decoration: BoxDecoration(
               color: AppTheme.tint,
@@ -473,13 +486,14 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
               style: TextStyle(fontSize: 10.r, color: AppTheme.accent),
             ),
           ),
-        ],
-        const Spacer(),
         if (pricePerMeterWords(property) case final String perMeter)
-          Text(
-            perMeter,
-            key: const ValueKey<String>('propertyPricePerMeter'),
-            style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+          Padding(
+            padding: EdgeInsets.only(bottom: 3.h),
+            child: Text(
+              perMeter,
+              key: const ValueKey<String>('propertyPricePerMeter'),
+              style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+            ),
           ),
       ],
     );
@@ -943,7 +957,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
             size: 13.r, color: AppTheme.textFaint),
         SizedBox(width: 4.w),
         Text(
-          '${property.views} مشاهدة',
+          viewsWords(property.views),
           style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
         ),
       ],

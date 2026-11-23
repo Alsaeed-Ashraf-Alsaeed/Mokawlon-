@@ -5,7 +5,11 @@
 // NOTHING AN OWNER CANNOT USE ON HIS OWN ITEM, on the project page (pathwalk item 19, the property page's sibling; owner,
 // 23 Nov 2026). The page already took the bookmark and the report menu off one's own project; the red «إخفاء المحتوى» a listed
 // moderator is offered was still there, and would hide his own project from himself. Known as his own by the row or by the
-// server's word; someone else's keeps it.
+// server's word; someone else's keeps it. The bookmark is hidden by the same two words (it was by the row alone, so a project
+// opened from the board kept it once the server had said it was his), and both wait for the server's answer where the row names
+// no customer, so neither is drawn for the moment before it.
+import 'dart:async' show Completer;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -24,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _me = '+966552160053', _stranger = '+966552160051';
 
 const Key _takedown = ValueKey<String>('moderator-takedown');
+final Finder _bookmark = find.byTooltip('حفظ الطلب');
 
 AskedService _row({String customer = ''}) => AskedService.fromJson(<String, dynamic>{
       'apiId': '01a0c1d2-0000-7000-8000-00000000f001', 'customerName': '', 'customerImageUrl': '', 'customerPhone': customer,
@@ -34,10 +39,11 @@ AskedService _row({String customer = ''}) => AskedService.fromJson(<String, dyna
     });
 
 class _Cubit extends UsersCubit {
-  _Cubit({required this.serverSaysMine}) {
+  _Cubit({required this.serverSaysMine, this.ownsGate}) {
     currentUserModel = UserModel.fromJson(<String, dynamic>{'apiId': 'c1', 'name': 'مستخدم', 'phone': _me, 'wasCustomer': true});
   }
   final bool serverSaysMine;
+  final Completer<bool>? ownsGate;
   @override
   String get phone => _me;
   @override
@@ -45,24 +51,26 @@ class _Cubit extends UsersCubit {
   @override
   Future<void> registerAskedServiceView(AskedService askedService) async {}
   @override
-  Future<bool> ownsRequestOnServer(String apiId) async => serverSaysMine;
+  Future<bool> ownsRequestOnServer(String apiId) async => ownsGate == null ? serverSaysMine : await ownsGate!.future;
   @override
   Future<bool> refreshProjectState(AskedService askedService) async => false;
 }
 
-Future<void> _pump(WidgetTester tester, AskedService row, {bool serverSaysMine = false}) async {
+Future<void> _pump(WidgetTester tester, AskedService row, {bool serverSaysMine = false, Completer<bool>? ownsGate}) async {
   tester.view.physicalSize = const Size(411 * 3, 2400);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
+  // A new tree each time: a second pump in one test would otherwise keep the first one's cubit.
+  await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(MultiBlocProvider(
     providers: <BlocProvider<dynamic>>[
-      BlocProvider<UsersCubit>(create: (_) => _Cubit(serverSaysMine: serverSaysMine)),
+      BlocProvider<UsersCubit>(create: (_) => _Cubit(serverSaysMine: serverSaysMine, ownsGate: ownsGate)),
       BlocProvider<ChatCubit>(create: (_) => ChatCubit()),
     ],
     child: ScreenUtilInit(
       designSize: const Size(400, 800),
       builder: (BuildContext context, Widget? _) => MaterialApp(
-        home: Directionality(textDirection: TextDirection.rtl, child: FullAskedServcePoge(askedService: row)),
+        home: Directionality(textDirection: TextDirection.rtl, child: FullAskedServcePoge(key: UniqueKey(), askedService: row)),
       ),
     ),
   ));
@@ -113,5 +121,47 @@ void main() {
   testWidgets('CONTROL: another customer\'s own-looking row (a different phone) is not his', (WidgetTester tester) async {
     await _pump(tester, _row(customer: _stranger));
     expect(find.byKey(_takedown), findsOneWidget);
+  });
+  testWidgets('the bookmark: someone else\'s project (a board\'s row) has it; one\'s OWN, by the server\'s word, has none',
+      (WidgetTester tester) async {
+    await _pump(tester, _row());
+    expect(_bookmark, findsOneWidget, reason: 'CONTROL: a stranger\'s project can be kept for tomorrow\'s quoting');
+    await _pump(tester, _row(), serverSaysMine: true);
+    expect(find.byType(OwnContentBanner), findsOneWidget);
+    expect(_bookmark, findsNothing, reason: 'bookmarking your own project is nonsense — the server said it is his');
+  });
+
+  testWidgets('the bookmark: one\'s OWN project, by the row, has none either', (WidgetTester tester) async {
+    await _pump(tester, _row(customer: _me));
+    expect(_bookmark, findsNothing);
+  });
+
+  testWidgets('a project opened from the board (the row names no customer): neither the bookmark nor «إخفاء المحتوى» until the server '
+      'answers; «no» draws both, «yes» draws neither', (WidgetTester tester) async {
+    final Completer<bool> gate = Completer<bool>();
+    await _pump(tester, _row(), ownsGate: gate);
+    expect(_bookmark, findsNothing, reason: 'not known yet whose it is');
+    expect(find.byKey(_takedown), findsNothing);
+    gate.complete(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_bookmark, findsOneWidget);
+    expect(find.byKey(_takedown), findsOneWidget);
+
+    final Completer<bool> yes = Completer<bool>();
+    await _pump(tester, _row(), ownsGate: yes);
+    yes.complete(true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_bookmark, findsNothing);
+    expect(find.byKey(_takedown), findsNothing);
+  });
+
+  testWidgets('a guest has nothing of his own to wait for: the bookmark is drawn at once', (WidgetTester tester) async {
+    isGuestUser = true;
+    ModeratorSession.instance.forget();
+    final Completer<bool> gate = Completer<bool>();
+    await _pump(tester, _row(), ownsGate: gate);
+    expect(_bookmark, findsOneWidget);
   });
 }

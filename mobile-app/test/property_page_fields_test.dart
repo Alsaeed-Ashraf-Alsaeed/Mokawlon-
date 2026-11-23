@@ -30,7 +30,7 @@ import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/public_profile_api.dart';
 import 'package:real_state/data/models/property_model.dart';
-import 'package:real_state/data/properties/property_facts.dart';
+import 'package:real_state/ui/widgets/properties/property_facts.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
@@ -147,12 +147,15 @@ class _Profiles implements PublicProfileStore {
 
 /// The cubit the page reads: the owner's own door answers [mine], the public one [pub], and each says how often it was asked.
 class _Properties extends PropertiesCubit {
-  _Properties({this.ownerAnswer, this.publicAnswer, this.mineGate}) : super(propertiesWrites: _Writes(), propertiesOwner: _Owner());
+  _Properties({this.ownerAnswer, this.publicAnswer, this.mineGate, this.ownsGate}) : super(propertiesWrites: _Writes(), propertiesOwner: _Owner());
   final Property? ownerAnswer;
   final Property? publicAnswer;
 
   /// The owner's door answers when this completes, when given.
   final Completer<void>? mineGate;
+
+  /// GET /me/properties/:id (is it the viewer's?) answers with this when it completes; at once with «no» when not given.
+  final Completer<bool>? ownsGate;
   final List<String> asked = <String>[];
 
   @override
@@ -171,14 +174,14 @@ class _Properties extends PropertiesCubit {
   @override
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
   @override
-  Future<bool> ownsOnServer(String id) async => false;
+  Future<bool> ownsOnServer(String id) async => ownsGate == null ? false : await ownsGate!.future;
 }
 
 Future<_Properties> _pump(WidgetTester tester, Property page,
-    {Property? mine, Property? pub, String? phone, Completer<void>? mineGate, double width = 400, double textScale = 1}) async {
+    {Property? mine, Property? pub, String? phone, Completer<void>? mineGate, Completer<bool>? ownsGate, double width = 400, double textScale = 1}) async {
   userPhone = phone ?? '+966552160051';
   isGuestUser = false;
-  final _Properties properties = _Properties(ownerAnswer: mine, publicAnswer: pub, mineGate: mineGate);
+  final _Properties properties = _Properties(ownerAnswer: mine, publicAnswer: pub, mineGate: mineGate, ownsGate: ownsGate);
   final UsersCubit users = UsersCubit();
   final ChatCubit chat = ChatCubit(store: _Chat());
   properties.bind(phone ?? '+966552160051');
@@ -298,6 +301,47 @@ void main() {
       expect(pricePerMeterWords(_ad(flat, PropertyOfferType.sale, price: 0)), isNull);
       expect(pricePerMeterWords(_ad(kPropertyTypes['bedSpace']!, PropertyOfferType.monthlyRent)), isNull);
     });
+
+    test('by the metre for a SALE and a YEARLY rent («ريال/م² سنويًا») — not a daily or monthly rent, a تقبيل, a partnership, or a «مطلوب»',
+        () {
+      final PropertyTypeSpec shop = kPropertyTypes['shop']!;
+      String? at(PropertyOfferType o) => pricePerMeterWords(_ad(shop, o, area: 100, price: 450000));
+      expect(at(PropertyOfferType.sale), '4,500 ريال/م²');
+      expect(at(PropertyOfferType.offPlanSale), '4,500 ريال/م²');
+      expect(at(PropertyOfferType.auction), '4,500 ريال/م²', reason: 'its opening price, over the area');
+      expect(at(PropertyOfferType.yearlyRent), '4,500 ريال/م² سنويًا');
+      expect(at(PropertyOfferType.investment), '4,500 ريال/م² سنويًا', reason: 'a rent by the year');
+      for (final PropertyOfferType none in <PropertyOfferType>[
+        PropertyOfferType.dailyRent, PropertyOfferType.monthlyRent, PropertyOfferType.keyMoney, PropertyOfferType.partnership,
+        PropertyOfferType.wantedBuy, PropertyOfferType.wantedRent,
+      ]) {
+        expect(at(none), isNull, reason: none.name);
+      }
+    });
+
+    test('the openings are counted the Arabic way and grouped in thousands', () {
+      expect(<String>[for (final int n in <int>[0, 1, 2, 3, 10, 11, 12, 99, 100, 102, 103, 111, 1200, 1003, 1000000]) viewsWords(n)], <String>[
+        '0 مشاهدة', 'مشاهدة واحدة', 'مشاهدتان', '3 مشاهدات', '10 مشاهدات', '11 مشاهدة', '12 مشاهدة', '99 مشاهدة', '100 مشاهدة',
+        '102 مشاهدة', '103 مشاهدات', '111 مشاهدة', '1,200 مشاهدة', '1,003 مشاهدات', '1,000,000 مشاهدة',
+      ]);
+    });
+
+    test('a minimum term of 0 months is not drawn; «عمر العقار» 0 of a USED property is «أقل من سنة», never «جديد» beside «مستعمل»', () {
+      final SpecField months = kRentFields.firstWhere((SpecField f) => f.key == 'minimumTermMonths');
+      expect(specValueWords(months, 0), isNull);
+      expect(specValueWords(months, 6), '6 أشهر');
+      final PropertyTypeSpec flat = kPropertyTypes['apartment']!;
+      String? ageOf(String condition, num age) => propertyFacts(_ad(flat, PropertyOfferType.sale, specs: <String, dynamic>{
+            'condition': condition, 'ageYears': age,
+          })).where((PropertyFact f) => f.key == 'ageYears').map((PropertyFact f) => f.value).firstOrNull;
+      expect(ageOf('مستعمل', 0), 'أقل من سنة');
+      expect(ageOf('جديد', 0), 'جديد');
+      expect(ageOf('مستعمل', 5), '5 سنوات');
+      expect(ageOf('جديد', 5), '5 سنوات');
+      final SpecField age = flat.fields.firstWhere((SpecField f) => f.key == 'ageYears');
+      expect(specValueWords(age, 0, used: true), 'أقل من سنة');
+      expect(specValueWords(age, 0), 'جديد', reason: 'with no condition said, as before');
+    });
   });
 
   group('every question the form asks is a row of «المواصفات»: every type, every offer it takes', () {
@@ -380,7 +424,11 @@ void main() {
           expect(find.text(offer.priceUnitLabel), findsOneWidget, reason: '$why: what the price is by');
           expect(find.text('قابل للتفاوض'), findsOneWidget, reason: '$why: negotiable');
           expect(find.text('الميزانية'), wanted ? findsOneWidget : findsNothing, reason: '$why: a seeker\'s amount is a budget');
-          expect(find.byKey(const ValueKey<String>('propertyPricePerMeter')), spec.area == null || wanted ? findsNothing : findsOneWidget,
+          // By the metre: a sale and a yearly rent only, and never for a type with no area (the owner, 23 Nov 2026).
+          final bool byTheMetre = spec.area != null && <PropertyOfferType>{
+            PropertyOfferType.sale, PropertyOfferType.offPlanSale, PropertyOfferType.auction, PropertyOfferType.yearlyRent, PropertyOfferType.investment,
+          }.contains(offer);
+          expect(find.byKey(const ValueKey<String>('propertyPricePerMeter')), byTheMetre ? findsOneWidget : findsNothing,
               reason: '$why: by the metre');
 
           // The specs card: the area, then each answered question, each with its words.
@@ -438,17 +486,65 @@ void main() {
     });
   });
 
-  group('the price line still fits a small phone with the words it now carries', () {
-    for (final double scale in <double>[1.0, 1.3]) {
-      for (final PropertyOfferType offer in <PropertyOfferType>[PropertyOfferType.dailyRent, PropertyOfferType.wantedBuy, PropertyOfferType.yearlyRent]) {
-        testWidgets('${offer.name} on a 360 phone at text ×$scale: negotiable, per metre, the budget — no overflow', (WidgetTester tester) async {
+  group('the price line wraps instead of overflowing, at any text size and on a small phone', () {
+    for (final (double width, double scale) in <(double, double)>[(360, 1.0), (360, 1.3), (360, 1.6), (360, 2.0), (300, 1.0), (300, 2.0)]) {
+      for (final PropertyOfferType offer in <PropertyOfferType>[
+        PropertyOfferType.sale, PropertyOfferType.dailyRent, PropertyOfferType.wantedBuy, PropertyOfferType.yearlyRent,
+      ]) {
+        testWidgets('${offer.name} · 45,000,000 on a $width phone at text ×$scale: negotiable, per metre, the budget — no overflow',
+            (WidgetTester tester) async {
           final PropertyTypeSpec spec = kPropertyTypes['apartment']!;
-          await _pump(tester, _ad(spec, offer, price: 1250000, area: 120), width: 360, textScale: scale);
-          expect(tester.takeException(), isNull);
-          expect(find.text('1,250,000'), findsOneWidget);
+          await _pump(tester, _ad(spec, offer, price: 45000000, area: 120), width: width, textScale: scale);
+          expect(tester.takeException(), isNull, reason: 'the price line overflowed');
+          expect(find.text('45,000,000'), findsOneWidget);
+          expect(find.text('قابل للتفاوض'), findsOneWidget);
         });
       }
     }
+  });
+
+  group('the openings, and the short window before the server says whose the advert is', () {
+    final PropertyTypeSpec flat = kPropertyTypes['apartment']!;
+
+    testWidgets('the page counts its openings in Arabic: «مشاهدة واحدة», «3 مشاهدات», «1,200 مشاهدة»', (WidgetTester tester) async {
+      for (final (int n, String words) in <(int, String)>[(1, 'مشاهدة واحدة'), (2, 'مشاهدتان'), (3, '3 مشاهدات'), (1200, '1,200 مشاهدة')]) {
+        final Property ad = _ad(flat, PropertyOfferType.sale)..views = n;
+        await _pump(tester, ad);
+        expect(find.text(words), findsOneWidget, reason: '$n');
+      }
+    });
+
+    testWidgets('an advert of one\'s own opened from the board (the row names no owner): no heart, and for a listed moderator no «إخفاء المحتوى», '
+        'until the server answers; then «no» draws both for a stranger\'s and «yes» draws neither', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, _ad(flat, PropertyOfferType.sale, card: true, specs: const <String, dynamic>{}), ownsGate: gate);
+      expect(find.byType(SavePropertyButton), findsNothing, reason: 'not known yet whose it is');
+      expect(find.byKey(const ValueKey<String>('moderator-takedown')), findsNothing);
+      gate.complete(false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SavePropertyButton), findsOneWidget, reason: 'a stranger\'s: both are drawn once it is known');
+      expect(find.byKey(const ValueKey<String>('moderator-takedown')), findsOneWidget);
+    });
+
+    testWidgets('the server\'s «yes» keeps both away for good', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, _ad(flat, PropertyOfferType.sale, card: true, specs: const <String, dynamic>{}), ownsGate: gate);
+      gate.complete(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SavePropertyButton), findsNothing);
+      expect(find.byKey(const ValueKey<String>('moderator-takedown')), findsNothing);
+      expect(find.byType(OwnContentBanner), findsOneWidget);
+    });
+
+    testWidgets('nobody signed in has no advert of his own to wait for: the heart is drawn at once', (WidgetTester tester) async {
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, _ad(flat, PropertyOfferType.sale, card: true, specs: const <String, dynamic>{}), ownsGate: gate, phone: '');
+      expect(find.byType(SavePropertyButton), findsOneWidget);
+    });
   });
 
   group('the owner\'s page is what a buyer\'s is, less what makes no sense on one\'s own ad', () {

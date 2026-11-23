@@ -97,10 +97,22 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
     // publisher, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
       cubit.ownsOnServer(ad.id).then((bool mine) {
-        if (mine && mounted) setState(() => _mineOnServer = true);
+        if (!mounted) return;
+        setState(() {
+          _ownAnswered = true;
+          if (mine) _mineOnServer = true;
+        });
       });
     }
   }
+
+  /// True once the viewer's own door has answered, whichever way ([_ownKnown]).
+  bool _ownAnswered = false;
+
+  /// Whether it is known if this advert is the viewer's: by the advert, by the server's answer, or because nobody is signed in
+  /// to own anything. The moderator's «إخفاء المحتوى» waits for it, so an advert of one's own whose row names no publisher never
+  /// draws it for the moment before the server answers.
+  bool get _ownKnown => _isMine || _ownAnswered || context.read<SponsoredCubit>().phone.isEmpty;
 
   // ------------------------------------------------------------------ actions
 
@@ -230,7 +242,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
           // G3: a listed moderator takes a live ad down from here (the review door's rejection). Never on his OWN advert: the
           // red «إخفاء المحتوى» would hide his own item from himself, and its publisher has «حذف» beside it. Someone else's
           // keeps it.
-          if (!_own)
+          if (_ownKnown && !_own)
             ModeratorTakedownButton(
               live: adIsLive(ad),
               hide: (String note) => AdQueueApi.fromEnvironment().decide(ad.id, approve: false, note: note),

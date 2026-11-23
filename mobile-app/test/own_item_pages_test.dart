@@ -7,6 +7,8 @@
 // that would hide his own ad from himself. The goods listing's page had the same pair, and the sponsored advert's page the
 // red one. On each: the viewer's own item, known by the row or by the server's word, draws neither; someone ELSE's item keeps
 // both for a viewer, and the takedown for a listed moderator.
+import 'dart:async' show Completer;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -26,6 +28,7 @@ import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/ui/widgets/marketplace/save_listing_button.dart';
 import 'package:real_state/ui/widgets/own_content_banner.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart' show ShownPageNudge;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -41,19 +44,39 @@ class _Chat implements ChatStore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// The server's word, [serverSaysMine], on whether the advert is the viewer's: GET /me/<kind>/:id answering 200 or not.
+/// The server's word on whether the advert is the viewer's: GET /me/<kind>/:id answering 200 or not — at once ([serverSaysMine]), or
+/// when [ownsGate] completes. For a listing, too, what the owner's door ([mineAnswer]) and the public one ([publicAnswer]) read
+/// again say.
 class _Listings extends ListingsCubit {
-  _Listings(this.serverSaysMine);
+  _Listings(this.serverSaysMine, {this.ownsGate, this.mineAnswer, this.publicAnswer});
   final bool serverSaysMine;
+  final Completer<bool>? ownsGate;
+  final Listing? mineAnswer;
+  final Listing? publicAnswer;
   @override
-  Future<bool> ownsOnServer(String id) async => serverSaysMine;
+  Future<bool> ownsOnServer(String id) async => ownsGate == null ? serverSaysMine : await ownsGate!.future;
+  @override
+  Future<Listing?> mineDetail(String id) async {
+    _listingReads.add('mine');
+    return mineAnswer;
+  }
+
+  @override
+  Future<Listing?> loadById(String id) async {
+    _listingReads.add('public');
+    return publicAnswer;
+  }
 }
 
+/// Which door each read of a listing went to, in order.
+final List<String> _listingReads = <String>[];
+
 class _Sponsored extends SponsoredCubit {
-  _Sponsored(this.serverSaysMine);
+  _Sponsored(this.serverSaysMine, {this.ownsGate});
   final bool serverSaysMine;
+  final Completer<bool>? ownsGate;
   @override
-  Future<bool> ownsOnServer(String id) async => serverSaysMine;
+  Future<bool> ownsOnServer(String id) async => ownsGate == null ? serverSaysMine : await ownsGate!.future;
 }
 
 Listing _listing({String owner = ''}) => Listing.fromJson(<String, dynamic>{
@@ -68,9 +91,11 @@ SponsoredAd _ad({String owner = ''}) => SponsoredAd(
       expiresAt: '2099-01-01T00:00:00.000Z');
 
 /// The page, signed in as [_viewer], a listed moderator (or not), the server saying [mine].
-Future<void> _pump(WidgetTester tester, Widget page, {bool mine = false, bool moderator = true}) async {
+Future<void> _pump(WidgetTester tester, Widget page,
+    {bool mine = false, bool moderator = true, Completer<bool>? ownsGate, Listing? mineAnswer, Listing? publicAnswer}) async {
   isGuestUser = false;
   userPhone = _viewer;
+  _listingReads.clear();
   if (moderator) ModeratorSession.instance.standing(listed: true, elevated: false);
   final ChatCubit chat = ChatCubit(store: _Chat());
   final UsersCubit users = UsersCubit();
@@ -84,8 +109,9 @@ Future<void> _pump(WidgetTester tester, Widget page, {bool mine = false, bool mo
           BlocProvider<NotificationsCubit>(create: (_) => NotificationsCubit()),
           BlocProvider<UsersCubit>.value(value: users),
           BlocProvider<PropertiesCubit>(create: (_) => PropertiesCubit()..phone = _viewer),
-          BlocProvider<ListingsCubit>(create: (_) => _Listings(mine)..phone = _viewer),
-          BlocProvider<SponsoredCubit>(create: (_) => _Sponsored(mine)..phone = _viewer),
+          BlocProvider<ListingsCubit>(
+              create: (_) => _Listings(mine, ownsGate: ownsGate, mineAnswer: mineAnswer, publicAnswer: publicAnswer)..phone = _viewer),
+          BlocProvider<SponsoredCubit>(create: (_) => _Sponsored(mine, ownsGate: ownsGate)..phone = _viewer),
           BlocProvider<ChatCubit>.value(value: chat),
         ],
         child: Directionality(textDirection: TextDirection.rtl, child: page),
@@ -143,7 +169,78 @@ void main() {
     });
   });
 
+  group('the goods listing\'s page: ownership survives a read again, and waits for the server where the row cannot say', () {
+    testWidgets('an own listing read again after a push, the owner\'s door failing and the public one answering with no owner on it: '
+        'still his — banner, no heart, no takedown, no «مراسلة»', (WidgetTester tester) async {
+      await _pump(tester, ListingPage(listing: _listing(owner: _viewer)), mine: true, publicAnswer: _listing());
+      expect(find.byType(OwnContentBanner), findsOneWidget);
+      ShownPageNudge.pushHeard();
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(_listingReads, <String>['mine', 'public'], reason: 'the push was heard: the owner\'s door failed, the public one answered');
+      expect(find.byType(OwnContentBanner), findsOneWidget, reason: 'the public read names no owner; the page must stay his');
+      expect(find.byType(SaveListingButton), findsNothing);
+      expect(find.byKey(_takedown), findsNothing);
+      expect(find.text('مراسلة'), findsNothing);
+    });
+
+    testWidgets('CONTROL: the same read again on someone else\'s listing changes nothing about whose it is', (WidgetTester tester) async {
+      await _pump(tester, ListingPage(listing: _listing(owner: _stranger)), publicAnswer: _listing(owner: _stranger));
+      ShownPageNudge.pushHeard();
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(OwnContentBanner), findsNothing);
+      expect(find.byType(SaveListingButton), findsOneWidget);
+    });
+
+    testWidgets('a listing opened from the board (the row names no owner): no heart and no takedown until the server answers; «no» '
+        'draws both, «yes» draws neither', (WidgetTester tester) async {
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, ListingPage(listing: _listing()), ownsGate: gate);
+      expect(find.byType(SaveListingButton), findsNothing, reason: 'not known yet whose it is');
+      expect(find.byKey(_takedown), findsNothing);
+      gate.complete(false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SaveListingButton), findsOneWidget);
+      expect(find.byKey(_takedown), findsOneWidget);
+    });
+
+    testWidgets('…and the server\'s «yes» keeps both away', (WidgetTester tester) async {
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, ListingPage(listing: _listing()), ownsGate: gate);
+      gate.complete(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SaveListingButton), findsNothing);
+      expect(find.byKey(_takedown), findsNothing);
+      expect(find.byType(OwnContentBanner), findsOneWidget);
+    });
+  });
+
   group('the sponsored advert\'s page', () {
+    testWidgets('an advert opened with no publisher on its row: no «إخفاء المحتوى» until the server answers; «no» draws it for a listed '
+        'moderator, «yes» does not', (WidgetTester tester) async {
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, SponsoredAdPage(ad: _ad()), ownsGate: gate);
+      expect(find.byKey(_takedown), findsNothing, reason: 'not known yet whose it is');
+      gate.complete(false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(_takedown), findsOneWidget);
+    });
+
+    testWidgets('…and the server\'s «yes» keeps it away', (WidgetTester tester) async {
+      final Completer<bool> gate = Completer<bool>();
+      await _pump(tester, SponsoredAdPage(ad: _ad()), ownsGate: gate);
+      gate.complete(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(_takedown), findsNothing);
+    });
+
     testWidgets('CONTROL: someone else\'s advert has «إخفاء المحتوى» for a listed moderator, and no «حذف»', (WidgetTester tester) async {
       await _pump(tester, SponsoredAdPage(ad: _ad(owner: _stranger)));
       expect(find.byKey(_takedown), findsOneWidget);

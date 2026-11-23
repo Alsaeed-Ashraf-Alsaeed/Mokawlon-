@@ -131,10 +131,23 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     // viewer's own door is asked once; only its 200 takes the menu away.
     if (_isPublicApiRow && !_isOwner) {
       usersCubit.ownsRequestOnServer(widget.askedService.apiId).then((bool mine) {
-        if (mine && mounted) setState(() => _mineOnServer = true);
+        if (!mounted) return;
+        setState(() {
+          _ownAnswered = true;
+          if (mine) _mineOnServer = true;
+        });
       });
     }
   }
+
+  /// True once the viewer's own door has answered, whichever way ([_ownKnown]).
+  bool _ownAnswered = false;
+
+  /// Whether it is known if this project is the viewer's: by the row, because the row names a customer who is not the viewer, by
+  /// the server's answer, or because nobody is signed in to own anything. The bookmark and the moderator's «إخفاء المحتوى» wait
+  /// for it, so a project of one's own opened from the board (a row that names no customer) never draws them for the moment
+  /// before the server answers.
+  bool get _ownKnown => _isOwner || !_isPublicApiRow || _ownAnswered || isGuestUser;
 
   /// The server's word that this request is the viewer's, where the row cannot say ([_isOwner]).
   bool _mineOnServer = false;
@@ -361,14 +374,14 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
             // is past it, and the door refuses it. Never on his OWN project, by the row or by the server's word: the red
             // «إخفاء المحتوى» would hide his own project from himself (the owner, 23 Nov 2026, pathwalk item 19). Someone
             // else's keeps it.
-            if (!(_isOwner || _mineOnServer))
+            if (_ownKnown && !(_isOwner || _mineOnServer))
               ModeratorTakedownButton(
                 live: requestIsLive(widget.askedService),
                 hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, note: note),
               ),
             // Bookmarking your own request is nonsense — you already have "طلباتي"; for everyone else this is how the
             // job gets kept for tomorrow's quoting session.
-            if (!_isOwner) SaveRequestButton(askedService: widget.askedService, size: 21.r),
+            if (_ownKnown && !(_isOwner || _mineOnServer)) SaveRequestButton(askedService: widget.askedService, size: 21.r),
             // E-a: no edit once an offer is accepted (in progress, completed, cancelled); D4 refuses it `edit_hired`.
             if (_isOwner && ownerMayEdit(widget.askedService))
               IconButton(

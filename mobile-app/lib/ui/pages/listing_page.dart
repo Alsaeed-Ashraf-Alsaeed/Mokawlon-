@@ -131,14 +131,28 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     // no seller, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
       cubit.ownsOnServer(listing.id).then((bool mine) {
-        if (mine && mounted) setState(() => _mineOnServer = true);
+        if (!mounted) return;
+        setState(() {
+          _ownAnswered = true;
+          if (mine) _mineOnServer = true;
+        });
       });
     }
   }
 
+  /// True once the viewer's own door has answered, whichever way ([_ownKnown]).
+  bool _ownAnswered = false;
+
+  /// Whether it is known if this listing is the viewer's: by the row, by the server's answer, or because nobody is signed in to
+  /// own anything. The heart and the moderator's «إخفاء المحتوى» wait for it, so a listing of one's own opened from the board
+  /// never draws them for the moment before the server answers.
+  bool get _ownKnown => _isMine || _ownAnswered || context.read<ListingsCubit>().phone.isEmpty;
+
   bool get _isMine {
     final ListingsCubit cubit = context.read<ListingsCubit>();
-    return cubit.phone.isNotEmpty && cubit.phone == listing.ownerPhone;
+    // The row handed in counts as well as what is drawn: a listing read again by the public door names no owner, and the page
+    // must not stop being its owner's because that read answered (as the property page's [_isMine]; the review of 23 Nov 2026).
+    return cubit.phone.isNotEmpty && (cubit.phone == listing.ownerPhone || cubit.phone == widget.listing.ownerPhone);
   }
 
   /// The viewer's own listing, by the row or by the server's word ([_mineOnServer]): the page offers them what a buyer is
@@ -155,7 +169,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
         listing.typeLabel,
         actions: <Widget>[
           // Not on your own listing: nobody saves their own item to a shortlist.
-          if (!_own) SaveListingButton(listing: listing),
+          if (_ownKnown && !_own) SaveListingButton(listing: listing),
           IconButton(
             tooltip: 'مشاركة',
             icon: Icon(Icons.share_outlined,
@@ -164,7 +178,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           ),
           // G3: a listed moderator takes a live listing down from here (the review door's rejection). Never on his OWN listing:
           // the red «إخفاء المحتوى» would hide his own item from himself. Someone else's keeps it.
-          if (!_own)
+          if (_ownKnown && !_own)
             ModeratorTakedownButton(
               live: listingIsLive(listing),
               hide: (String note) => ListingQueueApi.fromEnvironment().decide(listing.id, approve: false, note: note),
