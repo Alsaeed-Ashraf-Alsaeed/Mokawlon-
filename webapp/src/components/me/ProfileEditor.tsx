@@ -26,7 +26,7 @@ import { ACCEPTED } from "@/lib/imageAccept";
 import { loadProfileEngine } from "./profileChoice";
 import { photoAfterSave } from "./profileEngine";
 import type { PhotoChange } from "./profileEngine";
-import { safeImageUrl } from "@/lib/safe";
+import { personPhoto } from "@/lib/personPicture";
 import { MORPH_HOLD } from "@/components/ui/MorphButton";
 import { formUnsaved, ProfileSaveBar, savedShown, saveLifted, type SavedFields } from "./ProfileSaveBar";
 
@@ -266,16 +266,13 @@ export function ProfileEditor({
             the owner author it; only the site was missing. */}
         <Field label="الصورة">
           <div className="flex items-center gap-3">
-            {imageUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={safeImageUrl(imageUrl)}
-                alt=""
-                className="h-16 w-16 rounded-full object-cover"
-              />
-            ) : (
-              <div className="h-16 w-16 rounded-full bg-black/5" />
-            )}
+            {/* The account's own picture, or its role's where it has none, as «حسابي» draws it in the app (242a6c549). */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={personPhoto(imageUrl, user.wasCustomer ? "customer" : "contractor")}
+              alt=""
+              className="h-16 w-16 rounded-full bg-tint object-cover"
+            />
             <div className="flex flex-wrap items-center gap-2">
               <label className={`${PHOTO_BUTTON} cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent`}>
                 {photoBusy ? "جارٍ الرفع…" : "اختر صورة"}

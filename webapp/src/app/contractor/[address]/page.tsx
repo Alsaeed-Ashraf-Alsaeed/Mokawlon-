@@ -24,6 +24,7 @@ import { ContractorLists } from "@/components/ratings/ContractorLists";
 import { RATINGS_OPEN, REVIEW_RULE } from "@/lib/models/ratings";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
+import { personPhoto } from "@/lib/personPicture";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
 import { StartChatApi } from "@/components/chat/StartChatApi";
@@ -211,7 +212,7 @@ export default async function ContractorPage({ params }: Params) {
 
           <div className="mt-7 flex flex-col gap-7 sm:flex-row sm:items-start">
             <Image
-              src={safeImageUrl(worker.imageUrl)}
+              src={personPhoto(worker.imageUrl, "contractor")}
               alt={worker.name ? `صورة ${worker.name}` : "صورة المقاول"}
               width={160}
               height={160}

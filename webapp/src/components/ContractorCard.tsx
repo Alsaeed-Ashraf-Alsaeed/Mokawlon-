@@ -4,7 +4,7 @@
 import { CardLink } from "@/components/nav/CardLink";
 import Image from "next/image";
 import { STAR_PATH } from "./Stars";
-import { safeImageUrl } from "@/lib/safe";
+import { personPhoto } from "@/lib/personPicture";
 import { agoLabel } from "@/lib/models/time";
 import {
   BUSY_NOW, NEW_CONTRACTOR, cardStarsWords, type CardStars, type ContractorCardView,
@@ -53,7 +53,7 @@ export function ContractorCard({
         />
         <div className="relative flex gap-4">
           <Image
-            src={safeImageUrl(worker.imageUrl)}
+            src={personPhoto(worker.imageUrl, "contractor")}
             alt=""
             width={96}
             height={96}

@@ -12,7 +12,7 @@ import {
 } from "@/lib/models/publicProfile";
 import { RATINGS_OPEN } from "@/lib/models/ratings";
 import { STAGGER } from "@/lib/motion";
-import { safeImageUrl } from "@/lib/safe";
+import { personPhoto, roleOfKind } from "@/lib/personPicture";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
@@ -65,25 +65,20 @@ function ChipIcon({ chip }: { chip: ProfileChip["key"] }) {
   );
 }
 
-/** The person's photo, big, in a ring of the brand's light; their initial on the tint where they set none. */
-function ProfilePhoto({ url, name }: { url: string; name: string }) {
+/** The person's photo, big, in a ring of the brand's light; their role's picture where they set none (public_profile_page.dart, by
+ *  the profile's kind, 242a6c549). */
+function ProfilePhoto({ url, name, kind }: { url: string; name: string; kind: string }) {
   return (
     <span className="mk-avatar-in relative block rounded-full bg-gradient-to-br from-accent via-brand-splash to-tint p-1 shadow-lift">
-      {url !== "" ? (
-        <Image
-          src={safeImageUrl(url)}
-          alt={name}
-          width={112}
-          height={112}
-          sizes="112px"
-          priority
-          className="size-24 rounded-full border-4 border-white bg-tint object-cover sm:size-28"
-        />
-      ) : (
-        <span aria-hidden="true" className="flex size-24 items-center justify-center rounded-full border-4 border-white bg-tint text-4xl font-extrabold text-accent sm:size-28">
-          {Array.from(name.trim())[0] ?? ""}
-        </span>
-      )}
+      <Image
+        src={personPhoto(url, roleOfKind(kind))}
+        alt={name}
+        width={112}
+        height={112}
+        sizes="112px"
+        priority
+        className="size-24 rounded-full border-4 border-white bg-tint object-cover sm:size-28"
+      />
     </span>
   );
 }
@@ -112,7 +107,7 @@ export default async function PublicProfilePage({ params, searchParams }: Params
         <Container className="relative pb-10 pt-8">
           <Breadcrumbs items={[{ label: "الرئيسية", href: "/" }, { label: PROFILE_WORDS.title }]} />
           <div className="mt-6 flex flex-col items-center text-center">
-            <ProfilePhoto url={(p.imageUrl ?? "").trim()} name={p.name} />
+            <ProfilePhoto url={(p.imageUrl ?? "").trim()} name={p.name} kind={p.kind} />
             <p className="mt-5 text-xs font-bold text-accent">{PROFILE_WORDS.title}</p>
             <h1 className="mt-1 text-balance text-h2 font-extrabold">{p.name}</h1>
             {/* Under the name, above the chips, the official marks (the owner, 19 Nov 2026; public_profile_page.dart's
