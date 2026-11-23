@@ -45,7 +45,7 @@ describe("what the board files: the rated side's four, and a score out of range 
   });
 
   it("a kept score outside one to five, or no number, refuses the whole rating; one of the other side's does not", () => {
-    for (const bad of [0, 0.5, 6, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const bad of [0, 0.5, 0.9, 5.01, 5.5, 6, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(ratingCriteriaFor("customer", { workmanship: bad }), String(bad)).toBeNull();
     }
     for (const edge of [1, 5]) expect(ratingCriteriaFor("customer", { workmanship: edge })).toEqual({ workmanship: edge });
