@@ -41,10 +41,10 @@ import {
   type CheckedProperty,
 } from "@/lib/models/property";
 import {
-  districtsOf,
   isDistrictOf,
   isPlace,
 } from "@/lib/cities";
+import { PLACE_FIELD_WORDS } from "@/lib/models/locationPickerWords";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { ImagePicker } from "@/components/ImagePicker";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
@@ -725,6 +725,10 @@ export function PropertyForm({
             down: «النرجس», «حي النرجس» and «النرجس » are three districts to an
             equality filter and one to the person typing them, so a listing
             filed under a typo is invisible to the search that wants it. */}
+        {/* The app's place field (place_picker.dart's `PlaceField`, as location_picker.dart words it): its label over the field,
+            and its hint where the field says nothing yet, which is while no place is picked. */}
+        <p className={label}>{PLACE_FIELD_WORDS.label}</p>
+        {!city && <p className="-mt-1 mb-2 text-sm text-ink-faint">{PLACE_FIELD_WORDS.hint}</p>}
         <PlaceCascade
           mode="form"
           disabled={busy}
@@ -736,11 +740,6 @@ export function PropertyForm({
             setDistrict(next.district);
           }}
         />
-        {city && districtsOf(city).length > 0 && !district && (
-          <p className="mt-2 text-xs text-ink-faint">
-            الحي اختياري — لكنه أكثر ما يبحث به المشترون داخل {city}.
-          </p>
-        )}
         {/* No pasted maps link: the pin is the location (the app's property form asks for none: the owner, 10 Nov 2026, «remove
             google maps link from there too»). A link a stored advert already carries is kept as it is, through an edit and a draft
             (`locationUrl` stays in the state, the draft and the send), and the page builds «افتح في الخرائط» from the pin when

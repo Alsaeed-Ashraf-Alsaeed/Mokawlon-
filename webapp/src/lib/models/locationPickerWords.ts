@@ -2,6 +2,18 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /**
+ * The place field above the picker on the property form: the app's `PlaceField` (place_picker.dart) handed these by
+ * `PropertyLocationPicker` (location_picker.dart), which draws it when the form asks the place itself (`showPlaceField`).
+ * The label stands over the field; the hint stands IN the field while no place is picked, and gives way to the place once one
+ * is. The site's field is the three selects of `PlaceCascade`, whose own rung labels stay; these two lines are the app's.
+ * (The project form hides the field and asks its own city step.)
+ */
+export const PLACE_FIELD_WORDS = {
+  label: "الموقع",
+  hint: "اختر المنطقة ثم المدينة ثم الحي",
+} as const;
+
+/**
  * The words of the location picker, the app's (mobile-app/lib/ui/widgets/properties/location_picker.dart's
  * `PropertyLocationPicker`), byte for byte. The app has ONE set, which the property form and the project form both draw (the
  * project form hides the place field and passes its own subject, «المشروع»), so the site's picker has one set too and no word
