@@ -9,37 +9,43 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh: () => {} }) }));
 
 describe("drawn by React", () => {
-  it("the sheet's body: the title, the five sections in order, the fields, the send — and no tax or validity", async () => {
+  it("the sheet's body: the title, the five sections in order, the fields, the summary, the send — and nothing of tax, validity or «شروط السعر»", async () => {
     const { QuoteSheetBody } = await import("@/components/quote/QuoteSheet");
-    const { fieldsFor } = await import("@/components/quote/quoteSheetModel");
-    const html = renderToStaticMarkup(h(QuoteSheetBody, {
-      editing: false, mine: null, initial: { ...fieldsFor(null, { message: "", materials: "unspecified" }), labour: "600000", price: "950000" },
-      send: async () => ({ ok: true as const }), onSent: () => {}, onClose: () => {},
-    }));
+    const { initialValues } = await import("@/components/quote/quoteSheetModel");
+    const initial = { ...initialValues(null, ""), total: 950000 };
+    const context = { today: "2026-11-23", lockLine: null, wasDays: 0, budget: { budgetMin: 20000, budgetMax: 40000 }, startWindow: "خلال أسبوع" };
+    const html = renderToStaticMarkup(h(QuoteSheetBody, { editing: false, mine: null, initial, context, send: async () => ({ ok: true as const }), onSent: () => {}, onClose: () => {} }));
     expect(html).toContain('id="quote-sheet-title"');
     expect(html).toContain("تقديم عرض سعر");
-    const order = ["السعر والمدة", "شروط السعر", "تفصيل التكلفة (اختياري)", "طريقة العرض", "رسالتك للعميل"].map((t) => html.indexOf(t));
-    expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]))).toBe(true);
-    for (const w of ["اتركه فارغًا إذا كان السعر بعد المعاينة", "يُملأ تلقائيًا من تفصيل التكلفة، ويمكنك تعديله", "لم يحدد", "شامل المواد", "مصنعية فقط",
-      "أخرى (نقل، تصاريح)", "عرض إجمالي", "عرض على مراحل", "سعر المشروع كاملًا", "هو نفسه السعر الإجمالي في الأعلى", "إرسال العرض",
-      "مجموع البنود 600,000 ريال، والمبلغ المعلن 950,000 ريال", "خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر", "0/500"]) {
-      expect(html, w).toContain(w);
-    }
-    expect(html).toContain('id="offer-price"');
+    const order = ["سعر إجمالي", "سعر بالبنود", "السعر الإجمالي", "ميزانية العميل: من 20,000 إلى 40,000 ريال", 'id="quote-total"', "أعلى من الميزانية بـ 910,000 ريال",
+      "تفصيل السعر (اختياري)", "أضف بندًا", "مدة التنفيذ", "موعد البدء الذي طلبه العميل: خلال أسبوع", "تاريخ البدء", "تاريخ الانتهاء",
+      "اتركها فارغة إذا كانت المدة بعد المعاينة", "المراحل (اختياري)", "حدد السعر والمدة أولًا لتقسيمهما على مراحل", "الضمان (اختياري)",
+      "رسالتك للعميل", "950,000 ريال", "إرسال العرض"].map((t) => html.indexOf(t));
+    expect(order.every((n) => n > 0), JSON.stringify(order)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // The two first lines, pre-named; the quick names left.
+    expect(html).toContain('value="المصنعية"');
+    expect(html).toContain('value="المواد"');
+    expect(html).toContain('data-quick="المعدات"');
+    expect(html).not.toContain('data-quick="المصنعية"');
     expect(html).toContain('role="radiogroup"');
-    for (const gone of ["الضريبة", "سريان", "ساري", "صالح", "alertdialog"]) expect(html, gone).not.toContain(gone);
+    for (const gone of ["الضريبة", "سريان", "ساري", "شروط السعر", "طريقة العرض", "alertdialog"]) expect(html, gone).not.toContain(gone);
   });
 
-  it("with milestones: the locked sums and the milestone's fields", async () => {
+  it("«سعر بالبنود» with a period and a dated milestone: the locked sum, the period's days, the milestone's span and the live sum", async () => {
     const { QuoteSheetBody } = await import("@/components/quote/QuoteSheet");
-    const { fieldsFor, setStages } = await import("@/components/quote/quoteSheetModel");
-    const initial = setStages(fieldsFor(null, { message: "", materials: "unspecified" }), [{ id: "p1", title: "الهدم", amount: 30000, durationDays: 14, note: "" }]);
-    const html = renderToStaticMarkup(h(QuoteSheetBody, { editing: true, mine: null, initial, send: async () => ({ ok: true as const }), onSent: () => {}, onClose: () => {} }));
-    for (const w of ["تعديل عرضك", "30,000 ريال", "14 يوم", "يُحسب تلقائيًا من مجموع أسعار المراحل", "يُحسب تلقائيًا من مجموع أيام المراحل", "المرحلة 1",
-      "اسم المرحلة", "المدة بالأيام", "ماذا تشمل هذه المرحلة؟", "أضف مرحلة", "المجموع 30,000 ريال · 14 يوم"]) {
+    const { initialValues } = await import("@/components/quote/quoteSheetModel");
+    const initial = { ...initialValues(null, ""), mode: "parts" as const, lines: [{ label: "المصنعية", amount: 50000 }],
+      startsOn: "2026-12-01", endsOn: "2026-12-31", stages: [{ id: "p1", title: "الهدم", amount: 30000, durationDays: 0, note: "", endsOn: "2026-12-14" }] };
+    const context = { today: "2026-11-23", lockLine: "بانتظار رد العميل على سعرك", wasDays: 0 };
+    const html = renderToStaticMarkup(h(QuoteSheetBody, { editing: true, mine: null, initial, context, send: async () => ({ ok: true as const }), onSent: () => {}, onClose: () => {} }));
+    for (const w of ["تعديل عرضك", "يُحسب تلقائيًا من مجموع البنود", "البنود", "المدة: 31 يومًا", "1 ديسمبر", "31 ديسمبر", 'value="الهدم"',
+      "من 1 ديسمبر إلى 14 ديسمبر", "مجموع المراحل 30,000 من 50,000 · المتبقي 20,000 ريال", "بانتظار رد العميل على سعرك", "50,000 ريال · من 1 ديسمبر إلى 31 ديسمبر"]) {
       expect(html, w).toContain(w);
     }
-    expect(html).not.toContain("اتركه فارغًا إذا كان السعر بعد المعاينة");
+    // The price is the lines' sum: no total to type, and no sum line under the lines.
+    expect(html).not.toContain('id="quote-total"');
+    expect(html).not.toContain("مجموع البنود 50,000");
   });
 
   it("the send's three faces", async () => {
