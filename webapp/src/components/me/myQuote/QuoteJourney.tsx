@@ -15,6 +15,7 @@ import { CountUp } from "@/components/motion/CountUp";
 import {
   JOURNEY_TITLES,
   WAITS_ON_YOU,
+  BREAKDOWN_TITLE,
   breakdownOf,
   currentStep,
   quoteJourneySteps,
@@ -27,6 +28,7 @@ import {
   type StepTone,
 } from "@/lib/models/quoteJourney";
 import { quoteStanding, type QuoteTone } from "@/components/quote/myQuoteStanding";
+import { riyadhToday } from "@/lib/models/quoteTerms";
 import { JourneySegment } from "./JourneyRail";
 import { SectionGlyph, StepGlyph, type SectionIcon } from "./icons";
 
@@ -51,14 +53,6 @@ const STATUS_TONE: Record<QuoteTone, string> = {
   waiting: "bg-[#EF6C00]/10 text-[#EF6C00]",
 };
 
-/** The price split's colours (the app's _breakdown): the brand, then sage, sand and slate. */
-const SPLIT: Record<string, string> = {
-  labour: "bg-accent",
-  materials: "bg-[#6D8B74]",
-  equipment: "bg-[#B08D57]",
-  other: "bg-[#9AA5A0]",
-};
-
 export function QuoteJourney({
   quote,
   project,
@@ -81,7 +75,7 @@ export function QuoteJourney({
   const status = quoteStanding(quote);
   const rows = sentRows(quote, now);
   const split = breakdownOf(quote);
-  const stages = stageLines(quote);
+  const stages = stageLines(quote, riyadhToday(now));
   const message = quote.message.trim();
   const slots = { answers, visit, outcome };
 
@@ -119,7 +113,14 @@ export function QuoteJourney({
 
       <Section id="quote-sent" title={JOURNEY_TITLES.sent} icon="description" index={1}>
         <dl className="divide-y divide-line/60">
-          {rows.map((r) => (
+          {rows.map((r) =>
+            r.block ? (
+              // A text that may run long (the warranty, up to 120 characters): its name, and the text under it across the row.
+              <div key={r.key} data-row={r.key} className="py-2.5">
+                <dt className="text-sm text-ink-muted">{r.label}</dt>
+                <dd className="mt-0.5 text-sm font-bold leading-relaxed text-ink">{r.value}</dd>
+              </div>
+            ) : (
             <div key={r.key} data-row={r.key} className="flex items-baseline justify-between gap-4 py-2.5">
               <dt className="text-sm text-ink-muted">{r.label}</dt>
               <dd
@@ -138,24 +139,26 @@ export function QuoteJourney({
                 )}
               </dd>
             </div>
-          ))}
+            ),
+          )}
         </dl>
         {split && (
           <div data-breakdown="" className="mt-4 border-t border-line/60 pt-4">
+            <p className="mb-2 text-sm font-extrabold text-ink">{BREAKDOWN_TITLE}</p>
             <div className="flex h-2.5 overflow-hidden rounded-full bg-black/5">
               {split.lines.map((l, i) => (
                 <span
                   key={l.key}
-                  className={`${SPLIT[l.key]} h-full rise-in`}
-                  style={{ flexGrow: l.weight, "--i": i } as CSSProperties}
+                  className="h-full rise-in"
+                  style={{ flexGrow: l.weight, backgroundColor: l.colour, "--i": i } as CSSProperties}
                 />
               ))}
             </div>
             <ul className="mt-3 space-y-2">
               {split.lines.map((l) => (
                 <li key={l.key} className="flex items-center gap-3 text-sm">
-                  <span className={`size-2.5 shrink-0 rounded-[3px] ${SPLIT[l.key]}`} />
-                  <span className="flex-1 text-ink-muted">{l.label}</span>
+                  <span className="size-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: l.colour }} />
+                  <span className="min-w-0 flex-1 text-ink-muted">{l.label}</span>
                   <span className="text-xs tabular-nums text-ink-faint">{l.share}</span>
                   <span className="font-bold tabular-nums text-ink">{l.amount}</span>
                 </li>

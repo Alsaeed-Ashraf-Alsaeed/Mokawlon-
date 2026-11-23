@@ -12,20 +12,24 @@
 import { arabicCount } from "@/lib/arabicCount";
 import {
   awaitingRoundFrom,
+  breakdownMatchesPrice,
   breakdownTotal,
   canCounter,
   canCounterAs,
   commission,
   hasBreakdown,
+  hasPeriod,
   hasPrice,
   isStaged,
   latestRound,
+  shownPriceLines,
   stagedTotal,
   visitIsMine,
   type Application,
   type QuoteMaterials,
 } from "./application";
-import { formatRiyals, offeredTerms, quoteDaysLabel, talkAgo, talkRoundSentence } from "./priceTalk";
+import { formatRiyals, offeredTerms, talkAgo, talkRoundSentence } from "./priceTalk";
+import { quoteDaysLabel, quotePeriodWithDays, riyadhToday, stageEndLabel } from "./quoteTerms";
 
 /** The contractor's own quote as D12 answers it: the offer, and whether a hire of ANOTHER quote turned it out (0479's
  *  `lost_to_hire_at`, the API's `lostToHire`). */
@@ -249,62 +253,75 @@ export const MATERIALS_WORD: Record<Exclude<QuoteMaterials, "unspecified">, stri
   excluded: "مصنعية فقط",
 };
 
-/** One row of «العرض كما أرسلته». */
+/** One row of «العرض كما أرسلته»; `block` draws its name over a text that may run long (the warranty). */
 export interface SentRow {
-  key: "price" | "days" | "materials" | "sent";
+  key: "price" | "mode" | "period" | "sent" | "warranty";
   label: string;
   value: string;
   /** The price row's riyals, whole, for a figure that counts up: `value` without «ريال». */
   amount?: number;
+  block?: boolean;
 }
 
-/** «العرض كما أرسلته»: the price, the days, who supplies the materials, and when it was sent. No tax (the owner, 18 Nov
- *  2026) and no validity (16 Nov: an offer never expires). */
+/** «العرض كما أرسلته» (quote_journey.dart at ff3b3cf67, plan §1.4b-10, §14.3): the price AS SENT (offeredTerms; none
+ *  where nobody can say it any more), «طريقة التسعير» where there are lines for the choice to be about, «مدة التنفيذ» as
+ *  the period with its days (an older offer its days as sent), when it was sent, then «الضمان» as its own block. A price
+ *  talk moves the price and never the way it is priced, the period, the warranty or the lines. No tax (the owner, 18 Nov
+ *  2026), no validity (16 Nov: an offer never expires), no materials (plan §1.5). */
 export function sentRows(q: MyQuote, now: Date): SentRow[] {
+  const today = riyadhToday(now);
+  const sent = offeredTerms(q);
+  const sentPrice = sent?.price ?? 0;
+  const sentDays = sent?.days ?? 0;
   const rows: SentRow[] = [];
-  if (hasPrice(q)) rows.push({ key: "price", label: "السعر", value: formatRiyals(q.price), amount: Math.round(q.price) });
-  if (q.durationDays > 0) rows.push({ key: "days", label: "مدة التنفيذ", value: quoteDaysLabel(q.durationDays) });
-  if (q.materials !== "unspecified") rows.push({ key: "materials", label: "المواد", value: MATERIALS_WORD[q.materials] });
+  if (sentPrice > 0) rows.push({ key: "price", label: "السعر", value: formatRiyals(sentPrice), amount: Math.round(sentPrice) });
+  if (sentPrice > 0 && hasBreakdown(q)) {
+    rows.push({ key: "mode", label: "طريقة التسعير", value: q.priceMode === "parts" ? "سعر بالبنود" : "سعر إجمالي" });
+  }
+  if (hasPeriod(q)) rows.push({ key: "period", label: "مدة التنفيذ", value: quotePeriodWithDays(q, today) });
+  else if (sentDays > 0) rows.push({ key: "period", label: "مدة التنفيذ", value: quoteDaysLabel(sentDays) });
   rows.push({ key: "sent", label: "أُرسل", value: ago(q.date, now) });
+  if (q.warranty !== "") rows.push({ key: "warranty", label: "الضمان", value: q.warranty, block: true });
   return rows;
 }
 
+/** The bar's colours after the first (the brand's accent), in order, again from the first of them past the sixth line:
+ *  the app's `_lineColours`. */
+export const LINE_COLOURS = ["#6D8B74", "#B08D57", "#9AA5A0", "#5E7FA3", "#B07A8C"] as const;
+
 /** One line of the price's split, with its share: the app's _breakdown. */
 export interface BreakdownLine {
-  key: "labour" | "materials" | "equipment" | "other";
+  key: string;
   label: string;
   amount: string;
   /** The rounded share of the lines' total, «50%». */
   share: string;
   /** The bar's weight, as the app's flex: a thousandth of the total, never below one. */
   weight: number;
+  /** Its colour on the bar: the accent's token for the first, then LINE_COLOURS. */
+  colour: string;
 }
 
-/** The price split, line by line; null where it was not broken down. `mismatch` is «مجموع البنود X لا يساوي السعر» when
- *  the lines and the price differ by more than a riyal. */
+/** «تفصيل السعر»: the lines as they were sent (the contractor's own, or an older offer's four), line by line, null where
+ *  the price was not broken down. `mismatch` is «مجموع البنود X لا يساوي السعر» where they do not make the price they were
+ *  sent for («سعر إجمالي» may differ: the sheet asks, 0501 takes it). */
+export const BREAKDOWN_TITLE = "تفصيل السعر";
 export function breakdownOf(q: MyQuote): { lines: BreakdownLine[]; mismatch: string | null } | null {
   if (!hasBreakdown(q)) return null;
   const total = breakdownTotal(q);
-  const raw: Array<[BreakdownLine["key"], string, number]> = [
-    ["labour", "المصنعية", q.costLabour],
-    ["materials", "المواد", q.costMaterials],
-    ["equipment", "المعدات", q.costEquipment],
-    ["other", "أخرى", q.costOther],
-  ];
-  const lines = raw
-    .filter(([, , amount]) => amount > 0)
-    .map(([key, label, amount]) => ({
-      key,
-      label,
-      amount: formatRiyals(amount),
-      share: `${Math.round((amount * 100) / total)}%`,
-      weight: Math.min(1000, Math.max(1, Math.round((amount * 1000) / total))),
-    }));
-  const matches = !hasPrice(q) || Math.abs(total - q.price) <= 1;
-  return { lines, mismatch: matches ? null : `مجموع البنود ${formatRiyals(total)} لا يساوي السعر` };
+  const lines = shownPriceLines(q).map((l, i) => ({
+    key: `line-${i}`,
+    label: l.label,
+    amount: formatRiyals(l.amount),
+    share: `${Math.round((l.amount * 100) / total)}%`,
+    weight: Math.min(1000, Math.max(1, Math.round((l.amount * 1000) / total))),
+    colour: i === 0 ? "var(--color-accent)" : LINE_COLOURS[(i - 1) % LINE_COLOURS.length],
+  }));
+  return { lines, mismatch: breakdownMatchesPrice(q) ? null : `مجموع البنود ${formatRiyals(total)} لا يساوي السعر` };
 }
 
-/** One milestone, numbered: its title and amount, its days and share of the price, and its note (the app's _stages). */
+/** One milestone, numbered: its title and amount as it stands now (a price talk re-splits them, 0489), when it ends and
+ *  its share of the price, and its note (the app's _stages). */
 export interface StageLine {
   id: string;
   title: string;
@@ -313,7 +330,7 @@ export interface StageLine {
   note: string;
 }
 
-export function stageLines(q: MyQuote): StageLine[] {
+export function stageLines(q: MyQuote, today: string = riyadhToday()): StageLine[] {
   if (!isStaged(q)) return [];
   const base = hasPrice(q) ? q.price : stagedTotal(q);
   return q.proposedStages.map((s) => ({
@@ -321,7 +338,7 @@ export function stageLines(q: MyQuote): StageLine[] {
     title: s.title,
     amount: formatRiyals(s.amount),
     detail: [
-      s.durationDays > 0 ? quoteDaysLabel(s.durationDays) : "",
+      stageEndLabel(s, today),
       base > 0 ? `${Math.round((s.amount * 100) / base)}% من السعر` : "",
     ].filter((p) => p !== "").join(" · "),
     note: s.note.trim() ? s.note : "",

@@ -71,8 +71,14 @@ describe("the words are the app's", () => {
       "? 'يمكنك تعديل عرضك وإرساله من جديد ما دام المشروع مفتوحًا'", ": 'لم يعد المشروع يستقبل عروضًا',",
       "steps.add((title: 'سحبت العرض', sub: 'لم يعد العميل يراه بين العروض'",
       "_section('مسار عرضك'", "_section('العرض كما أرسلته'", "_section('المراحل'", "_section('رسالتك'",
-      "_kv('السعر', formatRiyals(q.price)", "_kv('مدة التنفيذ', quoteDaysLabel(q.durationDays)", "_kv('المواد', q.materials.label",
-      "_kv('أُرسل', _ago(q.date)", "(label: 'المصنعية',", "(label: 'المواد',", "(label: 'المعدات',", "(label: 'أخرى',",
+      // At ff3b3cf67: the price AS SENT, how it is priced, the period, the warranty as a block; the lines are the shown ones.
+      "if (sentPrice > 0) _kv('السعر', formatRiyals(sentPrice), bold: true, key: 'quoteSentPrice'),",
+      "if (sentPrice > 0 && q.hasBreakdown)\n            _kv('طريقة التسعير', q.priceMode == QuotePriceMode.parts ? 'سعر بالبنود' : 'سعر إجمالي',",
+      "_kv('مدة التنفيذ', quotePeriodWithDays(q, today: today), icon: Icons.date_range_outlined, key: 'quoteSentPeriod')",
+      "else if (sentDays > 0)\n            _kv('مدة التنفيذ', quoteDaysLabel(sentDays), icon: Icons.timer_outlined, key: 'quoteSentPeriod'),",
+      "_kv('أُرسل', _ago(q.date)", "_block('الضمان', q.warranty, icon: Icons.verified_user_outlined, key: 'quoteSentWarranty'),",
+      "final List<QuotePriceLine> shown = q.shownPriceLines;", "child: Text('تفصيل السعر',", "stageEndLabel(st[i], today: today),",
+      "Color(0xFF6D8B74), Color(0xFFB08D57), Color(0xFF9AA5A0), Color(0xFF5E7FA3), Color(0xFFB07A8C),",
       "'مجموع البنود ${formatRiyals(total)} لا يساوي السعر'", "'${(st[i].amount * 100 / base).round()}% من السعر'",
       "Text('بانتظار ردك',", "'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',",
     ]) expect(j, w).toContain(w);
@@ -227,12 +233,31 @@ describe("the price talk's answers on this page", () => {
 });
 
 describe("the offer as sent, its stages and its commission", () => {
-  it("the price, the days, who supplies the materials and when; no tax and no validity", () => {
+  it("the price as sent, the days and when; no materials (plan §1.5), no tax and no validity", () => {
     const rows = sentRows(quote({ materials: "excluded", vat: "excluded", vatRate: 15 }), NOW);
-    expect(rows.map((r) => [r.label, r.value])).toEqual([
-      ["السعر", "36,000 ريال"], ["مدة التنفيذ", "21 يومًا"], ["المواد", "مصنعية فقط"], ["أُرسل", "منذ يومين"]]);
+    expect(rows.map((r) => [r.label, r.value])).toEqual([["السعر", "36,000 ريال"], ["مدة التنفيذ", "21 يومًا"], ["أُرسل", "منذ يومين"]]);
     expect(rows[0].amount).toBe(36000);
     expect(sentRows(quote({ price: 0, durationDays: 0 }), NOW).map((r) => r.key)).toEqual(["sent"]);
+  });
+
+  it("ff3b3cf67: the price AS SENT (none where nobody can say it), «طريقة التسعير» only with lines, the period, the warranty last", () => {
+    const y = Number(NOW.toISOString().slice(0, 4));
+    const dated = quote({ price: 34000, filedPrice: 36000, filedDurationDays: 31, startsOn: `${y + 1}-01-01`, endsOn: `${y + 1}-01-31`,
+      priceMode: "parts", priceLines: [{ label: "المصنعية", amount: 20000 }, { label: "النقل", amount: 16000 }], warranty: "سنة على السباكة" });
+    expect(sentRows(dated, NOW).map((r) => [r.key, r.label, r.value])).toEqual([
+      ["price", "السعر", "36,000 ريال"], ["mode", "طريقة التسعير", "سعر بالبنود"],
+      ["period", "مدة التنفيذ", `من 1 يناير ${y + 1} إلى 31 يناير ${y + 1} · 31 يومًا`], ["sent", "أُرسل", "منذ يومين"],
+      ["warranty", "الضمان", "سنة على السباكة"]]);
+    expect(sentRows(dated, NOW).find((r) => r.key === "warranty")?.block).toBe(true);
+    // A total with lines says «سعر إجمالي»; no lines, no mode; a talk that moved the price with no price as sent kept: none.
+    expect(sentRows(quote({ costLabour: 36000 }), NOW).find((r) => r.key === "mode")?.value).toBe("سعر إجمالي");
+    expect(sentRows(quote(), NOW).some((r) => r.key === "mode")).toBe(false);
+    expect(sentRows(quote({ price: 34000, rounds: [move("contractor", "counter", 34000)] }), NOW).map((r) => r.key)).toEqual(["sent"]);
+    // The lines as sent: the own lines in their order, coloured from the accent on; their sum against the price as sent.
+    const split = breakdownOf(dated)!;
+    expect(split.lines.map((l) => [l.label, l.share, l.colour])).toEqual([["المصنعية", "56%", "var(--color-accent)"], ["النقل", "44%", "#6D8B74"]]);
+    expect(split.mismatch).toBeNull();
+    expect(breakdownOf(quote({ priceLines: [{ label: "أ", amount: 1000 }] }))!.mismatch).toBe("مجموع البنود 1,000 ريال لا يساوي السعر");
   });
 
   it("the breakdown's shares and the bar's weights; a total that is not the price says so", () => {
@@ -244,6 +269,15 @@ describe("the offer as sent, its stages and its commission", () => {
     expect(breakdownOf(quote())).toBeNull();
     // A sliver keeps a sliver of the bar.
     expect(breakdownOf(quote({ price: 0, costLabour: 100000, costOther: 1 }))!.lines[1].weight).toBe(1);
+  });
+
+  it("the stages: each ends «حتى D» where it is dated (ff3b3cf67), at the amounts that stand now", () => {
+    const st = stageLines(quote({ proposedStages: [
+      { id: "s1", title: "الهدم", amount: 9000, durationDays: 0, endsOn: "2026-12-15" },
+      { id: "s2", title: "التشطيب", amount: 27000, durationDays: 0, endsOn: "2027-01-05" },
+      { id: "s3", title: "التسليم", amount: 0, durationDays: 0 },
+    ] }), "2026-11-23");
+    expect(st.map((s) => s.detail)).toEqual(["حتى 15 ديسمبر · 25% من السعر", "حتى 5 يناير 2027 · 75% من السعر", "0% من السعر"]);
   });
 
   it("the stages: the title, the amount, the days and the share of the price", () => {
